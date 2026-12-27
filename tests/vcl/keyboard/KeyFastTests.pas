@@ -15,6 +15,7 @@ uses
   testregistry,
   TestChk,
   KeyTestCase,
+  Vcl.Base.Forms,
   Vcl.WinControls,
   Vcl.Controls,
   Vcl.Edit,
@@ -23,6 +24,9 @@ uses
   Vcl.ComboBox,
   Vcl.DateTimePicker,
   Vcl.Grid,
+  Vcl.FontDialog,
+  Vcl.Graphics,
+  Vcl.Timers,
   Vcl.Forms;
 {$ENDREGION}
 
@@ -35,6 +39,9 @@ type
     FGrid: TGrid;
     FAsked: string;
     FGoTo: Integer;
+    FTicks: Integer;
+    FSeen: string;
+    procedure FontTick(Sender: TObject);
     procedure Around(AControl: TCustomControl);
     procedure UsePicker;
     procedure UseCombo(AStyle: TComboStyle);
@@ -71,6 +78,11 @@ type
     procedure Combo_TypedCodeOnTab;
     procedure Combo_TypedCodeOfTwo;
     procedure Combo_TypedNameWins;
+    { a code of digits only (NumbersOnly) }
+    procedure Digits_Pasted;
+    procedure Digits_PastedTooMany;
+    procedure Digits_PointAndSignTyped;
+    procedure Font_SizeWithAPoint;
     { a number: an expression in it }
     procedure Number_ExpressionGoesOn;
     procedure Number_WrongExpressionStays;
@@ -375,6 +387,139 @@ begin
   FCombo.LoadFromJson('[{"name":"a","value":"7"},{"name":"7","value":"9"}]');
   Drive('7{TAB}');
   Chk.AreEqual('9', FCombo.SelectedValue);
+end;
+
+{ ---- digits only ---- }
+
+type
+  TOpenEdit = class(TEdit)
+  end;
+
+procedure TKeyFastTests.Digits_Pasted;
+
+  { what is in the field after AText is pasted into the middle of 12 }
+  function Pasted(const AText: string): string;
+  begin
+    var Edit := TOpenEdit.Create(Form);
+    try
+      Place(Edit, 0);
+      Edit.NumbersOnly := True;
+      Edit.Text := '12';
+      Edit.SelStart := 1;
+      Edit.PasteText(AText);
+      Result := Edit.Text;
+    finally
+      Edit.Free;
+    end;
+  end;
+
+begin
+  for var Text in ['345', ' 345'#13#10, '345.00', '3-4-5-0'] do
+    Chk.AreEqual(if Text = '3-4-5-0' then '12' else '13452', Pasted(Text), Text);
+  Chk.AreEqual('112342', Pasted('1,234'));
+  { numbers one reads in groups }
+  for var Text in ['010-1234-5678', '010 1234 5678', '010.1234.5678', '(010) 1234-5678', '010)1234-5678'] do
+    Chk.AreEqual('1010123456782', Pasted(Text), Text);
+  Chk.AreEqual('112345678902', Pasted('123-45-67890'));
+  Chk.AreEqual('11350802', Pasted('135-080'));
+  { what would be another number }
+  for var Text in ['1234.50', '.5', '-5', '-123456', '(123456)', '123456-', '1.234,50', '1,5', '12-5', '1.2.5', '1E5', '12a',
+    '1234567.50-1', '123'#9'456', '123'#13#10'456', '+82-10-1234-5678'] do
+    Chk.AreEqual('12', Pasted(Text), Text);
+end;
+
+procedure TKeyFastTests.Digits_PastedTooMany;
+begin
+  var Edit := TOpenEdit.Create(Form);
+  Place(Edit, 0);
+  Edit.NumbersOnly := True;
+  Edit.MaxLength := 5;
+  Edit.PasteText('123456');
+  Chk.AreEqual('', Edit.Text, 'not a part of it');
+  Edit.PasteText('12-345-6');
+  Chk.AreEqual('', Edit.Text);
+  Edit.Text := '12345';
+  Edit.SelectAll;
+  Edit.PasteText('67890');
+  Chk.AreEqual('67890', Edit.Text);
+end;
+
+procedure TKeyFastTests.Digits_PointAndSignTyped;
+begin
+  Around(TEdit.Create(Form));
+  FBefore.NumbersOnly := True;
+  FBefore.SetFocus;
+  Say('1234.50');
+  Chk.AreEqual('1234', FBefore.Text, 'not 123450');
+  Press(VK_BACK);
+  Say('56');
+  Chk.AreEqual('12356', FBefore.Text, 'corrected and typed on');
+  FBefore.SelectAll;
+  Say('-7');
+  Chk.AreEqual('12356', FBefore.Text, 'not 7');
+  FBefore.SelectAll;
+  Press(VK_BACK);
+  Say('010-1234-5678');
+  Chk.AreEqual('01012345678', FBefore.Text, 'the hyphens of a number one reads in groups');
+end;
+
+procedure TKeyFastTests.FontTick(Sender: TObject);
+begin
+  { Screen lists the forms the application owns; this dialog has no owner }
+  var Active: TObject := InnermostModalForm;
+  if not (Active is TFontDialog) or not TFontDialog(Active).Visible or (TFontDialog(Active).ModalResult <> mrNone) then
+    Exit;
+  Inc(FTicks);
+  var Dialog := TFontDialog(Active);
+  var Size: TNumberEdit := nil;
+  for var I := 0 to Dialog.ComponentCount - 1 do
+    if Dialog.Components[I] is TNumberEdit then
+      Size := TNumberEdit(Dialog.Components[I]);
+  case FTicks of
+    1:
+      begin
+        Size.SetFocus;
+        Size.SelectAll;
+        for var Letter in '10.5' do
+          SendMessage(Size.Handle, WM_CHAR, Ord(Letter), 1);
+        PostMessage(Dialog.Handle, WM_KEYDOWN, VK_RETURN, 1);
+      end;
+    3:
+      begin
+        FSeen := Size.Text + '|' + Size.ErrorText;
+        Size.SelectAll;
+        for var Letter in '14' do
+          SendMessage(Size.Handle, WM_CHAR, Ord(Letter), 1);
+        PostMessage(Dialog.Handle, WM_KEYDOWN, VK_RETURN, 1);
+      end;
+    40:
+      begin
+        FSeen := FSeen + ' then ' + Size.Text + '|' + Size.ErrorText + '|' + BoolToStr(Size.Focused, True);
+        Dialog.ModalResult := mrCancel;
+      end;
+  end;
+end;
+
+procedure TKeyFastTests.Font_SizeWithAPoint;
+begin
+  Form.Show;
+  var Font := TFont.Create;
+  var Timer := TTimer.Create(nil);
+  try
+    Font.Size := 9;
+    FTicks := 0;
+    FSeen := '';
+    Timer.Interval := 60;
+    Timer.OnTimer := FontTick;
+    Timer.Enabled := True;
+    var Taken := TFontDialog.Execute(Font);
+    Chk.IsTrue(Taken, 'taken in the end: ' + FSeen);
+    Chk.IsTrue(FSeen.StartsWith('10.5|') and (FSeen <> '10.5|'), 'as it was typed, and why: ' + FSeen);
+    Chk.AreEqual(14, Font.Size);
+  finally
+    Timer.Free;
+    Font.Free;
+  end;
 end;
 
 { ---- full ---- }

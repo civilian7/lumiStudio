@@ -207,6 +207,10 @@ type
     FBalloon: TBalloonTip;   // 필수 미입력 경고 말풍선(D2D 레이어드, 비침습)
     FCharCase: TEditCharCase;
     FNumbersOnly: Boolean;
+    { 숫자만 받는 칸에 소수점이나 맨 앞의 부호를 친 자리. 그 자리에서 이어 친 숫자는 받지 않는다 }
+    FRefused: Boolean;
+    FRefusedText: string;
+    FRefusedCaret: Integer;
     FUndoStack: TList<TEditUndoRec>;
     { UndoEdit 가 되돌릴 글. 사람이 고치기 시작할 때 적는다 }
     FBeforeText: string;
@@ -250,8 +254,10 @@ type
     function  ClipboardText: string; virtual;
     { 글자색을 마지막에 조정한다(음수 색 등). 기본은 그대로 }
     procedure AdjustTextColor(AState: TControlStyleState; var AColor: TColor); virtual;
-    { 클립보드에서 온 글을 넣는다. 기본은 InsertText 그대로 }
+    { 클립보드에서 온 글을 넣는다. 숫자만 받는 칸은 다른 수가 될 글을 받지 않고 까닭을 알린다 }
     procedure PasteText(const AText: string); virtual;
+    { 숫자만 받는 칸에 친 글자를 받지 않았는지 — 소수점과 부호, 그 뒤에 이어 친 숫자 }
+    function  RefuseTyped(AChar: Char): Boolean;
     function  MeasureUpTo(const AStr: string; ACount: Integer): Single;
     /// <summary>
     ///   캐럿을 왼쪽으로 <b>한 글자</b> 옮긴 위치. 이모지(서로게이트 페어)와 결합 문자를
@@ -829,7 +835,10 @@ type
     property LangKey: string read FLangKey write SetLangKey;
     /// <summary>입력 글자를 대문자·소문자로 강제할지. 기본은 그대로 둡니다.</summary>
     property CharCase: TEditCharCase read FCharCase write FCharCase default ecNormal;
-    /// <summary>True 면 숫자만 입력받습니다. 부호·소수점은 파생 컨트롤이 따로 다룹니다.</summary>
+    /// <summary>True 면 숫자만 입력받습니다. 우편번호·전화번호처럼 셈하지 않는 번호에 씁니다. 금액과 수량은 <c>TNumberEdit</c> 가
+    ///   맞습니다.</summary>
+    /// <remarks>붙여 넣은 번호의 구분 글자(010-1234-5678, 123-45-67890)와 천 단위 쉼표는 뗍니다. 떼면 다른 수가 되는
+    ///   글(1234.50, -5)은 통째로 받지 않고 까닭을 말풍선으로 알립니다.</remarks>
     property NumbersOnly: Boolean read FNumbersOnly write FNumbersOnly default False;
     /// <summary>텍스트 정렬 방향. taLeftJustify(기본)/taRightJustify/taCenter. 전체 텍스트 폭이 콘텐츠 폭을 초과하면 좌정렬과 동일하게 동작(스크롤로 캐럿 추적).</summary>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;
@@ -1184,6 +1193,7 @@ begin
   ImeRestore(WindowHandle, FImeSavedContext);
 
   FMouseSel := False;
+  FRefused := False;
 
   { 주의: <b>떠날 때 앞으로 되돌린다</b> — 윈도 표준 <c>TEdit</c> 이 그렇게 한다.
     긴 경로를 편집하다 다른 칸으로 옮기면 <b>끝만 보이는 칸</b>이 남아,
@@ -2112,9 +2122,129 @@ begin
   end;
 end;
 
+{ 숫자만 받는 칸에 넣을 숫자. 구분 글자를 떼면 다른 수가 되는 글이면 False.
+  수로 읽히면 그 수가 소수도 부호도 없을 때만 받는다: 1,234 와 1234.00 은 1234, 1234.50 과 -5 는 아니다. 수로 읽히지
+  않으면 번호로 본다: 숫자 사이의 -, 점, 빗금, 괄호, 공백을 뗀다. 짧은 것(12-5, 1.2.5)은 번호인지 알 수 없어 받지 않는다. }
+function DigitsOf(const AText: string; out ADigits: string): Boolean;
+const
+  CShortestCode = 6;    { 우편번호 135-080 }
+begin
+  ADigits := '';
+  var LText := AText.Trim;
+  var LPlain := LText <> '';
+  for var LChar in LText do
+  begin
+    if CharInSet(LChar, ['0'..'9']) then
+    begin
+      ADigits := ADigits + LChar;
+    end
+    else
+    begin
+      LPlain := False;
+    end;
+  end;
+
+  if LPlain then
+  begin
+    Exit(True);
+  end;
+
+  { 1E5 는 수로 읽히지만 여기서는 번호가 아니다 }
+  for var LChar in LText do
+  begin
+    if CharInSet(LChar, ['A'..'Z', 'a'..'z']) then
+    begin
+      Exit(False);
+    end;
+  end;
+
+  var LNumber: TDecimal;
+  if TDecimal.TryParse(LText, LNumber, FormatSettings) then
+  begin
+    Result := (LNumber.Decimals = 0) and not LNumber.IsNegative;
+    ADigits := LNumber.ToText(0, '.');
+
+    Exit;
+  end;
+
+  if (Length(ADigits) < CShortestCode) or not CharInSet(LText[Length(LText)], ['0'..'9']) or
+    not CharInSet(LText[1], ['0'..'9', '(']) then
+  begin
+    Exit(False);
+  end;
+
+  for var LChar in LText do
+  begin
+    if not CharInSet(LChar, ['0'..'9', '-', '.', '/', '(', ')', ' ', #$A0]) then
+    begin
+      Exit(False);
+    end;
+  end;
+
+  { 점 하나는 소수점이다 — 다른 구분 글자와 섞여 있어도 }
+  Result := LText.CountChar('.') <> 1;
+end;
+
 procedure TCustomEdit.PasteText(const AText: string);
 begin
-  InsertText(AText);
+  if not FNumbersOnly or IsReadOnly or (AText.Trim = '') then
+  begin
+    InsertText(AText);
+
+    Exit;
+  end;
+
+  var LDigits: string;
+  if not DigitsOf(AText, LDigits) then
+  begin
+    TellReason(SLangDef('input.rule.digits', '숫자만 입력하십시오.'));
+
+    Exit;
+  end;
+
+  { 넘친 숫자를 버리면 다른 번호가 된다 }
+  if (FMaxLength > 0) and (Length(FText) - Abs(GetSelLength) + Length(LDigits) > FMaxLength) then
+  begin
+    TellReason(Format(SLangDef('input.digits', '숫자는 %d자리까지 입력하십시오.'), [FMaxLength]));
+
+    Exit;
+  end;
+
+  InsertText(LDigits);
+end;
+
+function TCustomEdit.RefuseTyped(AChar: Char): Boolean;
+begin
+  Result := False;
+  if IsReadOnly then
+  begin
+    Exit;
+  end;
+
+  if CharInSet(AChar, ['0'..'9']) then
+  begin
+    { 1234.50 을 1234 로도 123450 으로도 만들지 않는다 — 소수점을 친 자리에서 멈춘다 }
+    Result := FRefused and (FText = FRefusedText) and (FCaret = FRefusedCaret);
+    FRefused := Result;
+    if Result then
+    begin
+      MessageBeep(MB_ICONWARNING);
+    end;
+
+    Exit;
+  end;
+
+  var LAtStart := if HasSel then GetSelStart = 0 else FCaret = 0;
+  var LPoint := (AChar = '.') or (AChar = FormatSettings.DecimalSeparator);
+  if (LPoint and not LAtStart) or (LAtStart and (AChar = '-')) then
+  begin
+    FRefused := True;
+    FRefusedText := FText;
+    FRefusedCaret := FCaret;
+    TellReason(SLangDef('input.rule.digits', '숫자만 입력하십시오.'));
+
+    Exit(True);
+  end;
 end;
 
 function TCustomEdit.IsReadOnly: Boolean;
@@ -2461,6 +2591,9 @@ begin
     Exit;
   end;
 
+  { Backspace·Esc 를 누르면 다시 친다는 뜻이다 }
+  FRefused := FRefused and (Key >= #32);
+
   if Key = #8 then   // Backspace
   begin
     if not IsReadOnly then
@@ -2507,6 +2640,13 @@ begin
 
   if Key >= #32 then
   begin
+    if FNumbersOnly and RefuseTyped(Key) then
+    begin
+      Key := #0;
+
+      Exit;
+    end;
+
     var LBefore := FText;
     InsertText(Key);
     Key := #0;

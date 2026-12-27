@@ -27,6 +27,7 @@ uses
   Vcl.Panel,
   Vcl.Labels,
   Vcl.Edit,
+  Vcl.NumberEdit,
   Vcl.ListBox,
   Vcl.CheckControls,
   Vcl.ColorButton,
@@ -39,7 +40,7 @@ type
   private
     FEditName: TEdit;
     FEditStyle: TEdit;
-    FEditSize: TEdit;
+    FEditSize: TNumberEdit;
     FListName: TListBox;
     FListStyle: TListBox;
     FListSize: TListBox;
@@ -193,10 +194,16 @@ begin
   FEditStyle.SetBounds(LStyleX, LY, Sc(CStyleW), Sc(CEditH));
   FEditStyle.OnChange := DoStyleEdit;
 
-  FEditSize := TEdit.Create(Self);
+  { 주의: TFont.Size 가 정수라 10.5 는 담지 못한다 — 105 나 11 로 바꾸지 않고 칸이 까닭을 알리고 확인을 막는다. }
+  FEditSize := TNumberEdit.Create(Self);
   FEditSize.Parent := LBody;
   FEditSize.SetBounds(LSizeX, LY, Sc(CSizeW), Sc(CEditH));
-  FEditSize.NumbersOnly := True;
+  FEditSize.NumberKind := nkInteger;
+  FEditSize.AllowNegative := False;
+  FEditSize.AllowExpression := False;
+  FEditSize.AllowCalculator := False;
+  FEditSize.ShowClearButton := False;
+  FEditSize.Alignment := taLeftJustify;
   FEditSize.OnChange := DoSizeEdit;
 
   LY := LY + Sc(CEditH + 4);
@@ -303,6 +310,10 @@ begin
   FFooter := TDialogFooter.Create(Self, [dbOK, dbCancel]);
   FFooter.Parent := Self;
   FFooter.OnClick := DoFooterClick;
+  { 크기를 치고 Enter 를 누르면 확인이다 — 바닥 단추줄은 취소를 기본 단추로 둔다. 틀린 크기로는 닫히지 않는다 }
+  FFooter.BtnCancel.Default := False;
+  FFooter.BtnOK.Default := True;
+  FFooter.BtnOK.Validates := True;
 
   ClientWidth := LSizeX + Sc(CSizeW + CPad);
   ClientHeight := LEffectY + Sc(78 + CPad) + FFooter.Height;
@@ -426,10 +437,11 @@ begin
     FFont.Name := LName;
   end;
 
-  var LSize := StrToIntDef(Trim(FEditSize.Text), FFont.Size);
-  if LSize > 0 then
+  { 틀린 수를 치는 동안에는 앞의 크기 그대로다 }
+  var LSize := FEditSize.ValueOr(0).ToDouble;
+  if (LSize > 0) and (LSize <= High(SmallInt)) then
   begin
-    FFont.Size := LSize;
+    FFont.Size := Round(LSize);
   end;
 
   var LStyle: TFontStyles := [];
