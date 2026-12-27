@@ -27,6 +27,11 @@ function CrtTan(X: Double): Double; cdecl; external 'ucrtbase.dll' name 'tan';
 function CrtLog10(X: Double): Double; cdecl; external 'ucrtbase.dll' name 'log10';
 function CrtLog2(X: Double): Double; cdecl; external 'ucrtbase.dll' name 'log2';
 function CrtHypot(X, Y: Double): Double; cdecl; external 'ucrtbase.dll' name '_hypot';
+function CrtExp(X: Double): Double; cdecl; external 'ucrtbase.dll' name 'exp';
+function CrtExpM1(X: Double): Double; cdecl; external 'ucrtbase.dll' name 'expm1';
+function CrtSinh(X: Double): Double; cdecl; external 'ucrtbase.dll' name 'sinh';
+function CrtCosh(X: Double): Double; cdecl; external 'ucrtbase.dll' name 'cosh';
+function CrtTanh(X: Double): Double; cdecl; external 'ucrtbase.dll' name 'tanh';
 function CrtPow(X, Y: Double): Double; cdecl; external 'ucrtbase.dll' name 'pow';
 
 var
@@ -347,6 +352,138 @@ begin
   end;
 end;
 
+{ ---- Exp, ExpM1; last, so that the inputs of the others stay the same ---- }
+
+procedure Exponential(AValue: Double);
+begin
+  Line('exp', [AValue], Exp(AValue));
+  Line('crt.exp', [AValue], CrtExp(AValue));
+  if AValue <= 709 then
+  begin
+    Line('expm1', [AValue], ExpM1(AValue));
+    Line('crt.expm1', [AValue], CrtExpM1(AValue));
+  end;
+end;
+
+procedure WriteExponential;
+const
+  ReductionStep = 0.0054152123482453927; { ln(2)/128 }
+begin
+  for var LIndex := 1 to 30000 * Scale do
+    case LIndex mod 6 of
+      0: Exponential(RandomIn(-745.2, -708)); { subnormal results }
+      1: Exponential(RandomIn(709, 709.79));
+      2: Exponential(RandomIn(-708, 709));
+      3: Exponential((Random(260000) - 130000 + 0.5) * ReductionStep);
+      4: Exponential(RandomScaled(-60, 8) * (1 - 2 * Random(2)));
+    else
+      Exponential(RandomIn(-1, 1));
+    end;
+  { 0, the last finite result, the last one that is not zero, the smallest normal one, the switch of ExpM1 }
+  for var LValue in TArray<Double>.Create(0, 1, 0.5, 3E-16, 709.782712893384, 745.1332191019411, 708.3964185322641, 5E-324, 2.2250738585072014E-308) do
+    for var LSteps := -5 to 5 do
+      if (LValue > 1E-300) or (LSteps >= 0) then
+      begin
+        Exponential(Step(LValue, LSteps));
+        Exponential(-Step(LValue, LSteps));
+      end;
+end;
+
+{ ---- hyperbolic functions, their inverses, LnXP1 ---- }
+
+procedure Hyperbolic(AValue: Double);
+begin
+  var LSingle: Single := 0;
+  if Abs(AValue) < 1E38 then
+    LSingle := AValue;
+  Line('sinh', [AValue], Sinh(AValue));
+  Line('cosh', [AValue], Cosh(AValue));
+  Line('tanh', [AValue], Tanh(AValue));
+  if AValue <> 0 then
+  begin
+    Line('coth', [AValue], CotH(AValue));
+    Line('csch', [AValue], CscH(AValue));
+  end;
+  Line('sech', [AValue], SecH(AValue));
+  Line('single.sinh', [LSingle], Sinh(LSingle));
+  Line('single.cosh', [LSingle], Cosh(LSingle));
+  Line('single.tanh', [LSingle], Tanh(LSingle));
+  Line('single.sech', [LSingle], SecH(LSingle));
+  if LSingle <> 0 then
+  begin
+    Line('single.coth', [LSingle], CotH(LSingle));
+    Line('single.csch', [LSingle], CscH(LSingle));
+  end;
+  Line('crt.sinh', [AValue], CrtSinh(AValue));
+  Line('crt.cosh', [AValue], CrtCosh(AValue));
+  Line('crt.tanh', [AValue], CrtTanh(AValue));
+end;
+
+procedure InverseHyperbolic(AValue: Double);
+begin
+  Line('asinh', [AValue], ArSinH(AValue));
+  if AValue >= 1 then
+    Line('acosh', [AValue], ArCosH(AValue));
+  if Abs(AValue) < 1 then
+    Line('atanh', [AValue], ArTanH(AValue));
+  if Abs(AValue) > 1 then
+    Line('acoth', [AValue], ArcCotH(AValue));
+  if AValue <> 0 then
+    Line('acsch', [AValue], ArcCscH(AValue));
+  if (AValue > 0) and (AValue <= 1) then
+    Line('asech', [AValue], ArcSecH(AValue));
+  if AValue > -1 then
+    Line('lnxp1', [AValue], LnXP1(AValue));
+  var LSingle: Single := 0;
+  if (Abs(AValue) < 1E38) and (Abs(AValue) > 1E-38) then
+    LSingle := AValue;
+  if Abs(LSingle) > 1 then
+    Line('single.acoth', [LSingle], ArcCotH(LSingle));
+  if LSingle <> 0 then
+    Line('single.acsch', [LSingle], ArcCscH(LSingle));
+  if (LSingle > 0) and (LSingle <= 1) then
+    Line('single.asech', [LSingle], ArcSecH(LSingle));
+end;
+
+procedure WriteHyperbolic;
+begin
+  for var LIndex := 1 to 24000 * Scale do
+  begin
+    var LSign := 1 - 2 * Random(2);
+    case LIndex mod 6 of
+      0: Hyperbolic(RandomScaled(-40, 4) * LSign);
+      1: Hyperbolic(RandomIn(-1.5, 1.5));
+      2: Hyperbolic(RandomIn(-25, 25));
+      3: Hyperbolic(RandomIn(700, 746) * LSign);
+      4: Hyperbolic(RandomIn(80, 110) * LSign); { the range of a Single }
+    else
+      Hyperbolic(RandomIn(-710, 710));
+    end;
+    case LIndex mod 6 of
+      0: InverseHyperbolic(RandomScaled(-1074, 1023) * LSign);
+      1: InverseHyperbolic(RandomIn(-1, 1));
+      2: InverseHyperbolic((1 + RandomScaled(-52, 0)) * LSign);
+      3: InverseHyperbolic((1 - RandomScaled(-53, -1) * 0.9) * LSign);
+      4: InverseHyperbolic(RandomScaled(-40, 40) * LSign);
+    else
+      InverseHyperbolic(RandomIn(-10, 10));
+    end;
+  end;
+  { around 0, 1, the switches of the formulas and the ends of the range }
+  for var LValue in TArray<Double>.Create(5E-324, 2.2250738585072014E-308, 1E-300, 1E-160, 1E-20, 1E-9, 1E-8, 0.5, 1, 2, 4, 20, 22,
+    40, 89.41598629223294, 88.72283905206835, 103.27892990343185, 700, 708, 709.782712893384, 710.4758600739439, 745.1332191019411,
+    745.8263662825,
+    6.7E153, 1.3E154, 1.7976931348623E308) do
+    for var LSteps := -5 to 5 do
+      if (LValue > 1E-300) or (LSteps >= 0) then
+        for var LSign := 0 to 1 do
+        begin
+          var LArgument := Step(LValue, LSteps) * (1 - 2 * LSign);
+          Hyperbolic(LArgument);
+          InverseHyperbolic(LArgument);
+        end;
+end;
+
 begin
   if ParamCount < 1 then
   begin
@@ -370,6 +507,8 @@ begin
   WriteHard;
   WriteStatistics;
   WriteFinance;
+  WriteExponential;
+  WriteHyperbolic;
   CloseFile(Report);
   WriteLn(ParamStr(1), ' written');
 end.

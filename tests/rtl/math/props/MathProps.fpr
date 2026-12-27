@@ -108,6 +108,10 @@ begin
     Check(Power(LUp, LExponent) <= Power(LUp, LExponentNext),
       'Power not monotonic in the exponent at ' + Describe(LUp) + ' ^ ' + Describe(LExponent));
 
+    { exp rises }
+    var LArgument := RandomIn(-745, 709.7);
+    Check(Exp(LArgument) <= Exp(NextUp(LArgument)), 'Exp not monotonic at ' + Describe(LArgument));
+
     { sin rises on [-pi/2, pi/2], cos falls on [0, pi], tan rises on (-pi/2, pi/2) }
     var A := RandomIn(-1.5707963267948966, 1.5707963267948966);
     var ANext := NextUp(A);
@@ -161,6 +165,31 @@ begin
   end;
 end;
 
+{ ---- hyperbolic functions: odd or even, monotonic also where the formulas change ---- }
+
+procedure CheckHyperbolic;
+begin
+  for var LIndex := 1 to 200000 * Scale do
+  begin
+    var X: Double;
+    case LIndex mod 4 of
+      0: X := 1 + (Random(41) - 20) * 2.220446049250313E-16; { the series and the exponential }
+      1: X := RandomIn(0, 1);
+      2: X := RandomIn(0, 740);
+    else
+      X := RandomScaled(-1074, 9);
+    end;
+    Check(Same(Sinh(-X), -Sinh(X)) and Same(Tanh(-X), -Tanh(X)) and Same(Cosh(-X), Cosh(X)) and
+      Same(CotH(-X), -CotH(X)) and Same(CscH(-X), -CscH(X)) and Same(SecH(-X), SecH(X)),
+      'hyperbolic functions not symmetric at ' + Describe(X));
+    { a step of a million ulps: the functions are right to 2 }
+    var LNext := X * (1 + 1E-10);
+    Check((Sinh(X) <= Sinh(LNext)) and (Cosh(X) <= Cosh(LNext)) and (Tanh(X) <= Tanh(LNext)) and
+      (CotH(X) >= CotH(LNext)) and (CscH(X) >= CscH(LNext)) and (SecH(X) >= SecH(LNext)),
+      'hyperbolic functions not monotonic at ' + Describe(X));
+  end;
+end;
+
 { ---- exact results ---- }
 
 procedure CheckExact;
@@ -211,6 +240,19 @@ begin
   LNan := NaN;
   Check(IsNan(Sin(LInf)) and IsNan(Cos(LInf)) and IsNan(Tan(LInf)), 'trig of Inf is NaN');
   Check(IsNan(Sin(LNan)) and IsNan(Log10(LNan)) and IsNan(Power(LNan, 2)), 'NaN in, NaN out');
+  Check(IsNan(Exp(LNan)) and (Exp(LInf) = LInf) and Same(Exp(-LInf), 0), 'Exp of NaN, Inf, -Inf');
+  Check(Same(Exp(0.0), 1) and Same(Exp(-0.0), 1) and Same(Exp(-5E-324), 1), 'Exp(0), Exp(-0), Exp(tiny) = 1');
+  Check(Same(Exp(709.782712893384), 1.7976931348622732E308) and (Exp(709.7827128933841) = LInf), 'Exp around overflow');
+  Check(Same(Exp(-745.1332191019411), 5E-324) and Same(Exp(-745.1332191019412), 0), 'Exp around underflow');
+  Check(Same(Sinh(-0.0), -0.0) and Same(Tanh(-0.0), -0.0) and Same(Cosh(0), 1) and Same(SecH(0), 1), 'hyperbolic of 0');
+  Check((CotH(0.0) = LInf) and (CotH(-0.0) = -LInf) and (CscH(0.0) = LInf) and (CscH(-0.0) = -LInf), 'CotH, CscH of 0');
+  Check(Same(Sinh(5E-324), 5E-324) and Same(Tanh(5E-324), 5E-324), 'Sinh, Tanh of the smallest');
+  Check((Sinh(-LInf) = -LInf) and (Cosh(-LInf) = LInf) and Same(Tanh(-LInf), -1) and Same(CotH(-LInf), -1) and
+    (CscH(-LInf) = 0) and (SecH(-LInf) = 0), 'hyperbolic of Inf');
+  Check(IsNan(Sinh(LNan)) and IsNan(Cosh(LNan)) and IsNan(Tanh(LNan)) and IsNan(CotH(LNan)) and IsNan(CscH(LNan)) and
+    IsNan(SecH(LNan)), 'hyperbolic of NaN');
+  Check((Sinh(710.475) < LInf) and (Sinh(710.476) = LInf) and (Cosh(710.476) = LInf), 'Sinh, Cosh around overflow');
+  Check((ArcCotH(1) = LInf) and (ArcCotH(-1) = -LInf) and (ArcCotH(LInf) = 0) and IsNan(ArcCotH(0.5)), 'ArcCotH ends');
   Check(Log10(0) = -LInf, 'Log10(0) = -Inf');
   Check(Log2(0) = -LInf, 'Log2(0) = -Inf');
   Check(IsNan(Log10(-1)) and IsNan(Log2(-1)), 'Log of a negative is NaN');
@@ -413,6 +455,7 @@ begin
 
   CheckMonotonic;
   CheckSymmetry;
+  CheckHyperbolic;
   CheckExact;
   CheckSpecial;
   CheckStatistics;

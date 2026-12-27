@@ -78,6 +78,42 @@ def sincos(x):
         return s, c
 
 
+def hyperbolic(name, d):
+    """the hyperbolic functions and their inverses, LnXP1 and ExpM1; None outside their domain"""
+    if name in ('asech', 'acsch', 'acoth'):
+        if d == 0:
+            return None
+        name, d = {'asech': 'acosh', 'acsch': 'asinh', 'acoth': 'atanh'}[name], 1 / d
+    if name == 'acosh':
+        return (d + (d * d - 1).sqrt()).ln() if d >= 1 else None
+    if name == 'atanh' and abs(d) >= 1 or name == 'lnxp1' and d <= -1:
+        return None
+    if abs(d) < Decimal('1E-25'):  # the first two terms; the next is 50 digits smaller
+        cube = d * d * d
+        small = {'sinh': d + cube / 6, 'tanh': d - cube / 3, 'asinh': d - cube / 6, 'atanh': d + cube / 3,
+                 'lnxp1': d - d * d / 2, 'expm1': d + d * d / 2, 'cosh': 1 + d * d / 2, 'sech': 1 - d * d / 2}
+        if name in small:
+            return small[name]
+        return 1 / small['sinh' if name == 'csch' else 'tanh'] if d != 0 else None
+    if name == 'asinh':
+        return ((abs(d) + (d * d + 1).sqrt()).ln()).copy_sign(d)
+    if name == 'atanh':
+        return ((1 + d) / (1 - d)).ln() / 2
+    if name == 'lnxp1':
+        return (1 + d).ln()
+    up = min(max(d, Decimal(-1600)), Decimal(1600)).exp()  # past both ends of a double
+    if name == 'expm1':
+        return up - 1
+    down = 1 / up
+    return {'sinh': lambda: (up - down) / 2, 'cosh': lambda: (up + down) / 2, 'tanh': lambda: (up - down) / (up + down),
+            'coth': lambda: (up + down) / (up - down), 'csch': lambda: 2 / (up - down),
+            'sech': lambda: 2 / (up + down)}[name]()
+
+
+HYPERBOLIC = ('sinh', 'cosh', 'tanh', 'coth', 'csch', 'sech', 'asinh', 'acosh', 'atanh', 'acoth', 'acsch', 'asech',
+              'lnxp1', 'expm1')
+
+
 def reference(name, xs):
     global LN2
     with localcontext() as ctx:
@@ -88,6 +124,11 @@ def reference(name, xs):
             s, c = sincos(xs[0])
             return {'sin': s, 'cos': c, 'tan': s / c, 'cot': c / s if s != 0 else None}[name]
         d = [Decimal(x) for x in xs]
+        if name == 'exp':
+            return d[0].exp()
+        if name in HYPERBOLIC:
+            ctx.prec = 110  # what cancels between 1E-25 and 1
+            return hyperbolic(name, d[0])
         if name == 'log10':
             return d[0].log10() if d[0] > 0 else None
         if name == 'log2':
@@ -117,13 +158,24 @@ def to_double(exact):
         return math.inf if exact > 0 else -math.inf
 
 
-def ulp_error(got, exact):
-    cr = to_double(exact)
+def to_single(exact):
+    try:
+        return struct.unpack('<f', struct.pack('<f', to_double(exact)))[0]
+    except OverflowError:
+        return math.inf if exact > 0 else -math.inf
+
+
+def ulp_single(value):
+    return 2.0 ** max(math.frexp(value)[1] - 24, -149)
+
+
+def ulp_error(got, exact, single=False):
+    cr = to_single(exact) if single else to_double(exact)
     if math.isinf(cr) or cr == 0:
         return cr, (0.0 if got == cr else math.inf)
     if math.isnan(got) or math.isinf(got):
         return cr, math.inf
-    return cr, float(abs(Fraction(got) - Fraction(exact)) / Fraction(math.ulp(cr)))
+    return cr, float(abs(Fraction(got) - Fraction(exact)) / Fraction(ulp_single(cr) if single else math.ulp(cr)))
 
 
 class Stats:
@@ -135,8 +187,8 @@ class Stats:
         self.scaled = 0.0
         self.scaled_at = None
 
-    def add(self, got, exact, at, scale=None):
-        cr, err = ulp_error(got, exact)
+    def add(self, got, exact, at, scale=None, single=False):
+        cr, err = ulp_error(got, exact, single)
         self.cases += 1
         if got != cr:
             self.not_cr += 1
@@ -299,6 +351,11 @@ def irr_exact(flows, rate):
 limits = {  # worst ulps allowed for ours
     # sin/cos: System's (toolchain, Cephes - docs\compiler-backlog.md), tan/cot above 2^20*pi/2 are their quotient;
     # measured with --long: 1.53 and 2.77
+    # exp: System's (toolchain); 0.51, 0.75 where the result is subnormal
+    'exp': 0.8, 'expm1': 2.0,
+    # hyperbolic: measured with --long: 1.98 at most, the inverses 2.74 (acosh), 2.45 (acsch), 2.12 (asech)
+    'sinh': 2.0, 'cosh': 2.0, 'tanh': 2.0, 'coth': 2.0, 'csch': 2.0, 'sech': 2.0, 'asinh': 2.0, 'acosh': 3.0,
+    'atanh': 2.0, 'acoth': 2.0, 'acsch': 2.8, 'asech': 2.5, 'lnxp1': 2.0,
     'sin': 2.0, 'cos': 2.0, 'tan': 3.5, 'cot': 3.5, 'log10': 1.0, 'log2': 1.0, 'hypot': 1.2, 'pow': 1.0,
     'intpow': 1.0, 'irr': 1.0, 'npv': 1.0, 'npv.start': 1.0, 'norm': 1.5, 'stddev': 2.0, 'popnstddev': 2.0,
     'meanandstddev.stddev': 2.0, 'sln': 0.5, 'syd': 0.5,
@@ -363,7 +420,7 @@ for line in lines:
         continue
 
     target = crt if name.startswith('crt.') else ours
-    base = name[4:] if name.startswith('crt.') else name
+    base = name.split('.')[-1]  # crt.sin, single.sinh
     args = [f(h) for h in parts[1:-1]]
     got = f(parts[-1])
     if any(math.isnan(a) or math.isinf(a) for a in args):
@@ -371,7 +428,8 @@ for line in lines:
     exact = reference(base, args)
     if exact is None:
         continue
-    target[base].add(got, exact, parts[1:-1])
+    single = name.startswith('single.')
+    target[name if single else base].add(got, exact, parts[1:-1], single=single)
 
 table(ours, f'System.Math ({path} path)')
 if '--crt' in sys.argv:
@@ -379,6 +437,8 @@ if '--crt' in sys.argv:
 
 failed = []
 for name, s in ours.items():
+    if name.startswith('single.') and s.worst > 1.0:
+        failed.append(f'{name} {s.worst:.3f} ulp of a Single > 1.0')
     if name in limits and s.worst > limits[name]:
         failed.append(f'{name} {s.worst:.3f} ulp > {limits[name]}')
     if name in scaled_limits and s.scaled > scaled_limits[name]:
