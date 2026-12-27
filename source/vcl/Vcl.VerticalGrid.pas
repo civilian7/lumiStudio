@@ -20,6 +20,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.Base.Controls,
   Vcl.EditTarget,
   Vcl.ActionTargets,
   System.Types,
@@ -211,6 +212,7 @@ type
     /// <summary>편집기 5종을 만들어 둔다(종류당 하나를 재사용).</summary>
     procedure CreateInplaceEditors;
     procedure EditorExit(ASender: TObject);
+    function  FinishEditor: Boolean;
     procedure EditorKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
     function  GetCells(ARow, ARecord: Integer): string;
     procedure SetCells(ARow, ARecord: Integer; const AValue: string);
@@ -357,7 +359,10 @@ type
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Resize; override;
     procedure Scrolled; override;
+    function  TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
   public
+    /// <summary>고치던 칸을 확정한다. False 면 치던 것이 값이 되지 않아 편집기가 남았다.</summary>
+    function  FinishEdit: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -1095,6 +1100,49 @@ begin
   end;
 end;
 
+function TCustomVerticalGrid.TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean;
+begin
+  { 편집기가 Enter·Esc 를 스스로 받지 않는 종류(날짜·체크)도 다른 칸처럼 확정·취소다 — 폼의 단추보다 먼저. }
+  Result := False;
+  if not IsEditing or FActiveEditor.IsModalActive then
+  begin
+    Exit;
+  end;
+
+  var LEditor := FActiveEditor as TObject;
+  if (LEditor is Vcl.Base.Controls.TControl) and Vcl.Base.Controls.TControl(LEditor).HoldsControl(AFrom) then
+  begin
+    var LKey := AKey;
+    EditorKeyDown(AFrom, LKey, AShift);
+    Result := LKey = 0;
+  end;
+end;
+
+function TCustomVerticalGrid.FinishEditor: Boolean;
+begin
+  var LEditor := FActiveEditor as TObject;
+  Result := not (LEditor is Vcl.Base.Controls.TControl) or Vcl.Base.Controls.TControl(LEditor).FinishEdit;
+end;
+
+function TCustomVerticalGrid.FinishEdit: Boolean;
+begin
+  if IsEditing and not FActiveEditor.IsModalActive then
+  begin
+    if not FinishEditor then
+    begin
+      Exit(False);
+    end;
+
+    EndEdit(True);
+    if IsEditing then
+    begin
+      Exit(False);
+    end;
+  end;
+
+  Result := inherited FinishEdit;
+end;
+
 procedure TCustomVerticalGrid.EditorKeyDown(ASender: TObject; var AKey: Word;
   AShift: TShiftState);
 begin
@@ -1102,7 +1150,11 @@ begin
     VK_RETURN:
     begin
       AKey := 0;
-      EndEdit(True);
+      { 치던 것이 값이 되지 않으면(연도를 두 자리만 친 날짜) 닫지 않는다 }
+      if FinishEditor then
+      begin
+        EndEdit(True);
+      end;
     end;
 
     VK_ESCAPE:

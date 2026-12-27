@@ -551,6 +551,8 @@ end;
 function TGridDateInplaceEdit.GetValue(out AAccepted: Boolean): string;
 begin
   AAccepted := True;
+  { 치던 숫자까지가 이 칸의 값이다 }
+  FinishTyping;
   if FIsoStored then
   begin
     Result := FormatDateTime('yyyy"-"mm"-"dd', Date) + FTimeSuffix;
@@ -580,6 +582,8 @@ end;
 
 procedure TGridDateInplaceEdit.Deactivate;
 begin
+  { 버린 편집(Esc)의 숫자가 감춰지며 확정되지 않게 }
+  DropTyped;
   Visible := False;
 end;
 

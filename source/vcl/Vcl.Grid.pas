@@ -2227,6 +2227,10 @@ type
     function  EditorHasPopup: Boolean;
     procedure IndicatorChanged(Sender: TObject);
     procedure EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    { 지금 칸을 고치는 편집기이거나 그 안의 컨트롤인가 }
+    function  EditorHolds(AControl: Vcl.Base.Controls.TControl): Boolean;
+    { 편집기가 치던 것을 값으로 확정한다(FinishEdit) }
+    function  FinishEditor: Boolean;
     procedure EditorKeyPress(Sender: TObject; var Key: Char);
     procedure MemoEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     function  GetEffectiveEditorKind(ACol: Integer): TEditorKind;
@@ -3070,6 +3074,10 @@ type
     /// <summary>받겠다고 하는 키. Esc 는 <b>쓸 일이 있을 때만</b>(찾기 판이 열려 있을 때) — 그 밖에는 대화상자의 취소로 간다.
     ///   편집 중의 Esc 는 편집기가 받는다.</summary>
     function WantKeys: TWantKeys; override;
+    { 칸 편집기가 스스로 받지 않는 Enter·Esc(날짜, 앱이 등록한 편집기)도 다른 칸처럼 확정·취소다 }
+    function TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
+    { 고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다. }
+    function FinishEdit: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -10796,6 +10804,14 @@ begin
 
   var LRowBefore := FRow;
   var LColBefore := FCol;
+
+  { 치던 것이 값이 되지 않으면(연도를 두 자리만 친 날짜) 닫지 않는다 — 되돌아온 앞의 값을 보고 다시 친다. }
+  if (Key in [VK_RETURN, VK_TAB]) and FEditing and not FinishEditor then
+  begin
+    Key := 0;
+
+    Exit;
+  end;
 
   case Key of
     VK_RETURN:
@@ -23794,6 +23810,52 @@ begin
   Message.Result := Message.Result or DLGC_WANTARROWS or DLGC_WANTCHARS or DLGC_WANTALLKEYS;
   if not FTabNavigatesOut then
     Message.Result := Message.Result or DLGC_WANTTAB;
+end;
+
+function TCustomGrid.EditorHolds(AControl: Vcl.Base.Controls.TControl): Boolean;
+begin
+  var LEditor := FActiveEditor as TObject;
+  Result := FEditing and (LEditor is Vcl.Base.Controls.TControl) and
+    Vcl.Base.Controls.TControl(LEditor).HoldsControl(AControl);
+end;
+
+function TCustomGrid.FinishEditor: Boolean;
+begin
+  var LEditor := FActiveEditor as TObject;
+  Result := not (LEditor is Vcl.Base.Controls.TControl) or Vcl.Base.Controls.TControl(LEditor).FinishEdit;
+end;
+
+function TCustomGrid.TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean;
+begin
+  Result := False;
+  if EditorHasPopup or not EditorHolds(AFrom) then
+  begin
+    Exit;
+  end;
+
+  var LKey := AKey;
+  EditorKeyDown(AFrom, LKey, AShift);
+  Result := LKey = 0;
+end;
+
+function TCustomGrid.FinishEdit: Boolean;
+begin
+  if FEditing and not EditorHasPopup then
+  begin
+    if not FinishEditor then
+    begin
+      Exit(False);
+    end;
+
+    HideEditor(True);
+    { 검증이 거부하면 편집기가 남는다 }
+    if FEditing then
+    begin
+      Exit(False);
+    end;
+  end;
+
+  Result := inherited FinishEdit;
 end;
 
 function TCustomGrid.WantKeys: TWantKeys;

@@ -434,7 +434,6 @@ type
     procedure ForgetItem(AItem: TGridPlacementItem);
     procedure HideEditor;
     function  MoveTab(AFrom: Vcl.Base.Controls.TControl; AStops: TList; ABackwards: Boolean): Boolean;
-    procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
 
     procedure PlaceChildren;
     { 디자이너가 자식을 AX, AY 에 놓았다: 그 칸으로 보낸다(그 칸의 컨트롤과는 자리를 바꾼다). 음수면 제 칸으로 되돌린다. }
@@ -468,6 +467,7 @@ type
     function  CalcBandSizes(ABands: TGridBands; ATotal: Integer): TArray<Integer>;
     function  PlacementOf(AControl: TControl): TGridPlacement;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
+    function  TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
     /// <summary>그 칸을 지금 고칠 수 있는지. 칸을 누르고 Tab 으로 도는 모든 길이 이것을 묻는다.</summary>
     function  CanEdit(AItem: TGridPlacementItem): Boolean; virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -532,6 +532,9 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+
+    /// <summary>고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다.</summary>
+    function  FinishEdit: Boolean; override;
 
     /// <summary>
     ///   컬렉션 변경 시 호출되어 자식을 재배치하고 다시 그립니다.
@@ -1782,6 +1785,11 @@ begin
         end;
 
         AKey := 0;
+        if not FEditor.FinishEdit then
+        begin
+          Exit;
+        end;
+
         var LWindow := FEditor.WindowControl;
         if Assigned(LWindow) then
         begin
@@ -1798,22 +1806,29 @@ begin
   end;
 end;
 
-procedure TCustomGridPanel.CMDialogKey(var AMsg: TCMDialogKey);
+function TCustomGridPanel.TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean;
 begin
-  { 편집기가 Enter·Esc 를 스스로 받지 않는 종류(날짜·체크)일 때 — 폼의 기본·취소 단추보다 먼저다.
-    주의: 이 메시지는 폼의 모든 자식에게 오므로 편집기가 포커스를 가진 때만 받는다. }
-  if Assigned(FEditor) and FEditor.Focused and ((AMsg.CharCode = VK_RETURN) or (AMsg.CharCode = VK_ESCAPE)) then
+  { 편집기가 Enter·Esc 를 스스로 받지 않는 종류(날짜·체크)일 때 — 폼의 기본·취소 단추보다 먼저다. }
+  Result := False;
+  if Assigned(FEditor) and FEditor.HoldsControl(AFrom) then
   begin
-    var LKey := Word(AMsg.CharCode);
-    EditorKeyDown(FEditor, LKey, []);
-    if LKey = 0 then
+    var LKey := AKey;
+    EditorKeyDown(FEditor, LKey, AShift);
+    Result := LKey = 0;
+  end;
+end;
+
+function TCustomGridPanel.FinishEdit: Boolean;
+begin
+  if Assigned(FEditor) and not EditorHasPopup then
+  begin
+    if not FEditor.FinishEdit or not EndEdit then
     begin
-      AMsg.Result := 1;
-      Exit;
+      Exit(False);
     end;
   end;
 
-  inherited;
+  Result := inherited FinishEdit;
 end;
 
 procedure TCustomGridPanel.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
