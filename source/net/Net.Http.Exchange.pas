@@ -28,6 +28,7 @@ uses
   Net.Http.Headers,
   Net.Http.Cookies,
   Net.Http.Coding,
+  Net.Http.BodyFiles,
   Net.Http.Wire;
 {$ENDREGION}
 
@@ -55,6 +56,9 @@ type
     HeadMs: Integer;
     /// <summary>본문이 이만큼 조용하면 끊는다.</summary>
     BodyMs: Integer;
+    /// <summary>본문 하나를 다 받는 시간의 합. 본문을 읽기 시작한 때부터(판정이나 100 Continue 를 기다리게 한 시간은 빼고) 센다.
+    ///   넘으면 BodyMs 처럼 끊는다. 머리 판정이 요청마다 바꿀 수 있다. 0(기본)은 없음.</summary>
+    BodyTotalMs: Integer;
     /// <summary>다음 요청을 기다리는 시간.</summary>
     IdleMs: Integer;
     /// <summary>답 한 조각(64 KiB)이 나가는 데 드는 시간.</summary>
@@ -77,11 +81,12 @@ type
     ServerName: string;
     /// <summary>처리기의 예외 글을 500 의 본문에 싣는다. 개발할 때만.</summary>
     ExposeErrors: Boolean;
-    /// <summary>큰 파트를 두는 폴더. 비면 시스템의 임시 폴더 아래.</summary>
+    /// <summary>큰 파트와, 파일로 받기로 한 본문을 두는 폴더. 없으면 만든다. 비면 시스템의 임시 폴더 아래.</summary>
     UploadFolder: string;
     /// <summary>파트가 이보다 크면 파일로 받는다.</summary>
     UploadMemoryBytes: Integer;
-    /// <summary>참이면 요청이 끝나도 임시 파일을 지우지 않는다.</summary>
+    /// <summary>참이면 요청이 끝나도 파트의 임시 파일을 지우지 않는다. 파일로 받은 본문(Request.BodyFile)은 이것과 상관없이
+    ///   지워진다. 그것은 KeepBodyFile 로 옮긴다.</summary>
     KeepUploads: Boolean;
     class function Default: THttpServerOptions; static;
   end;
@@ -115,6 +120,8 @@ type
   private
     { empty, or one: every request of a connection holds the same }
     FSecurity: TArray<TNetSecurity>;
+    { of BodyFile }
+    FFileSize: Int64;
   public
     /// <summary>대문자.</summary>
     Method: string;
@@ -135,8 +142,11 @@ type
     /// <summary>모르면(없거나 chunked) -1.</summary>
     ContentLength: Int64;
     BodyKind: THttpBodyKind;
-    /// <summary>받은 바이트 그대로. multipart 면 비어 있다.</summary>
+    /// <summary>받은 바이트 그대로. multipart 이거나 파일로 받았으면 비어 있다.</summary>
     Body: TBytes;
+    /// <summary>본문이 있는 파일. 머리 판정이 BodyToFile 을 불렀을 때만 있고, 아니면 빈 글이다. 받은 그대로라 Content-Encoding 도
+    ///   풀지 않았다. 크기는 BodySize. 요청이 끝나면 지워지므로 남기려면 Context.KeepBodyFile 로 옮긴다.</summary>
+    BodyFile: string;
     Parts: TArray<THttpPart>;
     Peer: TNetAddress;
     /// <summary>연결의 번호. 프로세스에서 겹치지 않는다.</summary>
@@ -156,9 +166,10 @@ type
     function Cookies: TNameValues;
     /// <summary>폼의 값들: URL 인코딩 폼이거나, multipart 의 파일이 아닌 파트.</summary>
     function Form: TNameValues;
-    /// <summary>본문을 UTF-8 글로. 폼이어도 받은 그대로다. multipart 면 빈 글.</summary>
+    /// <summary>본문을 UTF-8 글로. 폼이어도 받은 그대로다. multipart 면 빈 글. 파일로 받았으면 예외다: 다 읽어
+    ///   들이지 않으려고 파일로 받은 것이다.</summary>
     function BodyText: string;
-    /// <summary>본문의 크기. multipart 면 파트의 합.</summary>
+    /// <summary>본문의 크기. 파일로 받은 본문도 센다. multipart 면 파트의 합.</summary>
     function BodySize: Int64;
     function FindPart(const AName: string; out APart: THttpPart): Boolean;
     /// <summary>Host 헤더의 이름(IPv6 은 대괄호째).</summary>
@@ -188,6 +199,8 @@ type
     function Finish(AContext: THttpContext): Boolean; virtual; abstract;
     /// <summary>거짓 뒤에 답할 상태. 보낸 쪽의 잘못이면 400.</summary>
     function FailStatus: Integer; virtual;
+    /// <summary>파일로 갈 다음 조각. nil 이면 아직 없다. ALast 는 Finish 뒤에: 남은 것 모두.</summary>
+    function TakePiece(ALast: Boolean): TBytes; virtual;
   end;
 
   /// <summary>업그레이드한 연결을 맡는 쪽. 모두 그 연결의 통지로 불린다. 연결이 끝나면 라이브러리가 해제한다.</summary>
@@ -211,6 +224,8 @@ type
   public
     Options: THttpServerOptions;
     ServerPort: Word;
+    { nil: ordinary files }
+    MakesBodyStream: TBodyStreamMaker;
     { somebody wants to hear of the end of every request }
     TellsEnds: Boolean;
   end;
@@ -413,6 +428,15 @@ type
     Refusal: THttpRefusal;
     { what the judge allowed }
     BodyLimit: Int64;
+    BodyTotalMs: Integer;
+    { the folder it named, also for the parts of a form }
+    BodyFolder: string;
+    { where the body goes if it goes to a file; nil: to memory }
+    BodyStore: TBodyFile;
+    { pieces that the notice lane has not written yet; both lanes count }
+    PiecesLeft: Integer;
+    { other than 0: the disk failed, and this is the answer }
+    StoreStatus: Integer;
     HeldBytes: Int64;
     { ready: set in the protocol lane when the code of the reply came }
     Ready: Boolean;
@@ -443,6 +467,10 @@ type
     TempFiles: TArray<string>;
     { the server's }
     procedure Refuse(const ARefusal: THttpRefusal);
+    { the whole body is in its file: the request says so }
+    procedure ShowBodyFile;
+    { False: the file could not be deleted }
+    function DropBodyFile: Boolean;
     { nobody answered and nobody will }
     function IsUnanswered: Boolean;
     procedure FailWith(AFault: Exception);
@@ -462,6 +490,10 @@ type
     RoutePattern: string;
     constructor Create(AConnection: THttpConnection; ANumber: Integer);
     destructor Destroy; override;
+    /// <summary>파일로 받은 본문을 ATarget 으로 옮긴다. 같은 볼륨이면 이름만 바꾸고, 아니면 복사한다. 참이면 옮겼고 이제 부른 쪽의
+    ///   것이다(Request.BodyFile 도 새 자리). 거짓이면 그대로다: 파일로 받지 않았거나, ATarget 이 이미 있거나(덮어쓰지 않는다),
+    ///   폴더가 없거나, 요청이 이미 끝났다. 처리기, OnDone, 나중에 답하는 스레드에서 부른다.</summary>
+    function KeepBodyFile(const ATarget: string): Boolean;
     /// <summary>처리기가 돌아간 뒤에 답하겠다. 이미 답했으면 닫힌 표다.</summary>
     function Defer: TDeferredReply;
     /// <summary>머리가 나가기 직전에. 건 순서의 거꾸로 불린다. 응답의 상태와 헤더를 고칠 수 있다. 답하는 스레드에서 돈다.</summary>
@@ -487,6 +519,9 @@ const
   wkCloseIdle = 7;
   wkCloseIdleServed = 8;
   wkDrain = 9;
+  { the disk has caught up }
+  wkStored = 10;
+  wkStoreFailed = 11;
   NumberMask = $7FFFFFF;
 
 function WakeCode(ANumber, AKind: Integer): Integer; inline;
@@ -598,6 +633,7 @@ begin
   Result.MaxConnections := 10000;
   Result.HeadMs := 30000;
   Result.BodyMs := 30000;
+  Result.BodyTotalMs := 0;
   Result.IdleMs := 60000;
   Result.SendMs := 60000;
   Result.LingerMs := 5000;
@@ -704,12 +740,14 @@ end;
 
 function THttpRequest.BodyText: string;
 begin
+  if BodyFile <> '' then
+    raise ENetError.Create('HTTP: the body is in a file (Request.BodyFile)');
   Result := Utf8ToText(PByte(Pointer(Body)), Length(Body));
 end;
 
 function THttpRequest.BodySize: Int64;
 begin
-  Result := Length(Body);
+  Result := Length(Body) + FFileSize;
   for var Part in Parts do
     Inc(Result, Part.Size);
 end;
@@ -788,6 +826,11 @@ end;
 function TBodyCollector.FailStatus: Integer;
 begin
   Result := 400;
+end;
+
+function TBodyCollector.TakePiece(ALast: Boolean): TBytes;
+begin
+  Result := nil;
 end;
 
 { TLinkTaker }
@@ -1155,6 +1198,7 @@ end;
 destructor THttpContext.Destroy;
 begin
   ReleaseSource;
+  BodyStore.Free;
   Successor.Free;
   Taker.Free;
   Connection.Drop;
@@ -1214,7 +1258,26 @@ end;
 
 function THttpContext.HasDoneWork: Boolean;
 begin
-  Result := Connection.Rules.TellsEnds or (FDoneHooks <> nil) or (FSource <> nil) or (TempFiles <> nil);
+  Result := Connection.Rules.TellsEnds or (FDoneHooks <> nil) or (FSource <> nil) or (TempFiles <> nil)
+    or (BodyStore <> nil);
+end;
+
+procedure THttpContext.ShowBodyFile;
+begin
+  Request.BodyFile := BodyStore.FileName;
+  Request.FFileSize := BodyStore.Size;
+end;
+
+function THttpContext.DropBodyFile: Boolean;
+begin
+  Result := (BodyStore = nil) or BodyStore.Drop;
+end;
+
+function THttpContext.KeepBodyFile(const ATarget: string): Boolean;
+begin
+  Result := (Request.BodyFile <> '') and BodyStore.MoveTo(ATarget);
+  if Result then
+    Request.BodyFile := ATarget;
 end;
 
 function THttpContext.GetItem(const AName: string): TValue;

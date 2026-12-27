@@ -11,6 +11,9 @@
   has left (Flushed). That gives the back-pressure for bodies of any size, the time limit of a reader that does not
   read, and the moment at which a reply is over.
 
+  A body that goes to a file is cut into pieces here, and the notice lane writes them: a piece on its way counts like
+  any other notice, so a slow disk stops the reading, and the protocol never waits for it.
+
   One limit runs at a time, chosen by what the connection is waiting for (Phase); while a handler works none does. }
 
 interface
@@ -32,12 +35,14 @@ uses
   Net.Http.Headers,
   Net.Http.Wire,
   Net.Http.Exchange,
+  Net.Http.BodyFiles,
   Net.Http.Router,
   Net.Http.Files;
 {$ENDREGION}
 
 type
-  THttpNoticeKind = (hnOpened, hnJudge, hnRefused, hnRequest, hnPiece, hnDone, hnCut, hnEventsOver, hnSwitched);
+  THttpNoticeKind = (hnOpened, hnJudge, hnRefused, hnRequest, hnPiece, hnDone, hnCut, hnEventsOver, hnSwitched,
+    hnStore);
 
   { it holds its context (or, for hnOpened, the connection) until it has been handled }
   THttpNotice = class(TNetNotice)
@@ -100,6 +105,10 @@ type
       FRefused: Boolean;
       { when discarding ends at the latest; 0 until the refusal has left }
       FDiscardUntil: Int64;
+      { when the body that is being read has to be there; 0: no limit, or its clock has not begun }
+      FBodyUntil: Int64;
+      { the limit that runs is that one, not the one of silence }
+      FTotalRuns: Boolean;
       { a stop has come while a refused body was thrown away, and nobody else will close }
       FCloseWaits: Boolean;
       { the input can no longer be told apart }
@@ -123,6 +132,7 @@ type
     procedure StopReading;
     function AdmitNext(var AOutput: TNetOutput): Boolean;
     procedure StartBody(AContext: THttpContext; var AOutput: TNetOutput);
+    procedure EmitPiece(AContext: THttpContext; const APiece: TBytes; var AOutput: TNetOutput);
     procedure BodyEnded(var AOutput: TNetOutput);
     procedure Stash(AData: PByte; ACount: Integer; var AOutput: TNetOutput);
     procedure GoOn(var AOutput: TNetOutput);
@@ -152,13 +162,23 @@ type
 
   /// <summary>본문을 받기 전의 판정. 고치지 않으면 통과다.</summary>
   THttpJudgement = record
-    /// <summary>이 요청의 본문 한도. 처음 값은 라우트의 것, 없으면 서버의 것이다.</summary>
+    /// <summary>이 요청의 본문 한도. 처음 값은 라우트의 것, 없으면 서버의 것이다. 줄여도 되고 그보다 늘려도 된다. 0 은 한도
+    ///   없음. 길이를 적지 않은(chunked) 본문은 넘는 순간 413 이다.</summary>
     MaxBodyBytes: Int64;
+    /// <summary>이 요청의 본문을 다 받는 시간의 합. 처음 값은 서버의 것, 0 은 없음.</summary>
+    BodyTotalMs: Integer;
     /// <summary>0 이면 통과.</summary>
     RefusedStatus: Integer;
     RefusedText: string;
+    ToFile: Boolean;
+    Folder: string;
     /// <summary>본문을 받지 않고 거절한다. 상태는 400 부터 599. 답하고 연결을 닫는다. 헤더는 Context.Reply 에 적는다.</summary>
     procedure Refuse(AStatus: Integer; const AText: string = '');
+    /// <summary>본문을 메모리에 모으지 않고 오는 대로 파일에 쓴다. 처리기는 Request.BodyFile 을 본다. AFolder 는 있어야 하고(없으면
+    ///   500), 비면 UploadFolder, 그것도 비면 임시 폴더 아래다. 디스크가 차면 507. 폼은 폼으로 받는다: multipart 의 큰 파트는
+    ///   이 폴더로 가고, URL 인코딩 폼은 UploadMemoryBytes 까지만 폼이며 그보다 크거나 값이 하나도 없으면 파일이다
+    ///   (BodyKind 가 hbBytes 가 된다).</summary>
+    procedure BodyToFile(const AFolder: string = '');
   end;
 
   THttpJudgeEvent = reference to procedure(AContext: THttpContext; var AJudgement: THttpJudgement);
@@ -191,6 +211,10 @@ type
     procedure Opened(ALink: TNetLink; AConnection: THttpConnection);
     procedure LinkEnded(ALink: TNetLink; const AError: TNetError);
     procedure Judge(AContext: THttpContext);
+    function OpenStore(AContext: THttpContext): Boolean;
+    procedure Store(AContext: THttpContext; const APiece: TBytes);
+    procedure StoreFailed(AContext: THttpContext; AFault: Exception);
+    procedure Tell(AContext: THttpContext; AFault: Exception);
     procedure Refused(AContext: THttpContext);
     procedure Serve(AContext: THttpContext);
     procedure RequestEnded(AContext: THttpContext; ASent: Boolean);
@@ -207,8 +231,8 @@ type
     /// <summary>받은 연결마다 HTTP 아래에 깔 프로토콜을 만든다. 없으면 평문이다. https 는 Net.Tls.Link 의
     /// TTlsAcceptor 를 서버보다 오래 두고 그 NewProtocol 을 건다. 인증서는 도는 중에 그 Replace 로 바꾼다.</summary>
     OnLowerProtocol: TProtocolFactory;
-    /// <summary>본문이 있는 요청의 머리가 왔다. 요청마다 한 번, 100 Continue 보다 먼저. 본문이 없는 요청과 한도를 넘는 길이는 오지
-    ///   않는다. 예외를 던지면 거절이다.</summary>
+    /// <summary>본문이 있는 요청의 머리가 왔다. 요청마다 한 번, 100 Continue 보다 먼저. 본문이 없는 요청(Content-Length: 0 도)은 오지
+    ///   않는다. 길이가 한도를 넘는 요청도 온다: 여기서 한도를 늘리지 않으면 413 이다. 예외를 던지면 거절이다.</summary>
     property OnJudge: THttpJudgeEvent read FOnJudge write FOnJudge;
     /// <summary>정하면 라우터 대신 모든 온전한 요청을 이 처리기가 받는다.</summary>
     property OnRequest: THttpHandler read FOnRequest write FOnRequest;
@@ -220,6 +244,8 @@ type
     OnRefused: THttpRefusedEvent;
     /// <summary>처리기나 훅이 상태 없는 예외를 던졌다. 상대는 500 만 받으므로 기록은 여기서 한다.</summary>
     OnFault: THttpFaultEvent;
+    /// <summary>파일로 받는 본문의 스트림을 대신 만든다. 시험에서 느리거나 가득 찬 디스크를 흉내 낼 때 쓴다. 없으면 NewBodyStream.</summary>
+    OnBodyStream: TBodyStreamMaker;
     OnConnectionOpened: THttpPeerEvent;
     /// <summary>모든 요청의 끝을 알린 뒤에. AError 는 어떻게 끝났는가(제대로 닫혔으면 Ok).</summary>
     OnConnectionClosed: THttpPeerEndEvent;
@@ -520,6 +546,7 @@ begin
   Request.BodyKind := BodyKindOf(AHead);
   Context.ContinueOwed := AHead.ExpectsContinue and (AHead.MinorVersion > 0);
   Context.BodyLimit := FOptions.MaxBodyBytes;
+  Context.BodyTotalMs := FOptions.BodyTotalMs;
 end;
 
 { what the reader said last }
@@ -550,7 +577,9 @@ begin
             RefuseLast(FReading, FCollector.FailStatus, 'the body cannot be read', AOutput);
             if FNoMore then
               Exit;
-          end;
+          end
+          else if FCollector <> nil then
+            EmitPiece(FReading, FCollector.TakePiece(False), AOutput);
         end;
       weEnd:
         if FReading <> nil then
@@ -608,6 +637,17 @@ begin
     FLast.Tunnel := True;
 end;
 
+procedure THttpServerProtocol.EmitPiece(AContext: THttpContext; const APiece: TBytes; var AOutput: TNetOutput);
+begin
+  if APiece = nil then
+    Exit;
+  TInterlocked.Increment(AContext.PiecesLeft);
+  var Notice := THttpNotice.Create(hnStore, AContext);
+  Notice.Data := APiece;
+  Inc(Notice.Cost, Length(APiece));
+  AOutput.Emit(Notice);
+end;
+
 procedure THttpServerProtocol.BodyEnded(var AOutput: TNetOutput);
 begin
   var Context := FReading;
@@ -617,6 +657,8 @@ begin
     RefuseLast(Context, FCollector.FailStatus, 'the body cannot be read', AOutput);
     Exit;
   end;
+  if FCollector <> nil then
+    EmitPiece(Context, FCollector.TakePiece(True), AOutput);
   FreeAndNil(FCollector);
   FReading := nil;
   Context.Stage := hsComplete;
@@ -672,9 +714,10 @@ begin
 
   AContext.Stage := hsReading;
   FReading := AContext;
+  FBodyUntil := 0;
   if AContext.Request.BodyKind <> hbNone then
   begin
-    FCollector := NewBodyCollector(AContext.Request, FOptions^);
+    FCollector := NewBodyCollector(AContext);
     if FCollector = nil then
     begin
       RefuseLast(AContext, 400, 'multipart/form-data without a usable boundary', AOutput);
@@ -1040,7 +1083,7 @@ begin
     Exit;
   var Context: THttpContext := nil;
   var Kind := -ACode and 15;
-  if Kind < wkCloseIdle then
+  if (Kind < wkCloseIdle) or (Kind >= wkStored) then
   begin
     Context := FindOwed(-ACode shr 4);
     if Context = nil then
@@ -1092,6 +1135,16 @@ begin
       Context.EventsEnded := True;
     wkJudged:
       StartBody(Context, AOutput);
+    wkStored:
+      { the peer was not heard while the disk was behind: its silence begins now }
+      FMoved := FMoved or ((Context = FReading) and not FWriting);
+    wkStoreFailed:
+      { otherwise its request is on its way to the handler, which will not get it, or it was refused already }
+      if Context = FReading then
+      begin
+        RefuseLast(Context, Context.StoreStatus, 'the body could not be stored', AOutput);
+        SkipRest(AOutput);
+      end;
     wkCloseIdle, wkCloseIdleServed, wkDrain:
       if IsWaiting and ((Kind <> wkCloseIdleServed) or FConnection.Served) then
       begin
@@ -1139,7 +1192,22 @@ begin
   else if (FReading <> nil) and not FReader.Paused then
   begin
     Wanted := tpBody;
-    LimitMs := FOptions.BodyMs;
+    { while the disk is behind it is not the peer who is silent }
+    if TInterlocked.Add(FReading.PiecesLeft, 0) = 0 then
+      LimitMs := FOptions.BodyMs;
+    { nor can it send what it has not been asked for }
+    if (FBodyUntil = 0) and (FReading.BodyTotalMs > 0) and not FReading.ContinueOwed then
+      FBodyUntil := TDeadlineWheel.Now + FReading.BodyTotalMs;
+    FTotalRuns := False;
+    if FBodyUntil <> 0 then
+    begin
+      var Left := Integer(FBodyUntil - TDeadlineWheel.Now);
+      if Left < 1 then
+        Left := 1;
+      FTotalRuns := (LimitMs <= 0) or (Left < LimitMs);
+      if FTotalRuns then
+        LimitMs := Left;
+    end;
   end
   else if CanRead and not FReader.Idle then
   begin
@@ -1165,7 +1233,7 @@ const
     'the body of a request stopped coming', 'the rest of a refused body did not come or did not end', 'the peer does not take the reply');
 begin
   { nothing is said to the peer: whoever is late here is often not listening either }
-  AOutput.Fail(nfTimeout, What[FPhase]);
+  AOutput.Fail(nfTimeout, if (FPhase = tpBody) and FTotalRuns then 'the body of a request took too long' else What[FPhase]);
 end;
 
 procedure THttpServerProtocol.Closed(const AError: TNetError);
@@ -1186,6 +1254,12 @@ begin
     raise ENetError.CreateFmt('HTTP: %d does not refuse a request', [AStatus]);
   RefusedStatus := AStatus;
   RefusedText := AText;
+end;
+
+procedure THttpJudgement.BodyToFile(const AFolder: string);
+begin
+  ToFile := True;
+  Folder := AFolder;
 end;
 
 { THttpServer }
@@ -1230,6 +1304,7 @@ begin
     raise ENetError.Create('HTTP: DiscardMs has to be a limit');
   var Fresh := THttpRules.Create;
   Fresh.Options := Options;
+  Fresh.MakesBodyStream := OnBodyStream;
   Fresh.TellsEnds := Assigned(FOnRequestEnd);
   FListener.Links.Options.ConnectMs := Options.HandshakeMs;
   FListener.Links.Options.CloseMs := Options.LingerMs;
@@ -1367,6 +1442,8 @@ begin
       Serve(Context);
     hnPiece:
       Context.MakePiece;
+    hnStore:
+      Store(Context, Notice.Data);
     hnDone:
       RequestEnded(Context, True);
     hnCut:
@@ -1404,16 +1481,66 @@ begin
     Connection.Taker.Writable(ALink);
 end;
 
-procedure THttpServer.Fault(AContext: THttpContext; AFault: Exception);
+procedure THttpServer.Tell(AContext: THttpContext; AFault: Exception);
 begin
-  if Assigned(OnFault) and not (AFault is EHttpStatus) then
+  if Assigned(OnFault) then
     try
       OnFault(AContext, AFault);
     except
       { the hook's own fault must not cost the peer its 500 }
       on Exception do;
     end;
+end;
+
+procedure THttpServer.Fault(AContext: THttpContext; AFault: Exception);
+begin
+  if not (AFault is EHttpStatus) then
+    Tell(AContext, AFault);
   AContext.FailWith(AFault);
+end;
+
+{ the disk's fault: for the log what it was, for the peer a status }
+procedure THttpServer.StoreFailed(AContext: THttpContext; AFault: Exception);
+begin
+  AContext.StoreStatus := if (AFault is EBodyFile) and EBodyFile(AFault).IsFull then 507 else 500;
+  AContext.DropBodyFile;
+  Tell(AContext, AFault);
+end;
+
+{ before the body is asked for or read: a folder that is missing shows here }
+function THttpServer.OpenStore(AContext: THttpContext): Boolean;
+begin
+  try
+    var Rules := AContext.Connection.Rules;
+    AContext.BodyStore := TBodyFile.Create(BodyFolder(AContext.BodyFolder, Rules.Options.UploadFolder),
+      Rules.MakesBodyStream);
+    { a form may stay in memory }
+    if AContext.Request.BodyKind = hbBytes then
+      AContext.BodyStore.Open;
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      StoreFailed(AContext, E);
+      Result := False;
+    end;
+  end;
+end;
+
+procedure THttpServer.Store(AContext: THttpContext; const APiece: TBytes);
+begin
+  if AContext.StoreStatus = 0 then
+    try
+      AContext.BodyStore.Write(APiece);
+    except
+      on E: Exception do
+      begin
+        StoreFailed(AContext, E);
+        AContext.Connection.Link.Send(nil, WakeCode(AContext.Number, wkStoreFailed));
+      end;
+    end;
+  if TInterlocked.Decrement(AContext.PiecesLeft) = 0 then
+    AContext.Connection.Link.Send(nil, WakeCode(AContext.Number, wkStored));
 end;
 
 procedure THttpServer.Judge(AContext: THttpContext);
@@ -1428,6 +1555,9 @@ begin
   Judgement.MaxBodyBytes := AContext.BodyLimit;
   Judgement.RefusedStatus := 0;
   Judgement.RefusedText := '';
+  Judgement.BodyTotalMs := AContext.BodyTotalMs;
+  Judgement.ToFile := False;
+  Judgement.Folder := '';
   if not Assigned(FOnRequest) and FRouter.HasLimits then
   begin
     var Limit := FRouter.BodyLimitOf(AContext.Request);
@@ -1438,8 +1568,8 @@ begin
   { whatever is answered from here on is a refusal }
   AContext.Unread := True;
   var Length := AContext.Request.ContentLength;
-  Refusal.ByApp := (Judgement.MaxBodyBytes <= 0) or (Length <= Judgement.MaxBodyBytes);
-  if Refusal.ByApp and Assigned(FOnJudge) then
+  Refusal.ByApp := True;
+  if Assigned(FOnJudge) then
     try
       FOnJudge(AContext, Judgement);
       if AContext.Reply.Sent then
@@ -1467,6 +1597,15 @@ begin
     Judgement.RefusedStatus := 413;
     Refusal.ByApp := False;
   end;
+  if (Judgement.RefusedStatus = 0) and Judgement.ToFile then
+  begin
+    AContext.BodyFolder := Judgement.Folder;
+    if (AContext.Request.BodyKind <> hbParts) and not OpenStore(AContext) then
+    begin
+      Judgement.RefusedStatus := AContext.StoreStatus;
+      Refusal.ByApp := False;
+    end;
+  end;
   if Judgement.RefusedStatus <> 0 then
   begin
     Refusal.Status := Judgement.RefusedStatus;
@@ -1478,6 +1617,7 @@ begin
 
   AContext.Unread := False;
   AContext.BodyLimit := Judgement.MaxBodyBytes;
+  AContext.BodyTotalMs := Judgement.BodyTotalMs;
   Connection.Link.Send(nil, WakeCode(AContext.Number, wkJudged));
 end;
 
@@ -1487,6 +1627,8 @@ begin
   AContext.Request.ConnectionId := AContext.Connection.Link.Id;
   AContext.Request.ServerPort := Port;
   var Refusal := AContext.Refusal;
+  { its place on the disk is not needed until the answer has left }
+  AContext.DropBodyFile;
   try
     if Assigned(OnRefused) then
       OnRefused(AContext, Refusal);
@@ -1500,6 +1642,26 @@ end;
 
 procedure THttpServer.Serve(AContext: THttpContext);
 begin
+  if (AContext.BodyStore <> nil) and (AContext.Request.BodyKind = hbBytes) and (AContext.StoreStatus = 0) then
+    try
+      { nothing came of one that might have been a form }
+      AContext.BodyStore.Open;
+      AContext.BodyStore.Close;
+      AContext.ShowBodyFile;
+    except
+      on E: Exception do
+        StoreFailed(AContext, E);
+    end;
+  if AContext.StoreStatus <> 0 then
+  begin
+    { the last piece did it: the protocol had already sent the request on }
+    AContext.Refusal.Status := AContext.StoreStatus;
+    AContext.Refusal.Text := 'the body could not be stored';
+    AContext.Refusal.ByApp := False;
+    Refused(AContext);
+    Exit;
+  end;
+
   AContext.Request.Peer := AContext.Connection.Peer;
   AContext.Request.ConnectionId := AContext.Connection.Link.Id;
   AContext.Request.ServerPort := Port;
@@ -1520,7 +1682,18 @@ procedure THttpServer.RequestEnded(AContext: THttpContext; ASent: Boolean);
 var
   Ended: THttpEnd;
 begin
-  if AContext.Finish(ASent, Ended) and Assigned(FOnRequestEnd) then
+  if not AContext.Finish(ASent, Ended) then
+    Exit;
+  if not AContext.DropBodyFile then
+  begin
+    var Left := EBodyFile.Create(AContext.BodyStore.FileName + ': still open somewhere, so it could not be deleted');
+    try
+      Tell(AContext, Left);
+    finally
+      Left.Free;
+    end;
+  end;
+  if Assigned(FOnRequestEnd) then
     try
       FOnRequestEnd(AContext, Ended);
     except

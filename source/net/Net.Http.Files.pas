@@ -17,6 +17,7 @@ uses
   Net.Text,
   Net.Url,
   Net.Http.Exchange,
+  Net.Http.BodyFiles,
   Net.Http.Router,
   Net.Http.Multipart;
 {$ENDREGION}
@@ -44,11 +45,30 @@ type
     function Finish(AContext: THttpContext): Boolean; override;
   end;
 
+  /// <summary>파일로 갈 본문을 조각으로 나눈다. 쓰는 것은 통지 줄이다. 폼일 수 있으면 AFormBytes 까지는 메모리에 둔다: 그 안에
+  ///   끝난 폼은 폼이고, 넘으면 타입이 무엇이라 해도 파일이다.</summary>
+  TFileCollector = class(TBodyCollector)
+  strict private
+    const
+      PieceBytes = 256 * 1024;
+    var
+      FBytes: TBytes;
+      FCount: Integer;
+      { 0: it goes to the file from the first piece on }
+      FFormBytes: Integer;
+  public
+    constructor Create(AFormBytes: Integer);
+    function Take(AData: PByte; ACount: Integer): Boolean; override;
+    function Finish(AContext: THttpContext): Boolean; override;
+    function TakePiece(ALast: Boolean): TBytes; override;
+  end;
+
   /// <summary>multipart 폼을 파트로 나눠 받는다. 큰 파트는 파일로 간다.</summary>
   TFormCollector = class(TBodyCollector)
   strict private
     FReader: TMultipartReader;
     FFolder: string;
+    FNamedFolder: string;
     FMemoryBytes: Integer;
     FParts: TArray<THttpPart>;
     FPartCount: Integer;
@@ -61,7 +81,8 @@ type
     procedure OpenFile;
     procedure EndPart;
   public
-    constructor Create(const ABoundary, AFolder: string; AMemoryBytes: Integer);
+    /// <param name="ANamedFolder">머리 판정이 이 요청에 정한 폴더. AFolder 보다 먼저다.</param>
+    constructor Create(const ABoundary, ANamedFolder, AFolder: string; AMemoryBytes: Integer);
     destructor Destroy; override;
     function Take(AData: PByte; ACount: Integer): Boolean; override;
     function Finish(AContext: THttpContext): Boolean; override;
@@ -69,7 +90,7 @@ type
   end;
 
 /// <summary>본문을 받을 것. multipart 인데 경계가 없거나 잘못되었으면 nil.</summary>
-function NewBodyCollector(const ARequest: THttpRequest; const AOptions: THttpServerOptions): TBodyCollector;
+function NewBodyCollector(AContext: THttpContext): TBodyCollector;
 
 /// <summary>Range 헤더의 값을 크기 ASize 의 파일에 맞춰 읽는다. 범위 하나만 안다. 여럿이거나 읽을 수 없으면 전체다.</summary>
 function ReadByteRange(const AText: string; ASize: Int64): TByteRange;
@@ -217,12 +238,67 @@ begin
   Result := True;
 end;
 
+{ TFileCollector }
+
+constructor TFileCollector.Create(AFormBytes: Integer);
+begin
+  inherited Create;
+  FFormBytes := AFormBytes;
+end;
+
+function TFileCollector.Take(AData: PByte; ACount: Integer): Boolean;
+begin
+  if FCount + ACount > Length(FBytes) then
+  begin
+    var Room := (FCount + ACount) * 2;
+    { a piece never gets larger, and it is given away soon }
+    if (FFormBytes = 0) and (Room > PieceBytes + ACount) then
+      Room := PieceBytes + ACount;
+    SetLength(FBytes, Room);
+  end;
+  Move(AData^, FBytes[FCount], ACount);
+  Inc(FCount, ACount);
+  if FCount > FFormBytes then
+    FFormBytes := 0;
+  Result := True;
+end;
+
+function TFileCollector.Finish(AContext: THttpContext): Boolean;
+begin
+  Result := True;
+  if AContext.Request.BodyKind <> hbForm then
+    Exit;
+  if FFormBytes > 0 then
+  begin
+    AContext.Request.Body := Copy(FBytes, 0, FCount);
+    if AContext.Request.Form.Count > 0 then
+    begin
+      FCount := 0;
+      Exit;
+    end;
+    AContext.Request.Body := nil;
+  end;
+  { called a form, and none: what the asker wanted is a file }
+  AContext.Request.BodyKind := hbBytes;
+end;
+
+function TFileCollector.TakePiece(ALast: Boolean): TBytes;
+begin
+  if (FCount = 0) or (not ALast and ((FFormBytes > 0) or (FCount < PieceBytes))) then
+    Exit(nil);
+  Result := FBytes;
+  FBytes := nil;
+  SetLength(Result, FCount);
+  FCount := 0;
+end;
+
 { TFormCollector }
 
-constructor TFormCollector.Create(const ABoundary, AFolder: string; AMemoryBytes: Integer);
+constructor TFormCollector.Create(const ABoundary, ANamedFolder, AFolder: string; AMemoryBytes: Integer);
 begin
   inherited Create;
   FReader := TMultipartReader.Create(ABoundary);
+  FNamedFolder := ANamedFolder;
   FFolder := AFolder;
   FMemoryBytes := AMemoryBytes;
 end;
@@ -244,13 +320,8 @@ end;
 
 procedure TFormCollector.OpenFile;
 begin
-  var Folder := FFolder;
-  if Folder = '' then
-    Folder := TPath.Combine(TPath.GetTempPath, 'lumi-uploads');
-  ForceDirectories(Folder);
-  { nothing of the peer's is in the name }
-  var FileName := TPath.Combine(Folder, 'upload-' + TGUID.NewGuid.ToString.Trim(['{', '}']) + '.tmp');
-  FFile := TFileStream.Create(FileName, fmCreate or fmShareDenyWrite);
+  var FileName := NewBodyFileName(BodyFolder(FNamedFolder, FFolder));
+  FFile := NewBodyStream(FileName);
   FFiles := FFiles + [FileName];
   FParts[FPartCount - 1].TempFile := FileName;
   if FBuffered > 0 then
@@ -339,15 +410,21 @@ begin
   FFiles := nil;
 end;
 
-function NewBodyCollector(const ARequest: THttpRequest; const AOptions: THttpServerOptions): TBodyCollector;
+function NewBodyCollector(AContext: THttpContext): TBodyCollector;
 var
   Boundary: string;
 begin
-  if ARequest.BodyKind <> hbParts then
-    Exit(TMemoryCollector.Create(ARequest.ContentLength));
-  if not TryGetMultipartBoundary(ARequest.Headers['Content-Type'], Boundary) then
+  var Request: ^THttpRequest := @AContext.Request;
+  var Options: PHttpServerOptions := @AContext.Connection.Rules.Options;
+  if Request.BodyKind <> hbParts then
+  begin
+    if AContext.BodyStore = nil then
+      Exit(TMemoryCollector.Create(Request.ContentLength));
+    Exit(TFileCollector.Create(if Request.BodyKind = hbForm then Options.UploadMemoryBytes else 0));
+  end;
+  if not TryGetMultipartBoundary(Request.Headers['Content-Type'], Boundary) then
     Exit(nil);
-  Result := TFormCollector.Create(Boundary, AOptions.UploadFolder, AOptions.UploadMemoryBytes);
+  Result := TFormCollector.Create(Boundary, AContext.BodyFolder, Options.UploadFolder, Options.UploadMemoryBytes);
 end;
 
 { ranges and validators }
