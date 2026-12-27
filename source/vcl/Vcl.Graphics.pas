@@ -231,6 +231,7 @@ type
     procedure SetColor(AValue: TColor);
     procedure SetWidth(AValue: Integer);
     procedure SetStyle(AValue: TPenStyle);
+    procedure SetMode(AValue: TPenMode);
     function GetHandle: HPEN;
     procedure SetHandle(AValue: HPEN);
     procedure Changed;
@@ -244,7 +245,9 @@ type
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   published
     property Color: TColor read FColor write SetColor default clBlack;
-    property Mode: TPenMode read FMode write FMode default pmCopy;
+    { how what the pen draws, and the inside a shape fills, joins the points that are there: a second pmNotXor takes
+      the first away }
+    property Mode: TPenMode read FMode write SetMode default pmCopy;
     property Style: TPenStyle read FStyle write SetStyle default psSolid;
     property Width: Integer read FWidth write SetWidth default 1;
   end;
@@ -259,8 +262,11 @@ type
     FBrush: TBrush;
     FPen: TPen;
     FFontHandle: HFONT;
-    FSelecting: Boolean;
-    FSelected: Boolean;
+    { whether the device context has Font, Brush and Pen as they are now. Each is put on once after a change: an object
+      the caller selects itself stays until then }
+    FFontIsOn: Boolean;
+    FBrushIsOn: Boolean;
+    FPenIsOn: Boolean;
     FPenPos: TPoint;
     FCopyMode: TCopyMode;
     FOnChange: TNotifyEvent;
@@ -279,7 +285,12 @@ type
     procedure CreateHandle; virtual;
     procedure RequiredState;
     procedure ReleaseFont;
-    procedure SetSelecting(AValue: Boolean);
+    { off the device context, before their GDI objects go }
+    procedure TakeBrushOff;
+    procedure TakePenOff;
+    { the device context as it is, without Font, Brush and Pen put on it: for who swaps it, compares it or copies
+      pictures }
+    function DeviceContext: HDC;
     { something was drawn (Delphi): a bitmap tells who holds it, through its own OnChange }
     procedure Changed; virtual;
   public
@@ -321,11 +332,9 @@ type
     procedure Draw(X, Y: Integer; AGraphic: TGraphic);
     procedure StretchDraw(const ARect: TRect; AGraphic: TGraphic);
     procedure CopyRect(const ADest: TRect; ASource: TCanvas; const ASourceRect: TRect);
+    { reading it puts Font, Brush and Pen on the device context if they changed, as Delphi does: for code that calls
+      DrawText(Canvas.Handle, ...) }
     property Handle: HDC read GetHandle write SetHandle;
-    { reading Handle puts the font, brush and pen on the device context after they changed, as Delphi does: for code
-      that calls DrawText(Canvas.Handle, ...). False (the default) for the canvas of a control painted by Direct2D,
-      where they would be made for nothing }
-    property Selecting: Boolean read FSelecting write SetSelecting;
     function HandleAllocated: Boolean;
     { the raster operation CopyRect uses, and a bitmap drawn here that is neither transparent nor has alpha }
     property CopyMode: TCopyMode read FCopyMode write FCopyMode default cmSrcCopy;
@@ -568,6 +577,9 @@ var
   { TBitmap.FBrushes: a bitmap and the brushes that use it may belong to different threads' canvases (zero is an open
     lock) }
   BrushesLock: SRWLOCK;
+  { the font every canvas begins with, one for all: a program holds many bitmaps, and a process may have 10,000 GDI
+    objects }
+  FirstFontHandle: HFONT;
 
 threadvar
   PaintFrameDC: HDC;
@@ -1033,11 +1045,15 @@ begin
   end;
 end;
 
+{ the canvas, told, takes the old brush off its device context: only then may it go }
 procedure TBrush.Changed;
 begin
-  DropHandle;
+  var Before := FHandle;
+  FHandle := 0;
   if Assigned(FOnChange) then
     FOnChange(Self);
+  if Before <> 0 then
+    DeleteObject(Before);
 end;
 
 procedure TBrush.SetColor(AValue: TColor);
@@ -1098,7 +1114,8 @@ begin
   if FHandle = 0 then
     FHandle := case FStyle of
       bsClear: GetStockObject(NULL_BRUSH);
-      bsSolid: CreateSolidBrush(ColorToRGB(FColor));
+      { white is what a canvas begins with: no object for each }
+      bsSolid: if ColorToRGB(FColor) = clWhite then GetStockObject(WHITE_BRUSH) else CreateSolidBrush(ColorToRGB(FColor));
       else CreateHatchBrush(Hatches[FStyle], ColorToRGB(FColor));
   Result := FHandle;
 end;
@@ -1110,7 +1127,7 @@ begin
   if AValue = FHandle then
     Exit;
   UseBitmap(nil);
-  DropHandle;
+  var Before := FHandle;
   FHandle := AValue;
   if (AValue <> 0) and (GetObject(AValue, SizeOf(Info), @Info) = SizeOf(Info)) then
     case Info.lbStyle of
@@ -1139,6 +1156,8 @@ begin
     end;
   if Assigned(FOnChange) then
     FOnChange(Self);
+  if Before <> 0 then
+    DeleteObject(Before);
 end;
 
 procedure TBrush.Assign(Source: TPersistent);
@@ -1173,13 +1192,21 @@ end;
 
 procedure TPen.Changed;
 begin
-  if FHandle <> 0 then
-  begin
-    DeleteObject(FHandle);
-    FHandle := 0;
-  end;
+  var Before := FHandle;
+  FHandle := 0;
   if Assigned(FOnChange) then
     FOnChange(Self);
+  if Before <> 0 then
+    DeleteObject(Before);
+end;
+
+procedure TPen.SetMode(AValue: TPenMode);
+begin
+  if FMode <> AValue then
+  begin
+    FMode := AValue;
+    Changed;
+  end;
 end;
 
 procedure TPen.SetColor(AValue: TColor);
@@ -1214,6 +1241,9 @@ const
   Styles: array[TPenStyle] of Integer = (PS_SOLID, PS_DASH, PS_DOT, PS_DASHDOT, PS_DASHDOTDOT, PS_NULL,
     PS_INSIDEFRAME, PS_USERSTYLE, PS_ALTERNATE);
 begin
+  { the thin black one is what a canvas begins with: no object for each }
+  if (FHandle = 0) and (FStyle = psSolid) and (FWidth in [0, 1]) and (ColorToRGB(FColor) = clBlack) then
+    FHandle := GetStockObject(BLACK_PEN);
   if FHandle = 0 then
     FHandle := CreatePen(Styles[FStyle], FWidth, ColorToRGB(FColor));
   Result := FHandle;
@@ -1228,8 +1258,7 @@ var
 begin
   if AValue = FHandle then
     Exit;
-  if FHandle <> 0 then
-    DeleteObject(FHandle);
+  var Before := FHandle;
   FHandle := AValue;
   { a cosmetic pen; a geometric one (ExtCreatePen) is kept as the handle has it }
   if (AValue <> 0) and (GetObject(AValue, SizeOf(Info), @Info) = SizeOf(Info)) then
@@ -1241,6 +1270,8 @@ begin
   end;
   if Assigned(FOnChange) then
     FOnChange(Self);
+  if Before <> 0 then
+    DeleteObject(Before);
 end;
 
 procedure TPen.Assign(Source: TPersistent);
@@ -1288,13 +1319,29 @@ end;
 
 procedure TCanvas.ReleaseFont;
 begin
+  FFontIsOn := False;
   if FFontHandle <> 0 then
   begin
     if FHandle <> 0 then
       SelectObject(FHandle, GetStockObject(DEFAULT_GUI_FONT));
-    DeleteObject(FFontHandle);
+    if FFontHandle <> FirstFontHandle then
+      DeleteObject(FFontHandle);
     FFontHandle := 0;
   end;
+end;
+
+procedure TCanvas.TakeBrushOff;
+begin
+  if FBrushIsOn and (FHandle <> 0) then
+    SelectObject(FHandle, GetStockObject(WHITE_BRUSH));
+  FBrushIsOn := False;
+end;
+
+procedure TCanvas.TakePenOff;
+begin
+  if FPenIsOn and (FHandle <> 0) then
+    SelectObject(FHandle, GetStockObject(BLACK_PEN));
+  FPenIsOn := False;
 end;
 
 procedure TCanvas.SetHandle(AValue: HDC);
@@ -1302,31 +1349,26 @@ begin
   if FHandle <> AValue then
   begin
     ReleaseFont;
+    TakeBrushOff;
+    TakePenOff;
     FHandle := AValue;
-    FSelected := False;
   end;
-end;
-
-procedure TCanvas.SetSelecting(AValue: Boolean);
-begin
-  FSelecting := AValue;
-  FSelected := False;
 end;
 
 procedure TCanvas.CreateHandle;
 begin
 end;
 
-function TCanvas.GetHandle: HDC;
+function TCanvas.DeviceContext: HDC;
 begin
   if FHandle = 0 then
     CreateHandle;
-  { once until one of them changes: an object the caller selects itself stays }
-  if FSelecting and not FSelected then
-  begin
-    RequiredState;
-    FSelected := True;
-  end;
+  Result := FHandle;
+end;
+
+function TCanvas.GetHandle: HDC;
+begin
+  RequiredState;
   Result := FHandle;
 end;
 
@@ -1337,9 +1379,12 @@ end;
 
 procedure TCanvas.ObjectChanged(Sender: TObject);
 begin
-  FSelected := False;
   if Sender = FFont then
-    ReleaseFont;
+    ReleaseFont
+  else if Sender = FBrush then
+    TakeBrushOff
+  else
+    TakePenOff;
   if Assigned(FOnChange) then
     FOnChange(Self);
 end;
@@ -1359,8 +1404,12 @@ begin
   FPen.Assign(AValue);
 end;
 
-{ the GDI objects of Font, Brush and Pen selected into the DC }
+{ the GDI objects of Font, Brush and Pen selected into the DC: those that changed }
 procedure TCanvas.RequiredState;
+const
+  Modes: array[TPenMode] of Integer = (R2_BLACK, R2_WHITE, R2_NOP, R2_NOT, R2_COPYPEN, R2_NOTCOPYPEN, R2_MERGEPENNOT,
+    R2_MASKPENNOT, R2_MERGENOTPEN, R2_MASKNOTPEN, R2_MERGEPEN, R2_NOTMERGEPEN, R2_MASKPEN, R2_NOTMASKPEN, R2_XORPEN,
+    R2_NOTXORPEN);
 var
   LogFont: TLogFontW;
 begin
@@ -1368,6 +1417,9 @@ begin
     CreateHandle;
   if FHandle = 0 then
     Exit;
+  if (FFontHandle = 0) and (FFont.Height = -12) and (FFont.Style = []) and (FFont.Charset = DEFAULT_CHARSET) and
+    (FFont.Orientation = 0) and (FFont.Name = 'Segoe UI') then
+    FFontHandle := FirstFontHandle;
   if FFontHandle = 0 then
   begin
     LogFont := Default(TLogFontW);
@@ -1384,16 +1436,30 @@ begin
     Move(PWideChar(Name)^, LogFont.lfFaceName, Min(Length(Name), High(LogFont.lfFaceName)) * SizeOf(WideChar));
     FFontHandle := CreateFontIndirectW(LogFont);
   end;
-  SelectObject(FHandle, FFontHandle);
-  SetTextColor(FHandle, ColorToRGB(FFont.Color));
-  SelectObject(FHandle, FBrush.Handle);
-  SelectObject(FHandle, FPen.Handle);
-  if FBrush.Style = bsClear then
-    SetBkMode(FHandle, TRANSPARENT)
-  else
+  if not FFontIsOn then
   begin
-    SetBkMode(FHandle, OPAQUE);
-    SetBkColor(FHandle, ColorToRGB(FBrush.Color));
+    SelectObject(FHandle, FFontHandle);
+    SetTextColor(FHandle, ColorToRGB(FFont.Color));
+    FFontIsOn := True;
+  end;
+  { a bitmap that changed drops the brush made of it, and the canvas is not told }
+  if not FBrushIsOn or (FBrush.FHandle = 0) then
+  begin
+    SelectObject(FHandle, FBrush.Handle);
+    if FBrush.Style = bsClear then
+      SetBkMode(FHandle, TRANSPARENT)
+    else
+    begin
+      SetBkMode(FHandle, OPAQUE);
+      SetBkColor(FHandle, ColorToRGB(FBrush.Color));
+    end;
+    FBrushIsOn := True;
+  end;
+  if not FPenIsOn then
+  begin
+    SelectObject(FHandle, FPen.Handle);
+    SetROP2(FHandle, Modes[FPen.Mode]);
+    FPenIsOn := True;
   end;
 end;
 
@@ -1410,7 +1476,8 @@ begin
   if FHandle = 0 then
     Exit;
   ReleaseFont;
-  FSelected := False;
+  TakeBrushOff;
+  TakePenOff;
   SelectObject(FHandle, GetStockObject(SYSTEM_FONT));
   SelectObject(FHandle, GetStockObject(HOLLOW_BRUSH));
   SelectObject(FHandle, GetStockObject(BLACK_PEN));
@@ -1418,7 +1485,7 @@ end;
 
 procedure TCanvas.MoveTo(X, Y: Integer);
 begin
-  if GetHandle <> 0 then
+  if DeviceContext <> 0 then
     MoveToEx(FHandle, X, Y, nil);
   FPenPos := Point(X, Y);
 end;
@@ -1501,10 +1568,10 @@ begin
   try
     Part.PixelFormat := pf24bit;
     Part.SetSize(Source.Width, Source.Height);
-    BitBlt(Part.Canvas.Handle, 0, 0, Source.Width, Source.Height, Bitmap.Canvas.Handle, Source.Left, Source.Top, SRCCOPY);
+    BitBlt(Part.FDC, 0, 0, Source.Width, Source.Height, Bitmap.FDC, Source.Left, Source.Top, SRCCOPY);
     if FBrush.Style <> bsClear then
       Winapi.Windows.FillRect(FHandle, Dest, FBrush.Handle);
-    GdiTransparentBlt(FHandle, Dest.Left, Dest.Top, Dest.Width, Dest.Height, Part.Canvas.Handle, 0, 0,
+    GdiTransparentBlt(FHandle, Dest.Left, Dest.Top, Dest.Width, Dest.Height, Part.FDC, 0, 0,
       Source.Width, Source.Height, UINT(ColorToRGB(Color) and $FFFFFF));
   finally
     Part.Free;
@@ -1609,26 +1676,26 @@ end;
 
 procedure TCanvas.CopyRect(const ADest: TRect; ASource: TCanvas; const ASourceRect: TRect);
 begin
-  Winapi.Windows.StretchBlt(GetHandle, ADest.Left, ADest.Top, ADest.Width, ADest.Height, ASource.Handle,
-    ASourceRect.Left, ASourceRect.Top, ASourceRect.Width, ASourceRect.Height, DWORD(FCopyMode));
+  Winapi.Windows.StretchBlt(DeviceContext, ADest.Left, ADest.Top, ADest.Width, ADest.Height,
+    ASource.DeviceContext, ASourceRect.Left, ASourceRect.Top, ASourceRect.Width, ASourceRect.Height, DWORD(FCopyMode));
   Changed;
 end;
 
 function TCanvas.GetClipRect: TRect;
 begin
   Result := Default(TRect);
-  if GetHandle <> 0 then
+  if DeviceContext <> 0 then
     GetClipBox(FHandle, Result);
 end;
 
 function TCanvas.GetPixel(X, Y: Integer): TColor;
 begin
-  Result := TColor(Winapi.Windows.GetPixel(GetHandle, X, Y));
+  Result := TColor(Winapi.Windows.GetPixel(DeviceContext, X, Y));
 end;
 
 procedure TCanvas.SetPixel(X, Y: Integer; AValue: TColor);
 begin
-  Winapi.Windows.SetPixel(GetHandle, X, Y, ColorToRGB(AValue));
+  Winapi.Windows.SetPixel(DeviceContext, X, Y, ColorToRGB(AValue));
   Changed;
 end;
 
@@ -1918,14 +1985,14 @@ procedure TBitmap.Draw(ACanvas: TCanvas; const ARect: TRect);
 var
   Blend: TBlendFunction;
 begin
-  if (FDC = 0) or (ACanvas.Handle = 0) then
+  if (FDC = 0) or (ACanvas.DeviceContext = 0) then
     Exit;
   if FPixelFormat = pf1bit then
   begin
     { GDI gives the bits the canvas' colors: 1 the background (the brush), 0 the text (the font) }
     ACanvas.RequiredState;
-    SetBkColor(ACanvas.Handle, ColorToRGB(ACanvas.Brush.Color));
-    StretchBlt(ACanvas.Handle, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0, FWidth, FHeight,
+    SetBkColor(ACanvas.DeviceContext, ColorToRGB(ACanvas.Brush.Color));
+    StretchBlt(ACanvas.DeviceContext, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0, FWidth, FHeight,
       DWORD(ACanvas.CopyMode));
   end
   else if FTransparent and ((FPixelFormat = pf24bit) or (FAlphaFormat = afIgnored)) then
@@ -1933,7 +2000,7 @@ begin
     { the comparison is with whole points: a 32 bit one's fourth byte is not a color, so through a 24 bit copy }
     var Key := UINT(GetTransparentColor and $FFFFFF);
     if FPixelFormat = pf24bit then
-      GdiTransparentBlt(ACanvas.Handle, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0, FWidth, FHeight, Key)
+      GdiTransparentBlt(ACanvas.DeviceContext, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0, FWidth, FHeight, Key)
     else
     begin
       var Plain := TBitmap.Create;
@@ -1941,7 +2008,7 @@ begin
         Plain.PixelFormat := pf24bit;
         Plain.SetSize(FWidth, FHeight);
         BitBlt(Plain.FDC, 0, 0, FWidth, FHeight, FDC, 0, 0, SRCCOPY);
-        GdiTransparentBlt(ACanvas.Handle, ARect.Left, ARect.Top, ARect.Width, ARect.Height, Plain.FDC, 0, 0,
+        GdiTransparentBlt(ACanvas.DeviceContext, ARect.Left, ARect.Top, ARect.Width, ARect.Height, Plain.FDC, 0, 0,
           FWidth, FHeight, Key);
       finally
         Plain.Free;
@@ -1954,11 +2021,11 @@ begin
     Blend.BlendFlags := 0;
     Blend.SourceConstantAlpha := 255;
     Blend.AlphaFormat := AC_SRC_ALPHA;
-    GdiAlphaBlend(ACanvas.Handle, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0,
+    GdiAlphaBlend(ACanvas.DeviceContext, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0,
       FWidth, FHeight, Blend);
   end
   else
-    StretchBlt(ACanvas.Handle, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0, FWidth, FHeight,
+    StretchBlt(ACanvas.DeviceContext, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0, FWidth, FHeight,
       DWORD(ACanvas.CopyMode));
 end;
 
@@ -2415,8 +2482,8 @@ end;
 
 procedure TIcon.Draw(ACanvas: TCanvas; const ARect: TRect);
 begin
-  if (FHandle <> 0) and (ACanvas.Handle <> 0) then
-    DrawIconEx(ACanvas.Handle, ARect.Left, ARect.Top, FHandle, ARect.Width, ARect.Height, 0, 0, DI_NORMAL);
+  if (FHandle <> 0) and (ACanvas.DeviceContext <> 0) then
+    DrawIconEx(ACanvas.DeviceContext, ARect.Left, ARect.Top, FHandle, ARect.Width, ARect.Height, 0, 0, DI_NORMAL);
 end;
 
 procedure TIcon.Assign(Source: TPersistent);
@@ -2715,5 +2782,8 @@ initialization
   TPicture.RegisterFileFormat('ico', 'Icons', TIcon);
   { System.UITypes leaves the system color lookup to a graphics unit (Delphi's Vcl.Graphics) }
   TColorRec.ColorToRGB := @ColorToRGB;
+  { TCanvas.RequiredState's of a new canvas }
+  FirstFontHandle := CreateFont(-12, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+    CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, 'Segoe UI');
 
 end.

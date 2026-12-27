@@ -162,6 +162,9 @@ A label that overrides `DoDrawText` is drawn and measured by it, with GDI on `Ca
 black and on white, which tells what is transparent). `GetLabelText` gives another text than `Caption`. A `TTabControl`
 with `OwnerDraw` calls `OnDrawTab` (or a handler of `CN_DRAWITEM`) for each tab; `TPageControl` has no such event.
 
+Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the device context, so
+`DrawText(Canvas.Handle, ...)` draws with them.
+
 ## Names that are words of the language
 
 `Match`, `Operator`, `Defer`, `Otherwise`, `BitPacked`, `ConstRef` and `AutoFree` are words of the language here. Where your code

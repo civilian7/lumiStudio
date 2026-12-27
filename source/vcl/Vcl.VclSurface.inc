@@ -628,7 +628,7 @@ begin
   RestoreIme;
   if Assigned(FCanvas) then
   begin
-    var DC := FCanvas.Handle;
+    var DC := TDrawnCanvas(FCanvas).DeviceContext;
     FCanvas.Handle := 0;
     DeleteDC(DC);
     FreeAndNil(FCanvas);
@@ -1150,7 +1150,7 @@ begin
   Target.PushAxisAlignedClip(Clip, D2D1_ANTIALIAS_MODE_ALIASED);
   FPaintTarget := Target;
   { the control's Canvas.Handle stands for this frame while it paints }
-  var FrameDC := GetCanvas.Handle;
+  var FrameDC := TDrawnCanvas(GetCanvas).DeviceContext;
   Vcl.Graphics.SetPaintFrame(FrameDC, Target);
   try
     PaintWindow(0);
@@ -1458,7 +1458,7 @@ begin
   end;
 
   var PaintCanvas := GetCanvas;
-  var OldDC := PaintCanvas.Handle;
+  var OldDC := TDrawnCanvas(PaintCanvas).DeviceContext;
   PaintCanvas.Handle := DC;
   try
     Paint;
@@ -1519,7 +1519,7 @@ begin
   var OldBitmap := SelectObject(MemoryDC, Dib);
   try
     var PaintCanvas := GetCanvas;
-    var OldDC := PaintCanvas.Handle;
+    var OldDC := TDrawnCanvas(PaintCanvas).DeviceContext;
     PaintCanvas.Handle := MemoryDC;
     try
 {$IFNDEF CONTROL_SURFACE_FORM}

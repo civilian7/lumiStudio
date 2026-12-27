@@ -163,10 +163,12 @@ begin
     Canvas.Brush.Color := clRed;
     Canvas.Pen.Color := clBlue;
     Canvas.Rectangle(0, 0, 20, 20);
+    { reading Handle puts them on: looked at through the DC itself }
+    var DC := Canvas.Handle;
     Canvas.Refresh;
-    Chk.IsTrue(GetCurrentObject(Canvas.Handle, OBJ_FONT) = GetStockObject(SYSTEM_FONT), 'the stock font');
-    Chk.IsTrue(GetCurrentObject(Canvas.Handle, OBJ_PEN) = GetStockObject(BLACK_PEN), 'the stock pen');
-    Chk.IsTrue(GetCurrentObject(Canvas.Handle, OBJ_BRUSH) = GetStockObject(HOLLOW_BRUSH), 'the stock brush');
+    Chk.IsTrue(GetCurrentObject(DC, OBJ_FONT) = GetStockObject(SYSTEM_FONT), 'the stock font');
+    Chk.IsTrue(GetCurrentObject(DC, OBJ_PEN) = GetStockObject(BLACK_PEN), 'the stock pen');
+    Chk.IsTrue(GetCurrentObject(DC, OBJ_BRUSH) = GetStockObject(HOLLOW_BRUSH), 'the stock brush');
     { the canvas keeps its own and puts them on again }
     Canvas.Rectangle(2, 2, 18, 18);
     Chk.AreEqual(Integer(clRed), Integer(Canvas.Pixels[10, 10]), 'the brush');

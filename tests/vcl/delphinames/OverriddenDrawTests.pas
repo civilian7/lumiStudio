@@ -39,7 +39,14 @@ type
     procedure DoDrawText_LetsTheGroundThrough;
     procedure DoDrawText_InheritedDrawsTheText;
     procedure DoDrawText_Measures;
+    { DrawText(Bitmap.Canvas.Handle) drew in the font before the last change (2026-12-27) }
     procedure CanvasHandle_HasTheFont;
+    procedure CanvasHandle_DrawsAsTextOut;
+    procedure CanvasHandle_KeepsTheCallersObjects;
+    procedure CanvasHandle_OfAControlMeasures;
+    procedure CanvasHandle_TakesFewObjects;
+    procedure CanvasHandle_ChangesDoNotLeak;
+    procedure PenMode_IsUsed;
     { WM_PAINT did not come to a control that paints with GDI, and PaintHandler was not there (2026-12-27) }
     procedure PaintHandler_Paints;
     procedure PaintHandler_WithTheControlsOwnBuffer;
@@ -280,13 +287,145 @@ begin
   var Drawn := TBitmap.Create;
   try
     Drawn.SetSize(10, 10);
-    Drawn.Canvas.Selecting := True;
     Drawn.Canvas.Font.Color := clRed;
     Chk.AreEqual(Integer(clRed), Integer(GetTextColor(Drawn.Canvas.Handle)), 'the color set');
     Drawn.Canvas.Font.Color := clBlue;
     Chk.AreEqual(Integer(clBlue), Integer(GetTextColor(Drawn.Canvas.Handle)), 'changed');
     SetTextColor(Drawn.Canvas.Handle, $123456);
     Chk.AreEqual($123456, Integer(GetTextColor(Drawn.Canvas.Handle)), 'what the caller sets stays');
+  finally
+    Drawn.Free;
+  end;
+end;
+
+procedure TOverriddenDrawTests.CanvasHandle_DrawsAsTextOut;
+
+  function Inked(ABitmap: TBitmap): Integer;
+  begin
+    Result := 0;
+    for var Y := 0 to ABitmap.Height - 1 do
+      for var X := 0 to ABitmap.Width - 1 do
+        if ABitmap.Canvas.Pixels[X, Y] <> clWhite then
+          Inc(Result);
+  end;
+
+begin
+  var ByCanvas := TBitmap.Create;
+  var ByHandle := TBitmap.Create;
+  try
+    for var Drawn in TArray<TBitmap>.Create(ByCanvas, ByHandle) do
+    begin
+      Drawn.SetSize(200, 60);
+      Drawn.Canvas.FillRect(Rect(0, 0, 200, 60));
+      { used once before the change }
+      var Nothing := Rect(0, 0, 0, 0);
+      DrawText(Drawn.Canvas.Handle, 'x', 1, Nothing, DT_LEFT);
+      Drawn.Canvas.Font.Name := 'Arial';
+      Drawn.Canvas.Font.Size := 24;
+      Drawn.Canvas.Font.Style := [fsBold];
+      Drawn.Canvas.Brush.Style := bsClear;
+    end;
+    ByCanvas.Canvas.TextOut(0, 0, 'Text');
+    var Area := Rect(0, 0, 200, 60);
+    DrawText(ByHandle.Canvas.Handle, 'Text', 4, Area, DT_LEFT or DT_NOPREFIX);
+    Chk.IsTrue(Inked(ByCanvas) > 300, 'large letters');
+    Chk.AreEqual(Inked(ByCanvas), Inked(ByHandle), 'the same letters');
+  finally
+    ByHandle.Free;
+    ByCanvas.Free;
+  end;
+end;
+
+procedure TOverriddenDrawTests.CanvasHandle_KeepsTheCallersObjects;
+begin
+  var Drawn := TBitmap.Create;
+  var Own := CreateFont(-40, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+    DEFAULT_QUALITY, DEFAULT_PITCH, 'Arial');
+  try
+    Drawn.SetSize(100, 100);
+    var Before := SelectObject(Drawn.Canvas.Handle, Own);
+    Drawn.Canvas.Brush.Color := clRed;
+    Drawn.Canvas.FillRect(Rect(0, 0, 10, 10));
+    Chk.IsTrue(GetCurrentObject(Drawn.Canvas.Handle, OBJ_FONT) = Own, 'drawing and another brush leave the font');
+    Chk.IsTrue(Drawn.Canvas.TextHeight('x') >= 40, 'and it measures');
+    SelectObject(Drawn.Canvas.Handle, Before);
+    Drawn.Canvas.Font.Size := 20;
+    Chk.IsTrue(GetCurrentObject(Drawn.Canvas.Handle, OBJ_FONT) <> Own, 'the canvas'' own');
+  finally
+    Drawn.Free;
+    Chk.IsTrue(DeleteObject(Own), 'not in use');
+  end;
+end;
+
+procedure TOverriddenDrawTests.CanvasHandle_OfAControlMeasures;
+begin
+  var Panel := TListPanel.Create(FForm);
+  Panel.Parent := FForm;
+  Panel.Canvas.Font.Size := 30;
+  var Area := Rect(0, 0, 0, 0);
+  DrawText(Panel.Canvas.Handle, 'Wide', 4, Area, DT_CALCRECT or DT_LEFT);
+  Chk.AreEqual(Panel.Canvas.TextWidth('Wide'), Area.Width, 'as the canvas measures');
+  Chk.IsTrue(Area.Height >= 40, IntToStr(Area.Height));
+end;
+
+procedure TOverriddenDrawTests.CanvasHandle_TakesFewObjects;
+const
+  Count = 200;
+var
+  Bitmaps: array[1..Count] of TBitmap;
+begin
+  for var I := 1 to Count do
+  begin
+    Bitmaps[I] := TBitmap.Create;
+    Bitmaps[I].SetSize(8, 8);
+    Bitmaps[I].Canvas.Brush.Color := clWhite;
+  end;
+  var Before: Integer := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+  for var I := 1 to Count do
+    Chk.IsTrue(Bitmaps[I].Canvas.Handle <> 0, 'a DC');
+  var After: Integer := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+  for var I := 1 to Count do
+    Bitmaps[I].Free;
+  Chk.IsTrue(After - Before < 5, Format('%d GDI objects, %d after reading %d handles', [Before, After, Count]));
+end;
+
+procedure TOverriddenDrawTests.CanvasHandle_ChangesDoNotLeak;
+begin
+  var Drawn := TBitmap.Create;
+  try
+    Drawn.SetSize(20, 20);
+    var Before := 0;
+    for var I := 1 to 1000 do
+    begin
+      Drawn.Canvas.Font.Size := 10 + I mod 7;
+      Drawn.Canvas.Brush.Color := TColor(I);
+      Drawn.Canvas.Pen.Color := TColor(I);
+      Drawn.Canvas.Pen.Width := 1 + I mod 3;
+      Chk.IsTrue(GetCurrentObject(Drawn.Canvas.Handle, OBJ_BRUSH) = Drawn.Canvas.Brush.Handle, 'the brush');
+      Chk.IsTrue(GetCurrentObject(Drawn.Canvas.Handle, OBJ_PEN) = Drawn.Canvas.Pen.Handle, 'the pen');
+      if I = 10 then
+        Before := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+    end;
+    var After: Integer := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+    Chk.IsTrue(After - Before < 5, Format('%d GDI objects, then %d', [Before, After]));
+  finally
+    Drawn.Free;
+  end;
+end;
+
+procedure TOverriddenDrawTests.PenMode_IsUsed;
+begin
+  var Drawn := TBitmap.Create;
+  try
+    Drawn.SetSize(20, 20);
+    Drawn.Canvas.FillRect(Rect(0, 0, 20, 20));
+    Drawn.Canvas.Pen.Mode := pmNotXor;
+    Drawn.Canvas.MoveTo(0, 5);
+    Drawn.Canvas.LineTo(20, 5);
+    Chk.AreEqual(Integer(clBlack), Integer(Drawn.Canvas.Pixels[10, 5]), 'a line');
+    Drawn.Canvas.MoveTo(0, 5);
+    Drawn.Canvas.LineTo(20, 5);
+    Chk.AreEqual(Integer(clWhite), Integer(Drawn.Canvas.Pixels[10, 5]), 'drawn again it is gone');
   finally
     Drawn.Free;
   end;

@@ -2437,6 +2437,9 @@ type
     가시성을 연다(VCL 에서 오래 쓰는 수법). <see cref="ApplyDisplayText"/> 가 쓴다. }
   TCaptionAccess = class(TControl);
 
+  { the device context as it is, Font, Brush and Pen not put on it }
+  TDrawnCanvas = class(Vcl.Graphics.TCanvas);
+
 {$REGION '휠 배달'}
 
 { 주의: <b>휠 메시지는 커서 아래 컨트롤에 오지 않는다.</b> 윈도는 <c>WM_MOUSEWHEEL</c> 을
@@ -3933,7 +3936,7 @@ begin
 
   var Bits: array[Boolean] of PCardinal := [nil, nil];
   var Pictures: array[Boolean] of HBITMAP := [0, 0];
-  var FrameDC := ACanvas.Handle;
+  var FrameDC := TDrawnCanvas(ACanvas).DeviceContext;
   try
     for var OnWhite := False to ATransparent do
     begin
@@ -3955,11 +3958,9 @@ begin
       SetWorldTransform(MemoryDC, Transform);
 
       ACanvas.Handle := MemoryDC;
-      ACanvas.Selecting := True;
       try
         ADraw();
       finally
-        ACanvas.Selecting := False;
         ACanvas.Handle := FrameDC;
         GdiFlush;
         SelectObject(MemoryDC, Before);

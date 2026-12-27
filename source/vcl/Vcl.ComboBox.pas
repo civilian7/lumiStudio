@@ -770,6 +770,9 @@ const
   FIELD_FRAME  = 6;
 
 type
+  { the device context as it is, Font, Brush and Pen not put on it }
+  TDrawnCanvas = class(Vcl.Graphics.TCanvas);
+
   { 람다 하나를 쥐고 TComboDropDownEvent 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TComboDropDownAdapter = class(TComponent)
   public
@@ -2335,7 +2338,7 @@ begin
     end;
 
     var LCanvas := Canvas;
-    var LOldHandle := LCanvas.Handle;
+    var LOldHandle := TDrawnCanvas(LCanvas).DeviceContext;
     LCanvas.Handle := LMemory;
     try
       LCanvas.Font := Font;

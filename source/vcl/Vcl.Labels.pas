@@ -1429,12 +1429,7 @@ begin
       Exit;
     var Box := ClientRect;
     PrepareTextCanvas;
-    Canvas.Selecting := True;
-    try
-      DoDrawText(Box, DrawTextFlags or DT_CALCRECT);
-    finally
-      Canvas.Selecting := False;
-    end;
+    DoDrawText(Box, DrawTextFlags or DT_CALCRECT);
     if not FWordWrap then
       SetBounds(Left, Top, Box.Right, Box.Bottom)
     else if not (Align in [alClient, alLeft, alRight]) then
@@ -1921,11 +1916,8 @@ begin
     Flags := Flags or DT_NOPREFIX;
   Flags := DrawTextBiDiModeFlags(Flags);
 
-  var Selecting := Canvas.Selecting;
   PrepareTextCanvas;
-  Canvas.Selecting := True;
   Winapi.Windows.DrawText(Canvas.Handle, PChar(Text), Length(Text), Rect, Flags);
-  Canvas.Selecting := Selecting;
 end;
 
 procedure TCustomLabel.DrawOwnText;
