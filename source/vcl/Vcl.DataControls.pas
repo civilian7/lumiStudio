@@ -211,19 +211,23 @@ type
     FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
     FUserOnChange: TNotifyEvent;
     procedure ActiveChange(ASender: TObject);
+    procedure BeginChange;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
     function  GetField: TField;
     function  GetReadOnly: Boolean;
     procedure InternalOnChange(ASender: TObject);
+    function  IsBlank: Boolean;
     procedure SetDataField(const AValue: string);
     procedure SetDataSource(AValue: TDataSource);
     procedure SetDbReadOnly(AValue: Boolean);
     procedure UpdateData(ASender: TObject);
     procedure UpdateEffectiveReadOnly;
   protected
+    procedure DoChange; override;
     procedure DoExit; override;
+    procedure FinishInput; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
@@ -1494,6 +1498,66 @@ begin
   end;
 end;
 
+function TDBSpinEdit.IsBlank: Boolean;
+begin
+  var LText := string(Text).Trim;
+  Result := (LText = '') or (LText = '-');
+end;
+
+{ 고치기 시작한다. 편집할 수 없는 레코드면 화면을 되돌린다 }
+procedure TDBSpinEdit.BeginChange;
+begin
+  if not FLink.Binding.IsBound then
+  begin
+    Exit;
+  end;
+
+  if FLink.Binding.BeginEdit then
+  begin
+    FLink.Binding.MarkModified;
+  end
+  else
+  if not FReverting then
+  begin
+    // 편집할 수 없는 레코드다(읽기 전용·AutoEdit 꺼짐) — 저장되지 않을 값을 화면에 남기지 않는다.
+    FReverting := True;
+    try
+      DataChange(Self);
+    finally
+      FReverting := False;
+    end;
+  end;
+end;
+
+procedure TDBSpinEdit.DoChange;
+begin
+  inherited DoChange;
+
+  { 치는 즉시 편집을 시작한다. OnChange 는 칸을 떠날 때 오므로, 그때까지 미루면 단축키로 저장할 때 친 값이 빠진다. }
+  BeginChange;
+end;
+
+procedure TDBSpinEdit.FinishInput;
+begin
+  { 비운 칸은 필드의 값을 다시 보인다. 치다 지운 숫자나 앞 레코드의 값이 남아 저장되지 않게 }
+  var LIsBlank := FLink.Binding.IsBound and IsBlank;
+  inherited FinishInput;
+
+  if not LIsBlank then
+  begin
+    Exit;
+  end;
+
+  if FLink.DataLink.IsModified then
+  begin
+    FLink.DataLink.Reset;
+  end
+  else
+  begin
+    DataChange(Self);
+  end;
+end;
+
 procedure TDBSpinEdit.DoExit;
 begin
   // TSpinEdit.DoExit 가 텍스트->Value 파싱(SetValue 경유, 아래 InternalOnChange 트리거)을
@@ -1534,24 +1598,7 @@ end;
 
 procedure TDBSpinEdit.InternalOnChange(ASender: TObject);
 begin
-  if FLink.Binding.IsBound then
-  begin
-    if FLink.Binding.BeginEdit then
-    begin
-      FLink.Binding.MarkModified;
-    end
-    else
-    if not FReverting then
-    begin
-      // 편집할 수 없는 레코드다(읽기 전용·AutoEdit 꺼짐) — 저장되지 않을 값을 화면에 남기지 않는다.
-      FReverting := True;
-      try
-        DataChange(Self);
-      finally
-        FReverting := False;
-      end;
-    end;
-  end;
+  BeginChange;
 
   if Assigned(FUserOnChange) then
   begin
@@ -1589,7 +1636,13 @@ begin
     DatabaseError(RuleError);
   end;
 
-  FLink.Binding.SetText(Text);
+  { 칸을 떠날 때처럼 범위에 맞추고 OnChange 를 낸 값을 넣는다. 비운 칸은 필드의 값으로 돌아간다 }
+  var LIsBlank := IsBlank;
+  FinishInput;
+  if not LIsBlank then
+  begin
+    FLink.Binding.SetText(Text);
+  end;
 end;
 
 procedure TDBSpinEdit.UpdateEffectiveReadOnly;

@@ -87,7 +87,14 @@ type
     procedure UpdateTabStop;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     function  IsDelimitersStored: Boolean;
+    procedure EditChange(ASender: TObject);
   protected
+    /// <summary>아직 태그가 되지 않은 글자를 사용자가 고칠 때마다 온다.</summary>
+    procedure TextTyped; virtual;
+    /// <summary>아직 태그가 되지 않은 글자.</summary>
+    function  PendingText: string;
+    /// <summary>아직 태그가 되지 않은 글자를 버린다.</summary>
+    procedure DropPending;
     /// <summary><c>.dfm</c> 로드가 끝난 뒤 탭 스톱을 한 번에 정한다.</summary>
     /// <remarks>
     ///   주의: <b>세터에서 정하면 스트리밍 순서에 값이 좌우된다.</b> <c>TabStop</c> 은 조상
@@ -281,6 +288,7 @@ begin
   FEdit.OnKeyDown := EditKeyDown;
   FEdit.OnKeyPress := EditKeyPress;
   FEdit.OnExit := EditExit;
+  FEdit.OnChange := EditChange;
 
   LayoutTags;
 end;
@@ -610,6 +618,25 @@ begin
   end;
 
   Result := inherited FinishEdit;
+end;
+
+procedure TTagEdit.EditChange(ASender: TObject);
+begin
+  TextTyped;
+end;
+
+procedure TTagEdit.TextTyped;
+begin
+end;
+
+function TTagEdit.PendingText: string;
+begin
+  Result := FEdit.Text.Trim;
+end;
+
+procedure TTagEdit.DropPending;
+begin
+  FEdit.Text := '';
 end;
 
 procedure TTagEdit.EditExit(ASender: TObject);

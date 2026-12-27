@@ -18,8 +18,10 @@ type
     FControl: TComponent;
     FEditing: Boolean;
     FModified: Boolean;
+    FRefusal: string;
     FOnDataChange: TNotifyEvent;
     FOnEditingChange: TNotifyEvent;
+    FOnCollect: TNotifyEvent;
     FOnUpdateData: TNotifyEvent;
     FOnActiveChange: TNotifyEvent;
     procedure SetFieldName(const AValue: string);
@@ -43,6 +45,9 @@ type
     procedure Modified;
     { show the field's value again (forget the control's change) }
     procedure Reset;
+    { The field did not take the control's value and still does not: it is asked again, what it depends on may be
+      right by now. AReason: what it said }
+    function Refused(out AReason: string): Boolean;
     property CanModify: Boolean read GetCanModify;
     property Control: TComponent read FControl write FControl;
     property Editing: Boolean read FEditing;
@@ -52,6 +57,8 @@ type
     property IsModified: Boolean read FModified;
     property OnDataChange: TNotifyEvent read FOnDataChange write FOnDataChange;
     property OnEditingChange: TNotifyEvent read FOnEditingChange write FOnEditingChange;
+    { before the record is written: fetch what the control was told late or not yet, and call Modified }
+    property OnCollect: TNotifyEvent read FOnCollect write FOnCollect;
     property OnUpdateData: TNotifyEvent read FOnUpdateData write FOnUpdateData;
     property OnActiveChange: TNotifyEvent read FOnActiveChange write FOnActiveChange;
   end;
@@ -107,6 +114,7 @@ begin
   begin
     FEditing := AValue;
     FModified := False;
+    FRefusal := '';
     if Assigned(FOnEditingChange) then
       FOnEditingChange(Self);
   end;
@@ -164,17 +172,43 @@ begin
     if Assigned(FOnDataChange) then
       FOnDataChange(Self);
     FModified := False;
+    FRefusal := '';
   end;
 end;
 
 procedure TFieldDataLink.UpdateData;
 begin
+  if Assigned(FField) and Assigned(FOnCollect) then
+    FOnCollect(Self);
   if FModified then
   begin
     if Assigned(FField) and Assigned(FOnUpdateData) then
-      FOnUpdateData(Self);
+      try
+        FOnUpdateData(Self);
+      except
+        on E: Exception do
+        begin
+          FRefusal := E.Message;
+          raise;
+        end;
+      end;
     FModified := False;
   end;
+  FRefusal := '';
+end;
+
+function TFieldDataLink.Refused(out AReason: string): Boolean;
+begin
+  AReason := '';
+  if not FModified or (FRefusal = '') then
+    Exit(False);
+  try
+    UpdateData;
+  except
+    on E: Exception do
+      AReason := E.Message;
+  end;
+  Result := FModified;
 end;
 
 end.
