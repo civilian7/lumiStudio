@@ -2813,10 +2813,6 @@ type
     Procedure WriteT(Writer: TWriter);
     Procedure ReadL(Reader: TReader);
     Procedure WriteL(Writer: TWriter);
-    Procedure ReadW(Reader: TReader);
-    Procedure WriteW(Writer: TWriter);
-    Procedure ReadH(Reader: TReader);
-    Procedure WriteH(Writer: TWriter);
   protected
     Procedure DoCreate; virtual;
     Procedure DoDestroy; virtual;
@@ -2837,7 +2833,10 @@ type
   published
     property OnCreate: TNotifyEvent read FOnCreate write FOnCreate;
     property OnDestroy: TNotifyEvent read FOnDestroy write FOnDestroy;
-    property OldCreateOrder: Boolean read FOldOrder write FOldOrder;
+    property OldCreateOrder: Boolean read FOldOrder write FOldOrder default False;
+    { the designer's surface; in every .dfm of a data module }
+    property Width: Integer read FDSize.X write FDSize.X default 0;
+    property Height: Integer read FDSize.Y write FDSize.Y default 0;
   end;
   TDataModuleClass = Class of TDataModule;
 
@@ -2896,6 +2895,9 @@ var
   // IDE hooks for TDatamodule support.
   AddDataModule              : procedure (DataModule: TDataModule) of object;
   RemoveDataModule           : procedure (DataModule: TDataModule) of object;
+  { The VCL's (Vcl.FormFile): reads the .form files of a data module's class in its constructor, as Delphi reads the
+    .dfm. False: it has none }
+  ReadDataModuleFile         : function (DataModule: TDataModule): Boolean;
   ApplicationHandleException : procedure (Sender: TObject) of object;
   ApplicationShowException   : procedure (E: Exception) of object;
   { A test runner's (LumiTests): asked before an application shows its error window for an exception nobody handled.
@@ -15139,7 +15141,8 @@ begin
   if (ClassType <> TDataModule) and
      not (csDesigning in ComponentState) then
     begin
-    if not InitInheritedComponent(Self, TDataModule) then
+    if not (Assigned(ReadDataModuleFile) and ReadDataModuleFile(Self)) and
+       not InitInheritedComponent(Self, TDataModule) then
       raise EStreamError.CreateFmt(SErrNoSTreaming, [ClassName]);
     if OldCreateOrder then
       DoCreate;
@@ -15216,16 +15219,12 @@ begin
   inherited DefineProperties(Filer);
   Ancestor := TDataModule(Filer.Ancestor);
   HaveData:=(Ancestor=Nil) or
-            (FDSize.X<>Ancestor.FDSize.X) or
-            (FDSize.Y<>Ancestor.FDSize.Y) or
             (FDPos.Y<>Ancestor.FDPos.Y) or
             (FDPos.X<>Ancestor.FDPos.X);
   HavePPIData:=(Assigned(Ancestor) and (FDPPI<>Ancestor.FDPPI)) or
                (not Assigned(Ancestor) and (FDPPI<>96));
-  Filer.DefineProperty('Height', @ReadH, @WriteH, HaveData);
   Filer.DefineProperty('HorizontalOffset', @ReadL, @WriteL, HaveData);
   Filer.DefineProperty('VerticalOffset', @ReadT,@WriteT, HaveData);
-  Filer.DefineProperty('Width', @ReadW, @WriteW, HaveData);
   Filer.DefineProperty('PPI', @ReadP, @WriteP,HavePPIData);
 end;
 
@@ -15281,29 +15280,9 @@ begin
   Writer.WriteInteger(FDPos.X);
 end;
 
-Procedure TDataModule.ReadW(Reader: TReader);
-begin
-  FDSIze.X := Reader.ReadInteger;
-end;
-
 Procedure TDataModule.WriteP(Writer: TWriter);
 begin
   Writer.WriteInteger(FDPPI);
-end;
-
-Procedure TDataModule.WriteW(Writer: TWriter);
-begin
-  Writer.WriteInteger(FDSIze.X);
-end;
-
-Procedure TDataModule.ReadH(Reader: TReader);
-begin
-  FDSIze.Y := Reader.ReadInteger;
-end;
-
-Procedure TDataModule.WriteH(Writer: TWriter);
-begin
-  Writer.WriteInteger(FDSIze.Y);
 end;
 
 { Class and component registration routines }

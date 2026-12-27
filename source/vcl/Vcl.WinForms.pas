@@ -277,15 +277,18 @@ type
   TWinForm = class(TCustomWinForm);
 
   { Delphi's frame: a reusable group of controls placed on forms or made in code; its class's .form file, if there
-    is one, is applied once its constructors have run }
+    is one, is applied in its constructor (what follows inherited in a constructor of the application's finds the
+    controls) }
   TCustomFrame = class(TCustomWinControl)
   protected
+    { what a frame class of the library sets up, before the form file is read }
+    procedure InitializeNewFrame; virtual;
     { what Color was set to; a class with a color of its own from the start (Vcl.Frame) says False for that one }
     function ColorGoesOverStyle: Boolean; override;
     function PaintsColor: Boolean; virtual;
     procedure Paint(ACanvas: Vcl.Base.Graphics.TCanvas); override;
   public
-    procedure AfterConstruction; override;
+    constructor Create(AOwner: TComponent); override;
     { the color set, else what shows through the frame }
     function ColorForChildren: System.UITypes.TColor; override;
   end;
@@ -595,10 +598,15 @@ begin
   Result := True;
 end;
 
-procedure TCustomFrame.AfterConstruction;
+constructor TCustomFrame.Create(AOwner: TComponent);
 begin
-  inherited AfterConstruction;
+  inherited Create(AOwner);
+  InitializeNewFrame;
   LoadRegisteredForm(Self);
+end;
+
+procedure TCustomFrame.InitializeNewFrame;
+begin
 end;
 
 function TCustomFrame.PaintsColor: Boolean;
@@ -645,6 +653,7 @@ begin
   SurfaceCreate;
   inherited Create(AOwner);
   PrepareNewForm;
+  ReadFormFile;
 end;
 
 var
@@ -678,6 +687,7 @@ begin
   SurfaceCreate;
   inherited Create(AOwner);
   PrepareNewForm;
+  SkipFormFile;
 end;
 
 const
@@ -2657,6 +2667,7 @@ end;
 
 initialization
   FormFileSets := @IsSetByFormFile;
+  RegisterFrameBase(TCustomFrame);
   FormCanvasGround := GroundOfForm;
   HoverHook := SetWindowsHookEx(WH_MOUSE, @HoverHookProc, 0, GetCurrentThreadId);
   Screen := TScreen.Create;

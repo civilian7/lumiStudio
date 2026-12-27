@@ -79,6 +79,8 @@ var Module := LoadPackage('ReportsPkg.fpl');
 var FormClass := GetClass('TReportForm');
 ```
 
+The app must be built with `"runtimePackages": true`. In an app with the run-time library inside its executable, `LoadPackage` raises an `EPackageError`. When a file the package needs, or a name in it, is missing, the message says which.
+
 A package's forms are registered by name when it is loaded, so `GetClass` finds them. Those of a linked package are registered when the program starts. Free every form and object of the package before `UnloadPackage`.
 
 ## Resources

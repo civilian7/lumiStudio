@@ -48,7 +48,7 @@ type
     // 값 표시 형식 콤보 인덱스 ↔ TPivotShowAs 변환.
     function  ShowAsFromIndex(AIndex: Integer): TPivotShowAs;
   protected
-    { the controls are there from here on: the form file is read after the constructors }
+    { the controls are there from here on: the form file is read in the constructor }
     procedure CreateControls; override;
   public
     /// <summary>필드의 현재 설정을 화면 컨트롤에 반영한다.</summary>

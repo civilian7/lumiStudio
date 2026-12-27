@@ -1,0 +1,1 @@
+{ "main": "DialogOwnerTest.fpr", "parallel": false, "runtimePackages": true, "paths": ["..\\..\\common"] }
