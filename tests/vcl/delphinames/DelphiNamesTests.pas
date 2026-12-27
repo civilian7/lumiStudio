@@ -1927,6 +1927,15 @@ begin
   var Session: HINTERNET := InternetOpen('DelphiNamesTest', INTERNET_OPEN_TYPE_DIRECT, nil, nil, 0);
   Chk.IsTrue(Session <> nil, 'InternetOpen');
   Chk.IsTrue(InternetCloseHandle(Session), 'InternetCloseHandle');
+  { the ANSI one, by its name; a second handle under it without a connection }
+  var Agent: AnsiString := 'DelphiNamesTest';
+  Session := InternetOpenA(PAnsiChar(Agent), INTERNET_OPEN_TYPE_DIRECT, nil, nil, 0);
+  Chk.IsTrue(Session <> nil, 'InternetOpenA');
+  var Server := InternetConnectA(Session, 'localhost', 80, nil, nil, INTERNET_SERVICE_HTTP, 0, 0);
+  Chk.IsTrue(Server <> nil, 'InternetConnectA');
+  Chk.IsTrue(InternetOpenUrlA(Session, 'nonsense://', nil, 0, 0, 0) = nil, 'InternetOpenUrlA');
+  InternetCloseHandle(Server);
+  InternetCloseHandle(Session);
   var Port: INTERNET_PORT := 443;
   Chk.AreEqual(443, Port, 'INTERNET_PORT');
 end;

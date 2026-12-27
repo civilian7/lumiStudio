@@ -77,6 +77,10 @@
     "PrintWindow",
     // Delphi's Winapi.WinInet (HINTERNET, InternetOpen, HttpSendRequest, ...), and its Winapi.Windows' SendMessageA
     "Windows.Win32.Networking.WinInet", "SendMessageA",
+    // its ANSI functions, by their A names (code that keeps its texts in AnsiString)
+    "InternetOpenA", "InternetOpenUrlA", "InternetConnectA", "HttpOpenRequestA", "HttpSendRequestA", "HttpAddRequestHeadersA",
+    "HttpQueryInfoA", "InternetQueryOptionA", "InternetSetOptionA", "InternetCrackUrlA", "InternetCanonicalizeUrlA",
+    "InternetCheckConnectionA", "DeleteUrlCacheEntryA",
     "MODIFIERKEYS_FLAGS",
     // Task Scheduler 2.0 (System.ScheduledTasks)
     "Windows.Win32.System.TaskScheduler",
@@ -135,7 +139,9 @@
     "source/vcl", "source/system", "source/net", "source/data", "source/dbrtl",
     "source/ide/controls" ],
   "delphiSkipScanExclude": [ "source/net/Net.Winsock2.pas" ],
-  "delphiKeep": [ "PSecurityAttributes", "TSecurityAttributes", "TServiceInfo", "TServiceStatus", "TSystemMonitor" ],
+  "delphiKeep": [ "PSecurityAttributes", "TSecurityAttributes", "TServiceInfo", "TServiceStatus", "TSystemMonitor",
+    // (the platform's units declare their own of these beside them: the names stay)
+    "PFILEINFO3", "PSESSIONINFO1", "PSHAREINFO1", "PSHAREINFO2" ],
   // Delphi's names from C structure tags, which no rule gives: stem -> structure (T and P names)
   // names that mean the W form though no A form says so (the SDK's "#ifdef UNICODE #define X XW"). Not here: dbghelp.h's
   // (SymFromName, SYMBOL_INFO are ANSI unless DBGHELP_TRANSLATE_TCHAR), getaddrinfo (Pascal ignores case: the ANSI
@@ -211,7 +217,13 @@
   // structures derived in C++: the base's fields in their place (Format.cbSize, not Format.Base.cbSize), and the padding
   // behind them. The rich edit window reads wWeight behind it (measured, 2026-12-26: at 92 in CHARFORMAT2W); Delphi's
   // own record has none there
-  "inlineBase": { "CHARFORMAT2A": "_wPad1: Word;", "CHARFORMAT2W": "_wPad1: Word;", "PARAFORMAT2": "" },
+  "inlineBase": { "CHARFORMAT2A": "_wPad1: Word;", "CHARFORMAT2W": "_wPad1: Word;", "PARAFORMAT2": "",
+    // the others the SDK's C++ headers derive (C has them flat): Info.cbSize, not Info.monitorInfo.cbSize
+    "MONITORINFOEXA": "", "MONITORINFOEXW": "", "MOUSEHOOKSTRUCTEX": "", "BIND_OPTS2": "", "BIND_OPTS3": "",
+    "DWRITE_FONT_METRICS1": "", "DWRITE_LINE_METRICS1": "", "DWRITE_TEXT_METRICS1": "",
+    // (the glyph run ends in a UINT16 at 80 and is 88 long: glyphImageFormat is at 88)
+    "DWRITE_COLOR_GLYPH_RUN1": "_wPad1: Word; _dwPad1: Cardinal;",
+    "SPPHRASE": "", "SPRECORESULTINFOEX": "", "TOUCHPAD_PARAMETERS_V2": "" },
   // Delphi's field names where its headers renamed the SDK's (a property each)
   "fieldAliases": {
     "CHARFORMAT2A": { "lid": "lcid", "bReserved1": "bUnderlineColor" }, "CHARFORMAT2W": { "lid": "lcid", "bReserved1": "bUnderlineColor" },

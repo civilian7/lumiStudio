@@ -928,7 +928,7 @@ end;
 function MonitorDevice(AMonitor: HMONITOR; out AInfo: TMonitorInfoExW): Boolean;
 begin
   FillChar(AInfo, SizeOf(AInfo), 0);
-  AInfo.monitorInfo.cbSize := SizeOf(AInfo);
+  AInfo.cbSize := SizeOf(AInfo);
   Result := GetMonitorInfo(AMonitor, @AInfo);
 end;
 

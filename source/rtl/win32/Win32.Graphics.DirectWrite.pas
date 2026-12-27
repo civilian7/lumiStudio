@@ -252,7 +252,13 @@ type
     paletteIndex: Word;
   end;
   DWRITE_COLOR_GLYPH_RUN1 = record
-    Base: DWRITE_COLOR_GLYPH_RUN;
+    glyphRun: DWRITE_GLYPH_RUN;
+    glyphRunDescription: PDWRITE_GLYPH_RUN_DESCRIPTION;
+    baselineOriginX: Single;
+    baselineOriginY: Single;
+    runColor: DWRITE_COLOR_F;
+    paletteIndex: Word;
+    _wPad1: Word; _dwPad1: Cardinal;  { padding: C++ rounds the base structure up }
     glyphImageFormat: DWRITE_GLYPH_IMAGE_FORMATS;
     measuringMode: DWRITE_MEASURING_MODE;
   end;
@@ -286,7 +292,16 @@ type
     strikethroughThickness: Word;
   end;
   DWRITE_FONT_METRICS1 = record
-    Base: DWRITE_FONT_METRICS;
+    designUnitsPerEm: Word;
+    ascent: Word;
+    descent: Word;
+    lineGap: SmallInt;
+    capHeight: Word;
+    xHeight: Word;
+    underlinePosition: SmallInt;
+    underlineThickness: Word;
+    strikethroughPosition: SmallInt;
+    strikethroughThickness: Word;
     glyphBoxLeft: SmallInt;
     glyphBoxTop: SmallInt;
     glyphBoxRight: SmallInt;
@@ -372,7 +387,12 @@ type
     isTrimmed: BOOL;
   end;
   DWRITE_LINE_METRICS1 = record
-    Base: DWRITE_LINE_METRICS;
+    length: Cardinal;
+    trailingWhitespaceLength: Cardinal;
+    newlineLength: Cardinal;
+    height: Single;
+    baseline: Single;
+    isTrimmed: BOOL;
     leadingBefore: Single;
     leadingAfter: Single;
   end;
@@ -560,7 +580,15 @@ type
     lineCount: Cardinal;
   end;
   DWRITE_TEXT_METRICS1 = record
-    Base: DWRITE_TEXT_METRICS;
+    left: Single;
+    top: Single;
+    width: Single;
+    widthIncludingTrailingWhitespace: Single;
+    height: Single;
+    layoutWidth: Single;
+    layoutHeight: Single;
+    maxBidiReorderingDepth: Cardinal;
+    lineCount: Cardinal;
     heightIncludingTrailingWhitespace: Single;
   end;
   DWRITE_TEXT_RANGE = record

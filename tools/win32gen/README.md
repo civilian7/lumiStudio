@@ -80,7 +80,9 @@ structure's name (`tagENHMETARECORD`).
 `inlineBase` names the structures C++ derives from another one: the base's
 fields are written in their place, as Delphi's records and C have them
 (`Format.cbSize`, not `Format.Base.cbSize`), with the padding MSVC puts behind
-the base (`CHARFORMAT2W`).
+the base (`CHARFORMAT2W`). A base derived in its turn is listed too (`BIND_OPTS3`,
+`BIND_OPTS2`). The size check does not see a missing padding that the end of the
+structure makes up for (`DWRITE_COLOR_GLYPH_RUN1`): compare `offsetof` as well.
 
 ## Namespaces that refer to each other
 

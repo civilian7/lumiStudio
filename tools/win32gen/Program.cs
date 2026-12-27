@@ -944,6 +944,22 @@ sealed class Gen
         R.GetTypeDefinition(h).GetFields().Select(fh => R.GetFieldDefinition(fh))
             .Where(f => (f.Attributes & FieldAttributes.Static) == 0).ToList();
 
+    // a structure C++ derives from another one: its base's fields (and those of the base's own base, when that is
+    // listed too: BIND_OPTS3) and the ones it adds
+    (List<FieldDefinition> Before, List<FieldDefinition> Own) SplitBase(TypeDefinitionHandle h)
+    {
+        var fields = InstanceFields(h);
+        if (fields.Count == 0 || fields[0].DecodeSignature(M.P, null) is not NamedTy b || b.Def.IsNil || M.KindOf(b.Def) != Kind.Struct)
+            return (new(), fields);
+        var baseFields = InstanceFields(b.Def);
+        if (C.InlineBase.ContainsKey(NameOf(b.Def)))
+        {
+            var (before, own) = SplitBase(b.Def);
+            baseFields = before.Concat(own).ToList();
+        }
+        return (baseFields, fields.Skip(1).ToList());
+    }
+
     // the nested type of an anonymous member (Anonymous, Anonymous1, ...), or nil
     TypeDefinitionHandle AnonymousMember(FieldDefinition f)
     {
@@ -1117,11 +1133,13 @@ sealed class Gen
                     var fields = t.GetFields().Select(fh => R.GetFieldDefinition(fh)).Where(f => (f.Attributes & FieldAttributes.Static) == 0).ToList();
                     // the first field behind an inlined base, and the padding before it
                     string firstOwn = null, basePadding = "";
-                    if (C.InlineBase.TryGetValue(name, out var behindBase) && R.GetString(fields[0].Name) == "Base"
-                        && fields[0].DecodeSignature(M.P, null) is NamedTy baseType)
+                    if (C.InlineBase.TryGetValue(name, out var behindBase))
                     {
-                        fields = InstanceFields(baseType.Def).Concat(fields.Skip(1)).ToList();
-                        firstOwn = R.GetString(fields[InstanceFields(baseType.Def).Count].Name);
+                        var (before, own) = SplitBase(h);
+                        if (before.Count == 0 || own.Count == 0)
+                            throw new InvalidOperationException($"inlineBase: {name} does not start with another structure and fields of its own");
+                        fields = before.Concat(own).ToList();
+                        firstOwn = R.GetString(own[0].Name);
                         basePadding = behindBase;
                     }
                     var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

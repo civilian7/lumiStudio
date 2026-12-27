@@ -10,6 +10,9 @@ uses
   Winapi.CommDlg,
   Winapi.RichEdit,
   Winapi.ShlObj,
+  Win32.Graphics.DirectWrite,
+  Win32.Media.Speech,
+  Win32.System.Com,
   fpcunit,
   testregistry,
   TestChk;
@@ -21,6 +24,8 @@ type
     { TProcessEntry32 was the ANSI record and Process32First was not there (2026-12-24) }
     procedure Processes;
     procedure Modules;
+    { the base's fields were in a field of their own: Info.cbSize did not compile (2026-12-27) }
+    procedure DerivedRecords;
     { it was the ANSI block }
     procedure EnvironmentBlock;
     { the RTL's own, that reads the ANSI block }
@@ -69,6 +74,31 @@ begin
   Chk.AreEqual(SizeOf(TChooseColorW), SizeOf(TChooseColor), 'ChooseColor');
   Chk.AreEqual(SizeOf(TChooseFontW), SizeOf(TChooseFont), 'ChooseFont');
   Chk.AreEqual(SizeOf(TPageSetupDlgW), SizeOf(TPageSetupDlg), 'PageSetupDlg');
+end;
+
+procedure TWin32NamesTests.DerivedRecords;
+begin
+  var Info := Default(TMonitorInfoEx);
+  Info.cbSize := SizeOf(Info);
+  Chk.IsTrue(GetMonitorInfo(MonitorFromWindow(0, MONITOR_DEFAULTTOPRIMARY), @Info), 'GetMonitorInfo');
+  Chk.IsTrue(Info.rcMonitor.Width >= Info.rcWork.Width, 'rcMonitor, rcWork');
+  Chk.IsTrue(Info.dwFlags and MONITORINFOF_PRIMARY <> 0, 'dwFlags');
+  Chk.IsTrue(string(Info.szDevice).StartsWith('\\.\'), 'szDevice');
+  Chk.AreEqual(104, SizeOf(TMonitorInfoExW), 'TMonitorInfoExW');
+  Chk.AreEqual(72, SizeOf(TMonitorInfoExA), 'TMonitorInfoExA');
+
+  { where MSVC has the first field behind the base (offsetof, SDK 10.0.26100) }
+  var Mouse: TMouseHookStructEx;
+  Chk.AreEqual(32, Integer(PByte(@Mouse.mouseData) - PByte(@Mouse)), 'MOUSEHOOKSTRUCTEX');
+  var Options: BIND_OPTS3;
+  Chk.AreEqual(16, Integer(PByte(@Options.dwTrackFlags) - PByte(@Options)), 'BIND_OPTS2');
+  Chk.AreEqual(40, Integer(PByte(@Options.hwnd) - PByte(@Options)), 'BIND_OPTS3');
+  var Run: DWRITE_COLOR_GLYPH_RUN1;
+  Chk.AreEqual(88, Integer(PByte(@Run.glyphImageFormat) - PByte(@Run)), 'DWRITE_COLOR_GLYPH_RUN1');
+  var Phrase: SPPHRASE;
+  Chk.AreEqual(160, Integer(PByte(@Phrase.pSML) - PByte(@Phrase)), 'SPPHRASE');
+  var Heard: SPRECORESULTINFOEX;
+  Chk.AreEqual(80, Integer(PByte(@Heard.ullStreamTimeStart) - PByte(@Heard)), 'SPRECORESULTINFOEX');
 end;
 
 procedure TWin32NamesTests.TempFileName;

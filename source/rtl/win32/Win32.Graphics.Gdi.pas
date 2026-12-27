@@ -1287,11 +1287,17 @@ type
     dwFlags: Cardinal;
   end;
   MONITORINFOEXA = record
-    monitorInfo: MONITORINFO;
+    cbSize: Cardinal;
+    rcMonitor: TRect;
+    rcWork: TRect;
+    dwFlags: Cardinal;
     szDevice: array[0..31] of AnsiChar;
   end;
   MONITORINFOEXW = record
-    monitorInfo: MONITORINFO;
+    cbSize: Cardinal;
+    rcMonitor: TRect;
+    rcWork: TRect;
+    dwFlags: Cardinal;
     szDevice: array[0..31] of WideChar;
   end;
   NEWTEXTMETRICA = record

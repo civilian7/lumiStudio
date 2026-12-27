@@ -423,7 +423,23 @@ type
     pSREnginePrivateData: PByte;
   end;
   SPPHRASE = record
-    Base: SPPHRASE_50;
+    cbSize: Cardinal;
+    LangID: Word;
+    wHomophoneGroupId: Word;
+    ullGrammarID: UInt64;
+    ftStartTime: UInt64;
+    ullAudioStreamPosition: UInt64;
+    ulAudioSizeBytes: Cardinal;
+    ulRetainedSizeBytes: Cardinal;
+    ulAudioSizeTime: Cardinal;
+    Rule: SPPHRASERULE;
+    pProperties: PSPPHRASEPROPERTY;
+    pElements: PSPPHRASEELEMENT;
+    cReplacements: Cardinal;
+    pReplacements: PSPPHRASEREPLACEMENT;
+    SREngineID: TGUID;
+    ulSREnginePrivateDataSize: Cardinal;
+    pSREnginePrivateData: PByte;
     pSML: PWSTR;
     pSemanticErrorInfo: PSPSEMANTICERRORINFO;
   end;
@@ -513,7 +529,18 @@ type
     ulNumAlts: Cardinal;
   end;
   SPRECORESULTINFOEX = record
-    Base: SPRECORESULTINFO;
+    cbSize: Cardinal;
+    eResultType: SPRESULTTYPE;
+    fHypothesis: BOOL;
+    fProprietaryAutoPause: BOOL;
+    ullStreamPosStart: UInt64;
+    ullStreamPosEnd: UInt64;
+    hGrammar: SPGRAMMARHANDLE;
+    ulSizeEngineData: Cardinal;
+    pvEngineData: Pointer;
+    pPhrase: ISpPhraseBuilder;
+    aPhraseAlts: PSPPHRASEALT;
+    ulNumAlts: Cardinal;
     ullStreamTimeStart: UInt64;
     ullStreamTimeEnd: UInt64;
   end;

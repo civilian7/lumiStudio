@@ -46,6 +46,7 @@ type
   WPAD_CACHE_DELETE = Integer;
   PAPP_CACHE_STATE = ^APP_CACHE_STATE;
   PINTERNET_COOKIE = ^INTERNET_COOKIE;
+  PURL_COMPONENTSA = ^URL_COMPONENTSA;
   PURL_COMPONENTSW = ^URL_COMPONENTSW;
   PINTERNET_COOKIE2 = ^INTERNET_COOKIE2;
   PGOPHER_FIND_DATAW = ^GOPHER_FIND_DATAW;
@@ -1828,13 +1829,18 @@ const
 
 function InternetTimeFromSystemTimeW(constref pst: TSystemTime; dwRFC: Cardinal; lpszTime: PWSTR; cbTime: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetTimeFromSystemTimeW';
 function InternetTimeToSystemTimeW(lpszTime: PWSTR; out pst: TSystemTime; dwReserved: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetTimeToSystemTimeW';
+function InternetCrackUrlA(lpszUrl: PSTR; dwUrlLength: Cardinal; dwFlags: WIN_HTTP_CREATE_URL_FLAGS; var lpUrlComponents: URL_COMPONENTSA): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetCrackUrlA';
 function InternetCrackUrlW(lpszUrl: PWSTR; dwUrlLength: Cardinal; dwFlags: WIN_HTTP_CREATE_URL_FLAGS; var lpUrlComponents: URL_COMPONENTSW): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetCrackUrlW';
 function InternetCreateUrlW(constref lpUrlComponents: URL_COMPONENTSW; dwFlags: Cardinal; lpszUrl: PWSTR; lpdwUrlLength: PCardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetCreateUrlW';
+function InternetCanonicalizeUrlA(lpszUrl: PSTR; lpszBuffer: PSTR; lpdwBufferLength: PCardinal; dwFlags: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetCanonicalizeUrlA';
 function InternetCanonicalizeUrlW(lpszUrl: PWSTR; lpszBuffer: PWSTR; lpdwBufferLength: PCardinal; dwFlags: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetCanonicalizeUrlW';
 function InternetCombineUrlW(lpszBaseUrl: PWSTR; lpszRelativeUrl: PWSTR; lpszBuffer: PWSTR; lpdwBufferLength: PCardinal; dwFlags: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetCombineUrlW';
+function InternetOpenA(lpszAgent: PSTR; dwAccessType: Cardinal; lpszProxy: PSTR; lpszProxyBypass: PSTR; dwFlags: Cardinal): Pointer; overload; stdcall; external 'wininet.dll' name 'InternetOpenA';
 function InternetOpenW(lpszAgent: PWSTR; dwAccessType: Cardinal; lpszProxy: PWSTR; lpszProxyBypass: PWSTR; dwFlags: Cardinal): Pointer; overload; stdcall; external 'wininet.dll' name 'InternetOpenW';
 function InternetCloseHandle(hInternet: Pointer): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetCloseHandle';
+function InternetConnectA(hInternet: Pointer; lpszServerName: PSTR; nServerPort: Word; lpszUserName: PSTR; lpszPassword: PSTR; dwService: Cardinal; dwFlags: Cardinal; dwContext: NativeUInt): Pointer; overload; stdcall; external 'wininet.dll' name 'InternetConnectA';
 function InternetConnectW(hInternet: Pointer; lpszServerName: PWSTR; nServerPort: Word; lpszUserName: PWSTR; lpszPassword: PWSTR; dwService: Cardinal; dwFlags: Cardinal; dwContext: NativeUInt): Pointer; overload; stdcall; external 'wininet.dll' name 'InternetConnectW';
+function InternetOpenUrlA(hInternet: Pointer; lpszUrl: PSTR; lpszHeaders: PSTR; dwHeadersLength: Cardinal; dwFlags: Cardinal; dwContext: NativeUInt): Pointer; overload; stdcall; external 'wininet.dll' name 'InternetOpenUrlA';
 function InternetOpenUrlW(hInternet: Pointer; lpszUrl: PWSTR; lpszHeaders: PWSTR; dwHeadersLength: Cardinal; dwFlags: Cardinal; dwContext: NativeUInt): Pointer; overload; stdcall; external 'wininet.dll' name 'InternetOpenUrlW';
 function InternetReadFile(hFile: Pointer; lpBuffer: Pointer; dwNumberOfBytesToRead: Cardinal; out lpdwNumberOfBytesRead: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetReadFile';
 function InternetReadFileExW(hFile: Pointer; out lpBuffersOut: INTERNET_BUFFERSW; dwFlags: Cardinal; dwContext: NativeUInt): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetReadFileExW';
@@ -1842,7 +1848,9 @@ function InternetSetFilePointer(hFile: Pointer; lDistanceToMove: Integer; lpDist
 function InternetWriteFile(hFile: Pointer; lpBuffer: Pointer; dwNumberOfBytesToWrite: Cardinal; out lpdwNumberOfBytesWritten: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetWriteFile';
 function InternetQueryDataAvailable(hFile: Pointer; lpdwNumberOfBytesAvailable: PCardinal; dwFlags: Cardinal; dwContext: NativeUInt): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetQueryDataAvailable';
 function InternetFindNextFileW(hFind: Pointer; lpvFindData: Pointer): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetFindNextFileW';
+function InternetQueryOptionA(hInternet: Pointer; dwOption: Cardinal; lpBuffer: Pointer; lpdwBufferLength: PCardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetQueryOptionA';
 function InternetQueryOptionW(hInternet: Pointer; dwOption: Cardinal; lpBuffer: Pointer; lpdwBufferLength: PCardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetQueryOptionW';
+function InternetSetOptionA(hInternet: Pointer; dwOption: Cardinal; lpBuffer: Pointer; dwBufferLength: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetSetOptionA';
 function InternetSetOptionW(hInternet: Pointer; dwOption: Cardinal; lpBuffer: Pointer; dwBufferLength: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetSetOptionW';
 function InternetSetOptionExW(hInternet: Pointer; dwOption: Cardinal; lpBuffer: Pointer; dwBufferLength: Cardinal; dwFlags: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetSetOptionExW';
 function InternetLockRequestFile(hInternet: Pointer; out lphLockRequestInfo: HANDLE): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetLockRequestFile';
@@ -1868,11 +1876,15 @@ function GopherGetLocatorTypeW(lpszLocator: PWSTR; out lpdwGopherType: Cardinal)
 function GopherFindFirstFileW(hConnect: Pointer; lpszLocator: PWSTR; lpszSearchString: PWSTR; lpFindData: PGOPHER_FIND_DATAW; dwFlags: Cardinal; dwContext: NativeUInt): Pointer; overload; stdcall; external 'wininet.dll' name 'GopherFindFirstFileW';
 function GopherOpenFileW(hConnect: Pointer; lpszLocator: PWSTR; lpszView: PWSTR; dwFlags: Cardinal; dwContext: NativeUInt): Pointer; overload; stdcall; external 'wininet.dll' name 'GopherOpenFileW';
 function GopherGetAttributeW(hConnect: Pointer; lpszLocator: PWSTR; lpszAttributeName: PWSTR; lpBuffer: PByte; dwBufferLength: Cardinal; out lpdwCharactersReturned: Cardinal; lpfnEnumerator: GOPHER_ATTRIBUTE_ENUMERATOR; dwContext: NativeUInt): BOOL; overload; stdcall; external 'wininet.dll' name 'GopherGetAttributeW';
+function HttpOpenRequestA(hConnect: Pointer; lpszVerb: PSTR; lpszObjectName: PSTR; lpszVersion: PSTR; lpszReferrer: PSTR; lplpszAcceptTypes: PPSTR; dwFlags: Cardinal; dwContext: NativeUInt): Pointer; overload; stdcall; external 'wininet.dll' name 'HttpOpenRequestA';
 function HttpOpenRequestW(hConnect: Pointer; lpszVerb: PWSTR; lpszObjectName: PWSTR; lpszVersion: PWSTR; lpszReferrer: PWSTR; lplpszAcceptTypes: PPWSTR; dwFlags: Cardinal; dwContext: NativeUInt): Pointer; overload; stdcall; external 'wininet.dll' name 'HttpOpenRequestW';
+function HttpAddRequestHeadersA(hRequest: Pointer; lpszHeaders: PSTR; dwHeadersLength: Cardinal; dwModifiers: HTTP_ADDREQ_FLAG): BOOL; overload; stdcall; external 'wininet.dll' name 'HttpAddRequestHeadersA';
 function HttpAddRequestHeadersW(hRequest: Pointer; lpszHeaders: PWSTR; dwHeadersLength: Cardinal; dwModifiers: HTTP_ADDREQ_FLAG): BOOL; overload; stdcall; external 'wininet.dll' name 'HttpAddRequestHeadersW';
+function HttpSendRequestA(hRequest: Pointer; lpszHeaders: PSTR; dwHeadersLength: Cardinal; lpOptional: Pointer; dwOptionalLength: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'HttpSendRequestA';
 function HttpSendRequestW(hRequest: Pointer; lpszHeaders: PWSTR; dwHeadersLength: Cardinal; lpOptional: Pointer; dwOptionalLength: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'HttpSendRequestW';
 function HttpSendRequestExW(hRequest: Pointer; lpBuffersIn: PINTERNET_BUFFERSW; lpBuffersOut: PINTERNET_BUFFERSW; dwFlags: Cardinal; dwContext: NativeUInt): BOOL; overload; stdcall; external 'wininet.dll' name 'HttpSendRequestExW';
 function HttpEndRequestW(hRequest: Pointer; lpBuffersOut: PINTERNET_BUFFERSW; dwFlags: Cardinal; dwContext: NativeUInt): BOOL; overload; stdcall; external 'wininet.dll' name 'HttpEndRequestW';
+function HttpQueryInfoA(hRequest: Pointer; dwInfoLevel: Cardinal; lpBuffer: Pointer; lpdwBufferLength: PCardinal; lpdwIndex: PCardinal = nil): BOOL; overload; stdcall; external 'wininet.dll' name 'HttpQueryInfoA';
 function HttpQueryInfoW(hRequest: Pointer; dwInfoLevel: Cardinal; lpBuffer: Pointer; lpdwBufferLength: PCardinal; lpdwIndex: PCardinal = nil): BOOL; overload; stdcall; external 'wininet.dll' name 'HttpQueryInfoW';
 function InternetSetCookieW(lpszUrl: PWSTR; lpszCookieName: PWSTR; lpszCookieData: PWSTR): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetSetCookieW';
 function InternetGetCookieW(lpszUrl: PWSTR; lpszCookieName: PWSTR; lpszCookieData: PWSTR; lpdwSize: PCardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetGetCookieW';
@@ -1882,6 +1894,7 @@ procedure InternetFreeCookies(pCookies: PINTERNET_COOKIE2; dwCookieCount: Cardin
 function InternetGetCookieEx2(pcwszUrl: PWSTR; pcwszCookieName: PWSTR; dwFlags: Cardinal; ppCookies: PPINTERNET_COOKIE2; out pdwCookieCount: Cardinal): Cardinal; overload; stdcall; external 'wininet.dll' name 'InternetGetCookieEx2';
 function InternetSetCookieEx2(pcwszUrl: PWSTR; constref pCookie: INTERNET_COOKIE2; pcwszP3PPolicy: PWSTR; dwFlags: Cardinal; out pdwCookieState: Cardinal): Cardinal; overload; stdcall; external 'wininet.dll' name 'InternetSetCookieEx2';
 function InternetAttemptConnect(dwReserved: Cardinal): Cardinal; overload; stdcall; external 'wininet.dll' name 'InternetAttemptConnect';
+function InternetCheckConnectionA(lpszUrl: PSTR; dwFlags: Cardinal; dwReserved: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetCheckConnectionA';
 function InternetCheckConnectionW(lpszUrl: PWSTR; dwFlags: Cardinal; dwReserved: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'InternetCheckConnectionW';
 function ResumeSuspendedDownload(hRequest: Pointer; dwResultCode: Cardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'ResumeSuspendedDownload';
 function InternetErrorDlg(aHWnd: HWND; hRequest: Pointer; dwError: Cardinal; dwFlags: Cardinal; lppvData: PPointer = nil): Cardinal; overload; stdcall; external 'wininet.dll' name 'InternetErrorDlg';
@@ -1909,6 +1922,7 @@ function FindNextUrlCacheEntryExW(hEnumHandle: HANDLE; lpNextCacheEntryInfo: PIN
 function FindFirstUrlCacheEntryW(lpszUrlSearchPattern: PWSTR; lpFirstCacheEntryInfo: PINTERNET_CACHE_ENTRY_INFOW; lpcbCacheEntryInfo: PCardinal): HANDLE; overload; stdcall; external 'wininet.dll' name 'FindFirstUrlCacheEntryW';
 function FindNextUrlCacheEntryW(hEnumHandle: HANDLE; lpNextCacheEntryInfo: PINTERNET_CACHE_ENTRY_INFOW; lpcbCacheEntryInfo: PCardinal): BOOL; overload; stdcall; external 'wininet.dll' name 'FindNextUrlCacheEntryW';
 function FindCloseUrlCache(hEnumHandle: HANDLE): BOOL; overload; stdcall; external 'wininet.dll' name 'FindCloseUrlCache';
+function DeleteUrlCacheEntryA(lpszUrlName: PSTR): BOOL; overload; stdcall; external 'wininet.dll' name 'DeleteUrlCacheEntryA';
 function DeleteUrlCacheEntryW(lpszUrlName: PWSTR): BOOL; overload; stdcall; external 'wininet.dll' name 'DeleteUrlCacheEntryW';
 function InternetDialW(hwndParent: HWND; lpszConnectoid: PWSTR; dwFlags: Cardinal; out lpdwConnection: NativeUInt; dwReserved: Cardinal): Cardinal; overload; stdcall; external 'wininet.dll' name 'InternetDialW';
 function InternetHangUp(dwConnection: NativeUInt; dwReserved: Cardinal): Cardinal; overload; stdcall; external 'wininet.dll' name 'InternetHangUp';

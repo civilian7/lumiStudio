@@ -16777,7 +16777,10 @@ type
     dwExtraInfo: NativeUInt;
   end;
   MOUSEHOOKSTRUCTEX = record
-    Base: MOUSEHOOKSTRUCT;
+    pt: TPoint;
+    hwnd: HWND;
+    wHitTestCode: Cardinal;
+    dwExtraInfo: NativeUInt;
     mouseData: Cardinal;
   end;
   MSG = record
@@ -16928,7 +16931,17 @@ type
     rightClickZoneHeight: Cardinal;
   end;
   TOUCHPAD_PARAMETERS_V2 = record
-    Base: TOUCHPAD_PARAMETERS_V1;
+    versionNumber: Cardinal;
+    maxSupportedContacts: Cardinal;
+    legacyTouchpadFeatures: LEGACY_TOUCHPAD_FEATURES;
+    _bitfield1: Integer;
+    _bitfield2: Integer;
+    sensitivityLevel: TOUCHPAD_SENSITIVITY_LEVEL;
+    cursorSpeed: Cardinal;
+    feedbackIntensity: Cardinal;
+    clickForceSensitivity: Cardinal;
+    rightClickZoneWidth: Cardinal;
+    rightClickZoneHeight: Cardinal;
     _bitfield: Integer;
   end;
   TOUCHPREDICTIONPARAMETERS = record
@@ -18305,14 +18318,24 @@ type
     dwTickCountDeadline: Cardinal;
   end;
   BIND_OPTS2 = record
-    Base: BIND_OPTS;
+    cbStruct: Cardinal;
+    grfFlags: Cardinal;
+    grfMode: Cardinal;
+    dwTickCountDeadline: Cardinal;
     dwTrackFlags: Cardinal;
     dwClassContext: Cardinal;
     locale: Cardinal;
     pServerInfo: PCOSERVERINFO;
   end;
   BIND_OPTS3 = record
-    Base: BIND_OPTS2;
+    cbStruct: Cardinal;
+    grfFlags: Cardinal;
+    grfMode: Cardinal;
+    dwTickCountDeadline: Cardinal;
+    dwTrackFlags: Cardinal;
+    dwClassContext: Cardinal;
+    locale: Cardinal;
+    pServerInfo: PCOSERVERINFO;
     hwnd: HWND;
   end;
   BYTE_BLOB = record
