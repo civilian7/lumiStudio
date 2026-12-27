@@ -71,6 +71,7 @@ contains
   System.Xml.Dom,
   System.Xml.Api,
   System.Xml,
+  System.Svg,
   System.Async,
   System.AtomicFile,
   System.ImageFiles,

@@ -1711,7 +1711,7 @@ type
     /// <summary>
     ///   [Direct2D 네이티브] SVG XML 에서 ID2D1SvgDocument 를 생성한다(GPU 벡터).
     ///   반환 문서를 caller 가 캐시해 DrawSvgImage 로 반복 그리면 GPU 에서 효율적.
-    ///   단 D2D SVG 커버리지가 제한적(text·filter·mask·CSS 미지원 — RenderSvgToBuffer 참고).
+    ///   D2D 가 모르는 것은 System.Svg 가 아는 꼴로 바꿔 넘긴다(RenderSvgToBuffer 참고).
     /// </summary>
     /// <returns>ID2D1SvgDocument (IUnknown). 실패 시 nil.</returns>
     function CreateSvgDocumentFromXml(const ASvgXml: string; AWidth, AHeight: Single): IUnknown;
@@ -2256,7 +2256,8 @@ resourcestring
 /// </summary>
 /// <remarks>
 ///   Windows 의 Direct2D SVG(ID2D1SvgDocument, Windows 10 1703+)로 그린다 — 외부 DLL 없이 실행 파일만으로 돈다.
-///   주의: D2D SVG 가 읽지 않는 것(text, filter, mask, pattern, marker, style 요소의 CSS)은 그려지지 않는다.
+///   D2D 가 읽지 않는 것(style 요소의 CSS, symbol, xlink: 없는 href 등)은 System.Svg 가 아는 꼴로 바꿔 넘긴다.
+///   그래도 그려지지 않는 것(filter 등)의 이름은 <c>SvgNotDrawn</c>(System.Svg)이 알려 준다.
 ///   메인 스레드 전용(TD2DBitmapCanvas 와 같다).
 /// </remarks>
 /// <returns>그렸으면 True. 문서를 읽지 못했거나 표면을 만들지 못하면 False.</returns>
@@ -2315,6 +2316,8 @@ uses
   System.SyncObjs,
   // TInterlocked — 팩터리 늦은 생성
   System.IOUtils,
+  System.StrUtils,
+  System.Svg,
   System.NetEncoding,
   // TNetEncoding.Base64 — data: URI 페이로드 디코드
   System.Win.ComObj,
@@ -6582,8 +6585,26 @@ begin
       Exit;
     end;
 
+    { a PNG holds no multiplied colours: the encoder asks for BGRA instead of PBGRA, and writes what it is given }
+    var LPixels := ABuffer;
+    if APremultiplied and IsEqualGUID(LFormat, GUID_WICPixelFormat32bppBGRA) then
+    begin
+      LPixels := Copy(ABuffer, 0, AWidth * AHeight);
+      for var I := 0 to High(LPixels) do
+      begin
+        var LAlpha := LPixels[I] shr 24;
+        if (LAlpha = 0) or (LAlpha = 255) then
+          Continue;
+        var LHalf := LAlpha div 2;
+        LPixels[I] := (LAlpha shl 24) or
+          (Min(((LPixels[I] shr 16) and 255) * 255 + LHalf, 255 * LAlpha) div LAlpha shl 16) or
+          (Min(((LPixels[I] shr 8) and 255) * 255 + LHalf, 255 * LAlpha) div LAlpha shl 8) or
+          (Min((LPixels[I] and 255) * 255 + LHalf, 255 * LAlpha) div LAlpha);
+      end;
+    end;
+
     if LFrame.WritePixels(AHeight, AWidth * SizeOf(Cardinal),
-         AWidth * AHeight * SizeOf(Cardinal), PByte(ABuffer)) <> S_OK then
+         AWidth * AHeight * SizeOf(Cardinal), PByte(LPixels)) <> S_OK then
     begin
       Exit;
     end;
@@ -9238,77 +9259,30 @@ begin
   DrawSvg(TEncoding.UTF8.GetString(LBytes), AX, AY, ASize, AAlpha);
 end;
 
-{ An SVG without its <!DOCTYPE>: Direct2D's XML reader refuses a document type declaration (Illustrator's files
-  carry one, with <!ENTITY> declarations their namespaces use) and the whole document with it. The internal
-  subset's general entities (<!ENTITY name "value">) are put in place of their references (&name;).
-  And its links (<a>) and <switch> as groups, without the <foreignObject>s: Direct2D draws none of these nor
-  anything inside one (Illustrator puts every shape in a <switch> after a <foreignObject>, some in <a>). }
-function SvgWithoutDoctype(const AXml: string): string;
-begin
-  Result := AXml.Replace('<a ', '<g ').Replace('<a>', '<g>').Replace('</a>', '</g>')
-    .Replace('<switch ', '<g ').Replace('<switch>', '<g>').Replace('</switch>', '</g>');
-  var ForeignAt := Result.IndexOf('<foreignObject');
-  while ForeignAt >= 0 do
-  begin
-    var ForeignEnd := Result.IndexOf('</foreignObject>', ForeignAt);
-    if ForeignEnd < 0 then
-      Break;
-    Result := Result.Remove(ForeignAt, ForeignEnd + Length('</foreignObject>') - ForeignAt);
-    ForeignAt := Result.IndexOf('<foreignObject', ForeignAt);
-  end;
-  var DoctypeAt := Result.IndexOf('<!DOCTYPE');
-  if DoctypeAt < 0 then
-    Exit;
-
-  var SubsetAt := Result.IndexOf('[', DoctypeAt);
-  var CloseAt := Result.IndexOf('>', DoctypeAt);
-  var Entities := TStringList.Create;
-  try
-    if (SubsetAt >= 0) and (SubsetAt < CloseAt) then
-    begin
-      var SubsetEnd := Result.IndexOf(']', SubsetAt);
-      if SubsetEnd < 0 then
-        Exit;
-      var Subset := Result.Substring(SubsetAt + 1, SubsetEnd - SubsetAt - 1);
-      CloseAt := Result.IndexOf('>', SubsetEnd);
-
-      var EntityAt := Subset.IndexOf('<!ENTITY');
-      while EntityAt >= 0 do
-      begin
-        var EntityEnd := Subset.IndexOf('>', EntityAt);
-        if EntityEnd < 0 then
-          Break;
-        var Parts := Subset.Substring(EntityAt + Length('<!ENTITY'), EntityEnd - EntityAt - Length('<!ENTITY')).Trim;
-        var Space := Parts.IndexOfAny([' ', #9, #13, #10]);
-        if Space > 0 then
-        begin
-          var Value := Parts.Substring(Space).Trim;
-          if (Value.Length >= 2) and CharInSet(Value[1], ['"', '''']) then
-            Entities.Values[Parts.Substring(0, Space)] := Value.Substring(1, Value.Length - 2);
-        end;
-        EntityAt := Subset.IndexOf('<!ENTITY', EntityEnd);
-      end;
-    end;
-    if CloseAt < 0 then
-      Exit;
-
-    Result := Result.Remove(DoctypeAt, CloseAt - DoctypeAt + 1);
-    for var I := 0 to Entities.Count - 1 do
-      Result := Result.Replace('&' + Entities.Names[I] + ';', Entities.ValueFromIndex[I]);
-  finally
-    Entities.Free;
-  end;
-end;
-
 function TD2DCanvas.CreateSvgDocumentFromXml(const ASvgXml: string;
   AWidth, AHeight: Single): IUnknown;
 var
   LDC5: ID2D1DeviceContext5;
-  LStream: IStream;
-  LDoc: ID2D1SvgDocument;
-  LBytes: TBytes;
-  LMem: TMemoryStream;
-  LViewport: D2D1_SIZE_F;
+
+  function DocumentOf(const AText: string): IUnknown;
+  begin
+    Result := nil;
+    var Bytes := TEncoding.UTF8.GetBytes(AText);
+    if Bytes = nil then
+      Exit;
+    var Memory := TMemoryStream.Create;
+    var Stream := TStreamAdapter.Create(Memory, soOwned) as IStream;
+    Memory.WriteBuffer(Bytes[0], Length(Bytes));
+    Memory.Position := 0;
+
+    var Viewport: D2D1_SIZE_F;
+    Viewport.width := AWidth;
+    Viewport.height := AHeight;
+    var Document: ID2D1SvgDocument;
+    if Succeeded(LDC5.CreateSvgDocument(Stream, Viewport, Document)) then
+      Result := Document;
+  end;
+
 begin
   Result := nil;
   if FTarget = nil then
@@ -9316,21 +9290,16 @@ begin
   if not Supports(FTarget, ID2D1DeviceContext5, LDC5) then
     Exit;
 
-  LBytes := TEncoding.UTF8.GetBytes(SvgWithoutDoctype(ASvgXml));
-  LMem := TMemoryStream.Create;
-  try
-    LMem.WriteBuffer(LBytes[0], Length(LBytes));
-    LMem.Position := 0;
-    LStream := TStreamAdapter.Create(LMem, soOwned) as IStream;
-  except
-    LMem.Free;
-    Exit;
+  if SvgIsPlain(ASvgXml) then
+    Result := DocumentOf(ASvgXml);
+  { not plain, or refused as it is: a prefix without its namespace, for one }
+  if Result = nil then
+  begin
+    var Plain: string;
+    var Missing: TArray<string>;
+    if SvgRewrite(ASvgXml, AWidth, AHeight, Plain, Missing) then
+      Result := DocumentOf(Plain);
   end;
-
-  LViewport.width := AWidth;
-  LViewport.height := AHeight;
-  if Succeeded(LDC5.CreateSvgDocument(LStream, LViewport, LDoc)) then
-    Result := LDoc;
 end;
 
 procedure TD2DCanvas.DrawSvgImage(ASvgDoc: IUnknown; AX, AY, ASize: Integer);
@@ -9527,7 +9496,7 @@ begin
   until False;
 end;
 
-{ 길이 속성(width·height)의 값(px). 없거나 백분율이면 0. }
+{ 길이 속성(width·height)의 값(px). 단위(mm, pt 등)는 96dpi 의 px 로 바꾼다. 없거나 백분율이면 0. }
 function AttrLength(const ATag, AName: string): Integer;
 begin
   Result := 0;
@@ -9538,13 +9507,30 @@ begin
   end;
 
   var LP: Integer := LAt + Length(AName);
-  var LValue := ExtractNum(ATag, LP);
-  if (LP <= Length(ATag)) and (ATag[LP] = '%') then
-  begin
-    Exit;
-  end;
+  while (LP <= Length(ATag)) and not CharInSet(ATag[LP], ['0'..'9', '-', '.', '>']) do
+    Inc(LP);
+  var LStart := LP;
+  while (LP <= Length(ATag)) and CharInSet(ATag[LP], ['0'..'9', '-', '.']) do
+    Inc(LP);
+  var LValue := StrToFloatDef(Copy(ATag, LStart, LP - LStart), 0, TFormatSettings.Invariant);
 
-  Result := LValue;
+  var LUnit := '';
+  while (LP <= Length(ATag)) and CharInSet(ATag[LP], ['a'..'z', 'A'..'Z', '%']) do
+  begin
+    LUnit := LUnit + ATag[LP];
+    Inc(LP);
+  end;
+  case IndexText(LUnit, ['pt', 'pc', 'mm', 'cm', 'in', 'em', 'rem', '%']) of
+    0: LValue := LValue * 96 / 72;
+    1, 5, 6: LValue := LValue * 16;
+    2: LValue := LValue * 96 / 25.4;
+    3: LValue := LValue * 96 / 2.54;
+    4: LValue := LValue * 96;
+    7: Exit;
+  end;
+  if (LUnit = '') or SameText(LUnit, 'px') then
+    Exit(Trunc(LValue));
+  Result := Round(EnsureRange(LValue, 0.0, 1.0E6));
 end;
 
 procedure SvgNaturalSize(const ASvg: string; out AWidth, AHeight: Integer);

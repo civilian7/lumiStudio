@@ -1,0 +1,16 @@
+program SvgTest;
+
+{ An SVG drawn by RenderSvgToBuffer, looked at dot by dot: what System.Svg turns into what Direct2D knows - style sheets,
+  href, <symbol>, colours, units, text - and what it leaves alone, leaves out or refuses. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  SvgTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
