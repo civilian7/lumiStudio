@@ -867,6 +867,11 @@ static int EnsureExecuted(OracleStmt* ASt)
     auto* LDB = ASt->db;
     OCIStmt* LStmt = ASt->stmt;
 
+    /* a query changes nothing, and neither does what fails: not the count of the statement before */
+    AcquireSRWLockExclusive(&LDB->stateLock);
+    LDB->lastAffectedRows = 0;
+    ReleaseSRWLockExclusive(&LDB->stateLock);
+
     ASt->interrupts = LDB->interrupts;
     if (ASt->stmtType == OCI_STMT_SELECT)
         LimitRowsAhead(LStmt, LDB->errWorker);

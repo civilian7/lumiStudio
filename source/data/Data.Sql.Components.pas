@@ -4163,6 +4163,9 @@ begin
   //   (연결당 커서 1개 규약).
   CloseServerCursor;
 
+  // 실패하면 아래에서 예외로 나간다 — 앞 실행의 행 수가 이 문의 것처럼 남지 않게 한다.
+  FRowsAffected := 0;
+
   { 델파이처럼 ParamByName('id').ParamType := ptOutput 뒤 ExecSQL 하면 값이 그 파라미터로 돌아온다
     (Oracle 의 returning ... into, PL/SQL 의 out). 받는 길은 연결의 ExecuteBound 다 — 지원하지 않는
     드라이버는 거기서 예외를 낸다. }
