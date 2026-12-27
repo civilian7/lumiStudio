@@ -988,6 +988,10 @@ type
     /// <param name="ANode">고칠 노드. nil 이거나 지금 화면 목록에 없으면 아무 동작도 하지 않습니다.</param>
     /// <remarks><see cref="AllowNodeEdit"/> 가 False 면 아무 동작도 하지 않습니다.</remarks>
     procedure BeginNodeEdit(ANode: TTreeNode);
+    { TVM_EDITLABEL, when no message method of a derived class took it. There is no HTREEITEM here: LParam is the node
+      itself, LPARAM(Node), and one that is not shown in the tree is refused. Result: the editor's Handle, 0 when the
+      name is not edited (AllowNodeEdit). Win32's other TVM_ messages are not answered }
+    procedure DefaultHandler(var AMessage); override;
     /// <summary>
     ///   진행 중인 이름 편집을 끝냅니다. 편집 중이 아니면 아무 동작도 하지 않습니다.
     /// </summary>
@@ -1228,6 +1232,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Winapi.CommCtrl,   { TVM_EDITLABEL }
   System.Math,
   System.IOUtils,
   System.Json,     // JSON 저장/불러오기 — vendored JsonDataObjects 래퍼
@@ -3246,6 +3251,28 @@ begin
   FNodeEditor.Visible := True;
   FNodeEditor.SetFocus;
   FNodeEditor.SelectAll;
+end;
+
+procedure TCustomTreeView.DefaultHandler(var AMessage);
+begin
+  if (TMessage(AMessage).Msg <> TVM_EDITLABELW) and (TMessage(AMessage).Msg <> TVM_EDITLABELA) then
+  begin
+    inherited DefaultHandler(AMessage);
+    Exit;
+  end;
+
+  TMessage(AMessage).Result := 0;
+  { 보낸 값이 노드인지 모르므로 읽지 않는다 — 화면 목록의 노드들과 주소만 견준다(IndexOf 는 Equals 를 부른다) }
+  for var LNode in GetDisplayNodes do
+  begin
+    if NativeInt(Pointer(LNode)) = TMessage(AMessage).LParam then
+    begin
+      BeginNodeEdit(LNode);
+      if IsEditing and (FEditNode = LNode) then
+        TMessage(AMessage).Result := FNodeEditor.Handle;
+      Break;
+    end;
+  end;
 end;
 
 function TCustomTreeView.IsEditing: Boolean;

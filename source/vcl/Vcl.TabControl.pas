@@ -15,6 +15,7 @@ uses
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.Items,
+  Vcl.TabMessages,      { TCM_HITTEST }
   Vcl.TabStyleRenderer,
   Vcl.UIAProvider;
 {$ENDREGION}
@@ -86,7 +87,7 @@ type
   /// <summary>
   ///   D2D 탭 컨트롤. 탭 헤더 + 단일 클라이언트 영역 (TTabControl 대체).
   /// </summary>
-  TCustomTabControl = class(TCustomControl, IAccessibleControl)
+  TCustomTabControl = class(TCustomControl, IAccessibleControl, ITabMessageTarget)
   public
     /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
     function TakesEntry: Boolean; override;
@@ -244,6 +245,8 @@ type
     procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
+    { TCM_HITTEST, when no message method of a derived class took it }
+    procedure DefaultHandler(var AMessage); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -1306,6 +1309,12 @@ begin
   end;
 
   AnswerPartHint(AMsg, LHint, TabRect(LIndex));
+end;
+
+procedure TCustomTabControl.DefaultHandler(var AMessage);
+begin
+  if not HandleTabMessage(Self, TMessage(AMessage)) then
+    inherited DefaultHandler(AMessage);
 end;
 
 function TCustomTabControl.TabAtPos(AX, AY: Integer): Integer;

@@ -25,6 +25,7 @@ uses
 
   Vcl.Controls,
   Vcl.PropertyTypes,
+  Vcl.TabMessages,      { TCM_HITTEST }
   Vcl.TabStyleRenderer,
   Vcl.Bar,
   Vcl.Bar.Popup,
@@ -605,7 +606,7 @@ type
   ///   범용 페이지 컨트롤. 탭 관리와 확장 가능한 우측 도구모음을 제공합니다.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
-  TPageControl = class(TBorderedControl, IAccessibleControl, IRevealHost)
+  TPageControl = class(TBorderedControl, IAccessibleControl, IRevealHost, ITabMessageTarget)
   public
     /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
     function TakesEntry: Boolean; override;
@@ -907,6 +908,8 @@ type
     procedure StartScrollRepeat(ADir: Integer);
     procedure StopScrollRepeat;
   protected
+    { TCM_HITTEST, when no message method of a derived class took it }
+    procedure DefaultHandler(var AMessage); override;
     /// <summary>디자인 중 그 점의 탭(시트).</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     /// <summary>디자인 중 탭을 누르면 그것으로 넘긴다.</summary>
@@ -5537,8 +5540,20 @@ begin
   Result := TabBarRectToClient(Rect(LLeft, LTop, LLeft + GetTabWidth(AIndex), LTop + GetTabRowHeight));
 end;
 
+procedure TPageControl.DefaultHandler(var AMessage);
+begin
+  if not HandleTabMessage(Self, TMessage(AMessage)) then
+    inherited DefaultHandler(AMessage);
+end;
+
 function TPageControl.TabAtPos(AX, AY: Integer): Integer;
 begin
+  { HitTestTab 은 한 줄일 때 x 만 본다 — 띠 밖(페이지 안)의 점이 그 위의 탭이 된다 }
+  if not InTabBarBand(AX, AY) then
+  begin
+    Exit(-1);
+  end;
+
   var LBar := ClientToTabBar(TPoint.Create(AX, AY));
   Result := HitTestTab(LBar.X, LBar.Y);
 end;

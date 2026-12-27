@@ -118,6 +118,7 @@ contains
   Vcl.StdActns,
   Vcl.StdCtrls,
   Vcl.Stepper,
+  Vcl.TabMessages,
   Vcl.TabControl,
   Vcl.TabDocument,
   Vcl.TabStyleRenderer,
