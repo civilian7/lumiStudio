@@ -155,10 +155,9 @@ the items of a menu bar it has no effect. There is no `Handle`: a menu here is n
 `Style` takes `csOwnerDrawFixed` and `csOwnerDrawVariable`. In a form file they are written `cbsOwnerDrawFixed` and
 `cbsOwnerDrawVariable`. The handler draws on `Canvas` in `Rect`, as in Delphi:
 
-- **The event:** on `TComboBox` and `TDBComboBox` Delphi's `OnDrawItem` is called `OnOwnerDrawItem`. `OnDrawItem` there is
-  lumi's, which draws with Direct2D and comes first when both are set. A class of your own on `TCustomComboBox` has
-  `OnDrawItem` with Delphi's parameters, and overrides `DrawItem`, `MeasureItem`, `SetStyle`, `DropDown` and
-  `AdjustDropDown`.
+- **The events:** `OnDrawItem` has Delphi's parameters. `OnPaintItem` is lumi's: it draws with Direct2D, is called with any
+  `Style`, and comes first when both are set. A class of your own on `TCustomComboBox` publishes either, and overrides
+  `DrawItem`, `MeasureItem`, `SetStyle`, `DropDown` and `AdjustDropDown`.
 - **`State`:** the closed box has `odComboBoxEdit`, and with the focus `odSelected` and `odFocused` too. The current line of
   the open list has `odSelected` and `odFocused`. A disabled box has `odDisabled`, and so does an item that cannot be chosen.
 - **Colors and focus:** `Canvas` comes with the font and the background of the box, or with `clHighlight` and
@@ -261,6 +260,9 @@ A key goes through these in order, and ends at the first that uses it:
   underline, is `BorderLine`.
 - **`ParentColor` and `ParentFont`** are protected members of `TControl`, so a control of your own can publish them. A control
   directly on `TControl` has no color or font of its own and looks as its parent does with either value.
+- **`ParentFont` and `ParentColor` set to True** take the parent's font and color, the form's too, and follow them. The controls
+  here begin with a font of their own and the theme's colors, so a form's new `Font` reaches only those with `ParentFont`
+  set. The color of a form is the background its style sheet gives it.
 - **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it
   paint, with their pictures. Other controls lying on them are left out.
 - **A panel's parts:** `tpPanelBackground` and `tpPanelBevel` have the system colors, as the cells of a grid (`tgCell...`) have. They

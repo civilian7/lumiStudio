@@ -85,12 +85,15 @@ type
     procedure SetVerticalAlignment(AValue: TVerticalAlignment);
     function  GetPanelColor: TColor;
     procedure SetPanelColor(AValue: TColor);
+    function  IsParentColorStored: Boolean;
     function  IsColorStored: Boolean;
     function  IsDoubleBufferedStored: Boolean;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
+    { 부모 색을 따르라고 정하면 테마 색은 놓는다 — 켜진 채면 다음 테마 변경이 부모 색을 덮는다 }
+    procedure SetParentColor(AValue: Boolean); override;
 
     // IAccessibleControl — Caption 을 UIA Name 으로 노출(base TCustomContainer override).
     function UIAName: string; override;
@@ -183,8 +186,11 @@ type
     property Margins;
     property Padding;
     property ParentBiDiMode;
-    /// <summary>테마 색을 쓰는 동안은 Color 와 함께 정해지는 값이라 <c>.dfm</c> 에 쓰지 않는다.</summary>
-    property ParentColor stored IsColorStored;
+    /// <summary>
+    ///   부모의 색을 쓰고, 그 색이 바뀌면 따라간다. 기본 False — 패널은 테마 색으로 태어난다. 켜면
+    ///   <see cref="UseThemeColor"/> 가 꺼지고, <c>Color</c> 를 정하면 이것이 꺼진다.
+    /// </summary>
+    property ParentColor stored IsParentColorStored default False;
     property PopupMenu;
     property TabOrder;
     property TabStop;
@@ -405,7 +411,22 @@ end;
 
 function TCustomPanel.IsColorStored: Boolean;
 begin
+  Result := not FUseThemeColor and not ParentColor;
+end;
+
+function TCustomPanel.IsParentColorStored: Boolean;
+begin
   Result := not FUseThemeColor;
+end;
+
+procedure TCustomPanel.SetParentColor(AValue: Boolean);
+begin
+  if AValue then
+  begin
+    FUseThemeColor := False;
+  end;
+
+  inherited;
 end;
 
 function TCustomPanel.IsDoubleBufferedStored: Boolean;

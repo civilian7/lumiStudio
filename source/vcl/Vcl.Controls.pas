@@ -3261,6 +3261,12 @@ procedure TCustomControl.CMFontChanged(var AMsg: TMessage);
 begin
   inherited;
 
+  { 부모의 글꼴을 받은 것은 앱이 정한 크기다 — 밀도가 제 크기로 되돌리지 않게 한다 }
+  if ParentFont then
+  begin
+    FBaseFontSize := 0;
+  end;
+
   MetricsChanged;
 end;
 
@@ -5676,7 +5682,7 @@ begin
   { 주의: DPI 변경이면 TFont.ScaleForDPI 가 Height 와 PixelsPerInch 를 함께 바꿔 Size 가
     보존되므로 기준값도 그대로 유효하다. 반면 ScaleBy(ZoomPercent 등)는 Height 만 바꿔
     Size 가 달라지므로, 그대로 두면 "개발자가 폰트를 정했다"로 오인된다. }
-  if not isDpiChange then
+  if not isDpiChange and not ParentFont then
   begin
     FBaseFontSize := Font.Size;
   end;

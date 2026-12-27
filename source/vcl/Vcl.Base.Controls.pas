@@ -215,6 +215,8 @@ type
     function GetParentFont: Boolean; virtual;
     procedure SetParentColor(AValue: Boolean); virtual;
     procedure SetParentFont(AValue: Boolean); virtual;
+    procedure TellChildrenFont;
+    procedure TellChildrenColor;
     { Delphi's, for a control of your own to publish (property ParentFont;): the parent's color and font are followed. A
       control with neither of its own (Vcl.Controls' TCustomControl and TGraphicControl have them) looks as its parent
       and its style sheet say either way, and only keeps the value }
@@ -364,6 +366,13 @@ type
       Called from any thread (UIA calls come from its own threads): read
       thread-safe properties only. The actions run on the UI thread. }
     function AutomationKind: TAutomationKind; virtual;
+    { What a child with ParentFont, ParentColor takes: this control's font (Vcl.Graphics' TFont; nil: there is none) and the
+      color it shows behind its children (SysNone: none). A control without its own answers with its parent's. }
+    function FontForChildren: TPersistent; virtual;
+    function ColorForChildren: System.UITypes.TColor; virtual;
+    { the parent's font, color is another one, or the parent is: taken where ParentFont, ParentColor was asked for }
+    procedure ParentFontChanged; virtual;
+    procedure ParentColorChanged; virtual;
     { whether the control's Hint is shown (a windowed control answers with its ShowHint; one without that property, as its
       parent) }
     function HintShown: Boolean; virtual;
@@ -1016,6 +1025,11 @@ begin
     Left_.ChildRemoved(Self);
   if Assigned(FParent) then
     FParent.ChildInserted(Self);
+  if Assigned(FParent) then
+  begin
+    ParentFontChanged;
+    ParentColorChanged;
+  end;
   { first placed in a tree: the size it was given before (see SetBounds) }
   if Placed and ((FWidth > 0) or (FHeight > 0)) then
     SizeChanged;
@@ -1833,6 +1847,51 @@ procedure TControl.FocusChanged(AFocused: Boolean); begin end;
 procedure TControl.Tick; begin end;
 
 function TControl.AutomationKind: TAutomationKind; begin Result := akCustom; end;
+function TControl.FontForChildren: TPersistent;
+begin
+  Result := if Assigned(FParent) then FParent.FontForChildren else nil;
+end;
+
+function TControl.ColorForChildren: System.UITypes.TColor;
+begin
+  var Background := ComputedStyle.Background;
+  if Background.A > 0 then
+    { $RRGGBB to the VCL's $00BBGGRR }
+    Exit(System.UITypes.TColor(((Background.Rgb and $FF) shl 16) or (Background.Rgb and $FF00) or
+      ((Background.Rgb shr 16) and $FF)));
+  Result := if Assigned(FParent) then FParent.ColorForChildren else TColorRec.SysNone;
+end;
+
+{ a control without a font of its own lets its parent's through }
+procedure TControl.ParentFontChanged;
+begin
+  TellChildrenFont;
+end;
+
+procedure TControl.ParentColorChanged;
+begin
+  TellChildrenColor;
+end;
+
+{ from the last: a child may leave while it is told }
+procedure TControl.TellChildrenFont;
+begin
+  if not Assigned(FChildren) then
+    Exit;
+  for var I := FChildren.Count - 1 downto 0 do
+    if I < FChildren.Count then
+      TControl(FChildren[I]).ParentFontChanged;
+end;
+
+procedure TControl.TellChildrenColor;
+begin
+  if not Assigned(FChildren) then
+    Exit;
+  for var I := FChildren.Count - 1 downto 0 do
+    if I < FChildren.Count then
+      TControl(FChildren[I]).ParentColorChanged;
+end;
+
 function TControl.HintShown: Boolean; begin Result := Assigned(FParent) and FParent.HintShown; end;
 function TControl.AutomationName: string; begin Result := ''; end;
 function TControl.AutomationValue(out AValue: string): Boolean; begin AValue := ''; Result := False; end;

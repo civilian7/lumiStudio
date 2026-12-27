@@ -474,7 +474,6 @@
       "Style": {"values": {"csDropDown": "cbsDropDown", "csDropDownList": "cbsDropDownList", "csOwnerDrawFixed": "cbsOwnerDrawFixed", "csOwnerDrawVariable": "cbsOwnerDrawVariable"}, "report": "a simple combo box: a TListBox under a TEdit"},
       "ItemHeight": "drop",
       "TextHint": {"to": "Placeholder"},
-      "OnDrawItem": {"to": "OnOwnerDrawItem"},
       "OnChange": {"check": "called for a choice too, before OnSelect"}
     },
     "TDBComboBox": {

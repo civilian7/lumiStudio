@@ -1197,7 +1197,7 @@ def mdi_checks():
     text = (WORK / 'mdi-out/Main.pas').read_text('utf-8-sig')
     written = (WORK / 'mdi-out/Sheet.form').read_text('utf-8-sig')
     check(result['migrate']['todo'] == 0 and 'ClientHandle' not in text.replace('{ migrate: LockWindowUpdate(ClientHandle) }', '') and '{ migrate: LockWindowUpdate(0) }' in text, 'MDI: nothing asks for the window of the children', (result, text))
-    check('Style = cbsOwnerDrawFixed' in written and 'OnOwnerDrawItem = KindDrawItem' in written, 'a combo box drawn by hand: its handler', written)
+    check('Style = cbsOwnerDrawFixed' in written and '  OnDrawItem = KindDrawItem' in written, 'a combo box drawn by hand: its handler', written)
     code, result = lumi('build', WORK / 'mdi-out')
     check(code == 0, 'MDI: the project builds', (result['diagnostics'], text))
     if code == 0:

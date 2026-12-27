@@ -3684,6 +3684,8 @@ begin
     이 자리에서 한 줄로 끝낼 일이 아니다. }
   if FPanelMain = nil then
   begin
+    { 폼의 배경은 스타일시트가 칠한다 — 시트가 바뀌었으니 ParentColor 를 정한 자식이 새 색을 받는다 }
+    TellChildrenColor;
     Exit;
   end;
 
@@ -4777,6 +4779,8 @@ begin
   { 콘텐츠 패널 }
   FPanelMain := TPanel.Create(Self);
   FPanelMain.Parent := Self;
+  { 폼의 글꼴이 판을 지나 ParentFont 인 자식에게 간다 }
+  FPanelMain.ParentFont := True;
   FPanelMain.Align := alClient;
   FPanelMain.AlignWithMargins := True;
   FPanelMain.Margins.SetBounds(1, 0, 1, 1);
@@ -5279,6 +5283,8 @@ begin
     BuildFramelessUI 대신 콘텐츠 패널(FPanelMain)만 생성. }
   FPanelMain := TPanel.Create(Self);
   FPanelMain.Parent := Self;
+  { 폼의 글꼴이 판을 지나 ParentFont 인 자식에게 간다 }
+  FPanelMain.ParentFont := True;
   FPanelMain.Align := alClient;
 
   SetContentPadding(FContentPadding);

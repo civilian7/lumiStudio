@@ -440,7 +440,7 @@ type
     FExtendedSelect: Boolean;
     FIntegralHeight: Boolean;
     FOnMeasureItem: TMeasureItemEvent;
-    FOnOwnerDrawItem: TDrawItemEvent;
+    FOnDrawItem: TDrawItemEvent;
     FOnData: TLBGetDataEvent;
     FOnDataFind: TLBFindDataEvent;
     FOnDataObject: TLBGetDataObjectEvent;
@@ -1369,7 +1369,7 @@ type
     ///   <c>Control</c> 이 이 목록이다 — <c>(Control as TListBox).Canvas</c>. 구분선·그룹 머리글에는 발생하지 않습니다.
     ///   <para>주의: 이 이름이 0.4 까지는 <see cref="OnPaintItem"/> 이었다.</para>
     /// </remarks>
-    property OnDrawItem: TDrawItemEvent read FOnOwnerDrawItem write SetOnDrawItem;
+    property OnDrawItem: TDrawItemEvent read FOnDrawItem write SetOnDrawItem;
     /// <summary>
     ///   줄의 높이를 정합니다 — <see cref="Style"/> 이 <c>lbOwnerDrawVariable</c> 일 때 항목마다 묻습니다.
     /// </summary>
@@ -2397,7 +2397,7 @@ end;
 
 procedure TCustomListBox.SetOnDrawItem(const AValue: TDrawItemEvent);
 begin
-  FOnOwnerDrawItem := AValue;
+  FOnDrawItem := AValue;
   Invalidate;
 end;
 
@@ -2427,9 +2427,9 @@ end;
 
 procedure TCustomListBox.DrawItem(AIndex: Integer; ARect: TRect; AState: TOwnerDrawState);
 begin
-  if Assigned(FOnOwnerDrawItem) then
+  if Assigned(FOnDrawItem) then
   begin
-    FOnOwnerDrawItem(Self, AIndex, ARect, AState);
+    FOnDrawItem(Self, AIndex, ARect, AState);
     Exit;
   end;
 

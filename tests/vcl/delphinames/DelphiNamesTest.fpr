@@ -21,6 +21,7 @@ uses
   BrushBitmapTests,
   ModalEventTests,
   FormMonitorTests,
+  ParentLookTests,
   ThemeDrawTests,
   OverriddenDrawTests,
   GridEditorTests,
