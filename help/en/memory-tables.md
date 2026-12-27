@@ -32,6 +32,23 @@ On SQL Server and MySQL, reading the defaults takes one more `SELECT` for every 
 
 An identity, serial or `AUTO_INCREMENT` column that is left empty is numbered by the server. A value you put there is saved as it is.
 
+The first value of a field in a new row can also be written in `DefaultExpression` of the field. `Append` and `Insert` put it in before `OnNewRecord`.
+
+```pascal
+OrdersQuery.FieldByName('status').DefaultExpression := '''new''';       // 'new' in the inspector
+OrdersQuery.FieldByName('made').DefaultExpression := 'NOW';
+OrdersQuery.FieldByName('due').DefaultExpression := 'CURRENT_DATE + 7';
+```
+
+- Text goes in single quotes. Numbers, `TRUE`, `FALSE`, `NULL` and arithmetic work too.
+- The functions are `NOW`, `CURRENT_DATE`, `CURRENT_TIME`, `NEWGUID()` and those of `Filter`. The program works the expression out, so functions of the database cannot be used.
+- Other fields cannot be used. Set a value that depends on another field in `OnNewRecord`.
+- It is a value the row was given: it goes into the INSERT statement, before the default of the database. A key that came from the master is left as it is.
+- A new row in which the user changed nothing is still dropped, not saved.
+- When the expression is wrong, or the value does not fit the field, `Append` raises an exception with the name of the field, and there is no new row.
+
+It is the same in `TQuery`, `TTable`, `TMemTable` and `TRestDataSet`. The expression of a calculated or lookup field is not used.
+
 | Call | When a row cannot be saved |
 |---|---|
 | `ApplyUpdates` | Rolls everything back and raises. All changes stay. |

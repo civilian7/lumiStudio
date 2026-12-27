@@ -245,6 +245,7 @@ type
     procedure InternalInitFieldDefs; override;
     procedure InternalInitRecord(Buffer: TRecBuf); override;
     procedure InternalInsert; override;
+    procedure DoOnNewRecord; override;
     procedure InternalLast; override;
     procedure InternalOpen; override;
     procedure InternalPost; override;
@@ -475,6 +476,7 @@ uses
   Data.SqlTimSt,
   Data.FmtBcd,
   Data.DBConsts,
+  Data.MemoryDataSet,
   System.Lang;
 {$ENDREGION}
 
@@ -1647,6 +1649,12 @@ procedure TJsonDataSet.InternalInsert;
 begin
   FEditRow.Clear;
   FEditActive := True;
+end;
+
+procedure TJsonDataSet.DoOnNewRecord;
+begin
+  AssignDefaultExpressions(Self);
+  inherited;
 end;
 
 procedure TJsonDataSet.InternalCancel;

@@ -711,6 +711,13 @@ it:
   MySQL always take it. `FetchDefaults := False` reads the key and the new number only. `Clear` and `Value := Null` are
   values: NULL is sent. A delta carries the difference: `TDeltaRecord.UnsetFields`, `unset` in
   the JSON of a change. A delta without it, from an older version, sends every column.
+- `TField.DefaultExpression` is worked out for a new row before `OnNewRecord`, by the
+  expression engine of `Filter`: `'text'`, numbers, `TRUE`, `FALSE`, `NULL`, `NOW`,
+  `CURRENT_TIMESTAMP`, `CURRENT_DATE`, `CURDATE`, `CURRENT_TIME`, `CURTIME`, `NEWGUID()`. Text
+  without quotes, another field, a value that is too long, out of range or would be rounded
+  raises `EDatabaseError` with the name of the field. `OnChange` is not called. A `TDataSet`
+  of your own calls `AssignDefaultExpressions` (`Data.MemoryDataSet`) in `DoOnNewRecord`.
+- An exception in `OnNewRecord` leaves the dataset in `dsBrowse` without the new row.
 - `ApplyUpdates` needs every column of the key in the row. With a part of the key only,
   the row fails and nothing is changed; before, the rest of the key found other rows too.
 - A mapper statement whose conditions are all left out (`<where>`, `<if>`, `<choose>`,

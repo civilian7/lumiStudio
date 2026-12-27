@@ -370,8 +370,8 @@ begin
         var Value := if I < Length(Values) then Values[I] else '';
         if Value <> '' then
           Field.AsString := Value
-        else if (I < Length(Values)) or Assigned(MasterSource) then
-          Field.Clear;   { a master's key too: the row says it has none }
+        else if (I < Length(Values)) or Assigned(MasterSource) or (Field.DefaultExpression <> '') then
+          Field.Clear;   { a master's key and a DefaultExpression too: the row says it has none }
       end;
       Post;
     end;

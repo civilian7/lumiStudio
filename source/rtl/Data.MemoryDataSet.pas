@@ -66,6 +66,11 @@ resourcestring
   SFilterExprFieldOutsideTotal = '필드 "%s" 은(는) SUM, AVG, MIN, MAX, COUNT 안에 있어야 합니다';
   SFilterExprTotalInTotal = '집계 함수 안에 집계 함수를 넣을 수 없습니다';
   SFilterExprTotalExpected = 'SUM, AVG, MIN, MAX, COUNT 가운데 하나는 있어야 합니다';
+  SDefaultExpressionError = '필드 "%s" 의 DefaultExpression "%s" 오류: %s';
+  SDefaultExprPlace = '%s (위치 %d)';
+  SDefaultExprNameUnknown = '모르는 이름 "%s" — 글자는 작은따옴표로 묶습니다. 다른 필드는 쓸 수 없습니다';
+  SDefaultExprTooLong = '값 "%s" 이(가) 필드의 크기를 넘습니다';
+  SDefaultExprUnsupportedType = '이 타입의 필드에는 쓸 수 없습니다';
   SUnsupportedFieldType = '지원하지 않는 필드 타입: %s (%s)';
   SAppendRowValueCountMismatch = 'AppendRow: %d 개 값 기대, %d 개 받음';
   SCloneStructureChangeNotAllowedClear = '클론에서는 구조 변경(Clear)이 불가합니다 — 원본에서 수행하세요';
@@ -2320,6 +2325,17 @@ type
 /// <param name="ALabels">표시 이름 목록.</param>
 procedure ApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
 
+/// <summary>새 행의 빈 필드에 <c>TField.DefaultExpression</c> 의 값을 넣는다.</summary>
+/// <remarks>
+///   <c>TQuery</c>·<c>TTable</c>·<c>TMemTable</c>·<c>TRestDataSet</c> 등은 새 행을 만들 때 <c>OnNewRecord</c> 앞에서 스스로 부른다.
+///   <c>TDataSet</c> 을 직접 물려받은 데이터셋은 <c>DoOnNewRecord</c> 에서 부른다. 처음 값이므로 <c>OnValidate</c> 와
+///   <c>OnChange</c> 는 부르지 않는다. 계산 필드와 룩업 필드는 지나간다.
+///   식은 숫자, <c>'글자'</c>, <c>TRUE</c>, <c>FALSE</c>, <c>NULL</c>, <c>NOW</c>, <c>CURRENT_DATE</c>, <c>NEWGUID()</c> 와 필터의 함수와
+///   사칙 계산이다. 다른 필드는 쓸 수 없다.
+/// </remarks>
+/// <exception cref="EDatabaseError">식이 틀렸거나 값이 필드에 맞지 않을 때. 필드 이름이 들어 있다.</exception>
+procedure AssignDefaultExpressions(ADataSet: TDataSet);
+
 implementation
 
 {$REGION 'uses'}
@@ -2471,7 +2487,8 @@ type
   TFilterValueClass = (vcCondition, vcNull, vcNumber, vcText, vcTime, vcBool, vcOther);
 
   TFilterFunction = (ffUpper, ffLower, ffTrim, ffTrimLeft, ffTrimRight, ffSubstring, ffLength,
-    ffYear, ffMonth, ffDay, ffHour, ffMinute, ffSecond, ffDate, ffTime, ffGetDate);
+    ffYear, ffMonth, ffDay, ffHour, ffMinute, ffSecond, ffDate, ffTime, ffGetDate,
+    ffNewGuid);
 
   TFilterValueKind = (fvNull, fvWhole, fvExact, fvFloat, fvText, fvTime, fvBool);
 
@@ -2550,7 +2567,8 @@ type
   ///   [NOT] BETWEEN … AND …, IS [NOT] NULL, AND/OR/NOT, 괄호, 사칙(+ - * /), 필드명(bare 또는 [대괄호]),
   ///   리터럴 = '문자열'('' 이스케이프) / 숫자 / TRUE / FALSE / NULL.
   ///   함수: UPPER LOWER TRIM TRIMLEFT TRIMRIGHT SUBSTRING(글자, 1부터 시작, 길이) LENGTH, YEAR MONTH DAY HOUR MINUTE
-  ///   SECOND DATE TIME, GETDATE.
+  ///   SECOND DATE TIME, 지금은 GETDATE NOW CURRENT_TIMESTAMP, 오늘은 DATE CURRENT_DATE CURDATE, 지금 시각은 TIME CURRENT_TIME
+  ///   CURTIME(인수와 괄호 없이도 된다 — 같은 이름의 필드가 있으면 필드다).
   ///   FilterOptions 반영: foCaseInsensitive(문자열 비교 대소문자 무시),
   ///   foNoPartialCompare('abc*' 전방일치 비활성 — 기본은 VCL 관례대로 전방일치 허용).
   ///   NULL 이 든 비교·IN·BETWEEN·LIKE 는 NOT 이 붙어도 맞지 않는다. NULL 이 든 계산과 0 으로 나눈 것은 NULL 이다.
@@ -2574,6 +2592,7 @@ type
     //   행마다 이 클로저 하나만 호출한다(AST 재귀 재진입·타입 case·행당 try/except 제거).
     FEvalFn: TFilterEvalFn;
     FTotaling: Boolean;                // 집계 식을 읽는다
+    FIsDefault: Boolean;               // 새 행의 처음 값(DefaultExpression)을 읽는다
     FInTotal: Boolean;                 // SUM( ... ) 안
     FTotals: TArray<TDataSetFilterNode>;
     FTotalValues: TArray<TFilterValue>;
@@ -2623,7 +2642,11 @@ type
       const AFieldTypeOf: TFunc<Integer, TFieldType>);
     { 필드 하나를 세는 집계 }
     constructor CreateFieldTotal(AKind: TAggregateKind; AFieldIdx: Integer; const AFieldTypeOf: TFunc<Integer, TFieldType>);
+    { DefaultExpression — 필드가 들지 않는 값 하나 }
+    constructor CreateDefault(const AText: string);
     destructor Destroy; override;
+    { 새 행의 필드에 값을 넣는다 }
+    procedure AssignTo(AField: TField);
     { 한 행에서 셀 값. 셀 것이 아니면 fvNull }
     function  TotalArgument(APlace: Integer; AStore: TColumnStore; ARowIdx: Integer): TFilterValue;
     { 행들을 다 센 값으로 식을 마저 계산한다 }
@@ -3946,7 +3969,7 @@ type
   end;
 
 const
-  CFilterFunctions: array[0..15] of TFilterFunctionInfo = (
+  CFilterFunctions: array[0..22] of TFilterFunctionInfo = (
     (Name: 'UPPER';     Func: ffUpper;     MinArgs: 1; MaxArgs: 1; ArgClass: vcText; ResultClass: vcText),
     (Name: 'LOWER';     Func: ffLower;     MinArgs: 1; MaxArgs: 1; ArgClass: vcText; ResultClass: vcText),
     (Name: 'TRIM';      Func: ffTrim;      MinArgs: 1; MaxArgs: 1; ArgClass: vcText; ResultClass: vcText),
@@ -3960,9 +3983,16 @@ const
     (Name: 'HOUR';      Func: ffHour;      MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcNumber),
     (Name: 'MINUTE';    Func: ffMinute;    MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcNumber),
     (Name: 'SECOND';    Func: ffSecond;    MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcNumber),
-    (Name: 'DATE';      Func: ffDate;      MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcTime),
-    (Name: 'TIME';      Func: ffTime;      MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcTime),
-    (Name: 'GETDATE';   Func: ffGetDate;   MinArgs: 0; MaxArgs: 0; ArgClass: vcTime; ResultClass: vcTime)
+    (Name: 'DATE';      Func: ffDate;      MinArgs: 0; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcTime),
+    (Name: 'TIME';      Func: ffTime;      MinArgs: 0; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcTime),
+    (Name: 'GETDATE';   Func: ffGetDate;   MinArgs: 0; MaxArgs: 0; ArgClass: vcTime; ResultClass: vcTime),
+    (Name: 'NOW';       Func: ffGetDate;   MinArgs: 0; MaxArgs: 0; ArgClass: vcTime; ResultClass: vcTime),
+    (Name: 'CURRENT_TIMESTAMP'; Func: ffGetDate; MinArgs: 0; MaxArgs: 0; ArgClass: vcTime; ResultClass: vcTime),
+    (Name: 'CURRENT_DATE'; Func: ffDate;   MinArgs: 0; MaxArgs: 0; ArgClass: vcTime; ResultClass: vcTime),
+    (Name: 'CURDATE';   Func: ffDate;      MinArgs: 0; MaxArgs: 0; ArgClass: vcTime; ResultClass: vcTime),
+    (Name: 'CURRENT_TIME'; Func: ffTime;   MinArgs: 0; MaxArgs: 0; ArgClass: vcTime; ResultClass: vcTime),
+    (Name: 'CURTIME';   Func: ffTime;      MinArgs: 0; MaxArgs: 0; ArgClass: vcTime; ResultClass: vcTime),
+    (Name: 'NEWGUID';   Func: ffNewGuid;   MinArgs: 0; MaxArgs: 0; ArgClass: vcText; ResultClass: vcText)
   );
 {$ENDREGION}
 
@@ -4025,6 +4055,106 @@ begin
   FNodes := TObjectList<TDataSetFilterNode>.Create(True);
   FTotaling := True;
   FRoot := MakeTotal(AKind, if AKind = akCountAll then nil else MakeField(AFieldIdx));
+end;
+
+constructor TFilterExpr.CreateDefault(const AText: string);
+begin
+  inherited Create;
+  FText := AText;
+  FPos := 1;
+  FNodes := TObjectList<TDataSetFilterNode>.Create(True);
+  FNow := Now;
+  FIsDefault := True;
+
+  NextToken;
+  FRoot := RequireValue(ParseSum);
+  if FTokKind <> ftkEnd then
+  begin
+    Fail(SRes(@SFilterExprSurplusToken));
+  end;
+end;
+
+procedure TFilterExpr.AssignTo(AField: TField);
+
+  function TextOf(const AValue: TFilterValue): string;
+  begin
+    case AValue.Kind of
+      fvWhole:
+        Result := AValue.Whole.ToString;
+      fvExact:
+        Result := BcdToStr(AValue.Exact, TFormatSettings.Invariant);
+      fvFloat:
+        Result := FloatToStr(AValue.Float, TFormatSettings.Invariant);
+    else
+      Result := AValue.Text;
+    end;
+  end;
+
+begin
+  FTokPos := 1;
+  var LClass := SchemaTypeClass(AField.DataType);
+  if (LClass in [tcBlob, tcDataSet, tcUnsupported]) and (FRoot.ValueClass <> vcNull) then
+  begin
+    Fail(SRes(@SDefaultExprUnsupportedType));
+  end;
+
+  // 글자 리터럴은 필드의 타입으로 읽는다. 수는 글자 필드에 그대로 적을 수 있고, 0 과 1 은 논리값이 된다.
+  var LIsNumber := FRoot.ValueClass = vcNumber;
+  if FRoot.ValueClass <> vcNull then
+  begin
+    case LClass of
+      tcInteger, tcCurrency, tcFloat, tcBcd:
+        MatchClass(FRoot, vcNumber);
+      tcDateTime:
+        MatchClass(FRoot, vcTime);
+      tcBoolean:
+        if (FRoot.Kind = fnLiteral) and MatchText(TextOf(FRoot.Value), ['0', '1', 'true', 'false']) then
+          FRoot.Value := TFilterValue.OfBool(MatchText(TextOf(FRoot.Value), ['1', 'true']))
+        else
+          MatchClass(FRoot, vcBool);
+    else
+      if not LIsNumber then
+      begin
+        MatchClass(FRoot, vcText);
+      end;
+    end;
+  end;
+
+  var LValue := EvalValue(FRoot, nil, -1);
+  if LValue.Kind = fvNull then
+  begin
+    AField.Clear;
+    Exit;
+  end;
+
+  case LClass of
+    tcInteger, tcCurrency, tcFloat, tcBcd:
+      if LValue.Kind = fvFloat then
+        AField.AsFloat := LValue.Float
+      else
+        // 필드에 다 담기지 않는 수는 반올림하지 않고 예외가 된다
+        AField.AsDecimal := TDecimal.Parse(TextOf(LValue));
+    tcDateTime:
+      case AField.DataType of
+        ftDate:
+          AField.AsDateTime := DateOf(LValue.Float);
+        ftTime:
+          AField.AsDateTime := TimeOf(LValue.Float);
+      else
+        AField.AsDateTime := LValue.Float;
+      end;
+    tcBoolean:
+      AField.AsBoolean := LValue.Whole <> 0;
+  else
+    begin
+      var LText := if (FRoot.Kind = fnLiteral) and LIsNumber then FRoot.LiteralText else TextOf(LValue);
+      AField.AsString := LText;
+      if Length(AField.AsString.TrimRight) < Length(LText.TrimRight) then
+      begin
+        Fail(SRes(@SDefaultExprTooLong, [LText]));
+      end;
+    end;
+  end;
 end;
 
 destructor TFilterExpr.Destroy;
@@ -4781,6 +4911,12 @@ begin
     raise EDatabaseError.Create(SRes(@SAggregateExpressionError, [FText, FTokPos, AMsg]));
   end;
 
+  // 필드 이름과 식은 AssignDefaultExpressions 가 붙인다
+  if FIsDefault then
+  begin
+    raise EDatabaseError.Create(SRes(@SDefaultExprPlace, [AMsg, FTokPos]));
+  end;
+
   raise EDatabaseError.Create(SRes(@SFilterExpressionError, [FTokPos, AMsg]));
 end;
 
@@ -5406,15 +5542,23 @@ begin
           Exit(ParseCall(LName));
         end;
 
-        var LFieldIdx := FResolveField(LName);
+        var LFieldIdx := if FIsDefault then -1 else FResolveField(LName);
         if LFieldIdx < 0 then
         begin
-          if SameText(LName, 'GETDATE') and not LBracketed then
+          for var LEach in CFilterFunctions do
           begin
-            Exit(ParseCall(LName));
+            if SameText(LEach.Name, LName) and (LEach.MinArgs = 0) and not LBracketed then
+            begin
+              Exit(ParseCall(LName));
+            end;
           end;
 
           FTokPos := LNamePos;
+          if FIsDefault then
+          begin
+            Fail(SRes(@SDefaultExprNameUnknown, [LName]));
+          end;
+
           Fail(SRes(@SFilterExprFieldNotFound, [LName]));
         end;
 
@@ -5669,7 +5813,8 @@ begin
   var LFound := -1;
   for var I := 0 to High(CFilterFunctions) do
   begin
-    if SameText(CFilterFunctions[I].Name, AName) then
+    // 거를 때마다 바뀌는 값은 필터에 쓸모가 없다
+    if SameText(CFilterFunctions[I].Name, AName) and (FIsDefault or (CFilterFunctions[I].Func <> ffNewGuid)) then
     begin
       LFound := I;
     end;
@@ -6062,9 +6207,20 @@ end;
 
 function TFilterExpr.EvalCall(ANode: TDataSetFilterNode; AStore: TColumnStore; ARowIdx: Integer): TFilterValue;
 begin
-  if ANode.Func = ffGetDate then
+  if ANode.Args = nil then
   begin
-    Exit(TFilterValue.OfTime(FNow));
+    case ANode.Func of
+      ffDate:
+        Result := TFilterValue.OfTime(DateOf(FNow));
+      ffTime:
+        Result := TFilterValue.OfTime(TimeOf(FNow));
+      ffNewGuid:
+        Result := TFilterValue.OfText(TGUID.NewGuid.ToString);
+    else
+      Result := TFilterValue.OfTime(FNow);
+    end;
+
+    Exit;
   end;
 
   var LArg := EvalValue(ANode.Args[0], AStore, ARowIdx);
@@ -6136,6 +6292,38 @@ begin
   end;
 
   Result := FEvalFn(AStore, ARawRowIdx);
+end;
+
+procedure AssignDefaultExpressions(ADataSet: TDataSet);
+begin
+  // 주의: 마스터 키처럼 이미 든 값은 두고, 빈 필드에만 넣는다.
+  for var I := 0 to ADataSet.FieldCount - 1 do
+  begin
+    var LField := ADataSet.Fields[I];
+    if (LField.FieldKind <> fkData) or (Trim(LField.DefaultExpression) = '') or not LField.IsNull then
+    begin
+      Continue;
+    end;
+
+    var LOnChange := LField.OnChange;
+    var LOnValidate := LField.OnValidate;
+    LField.OnChange := nil;
+    LField.OnValidate := nil;
+    try
+      try
+        var LExpr := autofree TFilterExpr.CreateDefault(LField.DefaultExpression);
+        LExpr.AssignTo(LField);
+      except
+        on E: Exception do
+        begin
+          raise EDatabaseError.Create(SRes(@SDefaultExpressionError, [LField.FieldName, LField.DefaultExpression, E.Message]));
+        end;
+      end;
+    finally
+      LField.OnChange := LOnChange;
+      LField.OnValidate := LOnValidate;
+    end;
+  end;
 end;
 {$ENDREGION}
 
@@ -8604,6 +8792,8 @@ begin
 
       GetCalcFields(TRecBuf(ActiveBuffer));
     end;
+
+    AssignDefaultExpressions(Self);
   end;
 
   inherited;

@@ -32,6 +32,23 @@ SQL Server와 MySQL에서는 기본값을 읽는 `SELECT`가 새 행마다 하�
 
 identity, serial, `AUTO_INCREMENT` 열은 값을 넣지 않으면 서버가 번호를 매깁니다. 값을 넣으면 그 값을 저장합니다.
 
+새 행의 처음 값은 필드의 `DefaultExpression`에 적을 수도 있습니다. `Append`나 `Insert`를 부르면 `OnNewRecord`보다 먼저 들어갑니다.
+
+```pascal
+OrdersQuery.FieldByName('status').DefaultExpression := '''new''';       // 인스펙터에는 'new'
+OrdersQuery.FieldByName('made').DefaultExpression := 'NOW';
+OrdersQuery.FieldByName('due').DefaultExpression := 'CURRENT_DATE + 7';
+```
+
+- 글자는 작은따옴표로 묶습니다. 숫자, `TRUE`, `FALSE`, `NULL`과 사칙 계산을 쓸 수 있습니다.
+- 함수는 `NOW`, `CURRENT_DATE`, `CURRENT_TIME`, `NEWGUID()`와 `Filter`에서 쓰는 함수입니다. 식은 프로그램에서 셈하므로 데이터베이스의 함수는 쓸 수 없습니다.
+- 다른 필드는 쓸 수 없습니다. 다른 필드로 정하는 값은 `OnNewRecord`에서 넣습니다.
+- 넣은 값이므로 INSERT 문에 들어가고, 데이터베이스의 기본값보다 먼저입니다. 마스터에서 온 키는 바꾸지 않습니다.
+- 사용자가 아무것도 고치지 않은 새 행은 처음 값이 있어도 저장하지 않고 버립니다.
+- 식이 틀렸거나 값이 필드에 맞지 않으면 `Append`에서 필드 이름이 든 예외가 나고, 새 행은 생기지 않습니다.
+
+`TQuery`, `TTable`, `TMemTable`, `TRestDataSet`에서 모두 같습니다. 계산 필드와 룩업 필드의 식은 쓰지 않습니다.
+
 | 부르는 법 | 저장하지 못한 행이 있으면 |
 |---|---|
 | `ApplyUpdates` | 모두 되돌리고 예외를 냅니다. 변경은 그대로 남습니다. |

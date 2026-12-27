@@ -2108,6 +2108,17 @@ begin
     'defaults: FetchDefaults = False (' + Goods.FieldByName('id').AsString + ', ' + Shown(Goods) + ')');
   Goods.FetchDefaults := True;
 
+  { DefaultExpression is a value the row was given: it goes to the INSERT, before the default of the table }
+  Goods.FieldByName('status').DefaultExpression := '''ours''';
+  Goods.FieldByName('memo').DefaultExpression := 'NULL';
+  Goods.Append;
+  Goods.FieldByName('name').AsString := 'given';
+  Goods.Post;
+  Check(Row(Goods.FieldByName('id').AsInteger) = 'given|ours|5|NULL|NULL',
+    'defaults: DefaultExpression (' + Row(Goods.FieldByName('id').AsInteger) + ')');
+  Goods.FieldByName('status').DefaultExpression := '';
+  Goods.FieldByName('memo').DefaultExpression := '';
+
   { a key with a default, and columns that are not the table's }
   Execute(Database, 'CREATE TABLE lines (doc TEXT, line INTEGER DEFAULT 1, name TEXT DEFAULT ''-'', PRIMARY KEY (doc, line))');
   var Lines := autofree TQuery.Create(nil);

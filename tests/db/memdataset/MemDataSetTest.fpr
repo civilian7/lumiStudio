@@ -8,6 +8,7 @@ program MemDataSetTest;
 uses
   LumiTests,
   MemDataSetTests,
+  DefaultExpressionTests,
   MemKeyTests,
   ClientDataSetTests,
   DeltaSaveTests,

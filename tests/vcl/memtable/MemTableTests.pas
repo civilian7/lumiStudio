@@ -48,6 +48,7 @@ type
     procedure Aggregates_NewItemHasNoField;
     procedure ReadOnly_KeepsTheRowsOut;
     procedure Rows_AreNotChanges;
+    procedure Rows_KeepTheirEmptyValues;
     procedure Rows_ChangedWhileOpen;
     procedure Rows_NotDoubledBehindAFilter;
     procedure Rows_DeletedStayDeleted;
@@ -319,6 +320,20 @@ begin
   Chk.AreEqual(0, FTable.ChangeCount);
   FTable.CancelUpdates;
   Chk.AreEqual('3,1,2', Ids);
+end;
+
+procedure TMemTableTests.Rows_KeepTheirEmptyValues;
+begin
+  FTable.Open;
+  FTable.Fields[1].DefaultExpression := '''new''';
+  FTable.Fields[2].DefaultExpression := '5';
+  FTable.Rows.Text := '9,,1'#13#10'8,y';
+  Chk.IsTrue(FTable.Locate(FTable.Fields[0].FieldName, 9, []));
+  Chk.IsTrue(FTable.Fields[1].IsNull);
+  Chk.IsTrue(FTable.Locate(FTable.Fields[0].FieldName, 8, []));
+  Chk.IsTrue(FTable.Fields[2].IsNull);
+  FTable.Append;
+  Chk.AreEqual('new', FTable.Fields[1].AsString);
 end;
 
 procedure TMemTableTests.Rows_ChangedWhileOpen;

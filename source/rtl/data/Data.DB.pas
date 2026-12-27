@@ -5099,8 +5099,26 @@ begin
   try
     DoOnNewRecord;
   except
-    SetCurrentRecord(FActiveRecord);
-    resync([]);
+    { there is no new row then: as Cancel leaves the data set, without its events }
+    UpdateCursorPos;
+    InternalCancel;
+    FreeFieldBuffers;
+    FModified:=False;
+    if FRecordCount = 1 then
+      begin
+      FEOF := true;
+      FBOF := true;
+      FRecordCount := 0;
+      InitRecord(ActiveBuffer);
+      SetState(dsBrowse);
+      DataEvent(deDatasetChange,0);
+      end
+    else
+      begin
+      SetState(dsBrowse);
+      SetCurrentRecord(FActiveRecord);
+      resync([]);
+      end;
     raise;
   end;
   // mark as not modified.
