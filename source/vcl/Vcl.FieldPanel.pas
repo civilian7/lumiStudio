@@ -131,7 +131,6 @@ type
     FReserveText: string;
     FSize: TFieldSize;
 
-    procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     function  GetPanel: TFieldPanel;
     procedure LayoutWanted;
     procedure SetBefore(AValue: Vcl.WinControls.TControl);
@@ -147,6 +146,7 @@ type
     function DesignAccepts(AClass: TClass): Boolean;
     function DesignSizeEdges(AControl: Vcl.Base.Controls.TControl): TAnchors;
   protected
+    procedure CaptionChanged; override;
     procedure ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure LayoutChildren; override;
@@ -685,7 +685,7 @@ begin
     LayoutChildren;
 end;
 
-procedure TFieldBox.CMTextChanged(var AMsg: TMessage);
+procedure TFieldBox.CaptionChanged;
 begin
   inherited;
 

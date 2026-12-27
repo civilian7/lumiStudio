@@ -147,7 +147,6 @@ type
     function  StepChar(const ACur, ATarget: Char): Char;
     procedure AdvancePhases(out AChanged: Boolean);
     procedure ApplyTargets(const ATarget: string; AAnimate: Boolean);
-    procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure DoTimer(Sender: TObject);
     procedure DrawFace(const AMetrics: TFlapMetrics; AX, AY: Integer; AChar: Char);
     procedure DrawTile(const AMetrics: TFlapMetrics; AX, AY: Integer; const ACur, ANext: Char; APhase: Single);
@@ -171,6 +170,7 @@ type
     function  IsFlapSetStored: Boolean;
     function  IsTimeFormatStored: Boolean;
   protected
+    procedure CaptionChanged; override;
     procedure Loaded; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
@@ -842,7 +842,7 @@ begin
   Invalidate;
 end;
 
-procedure TFlapDisplay.CMTextChanged(var AMsg: TMessage);
+procedure TFlapDisplay.CaptionChanged;
 begin
   inherited;
 

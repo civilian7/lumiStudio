@@ -687,6 +687,9 @@ type
     property FollowingAction: Boolean read FFollowingAction;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     property ActionLink: TControlActionLink read FActionLink write FActionLink;
+    { the caption is another one, before CM_TEXTCHANGED tells so: for what is made of it elsewhere (a tab's width, a
+      title), also for a descendant that answers the message without inherited }
+    procedure CaptionChanged; virtual;
     { ---- the control's window, in VCL's terms ---- }
     procedure WndProc(var Message: TMessage); virtual;
     procedure CreateParams(var Params: TCreateParams); virtual;
@@ -2976,11 +2979,16 @@ begin
       Result := DefWindowProcW(FUtilityWindow, Msg, WParam, LParam);
 end;
 
+procedure TCustomWinControl.CaptionChanged;
+begin
+end;
+
 procedure TCustomWinControl.SetCaption(const AValue: TCaption);
 begin
   if FCaption <> AValue then
   begin
     FCaption := AValue;
+    CaptionChanged;
     Perform(CM_TEXTCHANGED, 0, 0);
     Invalidate;
   end;

@@ -969,11 +969,11 @@ type
     /// <summary>크기를 바꿀 수 있는 창인가 — 그런 창만 좌·우·아래에 보이지 않는 크기 조절 테두리를 둔다(WMNCCalcSize).</summary>
     function  IsSizableFrame: Boolean;
     procedure SetupFrameless; virtual;
-    procedure CMTextChanged(var AMessage: TMessage); message CM_TEXTCHANGED;
     procedure WMActivate(var AMessage: TWMActivate); message WM_ACTIVATE;
     procedure WMNCActivate(var AMessage: TWMNCActivate); message WM_NCACTIVATE;
     procedure WMNCCalcSize(var AMessage: TWMNCCalcSize); message WM_NCCALCSIZE;
   protected
+    procedure CaptionChanged; override;
     /// <summary>
     ///   창 테두리 색 — Windows 처럼 입력을 받는 창과 아닌 창이 다르다. 활성: 테마 토큰
     ///   <c>window.border.active</c>(없으면 <c>border.strong</c>), 비활성: <c>window.border.inactive</c>(없으면
@@ -5089,7 +5089,7 @@ begin
   Result := BorderStyle in [bsSizeable, bsSizeToolWin];
 end;
 
-procedure TFramelessForm.CMTextChanged(var AMessage: TMessage);
+procedure TFramelessForm.CaptionChanged;
 begin
   inherited;
   if FCaptionBar <> nil then

@@ -58,11 +58,11 @@ type
     FWizard: TWizard;
     procedure SetIconName(const AValue: string);
 
-    procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure SetDescription(const AValue: string);
     procedure SetPageVisible(AValue: Boolean);
     procedure SetTitle(const AValue: string);
   protected
+    procedure CaptionChanged; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     function  PaintedBgColor: TColor; override;
     procedure SetParent(AParent: TWinControl); override;
@@ -389,10 +389,9 @@ begin
   end;
 end;
 
-procedure TWizardPage.CMTextChanged(var AMsg: TMessage);
+procedure TWizardPage.CaptionChanged;
 begin
   inherited;
-
 
   if Assigned(FWizard) then
   begin

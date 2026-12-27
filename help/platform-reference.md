@@ -373,6 +373,14 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   `host.alert` - take the same one through `OwnerForDialog` (System.DialogOwner):
   the window the caller gives, else the VCL's choice, else, without the VCL or
   on another thread, the active window.
+- **Own controls**: what follows a control's caption, font or color is best
+  kept in `CaptionChanged`, `FontApplied` (`MetricsChanged` in a
+  `TCustomControl`) or `ColorApplied`: they run before `CM_TEXTCHANGED`,
+  `CM_FONTCHANGED` and `CM_COLORCHANGED`, also when a descendant answers the
+  message without `inherited`. While a `.form` is read, a component is
+  `csReading` as long as its properties and children are read (as in Delphi),
+  and `Loaded` runs once, after the form's last file (its base forms' come
+  first).
 - **Administrator rights**: `IsElevated`, `RegisterElevatedTask`,
   `RunElevated` (the same executable, elevated, runs only that task; the UI
   keeps painting; `EElevationCancelled` when the user says no).

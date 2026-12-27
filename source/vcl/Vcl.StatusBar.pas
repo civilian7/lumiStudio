@@ -536,7 +536,7 @@ type
     procedure DblClick; override;
     procedure DestroyWnd; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
-    procedure CMColorChanged(var AMessage: TMessage); message CM_COLORCHANGED;
+    procedure ColorApplied; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Loaded; override;
     procedure ThemeChanged; override;
@@ -2374,7 +2374,7 @@ begin
   Invalidate;
 end;
 
-procedure TCustomStatusBar.CMColorChanged(var AMessage: TMessage);
+procedure TCustomStatusBar.ColorApplied;
 begin
   inherited;
   ThemeChanged;
