@@ -358,6 +358,8 @@ type
     { What the style sheets say for this control, or for its part APart
       (Grid::header). UI thread (painting). }
     function ComputedStyle(const APart: string = ''): TStyle;
+    { A background said in code (a form's Color): it goes over what the style sheets say. False: there is none }
+    function OwnBackground(out AColor: TStyleColor): Boolean; virtual;
     { What the application's and the form's sheets and the control's own Style say of it (or of its part APart) in
       the states AStates, and which properties they set (AAuthored) - the default sheet left out. For a control that
       draws with another style system: those properties go over that system's. UI thread. }
@@ -1853,6 +1855,12 @@ procedure TControl.FocusChanged(AFocused: Boolean); begin end;
 procedure TControl.Tick; begin end;
 
 function TControl.AutomationKind: TAutomationKind; begin Result := akCustom; end;
+function TControl.OwnBackground(out AColor: TStyleColor): Boolean;
+begin
+  AColor := Default(TStyleColor);
+  Result := False;
+end;
+
 function TControl.FontForChildren: TPersistent;
 begin
   Result := if Assigned(FParent) then FParent.FontForChildren else nil;
@@ -1986,6 +1994,9 @@ begin
   Result := CascadedStyle(APart);
   if APart <> '' then
     Exit;
+  var Own: TStyleColor;
+  if OwnBackground(Own) then
+    Result.Background := Own;
   if (Result.TransitionColor <= 0) and (Result.TransitionBackground <= 0) and (Result.TransitionBorder <= 0) then
   begin
     FTransitionKnown := False;

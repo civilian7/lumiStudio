@@ -22,6 +22,7 @@ uses
   ModalEventTests,
   FormMonitorTests,
   ParentLookTests,
+  FormColorTests,
   ThemeDrawTests,
   OverriddenDrawTests,
   GridEditorTests,

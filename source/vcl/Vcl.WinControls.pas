@@ -926,7 +926,7 @@ var
   NewStyleControls: Boolean = True;
   { DoKeyPress for the controls that are not a TCustomWinControl (Vcl.WinForms' forms) }
   SurfaceKeyPressHook: function(AControl: Vcl.Base.Controls.TControl; var Message: TWMKey): Boolean = nil;
-  { a form's HelpContext (AKind 0), DoubleBuffered (1), BiDiMode (2) and ControlState (3) for the helper, which cannot
+  { a form's HelpContext (AKind 0), DoubleBuffered (1), BiDiMode (2), ControlState (3) and Color (4) for the helper, which cannot
     see Vcl.WinForms: False when AControl is not such a form }
   FormSurfaceValueHook: function(AControl: Vcl.Base.Controls.TControl; AKind: Integer; AStore: Boolean;
     var AValue: Integer): Boolean = nil;
@@ -2271,6 +2271,9 @@ function TControlHelper.GetColor: TColor;
 begin
   if Self is TCustomWinControl then
     Exit(TCustomWinControl(Self).Color);
+  var FormColor := 0;
+  if Assigned(FormSurfaceValueHook) and FormSurfaceValueHook(Self, 4, False, FormColor) then
+    Exit(TColor(FormColor));
   { a platform control: the background its style sheet gives it (CSS), else
     what shows through it - its parent's }
   var Control: Vcl.Base.Controls.TControl := Self;
@@ -2288,7 +2291,12 @@ end;
 procedure TControlHelper.SetColor(AValue: TColor);
 begin
   if Self is TCustomWinControl then
-    TCustomWinControl(Self).Color := AValue;
+    TCustomWinControl(Self).Color := AValue
+  else if Assigned(FormSurfaceValueHook) then
+  begin
+    var FormColor := Integer(AValue);
+    FormSurfaceValueHook(Self, 4, True, FormColor);
+  end;
 end;
 
 function TControlHelper.GetShowHint: Boolean;

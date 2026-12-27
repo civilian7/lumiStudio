@@ -262,7 +262,17 @@ A key goes through these in order, and ends at the first that uses it:
   directly on `TControl` has no color or font of its own and looks as its parent does with either value.
 - **`ParentFont` and `ParentColor` set to True** take the parent's font and color, the form's too, and follow them. The controls
   here begin with a font of their own and the theme's colors, so a form's new `Font` reaches only those with `ParentFont`
-  set. The color of a form is the background its style sheet gives it.
+  set.
+- **`Color` of a form and a frame** is its background, in code and in the form file:
+  - A form whose `Color` is not set shows what its style sheet and the theme give it, and a frame lets its parent show through.
+    Reading `Color` gives that color. The form file has no `Color` then.
+  - `Color` goes over a `background-color` in `Style` or in a style sheet, whichever was set later. `Color := clDefault` takes
+    it away again.
+  - A color stays when the theme changes. `clBtnFace`, `clWindow` and the other system colors are the theme's own, so they
+    change with it. To follow the theme, use one of these or set nothing.
+  - Controls on it follow with `ParentColor` set. The others keep the theme's colors.
+- **`Font` of a form** is not in the Object Inspector: it reaches only the controls with `ParentFont` set. For all of a form's
+  text set `font-family` and `font-size` in its `Style`.
 - **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it
   paint, with their pictures. Other controls lying on them are left out.
 - **A panel's parts:** `tpPanelBackground` and `tpPanelBevel` have the system colors, as the cells of a grid (`tgCell...`) have. They

@@ -118,8 +118,6 @@ begin
     SetWindowToMonitor 를 부르고, 기본값 dmActiveForm 은 팝업을 활성 폼의 모니터로 옮긴다. }
   DefaultMonitor := dmDesktop;
 
-  Color := Theme('border');
-
   FViewer := TMarkdownViewer.Create(Self);
   FViewer.Parent := Self;   // 주의: Parent 를 가장 먼저 — 그 전에 SetBounds 를 건드리면 EInvalidOperation
   FViewer.Align := alClient;
@@ -196,6 +194,9 @@ end;
 
 procedure THelpWebPopup.ShowAt(const AText: string; const AScreenPos: TPoint);
 begin
+  { 테두리 색 — 띄울 때마다 지금 테마의 것(이 창은 숨겨 두고 다시 쓴다) }
+  Color := Theme('border');
+
   var LMon := Screen.MonitorFromPoint(AScreenPos);
 
   var LPPI := 96;

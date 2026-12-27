@@ -127,6 +127,8 @@ type
     { 테두리(1px 마진) 전용 캐시 붓 — 지우기 색이 본문 바탕으로 갈린 뒤에도 테두리는 남긴다. }
     FBorderBrush: HBRUSH;
     FBorderBrushColor: COLORREF;
+    { 콘텐츠 판 둘레 1px 의 색(window.border). 폼의 Color 가 아니다 — 그것은 앱이 정하는 바탕이다. }
+    FEdgeColor: TColor;
     FCaptionBarHeight: Integer;
     FCaptionLanguage: string;
     FCaptionSettingsSections: TCaptionSettingsSections;
@@ -233,6 +235,9 @@ type
     function  FindDefaultButton: TWinControl;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure WMEraseBkgnd(var AMessage: TWMEraseBkgnd); message WM_ERASEBKGND;
+    { Color 가 바뀌었다: 콘텐츠 판이 폼의 바탕을 덮고 있으면 판이 그 색이 된다 }
+    procedure CMColorChanged(var AMessage: TMessage); message CM_COLORCHANGED;
+    procedure ColorContentPanel;
     /// <summary>
     ///   Alt 를 누르면 Windows 가 보내는 UI 상태 변경 — 액셀러레이터 밑줄을 켜고 끈다.
     /// </summary>
@@ -858,6 +863,13 @@ type
     property BorderWidth;
     /// <summary>열릴 모니터. 자리를 스스로 정한 폼(<c>Left</c>·<c>Top</c>, 기억한 자리)은 옮기지 않는다.</summary>
     property DefaultMonitor;
+    /// <summary>
+    ///   폼의 바탕. 정하면 스타일시트와 <c>Style</c> 보다 먼저고, 테마가 바뀌어도 그대로다. <c>clBtnFace</c>·
+    ///   <c>clWindow</c> 같은 시스템 색은 테마의 같은 뜻의 색이다. 정하지 않은 폼은 폼 파일에 적히지 않고, 읽으면 지금 칠하는
+    ///   색을 준다. <c>clDefault</c> 를 주면 정하지 않은 폼으로 돌아간다.
+    /// </summary>
+    /// <remarks>MDI 메인 폼의 작업 영역은 제 색이 있다 — 그 둘레만 칠한다.</remarks>
+    property Color;
     /// <summary><c>ParentShowHint</c> 인 자식들이 따르는 힌트 여부.</summary>
     property ShowHint default False;
     /// <summary>The state the form is shown in. While designed it is only kept, as in Delphi.</summary>
@@ -1453,6 +1465,7 @@ uses
   Vcl.DialogFooter,
   Vcl.MdiWindows,
   Vcl.ShortCuts,
+  Vcl.Styles,
   Vcl.TopMostGuard,    { 「항상 위」 창 밑에 모달이 깔려 앱이 멈추는 것을 막는다 — SC 폼을 쓰는 앱이면 따로 켜지 않아도 돈다 }
   Winapi.MultiMon,   { MonitorFromRect·GetMonitorInfo — 모니터를 뺀 뒤 창을 데려온다(EnsureOnScreen) }
   System.IOUtils,
@@ -3052,10 +3065,9 @@ begin
   FZoomPercent := 100;
 
   { 첫 페인트 전에 폼 배경을 현재 테마 색으로 미리 지정 — 흰색 플래시 방지.
-    ApplyFormTheme 은 Handle 생성 이후에야 호출되지만, 이 시점에 Color 만 설정해두면
-    Windows 가 배경을 지울 때 VCL Brush 가 이미 어두운 색을 사용. }
+    ApplyFormTheme 은 Handle 생성 이후에야 호출된다. }
   DoubleBuffered := True;
-  Color := Theme('window.border');
+  FEdgeColor := Theme('window.border');
 
   { 설정 팝업 섹션 기본값 — 모두 표시 }
   FCaptionSettingsSections := [cssThemes, cssLanguages, cssSettings];
@@ -3643,7 +3655,7 @@ begin
     LRect := ClientRect;
 
     { 주의: <b>테두리 색이 아니라 <u>본문 바탕</u>으로 지운다</b>.
-      <c>Color</c> 는 <c>window.border</c> 다 — 콘텐츠 판 둘레 1px 을 테두리로 보이게 하려고
+      <c>FEdgeColor</c> 는 <c>window.border</c> 다 — 콘텐츠 판 둘레 1px 을 테두리로 보이게 하려고
       쓰는 색이라 <b>라이트 테마에서도 짙은 회색</b>(#6F6F6F)이다. 창을 늘리면 새로 드러난
       자리가 그 색으로 한 번 칠해졌다가 곧 흰 본문이 덮으므로, 테두리 색으로 지우면 크기를 바꾸는 내내
       <b>짙은 띠가 번쩍인다</b>.
@@ -3657,7 +3669,7 @@ begin
     end
     else
     begin
-      LRGB := ColorToRGB(Color);
+      LRGB := ColorToRGB(ColorForChildren);
     end;
 
     if (FBgBrush = 0) or (LRGB <> FBgBrushColor) then
@@ -3671,9 +3683,9 @@ begin
 
     { 주의: 테두리는 <b>다시 그린다</b> — 지우기 색을 본문 바탕으로 바꾼 탓에 1px 마진이 함께
       희어졌다. 프레임리스 폼의 좌·우·하 1px 이 그 자리다(Margins.SetBounds(1,0,1,1)). }
-    if Assigned(FPanelMain) and (ColorToRGB(Color) <> LRGB) then
+    if Assigned(FPanelMain) and (ColorToRGB(FEdgeColor) <> LRGB) then
     begin
-      var LEdge := ColorToRGB(Color);
+      var LEdge := ColorToRGB(FEdgeColor);
 
       if (FBorderBrush = 0) or (LEdge <> FBorderBrushColor) then
       begin
@@ -3800,11 +3812,7 @@ begin
   var LStyle := ResolvedStyle;
 
   { 주의: <b>콘텐츠 판이 없으면 여기서 나간다.</b> 프레임리스가 아닌 폼(OS 캡션 대화상자)의
-    배경을 여기서 칠하지 않는다 — <c>Color</c> 만 바꾸면
-    <b>그래픽 자식(TLabel 류)이 통째로 안 보이게</b> 된다. 창을 가진 자식(단추·입력칸·
-    뷰어)은 멀쩡한데 그래픽 라벨만 사라지므로 「글자가 없어졌다」로 보인다.
-    주의: 고치려면 자식들의 색까지 함께 옮겨야 하고, 그 영향 범위가 모든 SC 대화상자다 —
-    이 자리에서 한 줄로 끝낼 일이 아니다. }
+    배경은 스타일시트가 칠한다. 앱이 <c>Color</c> 를 정했으면 그 색이고, 테마가 바뀌어도 그대로다. }
   if FPanelMain = nil then
   begin
     { 폼의 배경은 스타일시트가 칠한다 — 시트가 바뀌었으니 ParentColor 를 정한 자식이 새 색을 받는다 }
@@ -3814,17 +3822,39 @@ begin
 
   { 폼 배경(1px 마진이 테두리로 보임) = border-color 우선, 아니면 window.border.
     폼은 투명 무의미하므로 PickColor 로 단순 폴백. }
-  Color := PickColor(LStyle.BorderColor, Theme('window.border'));
+  FEdgeColor := PickColor(LStyle.BorderColor, Theme('window.border'));
   Font.Color := Theme('text');
 
   ApplyDwmTheme;
 
   { 콘텐츠 배경 = background 우선, 아니면 bg. }
-  FPanelMain.Color := PickColor(LStyle.Bg, Theme('bg'));
+  ColorContentPanel;
 
   { 자식 컨트롤 IThemeable 모두 ApplyTheme 호출 — TEdit 상속 컨트롤 (TEdit 등)은
     자동 옵저버 등록이 안 되어 있어 폼 측에서 일괄 처리 필요. }
   ApplyToChildren(Self);
+end;
+
+procedure TCustomForm.ColorContentPanel;
+begin
+  var LOwn: Vcl.Styles.TStyleColor;
+  if OwnBackground(LOwn) then
+  begin
+    FPanelMain.Color := ColorForChildren;
+  end
+  else
+  begin
+    FPanelMain.Color := PickColor(ResolvedStyle.Bg, Theme('bg'));
+  end;
+end;
+
+procedure TCustomForm.CMColorChanged(var AMessage: TMessage);
+begin
+  inherited;
+  if Assigned(FPanelMain) then
+  begin
+    ColorContentPanel;
+  end;
 end;
 
 procedure TCustomForm.ApplyLanguage;

@@ -5440,10 +5440,6 @@ begin
   RenderBorderStyle(D2D, ARect, ABorderStyle, LColor, LWidth, LRadius, CurrentPPI, Focused);
 end;
 
-type
-  // 부모 컨트롤의 protected Color 에 접근하기 위한 캐스트 액세서.
-  TColorAccess = class(TControl);
-
 function TCustomControl.PaintedBgColor: TColor;
 begin
   Result := Color;
@@ -5481,7 +5477,7 @@ begin
     end
     else
     begin
-      Result := TColorAccess(Parent).Color;
+      Result := Parent.ColorForChildren;
     end;
   end;
 
@@ -6111,7 +6107,7 @@ begin
     end
     else
     begin
-      Result := TColorAccess(Parent).Color;
+      Result := Parent.ColorForChildren;
     end;
   end;
 

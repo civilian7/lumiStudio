@@ -629,7 +629,7 @@ begin
     { 폼의 바탕: 제 창이 없는 폼은 스스로 바탕을 칠하지 않는다 }
     var Caption := CaptionSize;
     if FState <> wsMinimized then
-      D2D.FillRect(Rect(Border, Border + Caption, Width - Border, Height - Border), FForm.Color);
+      D2D.FillRect(Rect(Border, Border + Caption, Width - Border, Height - Border), FForm.ColorForChildren);
 
     var TextRight := Width - Border;
     for var Button in Buttons do
