@@ -12,6 +12,7 @@ uses
   ListItemIndexTests,
   TreeAndTabMessagesTests,
   DbListValueTests,
+  FollowedItemsTests,
   UnansweredMessagesTests;
 {$ENDREGION}
 

@@ -7532,8 +7532,8 @@ procedure TCollection.Exchange(Const Index1, index2: integer);
 
 begin
   FItems.Exchange(Index1,Index2);
-  if FUpdateCount = 0 then
-    FPONotifyObservers(Self,ooChange,Nil);
+  // Update tells the observers, and a descendant's Update the owner
+  Changed;
 end;
 
 procedure TCollection.Move(const Index1, index2: integer);

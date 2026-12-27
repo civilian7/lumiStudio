@@ -18,6 +18,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
+  System.Internal.SortBase,   { PSortingAlgorithm }
   System.Json,
   System.ObjectJson,   { IJsonLines }
   Winapi.Windows,
@@ -110,6 +111,8 @@ type
   ///   <para><c>TObjectJson</c> 은 이 목록을 문자열 배열로 적되, 이름과 다른 값이나 아이콘이 있으면
   ///   <c>[{"Caption":"가","Value":"1"}]</c> 로 적는다. 읽을 때는 두 모양을 모두 받는다.</para>
   /// </remarks>
+  TComboPickedDeleted = procedure(const AText: string) of object;
+
   TComboStrings = class(TStringList, IJsonLines)
   private
     /// <summary>
@@ -123,6 +126,12 @@ type
     ///   해싱하므로 무엇이 들어와도 역참조하지 않는다.
     /// </remarks>
     FOwnData: TDictionary<NativeUInt, Boolean>;
+    { 고른 항목의 번호. 선택을 글자로만 기억하면 이름이 같은 항목(동명이인, 값은 다름) 가운데 늘 첫째가 답이 된다.
+      -1 이거나 그 항목의 글자가 지금 글자와 다르면(사용자가 직접 쳤다) 글자로 찾는다.
+      여기에 두는 까닭: 항목을 끼우고 지우고 옮기는 일이 모두 이 목록을 지난다. }
+    FPicked: Integer;
+    { 고른 항목이 지워졌다. 인자는 그 항목의 글 }
+    FOnPickedDeleted: TComboPickedDeleted;
     FPlaceSorted: Boolean;
     { IJsonLines, without reference counting: the combo box owns the list }
     function QueryInterface(constref AIid: TGUID; out AObject): HResult; stdcall;
@@ -134,6 +143,7 @@ type
   protected
     /// <summary>이 인덱스의 부가 정보만 해제한다(남의 객체는 건드리지 않는다).</summary>
     procedure FreeOwnData(AIndex: Integer);
+    procedure InsertItem(AIndex: Integer; const AName: string; AObject: TObject); override;
   public
     constructor Create;
     destructor Destroy; override;
@@ -152,6 +162,10 @@ type
     procedure Clear; override;
     /// <summary>항목 하나를 지웁니다. 앱이 넣은 객체는 <b>해제하지 않습니다</b>.</summary>
     procedure Delete(AIndex: Integer); override;
+    procedure Exchange(AFirst, ASecond: Integer); override;
+    /// <summary>항목을 옮긴다 — 딸린 부가 정보(값·아이콘)도 함께 간다.</summary>
+    procedure Move(AFrom, ATo: Integer); override;
+    procedure CustomSort(ACompare: TStringListSortCompare; ASortingAlgorithm: PSortingAlgorithm); override;
     /// <summary>그 슬롯에 실린 것이 <b>이 목록이 만든</b> 부가 정보인가.</summary>
     /// <param name="AObject"><c>Objects[]</c> 에서 읽은 값. <b>객체가 아닐 수 있다.</b></param>
     /// <returns>이 목록이 소유한 부가 정보이면 True.</returns>
@@ -234,9 +248,6 @@ type
     { cbsDropDownList 타입어헤드 — 누른 글자를 모아 두는 버퍼와 마지막 입력 시각.
       일정 시간이 지나면 버퍼를 버려 다음 타이핑이 새 검색이 되게 한다. }
     FTypeAhead: string;
-    { 고른 항목의 번호. 선택을 글자로만 기억하면 이름이 같은 항목(동명이인, 값은 다름) 가운데 늘 첫째가 답이 된다.
-      -1 이거나 그 항목의 글자가 지금 글자와 다르면(사용자가 직접 쳤다) 글자로 찾는다. }
-    FPickedIndex: Integer;
     { 펼친 목록의 줄 번호 → 원본 항목 번호. 자동 필터로 걸러진 목록에서는 둘이 다르다. }
     FDropSource: TArray<Integer>;
     FTypeAheadTick: Cardinal;
@@ -288,6 +299,7 @@ type
     function  GetSorted: Boolean;
     procedure SetSorted(AValue: Boolean);
     procedure SetDropDownColumns(AValue: TStringList);
+    procedure PickedDeleted(const AText: string);
     /// <summary>항목을 <see cref="DrawItem"/> 이 그리는 방식인가.</summary>
     function  OwnerDrawStyle: Boolean;
     /// <summary>칸이나 목록의 한 줄을 GDI 로 그려(<see cref="DrawItem"/>) D2D 면에 얹는다.</summary>
@@ -841,6 +853,7 @@ constructor TComboStrings.Create;
 begin
   inherited Create;
 
+  FPicked := -1;
   FOwnData := TDictionary<NativeUInt, Boolean>.Create;
 end;
 
@@ -989,9 +1002,89 @@ end;
 
 procedure TComboStrings.Delete(AIndex: Integer);
 begin
+  var Picked := (AIndex >= 0) and (AIndex = FPicked) and (AIndex < Count);
+  var Text := if Picked then Strings[AIndex] else '';
   FreeOwnData(AIndex);
 
   inherited;
+
+  if Picked then
+  begin
+    FPicked := -1;
+    if Assigned(FOnPickedDeleted) then
+      FOnPickedDeleted(Text);
+  end
+  else
+  if FPicked > AIndex then
+    Dec(FPicked);
+end;
+
+procedure TComboStrings.InsertItem(AIndex: Integer; const AName: string; AObject: TObject);
+begin
+  inherited InsertItem(AIndex, AName, AObject);
+  if FPicked >= AIndex then
+    Inc(FPicked);
+end;
+
+procedure TComboStrings.Exchange(AFirst, ASecond: Integer);
+begin
+  inherited Exchange(AFirst, ASecond);
+  if FPicked = AFirst then
+    FPicked := ASecond
+  else
+  if FPicked = ASecond then
+    FPicked := AFirst;
+end;
+
+{ 주의: 조상은 Delete 하고 InsertObject 한다 — Delete 가 부가 정보를 해제하므로 해제한 객체를 다시 넣게 된다 }
+procedure TComboStrings.Move(AFrom, ATo: Integer);
+begin
+  if AFrom = ATo then
+    Exit;
+
+  var Name := Strings[AFrom];
+  var Data := Objects[AFrom];
+  CheckIndex(ATo);
+
+  var Picked := FPicked;
+  BeginUpdate;
+  try
+    inherited Delete(AFrom);
+    inherited InsertItem(ATo, Name, Data);
+  finally
+    EndUpdate;
+  end;
+  if Picked = AFrom then
+    FPicked := ATo
+  else
+  begin
+    if Picked > AFrom then
+      Dec(Picked);
+    if Picked >= ATo then
+      Inc(Picked);
+    FPicked := Picked;
+  end;
+end;
+
+{ 고른 항목을 정렬한 뒤 다시 찾는다. 글과 딸린 객체가 모두 같은 항목끼리는 어느 것이든 같다 }
+procedure TComboStrings.CustomSort(ACompare: TStringListSortCompare; ASortingAlgorithm: PSortingAlgorithm);
+begin
+  if (FPicked < 0) or (FPicked >= Count) then
+  begin
+    inherited CustomSort(ACompare, ASortingAlgorithm);
+    Exit;
+  end;
+
+  var Name := Strings[FPicked];
+  var Data := Objects[FPicked];
+  inherited CustomSort(ACompare, ASortingAlgorithm);
+  FPicked := -1;
+  for var I := 0 to Count - 1 do
+    if (Pointer(Objects[I]) = Pointer(Data)) and (Strings[I] = Name) then
+    begin
+      FPicked := I;
+      Break;
+    end;
 end;
 {$ENDREGION}
 
@@ -1015,7 +1108,7 @@ begin
   { 주의: 소유권은 목록이 스스로 가린다 — OwnsObjects 를 켜면 앱이 Objects[] 에 넣은
     객체까지 해제한다(TComboStrings 주석 참조). }
   FItems := TComboStrings.Create;
-  FPickedIndex := -1;
+  FItems.FOnPickedDeleted := PickedDeleted;
 
   FImagesLink := TImageListLink.Create(Self);
   FAutoFilter := True;
@@ -1268,14 +1361,14 @@ procedure TCustomComboBox.SetItemIndex(AValue: Integer);
 begin
   if (AValue < 0) or (AValue >= FItems.Count) then
   begin
-    FPickedIndex := -1;
+    FItems.FPicked := -1;
     Text := '';
     ShowPickedLine;
 
     Exit;
   end;
 
-  FPickedIndex := AValue;
+  FItems.FPicked := AValue;
   Text := FItems[AValue];
   ShowPickedLine;
 end;
@@ -1333,7 +1426,15 @@ begin
   Result := FItems.Add(AText);
   { 정렬한 콤보는 고른 항목 앞에도 넣는다. 이름이 같은 항목이 둘이면 번호만이 답이다 }
   if (LPicked >= Result) and (LPicked >= 0) then
-    FPickedIndex := LPicked + 1;
+    FItems.FPicked := LPicked + 1;
+end;
+
+{ 고른 항목을 지우면 고른 것이 없다(CB_DELETESTRING) — 글이 남으면 없는 항목이 골라진 것처럼 보인다. 그 뒤에 다른 글을
+  쳤으면 그 글은 사용자의 것이다 }
+procedure TCustomComboBox.PickedDeleted(const AText: string);
+begin
+  if Text = AText then
+    ItemIndex := -1;
 end;
 
 procedure TCustomComboBox.InsertMessageItem(AIndex: Integer; const AText: string);
@@ -1341,7 +1442,7 @@ begin
   var LPicked := CurrentItemIndex;
   FItems.Insert(AIndex, AText);
   if LPicked >= AIndex then
-    FPickedIndex := LPicked + 1;
+    FItems.FPicked := LPicked + 1;
 end;
 
 procedure TCustomComboBox.DeleteMessageItem(AIndex: Integer);
@@ -1352,7 +1453,7 @@ begin
     ItemIndex := -1
   else
   if LPicked > AIndex then
-    FPickedIndex := LPicked - 1;
+    FItems.FPicked := LPicked - 1;
 end;
 
 procedure TCustomComboBox.ClearMessageItems;
@@ -1481,7 +1582,7 @@ end;
 procedure TCustomComboBox.ClearItems;
 begin
   FItems.Clear;
-  FPickedIndex := -1;
+  FItems.FPicked := -1;
   Text := '';
 end;
 
@@ -1517,7 +1618,7 @@ begin
   var Old := Item[OldIndex];
   var KeepsText := (OldIndex < 0) or KeepsTextOnReload(OldIndex);
 
-  FPickedIndex := -1;
+  FItems.FPicked := -1;
   FItems.BeginUpdate;
   try
     FItems.Clear;
@@ -1539,11 +1640,11 @@ begin
     begin
       { of items with the same text, the one chosen before }
       if (Found >= 0) and (FItems[Found] = Text) then
-        FPickedIndex := Found;
+        FItems.FPicked := Found;
     end
     else if Found >= 0 then
     begin
-      FPickedIndex := Found;
+      FItems.FPicked := Found;
       if Text <> FItems[Found] then
         Text := FItems[Found];
     end
@@ -1570,7 +1671,7 @@ end;
 
 function TCustomComboBox.KeepsTextOnReload(AItemIndex: Integer): Boolean;
 begin
-  Result := (FStyle = cbsDropDown) and (FPickedIndex <> AItemIndex);
+  Result := (FStyle = cbsDropDown) and (FItems.FPicked <> AItemIndex);
 end;
 
 procedure TCustomComboBox.ItemsReloaded;
@@ -1618,9 +1719,9 @@ end;
 function TCustomComboBox.CurrentItemIndex: Integer;
 begin
   // 고른 번호가 아직 맞으면(그 항목의 글자가 지금 글자와 같으면) 그것이 답이다 — 이름이 같은 항목을 가른다.
-  if (FPickedIndex >= 0) and (FPickedIndex < FItems.Count) and (FItems[FPickedIndex] = Text) then
+  if (FItems.FPicked >= 0) and (FItems.FPicked < FItems.Count) and (FItems[FItems.FPicked] = Text) then
   begin
-    Exit(FPickedIndex);
+    Exit(FItems.FPicked);
   end;
 
   Result := FItems.IndexOf(Text);
@@ -1649,7 +1750,7 @@ begin
   var LOld := Text;
   BeginUserChange;
   try
-    FPickedIndex := LNew;
+    FItems.FPicked := LNew;
     Text := FItems[LNew];
   finally
     EndUserChange;
@@ -2676,11 +2777,11 @@ begin
     // 걸러진 목록의 줄 번호를 원본 항목 번호로 바꿔 적어 둔다(이름이 같은 항목을 가르는 열쇠).
     if AIndex < Length(FDropSource) then
     begin
-      FPickedIndex := FDropSource[AIndex];
+      FItems.FPicked := FDropSource[AIndex];
     end
     else
     begin
-      FPickedIndex := -1;
+      FItems.FPicked := -1;
     end;
 
     Text := FListBox.Items[AIndex].Caption;
@@ -2753,7 +2854,7 @@ begin
   Result := True;
   BeginUserChange;
   try
-    FPickedIndex := FBeforeIndex;
+    FItems.FPicked := FBeforeIndex;
     Text := BeforeText;
   finally
     EndUserChange;

@@ -348,6 +348,13 @@ type
   ///   <para>주의: 대량 항목을 넣을 때는 <c>Items.BeginUpdate</c>/<c>EndUpdate</c> 로 감싸십시오 —
   ///   항목마다 배치를 다시 재면 O(N²) 가 됩니다.</para>
   /// </remarks>
+  { a row that is followed: it stays with its item when items are added, deleted, moved, exchanged or sorted }
+  TFollowedRow = record
+    Number: Integer;
+    { compared by its address only; nil: a virtual list's row, a number and nothing more }
+    Item: TListItem;
+  end;
+
   TCustomListBox = class(TScrollControl, IAccessibleControl, IAccessibleSelectionState, IPrintable, IEditTarget, ILineSized,
     IItemMessageTarget, IListMessageTarget)
   private
@@ -427,8 +434,10 @@ type
     FVirtChecked: TArray<Boolean>;
     FScratchItem: TListItem;   // 가상 모드에서 이벤트가 채우는 재사용 객체
     FOnGetItem: TListBoxGetItemEvent;
-    FSelectedIndex: Integer;
-    FSelAnchor: Integer;        // 여럿 고르기에서 Shift 범위의 시작 행(-1 이면 아직 없음)
+    { 고른 행(여럿 고르기에서는 글쇠가 놓인 행). 읽을 때 항목이 지금 있는 자리로 맞춘다 — 정렬·맞바꿈처럼 항목이
+      옮겨지는 길이 여럿이라, 길마다 번호를 고치면 빠뜨린 길에서 남의 항목을 가리킨다. }
+    FCurrent: TFollowedRow;
+    FAnchor: TFollowedRow;     // 여럿 고르기에서 Shift 범위의 시작 행(-1 이면 아직 없음)
     FTypeAhead: string;         // 글자를 쳐서 찾는 중인 접두어
     FTypeAheadTick: Cardinal;   // 마지막 글자를 친 시각(ms)
     FOnDblClickItem: TListBoxItemEvent;
@@ -503,7 +512,6 @@ type
     function  SwitchReserveWidth: Integer;
     procedure SetSeparatorEvery(const AValue: Integer);
     procedure SetSeparatorMode(const AValue: TListSeparatorMode);
-    procedure MoveItem(AItem: TListItem; ATo: Integer);
     procedure PlaceSorted(AItem: TListItem);
     procedure SetSorted(AValue: Boolean);
     procedure SortItems;
@@ -595,6 +603,17 @@ type
     function  GetSelected(AIndex: Integer): Boolean;
     procedure SetVirtualCount(AValue: Integer);
     procedure SetMultiSelect(AValue: Boolean);
+    function  RowNow(var ARow: TFollowedRow): Integer;
+    procedure Follow(var ARow: TFollowedRow; ANumber: Integer);
+    { AItem 이 목록을 떠난다 }
+    procedure ItemLeaves(AItem: TListItem);
+    function  GetCurrentRow: Integer;
+    procedure SetCurrentRow(AValue: Integer);
+    function  GetAnchorRow: Integer;
+    procedure SetAnchorRow(AValue: Integer);
+    { 값만 옮긴다 — 보이게 끌어오는 것은 SelectedIndex 의 세터다 }
+    property CurrentRow: Integer read GetCurrentRow write SetCurrentRow;
+    property AnchorRow: Integer read GetAnchorRow write SetAnchorRow;
     procedure SetSelected(AIndex: Integer; AValue: Boolean);
 
     { 이벤트 디스패처 — 메서드 포인터판 먼저, 익명판 나중에 부른다(Vcl.ControlEvents 규약). }
@@ -805,7 +824,7 @@ type
     ///   폼에는 <c>SelectedIndex</c> 하나만 저장한다(그래서 published 가 아니다). 다중 선택에서는 글쇠가 놓인 줄이다 —
     ///   고른 줄이 아닐 수 있다(LB_GETCURSEL 도 같다). 고른 줄은 <see cref="Selected"/> 로 본다.
     /// </remarks>
-    property ItemIndex: Integer read FSelectedIndex write SetSelectedIndex;
+    property ItemIndex: Integer read GetCurrentRow write SetSelectedIndex;
     /// <summary>
     ///   모든 항목을 선택합니다. <see cref="MultiSelect"/> 가 꺼져 있으면 아무 일도 하지 않습니다.
     /// </summary>
@@ -1140,8 +1159,10 @@ type
     ///   <c>SelectedIndex := 0</c> 뒤에 <b>-1 로 떨어질 것을 전제</b>해도 된다.
     ///   주의: 대입만으로는 <c>OnSelect</c> 를 부르지 않는다 — 코드가 고른 것과 사용자가 고른
     ///   것을 섞으면 핸들러가 두 번 돌거나 재진입한다.
+    ///   <para>항목을 넣고 지우고 옮기고 정렬하면(<c>Items</c> 로든 <c>Strings</c> 로든) <b>고른 항목을 따라 번호가
+    ///   바뀐다</b>. 고른 항목을 지우면 -1 이다 — 그 자리로 온 다음 항목이 아니다.</para>
     /// </remarks>
-    property SelectedIndex: Integer read FSelectedIndex write SetSelectedIndex default -1;
+    property SelectedIndex: Integer read GetCurrentRow write SetSelectedIndex default -1;
     /// <summary>
     ///   선택 배경색. <c>clNone</c>(기본)이면 <c>Theme('accent')</c> 를 알파 0.5 로 칠한다.
     /// </summary>
@@ -1331,6 +1352,8 @@ begin
   // 주의: 생성·해제·Clear·다른 컬렉션으로 옮기기가 모두 이 자리를 지난다 — 옛 컬렉션에서
   //   몫을 빼고 새 컬렉션에 더하면 개수가 항목 집합과 어긋날 경로가 없다.
   AdjustCounts(-1);
+  if Assigned(Collection) and (Collection.Owner is TCustomListBox) then
+    TCustomListBox(Collection.Owner).ItemLeaves(Self);
   inherited;
   AdjustCounts(1);
 end;
@@ -1481,11 +1504,9 @@ begin
   var LOwner := GetOwner;
   if LOwner is TCustomListBox then
   begin
-    { 주의: Items.Clear·Delete 는 TListBox.Clear 를 거치지 않는다 — 없어진 줄을 가리키는 선택·호버는 여기서 푼다
-      (남겨 두면 SelectedIndex 가 빈 목록의 0 번을 가리켜, 그 줄을 읽는 곳이 범위 밖으로 나간다). }
+    { 주의: Items.Clear·Delete 는 TListBox.Clear 를 거치지 않는다 — 없어진 줄을 가리키는 호버는 여기서 푼다
+      (남겨 두면 그 줄을 읽는 곳이 범위 밖으로 나간다). 선택은 항목을 따라간다(ItemLeaves). }
     var LList := TCustomListBox(LOwner);
-    if LList.FSelectedIndex >= LList.FItems.Count then
-      LList.FSelectedIndex := -1;
     if LList.FHoverIndex >= LList.FItems.Count then
       LList.FHoverIndex := -1;
 
@@ -1546,6 +1567,49 @@ end;
 {$ENDREGION}
 
 {$REGION 'TListBox'}
+
+{ where the followed item is now }
+function TCustomListBox.RowNow(var ARow: TFollowedRow): Integer;
+begin
+  if (ARow.Item <> nil) and
+     ((ARow.Number >= FItems.Count) or (Pointer(FItems[ARow.Number]) <> Pointer(ARow.Item))) then
+    ARow.Number := ARow.Item.Index;
+  Result := ARow.Number;
+end;
+
+procedure TCustomListBox.Follow(var ARow: TFollowedRow; ANumber: Integer);
+begin
+  ARow.Number := ANumber;
+  ARow.Item := if (FVirtualCount = 0) and (ANumber >= 0) and (ANumber < FItems.Count) then FItems[ANumber] else nil;
+end;
+
+procedure TCustomListBox.ItemLeaves(AItem: TListItem);
+begin
+  if FCurrent.Item = AItem then
+    Follow(FCurrent, -1);
+  if FAnchor.Item = AItem then
+    Follow(FAnchor, -1);
+end;
+
+function TCustomListBox.GetCurrentRow: Integer;
+begin
+  Result := RowNow(FCurrent);
+end;
+
+procedure TCustomListBox.SetCurrentRow(AValue: Integer);
+begin
+  Follow(FCurrent, AValue);
+end;
+
+function TCustomListBox.GetAnchorRow: Integer;
+begin
+  Result := RowNow(FAnchor);
+end;
+
+procedure TCustomListBox.SetAnchorRow(AValue: Integer);
+begin
+  Follow(FAnchor, AValue);
+end;
 
 function TCustomListBox.IsItemsStored: Boolean;
 begin
@@ -1656,8 +1720,8 @@ begin
   FSeparatorEvery := 5;
   FSeparatorColor := clNone;
   FHoverIndex := -1;
-  FSelectedIndex := -1;
-  FSelAnchor := -1;
+  CurrentRow := -1;
+  AnchorRow := -1;
   FAllowDragReorder := False;
   FConfirmDelete := False;
   FShowDeleteButton := False;
@@ -1820,12 +1884,12 @@ begin
     AValue := -1;
   end;
 
-  if AValue = FSelectedIndex then
+  if AValue = CurrentRow then
   begin
     Exit;
   end;
 
-  FSelectedIndex := AValue;
+  CurrentRow := AValue;
 
   { 주의: <b>고른 것은 보여야 한다 — 세터도 예외가 아니다.</b> 글쇠로 옮기는 길
     (<c>SelectByKey</c>)과 접근성 길(<c>SelectItemByUIA</c>)처럼 이 세터도
@@ -1837,7 +1901,7 @@ begin
     자리로 굴러간다(로드가 끝나면 어차피 다시 그려진다). }
   if not (csLoading in ComponentState) then
   begin
-    EnsureItemVisible(FSelectedIndex);
+    EnsureItemVisible(CurrentRow);
   end;
 
   { 주의: OnSelect 는 부르지 않는다 — 코드가 고른 것과 사용자가 고른 것을 섞으면
@@ -1861,17 +1925,6 @@ begin
   FSorted := AValue;
   if FSorted and not (csLoading in ComponentState) then
     SortItems;
-end;
-
-{ the chosen item stays the chosen one, whatever its number becomes }
-procedure TCustomListBox.MoveItem(AItem: TListItem; ATo: Integer);
-begin
-  var LChosen: TListItem := nil;
-  if (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) then
-    LChosen := FItems[FSelectedIndex];
-  AItem.Index := ATo;
-  if Assigned(LChosen) then
-    FSelectedIndex := LChosen.Index;
 end;
 
 { an item added to a sorted list: to its place among the items between the headers and the lines around it }
@@ -1902,15 +1955,11 @@ begin
   end;
 
   if LPlace <> LAt then
-    MoveItem(AItem, LPlace);
+    AItem.Index := LPlace;
 end;
 
 procedure TCustomListBox.SortItems;
 begin
-  var LChosen: TListItem := nil;
-  if (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) then
-    LChosen := FItems[FSelectedIndex];
-
   FItems.BeginUpdate;
   try
     var LFirst := 0;
@@ -1934,8 +1983,6 @@ begin
         LRun.Free;
       end;
     end;
-    if Assigned(LChosen) then
-      FSelectedIndex := LChosen.Index;
   finally
     FItems.EndUpdate;
   end;
@@ -2064,7 +2111,7 @@ begin
   { 단일 선택에서는 SelectedIndex 가 곧 선택이다 — 두 축을 따로 두면 어긋난다. }
   if not FMultiSelect then
   begin
-    Exit(AIndex = FSelectedIndex);
+    Exit(AIndex = CurrentRow);
   end;
 
   Result := ItemAt(AIndex).Selected;
@@ -2190,7 +2237,7 @@ begin
   SetLength(FVirtSelected, FVirtualCount);
   SetLength(FVirtChecked, FVirtualCount);
 
-  FSelectedIndex := -1;
+  CurrentRow := -1;
   UpdateContentSize;
   Invalidate;
 end;
@@ -2309,7 +2356,7 @@ begin
     Exit;
   end;
 
-  { 주의: <b>필드가 아니라 프로퍼티를 지난다.</b> <c>FSelectedIndex</c> 에 바로 쓰면
+  { 주의: <b>필드가 아니라 프로퍼티를 지난다.</b> <c>CurrentRow</c> 에 바로 쓰면
     <see cref="SelectedIndex"/> 세터가 하는 일(보이는 데까지 끌어오기·다시 그리기)을 통째로
     건너뛰어, 같은 「고르기」인데 어느 길로 들어오느냐에 따라 결과가 달라진다. }
   if not FMultiSelect then
@@ -2319,7 +2366,7 @@ begin
       SelectedIndex := AIndex;
     end
     else
-    if FSelectedIndex = AIndex then
+    if CurrentRow = AIndex then
     begin
       SelectedIndex := -1;
     end;
@@ -2354,7 +2401,7 @@ begin
   begin
     for var I := 0 to ItemCount - 1 do
     begin
-      SetItemSelected(I, I = FSelectedIndex);
+      SetItemSelected(I, I = CurrentRow);
     end;
   end;
 
@@ -2370,7 +2417,7 @@ function TCustomListBox.SelectedCount: Integer;
 begin
   if not FMultiSelect then
   begin
-    if (FSelectedIndex >= 0) and (FSelectedIndex < ItemCount) then
+    if (CurrentRow >= 0) and (CurrentRow < ItemCount) then
     begin
       Exit(1);
     end;
@@ -2410,7 +2457,7 @@ begin
 
   if Result > 0 then
   begin
-    FSelectedIndex := -1;
+    CurrentRow := -1;
     Invalidate;
   end;
 end;
@@ -2459,7 +2506,7 @@ begin
     if ListItem.Checked then
       CheckedItems.Add(Remember(ListItem));
   end;
-  var OldIndex := FSelectedIndex;
+  var OldIndex := CurrentRow;
   var Current: TJsonListItem;
   if OldIndex >= FItems.Count then
     OldIndex := -1;
@@ -2468,8 +2515,8 @@ begin
 
   FItems.BeginUpdate;
   try
-    FSelectedIndex := -1;
-    FSelAnchor := -1;
+    CurrentRow := -1;
+    AnchorRow := -1;
     FHoverIndex := -1;
     ChangeHotPart(NO_PART);
     FItems.Clear;
@@ -2491,7 +2538,7 @@ begin
       for var I := 0 to FItems.Count - 1 do
         Reloaded.Add(FItems[I].Caption, FItems[I].Value);
       if OldIndex >= 0 then
-        FSelectedIndex := PlaceOf(Reloaded, Current, Plain);
+        CurrentRow := PlaceOf(Reloaded, Current, Plain);
       for var I := 0 to ChosenItems.Count - 1 do
       begin
         var Place := PlaceOf(Reloaded, ChosenItems[I], Plain);
@@ -2510,8 +2557,8 @@ begin
   end;
 
   { the chosen item has moved: shown, as SelectedIndex shows it }
-  if (FSelectedIndex >= 0) and (FSelectedIndex <> OldIndex) and not (csLoading in ComponentState) then
-    EnsureItemVisible(FSelectedIndex);
+  if (CurrentRow >= 0) and (CurrentRow <> OldIndex) and not (csLoading in ComponentState) then
+    EnsureItemVisible(CurrentRow);
   ItemsReloaded;
 end;
 
@@ -2522,9 +2569,9 @@ end;
 function TCustomListBox.GetSelectedValue: string;
 begin
   Result := '';
-  if (FSelectedIndex >= 0) and (FSelectedIndex < ItemCount) then
+  if (CurrentRow >= 0) and (CurrentRow < ItemCount) then
   begin
-    Result := ItemAt(FSelectedIndex).StoredValue;
+    Result := ItemAt(CurrentRow).StoredValue;
   end;
 end;
 
@@ -2586,7 +2633,7 @@ begin
   FItems.Clear;
   FHoverIndex := -1;
   ChangeHotPart(NO_PART);
-  FSelectedIndex := -1;
+  CurrentRow := -1;
   ScrollTop := 0;
   UpdateContentSize;
   Invalidate;
@@ -3248,18 +3295,18 @@ begin
   { 스페이스 — 지금 선택된 항목의 체크를 토글한다(상자를 보여 줄 때만).
     주의: 키보드만으로도 여럿 고를 수 있어야 한다 — 마우스로만 되면 접근성이 끊긴다. }
   if FShowCheckBoxes and (AKey = VK_SPACE) and
-     (FSelectedIndex >= 0) and (FSelectedIndex < ItemCount) and
-     ItemAt(FSelectedIndex).Enabled and not ItemAt(FSelectedIndex).IsGroupHeader and
-     not ItemAt(FSelectedIndex).IsSeparator then
+     (CurrentRow >= 0) and (CurrentRow < ItemCount) and
+     ItemAt(CurrentRow).Enabled and not ItemAt(CurrentRow).IsGroupHeader and
+     not ItemAt(CurrentRow).IsSeparator then
   begin
-    SetItemChecked(FSelectedIndex, not ItemAt(FSelectedIndex).Checked);
+    SetItemChecked(CurrentRow, not ItemAt(CurrentRow).Checked);
     Invalidate;
     AKey := 0;
 
     ClickCheck;
     if Assigned(FOnCheckClick) then
     begin
-      FOnCheckClick(Self, FSelectedIndex);
+      FOnCheckClick(Self, CurrentRow);
     end;
 
     Exit;
@@ -3276,11 +3323,11 @@ begin
       Exit;
     end;
 
-    if (AKey = VK_SPACE) and IsPickable(FSelectedIndex) then
+    if (AKey = VK_SPACE) and IsPickable(CurrentRow) then
     begin
-      PickMulti(FSelectedIndex, AShift * [ssCtrl]);
+      PickMulti(CurrentRow, AShift * [ssCtrl]);
       Invalidate;
-      DoSelect(FSelectedIndex);
+      DoSelect(CurrentRow);
       AKey := 0;
 
       Exit;
@@ -3290,7 +3337,7 @@ begin
   case AKey of
     VK_UP:
       begin
-        var LIdx := FSelectedIndex - 1;
+        var LIdx := CurrentRow - 1;
         while (LIdx >= 0) and (ItemAt(LIdx).IsSeparator or ItemAt(LIdx).IsGroupHeader or not ItemAt(LIdx).Enabled) do
         begin
           Dec(LIdx);
@@ -3303,7 +3350,7 @@ begin
       end;
     VK_DOWN:
       begin
-        var LIdx := FSelectedIndex + 1;
+        var LIdx := CurrentRow + 1;
         while (LIdx < ItemCount) and (ItemAt(LIdx).IsSeparator or ItemAt(LIdx).IsGroupHeader or not ItemAt(LIdx).Enabled) do
         begin
           Inc(LIdx);
@@ -3315,13 +3362,13 @@ begin
         end;
       end;
     VK_RETURN:
-      if (FSelectedIndex >= 0) and (FSelectedIndex < ItemCount)
-         and not ItemAt(FSelectedIndex).IsSeparator
-         and not ItemAt(FSelectedIndex).IsGroupHeader
-         and ItemAt(FSelectedIndex).Enabled then
+      if (CurrentRow >= 0) and (CurrentRow < ItemCount)
+         and not ItemAt(CurrentRow).IsSeparator
+         and not ItemAt(CurrentRow).IsGroupHeader
+         and ItemAt(CurrentRow).Enabled then
       begin
-        ItemAt(FSelectedIndex).DoSelect;
-        DoSelect(FSelectedIndex);
+        ItemAt(CurrentRow).DoSelect;
+        DoSelect(CurrentRow);
       end;
     VK_HOME:
       if ItemCount > 0 then
@@ -3355,7 +3402,7 @@ begin
       if ItemCount > 0 then
       begin
         { 한 쪽(보이는 항목 수)만큼 옮긴다. 도착한 곳이 구분선·머리글·비활성이면 같은 방향으로 가까운 선택 가능 항목까지. }
-        var LRowHeight := ItemHeightAt(System.Math.Max(FSelectedIndex, 0));
+        var LRowHeight := ItemHeightAt(System.Math.Max(CurrentRow, 0));
         var LPage := 1;
         if LRowHeight > 0 then
         begin
@@ -3368,7 +3415,7 @@ begin
           LDirection := -1;
         end;
 
-        var LIdx := System.Math.EnsureRange(FSelectedIndex + LDirection * LPage, 0, ItemCount - 1);
+        var LIdx := System.Math.EnsureRange(CurrentRow + LDirection * LPage, 0, ItemCount - 1);
         while (LIdx >= 0) and (LIdx < ItemCount) and
               (ItemAt(LIdx).IsSeparator or ItemAt(LIdx).IsGroupHeader or not ItemAt(LIdx).Enabled) do
         begin
@@ -3392,9 +3439,9 @@ begin
   inherited;
 
   { MouseDown 이 이미 선택을 옮겼으므로 SelectedIndex 가 더블클릭된 항목이다. }
-  if (FSelectedIndex >= 0) and (FSelectedIndex < ItemCount) then
+  if (CurrentRow >= 0) and (CurrentRow < ItemCount) then
   begin
-    DoDblClickItem(FSelectedIndex);
+    DoDblClickItem(CurrentRow);
   end;
 end;
 
@@ -3415,12 +3462,12 @@ begin
   begin
     var LRight := ItemAtY(AY);
     if (LRight >= 0) and (LRight < ItemCount) and not ItemAt(LRight).IsSeparator and
-      not ItemAt(LRight).IsGroupHeader and ItemAt(LRight).Enabled and (LRight <> FSelectedIndex) then
+      not ItemAt(LRight).IsGroupHeader and ItemAt(LRight).Enabled and (LRight <> CurrentRow) then
     begin
-      FSelectedIndex := LRight;
+      CurrentRow := LRight;
       Invalidate;
       ItemAt(LRight).DoSelect;
-      DoSelect(FSelectedIndex);
+      DoSelect(CurrentRow);
     end;
     Exit;
   end;
@@ -3526,7 +3573,7 @@ begin
       PickMulti(LIndex, AShift);
     end;
 
-    FSelectedIndex := LIndex;
+    CurrentRow := LIndex;
 
     { 드래그 재배치 준비 — 실제 드래그는 MouseMove 에서 임계값을 넘겨야 시작된다.
       (클릭만 해도 드래그로 보면 선택이 흔들린다) }
@@ -3542,7 +3589,7 @@ begin
     Invalidate;
 
     ItemAt(LIndex).DoSelect;
-    DoSelect(FSelectedIndex);
+    DoSelect(CurrentRow);
   end;
 end;
 
@@ -3611,7 +3658,7 @@ begin
     FHoverIndex := LNewHover;
     if FHoverSelects and (LNewHover >= 0) then
     begin
-      FSelectedIndex := LNewHover;
+      CurrentRow := LNewHover;
     end;
     ChangeHotPart(LNewHover);   { 항목 인덱스가 곧 부분 ID — -1 이 NO_PART 와 맞는다 }
 
@@ -3665,7 +3712,7 @@ begin
     end;
 
     LItem.Index := LTarget;
-    FSelectedIndex := LTarget;
+    CurrentRow := LTarget;
 
     if Assigned(FOnItemMoved) then
     begin
@@ -3855,7 +3902,7 @@ begin
     begin
       var LHandled := False;
       FOnDrawItem(Self, D2D, I, Rect(1 - LShift, LY, LRowRight, LY + LItemH),
-        I = FSelectedIndex, I = FHoverIndex, LHandled);
+        I = CurrentRow, I = FHoverIndex, LHandled);
       if LHandled then
       begin
         LY := LY + LItemH;
@@ -3875,7 +3922,7 @@ begin
     if LItem.Enabled then
     begin
       { 색은 프로퍼티 우선(B 축) — clNone 이면 기존 accent + 알파 렌더 그대로. }
-      if I = FSelectedIndex then
+      if I = CurrentRow then
       begin
         if FSelectionColor <> clNone then
         begin
@@ -3988,7 +4035,7 @@ begin
     if Assigned(FOnDrawItemText) then
     begin
       FOnDrawItemText(Self, D2D, I, Rect(LTextLeft + LTextInset, LY, LRowRight - LTextRPad, LY + LTitleH),
-        I = FSelectedIndex, I = FHoverIndex, LTextDrawn);
+        I = CurrentRow, I = FHoverIndex, LTextDrawn);
     end;
     if not LTextDrawn then
     begin
@@ -4066,9 +4113,9 @@ begin
       D2D.DrawHLine(LTextLeft, LContentRight - LTextRPad, LY + LItemH - 1, LSepLine, 0.6);
     end;
 
-    { 키보드 커서 — 화살표가 옮기는 항목(FSelectedIndex)을 점선으로 두른다.
+    { 키보드 커서 — 화살표가 옮기는 항목(CurrentRow)을 점선으로 두른다.
       주의: Focused 로 막는다 — 포커스가 없는데 점선이 남으면 되레 헷갈린다. }
-    if Focused and (I = FSelectedIndex) then
+    if Focused and (I = CurrentRow) then
     begin
       D2D.DrawFocusRect(Rect(2, LY + 1, LContentRight - 1, LY + LItemH - 1), LTextColor, 0.55);
     end;
@@ -4276,7 +4323,7 @@ end;
 
 function TCustomListBox.GetMessageItemIndex: Integer;
 begin
-  Result := FSelectedIndex;
+  Result := CurrentRow;
 end;
 
 procedure TCustomListBox.SetMessageItemIndex(AValue: Integer);
@@ -4298,7 +4345,7 @@ procedure TCustomListBox.ChooseItem(AIndex: Integer; AValue: Boolean);
 begin
   SetSelected(AIndex, AValue);
   if AValue then
-    FSelAnchor := AIndex;
+    AnchorRow := AIndex;
 end;
 
 procedure TCustomListBox.ChooseAll(AValue: Boolean);
@@ -4311,12 +4358,12 @@ end;
 
 function TCustomListBox.GetSelectionAnchor: Integer;
 begin
-  Result := if FMultiSelect and (FSelAnchor < ItemCount) then FSelAnchor else FSelectedIndex;
+  Result := if FMultiSelect and (AnchorRow < ItemCount) then AnchorRow else CurrentRow;
 end;
 
 procedure TCustomListBox.SetSelectionAnchor(AValue: Integer);
 begin
-  FSelAnchor := AValue;
+  AnchorRow := AValue;
 end;
 
 function TCustomListBox.IsItemShown(AIndex: Integer): Boolean;
@@ -4362,33 +4409,12 @@ begin
   { 준 자리를 지킨다 — Sorted 여도 }
   LItem.FCaption := ACaption;
   LItem.Changed(False);
-
-  if FSelectedIndex >= AIndex then
-    Inc(FSelectedIndex);
-  if FSelAnchor >= AIndex then
-    Inc(FSelAnchor);
   Invalidate;
 end;
 
 procedure TCustomListBox.RemoveItemAt(AIndex: Integer);
 begin
-  { 지우기 전에 잡는다 — 지우면서 범위 밖이 된 선택은 컬렉션이 푼다(TListItems.Update) }
-  var LSelected := FSelectedIndex;
   FItems.Delete(AIndex);
-
-  if LSelected > AIndex then
-    Dec(LSelected)
-  else
-  if LSelected = AIndex then
-    LSelected := -1;
-  FSelectedIndex := LSelected;
-
-  if FSelAnchor > AIndex then
-    Dec(FSelAnchor)
-  else
-  if FSelAnchor = AIndex then
-    FSelAnchor := -1;
-
   FHoverIndex := -1;
   ChangeHotPart(NO_PART);
   UpdateContentSize;
@@ -4687,10 +4713,10 @@ begin
 
   if (ssShift in AShift) then
   begin
-    var LAnchor := FSelAnchor;
+    var LAnchor := AnchorRow;
     if (LAnchor < 0) or (LAnchor >= ItemCount) then
     begin
-      LAnchor := FSelectedIndex;
+      LAnchor := CurrentRow;
     end;
 
     if LAnchor < 0 then
@@ -4698,7 +4724,7 @@ begin
       LAnchor := AIndex;
     end;
 
-    FSelAnchor := LAnchor;
+    AnchorRow := LAnchor;
     if not (ssCtrl in AShift) then
     begin
       for var I := 0 to ItemCount - 1 do
@@ -4719,7 +4745,7 @@ begin
   if ssCtrl in AShift then
   begin
     SetItemSelected(AIndex, not GetSelected(AIndex));
-    FSelAnchor := AIndex;
+    AnchorRow := AIndex;
   end
   else
   begin
@@ -4729,7 +4755,7 @@ begin
     end;
 
     SetItemSelected(AIndex, True);
-    FSelAnchor := AIndex;
+    AnchorRow := AIndex;
   end;
 end;
 
@@ -4764,7 +4790,7 @@ begin
 
   { 같은 글자를 거듭 치면 그 글자로 시작하는 항목을 차례로 돈다(윈도우 목록과 같다) }
   var LPrefix := FTypeAhead + AKey;
-  var LStart := FSelectedIndex + 1;
+  var LStart := CurrentRow + 1;
   if (Length(FTypeAhead) = 1) and SameText(FTypeAhead, string(AKey)) then
   begin
     LPrefix := string(AKey);
@@ -4773,7 +4799,7 @@ begin
   if FTypeAhead <> '' then
   begin
     { 접두어를 늘려 가는 중이면 지금 고른 행부터 본다 }
-    LStart := System.Math.Max(FSelectedIndex, 0);
+    LStart := System.Math.Max(CurrentRow, 0);
   end;
 
   var LFound := -1;
@@ -4802,11 +4828,11 @@ end;
 
 procedure TCustomListBox.SelectByKey(AIndex: Integer);
 begin
-  FSelectedIndex := AIndex;
-  EnsureItemVisible(FSelectedIndex);
+  CurrentRow := AIndex;
+  EnsureItemVisible(CurrentRow);
   Invalidate;
 
-  DoSelect(FSelectedIndex);
+  DoSelect(CurrentRow);
 end;
 
 procedure TCustomListBox.SelectItemByUIA(AIndex: Integer);
@@ -4821,13 +4847,13 @@ begin
     Exit;
   end;
 
-  FSelectedIndex := AIndex;
-  EnsureItemVisible(FSelectedIndex);
+  CurrentRow := AIndex;
+  EnsureItemVisible(CurrentRow);
   Invalidate;
 
   { 익명 메서드 필드는 지역 복사 후 호출 — 실행 중 자기해제(UAF) 방지 }
   ItemAt(AIndex).DoSelect;
-  DoSelect(FSelectedIndex);
+  DoSelect(CurrentRow);
 end;
 
 function TCustomListBox.UIARole: TUIARole;
@@ -4909,39 +4935,39 @@ begin
     경계는 화면 밖 좌표가 될 수 있고 그것이 정확한 보고다. }
   Result := nil;
 
-  if (FSelectedIndex < 0) or (FSelectedIndex >= ItemCount) then
+  if (CurrentRow < 0) or (CurrentRow >= ItemCount) then
   begin
     Exit;
   end;
 
-  if ItemAt(FSelectedIndex).IsSeparator then
+  if ItemAt(CurrentRow).IsSeparator then
   begin
     Exit;
   end;
 
   { 선택 항목의 Y — UIAElements 와 같은 누적식(머리글·스크롤 반영). }
   var LY := ContentTop;
-  for var I := 0 to FSelectedIndex - 1 do
+  for var I := 0 to CurrentRow - 1 do
   begin
     LY := LY + ItemHeightAt(I);
   end;
 
-  var LItemH := ItemHeightAt(FSelectedIndex);
+  var LItemH := ItemHeightAt(CurrentRow);
   var LTopLeft := ClientToScreen(Point(0, LY));
   var LBotRight := ClientToScreen(Point(ClientWidth, LY + LItemH));
 
   SetLength(Result, 1);
   Result[0] := Default(TUIAElement);
-  Result[0].Id := FSelectedIndex;
+  Result[0].Id := CurrentRow;
   Result[0].ParentId := -1;
   Result[0].Role := urListItem;
-  Result[0].Name := ItemAt(FSelectedIndex).Caption;
+  Result[0].Name := ItemAt(CurrentRow).Caption;
   Result[0].Bounds := TRect.Create(LTopLeft.X, LTopLeft.Y, LBotRight.X, LBotRight.Y);
   Result[0].Patterns := [upSelectionItem, upInvoke];
   Result[0].Row := -1;
   Result[0].Col := -1;
   Result[0].Selected := True;
-  Result[0].Enabled := ItemAt(FSelectedIndex).Enabled;
+  Result[0].Enabled := ItemAt(CurrentRow).Enabled;
   Result[0].Level := -1;
 end;
 
@@ -5001,7 +5027,7 @@ begin
       LElement.Patterns := [upSelectionItem, upInvoke];
       LElement.Row := -1;
       LElement.Col := -1;
-      LElement.Selected := (I = FSelectedIndex);
+      LElement.Selected := (I = CurrentRow);
       LElement.Enabled := ItemAt(I).Enabled;
       LElement.Level := -1;
       LElement.ParentId := -1;
