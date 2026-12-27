@@ -11,6 +11,7 @@ uses
   MemKeyTests,
   ClientDataSetTests,
   DeltaSaveTests,
+  DeltaExchangeTests,
   QueryRowTests,
   MemDataSetSpeedTests;
 {$ENDREGION}

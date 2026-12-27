@@ -944,7 +944,10 @@ type
     ///     후 <c>Refresh</c> 로 재조회하라.
     ///   </para>
     /// </summary>
-    /// <param name="AMaxErrors">허용 오류 상한. -1=첫 오류 즉시 중단, 0 이상=그 수까지 OnReconcileError 로 처리.</param>
+    /// <param name="AMaxErrors">
+    ///   허용 오류 상한. -1=첫 오류 즉시 중단, 0 이상=그 수까지 OnReconcileError 로 처리.
+    ///   주의: <c>TMemTable.ApplyUpdates(-1)</c> 과 델파이의 -1 은 뜻이 다르다(한도 없이 되는 행만 저장).
+    /// </param>
     /// <returns>발생한 오류 건수(0 이면 모두 성공).</returns>
     /// <exception cref="EDatabaseError">Connection/TableName/KeyFields 미지정이거나 raAbort/치명 오류가 발생한 경우 발생</exception>
     function ApplyUpdates(AMaxErrors: Integer = -1): Integer;
@@ -5677,12 +5680,12 @@ begin
   Result := ApplyDeltaRecords(ASource, LDelta, AMaxErrors, LDone);
 
   // 저장된 행만 합친다. 저장된 행이 변경으로 남으면 다시 부를 때 두 번 저장되고, 저장하지 못한 행이 빠지면 잃는다.
-  var LSaved: TArray<Integer> := nil;
+  var LSaved := autofree TList<Integer>.Create;
   for var I := 0 to High(LDone) do
   begin
     case LDone[I].Outcome of
       doSaved:
-        LSaved := LSaved + [LDelta[I].RawRowIdx];
+        LSaved.Add(LDelta[I].RawRowIdx);
       doCancelled:
         ASource.RevertRow(LDelta[I].RawRowIdx);
     end;
@@ -5694,7 +5697,7 @@ begin
   end
   else
   begin
-    ASource.MergeRows(LSaved);
+    ASource.MergeRows(LSaved.ToArray);
   end;
 end;
 

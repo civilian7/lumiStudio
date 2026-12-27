@@ -591,8 +591,10 @@ before it, as a statement of its own. A global `##` table, too, is best made wit
 parameter. All of this goes for an ODBC connection to SQL Server as well.
 
 A `TDatabase` keeps one connection while it is open. `SET NOCOUNT ON` stays like the
-others: from then on `RowsAffected` is 0 whatever has changed. A program that reads a 0
-as "no such row" must send `SET NOCOUNT OFF` first.
+others. After it `RowsAffected` of `ExecSQL` is still right for one `INSERT`, `UPDATE` or
+`DELETE`: it is the statement's own count, without the rows its triggers change. For
+several statements or a procedure it is 0 whatever has changed: a program that reads that
+0 as "no such row" must send `SET NOCOUNT OFF` first.
 
 `ApplyUpdates` does not depend on it. It asks for `@@ROWCOUNT` together with each
 delete, so neither `SET NOCOUNT ON` nor the row counts of a trigger make it take a
@@ -677,6 +679,9 @@ it:
 - The SQL editor of a `TQuery` takes the key from `KeyFields`, or else asks the database
   for it. When it finds none among the columns of the `SELECT`, it makes the `INSERT` only
   and says so: write the columns in `KeyFields`.
+- `ApplyUpdates(-1)` of a `TQuery` or a `TTable` is `ApplyUpdates`: the first error rolls
+  everything back and raises. `TMemTable.ApplyUpdates(-1)` saves every row it can, as in
+  Delphi (Memory tables).
 - `ApplyUpdates` needs every column of `KeyFields` in the row. With a part of the key only,
   the row fails and nothing is changed; before, the rest of the key found other rows too.
 - A mapper statement whose conditions are all left out (`<where>`, `<if>`, `<choose>`,

@@ -1,0 +1,167 @@
+# 메모리 테이블과 변경 저장
+
+`TMemTable`은 행을 메모리에 두고 무엇이 바뀌었는지 기억하는 데이터셋입니다. 팔레트의 **Data Access**에 있습니다. 조회한 행을 받아 화면에서 고치게 한 뒤, 바뀐 행만 한 번에 데이터베이스에 저장하거나 다른 프로그램에 보낼 때 씁니다. 델파이의 `TClientDataSet`을 쓰던 화면은 이것으로 옮깁니다. 공급자(`TDataSetProvider`)는 없고, 읽기와 저장은 `TQuery`가 맡습니다.
+
+## 읽고, 고치고, 저장하기
+
+폼에 `TMemTable` 하나와 저장할 테이블을 아는 `TQuery` 하나를 놓습니다. `TQuery`는 열지 않아도 됩니다.
+
+```pascal
+GoodsQuery.Database := MainDatabase;
+GoodsQuery.SQL.Text := 'select id, name, price from goods where kind = :kind';
+GoodsQuery.TableName := 'goods';
+GoodsQuery.KeyFields := 'id';
+
+GoodsTable.UpdateDataSet := GoodsQuery;       // 인스펙터에서도 정합니다
+
+GoodsQuery.Open;
+GoodsTable.Data := GoodsQuery.Data;           // 행을 받습니다
+GoodsQuery.Close;
+
+// 사용자가 화면에서 고친 뒤
+if GoodsTable.ChangeCount > 0 then
+  GoodsTable.ApplyUpdates;
+```
+
+`ApplyUpdates`는 바뀐 행을 한 트랜잭션으로 저장합니다. 고치던 행은 먼저 `Post`합니다. INSERT, UPDATE, DELETE 문은 `TableName`과 `KeyFields`로 만들고, 바뀐 열만 씁니다. 다른 문장을 쓰려면 `TQuery`의 `SQLInsert`, `SQLUpdate`, `SQLDelete`에 적습니다. 서버가 매긴 키는 저장한 뒤 행에 들어옵니다.
+
+| 부르는 법 | 저장하지 못한 행이 있으면 |
+|---|---|
+| `ApplyUpdates` | 모두 되돌리고 예외를 냅니다. 변경은 그대로 남습니다. |
+| `ApplyUpdates(0)` | 모두 되돌리고 1을 돌려줍니다. 변경은 그대로 남습니다. |
+| `ApplyUpdates(10)` | 10건까지는 건너뛰고 나머지를 저장합니다. 저장하지 못한 행만 변경으로 남고, 돌려주는 값이 그 수입니다. 10건을 넘으면 모두 되돌립니다. |
+| `ApplyUpdates(-1)` | 한도 없이 되는 행을 모두 저장합니다. 저장하지 못한 행만 변경으로 남고, 돌려주는 값이 그 수입니다. |
+
+숫자의 뜻은 델파이와 같습니다. `TQuery`와 `TTable`에서 바로 부르는 `ApplyUpdates(-1)`과 `ApplyDelta(…, -1)`은 다릅니다. 거기서 -1은 기본값이고, 첫 오류에서 모두 되돌리고 예외를 냅니다.
+
+저장하지 못한 까닭은 `TQuery`의 `OnReconcileError`로 옵니다. `raCancel`은 그 행을 원래 값으로 되돌리고, `raSkip`은 변경으로 남깁니다.
+
+```pascal
+procedure TGoodsForm.GoodsQueryReconcileError(ASender: TObject; const ADelta: TDeltaRecord;
+  const AError: string; var AAction: TReconcileAction);
+begin
+  Problems.Add(AError);
+  AAction := raSkip;
+end;
+```
+
+## 다른 사람이 먼저 고친 행
+
+읽은 뒤에 다른 사람이 고친 행을 덮어쓰지 않도록, 저장하기 전에 데이터베이스의 지금 값을 읽어 원래 값과 견줍니다. 다르면 어느 필드가 어떤 값으로 바뀌었는지 `EUpdateConflict`로 알리고 저장하지 않습니다. `TMemTable`의 `UpdateMode`가 무엇을 견줄지 정합니다.
+
+| `UpdateMode` | 견주는 것 |
+|---|---|
+| `upWhereChanged` | 내가 고친 필드. `TMemTable`의 기본입니다. 다른 사람이 다른 필드를 고쳤으면 둘 다 남습니다. |
+| `upWhereAll` | BLOB이 아닌 모든 필드. 지우는 행도 봅니다. |
+| `upWhereKeyOnly` | 견주지 않습니다. 나중에 저장한 값이 남고, 다른 사람이 고친 것은 알 수 없습니다. `TQuery`와 `TTable`의 기본입니다. |
+
+어느 것이든 행이 이미 지워졌으면 알립니다. 앞의 두 가지는 고친 행마다 한 번 더 조회합니다.
+
+- 직접 쓴 `SQLUpdate`가 있으면 값을 견주지 않습니다. 문장의 조건에 `:OLD_필드이름`을 넣으십시오. 맞는 행이 없으면 충돌로 알립니다. 다만 MySQL은 같은 값으로 고친 행도 0행으로 세므로 알리지 않습니다.
+- 서버의 트리거나 열의 자릿수가 저장한 값을 바꾸면 메모리에는 그 값이 없습니다. 같은 필드를 다시 고치기 전에 다시 읽으십시오. 그러지 않으면 충돌로 보입니다.
+
+## 여러 테이블을 함께 저장하기
+
+전표와 명세처럼 함께 저장해야 하는 것은 트랜잭션을 직접 엽니다. 저장한 행은 `Commit` 전에 변경 기록에서 빠지므로, 되돌릴 때 쓸 `Data`를 미리 받아 둡니다. `Data`에는 변경 기록도 들어 있습니다.
+
+```pascal
+var HeadBefore := HeadTable.Data;
+var LineBefore := LineTable.Data;
+MainDatabase.StartTransaction;
+try
+  HeadTable.ApplyUpdates;
+  LineTable.ApplyUpdates;
+  MainDatabase.Commit;
+except
+  if MainDatabase.InTransaction then
+    MainDatabase.Rollback;
+  HeadTable.Data := HeadBefore;
+  LineTable.Data := LineBefore;
+  raise;
+end;
+```
+
+## 변경 보기와 되돌리기
+
+| 이름 | 하는 일 |
+|---|---|
+| `ChangeCount` | 바뀐 행의 수 |
+| `UpdateStatus` | 지금 행이 `usUnmodified`, `usModified`, `usInserted`, `usDeleted` 가운데 무엇인지 |
+| `Field.OldValue` | 고치기 전의 값 |
+| `StatusFilter := [usDeleted]` | 그 상태의 행만 보입니다. 지운 행도 볼 수 있습니다. `[]`이면 원래대로 돌아옵니다. |
+| `RevertRecord` | 지금 행을 원래 값으로 |
+| `UndoLastChange(True)` | 마지막 변경 하나를 되돌리고 그 행으로 갑니다. 되돌릴 것이 없으면 False |
+| `SavePoint` | 값을 받아 두었다가 다시 넣으면 그때로 돌아갑니다. |
+| `CancelUpdates` | 변경을 모두 버립니다. |
+| `MergeChangeLog` | 지금 값을 원래 값으로 삼습니다. 직접 저장한 뒤에만 부릅니다. |
+
+## 바뀐 것만 보내기
+
+`Data`는 모든 행과 변경 기록, `Delta`는 바뀐 행만입니다. 둘 다 `OleVariant`이고 lumi 프로그램끼리 주고받습니다. 델파이의 `Data`와는 형식이 다릅니다.
+
+```pascal
+Received.Data := GoodsTable.Delta;            // 바뀐 행만 받습니다
+Received.UpdateDataSet := GoodsQuery;
+Received.ApplyUpdates;                        // 데이터베이스가 있는 쪽에서 저장합니다
+```
+
+웹 API로 보내거나 눈으로 볼 때는 JSON을 씁니다.
+
+```pascal
+Body := GoodsTable.DeltaToJSON;
+Received.LoadFromJSONText(Body);
+```
+
+```json
+{"schema": [{"name": "id", "type": "ftInteger", "size": 0}],
+ "changes": [{"status": "modified", "before": {"id": 1}, "row": {"id": 7}},
+             {"status": "deleted", "before": {"id": 2}}]}
+```
+
+파일로는 `SaveDeltaToFile`과 `SaveDeltaToJSON`으로 쓰고 `LoadFromFile`과 `LoadFromJSON`으로 읽습니다. 보낸 쪽에서는 저장됐다는 답을 받은 뒤 `MergeChangeLog`를 부릅니다. 먼저 부르면 실패했을 때 다시 보낼 것이 없습니다.
+
+받은 변경을 다른 메모리 테이블에 적용하려면 `Target.ApplyDelta(Received)`를 부릅니다. `Target`에 `ixPrimary` 인덱스가 있어야 합니다.
+
+받은 데이터셋에서 고친 행은 두 줄로 보입니다. 앞줄이 원래 행, 뒷줄이 고친 행입니다.
+
+## 합계와 그룹
+
+`Aggregates`에 식을 적으면 행이 바뀔 때마다 합계가 따라옵니다. 금액은 십진수로 더하고, NULL은 셈에서 뺍니다. 필터나 범위로 가려진 행도 빠집니다.
+
+```pascal
+var Total := SalesTable.Aggregates.Add;
+Total.Expression := 'SUM(qty * price)';
+SalesTable.AggregatesActive := True;
+lblTotal.Caption := VarToStr(Total.Value);
+
+SalesTable.AddIndex('byCustomer', 'customer;sale_date', [], '', '', 1);
+SalesTable.IndexName := 'byCustomer';
+var PerCustomer := SalesTable.Aggregates.Add;
+PerCustomer.Expression := 'SUM(price)';
+PerCustomer.IndexName := 'byCustomer';
+PerCustomer.GroupingLevel := 1;               // 지금 행과 같은 고객의 합계
+```
+
+`GetGroupState(1)`은 지금 행이 그룹의 처음(`gbFirst`)인지 끝(`gbLast`)인지 알려 줍니다. 한 줄뿐인 그룹은 둘 다입니다.
+
+## 같은 행을 두 가지로 보기
+
+`CloneCursor`는 행을 복사하지 않고 함께 봅니다. 필터와 정렬, 지금 행은 따로입니다. 한쪽에서 고치면 다른 쪽에도 보입니다.
+
+```pascal
+UnpaidTable.CloneCursor(SalesTable, True);
+UnpaidTable.Filter := 'paid = False';
+UnpaidTable.Filtered := True;
+```
+
+## 델파이와 다른 점
+
+- `FileName`, 델파이 XML 파일(`dfXML`)과 .cds 파일, `fkInternalCalc`, `DataSetField`(중첩 데이터셋)는 없습니다. 파일은 `LoadFromFile`과 `SaveToFile`로 직접 읽고 씁니다.
+- `ProviderName`과 원격 서버 연결이 없습니다.
+- `Aggregates`의 항목은 `Active`가 True로 시작합니다. `AggregatesActive`는 델파이처럼 False로 시작합니다.
+- `DetailFields`를 비우면 `MasterFields`와 이름이 같은 필드로 잇고, 그런 필드가 없으면 지금 인덱스의 필드로 잇습니다.
+- 글자 필드의 `SUM`과 `AVG`는 0이 아니라 NULL입니다.
+
+## 물려받은 클래스에서 `Data.DB`를 쓸 때
+
+`TMemTable`이나 `TQuery`를 물려받은 클래스의 메서드에서 `Data.DB.ftString`처럼 유닛 이름을 붙이면, 앞의 `Data`를 유닛이 아니라 `Data` 속성으로 읽습니다. `Data`는 `OleVariant`여서 컴파일은 되고, 실행할 때 `Invalid variant operation` 예외가 납니다. `uses`에 `Data.DB`를 두고 `ftString`이나 `TFieldType.ftString`으로 적으십시오.

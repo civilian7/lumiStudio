@@ -1,0 +1,167 @@
+# Memory tables and saving changes
+
+`TMemTable` is a data set that keeps its rows in memory and remembers what has changed. It is on the **Data Access** page of the palette. Use it to take the rows of a query, let the user edit them, and then save only the changed rows to the database in one go, or send them to another program. Screens that used Delphi's `TClientDataSet` move to it. There is no provider (`TDataSetProvider`): `TQuery` does the reading and the saving.
+
+## Read, edit, save
+
+Put a `TMemTable` on the form, and a `TQuery` that knows the table to save to. The `TQuery` need not be open.
+
+```pascal
+GoodsQuery.Database := MainDatabase;
+GoodsQuery.SQL.Text := 'select id, name, price from goods where kind = :kind';
+GoodsQuery.TableName := 'goods';
+GoodsQuery.KeyFields := 'id';
+
+GoodsTable.UpdateDataSet := GoodsQuery;       // or in the inspector
+
+GoodsQuery.Open;
+GoodsTable.Data := GoodsQuery.Data;           // takes the rows
+GoodsQuery.Close;
+
+// once the user has edited them
+if GoodsTable.ChangeCount > 0 then
+  GoodsTable.ApplyUpdates;
+```
+
+`ApplyUpdates` saves the changed rows in one transaction. A row being edited is posted first. The INSERT, UPDATE and DELETE statements are made from `TableName` and `KeyFields`, and write only the columns that changed. To use statements of your own, set `SQLInsert`, `SQLUpdate` and `SQLDelete` of the `TQuery`. A key that the server generates is put into the row after the save.
+
+| Call | When a row cannot be saved |
+|---|---|
+| `ApplyUpdates` | Rolls everything back and raises. All changes stay. |
+| `ApplyUpdates(0)` | Rolls everything back and returns 1. All changes stay. |
+| `ApplyUpdates(10)` | Skips up to 10 rows and saves the rest. Only the rows that failed stay as changes, and their number is returned. Beyond 10, everything is rolled back. |
+| `ApplyUpdates(-1)` | Saves every row it can, without a limit. Only the rows that failed stay as changes, and their number is returned. |
+
+The number means what it means in Delphi. `ApplyUpdates(-1)` and `ApplyDelta(…, -1)` called on a `TQuery` or a `TTable` are different: there -1 is the default, and the first error rolls everything back and raises.
+
+The reason comes to `OnReconcileError` of the `TQuery`. `raCancel` puts the row back to its old values; `raSkip` leaves it as a change.
+
+```pascal
+procedure TGoodsForm.GoodsQueryReconcileError(ASender: TObject; const ADelta: TDeltaRecord;
+  const AError: string; var AAction: TReconcileAction);
+begin
+  Problems.Add(AError);
+  AAction := raSkip;
+end;
+```
+
+## Rows that somebody else changed first
+
+So that a row changed by somebody else since you read it is not overwritten, its values in the database are read before the save and compared with the old ones. If they differ, an `EUpdateConflict` names the field and both values, and nothing is saved. `UpdateMode` of the `TMemTable` says what is compared.
+
+| `UpdateMode` | Compares |
+|---|---|
+| `upWhereChanged` | The fields you changed. The default of `TMemTable`. When somebody else changed another field, both changes stay. |
+| `upWhereAll` | Every field that is not a BLOB, for deleted rows too. |
+| `upWhereKeyOnly` | Nothing. The last save wins, and a change by somebody else is not noticed. The default of `TQuery` and `TTable`. |
+
+Every mode tells you when the row is gone. The first two ask the database once more for each edited row.
+
+- With a `SQLUpdate` of your own the values are not compared. Put `:OLD_FieldName` into its condition; when it finds no row, that is told as a conflict. MySQL also reports 0 rows for a row set to the values it already had, so there it is not told.
+- When a trigger or the scale of a column changes what was saved, memory does not have that value. Read the row again before you edit the same field again; otherwise it looks like a conflict.
+
+## Several tables in one transaction
+
+What must be saved together, such as an order and its lines, needs a transaction of your own. Saved rows leave the change log before the `Commit`, so take `Data` beforehand to go back to. It holds the change log too.
+
+```pascal
+var HeadBefore := HeadTable.Data;
+var LineBefore := LineTable.Data;
+MainDatabase.StartTransaction;
+try
+  HeadTable.ApplyUpdates;
+  LineTable.ApplyUpdates;
+  MainDatabase.Commit;
+except
+  if MainDatabase.InTransaction then
+    MainDatabase.Rollback;
+  HeadTable.Data := HeadBefore;
+  LineTable.Data := LineBefore;
+  raise;
+end;
+```
+
+## Looking at changes and taking them back
+
+| Name | What it does |
+|---|---|
+| `ChangeCount` | The number of changed rows |
+| `UpdateStatus` | Whether the current row is `usUnmodified`, `usModified`, `usInserted` or `usDeleted` |
+| `Field.OldValue` | The value before the edit |
+| `StatusFilter := [usDeleted]` | Shows only rows of that status, deleted ones too. `[]` goes back to normal. |
+| `RevertRecord` | Puts the current row back to its old values |
+| `UndoLastChange(True)` | Takes back the last change and goes to its row; False when there is none |
+| `SavePoint` | Read it, and assign it later to go back to that moment |
+| `CancelUpdates` | Drops all changes |
+| `MergeChangeLog` | Makes the values of now the old ones. Call it only after saving them yourself. |
+
+## Sending only the changes
+
+`Data` is every row with the change log; `Delta` is the changed rows alone. Both are an `OleVariant` for lumi programs to exchange; the format is not that of Delphi's `Data`.
+
+```pascal
+Received.Data := GoodsTable.Delta;            // takes the changed rows
+Received.UpdateDataSet := GoodsQuery;
+Received.ApplyUpdates;                        // saved where the database is
+```
+
+For a web API, or to look at them, use JSON.
+
+```pascal
+Body := GoodsTable.DeltaToJSON;
+Received.LoadFromJSONText(Body);
+```
+
+```json
+{"schema": [{"name": "id", "type": "ftInteger", "size": 0}],
+ "changes": [{"status": "modified", "before": {"id": 1}, "row": {"id": 7}},
+             {"status": "deleted", "before": {"id": 2}}]}
+```
+
+`SaveDeltaToFile` and `SaveDeltaToJSON` write files that `LoadFromFile` and `LoadFromJSON` read. The sender calls `MergeChangeLog` once it has been told that the changes are saved. Called earlier, it leaves nothing to send again after a failure.
+
+`Target.ApplyDelta(Received)` applies received changes to another memory table. `Target` needs an `ixPrimary` index.
+
+An edited row shows as two rows in the receiving data set: first the old one, then the edited one.
+
+## Totals and groups
+
+Write an expression into `Aggregates` and the total follows every change. Money is added as decimals, and NULL is left out. So are rows hidden by a filter or a range.
+
+```pascal
+var Total := SalesTable.Aggregates.Add;
+Total.Expression := 'SUM(qty * price)';
+SalesTable.AggregatesActive := True;
+lblTotal.Caption := VarToStr(Total.Value);
+
+SalesTable.AddIndex('byCustomer', 'customer;sale_date', [], '', '', 1);
+SalesTable.IndexName := 'byCustomer';
+var PerCustomer := SalesTable.Aggregates.Add;
+PerCustomer.Expression := 'SUM(price)';
+PerCustomer.IndexName := 'byCustomer';
+PerCustomer.GroupingLevel := 1;               // the total of the customer of the current row
+```
+
+`GetGroupState(1)` tells whether the current row is the first (`gbFirst`) or last (`gbLast`) of its group. In a group of one row it is both.
+
+## Two views of the same rows
+
+`CloneCursor` shares the rows instead of copying them. Filter, order and current row are separate. An edit on one side shows on the other.
+
+```pascal
+UnpaidTable.CloneCursor(SalesTable, True);
+UnpaidTable.Filter := 'paid = False';
+UnpaidTable.Filtered := True;
+```
+
+## Differences from Delphi
+
+- There is no `FileName`, Delphi XML file (`dfXML`), .cds file, `fkInternalCalc` or `DataSetField` (nested data sets). Read and write files yourself with `LoadFromFile` and `SaveToFile`.
+- There is no `ProviderName` and no connection to a remote server.
+- Items of `Aggregates` start with `Active` True. `AggregatesActive` starts False, as in Delphi.
+- With `DetailFields` empty, the fields named like those of `MasterFields` are the link, or the fields of the current index when there are none.
+- `SUM` and `AVG` of a text field are NULL, not 0.
+
+## `Data.DB` in a class that descends from it
+
+In a method of a class that descends from `TMemTable` or `TQuery`, the `Data` in `Data.DB.ftString` is the property, not the unit. `Data` is an `OleVariant`, so it compiles and raises `Invalid variant operation` when it runs. Have `Data.DB` in `uses` and write `ftString` or `TFieldType.ftString`.

@@ -132,6 +132,10 @@ begin
   Chk.WillRaise(procedure begin FModule.Goods.ApplyUpdates; end, EUpdateConflict);
   Chk.AreEqual(1, FModule.Goods.ChangeCount);
   Chk.AreEqual('theirs=10.5 two=20', Saved);
+  FModule.Goods.AppendRecord([3, 'three', 30]);
+  Chk.AreEqual(1, FModule.Goods.ApplyUpdates(-1), 'no limit, as in Delphi');
+  Chk.AreEqual(1, FModule.Goods.ChangeCount);
+  Chk.AreEqual('theirs=10.5 two=20 three=30', Saved);
 end;
 
 procedure TMemTableSaveTests.Totals_FollowTheSave;

@@ -78,20 +78,27 @@ type
     /// <summary>지금 데이터를 Rows 로 되쓴다(필드 정의 순서의 CSV 줄).</summary>
     procedure StoreRows;
     /// <summary>
-    ///   바뀐 행을 한 트랜잭션으로 <see cref="TCustomMemoryDataSet.UpdateDataSet"/> 의 테이블에 저장한다.
+    ///   바뀐 행을 한 트랜잭션으로 <see cref="TCustomMemoryDataSet.UpdateDataSet"/> 의 테이블에 저장한다. 하나라도 저장하지
+    ///   못하면 모두 되돌리고 예외를 낸다.
     /// </summary>
+    /// <returns>언제나 0.</returns>
+    /// <remarks>
+    ///   실패하면 변경은 모두 그대로 남아 고쳐서 다시 부를 수 있다. 다른 사람이 먼저 고친 행은
+    ///   <see cref="TCustomMemoryDataSet.UpdateMode"/> 대로 알아챈다.
+    /// </remarks>
+    function ApplyUpdates: Integer; overload;
+    /// <summary>바뀐 행을 한 트랜잭션으로 저장하되, 저장하지 못하는 행을 정한 수까지 건너뛴다.</summary>
     /// <param name="AMaxErrors">
-    ///   -1(기본)이면 첫 오류에서 모두 되돌리고 예외를 낸다. 0 이상이면 오류가 그 수를 넘을 때 모두 되돌리고 오류 수를
-    ///   돌려준다. 넘지 않으면 나머지를 저장한다.
+    ///   델파이의 MaxErrors 와 같다. -1 이면 한도 없이 되는 행을 모두 저장한다. 0 이상이면 오류가 그 수를 넘을 때 모두
+    ///   되돌린다.
     /// </param>
     /// <returns>저장하지 못한 행의 수. 0 이면 모두 저장했다.</returns>
     /// <remarks>
-    ///   저장한 행만 변경 기록에서 빠진다. 저장하지 못한 행은 변경으로 남아 고쳐서 다시 부를 수 있다. 다른 사람이 먼저
-    ///   고친 행은 <see cref="TCustomMemoryDataSet.UpdateMode"/> 대로 알아채며, 까닭은 UpdateDataSet 의
+    ///   저장한 행만 변경 기록에서 빠지고, 저장하지 못한 행은 변경으로 남는다. 까닭은 UpdateDataSet 의
     ///   <c>OnReconcileError</c> 로 온다.
-    ///   주의: 델파이의 ApplyUpdates(-1) 은 오류를 세지 않고 되는 행만 저장한다. 여기서는 아무것도 저장하지 않고 예외를 낸다.
+    ///   주의: TQuery 와 TTable 의 ApplyUpdates(-1) 은 뜻이 다르다 — 첫 오류에서 모두 되돌리고 예외를 낸다.
     /// </remarks>
-    function ApplyUpdates(AMaxErrors: Integer = -1): Integer;
+    function ApplyUpdates(AMaxErrors: Integer): Integer; overload;
   published
     /// <summary>행 — 한 줄에 한 레코드, 필드 정의 순서의 CSV. 열려 있을 때 바꾸면 데이터를 다시 채운다.</summary>
     property Rows: TStrings read FRows write SetRows;
@@ -377,9 +384,15 @@ begin
   end;
 end;
 
+function TMemTable.ApplyUpdates: Integer;
+begin
+  Result := SaveDelta(-1);
+end;
+
 function TMemTable.ApplyUpdates(AMaxErrors: Integer): Integer;
 begin
-  Result := SaveDelta(AMaxErrors);
+  // UpdateDataSet 의 -1 은 "첫 오류에서 멈춤"이다
+  Result := SaveDelta(if AMaxErrors < 0 then MaxInt else AMaxErrors);
 end;
 
 procedure TMemTable.StoreRows;

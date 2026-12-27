@@ -45,6 +45,7 @@ type
     procedure FirstError_KeepsEveryChange;
     procedure TooManyErrors_KeepEveryChange;
     procedure SavedInPart_KeepsOnlyTheFailed;
+    procedure NoLimit_SavesWhatItCan;
     procedure SavedInPart_DeletedRowsGo;
     procedure Cancelled_TakesTheOldValues;
     procedure Cancelled_BringsBackTheDeleted;
@@ -252,6 +253,23 @@ begin
   Chk.AreEqual(1, FErrors.Count);
   Chk.AreEqual(2, FRows.ChangeCount);
   Chk.AreEqual('one two three', Saved('SELECT name FROM goods ORDER BY id'));
+end;
+
+procedure TDeltaSaveTests.NoLimit_SavesWhatItCan;
+begin
+  // -1 as Delphi means it: no error stops it, and nothing raises
+  Change(1, 'name', 'mine');
+  Change(2, 'name', 'mine too');
+  Change(3, 'name', 'third');
+  Exec('UPDATE goods SET name = ''theirs'' WHERE id = 1');
+  Exec('DELETE FROM goods WHERE id = 2');
+  Chk.AreEqual(2, FRows.ApplyUpdates(-1));
+  Chk.AreEqual('1,theirs 3,third', Saved('SELECT id, name FROM goods ORDER BY id'));
+  Chk.AreEqual(2, FRows.ChangeCount);
+  Go(3);
+  Chk.IsTrue(FRows.UpdateStatus = usUnmodified);
+  Chk.AreEqual(2, FRows.ApplyUpdates(-1), 'the two are tried again');
+  Chk.IsTrue(ErrorOf(procedure begin FRows.ApplyUpdates; end).StartsWith('EUpdateConflict'), 'without a number the first one raises');
 end;
 
 procedure TDeltaSaveTests.SavedInPart_KeepsOnlyTheFailed;

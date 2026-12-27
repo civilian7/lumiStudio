@@ -150,7 +150,12 @@ resourcestring
   SLoadOverUnsentChanges = '서버에 보내지 않은 변경이 %d건 있습니다. 먼저 ApplyUpdates 로 보내거나 CancelUpdates 로 버리십시오';
   SUpdateDataSetMissing = '%s 의 변경을 저장할 곳이 없습니다. UpdateDataSet 에 TQuery 나 TTable 을 지정하십시오';
   SUpdateDataSetSelf = '%s 의 UpdateDataSet 에 자기 자신을 지정할 수 없습니다';
-  SApplyDeltaNoDatabase = '%s 은(는) 데이터베이스에 저장하지 못합니다. TQuery 나 TTable 을 쓰십시오';
+  SApplyDeltaNoSource = 'ApplyDelta: 변경을 가진 다른 데이터셋을 주십시오';
+  SApplyDeltaNoKey = '%s 에 바뀐 행을 찾을 기본 키가 없습니다. ixPrimary 인덱스를 두십시오. 데이터베이스에 저장하려면 TQuery 나 TTable 을 쓰십시오';
+  SApplyDeltaKeyNotInSource = 'ApplyDelta: 변경을 가진 데이터셋에 키 필드 "%s" 가 없습니다';
+  SApplyDeltaRowGone = '고치거나 지울 행이 없습니다(%s)';
+  SApplyDeltaRowChanged = '먼저 고쳐진 행입니다(%s). %s: 읽을 때 "%s", 지금 "%s"';
+  SLoadFromJsonChangeStatus = 'LoadFromJSON: 변경 %d 의 status "%s" 를 알 수 없습니다';
   SDetailFieldsCount = 'DetailFields "%s"의 필드 수가 MasterFields "%s"와 다릅니다';
   SKeyNeedsAnIndex = '키로 찾으려면 IndexFieldNames 나 IndexName 을 먼저 정하십시오';
   SKeyFieldNotInIndex = '필드 "%s"은(는) 지금 인덱스에 없어 찾을 값을 넣을 수 없습니다';
@@ -896,6 +901,8 @@ type
     function  GetSavePoint: Int64;
     procedure SetSavePoint(AValue: Int64);
     procedure SetUpdateDataSet(AValue: TCustomMemoryDataSet);
+    function  SameCell(AField: Integer; const ALeft, ARight: Variant): Boolean;
+    function  KeyTextOf(AGuard: TObject; const ARow: TMemoryRow): string;   // 오류 글에 쓸 키(AGuard 는 TUniqueGuard)
     // 저널 엔트리 1개를 역방향으로 되돌린다(Undo/SavePoint 공용 — Task 5).
     procedure RollbackEntry(const AEntry: TChangeEntry);
     // Insert Post/AppendRow 로 추가되는 행의 ftAutoInc Null 셀에 순번을 채운다(명시값은 존중).
@@ -1194,6 +1201,10 @@ type
     //   — Delphi 는 strict private 를 그 클래스의 메서드로만 한정하지만 protected/private 는
     //   같은 유닛 전체에서 접근 가능하다.
     procedure BuildJsonDatasetBody(ARoot: TJsonObject; ARows: TSaveRows = srAll);
+    procedure WriteJsonSchema(ARoot: TJsonObject);
+    // {"schema":[...],"changes":[...]} — 바뀐 행만
+    procedure BuildJsonDelta(ARoot: TJsonObject);
+    procedure ReadJsonChanges(AChanges: TJsonArray);
     // JSON {"schema":...,"rows":...} 본문을 이 인스턴스(Self)에 적재한다(Close+Clear 로 시작) —
     //   LoadFromJSONStream(최상위)과 ParseJsonCellValue(tcDataSet arm)의 중첩 재귀가 공유하는
     //   단일 원천. 로드 후에도 Open 하지 않는다(최상위 LoadFromJSONStream 관례와 동형).
@@ -1797,8 +1808,14 @@ type
     /// <param name="ARawRowIdx">되돌릴 행 — <see cref="BuildDelta"/> 가 준 <c>RawRowIdx</c>.</param>
     procedure RevertRow(ARawRowIdx: Integer);
     /// <summary>
-    ///   ASource 의 바뀐 행을 이 데이터셋에 저장한다. 데이터베이스에 저장하는 것은 <c>TQuery</c> 와 <c>TTable</c> 이다.
+    ///   ASource 의 바뀐 행을 이 데이터셋에 적용한다. 행은 기본 키(<c>ixPrimary</c>, 없으면 <c>ixUnique</c> 인덱스)로
+    ///   찾고 필드는 이름으로 맞춘다. <c>TQuery</c> 와 <c>TTable</c> 은 데이터베이스의 테이블에 저장한다.
     /// </summary>
+    /// <remarks>
+    ///   적용한 것은 여기서도 변경으로 남아 이어서 데이터베이스에 저장할 수 있고, ASource 의 변경 기록에서는 빠진다. 여기 값이
+    ///   ASource 가 읽은 값과 다르거나(ASource 의 <see cref="UpdateMode"/> 대로) 행이 없거나 새 행의 키가 이미 있으면
+    ///   그 행은 오류다. 델타를 받은 데이터셋이면 <c>Received.Data := Sender.Delta</c> 뒤에 부른다.
+    /// </remarks>
     /// <param name="AMaxErrors">허용할 오류 수. -1 이면 첫 오류에서 멈추고 예외를 낸다.</param>
     /// <returns>저장하지 못한 행의 수.</returns>
     function ApplyDelta(ASource: TCustomMemoryDataSet; AMaxErrors: Integer = -1): Integer; virtual;
@@ -2044,6 +2061,18 @@ type
     ///   볼 수 있다 — 고친 행은 원래 행(usUnmodified)과 고친 행(usModified) 두 줄이고, 지운 행도 보인다.
     /// </summary>
     property Delta: OleVariant read GetDelta;
+    /// <summary>바뀐 행만 JSON 으로. 바뀐 것이 없으면 <c>changes</c> 가 빈 배열이다.</summary>
+    /// <remarks>
+    ///   <c>{"schema":[…],"changes":[{"status":"modified","before":{…},"row":{…}}]}</c>. status 는 <c>inserted</c>(row 만),
+    ///   <c>modified</c>, <c>deleted</c>(before 만). <see cref="LoadFromJSONText"/> 와 LoadFromJSON 계열이 읽는다.
+    /// </remarks>
+    function DeltaToJSON: string;
+    /// <summary>바뀐 행만 JSON 파일로 저장한다. <see cref="LoadFromJSON"/> 이 읽는다.</summary>
+    procedure SaveDeltaToJSON(const AFileName: string);
+    /// <summary>바뀐 행만 이진 파일로 저장한다. <c>LoadFromFile</c> 이 읽는다.</summary>
+    procedure SaveDeltaToFile(const AFileName: string);
+    /// <summary>JSON 글을 읽는다 — SaveToJSONStream 이나 <see cref="DeltaToJSON"/> 이 만든 것. 열지는 않는다.</summary>
+    procedure LoadFromJSONText(const AText: string);
     /// <summary>다른 데이터셋의 Data 를 지금 행 뒤에 붙인다. 필드는 이름으로 맞춘다. 변경으로 기록하지 않는다.</summary>
     /// <param name="AHitEOF">받기만 한다 — 나누어 받는 데이터가 끝났는지를 델파이가 적던 것.</param>
     procedure AppendData(const AData: OleVariant; AHitEOF: Boolean = True);
@@ -2239,7 +2268,8 @@ type
     /// <summary>
     ///   바뀐 행을 <see cref="TCustomMemoryDataSet.UpdateDataSet"/> 의 테이블에 저장한다. 규칙은 <c>TMemTable.ApplyUpdates</c> 와 같다.
     /// </summary>
-    function ApplyUpdates(AMaxErrors: Integer = -1): Integer;
+    function ApplyUpdates: Integer; overload;
+    function ApplyUpdates(AMaxErrors: Integer): Integer; overload;
 
     property AutoIncStart;
     property AutoIncStep;
@@ -9778,8 +9808,8 @@ begin
     end;
 
     // 남는 원본은 앞에서 없어지는 행만큼 당겨진 번호로 다시 넣는다. FOriginal 은 커서들이 함께 본다.
-    var LKept: TArray<TPair<Integer, TMemoryRow>> := nil;
-    var LGone: TArray<Integer> := nil;
+    var LKept := autofree TList<TPair<Integer, TMemoryRow>>.Create;
+    var LGone := autofree TList<Integer>.Create;
     for var I := 0 to High(LMerged) do
     begin
       var LOrig: TMemoryRow;
@@ -9787,13 +9817,13 @@ begin
       begin
         if FOriginal.TryGetValue(I, LOrig) then
         begin
-          LKept := LKept + [TPair<Integer, TMemoryRow>.Create(I - Length(LGone), LOrig)];
+          LKept.Add(TPair<Integer, TMemoryRow>.Create(I - LGone.Count, LOrig));
         end;
       end
       else
       if FRowStatus[I] = susDeleted then
       begin
-        LGone := LGone + [I];
+        LGone.Add(I);
       end
       else
       begin
@@ -9801,7 +9831,7 @@ begin
       end;
     end;
 
-    for var I := High(LGone) downto 0 do
+    for var I := LGone.Count - 1 downto 0 do
     begin
       FStore.DeleteRow(LGone[I]);
       FRowStatus.Delete(LGone[I]);
@@ -9878,11 +9908,6 @@ begin
   end;
 
   Result := FUpdateDataSet.ApplyDelta(Self, AMaxErrors);
-end;
-
-function TCustomMemoryDataSet.ApplyDelta(ASource: TCustomMemoryDataSet; AMaxErrors: Integer): Integer;
-begin
-  raise EDatabaseError.Create(SRes(@SApplyDeltaNoDatabase, [if Name <> '' then Name else ClassName]));
 end;
 
 function TCustomMemoryDataSet.BuildDelta: TDeltaRecords;
@@ -11754,6 +11779,12 @@ begin
   raise EDuplicateKey.Create(SRes(@SUniqueIndexDuplicate, [AGuard.IndexName, LText]));
 end;
 
+{ 오류 글에 쓸 값 }
+function CellText(const AValue: Variant): string;
+begin
+  Result := if VarIsArray(AValue) then '(BLOB)' else VarToStr(AValue);
+end;
+
 function TCustomMemoryDataSet.UniqueHost: TCustomMemoryDataSet;
 begin
   Result := if FOwnsData or (FMaster = nil) then Self else FMaster;
@@ -11909,6 +11940,289 @@ begin
   for var LItem in LHost.FUniqueGuards do
   begin
     TUniqueGuard(LItem).Release(UniqueKeyText(TUniqueGuard(LItem), FSchema, LRow));
+  end;
+end;
+
+function TCustomMemoryDataSet.ApplyDelta(ASource: TCustomMemoryDataSet; AMaxErrors: Integer): Integer;
+type
+  TPlan = record
+    Delta: Integer;
+    Raw: Integer;             // 여기의 행(-1 = 새 행)
+    Row: TMemoryRow;          // 넣을 값
+  end;
+begin
+  if (ASource = nil) or (ASource = Self) then
+  begin
+    raise EDatabaseError.Create(SRes(@SApplyDeltaNoSource));
+  end;
+
+  if Active then
+  begin
+    CheckBrowseMode;
+  end;
+
+  var LKeyDef: TIndexDef := nil;
+  for var I := 0 to FIndexDefs.Count - 1 do
+  begin
+    var LDef := FIndexDefs[I];
+    if (ixPrimary in LDef.Options) or (LKeyDef = nil) and (ixUnique in LDef.Options) then
+    begin
+      LKeyDef := LDef;
+    end;
+  end;
+
+  if LKeyDef = nil then
+  begin
+    raise EDatabaseError.Create(SRes(@SApplyDeltaNoKey, [if Name <> '' then Name else ClassName]));
+  end;
+
+  Result := 0;
+  var LDelta := ASource.BuildDelta;
+  if Length(LDelta) = 0 then
+  begin
+    Exit;
+  end;
+
+  var LFrom: TArray<Integer> := nil;
+  SetLength(LFrom, Length(FSchema));
+  for var F := 0 to High(FSchema) do
+  begin
+    LFrom[F] := ASource.FindFieldIndex(FSchema[F].Name);
+  end;
+
+  LockData;
+  try
+    var LKey := autofree TUniqueGuard.Create;
+    LKey.Keys := BuildSortKeysFromIndexDef(LKeyDef);
+    for var LPart in LKey.Keys do
+    begin
+      if LFrom[LPart.FieldIdx] < 0 then
+      begin
+        raise EDatabaseError.Create(SRes(@SApplyDeltaKeyNotInSource, [FSchema[LPart.FieldIdx].Name]));
+      end;
+    end;
+
+    // 여기 필드 순서의 행으로. 소스에 없는 필드는 ABase 의 값이다.
+    var LRowOf: TFunc<TArray<Variant>, TMemoryRow, TMemoryRow> :=
+      function(AValues: TArray<Variant>; ABase: TMemoryRow): TMemoryRow
+      begin
+        Result := Copy(ABase, 0, Length(ABase));
+        for var F := 0 to High(Result) do
+        begin
+          if (LFrom[F] >= 0) and (LFrom[F] <= High(AValues)) then
+          begin
+            Result[F] := AValues[LFrom[F]];
+          end;
+        end;
+      end;
+
+    var LPlaces := autofree TDictionary<string, Integer>.Create;
+    for var I := 0 to FStore.RowCount - 1 do
+    begin
+      if FRowStatus[I] <> susDeleted then
+      begin
+        var LText := UniqueKeyText(LKey, FSchema, FStore.ExtractRow(I));
+        if LText <> '' then
+        begin
+          LPlaces.AddOrSetValue(LText, I);
+        end;
+      end;
+    end;
+
+    // 먼저 모두 살펴본다 — 오류가 허용한 수를 넘으면 아무것도 바꾸지 않는다.
+    var LPlans := autofree TList<TPlan>.Create;
+    for var I := 0 to High(LDelta) do
+    begin
+      var LPlan := Default(TPlan);
+      LPlan.Delta := I;
+      LPlan.Raw := -1;
+      var LError := '';
+      var LWas := '';
+      if LDelta[I].Status = susInserted then
+      begin
+        LPlan.Row := LRowOf(LDelta[I].CurrentValues, MakeDefaultRow);
+      end
+      else
+      begin
+        var LBefore := LRowOf(LDelta[I].OriginalValues, MakeDefaultRow);
+        LWas := UniqueKeyText(LKey, FSchema, LBefore);
+        if (LWas = '') or not LPlaces.TryGetValue(LWas, LPlan.Raw) or (LPlan.Raw < 0) then
+        begin
+          LError := SRes(@SApplyDeltaRowGone, [KeyTextOf(LKey, LBefore)]);
+        end
+        else
+        begin
+          var LNow := FStore.ExtractRow(LPlan.Raw);
+          LPlan.Row := LNow;
+          for var F := 0 to High(FSchema) do
+          begin
+            if LFrom[F] < 0 then
+            begin
+              Continue;
+            end;
+
+            var LChanged := (LDelta[I].Status = susModified) and
+              not SameCell(F, LDelta[I].OriginalValues[LFrom[F]], LDelta[I].CurrentValues[LFrom[F]]);
+            var LLook := (ASource.UpdateMode <> upWhereKeyOnly) and
+              (LChanged or (ASource.UpdateMode = upWhereAll) and not (FSchema[F].DataType in ftBlobTypes));
+            if LLook and not SameCell(F, LBefore[F], LNow[F]) then
+            begin
+              LError := SRes(@SApplyDeltaRowChanged, [KeyTextOf(LKey, LBefore), FSchema[F].Name, CellText(LBefore[F]), CellText(LNow[F])]);
+              Break;
+            end;
+
+            if LChanged then
+            begin
+              LPlan.Row[F] := LDelta[I].CurrentValues[LFrom[F]];
+            end;
+          end;
+        end;
+      end;
+
+      if (LError = '') and (LDelta[I].Status <> susDeleted) then
+      begin
+        var LNew := UniqueKeyText(LKey, FSchema, LPlan.Row);
+        if (LNew <> '') and (LNew <> LWas) then
+        begin
+          if LPlaces.ContainsKey(LNew) then
+          begin
+            LError := SRes(@SUniqueIndexDuplicate, [LKeyDef.Name, KeyTextOf(LKey, LPlan.Row)]);
+          end
+          else
+          begin
+            LPlaces.Add(LNew, LPlan.Raw);
+          end;
+        end;
+      end;
+
+      if LError <> '' then
+      begin
+        if AMaxErrors < 0 then
+        begin
+          raise EDatabaseError.Create(LError);
+        end;
+
+        Inc(Result);
+        if Result > AMaxErrors then
+        begin
+          Exit;
+        end;
+
+        Continue;
+      end;
+
+      if (LDelta[I].Status = susDeleted) or
+         (LWas <> '') and (UniqueKeyText(LKey, FSchema, LPlan.Row) <> LWas) then
+      begin
+        LPlaces.Remove(LWas);
+      end;
+
+      LPlans.Add(LPlan);
+    end;
+
+    // 기록하지 않는 데이터셋도 적용하는 동안은 기록한다 — 도중에 실패하면 모두 되돌린다.
+    var LSaved := autofree TList<Integer>.Create;
+    var LLogged := FLogChanges;
+    var LPoint := GetSavePoint;
+    var LDone := False;
+    FLogChanges := True;
+    try
+      for var LPlan in LPlans do
+      begin
+        LSaved.Add(LDelta[LPlan.Delta].RawRowIdx);
+        case LDelta[LPlan.Delta].Status of
+          susInserted:
+            begin
+              var LRow := LPlan.Row;
+              ApplyAutoInc(LRow);
+              CheckUnique(LRow, nil);
+              FStore.AppendRow(LRow);
+              FRowStatus.Add(susInserted);
+              JournalAppend(ckInsert, FStore.RowCount - 1, susUnmodified, nil);
+              NoteUnique(LRow, nil);
+            end;
+          susModified:
+            begin
+              var LOld := FStore.ExtractRow(LPlan.Raw);
+              CheckUnique(LPlan.Row, LOld);
+              AdvanceAutoIncPast(LPlan.Row);
+              SnapshotOriginalIfFirst(LPlan.Raw);
+              var LStatus := FRowStatus[LPlan.Raw];
+              FStore.SetRow(LPlan.Raw, LPlan.Row);
+              if LStatus = susUnmodified then
+              begin
+                FRowStatus[LPlan.Raw] := susModified;
+              end;
+
+              JournalAppend(ckModify, LPlan.Raw, LStatus, LOld);
+              NoteUnique(LPlan.Row, LOld);
+            end;
+          susDeleted:
+            MarkRowDeleted(LPlan.Raw);
+        end;
+      end;
+
+      LDone := True;
+    finally
+      if not LDone and (GetSavePoint <> LPoint) then
+      begin
+        SetSavePoint(LPoint);
+      end;
+
+      if not LLogged then
+      begin
+        MergeChangeLog;   // 지운 행도 여기서 없어진다
+      end;
+
+      FLogChanges := LLogged;
+      RebuildView;
+      if FCurrentRecord >= FVisible.Count then
+      begin
+        FCurrentRecord := FVisible.Count - 1;
+      end;
+
+      if Active then
+      begin
+        DataEvent(deDataSetChange, 0);
+        Resync([]);
+      end;
+
+      NotifyClones;
+    end;
+
+    if Result = 0 then
+    begin
+      ASource.MergeChangeLog;
+    end
+    else
+    begin
+      ASource.MergeRows(LSaved.ToArray);
+    end;
+  finally
+    UnlockData;
+  end;
+end;
+
+{ 필드에 담겼을 때 같은 값인가 }
+function TCustomMemoryDataSet.SameCell(AField: Integer; const ALeft, ARight: Variant): Boolean;
+begin
+  var LNoLeft := VarIsNull(ALeft) or VarIsEmpty(ALeft);
+  var LNoRight := VarIsNull(ARight) or VarIsEmpty(ARight);
+  if LNoLeft or LNoRight then
+  begin
+    Exit(LNoLeft and LNoRight);
+  end;
+
+  var LClass := SchemaTypeClass(FSchema[AField].DataType);
+  Result := KeyValueText(ALeft, LClass, False) = KeyValueText(ARight, LClass, False);
+end;
+
+function TCustomMemoryDataSet.KeyTextOf(AGuard: TObject; const ARow: TMemoryRow): string;
+begin
+  Result := '';
+  for var LKey in TUniqueGuard(AGuard).Keys do
+  begin
+    Result := Result + (if Result <> '' then ', ' else '') + FSchema[LKey.FieldIdx].Name + '=' + CellText(ARow[LKey.FieldIdx]);
   end;
 end;
 
@@ -14553,6 +14867,18 @@ end;
 
 {$ENDREGION}
 
+procedure TCustomMemoryDataSet.WriteJsonSchema(ARoot: TJsonObject);
+begin
+  var LSchemaArr := ARoot.A['schema'];
+  for var F := 0 to High(FSchema) do
+  begin
+    var LFieldObj := LSchemaArr.AddObject;
+    LFieldObj.S['name'] := FSchema[F].Name;
+    LFieldObj.S['type'] := GetEnumName(TypeInfo(TFieldType), Ord(FSchema[F].DataType));
+    LFieldObj.I['size'] := FSchema[F].Size;
+  end;
+end;
+
 // JSON {"schema":[...],"rows":[...]} 본문을 ARoot 에 채운다 — SaveToJSONStream(최상위)과
 //   SetJsonCellValue(전역 함수, tcDataSet arm — 중첩, 재귀)가 공유하는 단일 원천.
 procedure TCustomMemoryDataSet.BuildJsonDatasetBody(ARoot: TJsonObject; ARows: TSaveRows);
@@ -14561,14 +14887,7 @@ begin
   //   인스턴스 대상이므로 다시 잠가야 한다. CS 재진입 안전).
   LockData;
   try
-    var LSchemaArr := ARoot.A['schema'];
-    for var F := 0 to High(FSchema) do
-    begin
-      var LFieldObj := LSchemaArr.AddObject;
-      LFieldObj.S['name'] := FSchema[F].Name;
-      LFieldObj.S['type'] := GetEnumName(TypeInfo(TFieldType), Ord(FSchema[F].DataType));
-      LFieldObj.I['size'] := FSchema[F].Size;
-    end;
+    WriteJsonSchema(ARoot);
 
     var LRowsArr := ARoot.A['rows'];
     for var LRaw in RowsToSave(ARows) do
@@ -14582,6 +14901,129 @@ begin
   finally
     UnlockData;
   end;
+end;
+
+procedure TCustomMemoryDataSet.BuildJsonDelta(ARoot: TJsonObject);
+
+  procedure WriteRow(ATarget: TJsonObject; const ARow: TMemoryRow);
+  begin
+    for var F := 0 to High(FSchema) do
+    begin
+      SetJsonCellValue(ATarget, FSchema[F].Name, SchemaTypeClass(FSchema[F].DataType), ARow[F]);
+    end;
+  end;
+
+begin
+  LockData;
+  try
+    WriteJsonSchema(ARoot);
+    var LChanges := ARoot.A['changes'];
+    for var I := 0 to FRowStatus.Count - 1 do
+    begin
+      if not IsCountedChange(I) then
+      begin
+        Continue;
+      end;
+
+      var LChange := LChanges.AddObject;
+      var LBefore: TMemoryRow;
+      case FRowStatus[I] of
+        susInserted: LChange.S['status'] := 'inserted';
+        susModified: LChange.S['status'] := 'modified';
+        susDeleted: LChange.S['status'] := 'deleted';
+      end;
+
+      if (FRowStatus[I] <> susInserted) and FOriginal.TryGetValue(I, LBefore) then
+      begin
+        WriteRow(LChange.O['before'], LBefore);
+      end;
+
+      if FRowStatus[I] <> susDeleted then
+      begin
+        WriteRow(LChange.O['row'], FStore.ExtractRow(I));
+      end;
+    end;
+  finally
+    UnlockData;
+  end;
+end;
+
+{ 이진 델타와 같은 모양으로 — 고친 행은 원래 행과 고친 행 두 줄 }
+procedure TCustomMemoryDataSet.ReadJsonChanges(AChanges: TJsonArray);
+
+  function RowFrom(ASource: TJsonObject): TMemoryRow;
+  begin
+    SetLength(Result, Length(FSchema));
+    for var F := 0 to High(FSchema) do
+    begin
+      Result[F] := ParseJsonCellValue(ASource, FSchema[F].Name, SchemaTypeClass(FSchema[F].DataType));
+    end;
+  end;
+
+  procedure AddRow(const ARow: TMemoryRow; AStatus: TRowUpdateStatus);
+  begin
+    FStore.AppendRow(ARow);
+    FRowStatus.Add(AStatus);
+  end;
+
+begin
+  for var I := 0 to AChanges.Count - 1 do
+  begin
+    var LChange := AChanges.O[I];
+    var LStatus := LChange.S['status'];
+    var LIndex := IndexText(LStatus, ['inserted', 'modified', 'deleted']);
+    if (LIndex < 0) or (LIndex <> 2) and not LChange.Contains('row') or (LIndex <> 0) and not LChange.Contains('before') then
+    begin
+      raise EDatabaseError.Create(SRes(@SLoadFromJsonChangeStatus, [I + 1, LStatus]));
+    end;
+
+    if LIndex <> 0 then
+    begin
+      AddRow(RowFrom(LChange.O['before']), if LIndex = 2 then susDeleted else susUnmodified);
+    end;
+
+    var LBefore := FStore.RowCount - 1;
+    if LIndex <> 2 then
+    begin
+      AddRow(RowFrom(LChange.O['row']), if LIndex = 0 then susInserted else susModified);
+    end;
+
+    if LIndex <> 0 then
+    begin
+      FOriginal.Add(FStore.RowCount - 1, FStore.ExtractRow(LBefore));
+    end;
+  end;
+
+  FStatusFilter := [susUnmodified, susModified, susInserted, susDeleted];   // 지운 행도 보인다
+  AdvanceAutoIncFromLoadedRows;
+  RebuildView;
+end;
+
+function TCustomMemoryDataSet.DeltaToJSON: string;
+begin
+  var LRoot := autofree TJsonObject.Create;
+  BuildJsonDelta(LRoot);
+  Result := LRoot.ToJSON;
+end;
+
+procedure TCustomMemoryDataSet.SaveDeltaToJSON(const AFileName: string);
+begin
+  var LRoot := autofree TJsonObject.Create;
+  BuildJsonDelta(LRoot);
+  var LFile := autofree TFileStream.Create(AFileName, fmCreate);
+  LRoot.SaveToStream(LFile);
+end;
+
+procedure TCustomMemoryDataSet.SaveDeltaToFile(const AFileName: string);
+begin
+  var LFile := autofree TFileStream.Create(AFileName, fmCreate);
+  WriteDelta(LFile);
+end;
+
+procedure TCustomMemoryDataSet.LoadFromJSONText(const AText: string);
+begin
+  var LStream := autofree TBytesStream.Create(TEncoding.UTF8.GetBytes(AText));
+  LoadFromJSONStream(LStream);
 end;
 
 procedure TCustomMemoryDataSet.SaveToJSONStream(AStream: TStream; ARows: TSaveRows);
@@ -14621,7 +15063,7 @@ begin
 
   // rows 는 "rows":[] (명시적 빈 배열)이면 정당한 빈 스냅샷으로 허용하되, 키 자체가
   //   없는 완전 부재는 동일한 무음 손실이므로 예외로 막는다.
-  if not ARoot.Contains('rows') then
+  if not ARoot.Contains('rows') and not ARoot.Contains('changes') then
   begin
     raise EDatabaseError.Create(SRes(@SLoadFromJsonRowsMissing));
   end;
@@ -14647,6 +15089,22 @@ begin
     SetSchema(LDefs.ToArray);   // Close+Clear 를 다시 하지만 이미 비어 있으므로 무해
   finally
     LDefs.Free;
+  end;
+
+  if ARoot.Contains('changes') then
+  begin
+    var LRead := False;
+    try
+      ReadJsonChanges(ARoot.A['changes']);
+      LRead := True;
+    finally
+      if not LRead then
+      begin
+        Clear;   // 읽다 만 행을 남기지 않는다
+      end;
+    end;
+
+    Exit;
   end;
 
   // rows — [{"field":value,...}...] 순회 → AppendRow (열지 않은 채로 둠)
@@ -15850,9 +16308,15 @@ begin
   InternalDeleteTable;
 end;
 
+function TMemoryDataSet.ApplyUpdates: Integer;
+begin
+  Result := SaveDelta(-1);
+end;
+
 function TMemoryDataSet.ApplyUpdates(AMaxErrors: Integer): Integer;
 begin
-  Result := SaveDelta(AMaxErrors);
+  // UpdateDataSet 의 -1 은 "첫 오류에서 멈춤"이다
+  Result := SaveDelta(if AMaxErrors < 0 then MaxInt else AMaxErrors);
 end;
 
 procedure TMemoryDataSet.DeleteField(const AName: string);
