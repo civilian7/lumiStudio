@@ -1007,6 +1007,122 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'the decimals of a column'}
+{ what a field of the one result column knows about it, and what RaiseOnDecimalLoss makes of a third decimal }
+function DecimalsOf(ADatabase: TDatabase; const ASql: string): string;
+begin
+  var Query := TQuery.Create(nil);
+  try
+    try
+      Query.Database := ADatabase;
+      Query.CachedUpdates := True;
+      Query.SQL.Text := ASql;
+      if Query.Params.Count > 0 then
+        Query.Params[0].AsInteger := 1;
+      Query.Open;
+      Result := IntToStr(Query.Fields[0].ColumnDecimals);
+      Query.Append;
+      Query.Fields[0].AsString := '1.234';
+      Result := Result + ' taken';
+    except
+      on E: EDecimalLoss do
+        Result := Result + ' refused';
+      on E: Exception do
+        Result := 'error ' + E.Message;
+    end;
+  finally
+    Query.Free;
+  end;
+end;
+
+{ a TFMTBCDField that ApplyUpdates saves goes as a decimal, not as a text }
+procedure CheckSavedBigNumber;
+begin
+  var Server := TStandInServer.Create(TMySqlSession);
+  var Database: TDatabase := nil;
+  var Query := TQuery.Create(nil);
+  try
+    Server.PreparedType := MySqlDecimal;
+    Server.ExecutedType := MySqlDecimal;
+    Server.ColumnTable := 'pay';
+    Server.ColumnDecimals := 6;
+    Database := Connect(dbMySQL, Format('mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));
+    Query.Database := Database;
+    Query.CachedUpdates := True;
+    Query.TableName := 'pay';
+    Query.KeyFields := 'answer';
+    Query.SQL.Text := 'select amount from pay where id = :id';
+    Query.Params[0].AsInteger := 1;
+    var Amount := TFMTBCDField.Create(Query);
+    Amount.FieldName := 'answer';
+    Amount.DataSet := Query;
+    Query.Open;
+    Query.Append;
+    Amount.AsString := '12345678901234567890.123456';
+    Query.Post;
+    Server.ColumnCount := 0;
+    Server.Forget;
+    Query.ApplyUpdates;
+    var Sent := Server.Sent;
+    Check((Length(Sent.Types) = 1) and (Sent.Types[0] = MySqlDecimal) and (Sent.Texts[0] = '12345678901234567890.123456'),
+      'MySQL: a TFMTBCDField is saved as DECIMAL', if Length(Sent.Types) = 1 then Format('%d %s', [Sent.Types[0], Sent.Texts[0]]) else 'nothing');
+  finally
+    Query.Free;
+    Database.Free;
+    Server.Free;
+  end;
+end;
+
+procedure CheckColumnDecimals;
+
+  procedure CheckServer(const AName: string; ASessionClass: TStandInSessionClass; ADriver: TDatabaseDriver;
+    const AAddress, ASql: string; AType: Integer; const ARow: TBytes);
+  begin
+    var Server := TStandInServer.Create(ASessionClass);
+    try
+      Server.PreparedType := AType;
+      Server.ExecutedType := AType;
+      Server.Row := ARow;
+      var Database := Connect(ADriver, Format(AAddress, [Server.Port]));
+      try
+        Database.RaiseOnDecimalLoss := True;
+        Server.ColumnTable := 'pay';
+        Server.ColumnDecimals := 2;
+        var Got := DecimalsOf(Database, ASql);
+        Check(Got = '2 refused', AName + ': the decimals of a numeric(12,2)', Got);
+        Server.ColumnDecimals := 0;
+        Got := DecimalsOf(Database, ASql);
+        Check(Got = '0 refused', AName + ': the decimals of a numeric(12,0)', Got);
+        Server.ColumnTable := '';
+        Server.ColumnDecimals := 2;
+        Got := DecimalsOf(Database, ASql);
+        Check(Got = '-1 taken', AName + ': an expression tells no decimals', Got);
+        if ADriver = dbPostgreSQL then
+        begin
+          Server.ColumnTable := 'pay';
+          Server.ColumnDecimals := -1;
+          Got := DecimalsOf(Database, ASql);
+          Check(Got = '-1 taken', AName + ': nor does a numeric without a size', Got);
+        end;
+      finally
+        Database.Free;
+      end;
+    finally
+      Server.Free;
+    end;
+  end;
+
+begin
+  CheckServer('MySQL', TMySqlSession, dbMySQL, 'mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable',
+    'select amount from pay where id = :id', MySqlDecimal, MySqlText('1.00'));
+  CheckServer('PostgreSQL', TPostgresSession, dbPostgreSQL, 'postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable',
+    'select amount from pay where id = :id', PostgresNumeric, TEncoding.ASCII.GetBytes('1.00'));
+  if TOdbcDrivers.HasModernSqlServerDriver then
+    CheckServer('SQL Server', TSqlServerSession, dbSQLServer, 'mssql://tester:x@127.0.0.1:%d/standin',
+      'select amount from pay', 106, nil);
+end;
+{$ENDREGION}
+
 begin
   try
     CheckWays;
@@ -1017,6 +1133,8 @@ begin
     CheckMySql;
     CheckPostgres;
     CheckSqlServer;
+    CheckColumnDecimals;
+    CheckSavedBigNumber;
   except
     on E: Exception do
     begin

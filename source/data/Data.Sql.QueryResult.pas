@@ -26,6 +26,10 @@ type
   TResultColumn = record
     Name: string;
     DeclType: string;
+    /// <summary>표의 DECIMAL·NUMERIC 열이고 소수 자리를 아는지. 식의 결과와 자릿수 없는 NUMERIC 은 모릅니다.</summary>
+    HasDecimals: Boolean;
+    /// <summary>열이 지키는 소수 자리. HasDecimals 일 때만 뜻이 있습니다.</summary>
+    Decimals: Integer;
   end;
 
 const

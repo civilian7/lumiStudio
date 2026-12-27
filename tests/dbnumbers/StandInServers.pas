@@ -73,6 +73,10 @@ type
     ExecutedType: Integer;
     { the result columns the prepared statement tells of (MySQL): 1, or 0 for a statement that returns nothing }
     ColumnCount: Integer;
+    { the table the result column belongs to, '' = an expression; and the decimals of its numeric(12, n), -1 = a numeric
+      without a size }
+    ColumnTable: string;
+    ColumnDecimals: Integer;
     { the value of the one row, in the bytes of the protocol; none = no row }
     Row: TBytes;
     constructor Create(ASessionClass: TStandInSessionClass);
@@ -221,6 +225,7 @@ begin
   FSessionClass := ASessionClass;
   FLock := TCriticalSection.Create;
   ColumnCount := 1;
+  ColumnDecimals := -1;
   FListener := socket(2, 1, 6);
   if FListener = InvalidSocket then
     raise Exception.Create('socket failed');
@@ -396,10 +401,10 @@ begin
 end;
 
 { the definition of a column (or of a parameter): its name and type }
-function MySqlColumn(const AName: string; AType: Byte): TBytes;
+function MySqlColumn(const AName: string; AType: Byte; const ATable: string = ''; ADecimals: Byte = 4): TBytes;
 begin
-  Result := MySqlText('def') + MySqlText('') + MySqlText('') + MySqlText('') + MySqlText(AName) + MySqlText('') +
-    [$0C, 63, 0, 32, 0, 0, 0, AType, 0, 0, 4, 0, 0];
+  Result := MySqlText('def') + MySqlText('') + MySqlText(ATable) + MySqlText(ATable) + MySqlText(AName) +
+    MySqlText(if ATable <> '' then AName else '') + [$0C, 63, 0, 32, 0, 0, 0, AType, 0, 0, ADecimals, 0, 0];
 end;
 
 { what an execution carried: the command, the statement, the null map, the types and the values }
@@ -518,7 +523,7 @@ begin
           if FServer.ColumnCount > 0 then
           begin
             Inc(Sequence);
-            Answer := Answer + MySqlPacket(Sequence, MySqlColumn('answer', FServer.PreparedType));
+            Answer := Answer + MySqlPacket(Sequence, MySqlColumn('answer', FServer.PreparedType, FServer.ColumnTable, if FServer.ColumnDecimals < 0 then 4 else FServer.ColumnDecimals));
             Inc(Sequence);
             Answer := Answer + MySqlPacket(Sequence, EndBody);
           end;
@@ -544,7 +549,7 @@ begin
             Continue;
           end;
 
-          Answer := MySqlPacket(1, [1]) + MySqlPacket(2, MySqlColumn('answer', FServer.ExecutedType)) +
+          Answer := MySqlPacket(1, [1]) + MySqlPacket(2, MySqlColumn('answer', FServer.ExecutedType, FServer.ColumnTable, if FServer.ColumnDecimals < 0 then 4 else FServer.ColumnDecimals)) +
             MySqlPacket(3, EndBody);
           Sequence := 4;
           if Length(FServer.Row) > 0 then
@@ -738,8 +743,11 @@ begin
               Parameters := Parameters + BigEndian32(Number);
             Answer := Answer + PostgresMessage('t', Parameters);
           end;
-          Answer := Answer + PostgresMessage('T', [0, 1] + TEncoding.ASCII.GetBytes('answer'#0) + BigEndian32(0) +
-            [0, 0] + BigEndian32(FServer.ExecutedType) + [$FF, $FF] + BigEndian32($FFFFFFFF) + [0, 0]);
+          { numeric(12, 2) has the modifier (12 shl 16 or 2) + 4 }
+          var Modifier := if FServer.ColumnDecimals < 0 then Integer(-1) else (12 shl 16) + FServer.ColumnDecimals + 4;
+          Answer := Answer + PostgresMessage('T', [0, 1] + TEncoding.ASCII.GetBytes('answer'#0) +
+            BigEndian32(if FServer.ColumnTable <> '' then 16384 else 0) + [0, 1] + BigEndian32(FServer.ExecutedType) +
+            [$FF, $FF] + BigEndian32(Cardinal(Modifier)) + [0, 0]);
         end;
       'E':
         begin
@@ -927,6 +935,15 @@ begin
           SendBytes(TdsAnswer(TdsParameters(Rule.Inferred)));
           Continue;
         end;
+      end;
+      if FServer.ExecutedType = 106 then
+      begin
+        { one column, numeric(12, n), and one row: 9 bytes, the sign and the digits. An expression is read-only (flags 0x20). }
+        var Name := 'answer';
+        SendBytes(TdsAnswer([$81, 1, 0, 0, 0, 0, 0, if FServer.ColumnTable <> '' then $09 else $21, 0, $6A, 9, 12,
+          FServer.ColumnDecimals, Length(Name)] + TEncoding.Unicode.GetBytes(Name) + [$D1, 9, 1, 100, 0, 0, 0, 0, 0, 0, 0] +
+          [$FD, $10, 0, $C1, 0, 1, 0, 0, 0, 0, 0, 0, 0]));
+        Continue;
       end;
       SendBytes(TdsAnswer(Done));
     end;

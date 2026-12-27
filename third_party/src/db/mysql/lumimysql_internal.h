@@ -59,6 +59,7 @@ struct MySQLStmt {
     int           colCount = 0;
     std::wstring* colNames = nullptr;
     std::wstring* colDeclTypes = nullptr;
+    std::vector<int> colDecimals;            /* DECIMAL columns of a table; -1 = not known */
     std::vector<std::wstring> preparedTypes; /* prepare 가 알린 열 타입 */
 
     /* Result binding (for Step) */

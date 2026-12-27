@@ -82,6 +82,8 @@ LUMI_API int __stdcall LumiPgsql_ColumnCount(HPgStmt AStmt);
 LUMI_API const wchar_t* __stdcall LumiPgsql_ColumnName(HPgStmt AStmt, int ACol);
 LUMI_API int __stdcall LumiPgsql_ColumnType(HPgStmt AStmt, int ACol);
 LUMI_API const wchar_t* __stdcall LumiPgsql_ColumnDeclType(HPgStmt AStmt, int ACol);
+/* The decimals of a DECIMAL/NUMERIC column of a table; -1 when it is none or what it keeps is not known. */
+LUMI_API int __stdcall LumiPgsql_ColumnDecimals(HPgStmt AStmt, int ACol);
 LUMI_API int64_t __stdcall LumiPgsql_ColumnInt64(HPgStmt AStmt, int ACol);
 LUMI_API double __stdcall LumiPgsql_ColumnDouble(HPgStmt AStmt, int ACol);
 LUMI_API const wchar_t* __stdcall LumiPgsql_ColumnText(HPgStmt AStmt, int ACol);

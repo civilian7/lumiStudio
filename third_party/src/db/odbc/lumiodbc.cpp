@@ -501,6 +501,7 @@ static void DescribeOdbcColumns(OdbcStmt* LSt)
         LSt->colNames = new std::wstring[LNumCols];
         LSt->colDeclTypes = new std::wstring[LNumCols];
         LSt->colSqlTypes = new SQLSMALLINT[LNumCols];
+        LSt->colDecimals.assign(LNumCols, -1);
         LSt->rowTexts = new std::wstring[LNumCols];
         LSt->rowBins = new std::string[LNumCols];
         LSt->indicators = new SQLLEN[LNumCols];
@@ -523,6 +524,14 @@ static void DescribeOdbcColumns(OdbcStmt* LSt)
                 LSt->colNames[i] = L"col" + std::to_wstring(i);
             LSt->colDeclTypes[i] = MapSqlTypeName(LDataType);
             LSt->colSqlTypes[i] = LDataType;
+            if (LDataType == SQL_DECIMAL || LDataType == SQL_NUMERIC)
+            {
+                /* an expression is read-only: what it is written to is not known */
+                SQLLEN LUpdatable = SQL_ATTR_READWRITE_UNKNOWN;
+                SQLColAttributeW(LSt->hStmt, (SQLUSMALLINT)(i + 1), SQL_DESC_UPDATABLE, nullptr, 0, nullptr, &LUpdatable);
+                if (LUpdatable != SQL_ATTR_READONLY)
+                    LSt->colDecimals[i] = LDecDigits > 0 ? LDecDigits : 0;
+            }
             LSt->indicators[i] = 0;
         }
         LSt->colsCached = true;
@@ -1255,6 +1264,14 @@ const wchar_t* __stdcall LumiOdbc_ColumnDeclType(HOdbcStmt AStmt, int ACol)
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
     if (ACol < 0 || ACol >= LSt->colCount) return L"";
     return LSt->colDeclTypes[ACol].c_str();
+}
+
+int __stdcall LumiOdbc_ColumnDecimals(HOdbcStmt AStmt, int ACol)
+{
+    if (!AStmt) return -1;
+    auto* LSt = static_cast<OdbcStmt*>(AStmt);
+    if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colDecimals.size()) return -1;
+    return LSt->colDecimals[ACol];
 }
 
 int64_t __stdcall LumiOdbc_ColumnInt64(HOdbcStmt AStmt, int ACol)

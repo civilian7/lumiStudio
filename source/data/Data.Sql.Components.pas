@@ -26,6 +26,7 @@ uses
   System.Classes,
   System.Variants,
   System.Generics.Collections,
+  System.Decimals,
   System.PropertyChecks,
   Data.DB,
   Data.Sql.Provider,
@@ -48,6 +49,7 @@ resourcestring
   SMacroValueNotSet = '매크로 "%s" 값 미설정';
   SParamNotFound = '파라미터 "%s" 없음';
   SParamValueNotSet = '파라미터 "%s" 값 미설정';
+  SDigitsLostInSqlite = '%s: 숫자 %s 의 자리가 너무 많아 SQLite 의 숫자로는 그대로 저장되지 않습니다. 먼저 반올림하거나 TEXT 열에 문자열로 저장하십시오';
   SSetParamListMapperModeOnly = 'SetParamList 는 매퍼 모드 전용입니다(Mapper.Active=True 필요)';
   SQueryBlobNotRead = 'TQuery: %s 컬럼의 BLOB 바이트를 읽지 못했습니다 %s';
   SQueryFetchAllFalseParamBindingNotSupported =
@@ -278,6 +280,7 @@ type
     FUserName: string;
     FPool: TDbPool;
     FPooling: TPoolingOptions;
+    FRaiseOnDecimalLoss: Boolean;
     // DFM 스트리밍 중 지연된 Active 값 — 모든 프로퍼티 로드 후 Loaded 에서 실제 활성화.
     FStreamedActive: Boolean;
     FURI: string;
@@ -420,6 +423,20 @@ type
     property Pooling: TPoolingOptions read FPooling write SetPooling;
     /// <summary>서버의 포트. 0 이면 드라이버의 기본 포트.</summary>
     property Port: Integer read FPort write FPort default 0;
+    /// <summary>
+    ///   열의 소수 자리를 넘는 값을 저장하려 할 때 예외(<c>EDecimalLoss</c>)를 낼지. 끄면 서버가 알리지 않고 반올림합니다.
+    /// </summary>
+    /// <remarks>
+    ///   서버는 12.345 를 <c>numeric(12,2)</c> 열에 오류 없이 12.35 로 저장합니다. 그 값을 다시 읽어 셈하면 합계가 1원씩
+    ///   어긋납니다. 켜면 이 연결을 쓰는 데이터셋의 필드에 값을 넣는 순간, 그리고 <c>ApplyUpdates</c> 가 저장하기 전에
+    ///   필드 이름과 값, 자릿수를 알리는 예외가 납니다. 반올림은 프로그램이 정한 방식으로 먼저 합니다: <c>Value.Round(2)</c>.
+    ///   <para>12.500 처럼 끝이 0 인 자리는 세지 않습니다. <c>Double</c> 은 유효 숫자 15자리로 봅니다: 0.1 + 0.2 는 0.3 입니다.
+    ///   소수 자리를 모르는 열(실수, 자릿수 없는 NUMERIC, 식의 결과)과 계산 필드, 읽어 온 값은 보지 않습니다.</para>
+    ///   <para><c>ExecSQL</c> 의 파라미터는 어느 열에 들어가는지 알 수 없어, <c>TParam.Precision</c> 이나
+    ///   <c>NumericScale</c> 을 정한 것만 <c>NumericScale</c> 과 견줍니다. SQLite 에서는 Double 로 담지 못하는 십진수도 알립니다.
+    ///   주의: <c>update t set tax = amount * 0.033</c> 처럼 서버가 셈한 값은 잡지 못한다. SQL 에 <c>round(..., 0)</c> 을 적는다.</para>
+    /// </remarks>
+    property RaiseOnDecimalLoss: Boolean read FRaiseOnDecimalLoss write FRaiseOnDecimalLoss default False;
     /// <summary>서버 호스트 이름이나 주소. SQLite 는 쓰지 않는다.</summary>
     property Server: string read FServer write FServer;
     /// <summary>
@@ -640,6 +657,12 @@ type
   /// </summary>
   TCustomQuery = class(TCustomMemoryDataSet)
   strict private
+    type
+      TColumnDecimals = record
+        FieldName: string;
+        Decimals: Integer;
+      end;
+  strict private
     FDescription: string;
     // ApplyUpdates/후속 태스크(ApplyDelta/RefreshRecord)가 내부에서 엔진을 조작하는 동안
     //   DoImmediateFlush 의 write-through 재진입을 막는 가드.
@@ -649,6 +672,8 @@ type
     FCachedUpdates: Boolean;
     FRereading: Boolean;   // RereadRows 가 도는 동안 — 보내지 않은 변경이 있어도 다시 읽는다
     FConnection: TDatabase;
+    // 마지막 조회가 준 열 가운데 소수 자리를 아는 것. 필드가 만들어진 뒤 ColumnDecimals 로 옮긴다.
+    FDecimalColumns: TArray<TColumnDecimals>;
     FMasterSource: TDataSource;
     FMasterKey: string;          // 지금 행들을 읽을 때 마스터에서 가져온 값. 비면 마스터에 매이지 않았다
     FMasterKeyChanged: Boolean;  // 보내지 않은 변경 때문에 마스터를 따라가지 못했다 — 보내거나 버리면 읽는다
@@ -746,6 +771,10 @@ type
     // SQL 실행 → TQueryResult(호출자 Free). Connection.Connection 이 nil 이면 예외.
     { AWantsRows = False: ExecSQL, which only asks for the number of changed rows }
     function  ExecuteSQLToResult(AWantsRows: Boolean = True): TQueryResult;
+    procedure ApplyColumnDecimals;
+    // RaiseOnDecimalLoss: 저장할 필드 값(델타)과 ExecSQL 의 파라미터를 보낸 뒤에는 서버가 말없이 반올림한다.
+    procedure CheckSavedNumber(const AFieldName: string; const AValue: Variant);
+    procedure CheckSentNumbers(const AParams: TArray<TParamValue>);
     // FetchAll=False 시 QueryResultPaged 로 첫 배치만 조회 → TQueryResult(호출자 Free).
     //   Params/Macros 로 바인딩 파라미터가 있으면 예외(provider QueryResultPaged 는 파라미터
     //   바인딩을 받지 않음 — SCDatabaseProvider.pas:460).
@@ -850,6 +879,7 @@ type
     procedure InternalOpen; override;
     procedure InternalRefresh; override;
     procedure LoadFromQueryResult(AQR: TQueryResult);
+    function  ChecksDecimalLoss: Boolean; override;
     { Open 한 문장이 결과 집합을 돌려주지 않았으면 ENoResultSet }
     procedure RequireResultSet(AQR: TQueryResult);
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -1518,6 +1548,25 @@ begin
   if (AType in Whole) and (AField.DataType in [ftSmallint, ftInteger]) then
     Exit;
   Result := AField.DataType;
+end;
+
+{ 열이 지키는 소수 자리. 드라이버가 따로 알리지 않으면 선언한 타입의 글(SQLite, Oracle)에서 읽는다: NUMERIC(12,2) 는 2,
+  DECIMAL(10) 은 0. 자릿수가 없으면 모르는 것이라 -1. }
+function DecimalsOfColumn(const AColumn: TResultColumn): Integer;
+begin
+  if AColumn.HasDecimals then
+    Exit(AColumn.Decimals);
+
+  var LType := UpperCase(AColumn.DeclType).Replace(' ', '');
+  var LOpen := Pos('(', LType);
+  if (LOpen = 0) or not MatchText(Copy(LType, 1, LOpen - 1), ['NUMERIC', 'DECIMAL', 'NUMBER']) then
+    Exit(-1);
+
+  var LSizes := Copy(LType, LOpen + 1, Pos(')', LType) - LOpen - 1).Split([',']);
+  if Length(LSizes) < 2 then
+    Result := 0
+  else
+    Result := StrToIntDef(LSizes[1], -1);
 end;
 
 { BLOB 이 든 컬럼인지 — 식(SELECT substr(content, 1, 10))에는 선언 타입이 없어 받은 값으로 안다. }
@@ -2614,6 +2663,17 @@ begin
     Result := TParamValue.FromText(AName, LText);
 end;
 
+// SQLite 에는 십진수가 없다. 이 십진수가 Double 이나 Int64 로 그대로 담기는지(Data.Sql.SQLite.Query 의 바인딩과 같다)
+procedure CheckSqliteDigits(const AName: string; const AValue: TDecimal);
+begin
+  var LWhole: Int64;
+  var LNear: Double;
+  if AValue.TryToInt64(LWhole) then
+    Exit;
+  if not AValue.TryToDouble(LNear) or (FloatToDecimal(LNear) <> AValue) then
+    raise EDecimalLoss.Create(SRes(@SDigitsLostInSqlite, [AName, AValue.ToString]));
+end;
+
 // 실수·통화 필드의 값. 버퍼가 Double 이라 담지 못한 소수는 AsCurrency 만 안다.
 function RealFieldParam(const AName: string; AField: TField): TParamValue;
 begin
@@ -3104,6 +3164,12 @@ begin
         LHas := True;
     if LHas then
       Continue;
+    if (ADelta.Status <> susDeleted) and not LName.StartsWith('OLD_', True) and ValueOf(LName, ADelta.CurrentValues, LValue) then
+    begin
+      var LBefore: Variant;
+      if not ValueOf(LName, ADelta.OriginalValues, LBefore) or not SameFieldValue(LBefore, LValue) then
+        CheckSavedNumber(LName, LValue);
+    end;
     if LName.StartsWith('OLD_', True) then
     begin
       var LField := LName.Substring(4);
@@ -3680,6 +3746,7 @@ begin
   end;
 
   // 스키마 — _rowid_ 자동 제외
+  FDecimalColumns := nil;
   SetLength(LSchema, 0);
   for var I := 0 to High(AQR.Columns) do
   begin
@@ -3722,10 +3789,71 @@ begin
 
     SetLength(LSchema, Length(LSchema) + 1);
     LSchema[High(LSchema)] := TMemoryFieldDef.Make(LFieldName, LFt, LSize);
+
+    var LColumn: TColumnDecimals;
+    LColumn.FieldName := LFieldName;
+    LColumn.Decimals := DecimalsOfColumn(AQR.Columns[I]);
+    FDecimalColumns := FDecimalColumns + [LColumn];
   end;
   SetSchema(LSchema);
 
   AppendRowsFromQueryResult(AQR);
+end;
+
+procedure TCustomQuery.ApplyColumnDecimals;
+begin
+  for var LColumn in FDecimalColumns do
+  begin
+    var LField := FindField(LColumn.FieldName);
+    if LField <> nil then
+      LField.ColumnDecimals := LColumn.Decimals;
+  end;
+end;
+
+function TCustomQuery.ChecksDecimalLoss: Boolean;
+begin
+  Result := inherited ChecksDecimalLoss or ((FConnection <> nil) and FConnection.RaiseOnDecimalLoss);
+end;
+
+procedure TCustomQuery.CheckSavedNumber(const AFieldName: string; const AValue: Variant);
+begin
+  if VarIsNull(AValue) or VarIsEmpty(AValue) or not ChecksDecimalLoss then
+    Exit;
+
+  var LField := FindField(AFieldName);
+  if not (LField is TNumericField) or (LField.DecimalLimit < 0) then
+    Exit;
+
+  var LNumber := VarToDecimal(AValue);
+  CheckDecimalLoss(LField.DisplayName, LNumber, LField.DecimalLimit);
+  if (FConnection <> nil) and (FConnection.Driver = dbSQLite) then
+    CheckSqliteDigits(LField.DisplayName, LNumber);
+end;
+
+procedure TCustomQuery.CheckSentNumbers(const AParams: TArray<TParamValue>);
+begin
+  if not ChecksDecimalLoss then
+    Exit;
+
+  for var LValue in AParams do
+  begin
+    if LValue.Kind <> pkFloat then
+      Continue;
+
+    var LNumber: TDecimal;
+    if not LValue.IsDecimal then
+      LNumber := FloatToDecimal(LValue.FloatValue)
+    else
+    if not TDecimal.TryParse(LValue.Value, LNumber) then
+      Continue;
+
+    // 열을 모르는 파라미터는 프로그램이 자릿수를 정한 것만 본다. numeric(10,0) 은 Precision 만 정한 것이다.
+    var LParam := FParams.FindParam(LValue.Name);
+    if (LParam <> nil) and ((LParam.Precision > 0) or (LParam.NumericScale > 0)) then
+      CheckDecimalLoss(LValue.Name, LNumber, LParam.NumericScale);
+    if LValue.IsDecimal and (FConnection.Driver = dbSQLite) then
+      CheckSqliteDigits(LValue.Name, LNumber);
+  end;
 end;
 
 function TCustomQuery.ExecuteSQLToResult(AWantsRows: Boolean): TQueryResult;
@@ -3739,6 +3867,8 @@ begin
     raise EDatabaseError.Create('TQuery: Connection.Connection is nil');
 
   LSQL := BuildExecutionSQL(LParams);
+  if not AWantsRows then
+    CheckSentNumbers(LParams);
   BeginFullBlobs;
   try
     var Rowless: IDbRowlessRun;
@@ -3879,6 +4009,7 @@ begin
 
     var LParams: TArray<TParamValue>;
     var LSQL := BuildExecutionSQL(LParams);
+    CheckSentNumbers(LParams);
     { 실패는 출력 파라미터가 없는 ExecSQL 과 같은 타입으로 }
     try
       FRowsAffected := LConn.ExecuteBound(LSQL, LParams);
@@ -4010,6 +4141,7 @@ begin
   FMasterKey := CurrentMasterKey;
   FMasterKeyChanged := False;
   inherited InternalOpen;
+  ApplyColumnDecimals;
 end;
 
 procedure TCustomQuery.InternalRefresh;
@@ -4471,6 +4603,7 @@ begin
               LVals := LVals + ', ';
             end;
 
+            CheckSavedNumber(LName, ADelta.CurrentValues[I]);
             LCols := LCols + ADialect.QuoteIdentifier(LName);
             LVals := LVals + AddParam(ADelta.CurrentValues[I], FieldTypeOf(LName));
           end;
@@ -4531,6 +4664,7 @@ begin
               LSetPart := LSetPart + ', ';
             end;
 
+            CheckSavedNumber(LName, ADelta.CurrentValues[I]);
             LSetPart := LSetPart + ADialect.QuoteIdentifier(LName)
               + ' = ' + AddParam(ADelta.CurrentValues[I], FieldTypeOf(LName));
           end;
@@ -5741,7 +5875,7 @@ end;
 {$ENDREGION}
 
 var
-  ComponentsTexts: array[0..47] of TResStringItem;
+  ComponentsTexts: array[0..48] of TResStringItem;
 
 initialization
   ComponentsTexts[0].Res := @SDbConnectionProviderFactoryNotRegistered; ComponentsTexts[0].Name := 'SDbConnectionProviderFactoryNotRegistered';
@@ -5792,6 +5926,7 @@ initialization
   ComponentsTexts[45].Res := @SDatabaseNothingToOpen; ComponentsTexts[45].Name := 'SDatabaseNothingToOpen';
   ComponentsTexts[46].Res := @STableNameEmpty; ComponentsTexts[46].Name := 'STableNameEmpty';
   ComponentsTexts[47].Res := @SMasterMoveOverUnsentChanges; ComponentsTexts[47].Name := 'SMasterMoveOverUnsentChanges';
+  ComponentsTexts[48].Res := @SDigitsLostInSqlite; ComponentsTexts[48].Name := 'SDigitsLostInSqlite';
   RegisterLangStrings('Data.Sql.Components', ComponentsTexts);
   RegisterObjectPropertyCheck(TMapper, CheckMapperValues);
 

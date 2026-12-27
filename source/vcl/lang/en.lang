@@ -902,6 +902,7 @@ Data.Sql.Components.SMapperStatementNotSelectUseExecSql=Mapper statement is not 
 Data.Sql.Components.SNoActiveTransaction=No active transaction
 Data.Sql.Components.SParamNotFound=Parameter "%s" not found
 Data.Sql.Components.SParamValueNotSet=Parameter "%s" value not set
+Data.Sql.Components.SDigitsLostInSqlite=%s: the number %s has more digits than SQLite keeps in a number. Round it first, or store it as a string in a TEXT column
 Data.Sql.Components.SQueryExecuteFailed=TQuery: query execution failed: %s
 Data.Sql.Components.SQueryFetchAllFalseParamBindingNotSupported=TQuery: FetchAll=False does not support parameter-bound SQL (Params/Macros) — provider QueryResultPaged does not accept parameter binding
 Data.Sql.Components.SQueryRefreshFailed=TQuery: refresh failed: %s
@@ -4825,6 +4826,7 @@ Vcl.Reg.STitleBarDescription=The form's own title bar, drawn by the form; contro
 Vcl.Reg.STimerDescription=Runs OnTimer at an interval.
 System.MonitorsReg.SFolderMonitorDescription=Reports the files created, changed, deleted and renamed under a folder.
 System.MonitorsReg.SServiceMonitorDescription=Reports when the state of a Windows service changes.
+Data.DB.SDecimalLoss=%0:s: the value %1:s has %2:d decimals and the column keeps %3:d. Round it first, e.g. Value.Round(%3:d)
 Data.DBReg.SDataSourceDescription=Connects a dataset to data-aware controls.
 Data.SqlReg.STableDescription=Opens a whole table; edits are written back to it.
 Data.SqlReg.SQueryDescription=Runs SQL: a query to open or a statement to execute.

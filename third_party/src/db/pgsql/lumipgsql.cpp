@@ -489,12 +489,25 @@ static void FreeStmtBuffers(PgStmt* AStmt)
     delete[] AStmt->rowBlobSizes; AStmt->rowBlobSizes = nullptr;
 }
 
+/* The scale of numeric(p,s), from the type modifier ((p << 16 | s) + 4; since PostgreSQL 15 the scale has 11 bits and a
+   sign). -1 for a numeric without one, for anything else, and for an expression: what it is written to is not known. */
+static int NumericDecimals(PGresult* ARes, int ACol)
+{
+    const Oid LNumeric = 1700;
+    int LModifier = PQfmod(ARes, ACol);
+    if (PQftype(ARes, ACol) != LNumeric || PQftable(ARes, ACol) == InvalidOid || LModifier < 4)
+        return -1;
+    int LScale = (((LModifier - 4) & 0x7FF) ^ 1024) - 1024;
+    return LScale > 0 ? LScale : 0;
+}
+
 static void CacheColumnMetadata(PgStmt* ASt, PGresult* ARes)
 {
     ASt->colCount = PQnfields(ARes);
     ASt->colNames = new std::wstring[ASt->colCount];
     ASt->colDeclTypes = new std::wstring[ASt->colCount];
     ASt->colTypeOids = new int[ASt->colCount];
+    ASt->colDecimals.assign(ASt->colCount, -1);
     ASt->rowTexts = new std::wstring[ASt->colCount];
     ASt->rowBlobSizes = new int[ASt->colCount];
     ASt->rowBlobs = new char*[ASt->colCount];
@@ -507,6 +520,7 @@ static void CacheColumnMetadata(PgStmt* ASt, PGresult* ARes)
         int LOid = PQftype(ARes, i);
         ASt->colTypeOids[i] = LOid;
         ASt->colDeclTypes[i] = OidToDeclType(LOid);
+        ASt->colDecimals[i] = NumericDecimals(ARes, i);
 
         ASt->rowBlobs[i] = nullptr;
         ASt->rowBlobSizes[i] = 0;
@@ -910,6 +924,14 @@ const wchar_t* __stdcall LumiPgsql_ColumnDeclType(HPgStmt AStmt, int ACol)
     auto* LSt = static_cast<PgStmt*>(AStmt);
     if (ACol < 0 || ACol >= LSt->colCount) return L"";
     return LSt->colDeclTypes[ACol].c_str();
+}
+
+int __stdcall LumiPgsql_ColumnDecimals(HPgStmt AStmt, int ACol)
+{
+    if (!AStmt) return -1;
+    auto* LSt = static_cast<PgStmt*>(AStmt);
+    if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colDecimals.size()) return -1;
+    return LSt->colDecimals[ACol];
 }
 
 int64_t __stdcall LumiPgsql_ColumnInt64(HPgStmt AStmt, int ACol)

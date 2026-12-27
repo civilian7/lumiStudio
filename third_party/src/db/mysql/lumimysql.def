@@ -30,6 +30,7 @@ EXPORTS
     LumiMysql_ColumnName
     LumiMysql_ColumnType
     LumiMysql_ColumnDeclType
+    LumiMysql_ColumnDecimals
     LumiMysql_ColumnInt64
     LumiMysql_ColumnDouble
     LumiMysql_ColumnText

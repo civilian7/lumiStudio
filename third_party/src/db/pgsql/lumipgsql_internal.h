@@ -53,6 +53,7 @@ struct PgStmt {
     std::wstring* colNames = nullptr;
     std::wstring* colDeclTypes = nullptr;
     int*          colTypeOids = nullptr;     /* PostgreSQL OID per column */
+    std::vector<int> colDecimals;            /* DECIMAL columns of a table; -1 = not known */
 
     /* Current row text cache (for ColumnText etc.) */
     std::wstring* rowTexts = nullptr;

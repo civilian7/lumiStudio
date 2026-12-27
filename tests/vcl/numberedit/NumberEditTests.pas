@@ -104,6 +104,7 @@ type
     procedure Field_NullAndBcd;
     procedure Field_LeftAloneStays;
     procedure Field_Limits;
+    procedure Field_DecimalLoss;
   end;
 
 implementation
@@ -130,7 +131,7 @@ const
     'Typing_FullWidth,Typing_UndoAndRedo,Locale_German,Locale_French,Locale_ChangedWhileShown,Paste_WhatIsANumber,' +
     'Paste_WhatIsNotOne,Paste_RoundsAsAsked,Paste_InTheMiddle,Copy_WithoutSeparators,Leaving_PadsWithoutAChange,' +
     'Range_ShownAsAnError,Range_Clamped,Range_ZeroIsALimit,Steps,Calculator_TakesAndGives,Shown_WhenLeft,' +
-    'Empty_IsNotZero,Changes_AreTold,Field_RulesComeFromItsType,Field_NullAndBcd,Field_LeftAloneStays,Field_Limits';
+    'Empty_IsNotZero,Changes_AreTold,Field_RulesComeFromItsType,Field_NullAndBcd,Field_LeftAloneStays,Field_Limits,Field_DecimalLoss';
 begin
   if not RanOnOwnDesktop(Self, INPUT_TESTS) then
     inherited RunBare;
@@ -1026,6 +1027,37 @@ begin
   Chk.IsFalse(Edit.ValidateInput(Why));
   Edit.MaxValue := '200';
   Chk.IsTrue(Edit.ValidateInput(Why), Why);
+end;
+
+{ RaiseOnDecimalLoss: the box keeps what was typed and the focus, and the record stays in edit }
+procedure TNumberEditTests.Field_DecimalLoss;
+begin
+  var Table := Numbers(FHost);
+  Table.RaiseOnDecimalLoss := True;
+  { as TQuery sets it for a NUMERIC(12,2) }
+  Table.FieldByName('Real').ColumnDecimals := 2;
+  var Source := TDataSource.Create(FHost);
+  Source.DataSet := Table;
+  var Edit := TDbNumberEdit.Create(FHost);
+  Edit.Parent := FHost;
+  Edit.DataSource := Source;
+  Edit.DataField := 'Real';
+  Edit.SetFocus;
+  Edit.InsertText('1.234');
+  Chk.WillRaise(procedure begin Leave; end, EDecimalLoss);
+  Application.ProcessMessages;
+  Chk.IsTrue(Edit.Focused, 'the focus is back');
+  Chk.AreEqual('1.234', Edit.Text);
+  Chk.AreEqual(5, Edit.SelLength, 'selected');
+  Chk.IsTrue(Table.State = dsEdit);
+  Chk.IsTrue(Table.FieldByName('Real').IsNull, 'nothing was written');
+  Chk.WillRaise(procedure begin Table.Post; end, EDecimalLoss, 'nor does a post pass it by');
+
+  Edit.SelectAll;
+  Edit.InsertText('1.23');
+  Leave;
+  Chk.AreEqual('1.23', Table.FieldByName('Real').AsDecimal.ToString);
+  Table.Post;
 end;
 
 initialization

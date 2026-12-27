@@ -711,6 +711,7 @@ begin
           LCols[I].DeclType := LText
         else
           LCols[I].DeclType := '';
+        TConnectionCommon.ReadDecimals(MySQLDll, 'LumiMysql_ColumnDecimals', LStmt, I, LCols[I]);
       end;
 
       Result.Columns := LCols;
@@ -939,6 +940,7 @@ begin
           LCols[I].DeclType := LText
         else
           LCols[I].DeclType := '';
+        TConnectionCommon.ReadDecimals(MySQLDll, 'LumiMysql_ColumnDecimals', LStmt, I, LCols[I]);
       end;
 
       Result.Columns := LCols;
@@ -1108,6 +1110,7 @@ begin
           FCursorCols[I].DeclType := LText
         else
           FCursorCols[I].DeclType := '';
+        TConnectionCommon.ReadDecimals(MySQLDll, 'LumiMysql_ColumnDecimals', FCursorStmt, I, FCursorCols[I]);
       end;
 
       Result.Columns := FCursorCols;

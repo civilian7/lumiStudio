@@ -27,6 +27,7 @@ EXPORTS
     LumiOdbc_ColumnName
     LumiOdbc_ColumnType
     LumiOdbc_ColumnDeclType
+    LumiOdbc_ColumnDecimals
     LumiOdbc_ColumnInt64
     LumiOdbc_ColumnDouble
     LumiOdbc_ColumnText

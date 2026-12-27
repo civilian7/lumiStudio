@@ -75,6 +75,9 @@ type
 
   EDatabaseError = class(Exception);
 
+  { A number was about to lose decimals in its column (RaiseOnDecimalLoss of the data set or the database). }
+  EDecimalLoss = class(EDatabaseError);
+
   EUpdateError   = class(EDatabaseError)
   private
     FContext           : String;
@@ -298,6 +301,7 @@ type
     FEditMask: TEditMask;
     FFieldDef: TFieldDef;
     FFieldKind : TFieldKind;
+    FColumnDecimals : Integer;
     FFieldName : String;
     FFieldNo : Longint;
     FFields : TFields;
@@ -346,6 +350,13 @@ type
     function AccessError(const TypeName: string): EDatabaseError;
     { AValue is not one this field can hold }
     procedure DecimalError(const AValue: TDecimal);
+    { Whether a number written now is to be checked: the user or the program edits the field of a table, the data set
+      raises on a loss, and what the column keeps is known }
+    function ChecksDecimals: Boolean;
+    { An EDecimalLoss when it is checked and AValue has more decimals than the column }
+    procedure CheckDecimals(const AValue: TDecimal);
+    { SetAsDecimal for a variant of a type with decimals, when it is checked. False: nothing was written }
+    function SetCheckedValue(const AValue: Variant): Boolean;
     procedure CheckInactive;
     class procedure CheckTypeSize(AValue: Longint); virtual;
     procedure Change; virtual;
@@ -418,6 +429,9 @@ type
     destructor Destroy; override;
     procedure Assign(Source: TPersistent); override;
     procedure AssignValue(const AValue: TVarRec);
+    { The decimals the column of this field keeps, -1 when not known: ColumnDecimals, else 0 of a whole number field and
+      the Size of a TBCDField and a TFMTBCDField }
+    function DecimalLimit: Integer; virtual;
     procedure Clear; virtual;
     procedure FocusControl;
     function GetData(Buffer: Pointer): Boolean; overload;
@@ -433,6 +447,9 @@ type
     property AsBoolean: Boolean read GetAsBoolean write SetAsBoolean;
     property AsBytes: TBytes read GetAsBytes write SetAsBytes;
     property AsCurrency: Currency read GetAsCurrency write SetAsCurrency;
+    { The decimals of the column in the database, as TQuery and TTable read them when they open; -1: not known (a real
+      number, a NUMERIC without a size, an expression). A program that knows better sets it after opening. }
+    property ColumnDecimals: Integer read FColumnDecimals write FColumnDecimals;
     property AsDateTime: TDateTime read GetAsDateTime write SetAsDateTime;
     { The number itself, with no Double or Currency on the way; null is 0. Writing raises an EDatabaseError when the
       field cannot hold the number as it is: a whole number field a fraction, a TBCDField a fifth decimal, a TFloatField
@@ -637,6 +654,7 @@ type
     function GetAsLargeInt: Largeint; override;
     procedure SetAsLargeInt(AValue: Largeint); override;
   public
+    function DecimalLimit: Integer; override;
     constructor Create(AOwner: TComponent); override;
     Function CheckRange(AValue : Longint) : Boolean;
     property Value: Longint read GetAsInteger write SetAsInteger;
@@ -718,6 +736,7 @@ type
     procedure SetAsString(const AValue: string); override;
     procedure SetVarValue(const AValue: Variant); override;
   public
+    function DecimalLimit: Integer; override;
     constructor Create(AOwner: TComponent); override;
     Function CheckRange(AValue : LargeInt) : Boolean;
     property Value: LongWord read GetAsLongWord write SetAsLongWord;
@@ -755,6 +774,7 @@ type
     procedure SetAsString(const AValue: string); override;
     procedure SetVarValue(const AValue: Variant); override;
   public
+    function DecimalLimit: Integer; override;
     constructor Create(AOwner: TComponent); override;
     Function CheckRange(AValue : Largeint) : Boolean;
     property Value: Largeint read GetAsLargeInt write SetAsLargeInt;
@@ -1033,6 +1053,7 @@ type
     procedure SetAsCurrency(AValue: Currency); override;
     procedure SetVarValue(const AValue: Variant); override;
   public
+    function DecimalLimit: Integer; override;
     constructor Create(AOwner: TComponent); override;
     Function CheckRange(AValue : Currency) : Boolean;
     property Value: Currency read GetAscurrency write SetAscurrency;
@@ -1080,6 +1101,7 @@ type
     procedure SetAsCurrency(AValue: Currency); override;
     procedure SetVarValue(const AValue: Variant); override;
   public
+    function DecimalLimit: Integer; override;
     constructor Create(AOwner: TComponent); override;
     function CheckRange(AValue : TBCD) : Boolean;
     property Value: TBCD read GetAsBCD write SetAsBCD;
@@ -1758,6 +1780,7 @@ type
     FDataSources : TFPList;
     FDefaultFields: Boolean;
     FEOF: Boolean;
+    FRaiseOnDecimalLoss: Boolean;
     FEnableControlsEvent : TDataEvent;
     FFieldList : TFields;
     FFieldDefs: TFieldDefs;
@@ -1968,6 +1991,8 @@ type
     function GetFieldCurrency(Field: TField; out Value: Currency): Boolean; virtual;
     { The same amount written: what SetFieldData does for the buffer. False: nothing was written, the Double is. }
     function SetFieldCurrency(Field: TField; const Value: Currency): Boolean; virtual;
+    { Whether a number that would lose decimals raises: RaiseOnDecimalLoss, or that of what the data set belongs to }
+    function ChecksDecimalLoss: Boolean; virtual;
     function PSUpdateRecord(UpdateKind: TUpdateKind; Delta: TDataSet)
                                 : Boolean; virtual;
   public
@@ -2032,6 +2057,10 @@ type
     function UpdateStatus: TUpdateStatus; virtual;
     property BlockReadSize: Integer read FBlockReadSize write SetBlockReadSize;
     property BOF: Boolean read FBOF;
+    { True: a number with more decimals than its column keeps raises an EDecimalLoss when it is written to the field, instead
+      of being rounded later without a word. 12.500 has one decimal, and a Double counts with 15 digits: 0.1 + 0.2 is 0.3.
+      For data sets with a TDatabase set its RaiseOnDecimalLoss, which covers them all. }
+    property RaiseOnDecimalLoss: Boolean read FRaiseOnDecimalLoss write FRaiseOnDecimalLoss default False;
     property Bookmark: TBookmark read GetBookmark write GotoBookmark;
     property CanModify: Boolean read GetCanModify;
     property DataSource: TDataSource read GetDataSource;
@@ -2516,14 +2545,22 @@ function DecimalToBcd(const AValue: TDecimal): TBCD;
 function FloatToDecimal(const AValue: Double): TDecimal;
 { A number of any type, or a text that is one }
 function VarToDecimal(const AValue: Variant): TDecimal;
+{ An EDecimalLoss with AName, when AValue has more decimals than ALimit; a limit below 0 is none }
+procedure CheckDecimalLoss(const AName: string; const AValue: TDecimal; ALimit: Integer);
 
 implementation
 
-uses DBConsts,SysConst,typinfo;
+uses DBConsts,SysConst,typinfo,System.Lang;
 
 { ---------------------------------------------------------------------
     Auxiliary functions
   ---------------------------------------------------------------------}
+
+procedure CheckDecimalLoss(const AName: string; const AValue: TDecimal; ALimit: Integer);
+begin
+  if (ALimit >= 0) and (AValue.Decimals > ALimit) then
+    raise EDecimalLoss.Create(SRes(@SDecimalLoss, [AName, AValue.ToString, AValue.Decimals, ALimit]));
+end;
 
 function BcdToDecimal(const AValue: TBCD): TDecimal;
 begin
@@ -3632,6 +3669,11 @@ function TDataSet.GetFieldCurrency(Field: TField; out Value: Currency): Boolean;
 begin
   Value := 0;
   Result := False;
+end;
+
+function TDataSet.ChecksDecimalLoss: Boolean;
+begin
+  Result := FRaiseOnDecimalLoss;
 end;
 
 function TDataSet.SetFieldCurrency(Field: TField; const Value: Currency): Boolean;
@@ -6143,6 +6185,7 @@ begin
   FValidChars:=[#0..#255];
 
   FProviderFlags := [pfInUpdate,pfInWhere];
+  FColumnDecimals := -1;
 end;
 
 destructor TField.Destroy;
@@ -6290,6 +6333,30 @@ end;
 procedure TField.SetAsDecimal(const AValue: TDecimal);
 begin
   raise AccessError(SDecimal);
+end;
+
+function TField.DecimalLimit: Integer;
+begin
+  Result := FColumnDecimals;
+end;
+
+function TField.ChecksDecimals: Boolean;
+begin
+  Result := (FFieldKind = fkData) and Assigned(FDataSet) and (FDataSet.State in [dsEdit, dsInsert]) and
+    FDataSet.ChecksDecimalLoss and (DecimalLimit >= 0);
+end;
+
+procedure TField.CheckDecimals(const AValue: TDecimal);
+begin
+  if ChecksDecimals then
+    CheckDecimalLoss(DisplayName, AValue, DecimalLimit);
+end;
+
+function TField.SetCheckedValue(const AValue: Variant): Boolean;
+begin
+  Result := ((VarType(AValue) in [varCurrency, varDouble, varSingle]) or VarIsFmtBCD(AValue)) and ChecksDecimals;
+  if Result then
+    SetAsDecimal(VarToDecimal(AValue));
 end;
 
 procedure TField.DecimalError(const AValue: TDecimal);
@@ -7489,10 +7556,16 @@ begin
   Result := GetAsInteger;
 end;
 
+function TLongintField.DecimalLimit: Integer;
+begin
+  Result := 0;
+end;
+
 procedure TLongintField.SetAsDecimal(const AValue: TDecimal);
 var
   Whole: Int64;
 begin
+  CheckDecimals(AValue);
   if not AValue.TryToInt64(Whole) then
     DecimalError(AValue);
   SetAsLargeInt(Whole);
@@ -7595,6 +7668,8 @@ end;
 procedure TLongintField.SetAsFloat(AValue: Double);
 
 begin
+  if ChecksDecimals then
+    CheckDecimals(FloatToDecimal(AValue));
   SetAsInteger(Round(AValue));
 end;
 
@@ -7616,7 +7691,8 @@ end;
 
 procedure TLongintField.SetVarValue(const AValue: Variant);
 begin
-  SetAsInteger(AValue);
+  if not SetCheckedValue(AValue) then
+    SetAsInteger(AValue);
 end;
 
 procedure TLongintField.SetAsString(const AValue: string);
@@ -7784,10 +7860,16 @@ begin
   Result := GetAsLargeInt;
 end;
 
+function TLongWordField.DecimalLimit: Integer;
+begin
+  Result := 0;
+end;
+
 procedure TLongWordField.SetAsDecimal(const AValue: TDecimal);
 var
   Whole: Int64;
 begin
+  CheckDecimals(AValue);
   if not AValue.TryToInt64(Whole) then
     DecimalError(AValue);
   SetAsLargeInt(Whole);
@@ -7860,6 +7942,8 @@ end;
 
 procedure TLongWordField.SetAsFloat(AValue: Double);
 begin
+  if ChecksDecimals then
+    CheckDecimals(FloatToDecimal(AValue));
   SetAsLargeInt(Round(AValue));
 end;
 
@@ -7894,7 +7978,8 @@ end;
 
 procedure TLongWordField.SetVarValue(const AValue: Variant);
 begin
-  SetAsLongWord(AValue);
+  if not SetCheckedValue(AValue) then
+    SetAsLongWord(AValue);
 end;
 
 { ---------------------------------------------------------------------
@@ -7916,10 +8001,16 @@ begin
   Result := GetAsLargeInt;
 end;
 
+function TLargeintField.DecimalLimit: Integer;
+begin
+  Result := 0;
+end;
+
 procedure TLargeintField.SetAsDecimal(const AValue: TDecimal);
 var
   Whole: Int64;
 begin
+  CheckDecimals(AValue);
   if not AValue.TryToInt64(Whole) then
     DecimalError(AValue);
   SetAsLargeInt(Whole);
@@ -8007,6 +8098,8 @@ end;
 procedure TLargeintField.SetAsFloat(AValue: Double);
 
 begin
+  if ChecksDecimals then
+    CheckDecimals(FloatToDecimal(AValue));
   SetAsLargeInt(Round(AValue));
 end;
 
@@ -8050,7 +8143,8 @@ end;
 
 procedure TLargeintField.SetVarValue(const AValue: Variant);
 begin
-  SetAsLargeInt(AValue);
+  if not SetCheckedValue(AValue) then
+    SetAsLargeInt(AValue);
 end;
 
 Function TLargeintField.CheckRange(AValue : Largeint) : Boolean;
@@ -8133,6 +8227,7 @@ var
   Amount: System.Currency;
   Near: Double;
 begin
+  CheckDecimals(AValue);
   if AValue.TryToCurrency(Amount) then
   begin
     SetAsCurrency(Amount);
@@ -8238,7 +8333,9 @@ procedure TFloatField.SetAsBCD(const AValue: TBCD);
 var
   c : System.Currency;
 begin
-  if ((DataType = ftCurrency) or (BCDScale(AValue) <= 4)) and BCDToCurr(AValue, c) then
+  if ChecksDecimals then
+    SetAsDecimal(BcdToDecimal(AValue))
+  else if ((DataType = ftCurrency) or (BCDScale(AValue) <= 4)) and BCDToCurr(AValue, c) then
     SetAsCurrency(c)
   else
     SetAsFloat(BCDToDouble(AValue));
@@ -8250,6 +8347,8 @@ var
   f : Double;
 
 begin
+  if ChecksDecimals then
+    CheckDecimals(AValue);
   f := CurrToFloat(AValue);
   if not CheckRange(f) then
     RangeError(f,FMinValue,FMaxValue)
@@ -8260,6 +8359,8 @@ end;
 procedure TFloatField.SetAsFloat(AValue: Double);
 
 begin
+  if ChecksDecimals then
+    CheckDecimals(FloatToDecimal(AValue));
   If CheckRange(AValue) then
     SetData(@AValue)
   else
@@ -8287,10 +8388,13 @@ procedure TFloatField.SetAsString(const AValue: string);
 var
   f : Double;
   c : System.Currency;
+  Number : TDecimal;
 
 begin
   If (AValue='') then
     Clear
+  else if ChecksDecimals and TDecimal.TryParse(AValue, Number, DefaultFormatSettings) then
+    SetAsDecimal(Number)
   else
     begin
     If not TryStrToFloat(AValue,F) then
@@ -8304,6 +8408,8 @@ end;
 
 procedure TFloatField.SetVarValue(const AValue: Variant);
 begin
+  if SetCheckedValue(AValue) then
+    Exit;
   if VarType(AValue) = varCurrency then
     SetAsCurrency(AValue)
   else
@@ -8380,6 +8486,7 @@ procedure TExtendedField.SetAsDecimal(const AValue: TDecimal);
 var
   Near: Double;
 begin
+  CheckDecimals(AValue);
   if not AValue.TryToDouble(Near) or (FloatToDecimal(Near) <> AValue) then
     DecimalError(AValue);
   SetAsExtended(Near);
@@ -8468,6 +8575,8 @@ end;
 
 procedure TExtendedField.SetAsExtended(AValue: Extended);
 begin
+  if ChecksDecimals then
+    CheckDecimals(FloatToDecimal(AValue));
   if CheckRange(AValue) then
     SetData(@AValue)
   else
@@ -8562,6 +8671,7 @@ procedure TSingleField.SetAsDecimal(const AValue: TDecimal);
 var
   Near: Double;
 begin
+  CheckDecimals(AValue);
   if not AValue.TryToDouble(Near) or (Abs(Near) > 3.4028234663852886E+38) or (SingleToDecimal(Near) <> AValue) then
     DecimalError(AValue);
   SetAsSingle(Near);
@@ -8650,6 +8760,8 @@ end;
 
 procedure TSingleField.SetAsSingle(AValue: Single);
 begin
+  if ChecksDecimals then
+    CheckDecimals(SingleToDecimal(AValue));
   if CheckRange(AValue) then
     SetData(@AValue)
   else
@@ -9246,10 +9358,19 @@ begin
   Result := GetAsCurrency;
 end;
 
+function TBCDField.DecimalLimit: Integer;
+begin
+  Result := inherited DecimalLimit;
+  if Result < 0 then
+    { without a Size: the four of a Currency }
+    Result := if (Size > 0) and (Size < 4) then Size else 4;
+end;
+
 procedure TBCDField.SetAsDecimal(const AValue: TDecimal);
 var
   Amount: System.Currency;
 begin
+  CheckDecimals(AValue);
   if not AValue.TryToCurrency(Amount) then
     DecimalError(AValue);
   SetAsCurrency(Amount);
@@ -9327,6 +9448,8 @@ procedure TBCDField.SetAsBCD(const AValue: TBCD);
 var
   c:system.currency;
 begin
+  if ChecksDecimals then
+    CheckDecimals(BcdToDecimal(AValue));
   if not BCDToCurr(AValue,c) then
     raise EConvertError.CreateFmt(SInvalidCurrency, [string(BCDToStr(AValue))]);
   SetAsCurrency(c);
@@ -9335,6 +9458,8 @@ end;
 procedure TBCDField.SetAsCurrency(AValue: Currency);
 
 begin
+  if ChecksDecimals then
+    CheckDecimals(AValue);
   If CheckRange(AValue) then
     SetData(@AValue)
   else
@@ -9343,7 +9468,8 @@ end;
 
 procedure TBCDField.SetVarValue(const AValue: Variant);
 begin
-  SetAsCurrency(AValue);
+  if not SetCheckedValue(AValue) then
+    SetAsCurrency(AValue);
 end;
 
 Function TBCDField.CheckRange(AValue : Currency) : Boolean;
@@ -9358,6 +9484,8 @@ end;
 procedure TBCDField.SetAsFloat(AValue: Double);
 
 begin
+  if ChecksDecimals then
+    CheckDecimals(FloatToDecimal(AValue));
   SetAsCurrency(FloatToCurr(AValue));
 end;
 
@@ -9370,10 +9498,13 @@ end;
 
 
 procedure TBCDField.SetAsString(const AValue: string);
-
+var
+  Number: TDecimal;
 begin
   if AValue='' then
     Clear    // set to NULL
+  else if ChecksDecimals and TDecimal.TryParse(AValue, Number, DefaultFormatSettings) then
+    SetAsDecimal(Number)
   else
     SetAsCurrency(strtocurr(AValue));
 end;
@@ -9454,6 +9585,13 @@ begin
     Result := BcdToDecimal(bcd)
   else
     Result := 0;
+end;
+
+function TFMTBCDField.DecimalLimit: Integer;
+begin
+  Result := inherited DecimalLimit;
+  if (Result < 0) and (Size > 0) then
+    Result := Size;
 end;
 
 procedure TFMTBCDField.SetAsDecimal(const AValue: TDecimal);
@@ -9554,6 +9692,8 @@ end;
 
 procedure TFMTBCDField.SetAsBCD(const AValue: TBCD);
 begin
+  if ChecksDecimals then
+    CheckDecimals(BcdToDecimal(AValue));
   if CheckRange(AValue) then
     SetData(@AValue)
   else
@@ -9571,12 +9711,16 @@ end;
 
 procedure TFMTBCDField.SetVarValue(const AValue: Variant);
 begin
-  SetAsBCD(VarToBCD(AValue));
+  if not SetCheckedValue(AValue) then
+    SetAsBCD(VarToBCD(AValue));
 end;
 
 procedure TFMTBCDField.SetAsFloat(AValue: Double);
 begin
-  SetAsBCD(DoubleToBCD(AValue));
+  if ChecksDecimals then
+    SetAsDecimal(FloatToDecimal(AValue))
+  else
+    SetAsBCD(DoubleToBCD(AValue));
 end;
 
 procedure TFMTBCDField.SetAsLargeInt(AValue: LargeInt);
@@ -12954,5 +13098,16 @@ begin
        end;
     end;
 end;
+
+var
+  DataTexts: array[0..0] of TResStringItem;
+
+initialization
+  DataTexts[0].Res := @SDecimalLoss;
+  DataTexts[0].Name := 'SDecimalLoss';
+  RegisterLangStrings('Data.DB', DataTexts);
+
+finalization
+  UnregisterLangStrings(DataTexts);
 
 end.

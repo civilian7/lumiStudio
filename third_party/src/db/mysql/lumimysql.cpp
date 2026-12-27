@@ -746,8 +746,13 @@ static void SetupStmtResultBinds(MySQLStmt* LSt)
         }
 
         MYSQL_FIELD* LFields = mysql_fetch_fields(LSt->metaResult);
+        LSt->colDecimals.assign(LSt->colCount, -1);
         for (int i = 0; i < LSt->colCount; i++)
         {
+            /* an expression has decimals too, but belongs to no table */
+            if (LFields[i].type == MYSQL_TYPE_NEWDECIMAL && LFields[i].org_table_length > 0 && LFields[i].org_name_length > 0)
+                LSt->colDecimals[i] = (int)LFields[i].decimals;
+
             LSt->colNames[i] = Utf8ToWide(LFields[i].name, (int)LFields[i].name_length);
 
             /* Map MySQL type to DeclType string */
@@ -1106,6 +1111,14 @@ const wchar_t* __stdcall LumiMysql_ColumnDeclType(HMySQLStmt AStmt, int ACol)
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
     if (ACol < 0 || ACol >= LSt->colCount) return L"";
     return LSt->colDeclTypes[ACol].c_str();
+}
+
+int __stdcall LumiMysql_ColumnDecimals(HMySQLStmt AStmt, int ACol)
+{
+    if (!AStmt) return -1;
+    auto* LSt = static_cast<MySQLStmt*>(AStmt);
+    if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colDecimals.size()) return -1;
+    return LSt->colDecimals[ACol];
 }
 
 int64_t __stdcall LumiMysql_ColumnInt64(HMySQLStmt AStmt, int ACol)

@@ -93,6 +93,8 @@ LUMI_API int __stdcall LumiOdbc_ColumnCount(HOdbcStmt AStmt);
 LUMI_API const wchar_t* __stdcall LumiOdbc_ColumnName(HOdbcStmt AStmt, int ACol);
 LUMI_API int __stdcall LumiOdbc_ColumnType(HOdbcStmt AStmt, int ACol);
 LUMI_API const wchar_t* __stdcall LumiOdbc_ColumnDeclType(HOdbcStmt AStmt, int ACol);
+/* The decimals of a DECIMAL/NUMERIC column of a table; -1 when it is none or what it keeps is not known. */
+LUMI_API int __stdcall LumiOdbc_ColumnDecimals(HOdbcStmt AStmt, int ACol);
 LUMI_API int64_t __stdcall LumiOdbc_ColumnInt64(HOdbcStmt AStmt, int ACol);
 LUMI_API double __stdcall LumiOdbc_ColumnDouble(HOdbcStmt AStmt, int ACol);
 LUMI_API const wchar_t* __stdcall LumiOdbc_ColumnText(HOdbcStmt AStmt, int ACol);
