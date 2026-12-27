@@ -853,6 +853,16 @@ type
     /// <returns>지운 항목 수.</returns>
     /// <remarks>주의: 뒤에서부터 지운다 — 앞에서 지우면 남은 것의 인덱스가 밀린다.</remarks>
     function  DeleteSelected: Integer;
+    /// <summary>
+    ///   고른 항목을 지우고 그 자리의 다음 항목을 고릅니다. 다음 항목이 없으면 앞 항목입니다. 「삭제」 단추를 거듭 눌러
+    ///   지워 나가는 목록에 씁니다.
+    /// </summary>
+    /// <returns>지운 항목 수. 고른 것이 없으면 0 이고 아무것도 바뀌지 않습니다.</returns>
+    /// <remarks>
+    ///   고를 수 없는 줄(구분선·머리글·꺼진 항목)은 건너뜁니다. 여럿을 골랐으면 모두 지우고 첫 자리의 다음 항목을 고릅니다.
+    ///   <c>OnSelect</c> 는 <see cref="SelectedIndex"/> 를 바꿀 때처럼 나지 않습니다.
+    /// </remarks>
+    function  DeleteAndSelectNext: Integer;
     // IEditTarget — 전체 선택·선택 항목 삭제만(항목은 글이 아니다).
     /// <summary>잘라낼 수 있으면 True.</summary>
     function  CanCut: Boolean;
@@ -2459,6 +2469,46 @@ begin
   begin
     CurrentRow := -1;
     Invalidate;
+  end;
+end;
+
+function TCustomListBox.DeleteAndSelectNext: Integer;
+begin
+  { a virtual list has no items of its own to delete }
+  if not CanModifyItems then
+    Exit(0);
+
+  var First := 0;
+  while (First < ItemCount) and not GetSelected(First) do
+    Inc(First);
+  if First = ItemCount then
+    Exit(0);
+
+  { the item that will be chosen, found while the numbers still are what they were }
+  var Neighbour: TListItem := nil;
+  for var I := First + 1 to ItemCount - 1 do
+    if IsPickable(I) and not GetSelected(I) then
+    begin
+      Neighbour := FItems[I];
+      Break;
+    end;
+  if Neighbour = nil then
+    for var I := First - 1 downto 0 do
+      if IsPickable(I) then
+      begin
+        Neighbour := FItems[I];
+        Break;
+      end;
+
+  Result := DeleteSelected;
+  if Neighbour = nil then
+    Exit;
+
+  SetSelectedIndex(Neighbour.Index);
+  if FMultiSelect then
+  begin
+    Neighbour.Selected := True;
+    AnchorRow := Neighbour.Index;
   end;
 end;
 

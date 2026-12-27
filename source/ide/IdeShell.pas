@@ -11500,6 +11500,7 @@ begin
             if Assigned(Editor) then
               Editor.DeleteBookmark(BookmarkAt[Index].Line - 1, BookmarkNumbers[Index]);
             RefreshBookmarks;
+            Bookmarks.SelectedIndex := Min(Index, Bookmarks.Items.Count - 1);
           end;
         end).Enabled := At >= 0;
       APopup.AddItem(SRes(@SMenuDeleteAll), procedure(ASender: TObject)
@@ -11591,7 +11592,9 @@ begin
         end).Enabled := At >= 0;
       APopup.AddItem(SRes(@SMenuDeleteItem), procedure(ASender: TObject)
         begin
-          ChangeToDo(ToDoList.SelectedIndex, '');
+          var Index := ToDoList.SelectedIndex;
+          ChangeToDo(Index, '');
+          ToDoList.SelectedIndex := Min(Index, ToDoList.Items.Count - 1);
         end).Enabled := At >= 0;
       APopup.AddSeparator;
       APopup.AddItem(SRes(@SMenuCopyItem), procedure(ASender: TObject)
@@ -11775,8 +11778,10 @@ begin
       APopup.AddItem(SRes(@SMenuDeleteItem), procedure(ASender: TObject)
         begin
           var Index := Debugging.BreakpointList.SelectedIndex;
-          if (Index >= 0) and (Index < Debugging.DebugBreakpoints.Count) then
-            Debugging.DeleteBreakpoints([Debugging.DebugBreakpoints[Index]]);
+          if (Index < 0) or (Index >= Debugging.DebugBreakpoints.Count) then
+            Exit;
+          Debugging.DeleteBreakpoints([Debugging.DebugBreakpoints[Index]]);
+          Debugging.BreakpointList.SelectedIndex := Min(Index, Debugging.BreakpointList.Items.Count - 1);
         end).Enabled := At >= 0;
       APopup.AddItem(SRes(@SMenuItemProperties), procedure(ASender: TObject)
         begin
@@ -13091,6 +13096,20 @@ begin
       end;
     { the platform's are turned off (their check box), not removed }
     var Remove: TButton := nil;
+    var Chosen := function: Integer
+      begin
+        Result := List.SelectedIndex;
+        if Result > High(Rows) then
+          Result := -1;
+      end;
+    { the chosen package's file under the list, and whether it can be removed }
+    var ShowChosen := procedure
+      begin
+        var At := Chosen();
+        PathLabel.Caption := if At >= 0 then Rows[At].FileName else ' ';
+        if Assigned(Remove) then
+          Remove.Enabled := (At >= 0) and not Rows[At].Platform_;
+      end;
     { a row where its title sorts it }
     var AddRow: TProc<string, Boolean, Boolean> := procedure(AFile: string; AChecked, APlatform: Boolean)
       begin
@@ -13105,12 +13124,7 @@ begin
         var Item := Vcl.ListBox.TListItem(List.Items.Insert(At));
         Item.Caption := Title;
         Item.Checked := AChecked;
-        Item.OnSelect := ToolButtonHandler(procedure
-          begin
-            PathLabel.Caption := AFile;
-            if Assigned(Remove) then
-              Remove.Enabled := not APlatform;
-          end);
+        Item.OnSelect := ToolButtonHandler(ShowChosen);
       end;
     for var FileName in Platform_ do
       AddRow(FileName, LoadedNow(FileName), True);
@@ -13119,12 +13133,6 @@ begin
     for var Off in Options.DisabledPackages.Split([';']) do
       if (Off <> '') and not PackageListed(PlatformList, Off) then
         AddRow(Off, False, False);
-    var Chosen := function: Integer
-      begin
-        Result := List.SelectedIndex;
-        if Result > High(Rows) then
-          Result := -1;
-      end;
     var Add := TButton.Create(Dialog);
     Add.Parent := Dialog;
     Add.Caption := SRes(@SPackagesAdd);
@@ -13153,9 +13161,8 @@ begin
         if (At < 0) or Rows[At].Platform_ then
           Exit;
         Delete(Rows, At, 1);
-        List.Items.Delete(At);
-        PathLabel.Caption := ' ';
-        Remove.Enabled := False;
+        List.DeleteAndSelectNext;
+        ShowChosen();
       end);
     { Edit: the package's source (.fpk beside it, else under the platform's source folder) in the editor, the dialog
       closed as by OK }

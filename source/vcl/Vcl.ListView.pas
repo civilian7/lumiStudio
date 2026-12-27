@@ -574,6 +574,16 @@ type
     ///   주의: 뒤에서부터 지웁니다 — 앞에서 지우면 남은 것의 인덱스가 밀려 어긋납니다.
     /// </remarks>
     function  DeleteSelected: Integer;
+    /// <summary>
+    ///   고른 아이템을 지우고 그 자리의 다음 아이템을 고릅니다. 다음 아이템이 없으면 앞 아이템입니다. 「삭제」 단추를 거듭
+    ///   눌러 지워 나가는 목록에 씁니다.
+    /// </summary>
+    /// <returns>지운 아이템 수. 고른 것이 없으면 0 이고 아무것도 바뀌지 않습니다.</returns>
+    /// <remarks>
+    ///   여럿을 골랐으면 모두 지우고 첫 자리의 다음 아이템을 고릅니다.
+    ///   <c>OnSelect</c> 는 새로 고른 아이템이 있을 때만 납니다 — 마지막 하나를 지운 것은 결과로 압니다.
+    /// </remarks>
+    function  DeleteAndSelectNext: Integer;
 
     /// <summary>
     ///   지정한 항목이 보이도록 세로 스크롤을 맞춥니다. 이미 보이면 아무 일도 하지 않습니다.
@@ -3480,6 +3490,28 @@ begin
   begin
     SetSelectedIndex(-1);
   end;
+end;
+
+function TCustomListView.DeleteAndSelectNext: Integer;
+begin
+  { the item that will be chosen: the first one left below the first that goes, else the last one left above it }
+  var Neighbour: TListItem := nil;
+  var Passed := False;
+  for var LItem in FItems do
+  begin
+    if LItem.Selected then
+      Passed := True
+    else
+    begin
+      Neighbour := LItem;
+      if Passed then
+        Break;
+    end;
+  end;
+
+  Result := DeleteSelected;
+  if (Result > 0) and (Neighbour <> nil) then
+    SetSelectedIndex(Neighbour.Index);
 end;
 
 procedure TCustomListView.ClearSelection;

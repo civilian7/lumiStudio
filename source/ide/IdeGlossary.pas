@@ -397,10 +397,16 @@ begin
   var Row: TGlossaryRow;
   if not Chosen(Row) then
     Exit;
+  var Place := FList.SelectedIndex;
   if Row.IsIgnored then
     ChangeIgnoredWord(Row.Ignored.Word, '', Row.InProject, True)
   else if ShowMessageBox(JosaBind(SRes(@SGlossaryRemoveAsk), ['word', Row.Entry.Use]), mkConfirmation, [mbnYes, mbnNo]) = IDYES then
     ChangeEntry(Row.Entry, Default(TTermEntry));
+
+  { gone: the next one in its place (lumi's own of the same word may be there again: that one stays chosen) }
+  var Now: TGlossaryRow;
+  if Chosen(Now) and (Now.Entry.Use + Now.Ignored.Word <> Row.Entry.Use + Row.Ignored.Word) then
+    FList.SelectedIndex := Min(Place, FList.Items.Count - 1);
 end;
 
 end.

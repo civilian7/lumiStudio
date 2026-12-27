@@ -13,6 +13,7 @@ uses
   TreeAndTabMessagesTests,
   DbListValueTests,
   StoredValueMatchTests,
+  DeleteAndSelectNextTests,
   FollowedItemsTests,
   FollowedGroupItemsTests,
   MessageOrderTests,

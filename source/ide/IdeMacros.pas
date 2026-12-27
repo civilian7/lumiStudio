@@ -48,7 +48,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.StrUtils, Vcl.Commands, Vcl.Base.Dialogs, System.Json, System.Lang, Vcl.Bar, Vcl.InputDialog, Vcl.TextEditor.CodeEditor,
+  System.IOUtils, System.Math, System.StrUtils, Vcl.Commands, Vcl.Base.Dialogs, System.Json, System.Lang, Vcl.Bar, Vcl.InputDialog, Vcl.TextEditor.CodeEditor,
   Vcl.TextEditor.Types, IdeShell, IdeStrings, IdeMenus;
 {$ENDREGION}
 
@@ -126,11 +126,14 @@ begin
     Exit;
 
   var Chosen := Selected;
+  var Place := List.SelectedIndex;
   var Shown := Names;
   List.Items.Clear;
   for var Name in Shown do
     List.Items.Add(Name);
-  List.SelectedIndex := IndexText(Chosen, Shown);
+  { the chosen one deleted or renamed: the one now in its place }
+  var Index := IndexText(Chosen, Shown);
+  List.SelectedIndex := if (Index < 0) and (Chosen <> '') then Min(Place, High(Shown)) else Index;
 end;
 
 function TIdeMacros.Save(const AName: string): Boolean;

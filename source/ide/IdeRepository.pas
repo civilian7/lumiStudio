@@ -316,8 +316,10 @@ begin
         var Name := Items[OwnRow()].Name;
         if ShowMessageBox(SRes(@SRepositoryAskDelete, [Name]), mkConfirmation, [mbnYes, mbnNo]) <> IDYES then
           Exit;
+        var Place := List.SelectedIndex;
         Shell.ApplyRepositoryChanges([Name], ['']);
         Fill('');
+        List.SelectedIndex := Min(Place, List.Items.Count - 1);
       end);
     Fill('');
     Dialog.ActiveControl := List;

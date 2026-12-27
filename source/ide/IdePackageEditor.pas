@@ -475,11 +475,15 @@ begin
       end);
     var RemoveButton := AddButton(@SToolRemove, procedure
       begin
-        if ContainsList.SelectedIndex >= 0 then
-          Remove(FileName, PackageContains, PackageEntryName(ContainsList.Items[ContainsList.SelectedIndex].Caption))
-        else if RequiresList.SelectedIndex >= 0 then
-          Remove(FileName, PackageRequires, PackageEntryName(RequiresList.Items[RequiresList.SelectedIndex].Caption));
+        var InContains := ContainsList.SelectedIndex >= 0;
+        var List := if InContains then ContainsList else RequiresList;
+        var Place := List.SelectedIndex;
+        if Place >= 0 then
+          Remove(FileName, if InContains then PackageContains else PackageRequires, PackageEntryName(List.Items[Place].Caption));
         Fill();
+        { the next one there, to be removed as well }
+        List.SelectedIndex := Min(Place, List.Items.Count - 1);
+        Buttons[2].Enabled := List.SelectedIndex >= 0;
       end);
     { one selection over the two lists: what Remove takes out }
     var Selection := TPackageSelection.Create(Dialog);

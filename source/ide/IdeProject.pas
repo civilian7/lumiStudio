@@ -1249,7 +1249,7 @@ begin
         if (At >= 0) and (At <= High(Items)) then
         begin
           Delete(Items, At, 1);
-          Fill();
+          List.DeleteAndSelectNext;
         end;
       end);
     Shell.DialogButtons(Dialog);

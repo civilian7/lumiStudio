@@ -1847,11 +1847,7 @@ begin
       end);
     RemoveIgnoredButton.OnClick := ToolButtonHandler(procedure
       begin
-        var Chosen := IgnoredList.SelectedIndex;
-        if Chosen < 0 then
-          Exit;
-        IgnoredList.Items.Delete(Chosen);
-        IgnoredList.SelectedIndex := Min(Chosen, IgnoredList.Items.Count - 1);
+        IgnoredList.DeleteAndSelectNext;
       end);
     { Compiling and Running: the Compiling window, closed by itself after a success }
     NewOptionsSection(Holder.Pages[6], SRes(@SOptionsSectionCompiling));
@@ -2010,8 +2006,7 @@ begin
     OverridesList.OnDblClick := ToolButtonHandler(EditChosen);
     DeleteOverride.OnClick := ToolButtonHandler(procedure
       begin
-        if OverridesList.SelectedIndex >= 0 then
-          OverridesList.Items.Delete(OverridesList.SelectedIndex);
+        OverridesList.DeleteAndSelectNext;
         EnvButtons();
       end);
     SystemList.OnSelect := ToolButtonHandler(EnvButtons);
@@ -2320,10 +2315,8 @@ begin
     DeleteReopenButton.Caption := SRes(@SEnvDelete);
     DeleteReopenButton.OnClick := ToolButtonHandler(procedure
       begin
-        if ReopenList.SelectedIndex < 0 then
-          Exit;
-        ReopenList.Items.Delete(ReopenList.SelectedIndex);
-        ReopenChanged := True;
+        if ReopenList.DeleteAndSelectNext > 0 then
+          ReopenChanged := True;
       end);
     var ClearReopenButton := TButton.Create(Dialog);
     ClearReopenButton.Parent := Holder.Pages[27];
