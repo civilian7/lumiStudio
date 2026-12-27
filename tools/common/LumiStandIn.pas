@@ -10,7 +10,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, Insight.Lexer;
+  System.SysUtils, System.Classes, System.Generics.Collections, System.RegularExpressions, Insight.Lexer;
 {$ENDREGION}
 
 type
@@ -78,6 +78,9 @@ type
     procedure ReadRoutine(AOwner: TStandInPart; const AVisibility: string);
     procedure ReadProperty(AOwner: TStandInPart; const AVisibility: string);
     procedure ReadInterface;
+    { the class of the items of a collection of the unit's: what its constructor says; '' not known }
+    function ItemClassOf(const ACollection: string): string;
+    procedure KeepItems(ACollection: TStandInPart);
   public
     { the class of the platform a class of a library comes from }
     BaseOf: TBaseOf;
@@ -89,7 +92,8 @@ type
     constructor Create(const AText: string; const AInclude: TIncludeText);
     destructor Destroy; override;
     function UnitText: string;
-    { BaseOf is known: a property whose class is a TPersistent of the library is there when it is wanted (Chart.LeftAxis) }
+    { BaseOf is known: a property whose class is a TPersistent of the library is there when it is wanted (Chart.LeftAxis),
+      and a collection has its items }
     procedure GiveObjects;
     { a class's properties that begin with a value of their own }
     function Starting(AOwner: TStandInPart): TArray<TStandInPart>;
@@ -803,10 +807,72 @@ begin
     Part.Start := Field + ' := ' + Value + ';';
 end;
 
-procedure TStandIn.GiveObjects;
+function TStandIn.ItemClassOf(const ACollection: string): string;
+begin
+  Result := '';
+  { constructor TColumns.Create(AOwner: TGrid); begin inherited Create(TColumn); or, of a TOwnedCollection, (AOwner, TColumn) }
+  for var I := 0 to High(FTokens) - 3 do
+  begin
+    if not (FTokens[I].IsWord('constructor') and SameText(FTokens[I + 1].Text, ACollection) and FTokens[I + 2].IsWord('.')) then
+      Continue;
+    for var J := I + 4 to High(FTokens) - 4 do
+    begin
+      if Among(FTokens[J].Text, ['constructor', 'destructor', 'procedure', 'function']) then
+        Break;
+      if not (FTokens[J].IsWord('inherited') and FTokens[J + 1].IsWord('create') and FTokens[J + 2].IsWord('(')) then
+        Continue;
+      var Last := J + 3;
+      while (Last < High(FTokens)) and not FTokens[Last].IsWord(')') and not FTokens[Last].IsWord(';') do
+        Inc(Last);
+      if FTokens[Last].IsWord(')') and (FTokens[Last - 1].Kind = tkIdentifier) and Among(FTokens[Last - 2].Text, ['(', ',']) then
+        Exit(FTokens[Last - 1].Text);
+    end;
+  end;
+end;
+
+{ Add, Insert and Items of a collection are the collection's own }
+procedure TStandIn.KeepItems(ACollection: TStandInPart);
 begin
   for var Part in FParts do
   begin
+    if (Part.Owner <> ACollection) or (Length(Part.Body) < 3) or not Part.Body[2].StartsWith('  Result := System.Default(') then
+      Continue;
+    var Heading := Part.Body[0];
+    var Found := TRegEx.Match(Heading, '^function \w+\.Add: (\w+);', [roIgnoreCase]);
+    if Found.Success then
+      Part.Body[2] := '  Result := ' + Found.Groups[1].Value + '(inherited Add);';
+    Found := TRegEx.Match(Heading, '^function \w+\.Insert\((?:const )?(\w+): Integer\): (\w+);', [roIgnoreCase]);
+    if Found.Success then
+      Part.Body[2] := '  Result := ' + Found.Groups[2].Value + '(inherited Insert(' + Found.Groups[1].Value + '));';
+    Found := TRegEx.Match(Heading, '^function \w+\.GetFItemsKept\((?:const )?(\w+): Integer\): (\w+);', [roIgnoreCase]);
+    if Found.Success then
+      Part.Body[2] := '  Result := ' + Found.Groups[2].Value + '(inherited Items[' + Found.Groups[1].Value + ']);';
+  end;
+end;
+
+procedure TStandIn.GiveObjects;
+begin
+  for var Part in FParts do
+    if (Part.Kind = pkHead) and Part.IsClass and Among(BaseOf(Part.Name), ['TCollection', 'TOwnedCollection']) and (ItemClassOf(Part.Name) <> '') then
+      KeepItems(Part);
+  for var Part in FParts do
+  begin
+    var Base := if Part.Holds = '' then '' else BaseOf(Part.Holds);
+    if Among(Base, ['TCollection', 'TOwnedCollection']) then
+    begin
+      var ItemClass := ItemClassOf(Part.Holds);
+      if ItemClass = '' then
+        Continue;
+      var Collection := 'F' + Part.Name + 'Kept';
+      Part.Text := Part.Access;
+      Part.Simpler := nil;
+      { made by the platform's constructor: the library's own does nothing here }
+      Part.Body := ['function ' + Part.Owner.Name + '.Get' + Collection + ': ' + Part.Holds + ';', 'begin', '  if ' + Collection + ' = nil then', '  begin',
+        '    ' + Collection + ' := ' + Part.Holds + '(' + Part.Holds + '.NewInstance);',
+        '    ' + Base + '(' + Collection + ').Create(' + (if SameText(Base, 'TOwnedCollection') then 'Self, ' else '') + ItemClass + ');', '  end;',
+        '  Result := ' + Collection + ';', 'end;', ''];
+      Continue;
+    end;
     if (Part.Holds = '') or SameText(Part.Holds, 'TPersistent') or not SameText(BaseOf(Part.Holds), 'TPersistent') then
       Continue;
     var Field := 'F' + Part.Name + 'Kept';

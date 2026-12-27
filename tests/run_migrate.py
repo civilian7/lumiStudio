@@ -1153,6 +1153,36 @@ def attribute_checks():
         check(subprocess.run([next((WORK / 'attribute-out').rglob('Attr.exe'))], timeout=30).returncode == 3, 'a stand-in: an attribute before a class, it runs')
 
 
+# a stand-in has the collections its constructor made, with items that can be added, reached and taken out
+@side_by_side
+def collection_checks():
+    vendor = source('collection-lib', {
+        'VendorColumns.pas': 'unit VendorColumns;\ninterface\nuses Classes, Controls;\ntype\n'
+                             '  TVendorColumn = class(TCollectionItem)\n  published\n    property Width: Integer read FWidth write FWidth;\n  end;\n'
+                             '  TVendorColumns = class(TCollection)\n  private\n    FOwner: TComponent;\n    function GetItem(Index: Integer): TVendorColumn;\n  public\n    constructor Create(AOwner: TComponent);\n'
+                             '    function Add: TVendorColumn;\n    function Insert(Index: Integer): TVendorColumn;\n    property Items[Index: Integer]: TVendorColumn read GetItem; default;\n  end;\n'
+                             '  TVendorRows = class(TOwnedCollection)\n  public\n    constructor Create(AOwner: TPersistent);\n  end;\n'
+                             '  TVendorTable = class(TCustomControl)\n  private\n    FColumns: TVendorColumns;\n    FRows: TVendorRows;\n    procedure SetColumns(const Value: TVendorColumns);\n  public\n    constructor Create(AOwner: TComponent); override;\n'
+                             '    property Rows: TVendorRows read FRows;\n  published\n    property Columns: TVendorColumns read FColumns write SetColumns;\n  end;\n'
+                             'implementation\nconstructor TVendorColumns.Create(AOwner: TComponent);\nbegin\n  inherited Create(TVendorColumn);\n  FOwner := AOwner;\nend;\n'
+                             'function TVendorColumns.GetItem(Index: Integer): TVendorColumn;\nbegin\n  Result := TVendorColumn(inherited Items[Index]);\nend;\n'
+                             'function TVendorColumns.Add: TVendorColumn;\nbegin\n  Result := TVendorColumn(inherited Add);\nend;\n'
+                             'function TVendorColumns.Insert(Index: Integer): TVendorColumn;\nbegin\n  Result := TVendorColumn(inherited Insert(Index));\nend;\n'
+                             'constructor TVendorRows.Create(AOwner: TPersistent);\nbegin\n  inherited Create(AOwner, TVendorColumn);\nend;\n'
+                             'constructor TVendorTable.Create(AOwner: TComponent);\nbegin\n  inherited;\n  FColumns := TVendorColumns.Create(Self);\n  FRows := TVendorRows.Create(Self);\n  NowhereAtAll;\nend;\n'
+                             'procedure TVendorTable.SetColumns(const Value: TVendorColumns);\nbegin\n  FColumns.Assign(Value);\nend;\nend.\n'})
+    code, result = lumi('migrate', source('collection', {
+        'Collect.dpr': 'program Collect; uses VendorColumns; var Table: TVendorTable; begin Table := TVendorTable.Create(nil); Table.Columns.Clear; Table.Columns.Add.Width := 30; '
+                       'Table.Columns.Insert(0).Width := 5; Table.Columns.Add; Table.Columns.Delete(2); Table.Rows.Add; '
+                       'Halt(Table.Columns[1].Width + Table.Columns[0].Width + Table.Columns.Count + Table.Rows.Count * 100 + Ord(Table.Rows.Owner = Table)); end.'}),
+        f'--lib={vendor}', '--adapters', f'--out={WORK / "collection-out"}')
+    check('migrate' in result and result['migrate']['standIns'] == 1, 'a stand-in with collections: it is one', result)
+    code, result = lumi('build', WORK / 'collection-out')
+    check(code == 0, 'a stand-in with collections: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'collection-out').rglob('Collect.exe'))], timeout=30).returncode == 138, 'a stand-in with collections: the items are there')
+
+
 # two units that use each other, each with a line to change: the compiler tells the errors of both when it is asked for one
 @side_by_side
 def circle_checks():
