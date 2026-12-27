@@ -220,6 +220,7 @@ end;
 procedure TFormSurface.SetSurfaceColor(AValue: System.UITypes.TColor);
 begin
   FColorSet := (AValue <> TColorRec.SysNone) and (AValue <> TColorRec.SysDefault);
+  ColorSetByProgram(Vcl.Styles.spBackground, FColorSet);
   FColor := AValue;
   Invalidate;
   TellChildrenColor;
@@ -227,8 +228,9 @@ end;
 
 function TFormSurface.OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean;
 begin
-  AColor := if FColorSet then StyleColorOfColor(FColor) else Default(Vcl.Styles.TStyleColor);
-  Result := FColorSet;
+  { its own Style goes over Color, the style sheets do not }
+  Result := FColorSet and not OwnStyleHasBackground;
+  AColor := if Result then StyleColorOfColor(FColor) else Default(Vcl.Styles.TStyleColor);
 end;
 
 procedure TFormSurface.SetBorderWidth(AValue: Integer);

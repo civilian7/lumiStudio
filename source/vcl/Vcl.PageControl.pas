@@ -2292,7 +2292,7 @@ end;
 function TPageTabSheet.PaintedBgColor: TColor;
 begin
   { Paint 와 <b>같은 규칙</b> — 미지정이면 기존 Color 폴백. }
-  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Color, Result) then
+  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, PlainColor, Result) then
   begin
     Result := ParentBgColor;
   end;
@@ -2314,7 +2314,7 @@ begin
   inherited;
 
   { 돌려놓는 값이다 — 이 컨트롤은 정하지 않았을 때 Color 가 곧 칠하는 테마 바탕이다 }
-  if (Color = clNone) or (Color = clDefault) then
+  if (PlainColor = clNone) or (PlainColor = clDefault) then
   begin
     GiveColor(Theme('bg'));
   end;
@@ -2330,7 +2330,7 @@ begin
   { 시트 콘텐츠 배경 box — 미지정 시 기존 Color 폴백 = 회귀 0 }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if ResolveStyleColor(LStyle.Bg, Color, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, PlainColor, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -2911,7 +2911,7 @@ begin
   FToolbarItems := TToolbarItems.Create(Self);
 
   // ThemeChanged 이전에도 콘텐츠 배경이 흰색이 아니도록 테마 배경으로 초기화.
-  Color := Theme('bg');
+  GiveColor(Theme('bg'));
 
   { 컨텍스트 메뉴 }
   BuildContextMenu;
@@ -5157,7 +5157,7 @@ function TPageControl.PageBackgroundColor: TColor;
 begin
   { Paint 가 콘텐츠 영역을 지울 때 쓰는 것과 <b>같은 해석</b>이다 — 한쪽만 고치면
     탭과 본문 색이 다시 갈라진다. }
-  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Color, Result) then
+  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, PlainColor, Result) then
   begin
     Result := Theme('bg');
   end;
@@ -7276,7 +7276,7 @@ begin
   inherited;
 
   { 돌려놓는 값이다 — 이 컨트롤은 정하지 않았을 때 Color 가 곧 칠하는 테마 바탕이다 }
-  if (Color = clNone) or (Color = clDefault) then
+  if (PlainColor = clNone) or (PlainColor = clDefault) then
   begin
     GiveColor(Theme('bg'));
   end;
@@ -7295,7 +7295,7 @@ begin
   var LBgCol: TColor;
   { 스타일/Color 미해결(투명 센티넬)이면 테마 배경으로 폴백 — 탭이 없을 때 콘텐츠 영역이
     D2D 타깃 초기값(흰색)으로 남는 것을 방지한다. 항상 Clear 한다. }
-  if not ResolveStyleColor(LStyle.Bg, Color, LBgCol) then
+  if not ResolveStyleColor(LStyle.Bg, PlainColor, LBgCol) then
     LBgCol := Theme('bg');
   ACanvas.Clear(LBgCol);
 

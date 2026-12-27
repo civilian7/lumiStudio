@@ -2789,7 +2789,10 @@ begin
 
   var LItemStyle := ResolvedPartStyle('item', ssNormal);
   var LItemFg: TColor;
-  ResolveStyleColor(LItemStyle.Fg, Theme('text'), LItemFg);
+  if not ChosenTextColor(ssNormal, LItemFg, 'item') then
+  begin
+    ResolveStyleColor(LItemStyle.Fg, Theme('text'), LItemFg);
+  end;
   var LSelFg: TColor;
   { the selection's back is half see-through: the item's own text color, as the list box (the inverse one, white, was not
     readable on it) }

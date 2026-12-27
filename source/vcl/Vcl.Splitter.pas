@@ -312,7 +312,7 @@ end;
 {$REGION 'TSplitter'}
 function TSplitter.IsColorStored: Boolean;
 begin
-  Result := StoredUnlessDefault(Self, Color = Theme('bg'));
+  Result := StoredUnlessDefault(Self, PlainColor = Theme('bg'));
 end;
 
 procedure TSplitter.SetDragLineColor(AValue: TColor);
@@ -354,7 +354,7 @@ begin
   FGripSize := 24;
   FHotZone := 0;
   Cursor := crSizeWE;
-  Color := Theme('bg');
+  GiveColor(Theme('bg'));
 
   // 평면 프로퍼티를 OI 에서 그룹핑하는 위임 서브객체. 값은 위 F필드/사설 세터에 위임한다.
   FGrip := TSplitterGrip.Create(Self);
@@ -1355,7 +1355,7 @@ end;
 
 procedure TSplitter.ThemeChanged;
 begin
-  Color := Theme('bg');
+  GiveColor(Theme('bg'));
   inherited;
 end;
 

@@ -2464,7 +2464,7 @@ procedure TMiniChart.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 주의: 바탕을 직접 칠한다 — 창 렌더타깃은 칠하지 않은 자리를 투명으로 내보내 <b>검게</b> 보인다(DC 로 그리던 때는
     VCL 이 먼저 지운 흰 바탕이 남아 드러나지 않았다). 앱이 Color 를 바꿨으면 그 색, 아니면 테마 바탕이다. }
-  var LBg := Color;
+  var LBg := PlainColor;
   if (LBg = clWindow) or (LBg = clDefault) or (LBg = clNone) then
   begin
     LBg := Theme('bg');

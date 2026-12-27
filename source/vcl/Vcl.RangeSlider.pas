@@ -1347,7 +1347,7 @@ end;
 
 procedure TRangeSlider.ThemeChanged;
 begin
-  Color := Theme('bg');
+  GiveColor(Theme('bg'));
 
   inherited;
 end;

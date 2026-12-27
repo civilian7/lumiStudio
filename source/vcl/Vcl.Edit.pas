@@ -472,7 +472,9 @@ type
     ///   선을 덮지 않도록 안쪽으로 들여야 할 픽셀 수(현재 DPI 기준 device px). 테두리 미표시
     ///   (Standalone=False)면 0 을 반환합니다.</summary>
     function  FrameInset: Integer;
+    function ColorGoesOverStyle: Boolean; override;
     function IsDefaultColor(AValue: TColor): Boolean; override;
+    function PaintsChosenText: Boolean; override;
     { 정해 준 Color·Font.Color 를 테마 색 자리에 넣는다 }
     procedure ApplyOwnColors(AState: TControlStyleState; var AStyle: TResolvedStyle);
     /// <summary>지금 그려질 외곽 테두리의 두께(device px). 테두리 미표시면 0.</summary>
@@ -992,6 +994,11 @@ const
   CReasonTime = 4000;
 
 {$REGION 'TCustomEdit'}
+function TCustomEdit.ColorGoesOverStyle: Boolean;
+begin
+  Result := True;
+end;
+
 function TCustomEdit.SetDisplayText(const AValue: string): Boolean;
 begin
   Text := AValue;
@@ -1419,6 +1426,12 @@ end;
 function TCustomEdit.IsDefaultColor(AValue: TColor): Boolean;
 begin
   Result := inherited IsDefaultColor(AValue) or (AValue = clWindow);
+end;
+
+function TCustomEdit.PaintsChosenText: Boolean;
+begin
+  { ApplyOwnColors 가 한다 }
+  Result := False;
 end;
 
 procedure TCustomEdit.ApplyOwnColors(AState: TControlStyleState; var AStyle: TResolvedStyle);
