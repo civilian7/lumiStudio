@@ -1813,9 +1813,10 @@ begin
     end;
 
     var Merged := Table.MergeCells(Table.Rows[1].Cells[1], Table.Rows[0].Cells[0]);
-    CheckText('merge', Grid(Table), 'a00+22 c02 f12 g20 h21 i22');
+    CheckText('merge', Grid(Table).Replace(#10, '/'), 'a/b/d/e00+22 c02 f12 g20 h21 i22');
     Table.MergeCells(Merged, Table.Rows[0].Cells[1]);
-    CheckText('merge with a merged one', Grid(Table), 'a00+23 g20 h21 i22');
+    CheckText('merge with a merged one', Grid(Table).Replace(#10, '/'), 'a/b/d/e/c/f00+23 g20 h21 i22');
+    Table.Rows[0].Cells[0].Text := 'a';
     Table.InsertRow(1);
     CheckText('a row inside it', Grid(Table), 'a00+33 g30 h31 i32');
     Check('the table grows', SameValue(Table.Height, 40) and (Table.Rows.Count = 4));
@@ -1829,6 +1830,21 @@ begin
     CheckText('split', Grid(Table), 'a00 01 02 10 11 12 g20 h21 i22');
     Table.Rows[0].Kind := rkHeader;
     Check('not over kinds', Table.MergeCells(Table.Rows[0].Cells[0], Table.Rows[1].Cells[0]) = nil);
+    { an empty first cell: all of the one that has something }
+    Table.Rows[1].Cells[1].Text := '[n]';
+    Table.Rows[1].Cells[1].Format := '#,##0';
+    Table.Rows[1].Cells[1].HorzAlign := haRight;
+    Merged := Table.MergeCells(Table.Rows[1].Cells[0], Table.Rows[1].Cells[1]);
+    Check('its format goes with it', (Merged.Text = '[n]') and (Merged.Format = '#,##0') and (Merged.HorzAlign = haRight));
+    Table.SplitCell(Merged);
+    Merged.Text := '';
+    Merged.Format := '';
+    Merged.HorzAlign := haLeft;
+    Table.Rows[1].Cells[1].AddItem(TReportBarcodeItem);
+    Merged := Table.MergeCells(Table.Rows[1].Cells[0], Table.Rows[1].Cells[1]);
+    Check('an item goes with it', Merged.Item is TReportBarcodeItem);
+    Table.SplitCell(Merged);
+    Table.Rows[1].Cells[0].Item := nil;
 
     Table.MoveColumnEdge(1, 5);
     Check('a border moved', SameValue(Table.ColumnEdges[1], Table.Columns[0].Width) and SameValue(Table.ColumnEdges[3],
@@ -2418,6 +2434,185 @@ begin
       Refused := Error.Message;
   end;
   Check('no table in a table', Refused.Contains('item.type'), Refused);
+end;
+
+{ a long name over the rows of its department: the last row has what it needs more, and no page cuts it short }
+procedure CheckLongMerged;
+
+  function Print(ALines, ACount: Integer): TReportPages;
+  begin
+    var Rows := '';
+    for var I := 1 to ACount do
+      Rows := Rows + (if I = 1 then '' else ',') + Format('{''d'':''%s'',''n'':%d}', [if I <= 2 then 'x' else 'a\nb\nc\nd\ne\nf', I]);
+    Result := Run(Paper(ALines, '{''type'':''title'',''height'':7,''items'':[{''type'':''table'',''table'':''t'',''width'':40,''height'':7,' +
+      '''columns'':[20,20],''rows'':[{''cells'':[{''text'':''[d]'',''mergeSame'':true},''[n]'']}]}]}'), '{''t'':[' + Rows + ']}');
+  end;
+
+begin
+  var Pages := Print(20, 5);
+  try
+    var Heights := '';
+    for var Mark in Pages[0].Marks do
+      if (Mark.Kind = rmCell) and (Mark.Bounds.Left > 20) then
+        Heights := Heights + Format('%.0f ', [Mark.Bounds.Height]);
+    Check('only the last row is higher', Heights.StartsWith('7 7 7 7 ') and (StrToInt(Trim(Heights.Substring(8))) > 7), Heights);
+  finally
+    Pages.Free;
+  end;
+
+  { wherever the page ends: whole, or on both pages with room for all of it }
+  for var Lines := 4 to 9 do
+  begin
+    Pages := Print(Lines, 12);
+    try
+      var Low: Double := 1000;
+      for var Page in Pages.Pages do
+        for var Mark in Page.Marks do
+          if (Mark.Kind = rmCell) and (Mark.Bounds.Left < 20) and Mark.Cell[0].Text.Contains('f') then
+            Low := Min(Low, Mark.Bounds.Height);
+      Check(Format('no part of it is too low, %d rows on a page', [Lines]), Low > 24, FloatToStr(Low));
+    finally
+      Pages.Free;
+    end;
+  end;
+end;
+
+type
+  { the application's own values }
+  TGiver = class
+    procedure Give(ASender: TObject; const AName: string; var AValue: Variant; var AHandled: Boolean);
+  end;
+
+procedure TGiver.Give(ASender: TObject; const AName: string; var AValue: Variant; var AHandled: Boolean);
+begin
+  AHandled := SameText(AName, 'company') or SameText(AName, 'b');
+  AValue := if SameText(AName, 'b') then Variant(100) else Variant('한빛');
+end;
+
+{ OnGetValue: asked for every name, and before the data }
+procedure CheckGivenValues;
+begin
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  var Giver := TGiver.Create;
+  try
+    Document.LoadFromText(Paper(10, '{''type'':''data'',''table'':''t'',''height'':5,''items'':[{''type'':''text'',''width'':60,''height'':5,' +
+      '''text'':''[company] [a] [b + 1]''}]}').Replace('''', '"'));
+    Rows.AddJson('{"t":[{"a":1,"b":2}]}');
+    var Engine := TReportEngine.Create(Document, Rows);
+    try
+      Engine.OnGetValue := Giver.Give;
+      var Pages := Engine.Run;
+      CheckText('the application''s values', Trim(Pages.ToText), '한빛 1 101');
+      Pages.Free;
+
+      Engine.OnGetValue := nil;
+      var Problem := '';
+      try
+        Engine.Run.Free;
+      except
+        on Error: Exception do
+          Problem := Error.Message;
+      end;
+      Check('nobody knows it', Problem.Contains('company'));
+    finally
+      Engine.Free;
+    end;
+  finally
+    Giver.Free;
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
+{ several items in a cell, wherever they were put }
+procedure CheckCellContent;
+const
+  Items = '''items'':[{''type'':''text'',''left'':1,''top'':1,''width'':28,''height'':7,''text'':''[n]'',''canGrow'':true},' +
+    '{''type'':''check'',''left'':2,''top'':8,''width'':4,''height'':4,''value'':''on''},' +
+    '{''type'':''text'',''left'':8,''top'':8,''width'':20,''height'':4,''text'':''동의''},' +
+    '{''type'':''line'',''left'':0,''top'':14,''width'':30,''height'':0},' +
+    '{''type'':''image'',''left'':2,''top'':15,''width'':10,''height'':10,''fit'':''stretch'',' +
+    '''data'':''iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==''}]';
+
+  function Table(const ARows, AData: string): TReportPages;
+  begin
+    Result := Run(Paper(20, '{''type'':''title'',''height'':20,''items'':[{''type'':''table'',''width'':60,''height'':10,''table'':''t'',' +
+      '''columns'':[1,1],''rows'':[' + ARows + ']}]}'), AData);
+  end;
+
+begin
+  var Pages := Table('{''cells'':[{''text'':''가'',' + Items + '},''b'']}', '{''t'':[{''n'':''홍길동'',''on'':true},{''n'':''김솔'',''on'':false}]}');
+  try
+    { a row for all that is in it, each at its place in its row }
+    var Said := '';
+    var Codes := '';
+    for var Mark in Pages[0].Marks do
+    begin
+      if (Mark.Kind = rmCell) and not (roExport in Mark.HiddenOn) then
+        Said := Said + Format('%s@%g,%g,%g ', [Mark.Cell[0].Text.Replace(#10, '/'), RoundTo(Mark.Bounds.Left, -2),
+          RoundTo(Mark.Bounds.Top, -2), RoundTo(Mark.Bounds.Height, -2)]);
+      if Mark.Kind = rmImage then
+        Codes := Codes + Format('%.0f,%.0f ', [Mark.Bounds.Left, Mark.Bounds.Top]);
+    end;
+    CheckText('what a cell with several items says', Said, '가/홍길동/☑ 동의@10,10,25 b@40,10,25 가/김솔/☐ 동의@10,35,25 b@40,35,25 ');
+    CheckText('a picture in each row', Codes, '12,25 12,50 ');
+    var Book := TMemoryStream.Create;
+    try
+      TReportExcel.SaveToStream(Pages, Book);
+      Check('and the file of cells', ArchiveText(Book).Contains('동의'));
+    finally
+      Book.Free;
+    end;
+  finally
+    Pages.Free;
+  end;
+
+  { a text in it that needs more room }
+  Pages := Table('{''cells'':[{''items'':[{''type'':''text'',''width'':30,''height'':5,''text'':''[n]'',''canGrow'':true},' +
+    '{''type'':''shape'',''top'':6,''width'':10,''height'':3}]},''b'']}', '{''t'':[{''n'':''a\nb\nc\nd''}]}');
+  try
+    var Height: Double := 0;
+    for var Mark in Pages[0].Marks do
+      if Mark.Kind = rmCell then
+        Height := Max(Height, Mark.Bounds.Height);
+    Check('the row grows for it', Height > 15);
+  finally
+    Pages.Free;
+  end;
+
+  var Document := TReportDocument.Create;
+  var Issues := TReportIssues.Create;
+  try
+    var Source := Paper(20, '{''type'':''title'',''height'':20,''items'':[{''type'':''table'',''width'':60,''height'':20,''columns'':[1,1],''rows'':[' +
+      '{''cells'':[{''item'':{''type'':''barcode'',''name'':''one'',''text'':''1''}},{''padding'':0,''item'':{''type'':''check'',''name'':''two''}}]},' +
+      '{''cells'':[''a'',{' + Items + '}]}]}]}').Replace('''', '"');
+    Document.LoadFromText(Source, Issues);
+    CheckText('read', Issues.ToText, '');
+    var Table2 := Document.Bands[0].Items[0] as TReportTableItem;
+    Check('all of them', Length(Document.Bands[0].EveryItem) = 8);
+    var Again := TReportDocument.Create;
+    try
+      Again.LoadFromText(Document.ToXml, Issues);
+      CheckText('the same from XML', Issues.ToText + Again.ToText, Document.ToText);
+    finally
+      Again.Free;
+    end;
+
+    { two items in one cell stand where they stood }
+    var Merged := Table2.MergeCells(Table2.Rows[0].Cells[0], Table2.Rows[0].Cells[1]);
+    var Places := '';
+    for var Item in Merged.Content.Items do
+      Places := Places + Format('%s@%g,%g,%g,%g ', [Item.Name, Item.Left, Item.Top, Item.Width, Item.Height]);
+    CheckText('two items merged', Places, 'one@0.8,0.8,28.4,8.4 two@30,2.5,5,5 ');
+    Check('none is its own', Merged.Item = nil);
+
+    Document.LoadFromText(Source.Replace('"line"', '"table"'), Issues);
+    Check('no table in a cell', Issues.ToText.Contains('items[3].type'));
+  finally
+    Issues.Free;
+    Document.Free;
+  end;
 end;
 
 { for the screen, for paper, for a file }
@@ -3459,6 +3654,8 @@ begin
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Filled := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
+  var Several := Copy(Text, 1, Pos('```', Text) - 1);
+  Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Monthly := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Grouped := Copy(Text, 1, Pos('```', Text) - 1);
@@ -3485,6 +3682,13 @@ begin
     finally
       TablePages.Free;
     end;
+  end;
+  TablePages := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':32,''items'':[' + Several + ']}]}',
+    '{''items'':[{''code'':''A1'',''name'':''연필'',''price'':1200,''photo'':''''}]}');
+  try
+    Check('help: several items in a cell', TablePages.ToText.Contains('연필'), TablePages.ToText);
+  finally
+    TablePages.Free;
   end;
   TablePages := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':21,''items'':[' + Monthly + ']}]}',
     '{''sales'':[{''name'':''연필'',''day'':''2026-02-03'',''amount'':1200},{''name'':''공책'',''day'':''2026-01-09'',''amount'':500},' +
@@ -4102,6 +4306,9 @@ begin
   Section('chart', CheckChart);
   Section('stamp', CheckStamp);
   Section('cell items', CheckCellItems);
+  Section('cell content', CheckCellContent);
+  Section('given values', CheckGivenValues);
+  Section('long merged', CheckLongMerged);
   Section('repeated columns', CheckRepeatedColumns);
   Section('show on', CheckShowOn);
   Section('cut rows', CheckCutRows);
