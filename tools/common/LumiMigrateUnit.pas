@@ -1510,13 +1510,6 @@ begin
   var Member := FTokens[AUse.Member].Text;
   var Subject := AUse.ClassName + '.' + Member;
   var IsSet := After(AUse.Member).IsWord(':=');
-  { the form gives the control a Style, and that wins }
-  if Among(Member, ['color', 'font']) and Assigned(FFacts) and (AUse.Owner >= 0) and FFacts.Styled.ContainsKey(FTokens[AUse.Owner].Lower) then
-  begin
-    if IsSet or After(AUse.Member).IsWord('.') then
-      Tell(mgCheck, AUse.Member, Subject, 'the control has a Style in the form, which wins over this');
-    Exit;
-  end;
   var Rule: TJsonObject := nil;
   var IsDropped := False;
   { a class that comes with the converter: its rules are for what a form says, or for what it has not }

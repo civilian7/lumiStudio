@@ -768,7 +768,7 @@ begin
   RegisterFormText(TInterposedForm, 'format 1' + LineEnding + 'form InterposedForm: TInterposedForm {' + LineEnding +
     '  Input: TEdit {' + LineEnding + '    Text = "x"' + LineEnding + '  }' + LineEnding + '}' + LineEnding,
     'Interposed.form');
-  var Made := TInterposedForm.CreateNew(nil);
+  var Made := TInterposedForm.Create(nil);
   try
     { the constructor loads the registered form }
     Chk.IsNotNull(Made.Input, 'the field is set');

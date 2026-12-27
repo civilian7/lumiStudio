@@ -56,7 +56,6 @@ begin
   inherited;
 
   FDispatcher := TLinkDispatcher.Create;
-  FGroupName := '';
 
   if not (csDesigning in ComponentState) then
     TLinkManager.Register(Self);
