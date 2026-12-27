@@ -1572,6 +1572,7 @@ type
   TCustomGrid = class(TCustomControl, IPrintable, IGridEditorHost, IEditTarget, IUndoTarget, IExportTarget,
     ILineSized)
   private
+    FTypedKeptBack: Boolean;   // 취소로 포커스가 떠나는 중 — 고치던 칸을 그대로 둔다
     { IPrintable — PreparePrint 가 계산해 두면 PrintPage 가 페이지마다 다시 쓴다. }
     FPrintLayoutF: TGridPrintLayoutF;
     FPrintTitle: string;
@@ -3088,6 +3089,13 @@ type
     function WantKeys: TWantKeys; override;
     { 칸 편집기가 스스로 받지 않는 Enter·Esc(날짜, 앱이 등록한 편집기)도 다른 칸처럼 확정·취소다 }
     function TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
+    function  HoldsTyped: Boolean; override;
+    procedure KeepBackTyped(AOn: Boolean); override;
+    procedure DropTyped; override;
+    { 편집기의 글이 열 때와 다른가 }
+    function  EditorChanged: Boolean;
+    { 레코드를 취소했다 — 고치던 칸도 버린다 }
+    procedure RecordCancelled;
     { 고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다. }
     function FinishEdit: Boolean; override;
     /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
@@ -12697,7 +12705,7 @@ var
   LOldValue, LNewValue: string;
   LAccepted: Boolean;
 begin
-  if not FEditing then
+  if not FEditing or (AAccept and FTypedKeptBack) then
     Exit;
 
   { 재진입 방지: EditorExit → HideEditor(True) 가 다시 호출되지 않도록 }
@@ -24101,6 +24109,43 @@ begin
   if Result then
   begin
     AReason := if FEditErrorText <> '' then FEditErrorText else SLangDef('grid.edit.invalid', '값이 올바르지 않습니다');
+  end;
+end;
+
+function TCustomGrid.HoldsTyped: Boolean;
+begin
+  Result := FEditing and not (csDestroying in ComponentState);
+end;
+
+function TCustomGrid.EditorChanged: Boolean;
+begin
+  Result := FEditing and Assigned(FActiveEditor);
+  if Result then
+  begin
+    var LAccepted := True;
+    var LText := FActiveEditor.GetValue(LAccepted);
+    Result := not LAccepted or not FEditInitialKnown or (LText <> FEditInitialValue);
+  end;
+end;
+
+procedure TCustomGrid.RecordCancelled;
+begin
+  if HoldsTyped and not EditorHasPopup then
+  begin
+    HideEditor(False);
+  end;
+end;
+
+procedure TCustomGrid.KeepBackTyped(AOn: Boolean);
+begin
+  FTypedKeptBack := AOn;
+end;
+
+procedure TCustomGrid.DropTyped;
+begin
+  if HoldsTyped then
+  begin
+    HideEditor(False);
   end;
 end;
 
