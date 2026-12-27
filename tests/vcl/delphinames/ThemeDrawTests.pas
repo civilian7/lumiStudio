@@ -49,6 +49,10 @@ type
     procedure DrawText_WithOptions;
     procedure FontColors_AreTheSystems;
     procedure ThemeChanged_OpensAgain;
+    { teGrid was not there (2026-12-27) }
+    procedure Grid_Colors;
+    procedure Grid_IsDrawn;
+    procedure Grid_Text;
   end;
 
 implementation
@@ -336,6 +340,63 @@ begin
   finally
     Form.Free;
   end;
+end;
+
+procedure TThemeDrawTests.Grid_Colors;
+
+  procedure Has(ADetail: TThemedGrid; ABorder, AFill, AText: TColor; const AWhat: string);
+  begin
+    var Details := StyleServices.GetElementDetails(ADetail);
+    Chk.IsTrue(Details.Element = teGrid, AWhat + ': class');
+    var Color: TColor;
+    Chk.IsTrue(StyleServices.GetElementColor(Details, ecBorderColor, Color), AWhat + ': a line');
+    Chk.AreEqual(Integer(ColorToRGB(ABorder)), Integer(Color), AWhat + ': its color');
+    Chk.IsTrue(StyleServices.GetElementColor(Details, ecFillColor, Color), AWhat + ': a ground');
+    Chk.AreEqual(Integer(ColorToRGB(AFill)), Integer(Color), AWhat + ': its color');
+    Chk.IsTrue(StyleServices.GetElementColor(Details, ecTextColor, Color), AWhat + ': a text');
+    Chk.AreEqual(Integer(ColorToRGB(AText)), Integer(Color), AWhat + ': its color');
+    Chk.IsFalse(StyleServices.GetElementColor(Details, ecGlowColor, Color), AWhat + ': no glow');
+    Chk.IsTrue(Color = clNone, AWhat + ': and no color for it');
+  end;
+
+begin
+  Has(tgCellNormal, clBtnFace, clWindow, clWindowText, 'cell');
+  Has(tgCellSelected, clBtnFace, clHighlight, clHighlightText, 'selected');
+  Has(tgCellRowSelectedRight, clBtnFace, clHighlight, clHighlightText, 'the row''s last');
+  Has(tgFixedCellNormal, clBtnShadow, clBtnFace, clBtnText, 'fixed');
+  Has(tgClassicCellSelected, clBtnFace, clHighlight, clHighlightText, 'classic');
+  Has(tgGradientFixedCellPressed, clBtnShadow, cl3DLight, clBtnText, 'gradient, fixed, pressed');
+  var Color: TColor;
+  Chk.IsFalse(StyleServices.GetElementColor(StyleServices.GetElementDetails(tgGridRoot), ecFillColor, Color), 'the grid itself');
+  Chk.IsFalse(StyleServices.DrawElement(FDrawn.Canvas.Handle, StyleServices.GetElementDetails(tgGridDontCare),
+    Rect(0, 0, 10, 10)), 'nor is it drawn');
+  Chk.IsTrue(StyleServices.Theme[teGrid] = 0, 'Windows has none');
+end;
+
+procedure TThemeDrawTests.Grid_IsDrawn;
+begin
+  var Details := StyleServices.GetElementDetails(tgCellSelected);
+  Chk.IsTrue(StyleServices.DrawElement(FDrawn.Canvas.Handle, Details, Rect(10, 5, 30, 15)), 'drawn');
+  Chk.AreEqual(200, Inked, 'the cell and nothing else');
+  Chk.AreEqual(Integer(ColorToRGB(clHighlight)), Integer(FDrawn.Canvas.Pixels[10, 5]), 'the ground');
+  Chk.AreEqual(Integer(ColorToRGB(clBtnFace)), Integer(FDrawn.Canvas.Pixels[29, 8]), 'the line right');
+  Chk.AreEqual(Integer(ColorToRGB(clBtnFace)), Integer(FDrawn.Canvas.Pixels[12, 14]), 'the line below');
+  Clear;
+  Chk.IsTrue(StyleServices.DrawElement(FDrawn.Canvas.Handle, Details, Rect(10, 5, 30, 15), Rect(0, 0, 15, 40)), 'clipped');
+  Chk.AreEqual(50, Inked, 'only in the clip');
+end;
+
+procedure TThemeDrawTests.Grid_Text;
+begin
+  var Details := StyleServices.GetElementDetails(tgCellNormal);
+  var Area: TRect;
+  Chk.IsTrue(StyleServices.GetTextExtent(FDrawn.Canvas.Handle, Details, 'Cell', [tfLeft], Area), 'measured');
+  Chk.IsTrue((Area.Width > 10) and (Area.Height > 8), Format('%d by %d', [Area.Width, Area.Height]));
+  Area := Rect(0, 0, 100, 40);
+  SetTextColor(FDrawn.Canvas.Handle, $123456);
+  Chk.IsTrue(StyleServices.DrawText(FDrawn.Canvas.Handle, Details, 'Cell', Area, [tfLeft]), 'drawn');
+  Chk.IsTrue(Inked > 20, 'letters');
+  Chk.AreEqual($123456, Integer(GetTextColor(FDrawn.Canvas.Handle)), 'the caller''s color is back');
 end;
 
 initialization

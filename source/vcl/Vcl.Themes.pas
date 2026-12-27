@@ -724,13 +724,14 @@ resourcestring
 
 
 type
-  { the classes of Windows' visual styles. Delphi's list goes on with ones only a VCL style file has (teGrid, teTextLabel,
-    teCategoryButtons...): Windows has no picture for them, so they are not here }
+  { the classes of Windows' visual styles, and teGrid: Windows has no picture for a grid, its cells are drawn here in the
+    system colors. Delphi's list goes on with ones only a VCL style file has (teTextLabel, teCategoryButtons...): they
+    are not here }
   TThemedElement = (
     teButton, teClock, teComboBox, teDatePicker, teEdit, teExplorerBar, teFlyOut, teHeader, teLink, teListView,
     teMenu, teMenuBand, teMonthCal, teNavigation, tePage, teProgress, teRebar, teScrollBar, teSpin, teStartPanel,
     teStatus, teTab, teTaskBand, teTaskBar, teTaskDialog, teTextStyle, teToolBar, teToolTip, teTrackBar,
-    teTrayNotify, teTreeview, teWindow);
+    teTrayNotify, teTreeview, teWindow, teGrid);
 
   { the parts of a button, a check box, a radio button and a group box }
   TThemedButton = (
@@ -936,6 +937,18 @@ type
     twFrameLeftSizingTemplate, twSmallFrameLeftSizingTemplate, twFrameRightSizingTemplate,
     twSmallFrameRightSizingTemplate, twFrameBottomSizingTemplate, twSmallFrameBottomSizingTemplate);
 
+  { a cell of a grid: GridCellColors has what each is drawn in. Gradient and Classic cells are drawn like the others.
+    Delphi's buttons in a cell and its row indicators (tgDropDownButton..., tgEllipsisButton..., tgIndicator...) are
+    pictures of a style file: they are not here }
+  TThemedGrid = (
+    tgGridDontCare, tgGridRoot,
+    tgCellNormal, tgCellSelected, tgCellRowSelectedLeft, tgCellRowSelectedCenter, tgCellRowSelectedRight,
+    tgFixedCellNormal, tgFixedCellHot, tgFixedCellPressed,
+    tgGradientCellNormal, tgGradientCellSelected, tgGradientCellRowSelectedLeft, tgGradientCellRowSelectedCenter,
+    tgGradientCellRowSelectedRight, tgGradientFixedCellNormal, tgGradientFixedCellHot, tgGradientFixedCellPressed,
+    tgClassicCellNormal, tgClassicCellSelected, tgClassicCellRowSelectedLeft, tgClassicCellRowSelectedCenter,
+    tgClassicCellRowSelectedRight, tgClassicFixedCellNormal, tgClassicFixedCellHot, tgClassicFixedCellPressed);
+
   { the texts GetStyleFontColor knows (Catgeory is how Delphi spells it) }
   TStyleFont = (
     sfButtonTextDisabled, sfButtonTextFocused, sfButtonTextHot, sfButtonTextNormal, sfButtonTextPressed,
@@ -990,7 +1003,8 @@ type
 
   { Delphi's way to the pictures of Windows' visual styles (uxtheme), for code that draws a control's parts itself with GDI.
     There are no VCL styles here - the platform's controls draw themselves, from the theme and the style sheets - so this
-    is always the system style, and what only a style file has is left out.
+    is always the system style, and what only a style file has is left out. The cells of a grid (teGrid) are the exception:
+    drawn in the system colors, with the visual styles off too.
 
     Sizes: controls measure and paint in 96 to the inch here (the platform scales the picture), so a DPI of 0 is 96. Pass
     the DPI when drawing for something else, a bitmap in the monitor's pixels say.
@@ -1011,6 +1025,7 @@ type
     function GetElementDetails(Detail: TThemedComboBox): TThemedElementDetails; overload;
     function GetElementDetails(Detail: TThemedEdit): TThemedElementDetails; overload;
     function GetElementDetails(Detail: TThemedExplorerBar): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedGrid): TThemedElementDetails; overload;
     function GetElementDetails(Detail: TThemedHeader): TThemedElementDetails; overload;
     function GetElementDetails(Detail: TThemedListview): TThemedElementDetails; overload;
     function GetElementDetails(Detail: TThemedMenu): TThemedElementDetails; overload;
@@ -3445,7 +3460,19 @@ const
     'BUTTON', 'CLOCK', 'COMBOBOX', 'DATEPICKER', 'EDIT', 'EXPLORERBAR', 'FLYOUT', 'HEADER', 'LINK', 'LISTVIEW',
     'MENU', 'MENUBAND', 'MONTHCAL', 'NAVIGATION', 'PAGE', 'PROGRESS', 'REBAR', 'SCROLLBAR', 'SPIN', 'STARTPANEL',
     'STATUS', 'TAB', 'TASKBAND', 'TASKBAR', 'TASKDIALOG', 'TEXTSTYLE', 'TOOLBAR', 'TOOLTIP', 'TRACKBAR',
-    'TRAYNOTIFY', 'TREEVIEW', 'WINDOW');
+    'TRAYNOTIFY', 'TREEVIEW', 'WINDOW', '');
+
+  { teGrid's own parts: a cell and a fixed one }
+  GridCellPart = 1;
+  GridFixedCellPart = 2;
+  GridParts: array[0..6] of TThemePartRow = (
+    (First: Ord(tgGridDontCare); Part: 0; State: 0),
+    (First: Ord(tgCellNormal); Part: GridCellPart; State: 1),
+    (First: Ord(tgFixedCellNormal); Part: GridFixedCellPart; State: 1),
+    (First: Ord(tgGradientCellNormal); Part: GridCellPart; State: 1),
+    (First: Ord(tgGradientFixedCellNormal); Part: GridFixedCellPart; State: 1),
+    (First: Ord(tgClassicCellNormal); Part: GridCellPart; State: 1),
+    (First: Ord(tgClassicFixedCellNormal); Part: GridFixedCellPart; State: 1));
   StyleFontColors: array[TStyleFont] of TColor = (
     clGrayText, clBtnText, clBtnText, clBtnText, clBtnText, clInactiveCaptionText, clCaptionText, clBtnText,
     clBtnText, clWindowText, clWindowText, clBtnText, clBtnText, clBtnText, clGrayText, clWindowText, clWindowText,
@@ -3462,6 +3489,24 @@ const
   { the properties of vssym32.h: TMT_BORDERCOLOR is the first color, the rest follow as TElementColor does }
   FirstThemeColor = 3801;
   ThemeMargins: array[TElementMargin] of Integer = (3601, 3602, 3603);
+
+type
+  { ecBorderColor, ecFillColor, ecTextColor }
+  TGridCellColors = array[ecBorderColor..ecTextColor] of TColor;
+
+const
+  { Delphi's documents do not say which colors its system style gives these states, and Windows has no such class: all of
+    them are chosen here, as a grid without a style looks. The line around a cell stays the same when it is selected. }
+  GridCellColors: array[1..5] of TGridCellColors = (
+    { normal } (clBtnFace, clWindow, clWindowText),
+    { selected } (clBtnFace, clHighlight, clHighlightText),
+    { selected with its row: left, center, right } (clBtnFace, clHighlight, clHighlightText),
+    (clBtnFace, clHighlight, clHighlightText),
+    (clBtnFace, clHighlight, clHighlightText));
+  GridFixedCellColors: array[1..3] of TGridCellColors = (
+    { normal } (clBtnShadow, clBtnFace, clBtnText),
+    { hot: brighter } (clBtnShadow, clBtnHighlight, clBtnText),
+    { pressed: darker } (clBtnShadow, cl3DLight, clBtnText));
 
 var
   SystemStyle: TCustomStyleServices;
@@ -3505,6 +3550,70 @@ begin
     end;
 end;
 
+{ a cell of teGrid: False for what is none (tgGridRoot) }
+function FindGridCell(const ADetails: TThemedElementDetails; out AColors: TGridCellColors): Boolean;
+begin
+  Result := False;
+  if ADetails.Element <> teGrid then
+    Exit;
+  if (ADetails.Part = GridCellPart) and (ADetails.State >= Low(GridCellColors)) and
+    (ADetails.State <= High(GridCellColors)) then
+  begin
+    AColors := GridCellColors[ADetails.State];
+    Result := True;
+  end
+  else if (ADetails.Part = GridFixedCellPart) and (ADetails.State >= Low(GridFixedCellColors)) and
+    (ADetails.State <= High(GridFixedCellColors)) then
+  begin
+    AColors := GridFixedCellColors[ADetails.State];
+    Result := True;
+  end;
+end;
+
+{ the ground, and the line right of it and below: the next cells bring theirs }
+function DrawGridCell(ADC: HDC; const ADetails: TThemedElementDetails; const R: TRect; AClipRect: PRect): Boolean;
+
+  procedure Fill(const AArea: TRect; AColor: TColor);
+  begin
+    var Shown := AArea;
+    if Assigned(AClipRect) then
+      Shown.Intersect(AClipRect^);
+    if Shown.IsEmpty then
+      Exit;
+    var Brush := CreateSolidBrush(ColorToRGB(AColor));
+    Winapi.Windows.FillRect(ADC, Shown, Brush);
+    DeleteObject(Brush);
+  end;
+
+begin
+  var Colors: TGridCellColors;
+  Result := FindGridCell(ADetails, Colors);
+  if not Result then
+    Exit;
+  Fill(Rect(R.Left, R.Top, R.Right - 1, R.Bottom - 1), Colors[ecFillColor]);
+  Fill(Rect(R.Right - 1, R.Top, R.Right, R.Bottom), Colors[ecBorderColor]);
+  Fill(Rect(R.Left, R.Bottom - 1, R.Right - 1, R.Bottom), Colors[ecBorderColor]);
+end;
+
+{ of the options the color; a shadow, a border and a glow are the visual styles' }
+function DrawGridCellText(ADC: HDC; const ADetails: TThemedElementDetails; const AText: string; var R: TRect;
+  AFlags: Cardinal; const AOptions: TStyleTextOptions): Boolean;
+begin
+  var Colors: TGridCellColors;
+  Result := FindGridCell(ADetails, Colors);
+  if not Result then
+    Exit;
+  var Before := SetTextColor(ADC,
+    ColorToRGB(if stfTextColor in AOptions.Flags then AOptions.TextColor else Colors[ecTextColor]));
+  var BeforeMode := SetBkMode(ADC, TRANSPARENT);
+  var Area := R;
+  Winapi.Windows.DrawText(ADC, PWideChar(AText), Length(AText), Area, AFlags and not DT_MODIFYSTRING);
+  SetBkMode(ADC, BeforeMode);
+  SetTextColor(ADC, Before);
+  if AFlags and DT_CALCRECT <> 0 then
+    R := Area;
+end;
+
 function TCustomStyleServices.IsAlways: Boolean;
 begin
   Result := True;
@@ -3529,6 +3638,9 @@ function TCustomStyleServices.GetThemeForDPI(Element: TThemedElement; DPI: Integ
 begin
   if DPI <= 0 then
     DPI := USER_DEFAULT_SCREEN_DPI;
+  { a grid has no class of Windows' }
+  if Element = teGrid then
+    Exit(0);
   EnterCriticalSection(OpenThemesLock);
   try
     for var Theme in OpenThemes do
@@ -3563,6 +3675,11 @@ end;
 function TCustomStyleServices.GetElementDetails(Detail: TThemedExplorerBar): TThemedElementDetails;
 begin
   Result := PartDetails(teExplorerBar, Ord(Detail), ExplorerBarParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedGrid): TThemedElementDetails;
+begin
+  Result := PartDetails(teGrid, Ord(Detail), GridParts);
 end;
 
 function TCustomStyleServices.GetElementDetails(Detail: TThemedHeader): TThemedElementDetails;
@@ -3638,6 +3755,8 @@ end;
 function TCustomStyleServices.DrawElement(DC: HDC; const Details: TThemedElementDetails; const R: TRect; ClipRect: PRect;
   DPI: Integer): Boolean;
 begin
+  if Details.Element = teGrid then
+    Exit(DrawGridCell(DC, Details, R, ClipRect));
   var Handle := ThemeForDPI[Details.Element, DPI];
   Result := (Handle <> 0) and Succeeded(DrawThemeBackground(Handle, DC, Details.Part, Details.State, R, ClipRect));
 end;
@@ -3660,6 +3779,8 @@ end;
 function DrawPartText(AHandle: HTHEME; ADC: HDC; const ADetails: TThemedElementDetails; const AText: string;
   var R: TRect; AFlags: Cardinal; const AOptions: TStyleTextOptions): Boolean;
 begin
+  if ADetails.Element = teGrid then
+    Exit(DrawGridCellText(ADC, ADetails, AText, R, AFlags, AOptions));
   if AHandle = 0 then
     Exit(False);
   var Drawn := Default(DTTOPTS);
@@ -3742,6 +3863,12 @@ function TCustomStyleServices.GetElementColor(const Details: TThemedElementDetai
   out AColor: TColor): Boolean;
 begin
   AColor := clNone;
+  var Colors: TGridCellColors;
+  if FindGridCell(Details, Colors) and (ElementColor in [ecBorderColor..ecTextColor]) then
+  begin
+    AColor := ColorToRGB(Colors[ElementColor]);
+    Exit(True);
+  end;
   var Handle := Theme[Details.Element];
   var Found: COLORREF;
   Result := (Handle <> 0) and
@@ -3805,6 +3932,9 @@ function TCustomStyleServices.GetTextExtent(DC: HDC; const Details: TThemedEleme
   Flags: TTextFormat; out ExtentRect: TRect; DPI: Integer): Boolean;
 begin
   ExtentRect := Default(TRect);
+  if Details.Element = teGrid then
+    Exit(DrawGridCellText(DC, Details, AText, ExtentRect, TextFormatFlags(Flags) or DT_CALCRECT,
+      Default(TStyleTextOptions)));
   var Handle := ThemeForDPI[Details.Element, DPI];
   Result := (Handle <> 0) and Succeeded(GetThemeTextExtent(Handle, DC, Details.Part, Details.State, PWideChar(AText),
     Length(AText), DRAW_TEXT_FORMAT(TextFormatFlags(Flags)), nil, ExtentRect));
