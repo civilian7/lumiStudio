@@ -1504,6 +1504,22 @@ begin
   end;
 end;
 
+{ 디자이너나 코드로 만들어 둔 숫자 필드가 있으면 그 필드의 타입으로 담는다. 필드는 제 타입의 버퍼로 읽고 쓴다: NUMERIC 열을
+  실수로 담고 TBCDField 로 읽으면 -1.25 가 -461506371814791.5776 이 되고, TFMTBCDField 로 고친 값은 틀린 수로 저장됐다. }
+function StoredTypeFor(AField: TField; AType: TFieldType): TFieldType;
+const
+  Whole = [ftSmallint, ftInteger, ftWord, ftLargeint, ftAutoInc, ftByte, ftShortint, ftLongWord];
+  Stored = [ftSmallint, ftInteger, ftLargeint, ftFloat, ftCurrency, ftBCD, ftFMTBcd, ftSingle];
+begin
+  Result := AType;
+  if (AField = nil) or (AField.FieldKind <> fkData) or not (AField.DataType in Stored) or not (AType in Whole + Stored) then
+    Exit;
+  // 짧은 정수 필드는 긴 정수의 버퍼에서도 제 값을 읽는다
+  if (AType in Whole) and (AField.DataType in [ftSmallint, ftInteger]) then
+    Exit;
+  Result := AField.DataType;
+end;
+
 { BLOB 이 든 컬럼인지 — 식(SELECT substr(content, 1, 10))에는 선언 타입이 없어 받은 값으로 안다. }
 function HasBlobColumn(AQR: TQueryResult; ACol: Integer): Boolean;
 begin
@@ -3594,7 +3610,7 @@ begin
               begin
                 ReadIntegerCell(LCell, LValues[LSchemaIdx]);
               end;
-            ftFloat, ftCurrency, ftBCD:
+            ftFloat, ftCurrency, ftBCD, ftSingle:
               begin
                 ReadNumberCell(LCell, SchemaDefs[LSchemaIdx].DataType, LFS, LValues[LSchemaIdx]);
               end;
@@ -3690,6 +3706,8 @@ begin
         Break;
       end;
     end;
+
+    LFt := StoredTypeFor(FindField(LFieldName), LFt);
 
     if (LFt = ftString) and HasBlobColumn(AQR, I) then
     begin
@@ -5333,7 +5351,7 @@ begin
           begin
             ReadIntegerCell(LCell, LRow[LSchemaIdx]);
           end;
-        ftFloat, ftCurrency, ftBCD:
+        ftFloat, ftCurrency, ftBCD, ftSingle:
           begin
             ReadNumberCell(LCell, SchemaDefs[LSchemaIdx].DataType, LFS, LRow[LSchemaIdx]);
           end;

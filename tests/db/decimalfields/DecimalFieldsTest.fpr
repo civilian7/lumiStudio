@@ -9,7 +9,8 @@ program DecimalFieldsTest;
 uses
   LumiTests,
   AsDecimalTests,
-  SqliteNumberTests;
+  SqliteNumberTests,
+  PersistentFieldTests;
 {$ENDREGION}
 
 begin
