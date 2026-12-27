@@ -181,9 +181,11 @@ type
   { Delphi's (Vcl.GraphUtil), for code that names it: no routine here takes it }
   TGradientDirection = (gdHorizontal, gdVertical);
   EInvalidGraphic = class(Exception);
+  TBitmap = class;
 
   TBrush = class(TPersistent)
   private
+    FBitmap: TBitmap;
     FColor: TColor;
     FStyle: TBrushStyle;
     FHandle: HBRUSH;
@@ -193,10 +195,22 @@ type
     function GetHandle: HBRUSH;
     procedure SetHandle(AValue: HBRUSH);
     procedure Changed;
+    procedure SetBitmap(AValue: TBitmap);
+    { Bitmap is this one from now on, and it knows that the brush uses it; nothing else changes }
+    procedure UseBitmap(AValue: TBitmap);
+    { the GDI brush goes; the next use makes it again }
+    procedure DropHandle;
   public
     constructor Create;
     destructor Destroy; override;
     procedure Assign(Source: TPersistent); override;
+    { Delphi's: the brush fills with this picture, repeated in both directions from the canvas' upper left corner
+      (whatever its size). It is the caller's: the brush only points at it. A bitmap freed while a brush uses it is
+      nil here from then on. The picture is taken when the brush is next used after the bitmap changed; what is
+      written through ScanLine is seen when Bitmap is set again. An empty bitmap: Color and Style are used.
+      Color and Style set behind it do not end the pattern (a monochrome one is drawn in the font's color and
+      Color), but bsClear fills nothing. nil: Color and Style again }
+    property Bitmap: TBitmap read FBitmap write SetBitmap;
     { written (Delphi's): the brush is the handle's from then on (Color and Style are read from it; a pattern
       brush stays what it is), deleted when the brush changes or goes }
     property Handle: HBRUSH read GetHandle write SetHandle;
@@ -236,7 +250,6 @@ type
   end;
 
   TGraphic = class;
-  TBitmap = class;
 
   { a GDI device context with Delphi's drawing methods }
   TCanvas = class(TPersistent)
@@ -375,6 +388,12 @@ type
     FTransparentMode: TTransparentMode;
     FPalette: HPALETTE;
     FHandleType: TBitmapHandleType;
+    { the brushes that fill with this bitmap (TBrush.Bitmap); under BrushesLock }
+    FBrushes: array of TBrush;
+    { the picture is another one: the brushes make their GDI brush again }
+    procedure RenewBrushes;
+    { the bitmap goes: no brush points at it any more }
+    procedure LeaveBrushes;
     procedure Rebuild;
     procedure FreeImage;
     function GetCanvas: TCanvas;
@@ -393,6 +412,7 @@ type
     { the bits of a monochrome bitmap as a file has them (rows of 32 bits, the lowest first) }
     function MonochromeBits: TBytes;
   protected
+    procedure Changed(Sender: TObject); override;
     function GetWidth: Integer; override;
     function GetHeight: Integer; override;
     procedure SetWidth(AValue: Integer); override;
@@ -534,6 +554,11 @@ uses
   Vcl.FormFile,
   { a TColor property as JSON ("#RRGGBB"): registered with whatever has one }
   Vcl.ObjectJsonTypes;
+
+var
+  { TBitmap.FBrushes: a bitmap and the brushes that use it may belong to different threads' canvases (zero is an open
+    lock) }
+  BrushesLock: SRWLOCK;
 
 threadvar
   PaintFrameDC: HDC;
@@ -985,18 +1010,23 @@ end;
 
 destructor TBrush.Destroy;
 begin
-  if FHandle <> 0 then
-    DeleteObject(FHandle);
+  UseBitmap(nil);
+  DropHandle;
   inherited Destroy;
 end;
 
-procedure TBrush.Changed;
+procedure TBrush.DropHandle;
 begin
   if FHandle <> 0 then
   begin
     DeleteObject(FHandle);
     FHandle := 0;
   end;
+end;
+
+procedure TBrush.Changed;
+begin
+  DropHandle;
   if Assigned(FOnChange) then
     FOnChange(Self);
 end;
@@ -1019,11 +1049,43 @@ begin
   end;
 end;
 
+procedure TBrush.UseBitmap(AValue: TBitmap);
+begin
+  if FBitmap = AValue then
+    Exit;
+  AcquireSRWLockExclusive(BrushesLock);
+  try
+    if Assigned(FBitmap) then
+      for var I := High(FBitmap.FBrushes) downto 0 do
+        if FBitmap.FBrushes[I] = Self then
+          Delete(FBitmap.FBrushes, I, 1);
+    FBitmap := AValue;
+    if Assigned(AValue) then
+      AValue.FBrushes := AValue.FBrushes + [Self];
+  finally
+    ReleaseSRWLockExclusive(BrushesLock);
+  end;
+end;
+
+{ also with the bitmap it has: its picture is read again }
+procedure TBrush.SetBitmap(AValue: TBitmap);
+begin
+  if (AValue = nil) and (FBitmap = nil) then
+    Exit;
+  UseBitmap(AValue);
+  { a brush that was clear fills with the picture it is given }
+  if Assigned(AValue) and (FStyle = bsClear) then
+    FStyle := bsSolid;
+  Changed;
+end;
+
 function TBrush.GetHandle: HBRUSH;
 const
   Hatches: array[bsHorizontal..bsDiagCross] of Integer = (HS_HORIZONTAL, HS_VERTICAL, HS_FDIAGONAL,
     HS_BDIAGONAL, HS_CROSS, HS_DIAGCROSS);
 begin
+  if (FHandle = 0) and Assigned(FBitmap) and not FBitmap.Empty and (FStyle <> bsClear) then
+    FHandle := CreatePatternBrush(FBitmap.Handle);
   if FHandle = 0 then
     FHandle := case FStyle of
       bsClear: GetStockObject(NULL_BRUSH);
@@ -1038,8 +1100,8 @@ var
 begin
   if AValue = FHandle then
     Exit;
-  if FHandle <> 0 then
-    DeleteObject(FHandle);
+  UseBitmap(nil);
+  DropHandle;
   FHandle := AValue;
   if (AValue <> 0) and (GetObject(AValue, SizeOf(Info), @Info) = SizeOf(Info)) then
     case Info.lbStyle of
@@ -1076,6 +1138,7 @@ begin
   begin
     FColor := TBrush(Source).FColor;
     FStyle := TBrush(Source).FStyle;
+    UseBitmap(TBrush(Source).FBitmap);
     Changed;
   end
   else
@@ -1635,11 +1698,49 @@ end;
 
 destructor TBitmap.Destroy;
 begin
+  LeaveBrushes;
   FreeImage;
   FCanvas.Free;
   if FPalette <> 0 then
     DeleteObject(FPalette);
   inherited Destroy;
+end;
+
+procedure TBitmap.RenewBrushes;
+begin
+  if FBrushes = nil then
+    Exit;
+  AcquireSRWLockExclusive(BrushesLock);
+  try
+    { their OnChange is not called: a bitmap that is the pattern of its own canvas would change for ever }
+    for var Brush in FBrushes do
+      Brush.DropHandle;
+  finally
+    ReleaseSRWLockExclusive(BrushesLock);
+  end;
+end;
+
+procedure TBitmap.LeaveBrushes;
+begin
+  if FBrushes = nil then
+    Exit;
+  AcquireSRWLockExclusive(BrushesLock);
+  try
+    for var Brush in FBrushes do
+    begin
+      Brush.DropHandle;
+      Brush.FBitmap := nil;
+    end;
+    FBrushes := nil;
+  finally
+    ReleaseSRWLockExclusive(BrushesLock);
+  end;
+end;
+
+procedure TBitmap.Changed(Sender: TObject);
+begin
+  RenewBrushes;
+  inherited Changed(Sender);
 end;
 
 function TBitmap.BytesPerPixel: Integer;
@@ -1715,6 +1816,8 @@ begin
     DeleteObject(OldDIB);
   if Assigned(FCanvas) then
     FCanvas.Handle := FDC;
+  { not every change of the format tells it with Changed }
+  RenewBrushes;
 end;
 
 function TBitmap.GetCanvas: TCanvas;

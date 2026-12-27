@@ -15,6 +15,7 @@ uses
   SystemNamesTests,
   SmallNamesTests,
   CheckBoxTests,
+  BrushBitmapTests,
   GridEditorTests,
   GridMovingTests;
 {$ENDREGION}
