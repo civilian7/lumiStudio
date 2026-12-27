@@ -1,144 +1,100 @@
 unit Vcl.Menus;
 
-{ Shortcut values and their text ("Ctrl+S"), and the '&' hotkey of a caption. The menus themselves are
-  Vcl.Bar's (TMenuBar, TPopupMenu, TMenuItem): there is one of each name. }
+{ Delphi's names of Vcl.Menus: the menus are Vcl.Bar's (TMenuItem, TPopupMenu, and TMenuBar for a TMainMenu - there is one
+  class of each name), the shortcuts Vcl.ShortCuts', and the functions that make items in code (NewItem, NewLine ...). }
 
 interface
 
+{$REGION 'uses'}
 uses
-  Winapi.Windows, SysUtils, Classes;
+  System.SysUtils,
+  System.Classes,
+  Vcl.Bar,
+  export Vcl.ShortCuts;
+{$ENDREGION}
 
 type
-  TShortCut = Classes.TShortCut;
+  TMenuItem = Vcl.Bar.TMenuItem;
+  TMenuItems = Vcl.Bar.TMenuItems;
+  TPopupMenu = Vcl.Bar.TPopupMenu;
+  TMenuBar = Vcl.Bar.TMenuBar;
+  TPopupAlignment = (paLeft, paRight, paCenter);
 
-const
-  scShift = $2000;
-  scCtrl = $4000;
-  scAlt = $8000;
-  scNone = 0;
-  cHotkeyPrefix = '&';
-  cLineCaption = '-';
-
-function ShortCut(Key: Word; Shift: TShiftState): TShortCut;
-procedure ShortCutToKey(ShortCut: TShortCut; var Key: Word; var Shift: TShiftState);
-function ShortCutToText(ShortCut: TShortCut): string;
-function TextToShortCut(Text: string): TShortCut;
-function StripHotkey(const Text: string): string;
-function GetHotkey(const Text: string): string;
+{ An item of no menu yet: add it to one (Items.Add), which owns it from then on - before that it is the caller's to free.
+  Delphi's parameters; HelpCtx is kept, as TMenuItem.HelpContext is. }
+function NewItem(const ACaption: string; AShortCut: TShortCut; AChecked, AEnabled: Boolean; AOnClick: TNotifyEvent;
+  AHelpCtx: THelpContext; const AName: string): TMenuItem;
+{ a separator }
+function NewLine: TMenuItem;
+{ an item with AItems below it }
+function NewSubMenu(const ACaption: string; AHelpCtx: THelpContext; const AName: string; const AItems: array of TMenuItem;
+  AEnabled: Boolean = True): TMenuItem;
+{ a menu bar with AItems. It is a control here: on AOwner when that is a form (or another control that holds controls), else
+  its Parent is still to be set }
+function NewMenu(AOwner: TComponent; const AName: string; const AItems: array of TMenuItem): TMenuBar;
+{ a popup menu with AItems. Only paLeft and AAutoPopup True: a menu here opens to the right of the point it is given and
+  always answers the right button of the control it is set on; EArgumentException for anything else, not another menu than
+  the one asked for }
+function NewPopupMenu(AOwner: TComponent; const AName: string; AAlignment: TPopupAlignment; AAutoPopup: Boolean;
+  const AItems: array of TMenuItem): TPopupMenu;
 
 implementation
 
-{ ---- shortcuts ---- }
+{$REGION 'uses'}
+uses
+  Vcl.Base.Controls;
+{$ENDREGION}
 
-function ShortCut(Key: Word; Shift: TShiftState): TShortCut;
+procedure AddItems(ATarget: TMenuItems; const AItems: array of TMenuItem);
 begin
-  Result := 0;
-  if Hi(Key) <> 0 then
-    Exit;
-  Result := Key;
-  if ssShift in Shift then Inc(Result, scShift);
-  if ssCtrl in Shift then Inc(Result, scCtrl);
-  if ssAlt in Shift then Inc(Result, scAlt);
+  for var Item in AItems do
+    ATarget.Add(Item);
 end;
 
-procedure ShortCutToKey(ShortCut: TShortCut; var Key: Word; var Shift: TShiftState);
+function NewItem(const ACaption: string; AShortCut: TShortCut; AChecked, AEnabled: Boolean; AOnClick: TNotifyEvent;
+  AHelpCtx: THelpContext; const AName: string): TMenuItem;
 begin
-  Key := ShortCut and not (scShift + scCtrl + scAlt);
-  Shift := [];
-  if ShortCut and scShift <> 0 then Include(Shift, ssShift);
-  if ShortCut and scCtrl <> 0 then Include(Shift, ssCtrl);
-  if ShortCut and scAlt <> 0 then Include(Shift, ssAlt);
+  Result := TMenuItem.Create(nil);
+  Result.Caption := ACaption;
+  Result.Shortcut := ShortCutToText(AShortCut);
+  Result.Checked := AChecked;
+  Result.Enabled := AEnabled;
+  Result.OnClick := AOnClick;
+  Result.HelpContext := AHelpCtx;
+  Result.Name := AName;
 end;
 
-type
-  TKeyName = record
-    Key: Word;
-    Name: string;
-  end;
-
-const
-  { the English names Delphi writes (its unlocalized resource strings); Pause and ScrollLock as TKeyCaptureEdit does }
-  KeyNames: array[0..26] of TKeyName = (
-    (Key: VK_BACK; Name: 'BkSp'), (Key: VK_TAB; Name: 'Tab'), (Key: VK_RETURN; Name: 'Enter'),
-    (Key: VK_ESCAPE; Name: 'Esc'), (Key: VK_SPACE; Name: 'Space'), (Key: VK_PRIOR; Name: 'PgUp'),
-    (Key: VK_NEXT; Name: 'PgDn'), (Key: VK_END; Name: 'End'), (Key: VK_HOME; Name: 'Home'),
-    (Key: VK_LEFT; Name: 'Left'), (Key: VK_UP; Name: 'Up'), (Key: VK_RIGHT; Name: 'Right'),
-    (Key: VK_DOWN; Name: 'Down'), (Key: VK_INSERT; Name: 'Ins'), (Key: VK_DELETE; Name: 'Del'),
-    (Key: VK_ADD; Name: 'Num +'), (Key: VK_SUBTRACT; Name: 'Num -'), (Key: VK_MULTIPLY; Name: 'Num *'),
-    (Key: VK_DIVIDE; Name: 'Num /'), (Key: VK_OEM_PLUS; Name: '+'), (Key: VK_OEM_MINUS; Name: '-'),
-    (Key: VK_OEM_COMMA; Name: ','), (Key: VK_OEM_PERIOD; Name: '.'), (Key: VK_OEM_2; Name: '/'),
-    (Key: VK_OEM_1; Name: ';'), (Key: VK_PAUSE; Name: 'Pause'), (Key: VK_SCROLL; Name: 'ScrollLock'));
-
-function KeyText(AKey: Word): string;
+function NewLine: TMenuItem;
 begin
-  for var Entry in KeyNames do
-    if Entry.Key = AKey then
-      Exit(Entry.Name);
-  case AKey of
-    Ord('0')..Ord('9'), Ord('A')..Ord('Z'): Result := Char(AKey);
-    VK_F1..VK_F24: Result := 'F' + IntToStr(AKey - VK_F1 + 1);
-    VK_NUMPAD0..VK_NUMPAD9: Result := 'Num ' + IntToStr(AKey - VK_NUMPAD0);
-  else
-    Result := '';
-  end;
+  Result := TMenuItem.Create(nil);
+  Result.Caption := cLineCaption;
 end;
 
-function ShortCutToText(ShortCut: TShortCut): string;
+function NewSubMenu(const ACaption: string; AHelpCtx: THelpContext; const AName: string; const AItems: array of TMenuItem;
+  AEnabled: Boolean): TMenuItem;
 begin
-  var Name := KeyText(ShortCut and $FF);
-  if Name = '' then
-    Exit('');
-  Result := '';
-  if ShortCut and scShift <> 0 then Result := Result + 'Shift+';
-  if ShortCut and scCtrl <> 0 then Result := Result + 'Ctrl+';
-  if ShortCut and scAlt <> 0 then Result := Result + 'Alt+';
-  Result := Result + Name;
+  Result := NewItem(ACaption, scNone, False, AEnabled, nil, AHelpCtx, AName);
+  AddItems(Result.Items, AItems);
 end;
 
-function TextToShortCut(Text: string): TShortCut;
-
-  function TakePrefix(const APrefix: string): Boolean;
-  begin
-    Result := SameText(Copy(Text, 1, Length(APrefix)), APrefix);
-    if Result then
-      System.Delete(Text, 1, Length(APrefix));
-  end;
-
+function NewMenu(AOwner: TComponent; const AName: string; const AItems: array of TMenuItem): TMenuBar;
 begin
-  Result := 0;
-  var Modifiers: TShortCut := 0;
-  Text := Trim(Text);
-  while True do
-    if TakePrefix('Shift+') then Modifiers := Modifiers or scShift
-    else if TakePrefix('Ctrl+') then Modifiers := Modifiers or scCtrl
-    else if TakePrefix('Alt+') then Modifiers := Modifiers or scAlt
-    else Break;
-  if Text = '' then
-    Exit;
-  for var Key: Word := 1 to 255 do
-    if SameText(KeyText(Key), Text) then
-      Exit(Key or Modifiers);
+  Result := TMenuBar.Create(AOwner);
+  Result.Name := AName;
+  if AOwner is Vcl.Base.Controls.TWinControl then
+    Result.Parent := Vcl.Base.Controls.TWinControl(AOwner);
+  AddItems(Result.Items, AItems);
 end;
 
-function StripHotkey(const Text: string): string;
+function NewPopupMenu(AOwner: TComponent; const AName: string; AAlignment: TPopupAlignment; AAutoPopup: Boolean;
+  const AItems: array of TMenuItem): TPopupMenu;
 begin
-  Result := '';
-  var Index := 1;
-  while Index <= Length(Text) do
-  begin
-    if (Text[Index] = cHotkeyPrefix) and (Index < Length(Text)) then
-      Inc(Index);
-    Result := Result + Text[Index];
-    Inc(Index);
-  end;
-end;
+  if (AAlignment <> paLeft) or not AAutoPopup then
+    raise EArgumentException.CreateFmt('NewPopupMenu(%s): only paLeft with AutoPopup True is supported', [AName]);
 
-function GetHotkey(const Text: string): string;
-begin
-  Result := '';
-  for var Index := 1 to Length(Text) - 1 do
-    if (Text[Index] = cHotkeyPrefix) and (Text[Index + 1] <> cHotkeyPrefix) then
-      Exit(AnsiUpperCase(Text[Index + 1]));
+  Result := TPopupMenu.Create(AOwner);
+  Result.Name := AName;
+  AddItems(Result.Items, AItems);
 end;
 
 end.

@@ -251,7 +251,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  Vcl.Menus,      { scCtrl, TextToShortCut }
+  Vcl.ShortCuts,      { scCtrl, TextToShortCut }
   Vcl.WinForms,   { KeyDataToShiftState }
   Vcl.Style,
   Vcl.UIAutomation,

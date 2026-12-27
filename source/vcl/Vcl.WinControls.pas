@@ -545,6 +545,7 @@ type
     odNoAccel, odNoFocusRect, odReserved1, odReserved2, odComboBoxEdit);
   TOwnerDrawState = set of TOwnerDrawStateKind;
   TMeasureItemEvent = procedure(Control: TWinControl; Index: Integer; var Height: Integer) of object;
+  TDrawItemEvent = procedure(Control: TWinControl; Index: Integer; Rect: TRect; State: TOwnerDrawState) of object;
   { Delphi's Vcl.StdCtrls.TEllipsisPosition (a label's EllipsisPosition) }
   TEllipsisPosition = (epNone, epPathEllipsis, epEndEllipsis, epWordEllipsis);
   { Delphi's docking: declared for a ported library that names it. The platform docks with its own panels

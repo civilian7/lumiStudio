@@ -2069,7 +2069,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Vcl.Menus,
+  Vcl.ShortCuts,
   Vcl.Bar.Popup,
   Vcl.Color,
   Vcl.ColorButton,

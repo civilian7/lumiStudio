@@ -189,15 +189,22 @@ type
     /// <summary>직접 입력 + 목록 선택(기본). VCL <c>csDropDown</c> 에 대응.</summary>
     cbsDropDown,
     /// <summary>목록에서 고르기만 한다. VCL <c>csDropDownList</c> 에 대응.</summary>
-    cbsDropDownList
+    cbsDropDownList,
+    /// <summary>
+    ///   목록에서 고르기만 하고 항목은 앱이 그린다(<see cref="TCustomComboBox.DrawItem"/>). VCL <c>csOwnerDrawFixed</c>.
+    /// </summary>
+    cbsOwnerDrawFixed,
+    /// <summary>
+    ///   <c>cbsOwnerDrawFixed</c> 와 같되 줄마다 높이를 묻는다(<see cref="TCustomComboBox.MeasureItem"/>).
+    ///   VCL <c>csOwnerDrawVariable</c>.
+    /// </summary>
+    cbsOwnerDrawVariable
   );
 
   /// <summary>델파이 <c>Vcl.StdCtrls.TComboBoxStyle</c> — <see cref="TComboStyle"/> 과 <b>같은 타입</b>이다.</summary>
   /// <remarks>
-  ///   옮겨 온 코드의 <c>Combo.Style := csDropDownList</c> 가 그대로 되도록 아래 두 이름을 함께 둔다.
-  ///   주의: <c>csSimple</c>·<c>csOwnerDrawFixed</c>·<c>csOwnerDrawVariable</c> 은 <b>일부러 없다</b> — 늘 펼친 목록은
-  ///   이 콤보에 없고, 직접 그리기는 <c>Style</c> 이 아니라 <c>OwnerDraw</c>·<c>OnDrawItem</c> 으로 켠다(값 하나로
-  ///   옮길 수 없다).
+  ///   옮겨 온 코드의 <c>Combo.Style := csDropDownList</c> 가 그대로 되도록 아래 이름들을 함께 둔다.
+  ///   주의: <c>csSimple</c> 은 <b>일부러 없다</b> — 늘 펼친 목록은 이 콤보에 없다.
   /// </remarks>
   TComboBoxStyle = TComboStyle;
 
@@ -206,6 +213,10 @@ const
   csDropDown = cbsDropDown;
   /// <summary>델파이 이름 — <c>cbsDropDownList</c>.</summary>
   csDropDownList = cbsDropDownList;
+  /// <summary>델파이 이름 — <c>cbsOwnerDrawFixed</c>.</summary>
+  csOwnerDrawFixed = cbsOwnerDrawFixed;
+  /// <summary>델파이 이름 — <c>cbsOwnerDrawVariable</c>.</summary>
+  csOwnerDrawVariable = cbsOwnerDrawVariable;
 
 type
 
@@ -239,8 +250,8 @@ type
 
     FOwnerDraw: Boolean;
 
-    FOnDrawItem: TComboDrawItemEvent;
-    FOnMeasureItem: TMeasureItemEvent;   // 델파이 호환 — 값만 보관
+    FOnOwnerDrawItem: TDrawItemEvent;
+    FOnMeasureItem: TMeasureItemEvent;
     FOnDropDown: TComboDropDownEvent;
 
     /// <summary>내장 목록에서 고른 항목을 에디트에 적고 팝업을 닫는다.</summary>
@@ -256,7 +267,12 @@ type
     function  GetSorted: Boolean;
     procedure SetSorted(AValue: Boolean);
     procedure SetDropDownColumns(AValue: TStringList);
-    procedure SetStyle(AValue: TComboStyle);
+    /// <summary>고르기 전용인가 — <c>cbsDropDown</c> 이 아닌 모든 방식.</summary>
+    function  PicksOnly: Boolean;
+    /// <summary>항목을 <see cref="DrawItem"/> 이 그리는 방식인가.</summary>
+    function  OwnerDrawStyle: Boolean;
+    /// <summary>칸이나 목록의 한 줄을 GDI 로 그려(<see cref="DrawItem"/>) D2D 면에 얹는다.</summary>
+    procedure PaintOwnerItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect; AState: TOwnerDrawState);
     procedure SetDropDownItemHeight(AValue: Integer);
     function  GetCount: Integer;
     function  GetItem(AIndex: Integer): TComboItemInfo;
@@ -276,18 +292,51 @@ type
     ///   FItems 로 FListBox 를 채우고(필터 적용) 팝업 높이를 계산합니다.
     ///   팝업이 이미 열려 있으면 그 자리에서 높이까지 반영합니다.
     /// </summary>
+    /// <param name="AOpening">목록을 여는 길이다 — <see cref="DropDown"/> 을 부른다. 아니면 이벤트만 낸다.</param>
     /// <returns>표시할 항목이 하나라도 있으면 True.</returns>
-    function  PopulateList: Boolean;
+    function  PopulateList(AOpening: Boolean = False): Boolean;
     procedure SetSelectedValue(const AValue: string);
     procedure ReplaceItems(const AItems: TJsonListItems);
   protected
+    { 공개하는 클래스가 OnDrawItem 이라는 이름으로 낸다(TComboBox, TDbComboBox) }
+    FOnPaintItem: TComboDrawItemEvent;
     { ---- 델파이 TComboBox 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
     /// <summary>목록 한 줄의 높이 — <see cref="DropDownItemHeight"/> 의 델파이 이름(96DPI 논리 px, 0 = 기본).</summary>
     property ItemHeight: Integer read FDropDownItemHeight write SetDropDownItemHeight stored False;
     /// <summary>
-    ///   값만 보관한다 — 줄 높이는 <c>ItemHeight</c> 하나로 정해지고, 항목마다 높이를 묻지 않는다.
+    ///   줄의 높이를 정한다 — <c>Style</c> 이 <c>csOwnerDrawVariable</c> 일 때 목록을 펼칠 때마다 항목마다 난다.
+    ///   <c>Height</c> 에는 <c>ItemHeight</c>(정하지 않았으면 목록의 기본)가 들어온다.
     /// </summary>
     property OnMeasureItem: TMeasureItemEvent read FOnMeasureItem write FOnMeasureItem;
+    /// <summary>
+    ///   델파이 타입의 그리기 이벤트 — <see cref="DrawItem"/> 이 부른다. <see cref="TComboBox"/> 는 같은 이름으로
+    ///   D2D 캔버스를 받는 이벤트를 공개하므로, 거기서는 이것이 <c>OnOwnerDrawItem</c> 이다.
+    /// </summary>
+    property OnDrawItem: TDrawItemEvent read FOnOwnerDrawItem write FOnOwnerDrawItem;
+    procedure SetStyle(AValue: TComboStyle); virtual;
+    /// <summary>목록이 열리기 직전, 여는 한 번에 한 번 — 기본은 <see cref="OnDropDown"/> 을 낸다.</summary>
+    /// <remarks>
+    ///   여기서 <c>Items</c> 를 채우면 그것이 펼쳐진다. 열린 채로 타이핑해 목록을 다시 거를 때는 이벤트만 난다.
+    /// </remarks>
+    procedure DropDown; virtual;
+    /// <summary>펼칠 높이를 정한다 — 앞의 <see cref="DropDownCount"/> 줄이 보이는 높이. 목록을 채운 뒤에 불린다.</summary>
+    procedure AdjustDropDown; virtual;
+    /// <summary>
+    ///   <c>csOwnerDrawFixed</c>·<c>csOwnerDrawVariable</c> 의 항목 하나를 <c>Canvas</c>(GDI)에 그린다 — 델파이와 같다.
+    ///   기본은 <see cref="OnDrawItem"/> 을 내고, 핸들러가 없으면 바탕을 칠하고 글자를 쓴다.
+    /// </summary>
+    /// <param name="ARect">그릴 자리. 96DPI 논리 px 이고 화면 배율은 캔버스가 곱한다 — 글자도 배율대로 또렷하다.</param>
+    /// <param name="AState">
+    ///   펼친 목록에서 지금 줄은 <c>odSelected</c>·<c>odFocused</c>. 닫힌 칸은 늘 <c>odComboBoxEdit</c> 이고, 포커스가 있고
+    ///   목록이 닫혀 있으면 거기에 <c>odSelected</c>·<c>odFocused</c> 가 더해진다. 쓸 수 없으면 <c>odDisabled</c>.
+    /// </param>
+    /// <remarks>
+    ///   부르기 전에 캔버스의 글꼴과 붓을 콤보의 것으로, <c>odSelected</c> 면 <c>clHighlight</c>·<c>clHighlightText</c> 로
+    ///   맞춰 둔다. <c>odFocused</c> 면 그린 뒤에 포커스 점선을 겹친다. 고른 항목이 없는 칸은 바탕만 칠하고 부르지 않는다.
+    /// </remarks>
+    procedure DrawItem(AIndex: Integer; ARect: TRect; AState: TOwnerDrawState); virtual;
+    /// <summary><c>csOwnerDrawVariable</c> 에서 항목 하나의 높이를 묻는다. 기본은 <see cref="OnMeasureItem"/> 을 낸다.</summary>
+    procedure MeasureItem(AIndex: Integer; var AHeight: Integer); virtual;
     /// <summary>
     ///   드롭다운 목록에 항목이 추가될 때마다 호출됩니다(ShowDropdown 채우기 중).
     ///   서브클래스가 항목별 표시(예: FontName)를 설정하도록 override 합니다. 기본은 no-op.
@@ -611,10 +660,6 @@ type
     /// </remarks>
     property OwnerDraw: Boolean read FOwnerDraw write SetOwnerDraw default False;
     /// <summary>
-    ///   드롭다운 목록과 닫힌 칸의 항목을 직접 그리는 핸들러.
-    /// </summary>
-    property OnDrawItem: TComboDrawItemEvent read FOnDrawItem write FOnDrawItem;
-    /// <summary>
     ///   드롭다운 표시 직전 이벤트
     /// </summary>
     property OnDropDown: TComboDropDownEvent read FOnDropDown write FOnDropDown;
@@ -623,6 +668,17 @@ type
 
   [ComponentPlatforms(pfidWindows)]
   TComboBox = class(TCustomComboBox)
+  published
+    /// <summary>
+    ///   드롭다운 목록과 닫힌 칸의 항목을 직접 그리는 핸들러(D2D). 델파이 타입의 이벤트는 <see cref="OnOwnerDrawItem"/> 이다.
+    /// </summary>
+    property OnDrawItem: TComboDrawItemEvent read FOnPaintItem write FOnPaintItem;
+    /// <summary>
+    ///   델파이의 <c>OnDrawItem</c> — <c>Style</c> 이 <c>csOwnerDrawFixed</c>·<c>csOwnerDrawVariable</c> 일 때 <c>Canvas</c> 에
+    ///   그린다. <see cref="OnDrawItem"/> 이 그 항목을 그렸으면(<c>AHandled</c>) 나지 않는다.
+    /// </summary>
+    property OnOwnerDrawItem: TDrawItemEvent read FOnOwnerDrawItem write FOnOwnerDrawItem;
+    property OnMeasureItem;
   end;
 
 /// <summary>람다를 <see cref="TComboDropDownEvent"/>(<c>OnDropDown</c>) 로 바꾼다.</summary>
@@ -636,6 +692,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
+  Vcl.InputStyle,
+  Vcl.Style,
   Vcl.ControlEvents;   { MapEventCheckOwner }
 {$ENDREGION}
 
@@ -985,6 +1043,16 @@ begin
   Result := True;
 end;
 
+function TCustomComboBox.PicksOnly: Boolean;
+begin
+  Result := FStyle <> cbsDropDown;
+end;
+
+function TCustomComboBox.OwnerDrawStyle: Boolean;
+begin
+  Result := FStyle in [cbsOwnerDrawFixed, cbsOwnerDrawVariable];
+end;
+
 procedure TCustomComboBox.SetStyle(AValue: TComboStyle);
 begin
   if FStyle = AValue then
@@ -993,6 +1061,8 @@ begin
   end;
 
   FStyle := AValue;
+  { Windows 의 콤보처럼 가리키는 줄이 곧 odSelected 인 줄이다 }
+  FListBox.HoverSelects := OwnerDrawStyle;
 
   { 캐럿·지우기 버튼이 이 값에 달려 있으므로 다시 그린다. }
   Invalidate;
@@ -1000,7 +1070,7 @@ end;
 
 function TCustomComboBox.IsReadOnly: Boolean;
 begin
-  Result := inherited IsReadOnly or (FStyle = cbsDropDownList);
+  Result := inherited IsReadOnly or PicksOnly;
 end;
 
 function TCustomComboBox.GetImages: TImageList;
@@ -1348,7 +1418,7 @@ end;
   「글자를 골라 놓았다」는 <b>거짓 신호</b>다. 편집 가능한 콤보는 그대로 둔다. }
 function TCustomComboBox.ShowsSelectionBg: Boolean;
 begin
-  Result := FStyle <> cbsDropDownList;
+  Result := not PicksOnly;
 end;
 
 function TCustomComboBox.SelectionFillsField: Boolean;
@@ -1434,7 +1504,7 @@ begin
   end;
 
   { a read-only combo takes no key that changes the value or opens the list to pick one }
-  if ReadOnly and (not ListOpen) and ((Key in [VK_UP, VK_DOWN, VK_F4]) or ((Key = VK_SPACE) and (FStyle = cbsDropDownList))) then
+  if ReadOnly and (not ListOpen) and ((Key in [VK_UP, VK_DOWN, VK_F4]) or ((Key = VK_SPACE) and PicksOnly)) then
   begin
     Key := 0;
 
@@ -1492,7 +1562,7 @@ begin
   end;
 
   { 편집 가능한 스타일도 위/아래로 항목을 옮긴다(윈도우 콤보와 같다) — 좌우·Home/End 는 칸의 캐럿 몫이다. }
-  if (FStyle <> cbsDropDownList) and (not (ssAlt in Shift)) and (Key in [VK_UP, VK_DOWN]) then
+  if (not PicksOnly) and (not (ssAlt in Shift)) and (Key in [VK_UP, VK_DOWN]) then
   begin
     if Key = VK_DOWN then
       StepItem(1)
@@ -1504,7 +1574,7 @@ begin
     Exit;
   end;
 
-  if FStyle = cbsDropDownList then
+  if PicksOnly then
   begin
     { 타이핑이 없으므로 위/아래는 목록 이동에 쓴다(윈도우 콤보와 같다). }
     case Key of
@@ -1541,7 +1611,7 @@ const
   TYPEAHEAD_RESET_MS = 1000;
 begin
   { 편집 가능한 스타일은 타이핑이 곧 입력이다 — 건드리지 않는다. }
-  if (FStyle <> cbsDropDownList) or (Key < ' ') or (Count = 0) then
+  if (not PicksOnly) or (Key < ' ') or (Count = 0) then
   begin
     inherited;
 
@@ -1610,7 +1680,7 @@ procedure TCustomComboBox.MouseDown(AButton: TMouseButton; AShift: TShiftState; 
 begin
   { 주의: 고르기 전용이면 <b>어디를 눌러도</b> 목록이 열린다 — 글자 위를 눌렀을 때 캐럿도
     안 서고 목록도 안 열리면 "죽은 칸"으로 보인다. 윈도우 콤보도 같다. }
-  if (AButton = mbLeft) and (FStyle = cbsDropDownList) and (not IsDropdownOpen) then
+  if (AButton = mbLeft) and PicksOnly and (not IsDropdownOpen) then
   begin
     if CanFocus and (not Focused) then
     begin
@@ -1627,7 +1697,7 @@ end;
 
 procedure TCustomComboBox.SetMessageText(const AValue: string);
 begin
-  if FStyle = cbsDropDownList then
+  if PicksOnly then
   begin
     UIASetValue(AValue);
 
@@ -1730,7 +1800,7 @@ begin
   { 다중 컬럼 — 항목 이름을 구분자로 잘라 컬럼 폭만큼 띄워 그린다.
     주의: 코드+명칭처럼 두 조각을 나란히 보여 주는 조회 UI 의 기본형이다. 앱이 OnDrawItem 을
     직접 달았으면 그쪽이 이긴다(아래에서 먼저 호출하지 않고, 여기서 그린 뒤 넘긴다). }
-  if (FDropDownColumns.Count > 0) and not Assigned(FOnDrawItem) and
+  if (FDropDownColumns.Count > 0) and not OwnerDrawStyle and not Assigned(FOnPaintItem) and
     (AIndex >= 0) and (AIndex < FItems.Count) then
   begin
     { 주의: <c>FItems</c> 는 <c>TStringList</c> 라 인덱싱하면 <b>문자열</b>이 나온다 — 이름·값·아이콘을
@@ -1775,9 +1845,9 @@ begin
     Exit;
   end;
 
-  if Assigned(FOnDrawItem) then
+  if Assigned(FOnPaintItem) then
   begin
-    FOnDrawItem(Self, AD2D, AIndex, ARect, ASelected, AHover, AHandled);
+    FOnPaintItem(Self, AD2D, AIndex, ARect, ASelected, AHover, AHandled);
   end;
 end;
 
@@ -1805,6 +1875,197 @@ begin
   end;
 
   DrawComboItem(AD2D, LSource, ARect, ASelected, AHover, AHandled);
+  if AHandled or not OwnerDrawStyle then
+  begin
+    Exit;
+  end;
+
+  var LState: TOwnerDrawState := [];
+  if ASelected then
+  begin
+    LState := [odSelected, odFocused];
+  end;
+
+  if not GetItemEnabled(LSource) then
+  begin
+    Include(LState, odDisabled);
+  end;
+
+  PaintOwnerItem(AD2D, LSource, ARect, LState);
+  AHandled := True;
+end;
+
+procedure TCustomComboBox.PaintOwnerItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect; AState: TOwnerDrawState);
+begin
+  var LTarget := AD2D.CurrentTarget;
+  if (LTarget = nil) or ARect.IsEmpty then
+  begin
+    Exit;
+  end;
+
+  { 그릴 자리를 모니터의 화소로: 비트맵은 그 화소 하나에 점 하나라 배율이 있어도 늘어나지 않는다 }
+  var LMatrix: TD2D1Matrix3x2F;
+  LTarget.GetTransform(LMatrix);
+  var LDpiX, LDpiY: Single;
+  LTarget.GetDpi(LDpiX, LDpiY);
+  var LScaleX := LMatrix.m11 * LDpiX / 96;
+  var LScaleY := LMatrix.m22 * LDpiY / 96;
+  if (LScaleX <= 0) or (LScaleY <= 0) then
+  begin
+    Exit;
+  end;
+
+  var LMoveX := LMatrix.dx * LDpiX / 96;
+  var LMoveY := LMatrix.dy * LDpiY / 96;
+  var LPixels := Rect(Round(ARect.Left * LScaleX + LMoveX), Round(ARect.Top * LScaleY + LMoveY),
+    Round(ARect.Right * LScaleX + LMoveX), Round(ARect.Bottom * LScaleY + LMoveY));
+  if LPixels.IsEmpty then
+  begin
+    Exit;
+  end;
+
+  var LInfo := Default(TBitmapInfo);
+  LInfo.bmiHeader.biSize := SizeOf(LInfo.bmiHeader);
+  LInfo.bmiHeader.biWidth := LPixels.Width;
+  LInfo.bmiHeader.biHeight := -LPixels.Height;
+  LInfo.bmiHeader.biPlanes := 1;
+  LInfo.bmiHeader.biBitCount := 32;
+  LInfo.bmiHeader.biCompression := BI_RGB;
+  var LBits: Pointer := nil;
+  var LDib := CreateDIBSection(0, LInfo, DIB_RGB_COLORS, LBits, 0, 0);
+  if LDib = 0 then
+  begin
+    Exit;
+  end;
+
+  var LMemory := CreateCompatibleDC(0);
+  var LOldBitmap := SelectObject(LMemory, LDib);
+  try
+    { 핸들러는 ARect 의 좌표로 그린다 — 배율과 자리는 DC 의 변환이 맡는다 }
+    SetGraphicsMode(LMemory, GM_ADVANCED);
+    var LWorld := Default(TXForm);
+    LWorld.eM11 := LScaleX;
+    LWorld.eM22 := LScaleY;
+    LWorld.eDx := LMoveX - LPixels.Left;
+    LWorld.eDy := LMoveY - LPixels.Top;
+    SetWorldTransform(LMemory, LWorld);
+
+    var LStyle := ResolvedStyle(ssNormal);
+    ApplyOwnColors(ssNormal, LStyle);
+    var LVisual := ResolveInputVisual(InputStateOf(Enabled, False, False), False);
+    var LBack: TColor;
+    if not ResolveStyleColor(LStyle.Bg, LVisual.BgColor, LBack) then
+    begin
+      LBack := clWindow;
+    end;
+
+    var LFore: TColor;
+    if not ResolveStyleColor(LStyle.Fg, LVisual.TextColor, LFore) then
+    begin
+      LFore := clWindowText;
+    end;
+
+    var LCanvas := Canvas;
+    var LOldHandle := LCanvas.Handle;
+    LCanvas.Handle := LMemory;
+    try
+      LCanvas.Font := Font;
+      LCanvas.Font.Color := LFore;
+      LCanvas.Brush.Style := bsSolid;
+      LCanvas.Brush.Color := LBack;
+      { 핸들러가 다 칠하지 않아도 남는 자리가 검지 않게 }
+      LCanvas.FillRect(ARect);
+
+      if (AIndex >= 0) and (AIndex < Count) then
+      begin
+        if odSelected in AState then
+        begin
+          LCanvas.Brush.Color := clHighlight;
+          LCanvas.Font.Color := clHighlightText;
+        end;
+
+        DrawItem(AIndex, ARect, AState);
+      end;
+
+      if odFocused in AState then
+      begin
+        { 핸들러가 바꾼 색으로 점선이 달라지지 않게(XOR) }
+        SetTextColor(LMemory, 0);
+        SetBkColor(LMemory, $FFFFFF);
+        Winapi.Windows.DrawFocusRect(LMemory, ARect);
+      end;
+    finally
+      LCanvas.Handle := LOldHandle;
+    end;
+
+    GdiFlush;
+    var LProps := Default(TD2D1BitmapProperties);
+    { GDI 는 알파를 0 으로 남긴다 }
+    LProps.pixelFormat := D2D1PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE);
+    LProps.dpiX := 96;
+    LProps.dpiY := 96;
+    var LSize := Default(TD2D1SizeU);
+    LSize.width := LPixels.Width;
+    LSize.height := LPixels.Height;
+    var LBitmap: ID2D1Bitmap := nil;
+    if Succeeded(LTarget.CreateBitmap(LSize, LBits, LPixels.Width * 4, LProps, LBitmap)) then
+    begin
+      var LPlace := Default(TD2D1RectF);
+      LPlace.left := (LPixels.Left - LMoveX) / LScaleX;
+      LPlace.top := (LPixels.Top - LMoveY) / LScaleY;
+      LPlace.right := (LPixels.Right - LMoveX) / LScaleX;
+      LPlace.bottom := (LPixels.Bottom - LMoveY) / LScaleY;
+      LTarget.DrawBitmap(LBitmap, @LPlace, 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nil);
+    end;
+  finally
+    SelectObject(LMemory, LOldBitmap);
+    DeleteDC(LMemory);
+    DeleteObject(LDib);
+  end;
+end;
+
+procedure TCustomComboBox.DrawItem(AIndex: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  if Assigned(FOnOwnerDrawItem) then
+  begin
+    FOnOwnerDrawItem(Self, AIndex, ARect, AState);
+    Exit;
+  end;
+
+  Canvas.FillRect(ARect);
+  if (AIndex >= 0) and (AIndex < Count) then
+  begin
+    Canvas.TextOut(ARect.Left + 2, ARect.Top, FItems[AIndex]);
+  end;
+end;
+
+procedure TCustomComboBox.MeasureItem(AIndex: Integer; var AHeight: Integer);
+begin
+  if Assigned(FOnMeasureItem) then
+  begin
+    FOnMeasureItem(Self, AIndex, AHeight);
+  end;
+end;
+
+procedure TCustomComboBox.DropDown;
+begin
+  if Assigned(FOnDropDown) then
+  begin
+    FOnDropDown(Self, FItems);
+  end;
+end;
+
+procedure TCustomComboBox.AdjustDropDown;
+begin
+  { 여백 4px. 줄마다 높이가 다를 수 있다 }
+  var LHeight := 4;
+  for var I := 0 to Min(FListBox.Items.Count, FDropDownCount) - 1 do
+  begin
+    var LItem := FListBox.Items[I];
+    Inc(LHeight, if LItem.Height > 0 then LItem.Height else FListBox.ItemHeight);
+  end;
+
+  SetDropdownHeight(LHeight);
 end;
 
 function TCustomComboBox.SelectedIcon: TSvgIcon;
@@ -1842,7 +2103,7 @@ end;
 
 function TCustomComboBox.PaintsText: Boolean;
 begin
-  Result := not FOwnerDraw;
+  Result := not (FOwnerDraw or OwnerDrawStyle);
 end;
 
 procedure TCustomComboBox.PaintOverlay(AD2D: TD2DCanvas);
@@ -1860,13 +2121,32 @@ begin
     LIcon.Draw(AD2D, LRect.Left, LRect.Top + (LRect.Height - LSize) div 2, LSize, Font.Color);
   end;
 
-  if not FOwnerDraw then
+  if not (FOwnerDraw or OwnerDrawStyle) then
   begin
     Exit;
   end;
 
   var LHandled := False;
   DrawComboItem(AD2D, ItemIndex, GetEditContentRect, False, False, LHandled);
+  if LHandled or not OwnerDrawStyle then
+  begin
+    Exit;
+  end;
+
+  var LState: TOwnerDrawState := [odComboBoxEdit];
+  if not Enabled then
+  begin
+    Include(LState, odDisabled);
+  end
+  else
+  if Focused and not IsDropdownOpen then
+  begin
+    LState := LState + [odSelected, odFocused];
+  end;
+
+  { Windows 처럼 테두리에서 세 화소 안쪽부터 단추 앞까지. 다른 컨트롤 안에 든 칸은 테두리가 없다 }
+  var LInset := if Standalone then 3 else 1;
+  PaintOwnerItem(AD2D, ItemIndex, Rect(LInset, LInset, SelectionRightEdge - LInset, Height - LInset), LState);
 end;
 
 procedure TCustomComboBox.SetOwnerDraw(AValue: Boolean);
@@ -1897,7 +2177,7 @@ end;
 
 procedure TCustomComboBox.UIASetValue(const AValue: string);
 begin
-  if FStyle <> cbsDropDownList then
+  if not PicksOnly then
   begin
     inherited;
 
@@ -1926,16 +2206,19 @@ begin
   Result := FItems.ToStringArray;
 end;
 
-function TCustomComboBox.PopulateList: Boolean;
+function TCustomComboBox.PopulateList(AOpening: Boolean): Boolean;
 begin
   Result := False;
 
   { OnDropDown 에서 Items 동적 갱신 }
-  if Assigned(FOnDropDown) and not FFillingList then
+  if (AOpening or Assigned(FOnDropDown)) and not FFillingList then
   begin
     FFillingList := True;
     try
-      FOnDropDown(Self, FItems);
+      if AOpening then
+        DropDown
+      else
+        FOnDropDown(Self, FItems);
     finally
       FFillingList := False;
     end;
@@ -1974,6 +2257,13 @@ begin
     LListItem.IconName := LInfo.IconName;
     LListItem.Enabled := GetItemEnabled(I);
 
+    if FStyle = cbsOwnerDrawVariable then
+    begin
+      var LHeight := FListBox.ItemHeight;
+      MeasureItem(I, LHeight);
+      LListItem.Height := Max(1, LHeight);
+    end;
+
     InitDropItem(LListItem, I);
   end;
 
@@ -1982,15 +2272,7 @@ begin
     Exit;
   end;
 
-  { 팝업 높이 계산 — 항목 수 × 행 높이 + 여백 4px.
-    FListBox.ItemHeight 는 이미 물리 픽셀(DPI 적용됨)이므로 추가 스케일 불필요 }
-  var LVisCount := FListBox.Items.Count;
-  if LVisCount > FDropDownCount then
-  begin
-    LVisCount := FDropDownCount;
-  end;
-
-  SetDropdownHeight(LVisCount * FListBox.ItemHeight + 4);
+  AdjustDropDown;
 
   { the current value's line shown chosen (Windows' combo): the arrow keys go on from it }
   FListBox.SelectedIndex := -1;
@@ -2057,7 +2339,7 @@ end;
 
 procedure TCustomComboBox.ShowDropdown;
 begin
-  if not PopulateList then
+  if not PopulateList(True) then
   begin
     CloseDropdown;
     Exit;

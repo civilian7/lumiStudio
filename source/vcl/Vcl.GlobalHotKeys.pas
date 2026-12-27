@@ -221,7 +221,7 @@ type
 
     /// <summary>핫키를 더하고 등록한다. 같은 이름이 있으면 그 항목의 키와 할 일을 바꾼다(옛 등록은 푼다).</summary>
     /// <param name="AName">이름. 대소문자를 가리지 않는다.</param>
-    /// <param name="AShortCut">단축키(<c>TextToShortCut</c>, <c>Vcl.Menus.ShortCut</c>).</param>
+    /// <param name="AShortCut">단축키(<c>TextToShortCut</c>, <c>Vcl.ShortCuts.ShortCut</c>).</param>
     /// <param name="AHandler">눌렀을 때 할 일.</param>
     /// <returns>
     ///   등록하지 못했으면 <c>False</c>. 항목은 남아 있고 까닭은 <c>Find(AName).ErrorText</c> 에 있다.
@@ -267,7 +267,7 @@ implementation
 uses
   System.Lang,
   Vcl.Base.Forms,
-  Vcl.Menus;
+  Vcl.ShortCuts;
 {$ENDREGION}
 
 resourcestring

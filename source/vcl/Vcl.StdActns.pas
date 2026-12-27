@@ -448,7 +448,7 @@ implementation
 uses
   System.Rtti,
   Vcl.WinForms,
-  Vcl.Menus,
+  Vcl.ShortCuts,
   // TextToShortCut
   Vcl.Dialogs,
   Vcl.EditTarget,

@@ -80,6 +80,7 @@ contains
   Vcl.Mdi,
   Vcl.MdiWindows,
   Vcl.Memo,
+  Vcl.Menus,
   Vcl.MenuForms,
   Vcl.MenuManager,
   Vcl.MessageDialog,

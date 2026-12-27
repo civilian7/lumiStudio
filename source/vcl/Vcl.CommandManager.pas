@@ -16,7 +16,7 @@ uses
   Vcl.ActnList,
   Vcl.WinControls,      { KeyDataToShiftState }
   Vcl.WinForms,
-  Vcl.Menus,
+  Vcl.ShortCuts,
   System.Async,   { ICancellationToken · IAliveToken · TAsync.Run — 오래 걸리는 명령 }
   Vcl.ControlEvents,  { TNotifyProc — 호출자를 받는 실행 본문 }
   System.Lang,
@@ -1293,7 +1293,7 @@ begin
     Exit;
   end;
 
-  var LShortCut := Vcl.Menus.ShortCut(AMsg.CharCode, KeyDataToShiftState(AMsg.KeyData));
+  var LShortCut := Vcl.ShortCuts.ShortCut(AMsg.CharCode, KeyDataToShiftState(AMsg.KeyData));
   if LShortCut = 0 then
   begin
     Exit;

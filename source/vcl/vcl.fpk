@@ -56,7 +56,7 @@ contains
   Vcl.Jobs,
   Vcl.Labels,
   Vcl.Mdi.Background,
-  Vcl.Menus,
+  Vcl.ShortCuts,
   Vcl.ObjectJsonTypes,
   Vcl.Palette,
   Vcl.Panel,

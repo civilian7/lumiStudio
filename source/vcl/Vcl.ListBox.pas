@@ -363,6 +363,7 @@ type
     FHoverButton: Integer;    // 머리글 사용자 버튼 호버(-1=없음)
     FHoverHeader: Boolean;    // 머리글의 전체선택 상자 호버
     FHoverIndex: Integer;
+    FHoverSelects: Boolean;
     FHoverColor: TColor;      // 호버 배경(clNone=Theme('accent') 알파 0.25)
     { 가상 모드에서 셀 수 있는 항목(구분선·머리글이 아닌 것)의 수 — CheckableCount 참조. }
     FVirtCheckable: Integer;
@@ -741,6 +742,11 @@ type
     /// </remarks>
     /// <returns>내부 항목을 소유하고 있으면 True.</returns>
     function  CanModifyItems: Boolean;
+    /// <summary>
+    ///   마우스가 지나가는 줄이 곧 선택된 줄이 된다(기본 <c>False</c>) — 펼친 콤보 목록의 Windows 동작이다.
+    ///   <c>OnSelect</c> 는 나지 않는다.
+    /// </summary>
+    property HoverSelects: Boolean read FHoverSelects write FHoverSelects;
     /// <summary>
     ///   모든 항목을 선택합니다. <see cref="MultiSelect"/> 가 꺼져 있으면 아무 일도 하지 않습니다.
     /// </summary>
@@ -3521,6 +3527,10 @@ begin
   if LNewHover <> FHoverIndex then
   begin
     FHoverIndex := LNewHover;
+    if FHoverSelects and (LNewHover >= 0) then
+    begin
+      FSelectedIndex := LNewHover;
+    end;
     ChangeHotPart(LNewHover);   { 항목 인덱스가 곧 부분 ID — -1 이 NO_PART 와 맞는다 }
 
     var LNewHint := '';

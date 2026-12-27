@@ -642,7 +642,7 @@ uses
   Winapi.Windows,
   Vcl.WinForms,
   Vcl.Graphics,
-  Vcl.Menus,
+  Vcl.ShortCuts,
   System.Log,
   Vcl.AnimEngine,
   System.CommonStrings,

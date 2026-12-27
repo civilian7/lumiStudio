@@ -153,6 +153,30 @@ A menu item is an item of its menu here, not a component of the form. Where your
 function of that name, which finds the item in the menu: `Copy1.Enabled := False` works as before. An item made in code
 belongs to nobody until it is added, so `TMenuItem.Create(Self)` becomes `TMenuItem.Create(nil)`.
 
+`Vcl.Menus` has the functions that make items in code: `NewItem`, `NewLine`, `NewSubMenu`, `NewMenu` and `NewPopupMenu`, with
+Delphi's parameters. `Menu.Items.Add(NewItem('Open', TextToShortCut('Ctrl+O'), False, True, OpenClick, 0, 'OpenItem'))` works
+as before. `NewMenu` returns a `TMenuBar`, already on the form it is given. `NewPopupMenu` takes only `paLeft` with
+`AutoPopup` on, and raises an `EArgumentException` for anything else.
+
+## Combo boxes that the application draws
+
+`Style` takes `csOwnerDrawFixed` and `csOwnerDrawVariable`. In a form file they are written `cbsOwnerDrawFixed` and
+`cbsOwnerDrawVariable`. The handler draws on `Canvas` in `Rect`, as in Delphi:
+
+- **The event:** on `TComboBox` and `TDbComboBox` Delphi's `OnDrawItem` is called `OnOwnerDrawItem`. `OnDrawItem` there is
+  lumi's, which draws with Direct2D and comes first when both are set. A class of your own on `TCustomComboBox` has
+  `OnDrawItem` with Delphi's parameters, and overrides `DrawItem`, `MeasureItem`, `SetStyle`, `DropDown` and
+  `AdjustDropDown`.
+- **`State`:** the closed box has `odComboBoxEdit`, and with the focus `odSelected` and `odFocused` too. The current line of
+  the open list has `odSelected` and `odFocused`. A disabled box has `odDisabled`, and so does an item that cannot be chosen.
+- **Colors and focus:** `Canvas` comes with the font and the background of the box, or with `clHighlight` and
+  `clHighlightText` for a selected item. The dotted focus rectangle is drawn over the item afterwards.
+- **Heights:** `OnMeasureItem` is called for each item every time the list of a `csOwnerDrawVariable` box opens. The height of
+  the closed box is the control's `Height`. `ItemHeight` does not change it.
+- **Display scale:** `Rect` stays in units of 96 DPI and the canvas scales. Text and lines stay sharp. Code that asks the
+  device context for pixels has to take the scale into account.
+- `csSimple`, the list that is always open, is not there: use a `TListBox`.
+
 ## Names that are words of the language
 
 `Match`, `Operator`, `Defer`, `Otherwise`, `BitPacked`, `ConstRef` and `AutoFree` are words of the language here. Where your code
