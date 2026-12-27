@@ -857,6 +857,8 @@ type
     property KeyPreview;
     property AlphaBlend;
     property AlphaBlendValue;
+    property TransparentColor;
+    property TransparentColorValue;
     /// <summary>정렬된 자식의 둘레에 비워 두는 폭(DIP). 캡션을 안쪽에 그리는 폼의 캡션 막대는 가장자리에 그대로 붙는다.</summary>
     /// <remarks>
     ///   주의: 델파이는 클라이언트 영역의 바깥에 이 폭을 더한다. 여기서는 폼의 <c>Width</c>·<c>Height</c> 안에서 뺀다.

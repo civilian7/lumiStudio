@@ -144,8 +144,8 @@ belongs to nobody until it is added, so `TMenuItem.Create(Self)` becomes `TMenuI
 
 `Vcl.Menus` has the functions that make items in code: `NewItem`, `NewLine`, `NewSubMenu`, `NewMenu` and `NewPopupMenu`, with
 Delphi's parameters. `Menu.Items.Add(NewItem('Open', TextToShortCut('Ctrl+O'), False, True, OpenClick, 0, 'OpenItem'))` works
-as before. `NewMenu` returns a `TMenuBar`, already on the form it is given. `NewPopupMenu` takes only `paLeft`, and raises an
-`EArgumentException` for anything else. A `TPopupMenu` with `AutoPopup` off opens by `Popup` only, not by the right button.
+as before. `NewMenu` returns a `TMenuBar`, already on the form it is given. `Alignment` of a `TPopupMenu` is Delphi's:
+`paRight` and `paCenter` put the right end or the middle of the menu at the point it is given. A `TPopupMenu` with `AutoPopup` off opens by `Popup` only, not by the right button.
 
 `MainMenu1.Items` and `PopupMenu1.Items` are lists here (`TMenuItems`). Where code wants the `TMenuItem` they are in Delphi,
 write `MainMenu1.Items.Root`: `Walk(MainMenu1.Items.Root)`, `Item := PopupMenu1.Items.Root`. What is added to the root or
@@ -155,6 +155,34 @@ finds an item by its caption, without case and `&`; `FindByName` finds it by its
 
 `Item[0]` is the first item below `Item`. `Break` (`mbBreak`, `mbBarBreak`) starts a new column of an open menu; on
 the items of a menu bar it has no effect. There is no `Handle`: a menu here is no `HMENU`.
+
+With `OwnerDraw` of the menu on, your code draws the items that have an `OnDrawItem`, in submenus too; the menu draws the
+others. `Width` and `Height` of `OnMeasureItem` are the whole item and come with the usual size. An item of a menu bar has only
+its width asked. The menu draws the arrow of a submenu itself.
+
+## Members that do something else than in Delphi
+
+Most members of the standard controls do what Delphi's do. These differ:
+
+- **Right to left:** there is no layout from the right. `IsRightToLeft` and `UseRightToLeftAlignment` are always `False` for a
+  control that was not set, and `Application.BiDiMode` is kept but has no effect.
+- **`PixelsPerInch` of a form** is always 96, because the display scale is applied when a form is drawn. Setting it has no effect.
+- **`TransparentColor` of a form:** a dot is see-through when it has exactly `TransparentColorValue`. Smoothed edges of texts and
+  lines have other colors and stay. Clicks go through where the form is transparent.
+- **`BevelOuter` and `BevelInner` of a panel:** the outer bevel is the panel's `Border`, a thin line in the color of the theme.
+  A new panel has none (`bvNone`; `bvRaised` in Delphi). `bvRaised` shows it, `bvLowered` darkens its top and left, and `bvSpace`
+  leaves the room without a line. The inner bevel is a second line, `BorderWidth` further in.
+- **`Style` of a progress bar** is Delphi's, `pbstNormal` or `pbstMarquee`, and not a CSS text. A bar takes its CSS from
+  `StyleClass`. It is not kept in the form: `Indeterminate` is.
+- **`Thousands` of `TUpDown`** is `False` at first, and `True` in Delphi.
+- **`Buttons` of a radio group** are the items of `Items`, with `Caption`, `Enabled`, `Color` and `Tag`. They are not controls.
+- **`AutoComplete` of a combo box** is `AutoFilter`: the open list shows the items that fit what is typed. The rest of a text is not
+  filled in.
+- **`ItemFocused` of a list view:** without `MultiSelect` the focused item is the selected one, so setting it selects.
+- **A scroll box:** `Range` does not turn `AutoScroll` off, so controls beyond it stay in reach. The scroll bars of a form
+  only keep their values, `Margin` too.
+- **`TabWidth` of a list box** at 0, its first value, does not split the text at tabs.
+- **Panels of a status bar:** `pbLowered` is the usual look, a line between the panels.
 
 ## Combo boxes that the application draws
 

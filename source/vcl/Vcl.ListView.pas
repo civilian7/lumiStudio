@@ -172,6 +172,9 @@ type
     property Data: TObject read FData write FData;
     /// <summary>True이면 소멸자에서 Data를 자동 해제합니다.</summary>
     property OwnsData: Boolean read FOwnsData write FOwnsData;
+    /// <summary>항목이 보이도록 꼭 필요한 만큼만 굴립니다. 델파이처럼 늘 True 입니다.</summary>
+    /// <param name="APartialOK">True 면 항목의 일부라도 보일 때는 굴리지 않습니다.</param>
+    function MakeVisible(APartialOK: Boolean): Boolean;
   published
     /// <summary>첫 번째 컬럼에 표시되는 캡션.</summary>
     property Caption: string read FCaption write SetCaption;
@@ -431,6 +434,9 @@ type
     /// </summary>
     function  ItemIconWidth(AIndex: Integer): Integer;
     procedure SortItems;
+    function  ShowsPartOf(AIndex: Integer): Boolean;
+    function  GetItemFocused: TListItem;
+    procedure SetItemFocused(AValue: TListItem);
     procedure UpdateLayout;
     procedure ItemsChanged(AStructure: Boolean);
     procedure VisibleRange(out AFirst, ALast: Integer);
@@ -599,6 +605,11 @@ type
     ///   선택을 옮기면 <see cref="SelectedIndex"/> 가 알아서 이 일을 한다.
     /// </remarks>
     procedure EnsureVisible(AIndex: Integer);
+    /// <summary>
+    ///   항목을 캡션의 가나다(오름차순)로 한 번 정렬합니다. 델파이처럼 늘 True 입니다.
+    /// </summary>
+    /// <remarks>고른 항목은 항목을 따라간다. 머리글의 정렬 표시는 바꾸지 않는다.</remarks>
+    function  AlphaSort: Boolean;
 
     { IPrintable — 보이는 컬럼을 표로 인쇄한다(머리글은 페이지마다 반복). }
     /// <summary>지면에 맞춰 배치를 계산하고 총 페이지 수를 돌려줍니다.</summary>
@@ -837,6 +848,15 @@ type
     ///   전부 알아야 하면 <see cref="SelectedIndices"/> 를 쓰십시오.
     /// </remarks>
     property Selected: TListItem read GetSelected write SetSelected;
+
+    /// <summary>
+    ///   글쇠가 놓인 항목(점선으로 두른 것). 없으면 <c>nil</c>. 화살표와 Shift+클릭이 여기서 시작한다.
+    /// </summary>
+    /// <remarks>
+    ///   <see cref="MultiSelect"/> 이면 델파이처럼 고른 것은 그대로 두고 글쇠만 옮긴다. 하나만 고르는 목록에서는 글쇠가 놓인
+    ///   항목이 곧 고른 항목이라 <see cref="Selected"/> 도 함께 바뀐다(델파이는 여기서도 따로다).
+    /// </remarks>
+    property ItemFocused: TListItem read GetItemFocused write SetItemFocused;
 
     /// <summary>
     ///   Ctrl·Shift 로 여러 항목을 고를 수 있는지(기본 False).
@@ -4300,6 +4320,63 @@ begin
   begin
     FAnchorIndex := LAnchor.Index;
   end;
+end;
+
+function TCustomListView.AlphaSort: Boolean;
+begin
+  var LLevels := FSortLevels;
+  FSortLevels := [Default(TListSortLevel)];   // 첫 컬럼, 오름차순
+  try
+    SortItems;
+  finally
+    FSortLevels := LLevels;
+  end;
+
+  Invalidate;
+  Result := True;
+end;
+
+function TListItem.MakeVisible(APartialOK: Boolean): Boolean;
+begin
+  if (Collection is TListItems) and (Collection.Owner is TCustomListView) then
+  begin
+    var LView := TCustomListView(Collection.Owner);
+    if not (APartialOK and LView.ShowsPartOf(Index)) then
+    begin
+      LView.EnsureVisible(Index);
+    end;
+  end;
+
+  Result := True;
+end;
+
+function TCustomListView.ShowsPartOf(AIndex: Integer): Boolean;
+begin
+  var LArea := ClientRect;
+  if FViewStyle = lvsReport then
+  begin
+    LArea.Top := GetHeaderHeight;
+  end;
+
+  Result := not TRect.Intersect(ItemRect(AIndex), LArea).IsEmpty;
+end;
+
+function TCustomListView.GetItemFocused: TListItem;
+begin
+  Result := if (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) then FItems[FSelectedIndex] else nil;
+end;
+
+procedure TCustomListView.SetItemFocused(AValue: TListItem);
+begin
+  if not FMultiSelect then
+  begin
+    SetSelected(AValue);
+    Exit;
+  end;
+
+  FSelectedIndex := if Assigned(AValue) then AValue.Index else -1;
+  FAnchorIndex := FSelectedIndex;
+  Invalidate;
 end;
 
 procedure TCustomListView.ItemsChanged(AStructure: Boolean);

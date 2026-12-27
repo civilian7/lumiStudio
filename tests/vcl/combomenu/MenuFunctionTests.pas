@@ -35,7 +35,7 @@ type
     procedure Items_GoIntoAMenuAndBelongToIt;
     procedure NewSubMenu_HoldsItsItems;
     procedure NewPopupMenu_HoldsItsItems;
-    procedure NewPopupMenu_RefusesWhatItCannotDo;
+    procedure NewPopupMenu_KeepsItsAlignment;
     procedure NewMenu_IsOnItsForm;
     procedure ShortCutFunctions_AreStillHere;
     procedure StripHotkey_AsDelphi;
@@ -250,18 +250,10 @@ begin
   end;
 end;
 
-procedure TMenuFunctionTests.NewPopupMenu_RefusesWhatItCannotDo;
+procedure TMenuFunctionTests.NewPopupMenu_KeepsItsAlignment;
 begin
-  var Refused := 0;
-  for var I := 0 to 1 do
-    try
-      NewPopupMenu(nil, 'M', if I = 0 then paRight else paCenter, True, []).Free;
-    except
-      on EArgumentException do
-        Inc(Refused);
-    end;
-  AssertEquals(2, Refused);
-  var Menu := NewPopupMenu(nil, 'M', paLeft, False, []);
+  var Menu := NewPopupMenu(nil, 'M', paRight, False, []);
+  AssertTrue(Menu.Alignment = paRight);
   AssertFalse('by Popup only', Menu.AutoPopup);
   Menu.Free;
 end;
