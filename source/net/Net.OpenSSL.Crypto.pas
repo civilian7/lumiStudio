@@ -6,9 +6,8 @@
 unit Net.OpenSSL.Crypto;
 
 (*
-  Net.OpenSSL.pas 의 바인딩을 보완. ACME / JWS / CSR 에 필요한 함수만 노출.
-  - 별도 유닛으로 분리: 기존 OpenSSL 유닛 변경 없이 ACME 기능 추가 가능.
-  - DLL 핸들은 Windows GetModuleHandle 로 획득(Net.OpenSSL 가 먼저 LoadSSL 호출).
+  ACME / JWS / CSR 에 필요한 libcrypto 의 함수를 스스로 선언해서 쓴다(TLS 는 Net.Tls 의 몫이다).
+  - libcrypto 는 TLS 와 같은 것을 쓴다: TOpenSslLibrary 가 찾아 올린 모듈에서 함수를 얻는다.
 
   지원 동작:
     - EC P-256 키쌍 생성 (EVP_PKEY_keygen / OpenSSL 3.x)
@@ -29,15 +28,15 @@ uses
   System.DateUtils,
   System.Hash.Crypto,
   System.Hash.IO,
-  System.NetEncoding,
-  System.DllLoader,
-
-  Net.OpenSSL;
+  System.NetEncoding;
 {$ENDREGION}
 
 type
   /// <summary>OpenSSL 추가 함수에서 발생하는 예외.</summary>
   EOpenSSLCrypto = class(Exception);
+
+  /// <summary>EVP_PKEY 의 핸들(키 하나). TOpenSSLCrypto.FreeKey 로 놓는다.</summary>
+  PEVP_PKEY = type Pointer;
 
   /// <summary>OpenSSL 추가 함수의 정적 클래스 진입점.</summary>
   TOpenSSLCrypto = class
@@ -90,6 +89,13 @@ type
     class function SignEd25519(const APKey: PEVP_PKEY; const AMsg: TBytes): TBytes; static;
     /// <summary>EdDSA(Ed25519) 검증.</summary>
     class function VerifyEd25519(const APKey: PEVP_PKEY; const AMsg, ASig: TBytes): Boolean; static;
+
+    /// <summary>RS256(RSASSA-PKCS1-v1_5 + SHA-256) 서명. APKey 는 RSA 개인키.</summary>
+    class function SignRS256(const APKey: PEVP_PKEY; const AMsg: TBytes): TBytes; static;
+    /// <summary>RS256 검증.</summary>
+    class function VerifyRS256(const APKey: PEVP_PKEY; const AMsg, ASig: TBytes): Boolean; static;
+    /// <summary>modulus(n)·exponent(e)(빅엔디언 바이트)로 RSA 공개키를 만든다. 만들 수 없으면 nil.</summary>
+    class function BuildRsaPublic(const AModulus, AExponent: TBytes): PEVP_PKEY; static;
 
     /// <summary>PS256(RSASSA-PSS + SHA-256) 서명. APKey 는 RSA 개인키.</summary>
     class function SignPS256(const APKey: PEVP_PKEY; const AMsg: TBytes): TBytes; static;
@@ -146,7 +152,7 @@ type
     class function BuildEcPublicFromOctets(const ACurve: string;
       const APubOctets: TBytes): PEVP_PKEY; static;
 
-    /// <summary>키 해제(Net.OpenSSL 의 EVP_PKEY_free 직호출 헬퍼).</summary>
+    /// <summary>키 해제.</summary>
     class procedure FreeKey(var APKey: PEVP_PKEY); static;
 
     /// <summary>
@@ -183,13 +189,6 @@ type
     /// <summary>X.509 DER → PEM ('-----BEGIN CERTIFICATE-----' 블록).</summary>
     class function CertDerToPem(const ADer: TBytes): string; static;
 
-    /// <summary>SSL 핸들에 cert(DER) 와 key(EVP_PKEY) 적용. ALPN 콜백 안에서 핸드셰이크 cert 교체 용.</summary>
-    /// <returns>True=교체 성공, False=실패</returns>
-    class function ApplyHandshakeCert(const ASsl: PSSL; const ACertDer: TBytes;
-      const APKey: PEVP_PKEY): Boolean; static;
-    /// <summary>SSL 핸들에서 SNI server name 조회. 없으면 빈 문자열.</summary>
-    class function GetServerName(const ASsl: PSSL): string; static;
-
     /// <summary>X.509 의 AKI(Authority Key Identifier) keyIdentifier(옥텟) 추출. 없으면 빈 TBytes.</summary>
     class function GetCertAuthorityKeyId(const ACertDer: TBytes): TBytes; static;
     /// <summary>X.509 의 serialNumber 옥텟(big-endian, 선행 0 padding 제거 안 함). 실패 시 빈 TBytes.</summary>
@@ -201,22 +200,22 @@ type
     class function GetAriCertIdentifier(const ACertDer: TBytes): string; static;
     /// <summary>PEM chain 의 리프 인증서로 ARI identifier 생성.</summary>
     class function GetAriCertIdentifierFromPem(const APemChain: string): string; static;
-
-    /// <summary>SSL_set_SSL_CTX — 핸드셰이크 중 SSL 의 컨텍스트 교체(SNI 콜백용).</summary>
-    /// <remarks>
-    ///   주의: SSL_set_SSL_CTX 는 인증서·키는 바꾸지만 <b>검증 모드(verify mode·depth·callback)는 옮기지 않는다</b> —
-    ///   SSL 은 SSL_new 때 받은 처음 컨텍스트의 값을 그대로 쓴다. 그래서 여기서 새 컨텍스트의 값을 함께 옮긴다.
-    ///   옮기지 않으면 가상 호스트별로 건 클라이언트 인증서 요구(mTLS)가 조용히 꺼진다.
-    /// </remarks>
-    class function SetSslCtx(const ASsl: PSSL; const ANewCtx: PSSL_CTX): PSSL_CTX; static;
-    /// <summary>SSL_CTX_set_tlsext_servername_callback 설치.</summary>
-    class procedure SetServerNameCallback(const ACtx: PSSL_CTX; const ACb, AArg: Pointer); static;
   end;
 
 implementation
 
+{$REGION 'uses'}
+uses
+  Net.Tls.OpenSsl;
+{$ENDREGION}
+
 {$REGION 'OpenSSL 동적 함수 포인터'}
+type
+  PBIO = Pointer;
+  PX509 = Pointer;
+
 const
+  NID_X9_62_prime256v1         = 415;
   EVP_PKEY_EC                  = 408;   // NID_X9_62_id_ecPublicKey
   EVP_PKEY_OP_PARAMGEN         = 1 shl 2;
   EVP_PKEY_OP_KEYGEN           = 1 shl 3;
@@ -233,6 +232,20 @@ const
   OSSL_PARAM_OCTET_PTR         = 7;
 
 type
+  Tfn_EVP_PKEY_free = procedure(pkey: PEVP_PKEY); cdecl;
+  Tfn_EVP_sha256 = function: Pointer; cdecl;
+  Tfn_EVP_DigestSignInit = function(ctx, ppctx, atype, e: Pointer; pkey: PEVP_PKEY): Integer; cdecl;
+  Tfn_EVP_DigestSignFinal = function(ctx, sig: Pointer; var siglen: NativeUInt): Integer; cdecl;
+  Tfn_BIO_new = function(atype: Pointer): PBIO; cdecl;
+  Tfn_BIO_s_mem = function: Pointer; cdecl;
+  Tfn_BIO_new_mem_buf = function(buf: Pointer; len: Integer): PBIO; cdecl;
+  Tfn_BIO_read = function(b: PBIO; data: Pointer; dlen: Integer): Integer; cdecl;
+  Tfn_BIO_free = function(b: PBIO): Integer; cdecl;
+  Tfn_PEM_read_bio_PrivateKey = function(bp: PBIO; x, cb, u: Pointer): PEVP_PKEY; cdecl;
+  Tfn_BN_free = procedure(a: Pointer); cdecl;
+  Tfn_d2i_X509 = function(a: Pointer; var ppin: PByte; length: LongInt): PX509; cdecl;
+  Tfn_X509_free = procedure(a: PX509); cdecl;
+
   Tfn_EVP_PKEY_CTX_new_id  = function(id: Integer; e: Pointer): Pointer; cdecl;
   Tfn_EVP_PKEY_CTX_free    = procedure(ctx: Pointer); cdecl;
   Tfn_EVP_PKEY_keygen_init = function(ctx: Pointer): Integer; cdecl;
@@ -312,23 +325,9 @@ type
   Tfn_OBJ_txt2obj          = function(text: PAnsiChar; no_name: Integer): Pointer; cdecl;
   Tfn_ASN1_OBJECT_free     = procedure(a: Pointer); cdecl;
 
-  // ALPN-01 핸드셰이크 cert 교체용 (libssl)
-  Tfn_SSL_use_certificate_ASN1 = function(s: PSSL; d: PByte; len: Integer): Integer; cdecl;
-  Tfn_SSL_use_PrivateKey   = function(s: PSSL; pkey: PEVP_PKEY): Integer; cdecl;
-  Tfn_SSL_get_servername   = function(s: PSSL; type_: Integer): PAnsiChar; cdecl;
-
   // ARI 식별자(AKI, serial) 용
   Tfn_X509_get0_authority_key_id = function(x: PX509): Pointer; cdecl;
   Tfn_X509_get0_serialNumber = function(x: PX509): Pointer; cdecl;
-
-  // SNI 콜백 + SSL 컨텍스트 교체
-  Tfn_SSL_set_SSL_CTX      = function(s: PSSL; ctx: PSSL_CTX): PSSL_CTX; cdecl;
-  Tfn_SSL_CTX_callback_ctrl = function(ctx: PSSL_CTX; cmd: Integer; fp: Pointer): Integer; cdecl;
-  Tfn_SSL_CTX_get_verify_mode = function(const ctx: PSSL_CTX): Integer; cdecl;
-  Tfn_SSL_CTX_get_verify_depth = function(const ctx: PSSL_CTX): Integer; cdecl;
-  Tfn_SSL_CTX_get_verify_callback = function(const ctx: PSSL_CTX): Pointer; cdecl;
-  Tfn_SSL_set_verify       = procedure(s: PSSL; mode: Integer; callback: Pointer); cdecl;
-  Tfn_SSL_set_verify_depth = procedure(s: PSSL; depth: Integer); cdecl;
 
   Tfn_EVP_sha384           = function: Pointer; cdecl;
   Tfn_EVP_sha512           = function: Pointer; cdecl;
@@ -384,6 +383,19 @@ type
   Tfn_EVP_PKEY_CTX_new     = function(pkey, e: Pointer): Pointer; cdecl;
 
 var
+  pf_EVP_PKEY_free: Tfn_EVP_PKEY_free;
+  pf_EVP_sha256: Tfn_EVP_sha256;
+  pf_EVP_DigestSignInit: Tfn_EVP_DigestSignInit;
+  pf_EVP_DigestSignFinal: Tfn_EVP_DigestSignFinal;
+  pf_BIO_new: Tfn_BIO_new;
+  pf_BIO_s_mem: Tfn_BIO_s_mem;
+  pf_BIO_new_mem_buf: Tfn_BIO_new_mem_buf;
+  pf_BIO_read: Tfn_BIO_read;
+  pf_BIO_free: Tfn_BIO_free;
+  pf_PEM_read_bio_PrivateKey: Tfn_PEM_read_bio_PrivateKey;
+  pf_BN_free: Tfn_BN_free;
+  pf_d2i_X509: Tfn_d2i_X509;
+  pf_X509_free: Tfn_X509_free;
   pf_EVP_PKEY_CTX_new_id:  Tfn_EVP_PKEY_CTX_new_id;
   pf_EVP_PKEY_CTX_free:    Tfn_EVP_PKEY_CTX_free;
   pf_EVP_PKEY_keygen_init: Tfn_EVP_PKEY_keygen_init;
@@ -449,20 +461,10 @@ var
   pf_OBJ_txt2obj:          Tfn_OBJ_txt2obj;
   pf_ASN1_OBJECT_free:     Tfn_ASN1_OBJECT_free;
 
-  pf_SSL_use_certificate_ASN1: Tfn_SSL_use_certificate_ASN1;
-  pf_SSL_use_PrivateKey:   Tfn_SSL_use_PrivateKey;
-  pf_SSL_get_servername:   Tfn_SSL_get_servername;
 
   pf_X509_get0_authority_key_id: Tfn_X509_get0_authority_key_id;
   pf_X509_get0_serialNumber: Tfn_X509_get0_serialNumber;
 
-  pf_SSL_set_SSL_CTX:      Tfn_SSL_set_SSL_CTX;
-  pf_SSL_CTX_callback_ctrl: Tfn_SSL_CTX_callback_ctrl;
-  pf_SSL_CTX_get_verify_mode: Tfn_SSL_CTX_get_verify_mode;
-  pf_SSL_CTX_get_verify_depth: Tfn_SSL_CTX_get_verify_depth;
-  pf_SSL_CTX_get_verify_callback: Tfn_SSL_CTX_get_verify_callback;
-  pf_SSL_set_verify:       Tfn_SSL_set_verify;
-  pf_SSL_set_verify_depth: Tfn_SSL_set_verify_depth;
 
   pf_EVP_sha384:           Tfn_EVP_sha384;
   pf_EVP_sha512:           Tfn_EVP_sha512;
@@ -513,9 +515,6 @@ var
 class procedure TOpenSSLCrypto.EnsureLoaded;
 var
   LHandle: HMODULE;
-  LSslHandle: HMODULE;
-  LLibName: string;
-  LSslLibName: string;
 
   function _G(const AName: string): Pointer;
   begin
@@ -524,33 +523,27 @@ var
       raise EOpenSSLCrypto.CreateFmt('libcrypto: %s not found', [AName]);
   end;
 
-  function _GS(const AName: string): Pointer;
-  begin
-    Result := GetProcAddress(LSslHandle, PChar(AName));
-    if (Result = nil) then
-      raise EOpenSSLCrypto.CreateFmt('libssl: %s not found', [AName]);
-  end;
-
 begin
   if FLoaded then Exit;
-  TSSLTools.LoadSSL;
-
-  LLibName := TSSLTools.LibCRYPTO;
-  if (LLibName = '') then LLibName := LIBCRYPTO_NAME;
-  LHandle := GetModuleHandle(PChar(LLibName));
-  if (LHandle = 0) then
-    LHandle := TDllLoader.Load(LLibName);
+  // TLS 와 같은 libcrypto. 이미 올라와 있으므로 핸들만 얻는다.
+  TOpenSslLibrary.Load;
+  LHandle := GetModuleHandle(PChar(TOpenSslLibrary.CryptoPath));
   if (LHandle = 0) then
     raise EOpenSSLCrypto.Create('libcrypto handle not available');
 
-  LSslLibName := TSSLTools.LibSSL;
-  if (LSslLibName = '') then LSslLibName := LIBSSL_NAME;
-  LSslHandle := GetModuleHandle(PChar(LSslLibName));
-  if (LSslHandle = 0) then
-    LSslHandle := TDllLoader.Load(LSslLibName);
-  if (LSslHandle = 0) then
-    raise EOpenSSLCrypto.Create('libssl handle not available');
-
+  @pf_EVP_PKEY_free := _G('EVP_PKEY_free');
+  @pf_EVP_sha256 := _G('EVP_sha256');
+  @pf_EVP_DigestSignInit := _G('EVP_DigestSignInit');
+  @pf_EVP_DigestSignFinal := _G('EVP_DigestSignFinal');
+  @pf_BIO_new := _G('BIO_new');
+  @pf_BIO_s_mem := _G('BIO_s_mem');
+  @pf_BIO_new_mem_buf := _G('BIO_new_mem_buf');
+  @pf_BIO_read := _G('BIO_read');
+  @pf_BIO_free := _G('BIO_free');
+  @pf_PEM_read_bio_PrivateKey := _G('PEM_read_bio_PrivateKey');
+  @pf_BN_free := _G('BN_free');
+  @pf_d2i_X509 := _G('d2i_X509');
+  @pf_X509_free := _G('X509_free');
   @pf_EVP_PKEY_CTX_new_id  := _G('EVP_PKEY_CTX_new_id');
   @pf_EVP_PKEY_CTX_free    := _G('EVP_PKEY_CTX_free');
   @pf_EVP_PKEY_keygen_init := _G('EVP_PKEY_keygen_init');
@@ -625,20 +618,10 @@ begin
   @pf_OBJ_txt2obj          := _G('OBJ_txt2obj');
   @pf_ASN1_OBJECT_free     := _G('ASN1_OBJECT_free');
 
-  @pf_SSL_use_certificate_ASN1 := _GS('SSL_use_certificate_ASN1');
-  @pf_SSL_use_PrivateKey   := _GS('SSL_use_PrivateKey');
-  @pf_SSL_get_servername   := _GS('SSL_get_servername');
 
   @pf_X509_get0_authority_key_id := _G('X509_get0_authority_key_id');
   @pf_X509_get0_serialNumber := _G('X509_get0_serialNumber');
 
-  @pf_SSL_set_SSL_CTX      := _GS('SSL_set_SSL_CTX');
-  @pf_SSL_CTX_callback_ctrl := _GS('SSL_CTX_callback_ctrl');
-  @pf_SSL_CTX_get_verify_mode := _GS('SSL_CTX_get_verify_mode');
-  @pf_SSL_CTX_get_verify_depth := _GS('SSL_CTX_get_verify_depth');
-  @pf_SSL_CTX_get_verify_callback := _GS('SSL_CTX_get_verify_callback');
-  @pf_SSL_set_verify       := _GS('SSL_set_verify');
-  @pf_SSL_set_verify_depth := _GS('SSL_set_verify_depth');
 
   @pf_EVP_sha384           := _G('EVP_sha384');
   @pf_EVP_sha512           := _G('EVP_sha512');
@@ -779,7 +762,7 @@ class procedure TOpenSSLCrypto.GetRsaPublicNE(const APKey: PEVP_PKEY; out AN, AE
       if Length(Result) > 0 then
         pf_BN_bn2bin(LBn, @Result[0]);
     finally
-      BN_free(LBn);
+      pf_BN_free(LBn);
     end;
   end;
 
@@ -810,7 +793,7 @@ begin
     FillChar(Result[0], 32, 0);
     Move(LTmp[0], Result[32 - LNumBytes], LNumBytes);
   finally
-    BN_free(LBn);
+    pf_BN_free(LBn);
   end;
 end;
 
@@ -823,7 +806,7 @@ var
   LChunk: array[0..4095] of AnsiChar;
 begin
   EnsureLoaded;
-  LBio := BIO_new(BIO_s_mem);
+  LBio := pf_BIO_new(pf_BIO_s_mem);
   if (LBio = nil) then raise EOpenSSLCrypto.Create('BIO_new failed');
   try
     if pf_PEM_write_bio_PrivateKey(LBio, APKey, nil, nil, 0, nil, nil) <= 0 then
@@ -832,7 +815,7 @@ begin
     LSb := TStringBuilder.Create;
     try
       repeat
-        LRead := BIO_read(LBio, @LChunk[0], SizeOf(LChunk));
+        LRead := pf_BIO_read(LBio, @LChunk[0], SizeOf(LChunk));
         if (LRead > 0) then
         begin
           SetLength(LBuf, LRead);
@@ -845,7 +828,7 @@ begin
       LSb.Free;
     end;
   finally
-    BIO_free(LBio);
+    pf_BIO_free(LBio);
   end;
 end;
 
@@ -857,12 +840,12 @@ begin
   EnsureLoaded;
   LBytes := TEncoding.ASCII.GetBytes(APem);
   if (Length(LBytes) = 0) then Exit(nil);
-  LBio := BIO_new_mem_buf(@LBytes[0], Length(LBytes));
+  LBio := pf_BIO_new_mem_buf(@LBytes[0], Length(LBytes));
   if (LBio = nil) then Exit(nil);
   try
-    Result := PEM_read_bio_PrivateKey(LBio, nil, nil, nil);
+    Result := pf_PEM_read_bio_PrivateKey(LBio, nil, nil, nil);
   finally
-    BIO_free(LBio);
+    pf_BIO_free(LBio);
   end;
 end;
 
@@ -946,16 +929,16 @@ begin
   LMdCtx := pf_EVP_MD_CTX_new;
   if (LMdCtx = nil) then raise EOpenSSLCrypto.Create('EVP_MD_CTX_new failed');
   try
-    if EVP_DigestSignInit(LMdCtx, nil, AMd, nil, APKey) <= 0 then
+    if pf_EVP_DigestSignInit(LMdCtx, nil, AMd, nil, APKey) <= 0 then
       raise EOpenSSLCrypto.Create('EVP_DigestSignInit failed');
     if pf_EVP_DigestUpdate(LMdCtx, Pointer(AMsg), Length(AMsg)) <= 0 then
       raise EOpenSSLCrypto.Create('EVP_DigestUpdate failed');
 
     LSigLen := 0;
-    if EVP_DigestSignFinal(LMdCtx, nil, LSigLen) <= 0 then
+    if pf_EVP_DigestSignFinal(LMdCtx, nil, LSigLen) <= 0 then
       raise EOpenSSLCrypto.Create('EVP_DigestSignFinal(size) failed');
     SetLength(LDer, LSigLen);
-    if EVP_DigestSignFinal(LMdCtx, @LDer[0], LSigLen) <= 0 then
+    if pf_EVP_DigestSignFinal(LMdCtx, @LDer[0], LSigLen) <= 0 then
       raise EOpenSSLCrypto.Create('EVP_DigestSignFinal(sign) failed');
     SetLength(LDer, LSigLen);
 
@@ -1163,7 +1146,7 @@ begin
   try
     LPctx := nil;
     // Ed25519 는 hash 알고 NULL 로 전달(키 타입이 prehash 결정).
-    if EVP_DigestSignInit(LMdCtx, @LPctx, nil, nil, APKey) <= 0 then
+    if pf_EVP_DigestSignInit(LMdCtx, @LPctx, nil, nil, APKey) <= 0 then
       raise EOpenSSLCrypto.Create('Ed25519 DigestSignInit failed');
 
     LSigLen := 64;   // Ed25519 표준 서명 길이
@@ -1208,7 +1191,7 @@ begin
   if (LMdCtx = nil) then raise EOpenSSLCrypto.Create('MD_CTX_new failed');
   try
     LPctx := nil;
-    if EVP_DigestSignInit(LMdCtx, @LPctx, EVP_sha256, nil, APKey) <= 0 then
+    if pf_EVP_DigestSignInit(LMdCtx, @LPctx, pf_EVP_sha256, nil, APKey) <= 0 then
       raise EOpenSSLCrypto.Create('PS256 DigestSignInit failed');
     // PSS padding + saltlen (OpenSSL 3.x 직접 함수 호출, ctrl 매크로 대신)
     if Assigned(pf_EVP_PKEY_CTX_set_rsa_padding) then
@@ -1231,10 +1214,10 @@ begin
     if pf_EVP_DigestUpdate(LMdCtx, Pointer(AMsg), Length(AMsg)) <= 0 then
       raise EOpenSSLCrypto.Create('DigestUpdate failed');
     LSigLen := 0;
-    if EVP_DigestSignFinal(LMdCtx, nil, LSigLen) <= 0 then
+    if pf_EVP_DigestSignFinal(LMdCtx, nil, LSigLen) <= 0 then
       raise EOpenSSLCrypto.Create('PS256 size probe failed');
     SetLength(Result, LSigLen);
-    if EVP_DigestSignFinal(LMdCtx, @Result[0], LSigLen) <= 0 then
+    if pf_EVP_DigestSignFinal(LMdCtx, @Result[0], LSigLen) <= 0 then
       raise EOpenSSLCrypto.Create('PS256 sign failed');
     SetLength(Result, LSigLen);
   finally
@@ -1255,7 +1238,7 @@ begin
   if (LMdCtx = nil) then Exit;
   try
     LPctx := nil;
-    if pf_EVP_DigestVerifyInit2(LMdCtx, @LPctx, EVP_sha256, nil, APKey) <= 0 then Exit;
+    if pf_EVP_DigestVerifyInit2(LMdCtx, @LPctx, pf_EVP_sha256, nil, APKey) <= 0 then Exit;
     if Assigned(pf_EVP_PKEY_CTX_set_rsa_padding) then
     begin
       if pf_EVP_PKEY_CTX_set_rsa_padding(LPctx, RSA_PKCS1_PSS_PADDING_) <= 0 then Exit;
@@ -1421,7 +1404,7 @@ const
 function _SelectMd(const AHashName: string): Pointer;
 begin
   if SameText(AHashName, 'SHA1') then Result := pf_EVP_sha1()
-  else if SameText(AHashName, 'SHA256') then Result := EVP_sha256()
+  else if SameText(AHashName, 'SHA256') then Result := pf_EVP_sha256()
   else if SameText(AHashName, 'SHA384') then Result := pf_EVP_sha384()
   else if SameText(AHashName, 'SHA512') then Result := pf_EVP_sha512()
   else Result := pf_EVP_sha1();
@@ -1880,16 +1863,16 @@ begin
   LMdCtx := pf_EVP_MD_CTX_new;
   if (LMdCtx = nil) then raise EOpenSSLCrypto.Create('EVP_MD_CTX_new failed');
   try
-    if EVP_DigestSignInit(LMdCtx, nil, EVP_sha256, nil, APKey) <= 0 then
+    if pf_EVP_DigestSignInit(LMdCtx, nil, pf_EVP_sha256, nil, APKey) <= 0 then
       raise EOpenSSLCrypto.Create('EVP_DigestSignInit failed');
     if pf_EVP_DigestUpdate(LMdCtx, Pointer(AMsg), Length(AMsg)) <= 0 then
       raise EOpenSSLCrypto.Create('EVP_DigestUpdate failed');
 
     LSigLen := 0;
-    if EVP_DigestSignFinal(LMdCtx, nil, LSigLen) <= 0 then
+    if pf_EVP_DigestSignFinal(LMdCtx, nil, LSigLen) <= 0 then
       raise EOpenSSLCrypto.Create('EVP_DigestSignFinal(size) failed');
     SetLength(LDer, LSigLen);
-    if EVP_DigestSignFinal(LMdCtx, @LDer[0], LSigLen) <= 0 then
+    if pf_EVP_DigestSignFinal(LMdCtx, @LDer[0], LSigLen) <= 0 then
       raise EOpenSSLCrypto.Create('EVP_DigestSignFinal(sign) failed');
     SetLength(LDer, LSigLen);
 
@@ -1956,7 +1939,7 @@ begin
   LMdCtx := pf_EVP_MD_CTX_new;
   if (LMdCtx = nil) then Exit(False);
   try
-    if pf_EVP_DigestVerifyInit2(LMdCtx, nil, EVP_sha256, nil, APKey) <= 0 then Exit(False);
+    if pf_EVP_DigestVerifyInit2(LMdCtx, nil, pf_EVP_sha256, nil, APKey) <= 0 then Exit(False);
     if pf_EVP_DigestUpdate(LMdCtx, Pointer(AMsg), Length(AMsg)) <= 0 then Exit(False);
     Result := pf_EVP_DigestVerifyFinal(LMdCtx, @LDer[0], Length(LDer)) = 1;
   finally
@@ -1964,11 +1947,97 @@ begin
   end;
 end;
 
+class function TOpenSSLCrypto.SignRS256(const APKey: PEVP_PKEY; const AMsg: TBytes): TBytes;
+begin
+  EnsureLoaded;
+  Result := nil;
+  var Context := pf_EVP_MD_CTX_new;
+  if Context = nil then
+    raise EOpenSSLCrypto.Create('EVP_MD_CTX_new failed');
+  try
+    { PKCS#1 v1.5 is the padding a key signs with when none is asked for }
+    if pf_EVP_DigestSignInit(Context, nil, pf_EVP_sha256(), nil, APKey) <> 1 then
+      raise EOpenSSLCrypto.Create('RS256: EVP_DigestSignInit failed');
+
+    var Count: NativeUInt := 0;
+    if pf_EVP_DigestSign(Context, nil, Count, Pointer(AMsg), Length(AMsg)) <> 1 then
+      raise EOpenSSLCrypto.Create('RS256: EVP_DigestSign(size) failed');
+    SetLength(Result, Count);
+    if pf_EVP_DigestSign(Context, Pointer(Result), Count, Pointer(AMsg), Length(AMsg)) <> 1 then
+      raise EOpenSSLCrypto.Create('RS256: EVP_DigestSign failed');
+    SetLength(Result, Count);
+  finally
+    pf_EVP_MD_CTX_free(Context);
+  end;
+end;
+
+class function TOpenSSLCrypto.VerifyRS256(const APKey: PEVP_PKEY; const AMsg, ASig: TBytes): Boolean;
+begin
+  EnsureLoaded;
+  Result := False;
+  if (APKey = nil) or (ASig = nil) then
+    Exit;
+  var Context := pf_EVP_MD_CTX_new;
+  if Context = nil then
+    Exit;
+  try
+    Result := (pf_EVP_DigestVerifyInit2(Context, nil, pf_EVP_sha256(), nil, APKey) = 1) and
+      (pf_EVP_DigestVerify(Context, Pointer(ASig), Length(ASig), Pointer(AMsg), Length(AMsg)) = 1);
+  finally
+    pf_EVP_MD_CTX_free(Context);
+  end;
+end;
+
+class function TOpenSSLCrypto.BuildRsaPublic(const AModulus, AExponent: TBytes): PEVP_PKEY;
+
+  { OSSL_PARAM_UNSIGNED_INTEGER is in the byte order of the machine }
+  function Reversed(const ABytes: TBytes): TBytes;
+  begin
+    SetLength(Result, Length(ABytes));
+    for var I := 0 to High(ABytes) do
+      Result[High(ABytes) - I] := ABytes[I];
+  end;
+
+var
+  Params: array[0..2] of TOsslParam;
+begin
+  EnsureLoaded;
+  Result := nil;
+  if (AModulus = nil) or (AExponent = nil) then
+    Exit;
+  if not Assigned(pf_EVP_PKEY_CTX_new_from_name) or not Assigned(pf_EVP_PKEY_fromdata_init) or
+    not Assigned(pf_EVP_PKEY_fromdata) then
+    raise EOpenSSLCrypto.Create('EVP_PKEY_fromdata API not available (need OpenSSL 3.0+)');
+
+  var Modulus := Reversed(AModulus);
+  var Exponent := Reversed(AExponent);
+  FillChar(Params, SizeOf(Params), 0);
+  Params[0].Key := 'n';
+  Params[0].DataType := OSSL_PARAM_UNSIGNED_INTEGER;
+  Params[0].Data := Pointer(Modulus);
+  Params[0].DataSize := Length(Modulus);
+  Params[1].Key := 'e';
+  Params[1].DataType := OSSL_PARAM_UNSIGNED_INTEGER;
+  Params[1].Data := Pointer(Exponent);
+  Params[1].DataSize := Length(Exponent);
+
+  var Context := pf_EVP_PKEY_CTX_new_from_name(nil, 'RSA', nil);
+  if Context = nil then
+    Exit;
+  try
+    if (pf_EVP_PKEY_fromdata_init(Context) <> 1) or
+      (pf_EVP_PKEY_fromdata(Context, Result, EVP_PKEY_PUBLIC_KEY_, @Params[0]) <> 1) then
+      Result := nil;
+  finally
+    pf_EVP_PKEY_CTX_free(Context);
+  end;
+end;
+
 class procedure TOpenSSLCrypto.FreeKey(var APKey: PEVP_PKEY);
 begin
   if (APKey <> nil) then
   begin
-    EVP_PKEY_free(APKey);
+    pf_EVP_PKEY_free(APKey);
     APKey := nil;
   end;
 end;
@@ -2033,7 +2102,7 @@ begin
         raise EOpenSSLCrypto.Create('add_extensions failed');
     end;
 
-    if pf_X509_REQ_sign(LReq, APKey, EVP_sha256) <= 0 then
+    if pf_X509_REQ_sign(LReq, APKey, pf_EVP_sha256) <= 0 then
       raise EOpenSSLCrypto.Create('X509_REQ_sign failed');
 
     // DER 길이 → 버퍼 → 인코드
@@ -2118,7 +2187,7 @@ begin
   if (Length(ACertDer) = 0) then Exit;
 
   LP := PByte(@ACertDer[0]);
-  LCert := d2i_X509(nil, LP, Length(ACertDer));
+  LCert := pf_d2i_X509(nil, LP, Length(ACertDer));
   if (LCert = nil) then Exit;
   try
     LTime := pf_X509_get0_notAfter(LCert);
@@ -2132,7 +2201,7 @@ begin
     LUnicode := string(LStr);
     Result := ParseAsn1TimeString(LUnicode);
   finally
-    X509_free(LCert);
+    pf_X509_free(LCert);
   end;
 end;
 
@@ -2267,7 +2336,7 @@ begin
     if pf_X509_add_ext(LCert, LExt, -1) <= 0 then
       raise EOpenSSLCrypto.Create('add acme ext failed');
 
-    if pf_X509_sign(LCert, AKey, EVP_sha256) <= 0 then
+    if pf_X509_sign(LCert, AKey, pf_EVP_sha256) <= 0 then
       raise EOpenSSLCrypto.Create('X509_sign failed');
 
     // DER 출력
@@ -2288,55 +2357,8 @@ begin
     if (LSan <> nil) then pf_X509_EXTENSION_free(LSan);
     if (LName <> nil) then pf_X509_NAME_free(LName);
     if (LSerial <> nil) then pf_ASN1_INTEGER_free(LSerial);
-    X509_free(LCert);
+    pf_X509_free(LCert);
   end;
-end;
-
-class function TOpenSSLCrypto.ApplyHandshakeCert(const ASsl: PSSL;
-  const ACertDer: TBytes; const APKey: PEVP_PKEY): Boolean;
-begin
-  EnsureLoaded;
-  Result := False;
-  if (ASsl = nil) or (Length(ACertDer) = 0) or (APKey = nil) then Exit;
-  if pf_SSL_use_certificate_ASN1(ASsl, @ACertDer[0], Length(ACertDer)) <= 0 then Exit;
-  if pf_SSL_use_PrivateKey(ASsl, APKey) <= 0 then Exit;
-  Result := True;
-end;
-
-class function TOpenSSLCrypto.GetServerName(const ASsl: PSSL): string;
-var
-  LPtr: PAnsiChar;
-begin
-  EnsureLoaded;
-  Result := '';
-  if (ASsl = nil) then Exit;
-  LPtr := pf_SSL_get_servername(ASsl, 0);    // TLSEXT_NAMETYPE_host_name = 0
-  if (LPtr <> nil) then
-    Result := string(AnsiString(LPtr));
-end;
-
-const
-  // SSL_CTRL_SET_TLSEXT_SERVERNAME_CB = 53 (BoringSSL/OpenSSL)
-  SSL_CTRL_SET_TLSEXT_SERVERNAME_CB = 53;
-
-class function TOpenSSLCrypto.SetSslCtx(const ASsl: PSSL; const ANewCtx: PSSL_CTX): PSSL_CTX;
-begin
-  EnsureLoaded;
-  Result := pf_SSL_set_SSL_CTX(ASsl, ANewCtx);
-  if (Result <> nil) and (ANewCtx <> nil) then
-  begin
-    pf_SSL_set_verify(ASsl, pf_SSL_CTX_get_verify_mode(ANewCtx), pf_SSL_CTX_get_verify_callback(ANewCtx));
-    pf_SSL_set_verify_depth(ASsl, pf_SSL_CTX_get_verify_depth(ANewCtx));
-  end;
-end;
-
-class procedure TOpenSSLCrypto.SetServerNameCallback(const ACtx: PSSL_CTX; const ACb, AArg: Pointer);
-begin
-  EnsureLoaded;
-  pf_SSL_CTX_callback_ctrl(ACtx, SSL_CTRL_SET_TLSEXT_SERVERNAME_CB, ACb);
-  // arg 는 별도 ctrl 로 — 단순화: 모듈 변수로 관리하라(또는 SSL_CTX_set_tlsext_servername_arg)
-  // 여기선 콜백이 SSL 의 ex_data 또는 모듈 변수로 인자 접근.
-  if (AArg = nil) then ;   // hint suppression
 end;
 
 class function TOpenSSLCrypto.GetCertAuthorityKeyId(const ACertDer: TBytes): TBytes;
@@ -2352,7 +2374,7 @@ begin
   if (Length(ACertDer) = 0) then Exit;
 
   LP := PByte(@ACertDer[0]);
-  LCert := d2i_X509(nil, LP, Length(ACertDer));
+  LCert := pf_d2i_X509(nil, LP, Length(ACertDer));
   if (LCert = nil) then Exit;
   try
     LAki := pf_X509_get0_authority_key_id(LCert);
@@ -2363,7 +2385,7 @@ begin
     SetLength(Result, LLen);
     Move(LData^, Result[0], LLen);
   finally
-    X509_free(LCert);
+    pf_X509_free(LCert);
   end;
 end;
 
@@ -2380,7 +2402,7 @@ begin
   if (Length(ACertDer) = 0) then Exit;
 
   LP := PByte(@ACertDer[0]);
-  LCert := d2i_X509(nil, LP, Length(ACertDer));
+  LCert := pf_d2i_X509(nil, LP, Length(ACertDer));
   if (LCert = nil) then Exit;
   try
     LSerial := pf_X509_get0_serialNumber(LCert);
@@ -2392,7 +2414,7 @@ begin
     SetLength(Result, LLen);
     Move(LData^, Result[0], LLen);
   finally
-    X509_free(LCert);
+    pf_X509_free(LCert);
   end;
 end;
 
