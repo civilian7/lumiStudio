@@ -27,6 +27,7 @@ type
     procedure Precompressed_IsPreferred;
     { the decoder given in the notes for moving to this server }
     procedure CompressedRequest_IsDecodedByTheHandler;
+    procedure Codecs_ThereAndBack;
   end;
 
 implementation
@@ -39,6 +40,7 @@ uses
   Net.Http.Exchange,
   Net.Http.Files,
   ConfRawSocket,
+  Net.HttpCompress,
   Net.HttpFilters,
   TestChk;
 {$ENDREGION}
@@ -222,6 +224,73 @@ begin
   Start;
   Chk.AreEqual('200 50000', Post(StringOfChar('a', 50000)), 'decoded');
   Chk.Contains(Post(StringOfChar('a', 5000000)), '413', 'over the limit');
+end;
+
+procedure TFilterTests.Codecs_ThereAndBack;
+var
+  Plain, Squeezed, Back: TBytes;
+
+  function NewSource: TContentChunkFunc;
+  begin
+    var Given := False;
+    Result :=
+      function(const AData: PPointer; const ACount: PNativeInt): Boolean
+      begin
+        Result := not Given;
+        Given := True;
+        AData^ := Pointer(Plain);
+        ACount^ := Length(Plain);
+      end;
+  end;
+
+  { in pieces of 100 bytes; ALeaveOut bytes of the end do not come }
+  function Decode(const ACodec: IHttpContentCodec; ALimit: Int64; ALeaveOut: Integer = 0): TContentDecodeResult;
+  begin
+    Back := nil;
+    var Take: TProc<Pointer, NativeInt> :=
+      procedure(AData: Pointer; ACount: NativeInt)
+      begin
+        var Used := Length(Back);
+        SetLength(Back, Used + ACount);
+        Move(AData^, Back[Used], ACount);
+      end;
+    var Decoder := ACodec.CreateDecoder;
+    Decoder.SetMaxOutput(ALimit);
+    var At := 0;
+    var Total := Length(Squeezed) - ALeaveOut;
+    while At < Total do
+    begin
+      var Count := if Total - At > 100 then 100 else Total - At;
+      Decoder.Decode(@Squeezed[At], Count, Take);
+      Inc(At, Count);
+    end;
+    Result := Decoder.Finish(Take);
+  end;
+
+begin
+  SetLength(Plain, 200000);
+  for var I := 0 to High(Plain) do
+    Plain[I] := Byte((I * I) shr 7);
+  for var Name in THttpContentCodecs.AcceptEncoding.Split([', ']) do
+  begin
+    var Codec := THttpContentCodecs.Find(Name);
+    var Encoder := Codec.CreateEncoder(NewSource());
+    var Data: Pointer := nil;
+    var Count: NativeInt := 0;
+    Squeezed := nil;
+    while Encoder.Read(@Data, @Count) do
+    begin
+      var Used := Length(Squeezed);
+      SetLength(Squeezed, Used + Count);
+      Move(Data^, Squeezed[Used], Count);
+    end;
+    Chk.IsTrue(Length(Squeezed) < Length(Plain), Name + ': smaller');
+    Chk.IsTrue(Decode(Codec, 0) = cdrOk, Name + ': read');
+    Chk.IsTrue((Length(Back) = Length(Plain)) and CompareMem(@Back[0], @Plain[0], Length(Plain)), Name + ': the same');
+    Chk.IsTrue(Decode(Codec, 1000) = cdrTooLarge, Name + ': over the limit');
+    Chk.IsTrue(Decode(Codec, 0, 20) = cdrCorrupt, Name + ': cut off');
+  end;
+  Chk.AreEqual('gzip', THttpContentCodecs.Negotiate('gzip;q=1.0, br;q=0.5').Encoding, 'what is wanted most');
 end;
 
 initialization
