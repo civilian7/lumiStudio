@@ -1293,6 +1293,21 @@ end;
 {$ENDREGION}
 
 { the messages in the current language (an rtl unit: registered here, not by a package's Consts unit) }
+procedure WriteExitNoteToLog(const AText: string);
+begin
+  { the file only: who subscribed to the log (a window) is gone }
+  if not Assigned(TLog.Instance) or not Assigned(TLog.Instance.FFileHandler) or not TLog.Instance.FFileEnabled then
+    Exit;
+
+  var LEntry: TLogEntry := Default(TLogEntry);
+  LEntry.Timestamp := Now;
+  LEntry.Level := llWarning;
+  LEntry.Tag := 'Exit';
+  LEntry.Text := AText;
+  TLog.Instance.FFileHandler.Write(LEntry);
+  TLog.Instance.FFileHandler.Close;
+end;
+
 var
   LogResStrings: array[0..1] of TResStringItem;
 
@@ -1300,6 +1315,8 @@ initialization
   LogResStrings[0].Res := @SLogSubscriberException; LogResStrings[0].Name := 'SLogSubscriberException';
   LogResStrings[1].Res := @SLogHandlerException; LogResStrings[1].Name := 'SLogHandlerException';
   RegisterLangStrings('System.Log', LogResStrings);
+  { it stays set: the note comes when units are being finalized, and TLog.Instance is never freed }
+  ExitNoteProc := WriteExitNoteToLog;
 
 finalization
   UnregisterLangStrings(LogResStrings);

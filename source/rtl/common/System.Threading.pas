@@ -190,7 +190,9 @@ type
     TProcThread = THREADING_SPECIALIZE TProc<TThread>;
   private
     class var FDefaultPool: TThreadPool;
+    class var FExitTimeout: Cardinal;
     const
+      DefaultExitTimeout = 10 * 1000;
       MinCPUUsage  = 80;        // CPU usage % below which we add threads.
       NumCPUUsageSamples = 10;  // Number of samples for average CPU usage
       MaxThreadsPerCPU = 2;     // Max threads per CPU, used to determine MaxThreads.
@@ -205,7 +207,8 @@ type
     function IsThrottledDelay(aLastCreationTick: UInt64; aThreadCount: Cardinal): Boolean;
     procedure LockQueue;
     procedure UnLockQueue;
-    procedure WaitForThreads;
+    function WaitForThreads: Boolean;
+    procedure NoteAbandoned;
     procedure WorkQueued;
     procedure SetMaxLimit(aValue: Integer);
     procedure SetMinLimit(aValue: Integer);
@@ -237,6 +240,8 @@ type
 
     IThreadPoolWorkItem = interface(IInterface)
       function ShouldExecute: Boolean;
+      // Where the work's own code begins, nil when it is not known.
+      function StartAddress: CodePointer;
       procedure ExecuteWork;
     end;
 
@@ -271,6 +276,7 @@ type
       FWorkerEvent: TNotifyEvent;
       FProc: TProcRef;
       procedure ExecuteWork;
+      function StartAddress: CodePointer;
     Public
       constructor Create(aFlag : IControlFlag; aSender : TObject; aEvent : TNotifyEvent);
       constructor Create(aFlag : IControlFlag; aProc: TProcRef);
@@ -313,6 +319,9 @@ type
     private
       FCheckWaitTime : Integer;
       FIdle: Boolean;
+      // What it executes now, for the note at the program's end; FWorkSince 0: nothing.
+      FWorkStart: CodePointer;
+      FWorkSince: UInt64;
       FWorkQueue: TWorkStealingQueueThreadPoolWorkItem;
       procedure AdjustWaitTime;
       procedure WrapExecute(var aItem: IThreadPoolWorkItem);
@@ -358,6 +367,8 @@ type
 
       FMonitorStatus : Integer;
       FShutDown : Boolean;
+      // Threads of it are still at work at the program's end: they keep the pool.
+      FAbandoned : Boolean;
     procedure NewThread(aThread : TBaseWorkerThread);
     procedure RemoveThread(aThread : TBaseWorkerThread);
   protected
@@ -388,6 +399,7 @@ type
   public
     constructor Create;
     destructor Destroy; override;
+    procedure FreeInstance; override;
 
     class function NewControlFlag: IControlFlag; static;
     procedure QueueWorkItem(aSender: TObject; aWorkerEvent: TNotifyEvent; const aControlFlag: IControlFlag = nil); overload;
@@ -403,6 +415,10 @@ type
     property OnThreadStart: TProcThread read FOnThreadStart write FOnThreadStart;
     property OnThreadTerminate: TProcThread read FOnThreadTerminate write FOnThreadTerminate;
     class property Default: TThreadPool read FDefaultPool;
+    // How long the program's end waits for the work that has begun, in ms (10 seconds). Work that has not begun does
+    // not begin any more. What has not ended by then is left, with a note (System.Log, the console, a debugger), and
+    // the program ends. INFINITE: it waits as long as it takes, as Delphi's does.
+    class property ExitTimeout: Cardinal read FExitTimeout write FExitTimeout;
     class property Current: TThreadPool read GetCurrentThreadPool;
   end;
 
@@ -577,6 +593,7 @@ type
     { IThreadPoolWorkItem }
     function ShouldExecute: Boolean; override;
     procedure ExecuteWork;
+    function StartAddress: CodePointer;
     { ITask }
     function Wait(aTimeout: Cardinal = INFINITE): Boolean; overload;
     function Wait(const aTimeout: TTimeSpan): Boolean; overload;
@@ -1771,7 +1788,178 @@ begin
 }
 end;
 
-procedure TThreadPool.WaitForThreads;
+// The code of a procedure reference: its Invoke. The interface's entry is a stub that adjusts Self and jumps there.
+function CodeOfReference(const aProc: TProcRef): CodePointer;
+
+const
+  InvokeIndex = 3; // after QueryInterface, _AddRef and _Release
+
+var
+  Code : PByte;
+
+begin
+  Result:=nil;
+  if not Assigned(aProc) then
+    Exit;
+  Code:=PByte(PPointerArray(PPointer(PPointer(@aProc)^)^)^[InvokeIndex]);
+  {$IFDEF CPUX86_64}
+  if (Code[0]=$48) and (Code[1]=$83) and (Code[2] in [$C1,$E9]) then      // add/sub rcx, byte
+    Inc(Code,4)
+  else if (Code[0]=$48) and (Code[1]=$81) and (Code[2] in [$C1,$E9]) then // add/sub rcx, dword
+    Inc(Code,7);
+  if Code[0]=$E9 then
+    Code:=Code+5+PLongInt(Code+1)^;
+  {$ENDIF}
+  Result:=CodePointer(Code);
+end;
+
+{ *********************************************************************
+  The program's end
+  *********************************************************************}
+
+var
+  // The program is ending (its exit procedures run): a pool is waited for only so long.
+  GExiting : Boolean = False;
+  // Until when, for all the pools together; 0: no pool has been waited for yet.
+  GExitDeadline : UInt64 = 0;
+  // Work was left: what its threads may still use is not freed.
+  GWorkAbandoned : Boolean = False;
+
+procedure NoteExiting;
+begin
+  GExiting:=True;
+end;
+
+{$IFDEF MSWINDOWS}
+const
+  // How long the rest of the program's end may take once work was left: a thread of it may hold a lock.
+  AfterAbandonedTimeout = 5 * 1000;
+
+type
+  PExceptionRecordCode = ^LongWord;
+  TExceptionPointers = record
+    ExceptionRecord : PExceptionRecordCode;
+    ContextRecord : Pointer;
+  end;
+  PExceptionPointers = ^TExceptionPointers;
+
+var
+  GAbandonedThreads : array[0..1023] of TThreadID;
+  GAbandonedCount : Integer = 0;
+
+function AddVectoredExceptionHandler(aFirst: LongWord; aHandler: Pointer): Pointer; stdcall; external 'kernel32.dll';
+function CreateThread(aSecurity: Pointer; aStackSize: SizeUInt; aStart, aParameter: Pointer; aFlags: LongWord; aThreadID: PLongWord): THandle; stdcall; external 'kernel32.dll';
+function TerminateProcess(aProcess: THandle; aExitCode: LongWord): LongBool; stdcall; external 'kernel32.dll';
+function GetCurrentProcess: THandle; stdcall; external 'kernel32.dll';
+procedure WindowsSleep(aMilliseconds: LongWord); stdcall; external 'kernel32.dll' name 'Sleep';
+
+// The units go on being finalized while a thread that was left runs: what it touches may be gone. Its error is not the
+// program's any more: the thread stops there, and ends with the process. Nothing of the RTL is used here.
+function ParkAbandoned(aPointers: PExceptionPointers): LongInt; stdcall;
+
+var
+  I : Integer;
+
+begin
+  Result:=0; // EXCEPTION_CONTINUE_SEARCH
+  if aPointers^.ExceptionRecord^<$80000000 then
+    Exit;    // a message to a debugger
+  for I:=0 to GAbandonedCount-1 do
+    if GAbandonedThreads[I]=GetCurrentThreadID then
+      WindowsSleep(INFINITE);
+end;
+
+function EndAnyway(aParameter: Pointer): LongWord; stdcall;
+begin
+  WindowsSleep(AfterAbandonedTimeout);
+  TerminateProcess(GetCurrentProcess,LongWord(ExitCode));
+  Result:=0;
+end;
+
+// The units have been finalized. What follows, giving back the heap and ExitProcess, waits for locks that a thread that
+// was left may hold for good, and ExitProcess ends the thread of EndAnyway first: the process ends here.
+procedure EndProcess;
+begin
+  {$I-}
+  Flush(Output);
+  Flush(StdErr);
+  InOutRes:=0;
+  {$I+}
+  TerminateProcess(GetCurrentProcess,LongWord(ExitCode));
+end;
+
+procedure GuardAbandoned;
+begin
+  ExitLastProc:=@EndProcess;
+  AddVectoredExceptionHandler(1,@ParkAbandoned);
+  CreateThread(nil,0,@EndAnyway,nil,0,nil);
+end;
+{$ENDIF MSWINDOWS}
+
+// What is said of the work that is left: where its code begins, its thread and for how long it has run.
+procedure TThreadPool.NoteAbandoned;
+
+  function Place(aAddress: CodePointer): string;
+  begin
+    Result:='';
+    if aAddress=nil then
+      Exit('unknown code');
+    try
+      Result:=Trim(string(BackTraceStrFunc(aAddress)));
+    except
+      Result:='';
+    end;
+    if Result='' then
+      Result:='$'+HexStr(aAddress);
+  end;
+
+const
+  MaxNoted = 20;
+
+var
+  List : THREADING_SPECIALIZE TList<TBaseWorkerThread>;
+  Worker : TBaseWorkerThread;
+  Queued : TQueueWorkerThread;
+  Text : string;
+  Count : Integer;
+  Since : UInt64;
+
+begin
+  Text:='';
+  Count:=0;
+  List:=FThreads.LockList;
+  try
+    for Worker in List do
+      begin
+      {$IFDEF MSWINDOWS}
+      if GAbandonedCount<Length(GAbandonedThreads) then
+        begin
+        GAbandonedThreads[GAbandonedCount]:=Worker.ThreadID;
+        Inc(GAbandonedCount);
+        end;
+      {$ENDIF}
+      Queued:=TQueueWorkerThread(Worker);
+      Since:=Queued.FWorkSince;
+      if Since=0 then
+        Continue;
+      Inc(Count);
+      if Count<=MaxNoted then
+        Text:=Text+Format('; %s (thread %d, running for %.1f s)',[Place(Queued.FWorkStart),PtrInt(Worker.ThreadID),(GetTickCount64-Since)/1000]);
+      end;
+  finally
+    FThreads.UnlockList;
+  end;
+  if Count>MaxNoted then
+    Text:=Text+Format('; and %d more',[Count-MaxNoted]);
+  WriteExitNote(Format('The program ended without %d task(s) of the thread pool, which had not ended after %d ms (TThreadPool.ExitTimeout)',
+    [Count,FExitTimeout])+Text);
+end;
+
+// False: the program is ending and the time is up.
+function TThreadPool.WaitForThreads: Boolean;
+
+const
+  PollTime = 10;
 
 var
   T : TThread;
@@ -1779,13 +1967,18 @@ var
   Empty : Boolean;
 
 begin
+  Result:=True;
   if Not Assigned(FThreads) then
     exit;
+  // The monitor looks at FShutDown now, not at its next round.
+  FMonitorEvent.SetEvent;
   Repeat
+    // The monitor first: until it has ended it may add a thread.
+    Empty:=FMonitorStatus=MonitorNone;
     List:=FThreads.LockList;
     try
-      Empty:=List.Count=0;
-      If not Empty then
+      Empty:=Empty and (List.Count=0);
+      If List.Count>0 then
         begin
         for T in List do
           begin
@@ -1798,17 +1991,45 @@ begin
     finally
       FThreads.UnlockList;
     end;
-    if not empty then
-      // give threads time to deregister
-      Sleep(MonitorThreadDelay div 4);
-  Until Empty;
+    if Empty then
+      Exit;
+    // A DLL that is unloaded takes its code with it, and the process goes on: no thread of it can be left.
+    if GExiting and not IsLibrary and (FExitTimeout<>INFINITE) then
+      begin
+      if GExitDeadline=0 then
+        GExitDeadline:=GetTickCount64+FExitTimeout;
+      if GetTickCount64>=GExitDeadline then
+        Exit(False);
+      end;
+    // Work that waits in Synchronize for this thread could not end otherwise. Delphi does so too.
+    if GetCurrentThreadID=MainThreadID then
+      try
+        CheckSynchronize(PollTime);
+      except
+        on E: Exception do
+          WriteExitNote('A procedure queued for the main thread failed as the program ended: '+E.ClassName+': '+E.Message);
+      end
+    else
+      Sleep(PollTime);
+  Until False;
 end;
 
 
 destructor TThreadPool.Destroy;
 begin
   FShutdown:=True;
-  WaitForThreads;
+  if not WaitForThreads then
+    begin
+    // Its threads still use it. The process takes all of it with it.
+    FAbandoned:=True;
+    NoteAbandoned;
+    {$IFDEF MSWINDOWS}
+    if not GWorkAbandoned then
+      GuardAbandoned;
+    {$ENDIF}
+    GWorkAbandoned:=True;
+    Exit;
+    end;
   WaitForMonitorThread;
   FreeAndNil(FWorkQueue);
   FreeAndNil(FQueues);
@@ -1816,6 +2037,12 @@ begin
   FreeAndNil(FQueueSemaphore);
   FreeAndNil(FThreads);
   inherited Destroy;
+end;
+
+procedure TThreadPool.FreeInstance;
+begin
+  if not FAbandoned then
+    inherited FreeInstance;
 end;
 
 class function TThreadPool.NewControlFlag: IControlFlag;
@@ -2264,6 +2491,14 @@ begin
   FProc:=aProc;
 end;
 
+function TThreadPool.TWorkerData.StartAddress: CodePointer;
+begin
+  if Assigned(FWorkerEvent) then
+    Result:=TMethod(FWorkerEvent).Code
+  else
+    Result:=CodeOfReference(FProc);
+end;
+
 { *********************************************************************
   TThreadPool.TBaseWorkerThread
   *********************************************************************}
@@ -2369,7 +2604,10 @@ begin
     aItem:=nil;
     Exit;
     end;
+  FWorkStart:=aItem.StartAddress;
+  FWorkSince:=GetTickCount64;
   ExecuteWorkItem(aItem);
+  FWorkSince:=0;
 end;
 
 procedure TThreadPool.TQueueWorkerThread.AdjustWaitTime;
@@ -3082,6 +3320,14 @@ begin
     HandleException(Self, TObject(AcquireExceptionObject));
     Complete(False);
   end;
+end;
+
+function TTask.StartAddress: CodePointer;
+begin
+  if Assigned(FParams.Event) then
+    Result:=TMethod(FParams.Event).Code
+  else
+    Result:=CodeOfReference(FParams.Proc);
 end;
 
 function TTask.ShouldExecute: Boolean;
@@ -4833,13 +5079,17 @@ begin
   TThreadPool.Caches.AddObjectCache(TTask);
   TThreadPool.Caches.AddObjectCache(TReplicableTask);
   TThreadPool.Caches.AddObjectCache(TReplicatedTask);
+  TThreadPool.FExitTimeout:=TThreadPool.DefaultExitTimeout;
   TThreadPool.FDefaultPool:=TThreadPool.Create;
+  AddExitProc(@NoteExiting);
 end;
 
 Procedure DoneThreading;
 begin
+  GExiting:=True;
   FreeAndNil(TThreadPool.FDefaultPool);
-  FreeAndNil(TThreadPool.Caches);
+  if not GWorkAbandoned then
+    FreeAndNil(TThreadPool.Caches);
 end;
 
 Initialization
