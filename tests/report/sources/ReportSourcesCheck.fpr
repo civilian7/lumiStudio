@@ -16,8 +16,8 @@ uses
   System.Json,
   System.Xml,
   Data.Sql.Components,
-  Net.HttpServer,
-  Net.HttpServer.Base,
+  Net.Http.Exchange,
+  Net.Http.Server,
   Reporting.Data,
   Reporting.Model,
   Reporting.Pages,
@@ -330,21 +330,6 @@ begin
   end;
 end;
 
-function BodyOf(const ARequest: IHttpRequest): string;
-begin
-  Result := '';
-  if ARequest.Body is TStream then
-  begin
-    var Stream := TStream(ARequest.Body);
-    var Bytes: TBytes;
-    SetLength(Bytes, Stream.Size);
-    Stream.Position := 0;
-    if Length(Bytes) > 0 then
-      Stream.ReadBuffer(Bytes, Length(Bytes));
-    Result := TEncoding.UTF8.GetString(Bytes);
-  end;
-end;
-
 { the script's function before a query }
 procedure CheckBeforeQuery(const AFolder: string);
 begin
@@ -418,28 +403,26 @@ end;
 procedure CheckRest;
 begin
   var Seen := '';
-  var Server: IHttpServer := THttpServer.Create(1, False);
-  Server.Listen('127.0.0.1', 0);
-  Server.All('/*',
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+  var Server := THttpServer.Create;
+  Server.Router.Add('*', '/*',
+    procedure(AContext: THttpContext)
     begin
-      AHandled := True;
-      Seen := ARequest.Method + ' ' + ARequest.RawPathAndParams + ' ' + ARequest.Header['Authorization'] + ' ' +
-        ARequest.Header['X-Who'] + ' ' + BodyOf(ARequest);
-      if ARequest.Path = '/orders' then
-        AResponse.Json('{"data":{"items":[{"no":1,"customer":{"name":"Kim"},"lines":[{"qty":2},{"qty":3}]},' +
+      Seen := AContext.Request.Method + ' ' + AContext.Request.Target + ' ' + AContext.Request.Header('Authorization') + ' ' +
+        AContext.Request.Header('X-Who') + ' ' + AContext.Request.BodyText;
+      if AContext.Request.Path = '/orders' then
+        AContext.Reply.Json('{"data":{"items":[{"no":1,"customer":{"name":"Kim"},"lines":[{"qty":2},{"qty":3}]},' +
           '{"no":2,"customer":{"name":"Lee"},"lines":[]}]},"total":2}')
-      else if ARequest.Path = '/broken' then
+      else if AContext.Request.Path = '/broken' then
       begin
-        AResponse.StatusCode := 500;
-        AResponse.Send('server broke');
+        AContext.Reply.Status := 500;
+        AContext.Reply.Text('server broke');
       end
-      else if ARequest.Path = '/text' then
-        AResponse.Send('not json')
+      else if AContext.Request.Path = '/text' then
+        AContext.Reply.Text('not json')
       else
-        AResponse.Json('[{"id":7},{"id":8},{"id":9}]');
+        AContext.Reply.Json('[{"id":7},{"id":8},{"id":9}]');
     end);
-  Server.Start;
+  Check('the server listens', Server.Start('127.0.0.1', 0).Ok);
 
   var Document := TReportDocument.Create;
   var Answers := TDictionary<string, Variant>.Create;
@@ -514,7 +497,7 @@ begin
     Data.Free;
     Answers.Free;
     Document.Free;
-    Server := nil;
+    Server.Free;
   end;
 end;
 

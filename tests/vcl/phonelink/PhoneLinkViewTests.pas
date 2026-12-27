@@ -20,7 +20,6 @@ uses
   Vcl.WinForms,
   Vcl.Controls,
   Vcl.Forms,
-  Net.SocketAPI,
   System.Barcode.Reader,
   System.Barcode.Scan,
   Net.PhoneLink,
@@ -70,35 +69,34 @@ implementation
 {$REGION 'uses'}
 uses
   System.Barcode.Api,
-  Net.Winsock2;
+  TestSocket;
 {$ENDREGION}
 
 function Talk(APort: Integer; const ARequest: TBytes): string;
 var
-  Address: TSockAddrIn;
   Bytes: TBytes;
 begin
   Result := '';
-  var Socket := TSocketAPI.NewTcp;
+  var Socket: TTestSocket := nil;
   try
-    FillChar(Address, SizeOf(Address), 0);
-    Address.sin_family := AF_INET;
-    Address.sin_addr.S_addr := htonl(INADDR_LOOPBACK);
-    Address.sin_port := htons(Word(APort));
-    if TSocketAPI.Connect(Socket, @Address, SizeOf(Address)) <> 0 then
-      Exit;
+    Socket := TTestSocket.Dial(Word(APort));
+  except
+    { nobody listens }
+    Exit;
+  end;
 
-    TSocketAPI.Send(Socket, ARequest[0], Length(ARequest));
+  try
+    Socket.SendAll(ARequest);
     SetLength(Bytes, 65536);
-    while TSocketAPI.Readable(Socket, 5000) = 1 do
+    while True do
     begin
-      var Count := TSocketAPI.Recv(Socket, Bytes[0], Length(Bytes));
+      var Count := Socket.Read(Bytes, 5000);
       if Count <= 0 then
         Break;
       Result := Result + TEncoding.ANSI.GetString(Bytes, 0, Count);
     end;
   finally
-    TSocketAPI.CloseSocket(Socket);
+    Socket.Free;
   end;
 end;
 

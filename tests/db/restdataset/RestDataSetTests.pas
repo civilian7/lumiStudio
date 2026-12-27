@@ -8,14 +8,14 @@ uses
   testregistry,
   TestChk,
   System.Classes,
-  Net.HttpServer,
+  Net.Http.Server,
   Data.Rest.Connection,
   Data.Rest.DataSet;
 
 type
   TRestDataSetTests = class(TTestCase)
   strict private
-    FServer: IHttpServer;
+    FServer: THttpServer;
     FConnection: TRestConnection;
     FDataSet: TRestDataSet;
     FLog: TStringList;
@@ -89,83 +89,66 @@ uses
   System.Math,
   System.Json,
   Data.JsonDataSet,
-  Net.HttpServer.Base;
+  Net.Http.Exchange;
 
 const
   CustomersJson = '[{"id":1,"name":"Kim","age":30},{"id":2,"name":"Lee","age":41}]';
-
-function BodyOf(const ARequest: IHttpRequest): string;
-begin
-  Result := '';
-  if ARequest.Body is TStream then
-  begin
-    var Stream := TStream(ARequest.Body);
-    var Bytes: TBytes;
-    SetLength(Bytes, Stream.Size);
-    Stream.Position := 0;
-    if Length(Bytes) > 0 then
-      Stream.ReadBuffer(Bytes, Length(Bytes));
-    Result := TEncoding.UTF8.GetString(Bytes);
-  end;
-end;
 
 procedure TRestDataSetTests.SetUp;
 begin
   FLog := TStringList.Create;
   FNextId := 100;
-  FServer := THttpServer.Create(1, False);
-  FServer.Listen('127.0.0.1', 0);
+  FServer := THttpServer.Create;
   { one handler for the whole backend; each call is written in FLog as METHOD path|body|authorization }
-  FServer.All('/*',
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+  FServer.Router.Add('*', '/*',
+    procedure(AContext: THttpContext)
     begin
-      AHandled := True;
-      var Body := BodyOf(ARequest);
-      var Path := ARequest.RawPathAndParams;
-      FLog.Add(ARequest.Method + ' ' + Path + '|' + Body + '|' + ARequest.Header['Authorization'] + '|' +
-        ARequest.Header['X-Tenant']);
-      var Route := ARequest.Path;
+      var Body := AContext.Request.BodyText;
+      var Path := AContext.Request.Target;
+      FLog.Add(AContext.Request.Method + ' ' + Path + '|' + Body + '|' + AContext.Request.Header('Authorization') + '|' +
+        AContext.Request.Header('X-Tenant'));
+      var Route := AContext.Request.Path;
       if Route = '/customers' then
       begin
-        if ARequest.Method = 'GET' then
-          AResponse.Json(CustomersJson)
-        else if ARequest.Method = 'POST' then
+        if AContext.Request.Method = 'GET' then
+          AContext.Reply.Json(CustomersJson)
+        else if AContext.Request.Method = 'POST' then
         begin
           var Row := TJsonObject.Parse(Body) as TJsonObject;
           try
             Inc(FNextId);
             Row.I['id'] := FNextId;
-            AResponse.StatusCode := 201;
-            AResponse.Json(Row.ToJSON(True));
+            AContext.Reply.Status := 201;
+            AContext.Reply.Json(Row.ToJSON(True));
           finally
             Row.Free;
           end;
         end;
       end
       else if Route = '/wrapped' then
-        AResponse.Json('{"data":{"items":' + CustomersJson + '},"total":2}')
+        AContext.Reply.Json('{"data":{"items":' + CustomersJson + '},"total":2}')
       else if Route = '/customers/1' then
       begin
-        if ARequest.Method = 'GET' then
-          AResponse.Json('{"id":1,"name":"Kim","age":30}')
-        else if ARequest.Method = 'DELETE' then
-          AResponse.SendStatus(204)
+        if AContext.Request.Method = 'GET' then
+          AContext.Reply.Json('{"id":1,"name":"Kim","age":30}')
+        else if AContext.Request.Method = 'DELETE' then
+          AContext.Reply.SendStatus(204)
         else
-          AResponse.Json(Body);
+          AContext.Reply.Json(Body);
       end
       else if Route = '/customers/2' then
       begin
-        if ARequest.Method = 'DELETE' then
-          AResponse.SendStatus(204)
+        if AContext.Request.Method = 'DELETE' then
+          AContext.Reply.SendStatus(204)
         else
-          AResponse.Json(Body);
+          AContext.Reply.Json(Body);
       end
       else if Route = '/people' then
       begin
         { 5 people, offset and limit }
-        var Off := StrToIntDef(ARequest.Query['offset'], 0);
-        var Lim := StrToIntDef(ARequest.Query['limit'], 100);
-        var Pg := StrToIntDef(ARequest.Query['page'], 0);
+        var Off := StrToIntDef(AContext.Request.Query['offset'], 0);
+        var Lim := StrToIntDef(AContext.Request.Query['limit'], 100);
+        var Pg := StrToIntDef(AContext.Request.Query['page'], 0);
         if Pg > 0 then
           Off := (Pg - 1) * Lim;
         var Out := '';
@@ -175,43 +158,43 @@ begin
             Out := Out + ',';
           Out := Out + '{"id":' + IntToStr(I) + '}';
         end;
-        if ARequest.Query['wrap'] = '1' then
-          AResponse.Json('{"items":[' + Out + ']}')
+        if AContext.Request.Query['wrap'] = '1' then
+          AContext.Reply.Json('{"items":[' + Out + ']}')
         else
-          AResponse.Json('[' + Out + ']');
+          AContext.Reply.Json('[' + Out + ']');
       end
       else if Route = '/chain' then
       begin
-        var N := StrToIntDef(ARequest.Query['n'], 1);
+        var N := StrToIntDef(AContext.Request.Query['n'], 1);
         var Nx := '"/chain?n=' + IntToStr(N + 1) + '"';
         if N >= 3 then
           Nx := 'null';
-        if ARequest.Query['evil'] = '1' then
+        if AContext.Request.Query['evil'] = '1' then
           Nx := '"http://other.example/x"';
-        AResponse.Json('{"rows":[{"id":' + IntToStr(N) + '}],"next":' + Nx + '}');
+        AContext.Reply.Json('{"rows":[{"id":' + IntToStr(N) + '}],"next":' + Nx + '}');
       end
       else if Route = '/empty' then
-        AResponse.SendStatus(204)
+        AContext.Reply.SendStatus(204)
       else if Route = '/boom' then
       begin
-        AResponse.StatusCode := 500;
-        AResponse.Send('server broke');
+        AContext.Reply.Status := 500;
+        AContext.Reply.Text('server broke');
       end
       else if Route = '/envelope' then
-        AResponse.Json('{"code":"E42","msg":"not allowed","data":[]}')
+        AContext.Reply.Json('{"code":"E42","msg":"not allowed","data":[]}')
       else if Route = '/svc/schema/customer.list' then
-        AResponse.Json('{"serviceId":"customer.list","rootPath":"rows","params":[{"name":"q","type":"string"}],' +
+        AContext.Reply.Json('{"serviceId":"customer.list","rootPath":"rows","params":[{"name":"q","type":"string"}],' +
           '"fields":[{"name":"id","type":"int32","key":true},{"name":"name","type":"string","size":20},' +
           '{"name":"age","type":"int32"}],"save":{"serviceId":"customer.save"}}')
       else if Route = '/svc/call' then
-        AResponse.Json('{"rows":' + CustomersJson + '}')
+        AContext.Reply.Json('{"rows":' + CustomersJson + '}')
       else
       begin
-        AResponse.StatusCode := 404;
-        AResponse.Send('no route');
+        AContext.Reply.Status := 404;
+        AContext.Reply.Text('no route');
       end;
     end);
-  FServer.Start;
+  Chk.IsTrue(FServer.Start('127.0.0.1', 0).Ok, 'the server listens');
   FConnection := TRestConnection.Create(nil);
   FConnection.BaseUrl := Format('http://127.0.0.1:%d', [FServer.Port]);
   FConnection.TimeoutMs := 5000;
@@ -222,7 +205,7 @@ procedure TRestDataSetTests.TearDown;
 begin
   FDataSet.Free;
   FConnection.Free;
-  FServer := nil;
+  FreeAndNil(FServer);
   FLog.Free;
 end;
 

@@ -1,1 +1,1 @@
-{ "main": "NetBench.fpr", "paths": ["..\\conformance"] }
+{ "main": "NetBench.fpr", "paths": ["..\\conformance", "..\\..\\common"] }

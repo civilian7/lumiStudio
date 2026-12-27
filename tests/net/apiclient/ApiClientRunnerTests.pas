@@ -9,14 +9,14 @@ uses
   fpcunit,
   testregistry,
   TestChk,
-  Net.HttpServer,
+  Net.Http.Server,
   Net.ApiClient.Model,
   Net.ApiClient.Runner;
 
 type
   TApiClientRunnerTests = class(TTestCase)
   strict private
-    FServer: IHttpServer;
+    FServer: THttpServer;
     FRunner: TApiRunner;
     FColl: TApiCollection;
     function Url(const APath: string): string;
@@ -39,8 +39,8 @@ uses
   System.SysUtils,
   System.Classes,
   System.SyncObjs,
-  Net.HttpServer.Base,
-  Net.HttpParams,
+  Net.Url,
+  Net.Http.Exchange,
   System.Json,
   Net.ApiClient.Env;
 
@@ -49,98 +49,67 @@ var
   GRefreshGrants: Integer;
   GExpiresIn: Integer;
 
-function BodyOf(const ARequest: IHttpRequest): string;
-begin
-  Result := '';
-  if ARequest.Body is TStream then
-  begin
-    var LStream := TStream(ARequest.Body);
-    var LBytes: TBytes;
-    SetLength(LBytes, LStream.Size);
-    LStream.Position := 0;
-    LStream.ReadBuffer(LBytes, Length(LBytes));
-    Result := TEncoding.UTF8.GetString(LBytes);
-  end
-  else
-  begin
-    if ARequest.Body is THttpUrlParams then
-    begin
-      Result := THttpUrlParams(ARequest.Body).Encode;
-    end;
-  end;
-end;
-
 procedure TApiClientRunnerTests.SetUp;
 begin
   GPasswordGrants := 0;
   GRefreshGrants := 0;
   GExpiresIn := 3600;
-  FServer := THttpServer.Create(1, False);
-  FServer.Listen('127.0.0.1', 0);
+  FServer := THttpServer.Create;
 
-  FServer.All('/echo',
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+  FServer.Router.Add('*', '/echo',
+    procedure(AContext: THttpContext)
     begin
-      AHandled := True;
       var LObj := TJsonObject.Create;
       try
-        LObj.S['method'] := ARequest.Method;
-        LObj.S['path'] := ARequest.RawPathAndParams;
-        LObj.S['x-a'] := ARequest.Header['X-A'];
-        LObj.S['contentType'] := ARequest.Header['Content-Type'];
-        LObj.S['traceparent'] := ARequest.Header['traceparent'];
-        LObj.S['authorization'] := ARequest.Header['Authorization'];
-        LObj.S['body'] := BodyOf(ARequest);
-        AResponse.Json(LObj.ToJSON(True));
+        LObj.S['method'] := AContext.Request.Method;
+        LObj.S['path'] := AContext.Request.Target;
+        LObj.S['x-a'] := AContext.Request.Header('X-A');
+        LObj.S['contentType'] := AContext.Request.Header('Content-Type');
+        LObj.S['traceparent'] := AContext.Request.Header('traceparent');
+        LObj.S['authorization'] := AContext.Request.Header('Authorization');
+        LObj.S['body'] := AContext.Request.BodyText;
+        AContext.Reply.Json(LObj.ToJSON(True));
       finally
         LObj.Free;
       end;
     end);
 
-  FServer.Get('/problem',
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+  FServer.Router.Get('/problem',
+    procedure(AContext: THttpContext)
     begin
-      AHandled := True;
-      AResponse.StatusCode := 404;
-      AResponse.ContentType := 'application/problem+json';
-      AResponse.Send('{"type":"about:blank","title":"Not Found","status":404,"detail":"no order 7"}');
+      AContext.Reply.Status := 404;
+      AContext.Reply.ContentType := 'application/problem+json';
+      AContext.Reply.Text('{"type":"about:blank","title":"Not Found","status":404,"detail":"no order 7"}');
     end);
 
-  FServer.Post('/token',
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+  FServer.Router.Post('/token',
+    procedure(AContext: THttpContext)
     begin
-      AHandled := True;
-      var LForm := THttpUrlParams.Create;
-      try
-        LForm.Decode(BodyOf(ARequest));
-        var LGrant := LForm['grant_type'];
-        if (LForm['client_id'] <> 'app') or
-          ((LGrant = 'password') and ((LForm['username'] <> 'dev') or (LForm['password'] <> 'pw'))) then
-        begin
-          AResponse.StatusCode := 400;
-          AResponse.Json('{"error":"invalid_grant"}');
-          Exit;
-        end;
-
-        var LN: Integer;
-        if LGrant = 'password' then
-        begin
-          LN := TInterlocked.Increment(GPasswordGrants);
-        end
-        else
-        begin
-          LN := 100 + TInterlocked.Increment(GRefreshGrants);
-        end;
-
-        AResponse.Json(Format('{"access_token":"t%d","refresh_token":"r%d","expires_in":%d}',
-          [LN, LN, GExpiresIn]));
-      finally
-        LForm.Free;
+      var LForm := AContext.Request.Form;
+      var LGrant := LForm['grant_type'];
+      if (LForm['client_id'] <> 'app') or
+        ((LGrant = 'password') and ((LForm['username'] <> 'dev') or (LForm['password'] <> 'pw'))) then
+      begin
+        AContext.Reply.Status := 400;
+        AContext.Reply.Json('{"error":"invalid_grant"}');
+        Exit;
       end;
+
+      var LN: Integer;
+      if LGrant = 'password' then
+      begin
+        LN := TInterlocked.Increment(GPasswordGrants);
+      end
+      else
+      begin
+        LN := 100 + TInterlocked.Increment(GRefreshGrants);
+      end;
+
+      AContext.Reply.Json(Format('{"access_token":"t%d","refresh_token":"r%d","expires_in":%d}',
+        [LN, LN, GExpiresIn]));
     end);
 
-  FServer.Start;
-  Chk.IsTrue(FServer.Active, '사전 조건: 시험 서버');
+  Chk.IsTrue(FServer.Start('127.0.0.1', 0).Ok, '사전 조건: 시험 서버');
 
   FRunner := TApiRunner.Create;
   FRunner.TimeoutSec := 10;
@@ -152,12 +121,7 @@ procedure TApiClientRunnerTests.TearDown;
 begin
   FColl.Free;
   FRunner.Free;
-  if Assigned(FServer) then
-  begin
-    FServer.Stop;
-  end;
-
-  FServer := nil;
+  FreeAndNil(FServer);
 end;
 
 function TApiClientRunnerTests.Url(const APath: string): string;
@@ -230,15 +194,10 @@ begin
     try
       Chk.AreEqual('application/x-www-form-urlencoded', LObj.S['contentType']);
       // 주의: 시험 서버는 받은 폼을 풀었다가 다시 인코딩해 돌려준다 — 바이트가 아니라 푼 값을 본다.
-      var LForm := THttpUrlParams.Create;
-      try
-        LForm.Decode(LObj.S['body']);
-        Chk.AreEqual('1 2', LForm['a']);
-        Chk.AreEqual('&', LForm['b']);
-        Chk.AreEqual('', LForm['off'], '꺼 둔 필드는 보내지 않는다');
-      finally
-        LForm.Free;
-      end;
+      var LForm := ParseQuery(LObj.S['body']);
+      Chk.AreEqual('1 2', LForm['a']);
+      Chk.AreEqual('&', LForm['b']);
+      Chk.IsFalse(LForm.Has('off'), '꺼 둔 필드는 보내지 않는다');
     finally
       LObj.Free;
     end;

@@ -274,63 +274,27 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Net.HttpUtils,
-  Net.HttpParams,
-  Net.HttpParser,
-  Net.WebSocketParser,
-  Net.Socket.Base,
-  Net.HttpServer.Base,
-  Net.HttpServer,
-  Net.HttpClient,
-  Net.HttpRequest;
+  Net.Types,
+  Net.Text,
+  Net.Url,
+  Net.Http.Headers,
+  Net.Http.Cookies,
+  Net.Http.Multipart,
+  Net.Http.Wire,
+  Net.Http.Client,
+  Net.Http.Exchange,
+  Net.Http.Files,
+  Net.Http.Server,
+  Net.WebSocket.Wire,
+  Net.WebSocket.Handshake;
 {$ENDREGION}
 
-function ConfKnownBugs: TConfKnownBugs;
+function NotYet: Exception;
 begin
-  Result := [kbTwoDigitYearIs20xx, kbAsctimeNotRead, kbFullDayNameNotRead, kbCookiePathGetsSlash, kbLeadingEmptyLineRejected];
+  Result := ENotSupportedException.Create('this part of the network layer is not written yet');
 end;
 
-function Pairs(const AItems: array of string): TConfPairs;
-begin
-  SetLength(Result, Length(AItems) div 2);
-  for var I := 0 to High(Result) do
-  begin
-    Result[I].Name := AItems[I * 2];
-    Result[I].Value := AItems[I * 2 + 1];
-  end;
-end;
-
-function PairValue(const APairs: TConfPairs; const AName: string): string;
-begin
-  Result := '';
-  for var Pair in APairs do
-    if SameText(Pair.Name, AName) then
-      Exit(Pair.Value);
-end;
-
-function PairsOf(AParams: TBaseParams): TConfPairs;
-begin
-  SetLength(Result, AParams.Count);
-  for var I := 0 to AParams.Count - 1 do
-  begin
-    Result[I].Name := AParams.Items[I].Name;
-    Result[I].Value := AParams.Items[I].Value;
-  end;
-end;
-
-function StreamBytes(AStream: TStream): TBytes;
-begin
-  Result := nil;
-  if AStream = nil then
-    Exit;
-
-  SetLength(Result, AStream.Size);
-  AStream.Position := 0;
-  if Length(Result) > 0 then
-    AStream.ReadBuffer(Result[0], Length(Result));
-end;
-
-{ TConfPair }
+{ pairs }
 
 class function TConfPair.Of_(const AName, AValue: string): TConfPair;
 begin
@@ -338,100 +302,104 @@ begin
   Result.Value := AValue;
 end;
 
-{ TConfParseLimits }
-
-class function TConfParseLimits.None: TConfParseLimits;
+function Pairs(const AItems: array of string): TConfPairs;
 begin
-  Result := Default(TConfParseLimits);
+  Result := nil;
+  SetLength(Result, Length(AItems) div 2);
+  for var I := 0 to High(Result) do
+    Result[I] := TConfPair.Of_(AItems[I * 2], AItems[I * 2 + 1]);
 end;
 
-{$REGION 'pure functions'}
+function PairValue(const APairs: TConfPairs; const AName: string): string;
+begin
+  for var Pair in APairs do
+    if SameAsciiText(Pair.Name, AName) then
+      Exit(Pair.Value);
+  Result := '';
+end;
+
+function FromValues(const AValues: TNameValues): TConfPairs;
+begin
+  Result := nil;
+  SetLength(Result, AValues.Count);
+  for var I := 0 to High(Result) do
+    Result[I] := TConfPair.Of_(AValues.Items[I].Name, AValues.Items[I].Value);
+end;
+
+function ToValues(const APairs: TConfPairs): TNameValues;
+begin
+  Result.Clear;
+  for var Pair in APairs do
+    Result.Add(Pair.Name, Pair.Value);
+end;
+
+function ConfKnownBugs: TConfKnownBugs;
+begin
+  Result := [];
+end;
+
+{ pure functions }
 
 function ConfUrlEncode(const AText: string): string;
 begin
-  Result := THttpUtils.UrlEncode(AText);
+  Result := EncodeUrlText(AText);
 end;
 
 function ConfUrlDecode(const AText: string; APlusIsSpace: Boolean): string;
 begin
-  Result := THttpUtils.UrlDecode(AText, APlusIsSpace);
+  Result := DecodeUrlText(AText, APlusIsSpace);
 end;
 
 function ConfSplitUrl(const AUrl: string; out AScheme, AHost: string; out APort: Integer;
   out APathAndQuery: string): Boolean;
 var
-  Port: Word;
+  Parts: TUrlParts;
 begin
-  Result := THttpUtils.ExtractUrl(AUrl, AScheme, AHost, Port, APathAndQuery);
-  APort := Port;
+  Result := TrySplitUrl(AUrl, Parts);
+  AScheme := Parts.Scheme;
+  AHost := Parts.Host;
+  APort := Parts.Port;
+  APathAndQuery := Parts.Target;
 end;
 
 function ConfNormalizePath(const APath: string; out ANormal: string): Boolean;
 begin
-  Result := THttpUtils.NormalizeUrlPath(APath, ANormal);
+  Result := TryNormalizePath(APath, ANormal);
 end;
 
 function ConfParseQuery(const AText: string): TConfPairs;
 begin
-  var Params := THttpUrlParams.Create;
-  try
-    Params.Decode(AText);
-    Result := PairsOf(Params);
-  finally
-    Params.Free;
-  end;
+  Result := FromValues(ParseQuery(AText));
 end;
 
 function ConfBuildQuery(const APairs: TConfPairs): string;
 begin
-  var Params := THttpUrlParams.Create;
-  try
-    for var Pair in APairs do
-      Params.Add(Pair.Name, Pair.Value, True);
-    Result := Params.Encode;
-  finally
-    Params.Free;
-  end;
+  Result := BuildQuery(ToValues(APairs));
 end;
 
 function ConfParseHeaderBlock(const AText: string): TConfPairs;
 begin
-  var Header := THttpHeader.Create;
-  try
-    Header.Decode(AText);
-    Result := PairsOf(Header);
-  finally
-    Header.Free;
-  end;
+  Result := FromValues(ParseHeaderBlock(AText));
 end;
 
 function ConfBuildHeaderBlock(const APairs: TConfPairs): string;
 begin
-  var Header := THttpHeader.Create;
-  try
-    for var Pair in APairs do
-      Header.Add(Pair.Name, Pair.Value, True);
-    Result := Header.Encode;
-  finally
-    Header.Free;
-  end;
+  Result := BuildHeaderBlock(ToValues(APairs));
 end;
 
 function ConfParseCookieHeader(const AText: string): TConfPairs;
 begin
-  var Cookies := TRequestCookies.Create;
-  try
-    Cookies.Decode(AText);
-    Result := PairsOf(Cookies);
-  finally
-    Cookies.Free;
-  end;
+  Result := FromValues(ParseCookieHeader(AText));
 end;
 
+const
+  SameSiteTexts: array[TCookieSameSite] of string = ('', 'Strict', 'Lax', 'None');
+
 function ConfParseSetCookie(const AText, ADefaultDomain: string): TConfSetCookie;
+var
+  Cookie: TReceivedCookie;
 begin
-  var Cookie := TResponseCookie.Create(AText, ADefaultDomain);
-  Result := Default(TConfSetCookie);
+  TryParseSetCookie(AText, ADefaultDomain, NowUTC, Cookie);
   Result.Name := Cookie.Name;
   Result.Value := Cookie.Value;
   Result.Path := Cookie.Path;
@@ -439,63 +407,51 @@ begin
   Result.MaxAge := Cookie.MaxAge;
   Result.HttpOnly := Cookie.HttpOnly;
   Result.Secure := Cookie.Secure;
-  case Cookie.SameSite of
-    ssmStrict:
-      Result.SameSite := 'Strict';
-    ssmLax:
-      Result.SameSite := 'Lax';
-    ssmNone:
-      Result.SameSite := 'None';
-  end;
-end;
-
-function SameSiteOf(const AText: string): TSameSiteMode;
-begin
-  if SameText(AText, 'Strict') then
-    Result := ssmStrict
-  else if SameText(AText, 'Lax') then
-    Result := ssmLax
-  else if SameText(AText, 'None') then
-    Result := ssmNone
-  else
-    Result := ssmUnset;
+  Result.SameSite := SameSiteTexts[Cookie.SameSite];
 end;
 
 function ConfBuildSetCookie(const ACookie: TConfSetCookie): string;
 begin
-  var Cookie := TResponseCookie.Create(ACookie.Name, ACookie.Value, ACookie.MaxAge, ACookie.Path, ACookie.Domain,
-    ACookie.HttpOnly, ACookie.Secure, SameSiteOf(ACookie.SameSite));
-  Result := Cookie.Encode;
+  var Cookie := TReplyCookie.Make(ACookie.Name, ACookie.Value);
+  Cookie.Path := ACookie.Path;
+  Cookie.Domain := ACookie.Domain;
+  Cookie.MaxAge := ACookie.MaxAge;
+  Cookie.HttpOnly := ACookie.HttpOnly;
+  Cookie.Secure := ACookie.Secure;
+  for var Mode := Low(TCookieSameSite) to High(TCookieSameSite) do
+    if SameSiteTexts[Mode] = ACookie.SameSite then
+      Cookie.SameSite := Mode;
+  Result := BuildSetCookie(Cookie);
 end;
 
 function ConfHttpDate(const AUtc: TDateTime): string;
 begin
-  Result := THttpUtils.RFC1123_DateToStr(AUtc);
+  Result := HttpDateText(AUtc);
 end;
 
 function ConfParseHttpDate(const AText: string): TDateTime;
 begin
-  Result := THttpUtils.RFC1123_StrToDate(AText);
+  TryParseHttpDate(AText, NowUTC, Result);
 end;
 
 function ConfMimeOfFile(const AFileName: string): string;
 begin
-  Result := THttpUtils.GetFileMIMEType(AFileName);
+  Result := MediaTypeOfFile(AFileName);
 end;
 
 function ConfStatusText(ACode: Integer): string;
 begin
-  Result := THttpUtils.GetHttpStatusText(ACode);
+  Result := StatusPhrase(ACode);
 end;
 
 function ConfHtmlEscape(const AText: string): string;
 begin
-  Result := THttpUtils.HtmlEncode(AText);
+  Result := EscapeHtml(AText);
 end;
 
 function ConfHtmlUnescape(const AText: string): string;
 begin
-  Result := THttpUtils.HtmlDecode(AText);
+  Result := UnescapeHtml(AText);
 end;
 
 function ConfParseContentLength(const AText: string; out ALength: Int64): Boolean;
@@ -510,687 +466,637 @@ end;
 
 function ConfIsSafeRelativeFilePath(const APath: string): Boolean;
 begin
-  Result := THttpUtils.IsSafeFileRelPath(APath);
+  Result := IsSafeRelativeFilePath(APath);
 end;
 
-{$ENDREGION}
+{ pieces of data put together }
 
-{$REGION 'multipart'}
+procedure AppendBytes(var ATarget: TBytes; AData: PByte; ACount: Integer);
+begin
+  if ACount = 0 then
+    Exit;
+  var Used := Length(ATarget);
+  SetLength(ATarget, Used + ACount);
+  Move(AData^, ATarget[Used], ACount);
+end;
+
+{ multipart/form-data }
 
 function ConfParseMultipart(const ABoundary: string; const ABody: TBytes; APieceSize: Integer;
   out AParts: TArray<TConfPart>): TConfMultipartOutcome;
 begin
   AParts := nil;
-  var Form := THttpMultiPartFormData.Create;
+  var Reader := TMultipartReader.Create(ABoundary);
   try
-    Form.StoragePath := '';
-    Form.AutoDeleteFiles := True;
-    try
-      Form.InitWithBoundary(ABoundary);
-    except
-      Exit(cmFailed);
-    end;
-
-    var Piece := APieceSize;
-    if Piece <= 0 then
-      Piece := Length(ABody);
-
-    var State := frContinue;
-    var Offset := 0;
-    while (Offset < Length(ABody)) and (State = frContinue) do
+    var Position := 0;
+    while Position < Length(ABody) do
     begin
-      var Count := Piece;
-      if Count > Length(ABody) - Offset then
-        Count := Length(ABody) - Offset;
+      var Count := Length(ABody) - Position;
+      if (APieceSize > 0) and (Count > APieceSize) then
+        Count := APieceSize;
+      Reader.Feed(@ABody[Position], Count);
+      Inc(Position, Count);
 
-      State := Form.Decode(@ABody[Offset], Count);
-      Inc(Offset, Count);
+      for var I := 0 to Reader.EventCount - 1 do
+      begin
+        var Event := Reader.Events[I];
+        case Event.Kind of
+          mePartBegin:
+            begin
+              var Part := Reader.Parts[Event.PartNo];
+              SetLength(AParts, Length(AParts) + 1);
+              AParts[High(AParts)].Name := Part.Name;
+              AParts[High(AParts)].FileName := Part.FileName;
+              AParts[High(AParts)].ContentType := Part.ContentType;
+            end;
+          meData:
+            AppendBytes(AParts[High(AParts)].Data, Event.Data, Event.Count);
+        end;
+      end;
     end;
 
-    case State of
-      frComplete:
-        Result := cmComplete;
-      frFailed:
-        Result := cmFailed;
+    if Reader.Failed then
+      Result := cmFailed
+    else if Reader.Complete then
+      Result := cmComplete
     else
       Result := cmIncomplete;
-    end;
-
-    SetLength(AParts, Form.Count);
-    for var I := 0 to Form.Count - 1 do
-    begin
-      var Field := Form.Items[I];
-      AParts[I].Name := Field.Name;
-      AParts[I].FileName := Field.FileName;
-      AParts[I].ContentType := Field.ContentType;
-      AParts[I].Data := Field.AsBytes;
-    end;
   finally
-    Form.Free;
+    Reader.Free;
   end;
 end;
 
 function ConfBuildMultipart(const ABoundary: string; const AParts: TArray<TConfPart>): TBytes;
 begin
-  var Form := THttpMultiPartFormData.Create;
-  Form.Boundary := ABoundary;
-  for var Part in AParts do
-  begin
-    if Part.FileName <> '' then
-    begin
-      var Data := TBytesStream.Create(Part.Data);
-      Form.AddFile(Part.Name, Part.FileName, Data, True);
-    end
-    else
-      Form.AddField(Part.Name, Part.Data);
-  end;
-
-  var Stream := THttpMultiPartFormStream.Create(Form, True);
+  Result := nil;
+  var Stream := TMultipartStream.Create(ABoundary);
   try
+    for var Part in AParts do
+      if Part.FileName <> '' then
+        Stream.AddBytes(Part.Name, Part.FileName, Part.ContentType, Part.Data)
+      else
+        Stream.AddField(Part.Name, TEncoding.UTF8.GetString(Part.Data));
     SetLength(Result, Stream.Size);
-    Stream.Position := 0;
-    if Length(Result) > 0 then
-      Stream.ReadBuffer(Result[0], Length(Result));
+    Stream.ReadBuffer(Result[0], Length(Result));
   finally
     Stream.Free;
   end;
 end;
 
-{$ENDREGION}
+{ HTTP/1.1 messages }
 
-{$REGION 'HTTP messages'}
-
-type
-  { what the parser asks of whoever drives it: the header block is read here, and the answers about it come from here }
-  TParseDriver = class
-  public
-    Parser: THttpParser;
-    Header: THttpHeader;
-    Outcome: TConfParseResult;
-    Head: string;
-    Body: TBytesStream;
-    IsResponse: Boolean;
-    AnswersHead: Boolean;
-    constructor Create;
-    destructor Destroy; override;
-    procedure OnBegin;
-    procedure OnHeaderData(const ADataPtr: Pointer; const ADataSize: Integer);
-    function OnGetHeaderValue(const AHeaderName: string; out AHeaderValue: string): Boolean;
-    function OnHeaderCount(const AHeaderName: string): Integer;
-    procedure OnBodyData(const ADataPtr: Pointer; const ADataSize: Integer);
-    procedure OnSuccess;
-    procedure OnFailed(const ACode: Integer; const AError: string);
-  end;
-
-constructor TParseDriver.Create;
+class function TConfParseLimits.None: TConfParseLimits;
 begin
-  inherited Create;
-  Parser := THttpParser.Create;
-  Header := THttpHeader.Create;
-  Body := TBytesStream.Create;
-  Parser.OnParseBegin := OnBegin;
-  Parser.OnHeaderData := OnHeaderData;
-  Parser.OnGetHeaderValue := OnGetHeaderValue;
-  Parser.OnHeaderCount := OnHeaderCount;
-  Parser.OnBodyData := OnBodyData;
-  Parser.OnParseSuccess := OnSuccess;
-  Parser.OnParseFailed := OnFailed;
-end;
-
-destructor TParseDriver.Destroy;
-begin
-  Parser.Free;
-  Header.Free;
-  Body.Free;
-  inherited;
-end;
-
-procedure TParseDriver.OnBegin;
-begin
-  Head := '';
-  Header.Clear;
-  Body.Size := 0;
-end;
-
-procedure TParseDriver.OnHeaderData(const ADataPtr: Pointer; const ADataSize: Integer);
-begin
-  Head := THttpUtils.HeaderBytesToString(ADataPtr, ADataSize);
-  var LineEnd := Pos(#13#10, Head);
-  Header.Decode(Copy(Head, LineEnd + 2, MaxInt));
-  if not IsResponse then
-    Exit;
-
-  { a response: its status says whether a body follows }
-  var Parts := Copy(Head, 1, LineEnd - 1).Split([' ']);
-  var Status := 0;
-  if Length(Parts) >= 2 then
-    Status := StrToIntDef(Parts[1], 0);
-
-  if (Status >= 100) and (Status < 200) and (Status <> 101) then
-    Parser.Interim := True
-  else if AnswersHead or (Status = 204) or (Status = 304) or (Status = 101) then
-    Parser.NoBody := True;
-end;
-
-function TParseDriver.OnGetHeaderValue(const AHeaderName: string; out AHeaderValue: string): Boolean;
-begin
-  Result := Header.ExistsParam(AHeaderName);
-  AHeaderValue := Header[AHeaderName];
-end;
-
-function TParseDriver.OnHeaderCount(const AHeaderName: string): Integer;
-begin
-  Result := Header.CountParam(AHeaderName);
-end;
-
-procedure TParseDriver.OnBodyData(const ADataPtr: Pointer; const ADataSize: Integer);
-begin
-  if ADataSize > 0 then
-    Body.WriteBuffer(ADataPtr^, ADataSize);
-end;
-
-procedure TParseDriver.OnSuccess;
-begin
-  var Index := Length(Outcome.Messages);
-  SetLength(Outcome.Messages, Index + 1);
-  Outcome.Messages[Index].Head := Head;
-  Outcome.Messages[Index].Body := Copy(Body.Bytes, 0, Body.Size);
-  Body.Size := 0;
-end;
-
-procedure TParseDriver.OnFailed(const ACode: Integer; const AError: string);
-begin
-  Outcome.Failed := True;
-  Outcome.FailCode := ACode;
+  Result.MaxHeadBytes := 0;
+  Result.MaxHeaderLines := 0;
+  Result.MaxBodyBytes := 0;
 end;
 
 function ConfParseHttp(AIsResponse: Boolean; const ABytes: TBytes; APieceSize: Integer;
   const ALimits: TConfParseLimits; AAnswersHead: Boolean; AClosedAtEnd: Boolean): TConfParseResult;
-begin
-  var Driver := TParseDriver.Create;
-  try
-    Driver.IsResponse := AIsResponse;
-    Driver.AnswersHead := AAnswersHead;
-    Driver.Parser.IsResponse := AIsResponse;
-    Driver.Parser.MaxHeaderSize := ALimits.MaxHeadBytes;
-    Driver.Parser.MaxHeaderCount := ALimits.MaxHeaderLines;
-    Driver.Parser.MaxBodyDataSize := ALimits.MaxBodyBytes;
-
-    var Piece := APieceSize;
-    if Piece <= 0 then
-      Piece := Length(ABytes);
-
-    var Offset := 0;
-    while (Offset < Length(ABytes)) and not Driver.Outcome.Failed do
-    begin
-      var Count := Piece;
-      if Count > Length(ABytes) - Offset then
-        Count := Length(ABytes) - Offset;
-
-      var Buffer: Pointer := @ABytes[Offset];
-      var Left := Count;
-      while (Left > 0) and not Driver.Outcome.Failed do
-      begin
-        var Before := Left;
-        Driver.Parser.Decode(Buffer, Left);
-        if Left >= Before then
-          Break;
-      end;
-      Inc(Offset, Count);
-    end;
-
-    if AClosedAtEnd and not Driver.Outcome.Failed then
-      Driver.Outcome.EndedByClose := Driver.Parser.FinishOnClose;
-
-    Driver.Outcome.Pending := (not Driver.Outcome.Failed) and not Driver.Parser.IsIdle;
-    Result := Driver.Outcome;
-  finally
-    Driver.Free;
-  end;
-end;
-
-{$ENDREGION}
-
-{$REGION 'WebSocket'}
-
-procedure AppendWsEvent(var AOutcome: TConfWsResult; AKind: TConfWsEventKind; const AData: TBytes);
-begin
-  var Index := Length(AOutcome.Events);
-  SetLength(AOutcome.Events, Index + 1);
-  AOutcome.Events[Index].Kind := AKind;
-  AOutcome.Events[Index].Data := Copy(AData, 0, Length(AData));
-end;
-
-function ConfParseWsFrames(AServerSide: Boolean; const ABytes: TBytes; APieceSize: Integer;
-  AMaxMessageBytes: Integer): TConfWsResult;
 var
-  Outcome: TConfWsResult;
-  Parser: TWebSocketParser;
+  Outcome: TConfParseResult;
+  Current: TConfMessage;
+
+  procedure TakeEvents(AReader: TWireReader);
+  begin
+    for var I := 0 to AReader.EventCount - 1 do
+    begin
+      var Event := AReader.Events[I];
+      case Event.Kind of
+        weHead:
+          begin
+            var Raw := AReader.Heads[Event.HeadNo].Raw;
+            Current.Head := Latin1ToText(@Raw[0], Length(Raw));
+            Current.Body := nil;
+          end;
+        weBody:
+          AppendBytes(Current.Body, Event.Data, Event.Count);
+        weEnd:
+          begin
+            SetLength(Outcome.Messages, Length(Outcome.Messages) + 1);
+            Outcome.Messages[High(Outcome.Messages)] := Current;
+          end;
+        weFailed:
+          begin
+            Outcome.Failed := True;
+            Outcome.FailCode := AReader.Failure.StatusCode;
+          end;
+      end;
+    end;
+  end;
+
 begin
-  Outcome := Default(TConfWsResult);
-  Parser := TWebSocketParser.Create(
-    procedure(const AOpCode: Byte; const AData: TBytes)
-    begin
-      case AOpCode of
-        WS_OP_CLOSE:
-          AppendWsEvent(Outcome, weClose, AData);
-        WS_OP_PING:
-          AppendWsEvent(Outcome, wePing, AData);
-        WS_OP_PONG:
-          AppendWsEvent(Outcome, wePong, AData);
-      end;
-    end,
-    procedure(const AType: TWsMessageType; const AData: TBytes)
-    begin
-      if AType = wtText then
-        AppendWsEvent(Outcome, weText, AData)
-      else
-        AppendWsEvent(Outcome, weBinary, AData);
-    end,
-    procedure
-    begin
-      Outcome.Failed := True;
-    end,
-    AServerSide);
+  Outcome := Default(TConfParseResult);
+  Current := Default(TConfMessage);
+  var Limits := TWireLimits.Standard;
+  Limits.MaxHeadBytes := ALimits.MaxHeadBytes;
+  Limits.MaxHeaderLines := ALimits.MaxHeaderLines;
+  Limits.MaxBodyBytes := ALimits.MaxBodyBytes;
+
+  var Reader := TWireReader.Create(if AIsResponse then wsResponses else wsRequests, Limits);
   try
-    if AMaxMessageBytes > 0 then
-      Parser.MaxMessageSize := AMaxMessageBytes;
+    Reader.KeepRawHead := True;
+    if AAnswersHead then
+      Reader.ExpectAnswerTo('HEAD');
 
-    var Piece := APieceSize;
-    if Piece <= 0 then
-      Piece := Length(ABytes);
-
-    var Offset := 0;
-    while (Offset < Length(ABytes)) and not Outcome.Failed do
+    var Position := 0;
+    while Position < Length(ABytes) do
     begin
-      var Count := Piece;
-      if Count > Length(ABytes) - Offset then
-        Count := Length(ABytes) - Offset;
-
-      var Buffer: Pointer := @ABytes[Offset];
-      var Left := Count;
-      while (Left > 0) and not Outcome.Failed do
-      begin
-        var Before := Left;
-        Parser.Decode(Buffer, Left);
-        if Left >= Before then
-          Break;
-      end;
-      Inc(Offset, Count);
+      var Count := Length(ABytes) - Position;
+      if (APieceSize > 0) and (Count > APieceSize) then
+        Count := APieceSize;
+      Reader.Feed(@ABytes[Position], Count);
+      Inc(Position, Count);
+      TakeEvents(Reader);
     end;
 
-    if Outcome.Failed or Parser.Failed then
+    if AClosedAtEnd then
     begin
-      Outcome.Failed := True;
-      Outcome.FailCloseCode := Parser.FailCode;
+      Outcome.EndedByClose := Reader.Closed = wcCompleted;
+      TakeEvents(Reader);
     end;
+    Outcome.Pending := not Reader.Failed and not Reader.Idle;
   finally
-    Parser.Free;
+    Reader.Free;
   end;
   Result := Outcome;
 end;
 
+{ the rest is written by others }
+
+function ConfParseWsFrames(AServerSide: Boolean; const ABytes: TBytes; APieceSize: Integer;
+  AMaxMessageBytes: Integer): TConfWsResult;
+var
+  Events: TWebSocketEvents;
+begin
+  Result := Default(TConfWsResult);
+  var Options := TWebSocketReadOptions.Defaults(wrClient);
+  if AServerSide then
+    Options.Role := wrServer;
+  if AMaxMessageBytes > 0 then
+    Options.MaxMessageBytes := AMaxMessageBytes;
+
+  var Reader := TWebSocketReader.Create(Options);
+  try
+    var Step := APieceSize;
+    if Step <= 0 then
+      Step := Length(ABytes);
+    var Position := 0;
+    while Position < Length(ABytes) do
+    begin
+      Reader.Feed(Copy(ABytes, Position, Step), Events);
+      Inc(Position, Step);
+    end;
+  finally
+    Reader.Free;
+  end;
+
+  for var I := 0 to Events.Count - 1 do
+  begin
+    var Event: TConfWsEvent;
+    Event.Data := Events.Items[I].Data;
+    case Events.Items[I].Kind of
+      wekText:
+        Event.Kind := weText;
+      wekBinary:
+        Event.Kind := weBinary;
+      wekPing:
+        Event.Kind := wePing;
+      wekPong:
+        Event.Kind := wePong;
+      wekClose:
+        Event.Kind := weClose;
+    else
+      Result.Failed := True;
+      Result.FailCloseCode := Events.Items[I].Code;
+      Continue;
+    end;
+    Result.Events := Result.Events + [Event];
+  end;
+end;
+
 function ConfBuildWsFrame(AOpcode: Integer; AFin: Boolean; AMaskKey: Cardinal; const APayload: TBytes): TBytes;
 begin
-  Result := TWebSocketParser.MakeFrameData(Byte(AOpcode), AFin, AMaskKey, Pointer(APayload), Length(APayload));
+  { the test writes the key in the order of the wire, the highest byte first }
+  Result := WebSocketBuildFrame(Byte(AOpcode), AFin, False, AMaskKey <> 0, SwapEndian(AMaskKey), APayload);
 end;
 
 function ConfWsAcceptValue(const AKey: string): string;
 begin
-  Result := TWebSocketParser.MakeSecWebSocketAccept(AKey);
+  Result := WebSocketAccept(AKey);
 end;
 
 function ConfBuildWsClosePayload(ACode: Integer; const AReason: string): TBytes;
 begin
-  Result := TWebSocketParser.MakeClosePayload(Word(ACode), AReason);
+  Result := WebSocketBuildClose(ACode, AReason);
 end;
 
 function ConfIsValidWsCloseCode(ACode: Integer): Boolean;
 begin
-  Result := TWebSocketParser.IsValidReceivedCloseCode(Word(ACode));
+  Result := WebSocketIsCloseCode(ACode);
 end;
 
-{$ENDREGION}
+{ ---- server ---- }
 
-{$REGION 'server'}
+type
+  IConfStream = interface
+    ['{0B0E5D29-3E5B-4B22-9B53-0E1B6D3C7A01}']
+    function Stream: TEventStream;
+  end;
 
-function RequestOf(const ARequest: TConfRequest): IHttpRequest;
+  IConfRequest = interface
+    ['{0B0E5D29-3E5B-4B22-9B53-0E1B6D3C7A02}']
+    function Request: THttpRequest;
+    function Path: TNameValues;
+  end;
+
+  IConfResponse = interface
+    ['{0B0E5D29-3E5B-4B22-9B53-0E1B6D3C7A03}']
+    function Reply: THttpReply;
+  end;
+
+  TConfStreamHolder = class(TInterfacedObject, IConfStream)
+  strict private
+    FStream: TEventStream;
+  public
+    constructor Create(const AStream: TEventStream);
+    function Stream: TEventStream;
+  end;
+
+  { the request is a value, so a test may keep it as long as it likes }
+  TConfRequestHolder = class(TInterfacedObject, IConfRequest)
+  strict private
+    FRequest: THttpRequest;
+    FPath: TNameValues;
+  public
+    constructor Create(AContext: THttpContext);
+    function Request: THttpRequest;
+    function Path: TNameValues;
+  end;
+
+  { the tests may answer after the handler and from another thread without saying so before: a route's response holds a
+    ticket from the start. A middleware's does not, or no handler would come after it }
+  TConfResponseHolder = class(TInterfacedObject, IConfResponse)
+  strict private
+    FTicket: TDeferredReply;
+    FReply: THttpReply;
+  public
+    constructor Create(AContext: THttpContext; ADeferred: Boolean);
+    function Reply: THttpReply;
+  end;
+
+constructor TConfStreamHolder.Create(const AStream: TEventStream);
 begin
-  Result := ARequest.FRequest as IHttpRequest;
+  inherited Create;
+  FStream := AStream;
 end;
 
-function ResponseOf(const AResponse: TConfResponse): IHttpResponse;
+function TConfStreamHolder.Stream: TEventStream;
 begin
-  Result := AResponse.FResponse as IHttpResponse;
+  Result := FStream;
+end;
+
+constructor TConfRequestHolder.Create(AContext: THttpContext);
+begin
+  inherited Create;
+  FRequest := AContext.Request;
+  FPath := AContext.Path;
+end;
+
+function TConfRequestHolder.Request: THttpRequest;
+begin
+  Result := FRequest;
+end;
+
+function TConfRequestHolder.Path: TNameValues;
+begin
+  Result := FPath;
+end;
+
+constructor TConfResponseHolder.Create(AContext: THttpContext; ADeferred: Boolean);
+begin
+  inherited Create;
+  if ADeferred then
+    FTicket := AContext.Defer;
+  FReply := AContext.Reply;
+end;
+
+function TConfResponseHolder.Reply: THttpReply;
+begin
+  Result := FReply;
 end;
 
 { TConfEventStream }
 
 procedure TConfEventStream.SendData(const AData: string);
 begin
-  (FStream as IHttpSSE).SendData(AData);
+  (FStream as IConfStream).Stream.SendData(AData);
 end;
 
 procedure TConfEventStream.SendEvent(const AEvent, AData: string);
 begin
-  (FStream as IHttpSSE).SendEvent(AEvent, AData);
+  (FStream as IConfStream).Stream.SendEvent(AEvent, AData);
 end;
 
 procedure TConfEventStream.Close;
 begin
-  (FStream as IHttpSSE).Close;
+  (FStream as IConfStream).Stream.Close;
 end;
 
 { TConfRequest }
 
 function TConfRequest.Method: string;
 begin
-  Result := RequestOf(Self).Method;
+  Result := (FRequest as IConfRequest).Request.Method;
 end;
 
 function TConfRequest.Path: string;
 begin
-  Result := RequestOf(Self).Path;
+  Result := (FRequest as IConfRequest).Request.Path;
 end;
 
 function TConfRequest.RawTarget: string;
 begin
-  Result := RequestOf(Self).RawPathAndParams;
+  Result := (FRequest as IConfRequest).Request.Target;
 end;
 
 function TConfRequest.Version: string;
 begin
-  Result := RequestOf(Self).Version;
+  Result := (FRequest as IConfRequest).Request.Version;
 end;
 
 function TConfRequest.Header(const AName: string): string;
 begin
-  Result := RequestOf(Self).Header[AName];
+  Result := (FRequest as IConfRequest).Request.Header(AName);
 end;
 
 function TConfRequest.Query(const AName: string): string;
 begin
-  Result := RequestOf(Self).Query[AName];
+  Result := (FRequest as IConfRequest).Request.Query[AName];
 end;
 
 function TConfRequest.Cookie(const AName: string): string;
 begin
-  Result := RequestOf(Self).Cookies[AName];
+  Result := (FRequest as IConfRequest).Request.Cookies[AName];
 end;
 
 function TConfRequest.PathParam(const AName: string): string;
 begin
-  Result := RequestOf(Self).Params[AName];
+  Result := (FRequest as IConfRequest).Path[AName];
 end;
 
 function TConfRequest.HostName: string;
 begin
-  Result := RequestOf(Self).HostName;
+  Result := (FRequest as IConfRequest).Request.HostName;
 end;
 
 function TConfRequest.KeepAlive: Boolean;
 begin
-  Result := RequestOf(Self).KeepAlive;
+  Result := (FRequest as IConfRequest).Request.KeepAlive;
 end;
 
 function TConfRequest.BodyBytes: TBytes;
 begin
-  var Request := RequestOf(Self);
-  if Request.Body is TStream then
-    Result := StreamBytes(TStream(Request.Body))
-  else
-    Result := Request.RawBody;
+  Result := (FRequest as IConfRequest).Request.Body;
 end;
 
 function TConfRequest.BodyText: string;
 begin
-  Result := TEncoding.UTF8.GetString(BodyBytes);
+  Result := (FRequest as IConfRequest).Request.BodyText;
 end;
 
 function TConfRequest.BodySize: Int64;
 begin
-  Result := RequestOf(Self).PostDataSize;
+  Result := (FRequest as IConfRequest).Request.BodySize;
 end;
 
 function TConfRequest.FormField(const AName: string): string;
 begin
-  var Request := RequestOf(Self);
-  if Request.Body is THttpUrlParams then
-    Result := THttpUrlParams(Request.Body)[AName]
-  else if Request.Body is THttpMultiPartFormData then
-    Result := THttpMultiPartFormData(Request.Body).AsString(AName)
-  else
-    Result := '';
+  Result := (FRequest as IConfRequest).Request.Form[AName];
 end;
 
 function TConfRequest.PartCount: Integer;
 begin
-  var Request := RequestOf(Self);
-  if Request.Body is THttpMultiPartFormData then
-    Result := THttpMultiPartFormData(Request.Body).Count
-  else
-    Result := 0;
+  Result := Length((FRequest as IConfRequest).Request.Parts);
 end;
 
 function TConfRequest.PartFileName(const AName: string): string;
 var
-  Field: TFormField;
+  Part: THttpPart;
 begin
-  Result := '';
-  var Request := RequestOf(Self);
-  if (Request.Body is THttpMultiPartFormData)
-    and THttpMultiPartFormData(Request.Body).FindField(AName, Field) then
-    Result := Field.FileName;
+  (FRequest as IConfRequest).Request.FindPart(AName, Part);
+  Result := Part.FileName;
 end;
 
 function TConfRequest.PartBytes(const AName: string): TBytes;
+var
+  Part: THttpPart;
 begin
-  Result := nil;
-  var Request := RequestOf(Self);
-  if Request.Body is THttpMultiPartFormData then
-    Result := THttpMultiPartFormData(Request.Body).AsBytes(AName);
+  (FRequest as IConfRequest).Request.FindPart(AName, Part);
+  Result := Part.Bytes;
 end;
 
 function TConfRequest.PeerAddress: string;
 begin
-  Result := RequestOf(Self).Connection.PeerAddr;
+  Result := (FRequest as IConfRequest).Request.Peer.HostText;
 end;
 
 function TConfRequest.ConnectionId: UInt64;
 begin
-  Result := RequestOf(Self).Connection.UID;
+  Result := UInt64((FRequest as IConfRequest).Request.ConnectionId);
+end;
+
+function ReplyCookieOf(const ACookie: TConfSetCookie): TReplyCookie;
+begin
+  Result := TReplyCookie.Make(ACookie.Name, ACookie.Value);
+  Result.Path := ACookie.Path;
+  Result.Domain := ACookie.Domain;
+  Result.MaxAge := ACookie.MaxAge;
+  Result.HttpOnly := ACookie.HttpOnly;
+  Result.Secure := ACookie.Secure;
+  for var Mode := Low(TCookieSameSite) to High(TCookieSameSite) do
+    if SameSiteTexts[Mode] = ACookie.SameSite then
+      Result.SameSite := Mode;
 end;
 
 { TConfResponse }
 
 procedure TConfResponse.SetStatus(ACode: Integer);
 begin
-  ResponseOf(Self).StatusCode := ACode;
+  var Reply := (FResponse as IConfResponse).Reply;
+  Reply.Status := ACode;
 end;
 
 procedure TConfResponse.SetHeader(const AName, AValue: string);
 begin
-  ResponseOf(Self).Header[AName] := AValue;
+  var Reply := (FResponse as IConfResponse).Reply;
+  Reply.Headers[AName] := AValue;
 end;
 
 procedure TConfResponse.SetContentType(const AValue: string);
 begin
-  ResponseOf(Self).ContentType := AValue;
+  var Reply := (FResponse as IConfResponse).Reply;
+  Reply.ContentType := AValue;
 end;
 
 procedure TConfResponse.AddCookie(const ACookie: TConfSetCookie);
 begin
-  ResponseOf(Self).Cookies.AddOrSet(ACookie.Name, ACookie.Value, ACookie.MaxAge, ACookie.Path, ACookie.Domain,
-    ACookie.HttpOnly, ACookie.Secure, SameSiteOf(ACookie.SameSite));
+  (FResponse as IConfResponse).Reply.SetCookie(ReplyCookieOf(ACookie));
 end;
 
 procedure TConfResponse.SendText(const AText: string);
 begin
-  ResponseOf(Self).Send(AText);
+  (FResponse as IConfResponse).Reply.Text(AText);
 end;
 
 procedure TConfResponse.SendBytes(const ABytes: TBytes);
 begin
-  ResponseOf(Self).Send(ABytes);
+  (FResponse as IConfResponse).Reply.Bytes(ABytes);
 end;
 
 procedure TConfResponse.SendStream(AStream: TStream);
 begin
-  var Stream := AStream;
-  ResponseOf(Self).Send(Stream,
-    procedure(const AConnection: IConnection; const ASuccess: Boolean)
-    begin
-      Stream.Free;
-    end);
+  (FResponse as IConfResponse).Reply.Stream(AStream);
 end;
 
 procedure TConfResponse.SendFile(const AFileName: string);
 begin
-  ResponseOf(Self).SendFile(AFileName);
+  ReplyFile((FResponse as IConfResponse).Reply, AFileName);
 end;
 
 procedure TConfResponse.SendStatus(ACode: Integer; const AText: string);
 begin
-  ResponseOf(Self).SendStatus(ACode, AText);
+  (FResponse as IConfResponse).Reply.SendStatus(ACode, AText);
 end;
 
 procedure TConfResponse.Redirect(const AUrl: string);
 begin
-  ResponseOf(Self).Redirect(AUrl);
+  (FResponse as IConfResponse).Reply.Redirect(AUrl);
 end;
 
 function TConfResponse.OpenEventStream: TConfEventStream;
 begin
-  Result.FStream := ResponseOf(Self).OpenSSE;
+  Result.FStream := TConfStreamHolder.Create((FResponse as IConfResponse).Reply.EventStream);
 end;
 
 function TConfResponse.Sent: Boolean;
 begin
-  Result := ResponseOf(Self).Sent;
+  Result := (FResponse as IConfResponse).Reply.Sent;
 end;
 
 { TConfServer }
 
+{ here, so that a route in a loop does not share the variables of the loop }
+function RouteHandler(const AHandler: TConfHandler): THttpHandler;
+begin
+  Result :=
+    procedure(AContext: THttpContext)
+    var
+      Request: TConfRequest;
+      Response: TConfResponse;
+    begin
+      Request.FRequest := TConfRequestHolder.Create(AContext);
+      Response.FResponse := TConfResponseHolder.Create(AContext, True);
+      AHandler(Request, Response);
+    end;
+end;
+
+function MiddlewareHandler(const AMiddleware: TConfMiddleware): THttpHandler;
+begin
+  Result :=
+    procedure(AContext: THttpContext)
+    var
+      Request: TConfRequest;
+      Response: TConfResponse;
+      IsLast: Boolean;
+    begin
+      Request.FRequest := TConfRequestHolder.Create(AContext);
+      Response.FResponse := TConfResponseHolder.Create(AContext, False);
+      IsLast := False;
+      AMiddleware(Request, Response, IsLast);
+      if IsLast and not AContext.Handled then
+        AContext.Reply.SendStatus(404);
+    end;
+end;
+
 constructor TConfServer.Create;
 begin
   inherited Create;
-  var Server := THttpServer.Create(2, False);
-  FServerObject := Server;
-  FServer := Server as IHttpServer;
-  { no surprises from the machine: uploads go to a folder a test names, or stay in memory }
-  Server.StoragePath := '';
+  FServerObject := THttpServer.Create;
 end;
 
 destructor TConfServer.Destroy;
 begin
-  Stop;
-  FServerObject := nil;
-  FServer := nil;
+  FServerObject.Free;
   inherited;
 end;
 
 procedure TConfServer.Route(const AMethod, APath: string; const AHandler: TConfHandler);
 begin
-  (FServer as IHttpServer).Route(AMethod, APath,
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
-    var
-      Request: TConfRequest;
-      Response: TConfResponse;
-    begin
-      AHandled := True;
-      Request.FRequest := ARequest;
-      Response.FResponse := AResponse;
-      AHandler(Request, Response);
-    end);
+  THttpServer(FServerObject).Router.Add(AMethod, APath, RouteHandler(AHandler));
 end;
 
 procedure TConfServer.Use(const AMiddleware: TConfMiddleware);
 begin
-  (FServer as IHttpServer).Use(
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
-    var
-      Request: TConfRequest;
-      Response: TConfResponse;
-    begin
-      Request.FRequest := ARequest;
-      Response.FResponse := AResponse;
-      var Stop := False;
-      AMiddleware(Request, Response, Stop);
-      AHandled := Stop;
-    end);
+  THttpServer(FServerObject).Router.Use(MiddlewareHandler(AMiddleware));
 end;
 
 procedure TConfServer.SetMaxHeadBytes(AValue: Integer);
 begin
-  THttpServer(FServerObject).MaxHeaderSize := AValue;
+  THttpServer(FServerObject).Options.MaxHeadBytes := AValue;
 end;
 
 procedure TConfServer.SetMaxHeaderLines(AValue: Integer);
 begin
-  THttpServer(FServerObject).MaxHeaderCount := AValue;
+  THttpServer(FServerObject).Options.MaxHeaderLines := AValue;
 end;
 
 procedure TConfServer.SetMaxBodyBytes(AValue: Int64);
 begin
-  THttpServer(FServerObject).MaxPostDataSize := AValue;
+  THttpServer(FServerObject).Options.MaxBodyBytes := AValue;
 end;
 
 procedure TConfServer.SetCompression(AEnabled: Boolean; AMinBytes: Integer);
 begin
-  THttpServer(FServerObject).Compressible := AEnabled;
-  THttpServer(FServerObject).MinCompressSize := AMinBytes;
+  THttpServer(FServerObject).Options.Compress := AEnabled;
+  THttpServer(FServerObject).Options.CompressMinBytes := AMinBytes;
 end;
 
 procedure TConfServer.SetUploadFolder(const APath: string);
 begin
-  THttpServer(FServerObject).StoragePath := APath;
+  THttpServer(FServerObject).Options.UploadFolder := APath;
 end;
 
 procedure TConfServer.Start;
 begin
-  var Server := FServer as IHttpServer;
-  Server.Addr := '127.0.0.1';
-  Server.Port := 0;
-  Server.Start;
-  for var I := 1 to 500 do
-  begin
-    if Server.Active and (Server.Port <> 0) then
-      Exit;
-    Sleep(10);
-  end;
-  raise Exception.Create('the server did not start');
+  var Failure := THttpServer(FServerObject).Start('127.0.0.1', 0);
+  if not Failure.Ok then
+    raise ENetError.Create(Failure.Text);
 end;
 
 procedure TConfServer.Stop;
 begin
-  if FServer <> nil then
-    (FServer as IHttpServer).Stop;
+  THttpServer(FServerObject).Stop;
 end;
 
 function TConfServer.Port: Word;
 begin
-  Result := (FServer as IHttpServer).Port;
+  Result := THttpServer(FServerObject).Port;
 end;
 
 function TConfServer.ConnectionCount: Integer;
 begin
-  Result := THttpServer(FServerObject).ConnectionsCount;
+  Result := THttpServer(FServerObject).ConnectionCount;
 end;
 
 function TConfServer.WaitConnectionCount(ACount: Integer; ATimeoutMs: Integer): Boolean;
 begin
-  var Deadline := GetTickCount64 + UInt64(ATimeoutMs);
-  repeat
-    if ConnectionCount = ACount then
-      Exit(True);
-    Sleep(10);
-  until GetTickCount64 >= Deadline;
+  var Limit := GetTickCount64 + UInt64(ATimeoutMs);
+  while (ConnectionCount <> ACount) and (GetTickCount64 < Limit) do
+    Sleep(2);
   Result := ConnectionCount = ACount;
 end;
-
-{$ENDREGION}
-
-{$REGION 'client'}
 
 { TConfReply }
 
@@ -1201,64 +1107,89 @@ end;
 
 function TConfReply.BodyText: string;
 begin
-  Result := TEncoding.UTF8.GetString(Body);
+  Result := if Body = nil then '' else Utf8ToText(@Body[0], Length(Body));
 end;
 
 { TConfClient }
 
+type
+  IClientHolder = interface
+    ['{7E0C6B0A-3B7B-4B57-9A2E-5D1B8F0C61A4}']
+    function Client: THttpClient;
+  end;
+
+  { frees the client with the adapter's field }
+  TClientHolder = class(TInterfacedObject, IClientHolder)
+  strict private
+    FClient: THttpClient;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    function Client: THttpClient;
+  end;
+
+constructor TClientHolder.Create;
+begin
+  inherited Create;
+  FClient := THttpClient.Create;
+end;
+
+destructor TClientHolder.Destroy;
+begin
+  FClient.Free;
+  inherited;
+end;
+
+function TClientHolder.Client: THttpClient;
+begin
+  Result := FClient;
+end;
+
 constructor TConfClient.Create;
 begin
   inherited Create;
-  var Client := THttpClient.Create(1);
-  FClient := Client as IHttpClient;
-  Client.TimeoutMs := 5000;
+  FClient := TClientHolder.Create as IClientHolder;
 end;
 
 procedure TConfClient.SetTimeoutMs(AValue: Integer);
 begin
-  ((FClient as IHttpClient) as THttpClient).TimeoutMs := AValue;
+  (FClient as IClientHolder).Client.QuietMs := AValue;
 end;
 
 procedure TConfClient.SetFollowRedirects(AEnabled: Boolean; AMaxCount: Integer);
 begin
-  (FClient as IHttpClient).FollowRedirects := AEnabled;
-  (FClient as IHttpClient).MaxRedirects := AMaxCount;
+  var Client := (FClient as IClientHolder).Client;
+  Client.FollowRedirects := AEnabled;
+  Client.MaxRedirects := AMaxCount;
 end;
 
 procedure TConfClient.SetCookies(AEnabled: Boolean);
 begin
-  (FClient as IHttpClient).UseCookies := AEnabled;
+  (FClient as IClientHolder).Client.UseCookies := AEnabled;
 end;
 
 procedure TConfClient.SetReuseConnections(AEnabled: Boolean);
 begin
-  (FClient as IHttpClient).ReUseConnection := AEnabled;
+  (FClient as IClientHolder).Client.ReuseConnections := AEnabled;
 end;
 
 function TConfClient.Send(const AMethod, AUrl: string; const AHeaders: TConfPairs; const ABody: TBytes): TConfReply;
 begin
-  var Builder := THttpRequest.New(AMethod, AUrl, FClient as IHttpClient);
-  for var Pair in AHeaders do
-    Builder.Header(Pair.Name, Pair.Value);
-
-  if Length(ABody) > 0 then
-    Builder.BodyBytes(ABody);
-
-  var Reply := Builder.Send;
-  Result := Default(TConfReply);
+  var Request := TClientRequest.Make(AMethod, AUrl);
+  Request.Headers := ToValues(AHeaders);
+  if ABody <> nil then
+    Request.SetBytes(ABody);
+  var Reply := (FClient as IClientHolder).Client.Send(Request);
   Result.StatusCode := Reply.StatusCode;
-  Result.StatusText := Reply.StatusText;
-  Result.Error := Reply.Error;
-  Result.Body := Reply.BodyBytes;
-  if Reply.Headers <> nil then
-    Result.Headers := PairsOf(Reply.Headers);
+  Result.StatusText := Reply.Reason;
+  Result.Headers := FromValues(Reply.Headers);
+  Result.Body := Reply.Body;
+  Result.Error := Reply.Failure.Text;
 end;
 
 function TConfClient.Get(const AUrl: string): TConfReply;
 begin
   Result := Send('GET', AUrl, nil, nil);
 end;
-
-{$ENDREGION}
 
 end.

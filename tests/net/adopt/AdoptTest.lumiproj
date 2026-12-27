@@ -1,1 +1,1 @@
-{ "main": "AdoptTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }
+{ "main": "AdoptTest.fpr", "parallel": false, "paths": ["..\\..\\common", "..\\conformance"] }

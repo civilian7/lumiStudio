@@ -59,7 +59,7 @@ implementation
 
 uses
   System.Json,
-  Net.Winsock2;
+  Winapi.Winsock2;
 
 type
   TAcceptThread = class(TThread)
@@ -92,19 +92,19 @@ constructor TScriptedServer.Create;
 begin
   inherited Create;
   FLock := TCriticalSection.Create;
-  var Data: TWSAData;
+  var Data: WSADATA;
   WSAStartup($0202, Data);
 
-  FListener := NativeUInt(Net.Winsock2.socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
-  var Address: TSockAddrIn;
+  FListener := NativeUInt(Winapi.Winsock2.socket(Integer(AF_INET), SOCK_STREAM, 0));
+  var Address: SOCKADDR_IN;
   FillChar(Address, SizeOf(Address), 0);
   Address.sin_family := AF_INET;
-  Address.sin_addr.S_addr := htonl($7F000001);
+  Address.sin_addr.S_un.S_addr := htonl($7F000001);
   bind(FListener, PSockAddr(@Address), SizeOf(Address));
   listen(FListener, 16);
   var AddressSize: Integer := SizeOf(Address);
-  getsockname(FListener, PSockAddr(@Address), AddressSize);
-  FPort := ntohs(Address.sin_port);
+  getsockname(FListener, PSockAddr(@Address), @AddressSize);
+  FPort := htons(Address.sin_port);
 
   FThread := TAcceptThread.Create(
     procedure
@@ -155,7 +155,7 @@ procedure TScriptedServer.Serve(ASocket: NativeUInt);
     var Sent := 0;
     while Sent < Length(ABytes) do
     begin
-      var Count := send(ASocket, ABytes[Sent], Length(ABytes) - Sent, 0);
+      var Count := send(ASocket, PAnsiChar(@ABytes[Sent]), Length(ABytes) - Sent, 0);
       if Count <= 0 then
         Exit;
       Inc(Sent, Count);
@@ -169,7 +169,7 @@ begin
     repeat
       var Buffer: TBytes;
       SetLength(Buffer, 65536);
-      var Count := recv(ASocket, Buffer[0], Length(Buffer), 0);
+      var Count := recv(ASocket, PAnsiChar(@Buffer[0]), Length(Buffer), 0);
       if Count <= 0 then
         Exit;
       Received := Received + Copy(Buffer, 0, Count);
@@ -219,7 +219,7 @@ begin
     shutdown(ASocket, SD_SEND);
     var Rest: TBytes;
     SetLength(Rest, 1024);
-    while recv(ASocket, Rest[0], Length(Rest), 0) > 0 do;
+    while recv(ASocket, PAnsiChar(@Rest[0]), Length(Rest), 0) > 0 do;
   finally
     closesocket(ASocket);
   end;

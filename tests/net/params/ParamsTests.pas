@@ -1,8 +1,8 @@
 ﻿unit ParamsTests;
 
 { What the net layer reads out of header values: the name and the file name of a multipart part
-  (Content-Disposition), the attributes of a Set-Cookie, and the routes that are matched with a regular
-  expression (a method list, a parameter with its own pattern, a static folder). }
+  (Content-Disposition), the attributes of a Set-Cookie, and the routes: a method list, a parameter, a static
+  folder. }
 
 interface
 
@@ -12,11 +12,10 @@ uses
   System.Classes,
   fpcunit,
   testregistry,
-  Net.SocketAPI,
-  Net.HttpParams,
-  Net.HttpClient,
-  Net.HttpServer.Base,
-  Net.HttpServer,
+  Net.Http.Multipart,
+  Net.Http.Cookies,
+  Net.Http.CookieJar,
+  Net.Http.Server,
   TestChk;
 {$ENDREGION}
 
@@ -24,14 +23,12 @@ type
   { the name and the file name of a multipart/form-data part }
   TMultipartNameTests = class(TTestCase)
   strict private
-    FForm: THttpMultiPartFormData;
-    function Parse(const ADisposition: string; AWithType: Boolean): TFormField;
-  protected
-    procedure SetUp; override;
-    procedure TearDown; override;
+    { the parts of a body and what is in them }
+    procedure Read(const ABody: string; out AParts: TArray<TMultipartPart>; out AContents: TArray<string>);
+    function Parse(const ADisposition: string; AWithType: Boolean): TMultipartPart;
   published
     procedure Name_IsRead;
-    procedure FieldIsFoundByName;
+    procedure PartsKeepTheirOrder;
     procedure FileName_IsRead;
     procedure Quoted_Escapes;
     procedure Unquoted_Values;
@@ -42,33 +39,30 @@ type
     procedure Semicolon_InsideQuotes;
     procedure Name_InsideAnotherValueIsNotTaken;
     procedure FileName_FoldersAreDropped;
-    procedure NoFileName_WithTypeGetsOne;
+    procedure File_ByItsTypeOrItsName;
   end;
 
   { a Set-Cookie without its attributes has their defaults, whatever the memory held }
   TSetCookieTests = class(TTestCase)
   published
     procedure Defaults_AfterDirtyMemory;
-    procedure NothingRead_AfterDirtyMemory;
+    procedure NothingRead_IsRefused;
     procedure Attributes_AreRead;
     procedure PlainCookie_IsKeptFromAPlainAnswer;
     procedure SecureCookie_IsNotKeptFromAPlainAnswer;
   end;
 
-  { routes that go through the regular expression }
-  TRegExRouteTests = class(TTestCase)
+  { routes }
+  TRouteTests = class(TTestCase)
   strict private
     FServer: THttpServer;
-    FServerRef: IHttpServer;
-    FListener: TSocket;
-    FPort: Word;
     FFolder: string;
     function Ask(const AMethod, APath: string): string;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
-    procedure Parameter_WithItsOwnPattern;
+    procedure Parameter_IsOnePiece;
     procedure Method_List;
     procedure Static_Folder;
   end;
@@ -78,7 +72,10 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils,
-  Net.Winsock2;
+  Net.Url,
+  Net.Http.Exchange,
+  Net.Http.Files,
+  ConfRawSocket;
 {$ENDREGION}
 
 const
@@ -101,54 +98,72 @@ begin
 end;
 
 { in a frame of its own, which lies where DirtyStack wrote }
-procedure ParseSetCookie(const AData, AHost: string; out AName: string; out AMaxAge: Integer;
-  out AHttpOnly, ASecure: Boolean; out ASameSite: TSameSiteMode);
+function ParseSetCookie(const AData: string; out ACookie: TReceivedCookie): Boolean;
 var
-  Cookie: TResponseCookie;
+  Cookie: TReceivedCookie;
 begin
-  Cookie := TResponseCookie.Create(AData, AHost);
-  AName := Cookie.Name;
-  AMaxAge := Cookie.MaxAge;
-  AHttpOnly := Cookie.HttpOnly;
-  ASecure := Cookie.Secure;
-  ASameSite := Cookie.SameSite;
+  Result := TryParseSetCookie(AData, 'host.test', 46000, Cookie);
+  ACookie := Cookie;
 end;
 
-procedure StoreSetCookie(AJar: THttpCookieJar; const AData, AHost: string);
-var
-  Cookie: TResponseCookie;
+function PlainUrl(const AUrl: string): TUrlParts;
 begin
-  Cookie := TResponseCookie.Create(AData, AHost);
-  AJar.SetCookie(AHost, '/', False, Cookie);
+  Chk.IsTrue(TrySplitUrl(AUrl, Result), 'the address: ' + AUrl);
 end;
 
 { TMultipartNameTests }
 
-procedure TMultipartNameTests.SetUp;
+function Utf8OfBytes(AData: PByte; ACount: Integer): string;
+var
+  Bytes: TBytes;
 begin
-  FForm := THttpMultiPartFormData.Create;
-  FForm.StoragePath := ScratchFolder('upload');
+  SetLength(Bytes, ACount);
+  if ACount > 0 then
+    Move(AData^, Bytes[0], ACount);
+  Result := TEncoding.UTF8.GetString(Bytes);
 end;
 
-procedure TMultipartNameTests.TearDown;
+procedure TMultipartNameTests.Read(const ABody: string; out AParts: TArray<TMultipartPart>;
+  out AContents: TArray<string>);
 begin
-  FreeAndNil(FForm);
+  AParts := nil;
+  AContents := nil;
+  var Bytes := TEncoding.UTF8.GetBytes(ABody);
+  var Reader := TMultipartReader.Create(Boundary);
+  try
+    Reader.Feed(@Bytes[0], Length(Bytes));
+    Chk.IsTrue(Reader.Complete and not Reader.Failed, 'the body is read: ' + ABody);
+    for var I := 0 to Reader.EventCount - 1 do
+    begin
+      var Event := Reader.Events[I];
+      case Event.Kind of
+        mePartBegin:
+          begin
+            AParts := AParts + [Reader.Parts[Event.PartNo]];
+            AContents := AContents + [''];
+          end;
+        meData:
+          AContents[High(AContents)] := AContents[High(AContents)] + Utf8OfBytes(Event.Data, Event.Count);
+      end;
+    end;
+  finally
+    Reader.Free;
+  end;
 end;
 
-{ one part with this Content-Disposition; with a Content-Type it is kept as a file }
-function TMultipartNameTests.Parse(const ADisposition: string; AWithType: Boolean): TFormField;
+{ one part with this Content-Disposition }
+function TMultipartNameTests.Parse(const ADisposition: string; AWithType: Boolean): TMultipartPart;
+var
+  Parts: TArray<TMultipartPart>;
+  Contents: TArray<string>;
 begin
   var Body := '--' + Boundary + #13#10 + ADisposition + #13#10;
   if AWithType then
     Body := Body + 'Content-Type: text/plain'#13#10;
-  Body := Body + #13#10 + 'data' + #13#10 + '--' + Boundary + '--'#13#10;
-
-  var Bytes := TEncoding.UTF8.GetBytes(Body);
-  FForm.Clear;
-  FForm.InitWithBoundary(Boundary);
-  Chk.IsTrue(FForm.Decode(@Bytes[0], Length(Bytes)) = frComplete, 'the body is read: ' + ADisposition);
-  Chk.AreEqual(1, FForm.Count, 'one part');
-  Result := FForm.Items[0];
+  Read(Body + #13#10 + 'data' + #13#10 + '--' + Boundary + '--'#13#10, Parts, Contents);
+  Chk.AreEqual(1, Length(Parts), 'one part');
+  Chk.AreEqual('data', Contents[0], 'its data');
+  Result := Parts[0];
 end;
 
 procedure TMultipartNameTests.Name_IsRead;
@@ -160,20 +175,19 @@ begin
   Chk.AreEqual('t', Parse('Content-Disposition: form-data ;  name = "t" ', False).Name, 'spaces around');
 end;
 
-procedure TMultipartNameTests.FieldIsFoundByName;
+procedure TMultipartNameTests.PartsKeepTheirOrder;
+var
+  Parts: TArray<TMultipartPart>;
+  Contents: TArray<string>;
 begin
-  var Body := '--' + Boundary + #13#10
+  Read('--' + Boundary + #13#10
     + 'Content-Disposition: form-data; name="first"'#13#10#13#10 + 'one' + #13#10
     + '--' + Boundary + #13#10
     + 'Content-Disposition: form-data; name="second"'#13#10#13#10 + 'two' + #13#10
-    + '--' + Boundary + '--'#13#10;
-  var Bytes := TEncoding.UTF8.GetBytes(Body);
-  FForm.InitWithBoundary(Boundary);
-  Chk.IsTrue(FForm.Decode(@Bytes[0], Length(Bytes)) = frComplete, 'the body is read');
-  Chk.AreEqual(2, FForm.Count, 'two parts');
-  Chk.IsNotNull(FForm.Fields['second'], 'a field by its name');
-  Chk.AreEqual('two', FForm.Fields['second'].AsString, 'its value');
-  Chk.AreEqual('one', FForm.Fields['first'].AsString, 'the other one');
+    + '--' + Boundary + '--'#13#10, Parts, Contents);
+  Chk.AreEqual(2, Length(Parts), 'two parts');
+  Chk.AreEqual('first=one', Parts[0].Name + '=' + Contents[0], 'the one');
+  Chk.AreEqual('second=two', Parts[1].Name + '=' + Contents[1], 'the other');
 end;
 
 procedure TMultipartNameTests.FileName_IsRead;
@@ -181,8 +195,7 @@ begin
   var Field := Parse('Content-Disposition: form-data; name="doc"; filename="a.txt"', True);
   Chk.AreEqual('doc', Field.Name, 'the name');
   Chk.AreEqual('a.txt', Field.FileName, 'the file name');
-  Chk.AreEqual('.txt', ExtractFileExt(Field.FilePath), 'the kept file has its extension');
-  Chk.AreEqual('data', Field.AsString, 'its data');
+  Chk.IsTrue(Field.IsFile, 'a file');
 
   Field := Parse('Content-Disposition: form-data; filename="b.txt"; name="doc2"', True);
   Chk.AreEqual('doc2', Field.Name, 'the name after the file name');
@@ -284,13 +297,13 @@ begin
 
   Field := Parse('Content-Disposition: form-data; name="n"; xfilename="no.txt"', True);
   Chk.AreEqual('n', Field.Name, 'the name');
-  Chk.IsTrue(Field.FileName.EndsWith('.bin'), 'a parameter that only ends in filename is not the file name');
+  Chk.AreEqual('', Field.FileName, 'a parameter that only ends in filename is not the file name');
 
   Field := Parse('Content-Disposition: form-data; name="first"; name="second"', False);
   Chk.AreEqual('first', Field.Name, 'the first of two names');
 end;
 
-{ what is there now: only the last piece of a path is kept }
+{ only the last piece of a path is kept }
 procedure TMultipartNameTests.FileName_FoldersAreDropped;
 begin
   Chk.AreEqual('evil.txt',
@@ -301,99 +314,84 @@ begin
     Parse('Content-Disposition: form-data; name="f"; filename="../../etc/passwd"', True).FileName, 'a Unix path');
   Chk.AreEqual('b.txt',
     Parse('Content-Disposition: form-data; name="f"; filename="\\server\share\b.txt"', True).FileName, 'a share');
-
-  var Field := Parse('Content-Disposition: form-data; name="f"; filename="..\..\up.txt"', True);
-  Chk.IsTrue(SameText(ExcludeTrailingPathDelimiter(FForm.StoragePath),
-    ExcludeTrailingPathDelimiter(ExtractFilePath(Field.FilePath))), 'the file is kept in the storage folder');
 end;
 
-procedure TMultipartNameTests.NoFileName_WithTypeGetsOne;
+procedure TMultipartNameTests.File_ByItsTypeOrItsName;
 begin
   var Field := Parse('Content-Disposition: form-data; name="blob"', True);
   Chk.AreEqual('blob', Field.Name, 'the name');
-  Chk.IsTrue(Field.FileName.EndsWith('.bin'), 'a made-up file name');
+  Chk.AreEqual('', Field.FileName, 'no file name is made up');
+  Chk.IsTrue(Field.IsFile, 'a file by its type');
 
-  Field := Parse('Content-Disposition: form-data; name="text"; filename="ignored.txt"', False);
-  Chk.AreEqual('', Field.FileName, 'without a Content-Type the part is a value, not a file');
-  Chk.AreEqual('data', Field.AsString, 'its value');
+  Field := Parse('Content-Disposition: form-data; name="text"; filename="notes.txt"', False);
+  Chk.AreEqual('notes.txt', Field.FileName, 'the file name');
+  Chk.IsTrue(Field.IsFile, 'a file by its name');
+
+  Field := Parse('Content-Disposition: form-data; name="text"', False);
+  Chk.IsFalse(Field.IsFile, 'a value');
 end;
 
 { TSetCookieTests }
 
 procedure TSetCookieTests.Defaults_AfterDirtyMemory;
 var
-  Name: string;
-  MaxAge: Integer;
-  HttpOnly, Secure: Boolean;
-  SameSite: TSameSiteMode;
+  Cookie: TReceivedCookie;
 begin
   for var I := 1 to 3 do
   begin
     Chk.AreEqual(510, DirtyStack, 'the stack is filled');
-    ParseSetCookie('k=v', 'host.test', Name, MaxAge, HttpOnly, Secure, SameSite);
-    Chk.AreEqual('k', Name, 'name');
-    Chk.AreEqual(0, MaxAge, 'no Max-Age: a session cookie');
-    Chk.IsFalse(HttpOnly, 'no HttpOnly');
-    Chk.IsFalse(Secure, 'no Secure');
-    Chk.IsTrue(SameSite = ssmUnset, 'no SameSite');
+    Chk.IsTrue(ParseSetCookie('k=v', Cookie), 'read');
+    Chk.AreEqual('k', Cookie.Name, 'name');
+    Chk.AreEqual(0, Cookie.MaxAge, 'no Max-Age: a session cookie');
+    Chk.IsFalse(Cookie.HttpOnly, 'no HttpOnly');
+    Chk.IsFalse(Cookie.Secure, 'no Secure');
+    Chk.IsTrue(Cookie.SameSite = csUnset, 'no SameSite');
   end;
 end;
 
-procedure TSetCookieTests.NothingRead_AfterDirtyMemory;
+procedure TSetCookieTests.NothingRead_IsRefused;
 var
-  Name: string;
-  MaxAge: Integer;
-  HttpOnly, Secure: Boolean;
-  SameSite: TSameSiteMode;
+  Cookie: TReceivedCookie;
 begin
   for var Data in ['novalue', '', '=v'] do
   begin
     Chk.AreEqual(510, DirtyStack, 'the stack is filled');
-    ParseSetCookie(Data, 'host.test', Name, MaxAge, HttpOnly, Secure, SameSite);
-    Chk.AreEqual('', Name, 'no name is read: ' + Data);
-    Chk.AreEqual(0, MaxAge, 'Max-Age: ' + Data);
-    Chk.IsFalse(HttpOnly, 'HttpOnly: ' + Data);
-    Chk.IsFalse(Secure, 'Secure: ' + Data);
-    Chk.IsTrue(SameSite = ssmUnset, 'SameSite: ' + Data);
+    Chk.IsFalse(ParseSetCookie(Data, Cookie), 'no cookie: ' + Data);
   end;
 end;
 
 procedure TSetCookieTests.Attributes_AreRead;
 var
-  Name: string;
-  MaxAge: Integer;
-  HttpOnly, Secure: Boolean;
-  SameSite: TSameSiteMode;
+  Cookie: TReceivedCookie;
 begin
-  ParseSetCookie('sid=abc; Path=/app; Max-Age=60; HttpOnly; Secure', 'host.test', Name, MaxAge, HttpOnly, Secure,
-    SameSite);
-  Chk.AreEqual('sid', Name, 'name');
-  Chk.AreEqual(60, MaxAge, 'Max-Age');
-  Chk.IsTrue(HttpOnly, 'HttpOnly');
-  Chk.IsTrue(Secure, 'Secure');
+  Chk.IsTrue(ParseSetCookie('sid=abc; Path=/app; Max-Age=60; HttpOnly; Secure', Cookie), 'read');
+  Chk.AreEqual('sid', Cookie.Name, 'name');
+  Chk.AreEqual(60, Cookie.MaxAge, 'Max-Age');
+  Chk.IsTrue(Cookie.HttpOnly, 'HttpOnly');
+  Chk.IsTrue(Cookie.Secure, 'Secure');
 
-  ParseSetCookie('sid=abc; httponly', 'host.test', Name, MaxAge, HttpOnly, Secure, SameSite);
-  Chk.IsTrue(HttpOnly, 'HttpOnly alone');
-  Chk.IsFalse(Secure, 'Secure is not set by HttpOnly');
-  Chk.AreEqual(0, MaxAge, 'Max-Age is not set by HttpOnly');
+  Chk.IsTrue(ParseSetCookie('sid=abc; httponly', Cookie), 'read');
+  Chk.IsTrue(Cookie.HttpOnly, 'HttpOnly alone');
+  Chk.IsFalse(Cookie.Secure, 'Secure is not set by HttpOnly');
+  Chk.AreEqual(0, Cookie.MaxAge, 'Max-Age is not set by HttpOnly');
 end;
 
 procedure TSetCookieTests.PlainCookie_IsKeptFromAPlainAnswer;
 begin
-  var Jar := THttpCookieJar.Create;
+  var Jar := TCookieJar.Create;
   try
     for var I := 1 to 3 do
     begin
       Jar.Clear;
       Chk.AreEqual(510, DirtyStack, 'the stack is filled');
-      StoreSetCookie(Jar, 'sid=abc123; Path=/', 'host.test');
-      Chk.AreEqual('sid=abc123', Jar.CookieHeader('host.test', '/', False), 'kept, and sent back over http');
+      Chk.IsTrue(Jar.Take(PlainUrl('http://host.test/'), 'sid=abc123; Path=/'), 'taken');
+      Chk.AreEqual('sid=abc123', Jar.HeaderFor(PlainUrl('http://host.test/')), 'kept, and sent back over http');
 
       var Kept := Jar.All;
       Chk.AreEqual(1, Length(Kept), 'one cookie');
       Chk.IsFalse(Kept[0].Secure, 'not Secure');
       Chk.IsFalse(Kept[0].HttpOnly, 'not HttpOnly');
-      Chk.IsTrue(Kept[0].IsSession, 'a session cookie');
+      Chk.IsTrue(Kept[0].ExpiresUtc = 0, 'a session cookie');
     end;
   finally
     Jar.Free;
@@ -402,123 +400,83 @@ end;
 
 procedure TSetCookieTests.SecureCookie_IsNotKeptFromAPlainAnswer;
 begin
-  var Jar := THttpCookieJar.Create;
+  var Jar := TCookieJar.Create;
   try
-    StoreSetCookie(Jar, 'sid=abc123; Path=/; Secure', 'host.test');
+    Chk.IsFalse(Jar.Take(PlainUrl('http://host.test/'), 'sid=abc123; Path=/; Secure'), 'refused');
     Chk.AreEqual(0, Length(Jar.All), 'a Secure cookie from a plain answer is refused');
   finally
     Jar.Free;
   end;
 end;
 
-{ TRegExRouteTests }
+{ TRouteTests }
 
-procedure TRegExRouteTests.SetUp;
-var
-  Address: TSockAddrIn;
+procedure TRouteTests.SetUp;
 begin
   FFolder := ScratchFolder('static');
   TFile.WriteAllText(TPath.Combine(FFolder, 'hello.txt'), 'static hello');
 
-  FServer := THttpServer.Create(2, False);
-  FServerRef := FServer;
-
-  FServerRef.Get('/item/:id(\d+)',
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+  FServer := THttpServer.Create;
+  FServer.Router.Get('/item/:id',
+    procedure(AContext: THttpContext)
     begin
-      AHandled := True;
-      AResponse.Send('item ' + ARequest.Params['id']);
+      AContext.Reply.Text('item ' + AContext.Path['id']);
     end);
 
-  FServerRef.Get('/pair/:left(\w+)-:right(\w+)',
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+  FServer.Router.Get('/pair/:left/:right',
+    procedure(AContext: THttpContext)
     begin
-      AHandled := True;
-      AResponse.Send(ARequest.Params['left'] + '+' + ARequest.Params['right']);
+      AContext.Reply.Text(AContext.Path['left'] + '+' + AContext.Path['right']);
     end);
 
-  FServerRef.Route('PUT|PATCH', '/thing',
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+  FServer.Router.Add('PUT|PATCH', '/thing',
+    procedure(AContext: THttpContext)
     begin
-      AHandled := True;
-      AResponse.Send('changed by ' + ARequest.Method);
+      AContext.Reply.Text('changed by ' + AContext.Request.Method);
     end);
 
-  FServerRef.&Static('/files', FFolder);
-
-  FListener := TSocketAPI.NewTcp;
-  FillChar(Address, SizeOf(Address), 0);
-  Address.sin_family := AF_INET;
-  Address.sin_addr.S_addr := htonl(INADDR_LOOPBACK);
-  Chk.AreEqual(0, TSocketAPI.Bind(FListener, @Address, SizeOf(Address)), 'bind');
-  Chk.AreEqual(0, TSocketAPI.Listen(FListener), 'listen');
-  var Size: Integer := SizeOf(Address);
-  TSocketAPI.GetSockName(FListener, @Address, Size);
-  FPort := ntohs(Address.sin_port);
+  ServeFolder(FServer.Router, '/files', FFolder);
+  Chk.IsTrue(FServer.Start('127.0.0.1', 0).Ok, 'the server listens');
 end;
 
-procedure TRegExRouteTests.TearDown;
+procedure TRouteTests.TearDown;
 begin
-  TSocketAPI.CloseSocket(FListener);
-  FServer := nil;
-  FServerRef := nil;
+  FreeAndNil(FServer);
 end;
 
 { one request on a connection of its own; the whole answer }
-function TRegExRouteTests.Ask(const AMethod, APath: string): string;
-var
-  Address: TSockAddrIn;
-  Bytes: TBytes;
+function TRouteTests.Ask(const AMethod, APath: string): string;
 begin
-  var Client := TSocketAPI.NewTcp;
-  FillChar(Address, SizeOf(Address), 0);
-  Address.sin_family := AF_INET;
-  Address.sin_addr.S_addr := htonl(INADDR_LOOPBACK);
-  Address.sin_port := htons(FPort);
-  Chk.AreEqual(0, TSocketAPI.Connect(Client, @Address, SizeOf(Address)), 'connect');
-  Chk.AreEqual(1, TSocketAPI.Readable(FListener, 5000), 'a connection to accept');
-  FServer.Adopt(TSocketAPI.Accept(FListener, nil, nil));
-
-  var Request := TEncoding.ASCII.GetBytes(AMethod + ' ' + APath + ' HTTP/1.1'#13#10'Host: test'#13#10
-    + 'Connection: close'#13#10'Content-Length: 0'#13#10#13#10);
-  Chk.AreEqual(Length(Request), TSocketAPI.Send(Client, Request[0], Length(Request)), 'send');
-
-  Result := '';
-  SetLength(Bytes, 4096);
-  while TSocketAPI.Readable(Client, 10000) = 1 do
-  begin
-    var Count := TSocketAPI.Recv(Client, Bytes[0], Length(Bytes));
-    if Count <= 0 then
-      Break;
-
-    Result := Result + TEncoding.ASCII.GetString(Bytes, 0, Count);
+  var Client := TRawConnection.Dial(FServer.Port);
+  try
+    Client.SendText(AMethod + ' ' + APath + ' HTTP/1.1'#13#10'Host: test'#13#10
+      + 'Connection: close'#13#10'Content-Length: 0'#13#10#13#10);
+    Result := Latin1Text(Client.ReadToEnd(10000));
+  finally
+    Client.Free;
   end;
-
-  TSocketAPI.CloseSocket(Client);
 end;
 
-procedure TRegExRouteTests.Parameter_WithItsOwnPattern;
+procedure TRouteTests.Parameter_IsOnePiece;
 begin
   var Answer := Ask('GET', '/item/42');
-  Chk.Contains(Answer, 'HTTP/1.1 200', 'digits match');
+  Chk.Contains(Answer, 'HTTP/1.1 200', 'a match');
   Chk.Contains(Answer, 'item 42', 'the parameter');
+  Chk.Contains(Ask('GET', '/item/a%20b'), 'item a b', 'decoded');
 
-  Chk.Contains(Ask('GET', '/item/abc'), 'HTTP/1.1 404', 'letters do not match the pattern');
+  Chk.Contains(Ask('GET', '/item'), 'HTTP/1.1 404', 'there must be one');
   Chk.Contains(Ask('GET', '/item/42/more'), 'HTTP/1.1 404', 'nothing may follow');
-
-  Answer := Ask('GET', '/pair/ab-cd');
-  Chk.Contains(Answer, 'HTTP/1.1 200', 'two parameters in a piece');
-  Chk.Contains(Answer, 'ab+cd', 'both parameters');
+  Chk.Contains(Ask('GET', '/pair/ab/cd'), 'ab+cd', 'both parameters');
 end;
 
-procedure TRegExRouteTests.Method_List;
+procedure TRouteTests.Method_List;
 begin
   Chk.Contains(Ask('PUT', '/thing'), 'changed by PUT', 'the first of the list');
   Chk.Contains(Ask('PATCH', '/thing'), 'changed by PATCH', 'the second of the list');
   Chk.IsFalse(Ask('DELETE', '/thing').Contains('changed by'), 'a method that is not in the list');
 end;
 
-procedure TRegExRouteTests.Static_Folder;
+procedure TRouteTests.Static_Folder;
 begin
   var Answer := Ask('GET', '/files/hello.txt');
   Chk.Contains(Answer, 'HTTP/1.1 200', 'a file of the folder');
@@ -534,6 +492,6 @@ end;
 initialization
   RegisterTest(TMultipartNameTests);
   RegisterTest(TSetCookieTests);
-  RegisterTest(TRegExRouteTests);
+  RegisterTest(TRouteTests);
 
 end.
