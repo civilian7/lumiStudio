@@ -1,7 +1,7 @@
 package netserver;
 
-{ The servers: HTTP (routing, middleware, modules and controllers, authentication and JWT, guards, access
-  log, configuration, templates, SNI, the PROXY protocol) and WebSocket (modules, controllers). Run-only. }
+{ What a server puts over httpserver: filters, sessions, modules and controllers, authentication and JWT, guards, access
+  log, configuration, SNI, the PROXY protocol, WebSocket modules and controllers. Run-only. }
 {$RUNONLY}
 {$I package.inc}
 
@@ -19,13 +19,7 @@ requires
   nethttp;
 
 contains
-  Net.Server,
   Net.ProxyProtocol,
-  Net.HttpServer.Base,
-  Net.HttpServer,
-  Net.HttpRouterDirUtils,
-  Net.HttpRouter,
-  Net.HttpMiddleware,
   Net.HttpFilters,
   Net.HttpSessions,
   Net.HttpGuard,
@@ -42,7 +36,6 @@ contains
   Net.Validator,
   Net.SniVhost,
   Net.WebSocketApi,
-  Net.WebSocketServer,
   Net.WebSocketModule,
   Net.WebSocketController;
 

@@ -141,7 +141,7 @@ type
     procedure LinkSecured(ALink: TNetLink);
     procedure LinkEnded(ALink: TNetLink; const AError: TNetError);
     procedure Finish(ALink: TNetLink; const AError: TNetError);
-    function Packed(const AText: string): TBytes;
+    function LineBytes(const AText: string): TBytes;
   protected
     { the last reference may go in a handler of this very object }
     function _Release: Integer; stdcall;
@@ -598,7 +598,7 @@ begin
 end;
 
 { a line end hidden in an argument would be one command more }
-function TLineClient.Packed(const AText: string): TBytes;
+function TLineClient.LineBytes(const AText: string): TBytes;
 begin
   for var Letter in AText do
     if (Letter = #0) or (Letter = #10) or (Letter = #13) then
@@ -608,7 +608,7 @@ end;
 
 procedure TLineClient.SendLine(const AText: string; const ACallback: TLineResultProc);
 begin
-  var Data := Packed(AText);
+  var Data := LineBytes(AText);
   FLock.Enter;
   var Link := FLink;
   FLock.Leave;
@@ -619,7 +619,7 @@ end;
 
 function TLineClient.SendLineSync(const AText: string; const ATimeoutMs: Integer): Boolean;
 begin
-  var Data := Packed(AText);
+  var Data := LineBytes(AText);
   FLock.Enter;
   var Link := FLink;
   FLock.Leave;

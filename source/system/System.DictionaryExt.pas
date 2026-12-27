@@ -97,7 +97,7 @@ type
     property Values: TArray<V> read GetValues;
   end;
 
-  { TMap behind a monitor: each call locked (Net.Socket.Base's connections and listens) }
+  { TMap behind a monitor: each call locked }
   TSafeMap<K, V> = class(TMap<K, V>, ILockable)
   strict private
     LockObject: TObject;

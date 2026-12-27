@@ -117,8 +117,7 @@ implementation
 {$REGION 'uses'}
 uses
   Winapi.Windows, // IdnToAscii
-  Net.Winsock2,   // TIn6Addr, AF_INET6
-  Net.Wship6,     // inet_ntop/inet_pton (런타임 로드 함수 포인터, Vista+)
+  Win32.Networking.WinSock,
   Net.TextDecode;
 {$ENDREGION}
 
@@ -304,17 +303,14 @@ end;
 
 function Ipv6ToStr(const ABuf: TBytes; const AOffset: Integer): string;
 var
-  LAddr: TIn6Addr;
+  LAddr: array[0..15] of Byte;
   LStr: array[0..63] of WideChar;
 begin
   Result := '';
 
-  if not Assigned(inet_ntop) then
-    Exit;   // Vista+ 에서만 로드됨
-
   Move(ABuf[AOffset], LAddr, 16);
   FillChar(LStr, SizeOf(LStr), 0);
-  if (inet_ntop(AF_INET6, @LAddr, @LStr[0], Length(LStr)) <> nil) then
+  if (InetNtopW(Integer(AF_INET6), @LAddr, @LStr[0], Length(LStr)) <> nil) then
     Result := string(PWideChar(@LStr[0]));
 end;
 
@@ -331,11 +327,11 @@ end;
 
 function StrToIpv6Bytes(const AIp: string): TBytes;
 var
-  LAddr: TIn6Addr;
+  LAddr: array[0..15] of Byte;
 begin
   SetLength(Result, 16);
   FillChar(LAddr, 16, 0);
-  if Assigned(inet_pton) and (inet_pton(AF_INET6, PWideChar(AIp), @LAddr) = 1) then
+  if InetPtonW(Integer(AF_INET6), PWideChar(AIp), @LAddr) = 1 then
     Move(LAddr, Result[0], 16);
 end;
 

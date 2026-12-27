@@ -2,7 +2,7 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       Cross-Socket 로깅 어댑터 — 기존 System.Log(TLog) 허브에 합류시키는 얇은 계층  }
+{       콘솔 로그 — System.Log(TLog) 허브의 출력 하나                         }
 {                                                                              }
 {******************************************************************************}
 unit Net.Logger;
@@ -14,11 +14,10 @@ unit Net.Logger;
     - 레벨 필터        : TLog.Instance.Level (이 레벨 이상만 기록)
     - 파일 sink(내장)  : TLog.Instance.LogDir := 'logs' (yyyymmdd.log)
     - 추가 sink(N개)   : TLog.Instance.Subscribe(handler) 로 fan-out
-  이 유닛은 두 가지만 더한다(그래서 "얇은 어댑터"):
-    1) TConsoleLogSink         : 콘솔 출력 sink(레벨별 색상). Subscribe 로 등록.
-    2) 소켓 코어 → TLog 브릿지 : Net.Socket.Base 의 _Log/_LogLastOsError
-       진단을 TLog 로 흘려보낸다.
-  한 번에 켜려면 SetupLogging 하나면 콘솔+파일+소켓통합이 전부 동작한다.
+  이 유닛은 콘솔 sink(TConsoleLogSink, 레벨별 색상)만 더한다. Subscribe 로 등록한다.
+  한 번에 켜려면 SetupLogging 하나면 콘솔과 파일이 함께 동작한다.
+  네트워크 층의 진단은 여기로 저절로 오지 않는다: 서버는 OnFault·OnRefused·OnHandshakeFailed, 클라이언트는 응답의
+  Failure 로 알리므로, 남길 것은 그 자리에서 TLog 에 적는다.
 
   "콘솔로거, 파일로거를 추가하면 둘 다 동작" 패턴:
     TLog.Instance.LogDir := 'logs';            // 파일 sink ON(내장)
@@ -33,8 +32,7 @@ uses
   System.SysUtils,
   System.SyncObjs,
 
-  System.Log,
-  Net.Socket.Base;
+  System.Log;
 {$ENDREGION}
 
 type
@@ -64,26 +62,14 @@ type
   end;
 
 /// <summary>
-///   콘솔/파일/소켓코어 로그를 한 번에 구성한다(전부 TLog 허브로 합류).
+///   콘솔/파일 로그를 한 번에 구성한다(전부 TLog 허브로 합류).
 /// </summary>
 /// <param name="ALogDir">비어있지 않으면 TLog 파일 sink 활성(yyyymmdd.log)</param>
 /// <param name="AConsole">콘솔 sink 추가 여부</param>
 /// <param name="AMinLevel">TLog.Level(이 레벨 이상만 기록)</param>
-/// <param name="ABridgeSocket">Cross-Socket 코어 진단을 TLog 로 브릿지할지 여부</param>
 procedure SetupLogging(const ALogDir: string = '';
   const AConsole: Boolean = True;
-  const AMinLevel: TLogLevel = llInfo;
-  const ABridgeSocket: Boolean = True);
-
-/// <summary>
-///   Cross-Socket 코어 진단(_Log/_LogLastOsError)을 TLog 로 흘려보낸다.
-///   콘솔/파일 sink 구성과 무관하게 단독 호출 가능. SocketLogEnabled 도 함께 켠다.
-/// </summary>
-/// <param name="ATag">TLog 에 기록될 분류 태그</param>
-procedure InstallSocketLogBridge(const ATag: string = 'CrossSocket');
-
-/// <summary>소켓 브릿지를 해제한다(_Logger := nil).</summary>
-procedure UninstallSocketLogBridge;
+  const AMinLevel: TLogLevel = llInfo);
 
 implementation
 
@@ -107,32 +93,7 @@ var
   GConsoleSink: TConsoleLogSink = nil;
 
 {$REGION 'Standalone'}
-procedure InstallSocketLogBridge(const ATag: string);
-var
-  LTag: string;
-begin
-  SocketLogEnabled := True;
-  LTag := ATag;   // 클로저 캡처용(인라인 변수는 캡처 불가) → var 블록 선언
-
-  _SetLogger(
-    procedure(const S: string)
-    begin
-      // 소켓 콜백은 레벨이 없다. OS 에러 메시지는 'System Error' 텍스트를 포함하므로
-      // 그것만 llError 로 승격하고, 나머지 일반 진단은 llDebug 로 둔다.
-      var LLevel := llDebug;
-      if S.Contains('System Error') then
-        LLevel := llError;
-
-      TLog.Instance.Log(S, LLevel, LTag);
-    end);
-end;
-
-procedure UninstallSocketLogBridge;
-begin
-  _SetLogger(nil);
-end;
-
-procedure SetupLogging(const ALogDir: string; const AConsole: Boolean; const AMinLevel: TLogLevel; const ABridgeSocket: Boolean);
+procedure SetupLogging(const ALogDir: string; const AConsole: Boolean; const AMinLevel: TLogLevel);
 begin
   TLog.Instance.Level := AMinLevel;
 
@@ -144,9 +105,6 @@ begin
     GConsoleSink := TConsoleLogSink.Create(llTrace, True);
     TLog.Instance.Subscribe(GConsoleSink.OnLog);
   end;
-
-  if ABridgeSocket then
-    InstallSocketLogBridge;
 end;
 {$ENDREGION}
 
@@ -209,12 +167,6 @@ end;
 initialization
 
 finalization
-  // 소켓 로그 브리지를 먼저 해제 — 살아있으면 finalization 중 TLog 호출 시 dangling 가능.
-  try
-    UninstallSocketLogBridge;
-  except
-  end;
-
   if (GConsoleSink <> nil) then
   begin
     if (TLog.Instance <> nil) then

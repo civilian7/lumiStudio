@@ -16,8 +16,7 @@ uses
   System.Generics.Collections,
   System.SyncObjs,
 
-  System.Compress,
-  Net.HttpUtils;
+  System.Compress;
 {$ENDREGION}
 
 const
@@ -25,6 +24,9 @@ const
   COMPRESS_BUF_SIZE = 32768;
 
 type
+  /// <summary>인코더가 읽을 다음 조각을 준다. 바이트는 다음 호출까지만 있으면 된다. 더 없으면 거짓이거나 0 바이트.</summary>
+  TContentChunkFunc = reference to function(const AData: PPointer; const ACount: PNativeInt): Boolean;
+
   /// <summary><see cref="IHttpContentDecoder.Finish"/> 의 결과.</summary>
   TContentDecodeResult = (
     cdrOk,          // 풀었다(빈 본문 포함)
@@ -86,7 +88,7 @@ type
     function CreateDecoder: IHttpContentDecoder;
 
     /// <summary>평문 청크 소스를 받아 압축 인코더를 생성, 실패 시 nil</summary>
-    function CreateEncoder(const ASource: THttpChunkDataFunc): IHttpContentEncoder;
+    function CreateEncoder(const ASource: TContentChunkFunc): IHttpContentEncoder;
 
     /// <summary>content-coding 토큰 ('br', 'zstd', 'gzip', 'deflate' 등)</summary>
     function Encoding: string;
@@ -141,7 +143,7 @@ type
   /// <summary>lumicompress 기반 인코더(원샷). 평문 청크를 모두 모아 1회 압축 후 청크로 방출.</summary>
   TContentEncoder = class(TInterfacedObject, IHttpContentEncoder)
   private
-    FSource: THttpChunkDataFunc;
+    FSource: TContentChunkFunc;
     FAlgo: TCompressAlgo;
     FLevel: Integer;
     FOut: TBytes;
@@ -149,7 +151,7 @@ type
     FCollected: Boolean;
     procedure Collect;
   public
-    constructor Create(const ASource: THttpChunkDataFunc; const AAlgo: TCompressAlgo; const ALevel: Integer);
+    constructor Create(const ASource: TContentChunkFunc; const AAlgo: TCompressAlgo; const ALevel: Integer);
 
     function Read(const AData: PPointer; const ACount: PNativeInt): Boolean;
   end;
@@ -180,11 +182,11 @@ type
     constructor Create(const AEncoding: string; const AAlgo: TCompressAlgo; const ALevel: Integer = 0);
 
     function CreateDecoder: IHttpContentDecoder;
-    function CreateEncoder(const ASource: THttpChunkDataFunc): IHttpContentEncoder;
+    function CreateEncoder(const ASource: TContentChunkFunc): IHttpContentEncoder;
     function Encoding: string;
   end;
 
-constructor TContentEncoder.Create(const ASource: THttpChunkDataFunc; const AAlgo: TCompressAlgo; const ALevel: Integer);
+constructor TContentEncoder.Create(const ASource: TContentChunkFunc; const AAlgo: TCompressAlgo; const ALevel: Integer);
 begin
   inherited Create;
 
@@ -343,7 +345,7 @@ begin
   Result := FEncoding;
 end;
 
-function TContentCodec.CreateEncoder(const ASource: THttpChunkDataFunc): IHttpContentEncoder;
+function TContentCodec.CreateEncoder(const ASource: TContentChunkFunc): IHttpContentEncoder;
 begin
   if not TCompress.Available(FAlgo) then
     Exit(nil);

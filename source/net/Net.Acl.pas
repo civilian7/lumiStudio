@@ -19,8 +19,8 @@ unit Net.Acl;
 
   주의: 프록시 뒤에서 이 ACL 이 무엇을 막고 무엇을 못 막는지
 
-  TServer.DoConnect(Net.Server.pas)가 <b>연결을 수락하는 시점</b>에
-  FAcl.IsAllowed(AConnection.PeerAddr) 로 판정한다. HTTP 를 파싱하기 <b>전</b>이므로
+  THttpServer.OnAdmit(Net.Http.Server)처럼 <b>연결을 수락하는 시점</b>에
+  Acl.IsAllowed(APeer.HostText) 로 판정한다. HTTP 를 파싱하기 <b>전</b>이므로
   X-Forwarded-For 를 <b>구조적으로 볼 수 없다</b> — 고칠 수 있는 종류의 한계가 아니다.
 
   그래서 리버스 프록시 뒤에 서면 목적이 이렇게 갈린다:

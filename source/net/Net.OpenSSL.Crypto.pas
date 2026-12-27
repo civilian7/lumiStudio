@@ -1951,7 +1951,7 @@ class function TOpenSSLCrypto.SignRS256(const APKey: PEVP_PKEY; const AMsg: TByt
 begin
   EnsureLoaded;
   Result := nil;
-  var Context := pf_EVP_MD_CTX_new;
+  var Context: Pointer := pf_EVP_MD_CTX_new();
   if Context = nil then
     raise EOpenSSLCrypto.Create('EVP_MD_CTX_new failed');
   try
@@ -1959,12 +1959,15 @@ begin
     if pf_EVP_DigestSignInit(Context, nil, pf_EVP_sha256(), nil, APKey) <> 1 then
       raise EOpenSSLCrypto.Create('RS256: EVP_DigestSignInit failed');
 
+    if pf_EVP_DigestUpdate(Context, Pointer(AMsg), Length(AMsg)) <> 1 then
+      raise EOpenSSLCrypto.Create('RS256: EVP_DigestUpdate failed');
+
     var Count: NativeUInt := 0;
-    if pf_EVP_DigestSign(Context, nil, Count, Pointer(AMsg), Length(AMsg)) <> 1 then
-      raise EOpenSSLCrypto.Create('RS256: EVP_DigestSign(size) failed');
+    if pf_EVP_DigestSignFinal(Context, nil, Count) <> 1 then
+      raise EOpenSSLCrypto.Create('RS256: EVP_DigestSignFinal(size) failed');
     SetLength(Result, Count);
-    if pf_EVP_DigestSign(Context, Pointer(Result), Count, Pointer(AMsg), Length(AMsg)) <> 1 then
-      raise EOpenSSLCrypto.Create('RS256: EVP_DigestSign failed');
+    if pf_EVP_DigestSignFinal(Context, Pointer(Result), Count) <> 1 then
+      raise EOpenSSLCrypto.Create('RS256: EVP_DigestSignFinal failed');
     SetLength(Result, Count);
   finally
     pf_EVP_MD_CTX_free(Context);
@@ -1977,7 +1980,7 @@ begin
   Result := False;
   if (APKey = nil) or (ASig = nil) then
     Exit;
-  var Context := pf_EVP_MD_CTX_new;
+  var Context: Pointer := pf_EVP_MD_CTX_new();
   if Context = nil then
     Exit;
   try

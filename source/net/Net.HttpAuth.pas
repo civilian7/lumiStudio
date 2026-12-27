@@ -708,16 +708,18 @@ begin
       if (LAuthStr <> '') then
       begin
         // 주의: UTF-8 이 아닌 자격은 자격 없음으로 본다(401) — 대체 문자로 풀어 비교하지 않는다.
-        if not TryUtf8Decode(TNetEncoding.Base64String.DecodeStringToBytes(LAuthStr), LAuthStr) then
+        // 주의: 받는 변수는 따로 둔다 — out 인자는 부르기 전에 비워지므로 같은 변수를 넘기면 풀 글이 사라진다.
+        var LCredentials := '';
+        if not TryUtf8Decode(TNetEncoding.Base64String.DecodeStringToBytes(LAuthStr), LCredentials) then
         begin
-          LAuthStr := '';
+          LCredentials := '';
         end;
         // 첫 ':' 만 분리(비밀번호 내 ':' 허용, RFC 7617)
-        LSep := LAuthStr.IndexOf(':');
+        LSep := LCredentials.IndexOf(':');
         if (LSep >= 0) then
         begin
-          LUser := LAuthStr.Substring(0, LSep);
-          LPass := LAuthStr.Substring(LSep + 1);
+          LUser := LCredentials.Substring(0, LSep);
+          LPass := LCredentials.Substring(LSep + 1);
           if Assigned(LProc) then
             LProc(AContext, LUser, LCorrectPassword);
         end;

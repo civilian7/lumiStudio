@@ -243,8 +243,8 @@ sealed class Config
     /// Folders (or files) of the RTL and the platform whose T/P type names the Delphi unit must not hide
     /// (Types.TPointF, Vcl.Graphics.TBitmap, Vcl.Forms.TMonitor): scanned at each run.
     public List<string> DelphiSkipScan { get; set; } = new();
-    /// Files in those folders that do not count: a binding of the same Windows API written by hand (Net.Winsock2,
-    /// SC's Winsock) declares the same names, and a unit using both takes the one it names last.
+    /// Files in those folders that do not count: a binding of the same Windows API written by hand
+    /// declares the same names, and a unit using both takes the one it names last.
     public List<string> DelphiSkipScanExclude { get; set; } = new();
     /// Delphi's names made even when a scanned unit declares them too (SyncObjs' PSecurityAttributes = Pointer:
     /// Delphi's Winapi.Windows has it, and a pointer passes to either).

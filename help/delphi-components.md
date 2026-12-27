@@ -568,14 +568,14 @@ A project that has a unit of one of these names itself keeps its own. New code d
 | Delphi | lumi | | |
 |---|---|---|---|
 | TWebBrowser | Vcl.Edge.TWebView | by hand | TWebView (its events are others) |
-| TClientSocket | Net.TcpClient.TTcpClient | by hand | TTcpClient, made in code |
-| TNetHTTPClient | Net.HttpClient.THttpClient | by hand | THttpClient, made in code |
-| TNetHTTPRequest | Net.HttpClient.THttpClient | by hand | THttpClient, made in code |
+| TClientSocket | Net.Links.TLinkGroup | by hand | TLinkGroup.Connect, made in code |
+| TNetHTTPClient | Net.Http.Client.THttpClient | by hand | THttpClient, made in code |
+| TNetHTTPRequest | Net.Http.Client.THttpClient | by hand | THttpClient, made in code |
 | TRESTClient | Net.RestClient.TRestClient | by hand | TRestClient, made in code |
 | TRESTRequest | Net.RestClient.TRestClient | by hand | TRestClient, made in code |
 | TRESTResponse | Net.RestClient.TRestClient | by hand | TRestClient, made in code |
 | TRESTResponseDataSetAdapter | Data.Rest.DataSet.TRestDataSet | by hand | TRestDataSet with a TRestConnection |
-| TIdHTTP | Net.HttpClient.THttpClient | by hand | THttpClient, made in code |
+| TIdHTTP | Net.Http.Client.THttpClient | by hand | THttpClient, made in code |
 
 ## LiveBindings
 
