@@ -405,6 +405,7 @@ type
     function  GetSelected: TListItem;
     procedure SetSelected(AValue: TListItem);
     procedure SetSelectedIndex(AValue: Integer);
+    function  GetItemIndex: Integer;
     procedure UpdateBandSelection;
     function  BandRect: TRect;
     /// <summary>앵커부터 지정 항목까지를 선택 범위로 만든다(Shift 클릭·Shift 화살표).</summary>
@@ -688,6 +689,12 @@ type
     /// <summary>선택된 항목의 인덱스를 오름차순으로 돌려줍니다.</summary>
     /// <returns>인덱스 배열. 없으면 빈 배열.</returns>
     function  SelectedIndices: TArray<Integer>;
+    /// <summary>선택된 첫 항목의 번호. 없으면 -1. 넣으면 그 항목 하나만 선택한다.</summary>
+    /// <remarks>
+    ///   여럿 고르기에서도 <b>늘 선택된 항목</b>이다(LVM_GETNEXTITEM 의 LVNI_SELECTED). 글쇠가 놓인 항목은
+    ///   <see cref="SelectedIndex"/> 다. 폼에는 <c>SelectedIndex</c> 하나만 저장한다.
+    /// </remarks>
+    property ItemIndex: Integer read GetItemIndex write SetSelectedIndex;
 
     /// <summary>현재 아이템 수.</summary>
     property Count: Integer read GetCount;
@@ -802,6 +809,10 @@ type
     property ScrollBarAutoHide default True;
 
     /// <summary>선택된 아이템 인덱스. -1이면 선택 없음. 기본값 -1.</summary>
+    /// <remarks>
+    ///   주의: <see cref="MultiSelect"/> 이면 <b>글쇠가 놓인 항목</b>이다 — Ctrl 로 선택을 푼 항목이면 선택되지 않은
+    ///   것이다. 지우거나 고칠 항목은 <see cref="ItemIndex"/>·<see cref="Selected"/>·<see cref="SelectedIndices"/> 로 고른다.
+    /// </remarks>
     property SelectedIndex: Integer read FSelectedIndex write SetSelectedIndex default -1;
 
     /// <summary>
@@ -809,8 +820,8 @@ type
     /// </summary>
     /// <remarks>
     ///   VCL <c>TListView.Selected</c> 대응입니다 — 인덱스가 아니라 항목을 손에 쥐고
-    ///   다루던 코드를 그대로 옮길 수 있게 둡니다(<see cref="SelectedIndex"/> 와 같은 값).
-    ///   주의: 여러 개가 선택된 상태에서는 <b>첫 번째(포커스) 항목</b>만 돌려줍니다 —
+    ///   다루던 코드를 그대로 옮길 수 있게 둡니다(<see cref="ItemIndex"/> 의 항목).
+    ///   주의: 여러 개가 선택된 상태에서는 <b>첫 번째 항목</b>만 돌려줍니다 —
     ///   전부 알아야 하면 <see cref="SelectedIndices"/> 를 쓰십시오.
     /// </remarks>
     property Selected: TListItem read GetSelected write SetSelected;
@@ -4010,11 +4021,20 @@ end;
 
 function TCustomListView.GetSelected: TListItem;
 begin
-  Result := nil;
-  if (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) then
-  begin
-    Result := GetItem(FSelectedIndex);
-  end;
+  var LIndex := GetItemIndex;
+  Result := if LIndex >= 0 then GetItem(LIndex) else nil;
+end;
+
+function TCustomListView.GetItemIndex: Integer;
+begin
+  if not FMultiSelect then
+    Exit(if FSelectedIndex < FItems.Count then FSelectedIndex else -1);
+
+  for var I := 0 to FItems.Count - 1 do
+    if FItems[I].Selected then
+      Exit(I);
+
+  Result := -1;
 end;
 
 procedure TCustomListView.SetSelected(AValue: TListItem);
