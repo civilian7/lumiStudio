@@ -262,7 +262,7 @@ check(made == expected.read_text('utf-8'), 'text .dfm: the expected form')
 check(code == 3 and result['ok'], 'something left to a person: exit code 3', code)
 check(result['migrate']['loadable'] == 1, 'the result loads in the designer', result['migrate']['notes'])
 check(subjects(result, 'todo') == {'TThirdPartyBox'}, 'told: to do', subjects(result, 'todo'))
-check(subjects(result, 'check') == {'TMainMenu', 'TMenuItem', 'TPageControl.OnChange'}, 'told: to check', subjects(result, 'check'))
+check(subjects(result, 'check') == {'TMainMenu', 'TMenuItem'}, 'told: to check', subjects(result, 'check'))
 notes = {note['subject']: note for note in result['migrate']['notes']}
 lines = (SAMPLES / 'Order.dfm').read_text('utf-8').splitlines()
 check('TThirdPartyBox' in lines[notes['TThirdPartyBox']['line'] - 1], 'a note has its line in the .dfm')
@@ -1078,6 +1078,25 @@ def prop_type_checks():
     check(code == 0, "a property's type information: the program builds", (result['diagnostics'], (WORK / 'proptype-out/Told.fpr').read_text('utf-8-sig')))
     if code == 0:
         check(subprocess.run([next((WORK / 'proptype-out').rglob('Told.exe'))], timeout=30).returncode == 42, "a property's type information: the same answers")
+
+
+# a control derived from TCustomTabControl, and what a page control draws its tabs with
+@side_by_side
+def tab_base_checks():
+    code, result = lumi('migrate', source('tab-base', {'Tabs.dpr': "program Tabs; uses Forms, Main in 'Main.pas' {MainForm}, OwnTabs in 'OwnTabs.pas'; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'OwnTabs.pas': 'unit OwnTabs; interface uses Classes, ComCtrls; type TOwnTabs = class(TCustomTabControl) private FExtra: Integer; public function Kind: TCustomTabControl; published property Extra: Integer read FExtra write FExtra; end;\n'
+                       'implementation function TOwnTabs.Kind: TCustomTabControl; begin Result := Self; end; end.',
+        'Main.dfm': form('MainForm', '  object Own: TOwnTabs\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 60\n    Extra = 40\n  end\n  object Pages: TPageControl\n    Left = 1\n    Top = 80\n    Width = 90\n    Height = 60\n'
+                                     '    OwnerDraw = True\n    TabHeight = 30\n    OnDrawTab = PagesDrawTab\n  end\n'),
+        'Main.pas': 'unit Main; interface uses Windows, Classes, Controls, Forms, ComCtrls, OwnTabs; type TMainForm = class(TForm) Own: TOwnTabs; Pages: TPageControl; procedure PagesDrawTab(Control: TCustomTabControl; TabIndex: Integer; const Rect: TRect; Active: Boolean);\n'
+                    'public function Value: Integer; end; var MainForm: TMainForm; implementation {$R *.dfm}\nprocedure TMainForm.PagesDrawTab(Control: TCustomTabControl; TabIndex: Integer; const Rect: TRect; Active: Boolean); begin Control.Tag := TabIndex; end;\n'
+                    'function TMainForm.Value: Integer; begin Result := Own.Extra + Ord(Own.Kind = Own) + Ord(Assigned(Pages.OnDrawTab)); end; end.\n'}), '--adapters', f'--out={WORK / "tab-base-out"}')
+    unit, shown = ((WORK / 'tab-base-out' / name).read_text('utf-8-sig') for name in ('Main.pas', 'Main.form'))
+    check('Own: TOwnTabs {' in shown and 'OnDrawTab = PagesDrawTab' in shown and 'Control: TCustomTabControl;' in unit, 'TCustomTabControl: what comes from it is in the form, its name stays in code', (shown, unit))
+    code, result = lumi('build', WORK / 'tab-base-out')
+    check(code == 0, 'TCustomTabControl: the program builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'tab-base-out').rglob('Tabs.exe'))], timeout=30).returncode == 42, 'TCustomTabControl: it runs')
 
 
 # what is asked of a control's PopupMenu

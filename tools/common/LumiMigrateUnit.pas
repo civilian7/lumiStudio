@@ -1164,7 +1164,8 @@ begin
       (FLocal.IndexOf(FTokens[I].Lower) >= 0) or IsProjects(FTokens[I].Text) then
       Continue;
     var Spelled := SpelledAs(Classes, FTokens[I].Text);
-    if (Spelled = '') or (Classes.Types[Spelled] <> jdtObject) then
+    { "stays": the platform has a class of this name too, which no form file can have; its counterpart is for those derived from it }
+    if (Spelled = '') or (Classes.Types[Spelled] <> jdtObject) or Classes.O[Spelled].B['stays'] then
       Continue;
     var Found := FContext.Resolver.Resolve(FTokens[I].Text);
     if Found.Adapter <> '' then
