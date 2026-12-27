@@ -1258,6 +1258,52 @@ begin
   Check(DriverDatabaseId(dbSQLServer) = 'sqlserver', 'mapper databaseId: the id of a driver');
 end;
 
+{ what a mapper's statement has changed, with parameters and without; a failure raises }
+procedure TestMapperExecute;
+var
+  Database: TDatabase;
+  Mapper: TMyBatis;
+  Params: TMyBatisParams;
+
+  procedure Expect(const AId, AWanted, AName: string);
+  begin
+    var Got := '';
+    try
+      Got := IntToStr(Mapper.Execute(Database.Connection, 'm.' + AId, Params));
+    except
+      on E: Exception do
+        Got := E.ClassName;
+    end;
+    Check(Got = AWanted, 'mapper execute: ' + AName + ' (' + Got + ')');
+  end;
+
+begin
+  Database := autofree TDatabase.Create(nil);
+  Database.DatabaseName := ':memory:';
+  Database.Pooling.Enabled := False;
+  Database.Connected := True;
+  Database.Connection.Execute('CREATE TABLE T (Id INTEGER PRIMARY KEY, Name TEXT)');
+  Database.Connection.Execute('INSERT INTO T VALUES (1, ''a''), (2, ''b''), (3, ''c'')');
+  Mapper := autofree TMyBatis.Create;
+  Mapper.LoadMapperString('<mapper namespace="m">' +
+    '<update id="all">UPDATE T SET Name = Name;</update>' +
+    '<update id="none">UPDATE T SET Name = Name WHERE Id = 9</update>' +
+    '<update id="one">UPDATE T SET Name = ''x'' WHERE Id = #{id}</update>' +
+    '<insert id="again">INSERT INTO T VALUES (1, ''a'')</insert>' +
+    '<insert id="againWith">INSERT INTO T VALUES (#{id}, ''a'')</insert>' +
+    '<update id="two">DELETE FROM T WHERE Id = 2; UPDATE T SET Name = ''y'' WHERE Id = 3;</update></mapper>');
+  Params := autofree TMyBatisParams.Create;
+  Params.SetInt('id', 1);
+  Expect('all', '3', 'the rows changed without parameters');
+  Expect('none', '0', 'no row, after one that changed three');
+  Expect('one', '1', 'with a parameter');
+  Expect('again', 'EDatabaseError', 'a failure without parameters raises');
+  Expect('againWith', 'EDatabaseError', 'a failure with parameters raises');
+  Expect('two', '-1', 'the count of several statements is not known');
+  Check((CountRows(Database, 'SELECT COUNT(*) FROM T WHERE Name = ''y''') = 1) and
+    (CountRows(Database, 'SELECT COUNT(*) FROM T') = 2), 'mapper execute: several statements all run');
+end;
+
 { the engine alone: the SQL each dynamic element makes and the values it binds }
 procedure CheckMapperEngine;
 begin
@@ -3250,6 +3296,7 @@ begin
     CheckDeltaSavepointsOnPostgres;
     CheckDefaults;
     CheckMapperEngine;
+    TestMapperExecute;
     var WholeFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlwhole.db');
     if TFile.Exists(WholeFile) then
       TFile.Delete(WholeFile);

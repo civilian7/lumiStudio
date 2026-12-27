@@ -246,8 +246,9 @@ type
     /// </summary>
     function QueryInt(AConn: IDatabaseConnection; const AStmtId: string; AParams: TMyBatisParams): Int64;
     /// <summary>
-    ///   INSERT/UPDATE/DELETE — 영향 행 수.
+    ///   INSERT/UPDATE/DELETE 를 실행하고 바꾼 행 수를 돌려준다. 파라미터가 없는 여러 문장이면 모두 실행하고 -1(알 수 없음)이다.
     /// </summary>
+    /// <exception cref="EDatabaseError">문장이 실패함</exception>
     function Execute(AConn: IDatabaseConnection; const AStmtId: string; AParams: TMyBatisParams): Int64;
   end;
 
@@ -322,6 +323,7 @@ uses
   System.Character,
   System.Generics.Defaults,
   System.Xml.Api,
+  Data.Sql.Connection.Base,
   Data.Sql.Connection.Common,
   System.Lang;
 {$ENDREGION}
@@ -2228,19 +2230,43 @@ var
   LQR: TQueryResult;
 begin
   LSql := BuildSQL(AStmtId, AParams, LP);
-  if Length(LP) > 0 then
+
+  // 여러 문장은 드라이버가 글 하나로 받는 길로만 실행된다(실패는 예외). 어느 문장의 행 수인지는 알 수 없다.
+  if Length(LP) = 0 then
   begin
-    LQR := AConn.QueryResult(LSql, LP);
-    try
-      Result := LQR.Changes;
-    finally
-      LQR.Free;
+    var LCount := 0;
+    for var LPart in SplitSQLStatements(LSql) do
+    begin
+      if Trim(LPart) <> '' then
+        Inc(LCount);
     end;
-  end
+    if LCount > 1 then
+    begin
+      AConn.Execute(LSql);
+      Exit(-1);
+    end;
+  end;
+
+  // TQuery.ExecSQL 과 같은 길: 트리거의 행 수가 아니라 문장이 바꾼 행 수
+  var LCounting: IDbChangeCount;
+  var LRowless: IDbRowlessRun;
+  if IsSingleChange(LSql) and Supports(AConn, IDbChangeCount, LCounting) then
+    LQR := LCounting.QueryCounted(LSql, LP)
   else
-  begin
-    AConn.Execute(LSql);
-    Result := 0;
+  if Supports(AConn, IDbRowlessRun, LRowless) then
+    LQR := LRowless.RunRowless(LSql, LP)
+  else
+  if Length(LP) > 0 then
+    LQR := AConn.QueryResult(LSql, LP)
+  else
+    LQR := AConn.QueryResult(LSql);
+  try
+    // 연결은 실패를 예외가 아니라 Success 로 알린다
+    if not LQR.Success then
+      raise EDatabaseError.Create(LQR.ErrorMessage);
+    Result := LQR.Changes;
+  finally
+    LQR.Free;
   end;
 end;
 {$ENDREGION}
