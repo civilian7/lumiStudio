@@ -395,12 +395,22 @@ static int CountPgParams(const std::string& ASQL)
     return LMax;
 }
 
+/* The row count of the statement that has ended. INSERT .. RETURNING and the like answer rows and tell it with their end; of a
+   SELECT it is how many rows it gave. */
+static void NoteRowCount(PgDB* ADB, PGresult* ARes)
+{
+    const char* LRowStr = PQcmdTuples(ARes);
+    ADB->lastAffectedRows = LRowStr && *LRowStr ? _atoi64(LRowStr) : 0;
+}
+
 int __stdcall LumiPgsql_Execute(HPgDB ADB, const wchar_t* ASQL)
 {
     if (!ADB || !ASQL) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
     auto LSQL = WideToUtf8(ASQL);
 
+    /* one that fails has changed nothing, whatever the one before did */
+    LDB->lastAffectedRows = 0;
     PGresult* LRes = PgExec(LDB, LDB->worker, LSQL.c_str());
     if (!LRes)
     {
@@ -417,8 +427,7 @@ int __stdcall LumiPgsql_Execute(HPgDB ADB, const wchar_t* ASQL)
     }
 
     /* Store affected rows */
-    const char* LRowStr = PQcmdTuples(LRes);
-    LDB->lastAffectedRows = LRowStr && *LRowStr ? _atoi64(LRowStr) : 0;
+    NoteRowCount(LDB, LRes);
 
     PQclear(LRes);
     LDB->lastErrorCode = 0;
@@ -563,6 +572,8 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
     auto* LDB = static_cast<PgDB*>(ADB);
     auto LSQL = WideToUtf8(ASQL);
 
+    LDB->lastAffectedRows = 0;
+
     /* $N 파라미터가 있으면 즉시 실행하지 않고 deferred 모드로 둔다 — Bind* 로 값을 모은 뒤
        첫 Step 에서 PQsendQueryParams 로 실행. (무파라미터 경로는 아래 기존 스트리밍 그대로) */
     int LNParams = CountPgParams(LSQL);
@@ -623,6 +634,7 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
         /* SELECT with no rows (empty result set) — has column metadata */
         CacheColumnMetadata(LSt, LFirst);
         LSt->done = true;
+        NoteRowCount(LDB, LFirst);
         PQclear(LFirst);
         LAllRight = ConsumeResults(LDB, LDB->worker);
     }
@@ -632,8 +644,7 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
         LSt->colCount = 0;
         LSt->done = true;
 
-        const char* LRowStr = PQcmdTuples(LFirst);
-        LDB->lastAffectedRows = LRowStr && *LRowStr ? _atoi64(LRowStr) : 0;
+        NoteRowCount(LDB, LFirst);
 
         PQclear(LFirst);
         LAllRight = ConsumeResults(LDB, LDB->worker);
@@ -709,6 +720,7 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
     if (LSt->deferred && !LSt->executed)
     {
         LSt->executed = true;
+        LSt->db->lastAffectedRows = 0;
 
         std::vector<const char*> LVals(LSt->paramCount);
         std::vector<int> LLens(LSt->paramCount);
@@ -760,6 +772,7 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
         {
             CacheColumnMetadata(LSt, LFirst);
             LSt->done = true;
+            NoteRowCount(LSt->db, LFirst);
             PQclear(LFirst);
             if (!ConsumeResults(LSt->db, LSt->db->worker)) return LumiPgsql_ERROR;
         }
@@ -767,8 +780,7 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
         {
             LSt->colCount = 0;
             LSt->done = true;
-            const char* LRowStr = PQcmdTuples(LFirst);
-            LSt->db->lastAffectedRows = LRowStr && *LRowStr ? _atoi64(LRowStr) : 0;
+            NoteRowCount(LSt->db, LFirst);
             PQclear(LFirst);
             if (!ConsumeResults(LSt->db, LSt->db->worker)) return LumiPgsql_ERROR;
         }
@@ -836,6 +848,7 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
     }
 
     /* PGRES_TUPLES_OK = end of rows; consume final NULL result */
+    NoteRowCount(LSt->db, LRow);
     PQclear(LRow);
     LSt->done = true;
     return ConsumeResults(LSt->db, LSt->db->worker) ? LumiPgsql_DONE : LumiPgsql_ERROR;
