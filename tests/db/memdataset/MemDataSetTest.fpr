@@ -9,6 +9,7 @@ uses
   LumiTests,
   MemDataSetTests,
   DefaultExpressionTests,
+  ValidateTests,
   MemKeyTests,
   ClientDataSetTests,
   DeltaSaveTests,

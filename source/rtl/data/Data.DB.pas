@@ -334,6 +334,8 @@ type
     FValidChars : TFieldChars;
     FValueBuffer : Pointer;
     FValidating : Boolean;
+    { OnValidate runs for a value the data set has put in place already }
+    FCheckingValue : Boolean;
     FVisible : Boolean;
     function GetIndex : longint;
     function GetLookup: Boolean;
@@ -530,6 +532,8 @@ type
     property OnChange: TFieldNotifyEvent read FOnChange write FOnChange;
     property OnGetText: TFieldGetTextEvent read FOnGetText write FOnGetText;
     property OnSetText: TFieldSetTextEvent read FOnSetText write FOnSetText;
+    { A new value is about to come into the record being edited: an exception refuses it, and the field keeps what it had. The
+      field gives the new value here. OnChange comes after it. Not for a search key, nor for rows that are loaded. }
     property OnValidate: TFieldNotifyEvent read FOnValidate write FOnValidate;
   end;
 
@@ -2081,6 +2085,9 @@ type
     function GetFieldCurrency(Field: TField; out Value: Currency): Boolean; virtual;
     { The same amount written: what SetFieldData does for the buffer. False: nothing was written, the Double is. }
     function SetFieldCurrency(Field: TField; const Value: Currency): Boolean; virtual;
+    { for a data set that keeps the row being edited itself: calls OnValidate of the field, whose new value is in that row
+      already. The data set takes it back when this raises. What OnValidate puts into the same field is not asked about again }
+    procedure ValidateNewValue(AField: TField);
     { Whether a number that would lose decimals raises: RaiseOnDecimalLoss, or that of what the data set belongs to }
     function ChecksDecimalLoss: Boolean; virtual;
     function PSUpdateRecord(UpdateKind: TUpdateKind; Delta: TDataSet)
@@ -3852,6 +3859,20 @@ begin
   Result := FRaiseOnDecimalLoss;
 end;
 
+procedure TDataSet.ValidateNewValue(AField: TField);
+begin
+  if AField.FCheckingValue or not Assigned(AField.OnValidate) or not (State in [dsEdit, dsInsert]) or
+    not (AField.FieldKind in [fkData, fkInternalCalc]) then
+    Exit;
+
+  AField.FCheckingValue := True;
+  try
+    AField.OnValidate(AField);
+  finally
+    AField.FCheckingValue := False;
+  end;
+end;
+
 function TDataSet.SetFieldCurrency(Field: TField; const Value: Currency): Boolean;
 begin
   Result := False;
@@ -3875,7 +3896,7 @@ begin
   // See notes from mantis bug-report 8204 for more information
   //    ftBytes                   : ;
   //    ftVarBytes                : ;
-      ftWideString              : StrCopy(PWideChar(aDest), PWideChar(aSource));
+      ftWideString              : StrLCopy(PWideChar(aDest), PWideChar(aSource), aField.DataSize div 2 - 1);
       end
     end
   else
@@ -3887,7 +3908,7 @@ begin
       ftFMTBCD                  : TBcd(aDest^) := TBcd(aSource^);
   //    ftBytes                   : ;
   //    ftVarBytes                : ;
-      ftWideString              : StrCopy(PWideChar(aDest), PWideChar(aSource));
+      ftWideString              : StrLCopy(PWideChar(aDest), PWideChar(aSource), aField.DataSize div 2 - 1);
       end
     end
 end;
@@ -4005,8 +4026,8 @@ begin
       begin
       GetMem(ADynBuffer,Field.DataSize);
       try
-        DataConvert(Field,Buffer,@AStatBuffer,True);
-        SetfieldData(Field, @AStatBuffer);
+        DataConvert(Field,Buffer,ADynBuffer,True);
+        SetfieldData(Field, ADynBuffer);
       finally
         FreeMem(ADynBuffer);
         end;
@@ -6767,7 +6788,10 @@ begin
     begin
     result:=assigned(FValueBuffer);
     If Result and assigned(Buffer) then
-      Move (FValueBuffer^,Buffer^ ,DataSize);
+      if NativeFormat then
+        Move (FValueBuffer^,Buffer^ ,DataSize)
+      else
+        FDataSet.DataConvert(Self,FValueBuffer,Buffer,False);
     end
   else
     Result:=FDataset.GetFieldData(Self,Buffer,NativeFormat);

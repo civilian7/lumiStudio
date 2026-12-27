@@ -696,9 +696,11 @@ type
     FField: TField;
     FMode: TBlobStreamMode;
     FWritten: Boolean;
+    FRefusal: TObject;   // OnValidate 의 예외 — 스트림을 다 치운 뒤에 낸다
   public
     constructor Create(ADataSet: TJsonDataSet; AField: TField; AMode: TBlobStreamMode);
     destructor Destroy; override;
+    procedure FreeInstance; override;
     function  Write(const Buffer; Count: Longint): Longint; override;
   end;
 
@@ -746,10 +748,24 @@ begin
       LValue := BlobBytesToText(FField.DataType, LBytes);
     end;
 
-    FDataSet.StoreEditValue(FField, LValue);
+    try
+      FDataSet.StoreEditValue(FField, LValue);
+    except
+      FRefusal := TObject(AcquireExceptionObject);
+    end;
   end;
 
   inherited;
+end;
+
+procedure TJsonBlobStream.FreeInstance;
+begin
+  var LRefusal := FRefusal;
+  inherited;
+  if Assigned(LRefusal) then
+  begin
+    raise LRefusal;
+  end;
 end;
 
 function TJsonBlobStream.Write(const Buffer; Count: Longint): Longint;
@@ -1573,7 +1589,29 @@ end;
 
 procedure TJsonDataSet.StoreEditValue(AField: TField; const AValue: Variant);
 begin
+  var LBefore: Variant;
+  var LHadValue := FEditRow.TryGetValue(AField.FieldName, LBefore);
   FEditRow.AddOrSetValue(AField.FieldName, AValue);
+  try
+    ValidateNewValue(AField);
+  except
+    if FEditActive then
+    begin
+      if LHadValue then
+        FEditRow.AddOrSetValue(AField.FieldName, LBefore)
+      else
+        FEditRow.Remove(AField.FieldName);
+    end;
+
+    raise;
+  end;
+
+  // OnValidate 가 편집을 끝냈으면(Cancel) 알릴 변경이 없다
+  if not FEditActive then
+  begin
+    Exit;
+  end;
+
   SetModified(True);
   DataEvent(deFieldChange, NativeInt(AField));
 end;

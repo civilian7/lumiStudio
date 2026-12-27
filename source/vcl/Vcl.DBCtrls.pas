@@ -48,6 +48,8 @@ type
     property Editing: Boolean read FEditing;
     property Field: TField read FField;
     property FieldName: string read FFieldName write SetFieldName;
+    { Modified, and neither written nor forgotten yet }
+    property IsModified: Boolean read FModified;
     property OnDataChange: TNotifyEvent read FOnDataChange write FOnDataChange;
     property OnEditingChange: TNotifyEvent read FOnEditingChange write FOnEditingChange;
     property OnUpdateData: TNotifyEvent read FOnUpdateData write FOnUpdateData;

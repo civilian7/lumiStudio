@@ -352,29 +352,33 @@ begin
   FFilling := True;
   DisableControls;
   try
-    for var Values in Records do
-    begin
-      { 빈 줄(필드 하나에 빈 값)은 건너뛴다 }
-      if (Length(Values) = 0) or ((Length(Values) = 1) and (Values[0] = '')) then
+    FillWithoutValidation(Self,
+      procedure
       begin
-        Continue;
-      end;
-      Append;
-      { the values follow the definitions; the fields may be in another order, and calculated ones between them }
-      for var I := 0 to FieldDefs.Count - 1 do
-      begin
-        var Field := FindField(FieldDefs[I].Name);
-        if Field = nil then
-          Continue;
+        for var Values in Records do
+        begin
+          { 빈 줄(필드 하나에 빈 값)은 건너뛴다 }
+          if (Length(Values) = 0) or ((Length(Values) = 1) and (Values[0] = '')) then
+          begin
+            Continue;
+          end;
+          Append;
+          { the values follow the definitions; the fields may be in another order, and calculated ones between them }
+          for var I := 0 to FieldDefs.Count - 1 do
+          begin
+            var Field := FindField(FieldDefs[I].Name);
+            if Field = nil then
+              Continue;
 
-        var Value := if I < Length(Values) then Values[I] else '';
-        if Value <> '' then
-          Field.AsString := Value
-        else if (I < Length(Values)) or Assigned(MasterSource) or (Field.DefaultExpression <> '') then
-          Field.Clear;   { a master's key and a DefaultExpression too: the row says it has none }
-      end;
-      Post;
-    end;
+            var Value := if I < Length(Values) then Values[I] else '';
+            if Value <> '' then
+              Field.AsString := Value
+            else if (I < Length(Values)) or Assigned(MasterSource) or (Field.DefaultExpression <> '') then
+              Field.Clear;   { a master's key and a DefaultExpression too: the row says it has none }
+          end;
+          Post;
+        end;
+      end);
 
     MergeChangeLog;   { the form's rows are what there is, not changes to it }
   finally

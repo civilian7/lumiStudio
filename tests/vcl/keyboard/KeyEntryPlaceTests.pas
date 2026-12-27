@@ -25,6 +25,7 @@ uses
   Vcl.NumberEdit,
   Vcl.DataControls,
   Vcl.DbNumberEdit,
+  Vcl.DBGrids,
   Vcl.Grid,
   Vcl.GridEditorAdapters,
   Vcl.NavView,
@@ -43,6 +44,11 @@ uses
 {$ENDREGION}
 
 type
+  TOpenText = class(TCustomEdit)
+  public
+    property Text;
+  end;
+
   TKeyEntryPlaceTests = class(TKeyTestCase)
   private
     FData: TMemoryDataSet;
@@ -70,6 +76,7 @@ type
     procedure Ran(Sender: TObject);
     procedure LookAtKey(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure Failed(Sender: TObject; E: Exception);
+    procedure Refuse(Sender: TField);
     procedure MenuStep(Sender: TObject);
     procedure PopupAndPick;
     procedure PressSave;
@@ -90,6 +97,8 @@ type
     procedure Data_Memo;
     procedure Data_EscIsOnlyThisField;
     procedure Data_RefusedStays;
+    procedure Data_ValidateRefuses;
+    procedure Grid_ValidateRefuses;
     procedure Data_SavePosts;
     procedure Data_NextRecordHasItsOwn;
     procedure Data_NewRecordHasItsOwn;
@@ -333,6 +342,162 @@ end;
 procedure TKeyEntryPlaceTests.Failed(Sender: TObject; E: Exception);
 begin
   FSeen := FSeen + E.ClassName + ';';
+end;
+
+procedure TKeyEntryPlaceTests.Refuse(Sender: TField);
+begin
+  raise EDatabaseError.Create('refused');
+end;
+
+{ OnValidate of the field refuses: whichever way the control is left, the focus is back in it with what was typed, the field
+  has what it had, and Esc shows that again, so that one gets out }
+procedure TKeyEntryPlaceTests.Data_ValidateRefuses;
+const
+  Classes: array[0..8] of TComponentClass = (TDBEdit, TDBNumberEdit, TDBSpinEdit, TDBDateTimePicker, TDBMemo, TDBMaskEdit, TDBComboEdit, TDBComboBox, TDBCheckBox);
+
+  function Shown(AControl: TCustomControl): string;
+  begin
+    if AControl is TDBDateTimePicker then
+      Result := FormatDateTime('yyyy-mm-dd', TDBDateTimePicker(AControl).DateTime)
+    else
+    if AControl is TDBCheckBox then
+      Result := if TDBCheckBox(AControl).Checked then 'y' else 'a'
+    else
+    if AControl is TDBMemo then
+      Result := TDBMemo(AControl).Text
+    else
+      Result := GetStrProp(AControl, 'Text');
+  end;
+
+begin
+  UseData;
+  Application.OnException := Failed;
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 3);
+  Start(FAfter);
+  for var I := 0 to High(Classes) do
+    { 0: another control is clicked; 1: the record is posted }
+    for var Key in [VK_TAB, VK_RETURN, 0, 1] do
+    begin
+      { a memo takes Enter; a spin edit begins to edit the record when it is left, so there is nothing to post }
+      if (Classes[I] = TDBMemo) and (Key = VK_RETURN) or (Classes[I] = TDBSpinEdit) and (Key = 1) then
+        Continue;
+      var What := Format('%s, %d: ', [Classes[I].ClassName, Key]);
+      FData.First;
+      var Name := if I in [1, 2] then 'Amount' else if I = 3 then 'Day' else 'Name';
+      var Tested := Bound(Classes[I], 0, Name);
+      if Tested is TDBComboBox then
+        TDBComboBox(Tested).Items.CommaText := 'a,b';
+      if Tested is TDBCheckBox then
+      begin
+        TDBCheckBox(Tested).ValueChecked := 'y';
+        TDBCheckBox(Tested).ValueUnchecked := 'a';
+      end;
+      Tested.SetFocus;
+      if Tested is TDBMemo then
+        TDBMemo(Tested).SelectAll;
+      Pump;
+      FSeen := '';
+      var Was := Value(Name);
+      FData.FieldByName(Name).OnValidate := Refuse;
+      if Tested is TDBCheckBox then
+        Press(VK_SPACE)
+      else
+        Say(if I in [1, 2] then '25' else if I = 3 then '20270811' else 'b');
+      var Typed := Shown(Tested);
+      Chk.IsTrue(Typed <> Was, What + Typed);
+      if Key > 1 then
+        Press(Key)
+      else
+        try
+          if Key = 1 then
+            FData.Post
+          else
+            FAfter.SetFocus;
+        except
+          on E: EDatabaseError do
+            FSeen := FSeen + E.ClassName + ';';
+        end;
+      Pump;
+      Chk.AreEqual('EDatabaseError;', FSeen, What + 'told once');
+      Chk.IsTrue(Tested.Focused, What + 'the focus');
+      Chk.AreEqual(Typed, Shown(Tested), What + 'what was typed');
+      Chk.AreEqual(Was, Value(Name), What + 'the field');
+      Chk.IsTrue(FData.State = dsEdit, What + 'not posted');
+
+      FSeen := '';
+      Press(VK_ESCAPE);
+      Chk.AreEqual(Was, Shown(Tested), What + 'Esc');
+      Chk.AreEqual(0, Cancels, What + 'Esc is the field''s');
+      FAfter.SetFocus;
+      Pump;
+      Chk.IsTrue(FAfter.Focused, What + 'and out');
+      Chk.AreEqual('', FSeen, What + 'nothing is refused any more');
+      FData.FieldByName(Name).OnValidate := nil;
+      FData.Cancel;
+      Tested.Free;
+    end;
+end;
+
+{ the cell stays open with what was typed, in its row }
+procedure TKeyEntryPlaceTests.Grid_ValidateRefuses;
+begin
+  UseData;
+  Application.OnException := Failed;
+  var Grid := TDBGrid.Create(Form);
+  Grid.Parent := Form;
+  Grid.SetBounds(10, 50, 400, 150);
+  Grid.DataSource := FSource;
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 7);
+  Start(Grid);
+  for var Key in [VK_RETURN, VK_TAB, VK_DOWN, 0] do
+  begin
+    var What := Format('key %d: ', [Key]);
+    FData.First;
+    Grid.SetFocus;
+    Grid.Col := 0;
+    Grid.Row := 0;
+    Grid.EditorMode := True;
+    Pump;
+    FSeen := '';
+    FData.FieldByName('Name').OnValidate := Refuse;
+    Say('xy');
+    if Key <> 0 then
+      Press(Key)
+    else
+      try
+        FAfter.SetFocus;
+      except
+        on E: EDatabaseError do
+          FSeen := FSeen + E.ClassName + ';';
+      end;
+    Pump;
+    Chk.AreEqual('EDatabaseError;', FSeen, What + 'told once');
+    Chk.IsTrue(Grid.EditorMode, What + 'the cell is still open');
+    Chk.IsTrue(Form.ActiveControl is TCustomEdit, What + 'the focus');
+    Chk.IsTrue(Form.ActiveControl <> FAfter, What + 'the focus is in the cell');
+    Chk.AreEqual('xy', TOpenText(Form.ActiveControl).Text, What + 'what was typed');
+    Chk.AreEqual(0, Grid.Row, What + 'the row');
+    Chk.AreEqual('a', Value('Name'), What + 'the field');
+
+    if Key = 0 then
+    begin
+      { accepted now }
+      FData.FieldByName('Name').OnValidate := nil;
+      Press(VK_RETURN);
+      Chk.IsFalse(Grid.EditorMode);
+      Chk.AreEqual('xy', Grid.Cells[0, 0]);
+    end
+    else
+    begin
+      Press(VK_ESCAPE);
+      Chk.IsFalse(Grid.EditorMode, What + 'Esc');
+      Chk.AreEqual('a', Grid.Cells[0, 0], What + 'Esc');
+      FData.FieldByName('Name').OnValidate := nil;
+      FData.Cancel;
+    end;
+  end;
 end;
 
 procedure TKeyEntryPlaceTests.Data_RefusedStays;

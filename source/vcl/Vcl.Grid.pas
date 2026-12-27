@@ -12798,14 +12798,33 @@ begin
       begin
         { 변경 추적 }
         LOldValue := GetCell(LCol, LDataRow);
-        if FChangeTracker <> nil then
-        begin
-          FChangeTracker.TrackCellChange(LCol, LDataRow, LOldValue, LNewValue);
-        end;
 
         BeginUndoBatch;
         try
-          SetCell(LCol, LDataRow, LNewValue);
+          { 값이 들어가지 않으면(필드의 OnValidate, 앱의 OnSetCellText) 검증이 거부했을 때처럼 편집기를 친 글과 함께
+            열어 둔다. 닫으면 친 것이 말없이 사라진다. }
+          try
+            SetCell(LCol, LDataRow, LNewValue);
+          except
+            on E: Exception do
+            begin
+              if (FEditSession = LSession) and (FActiveEditor = LEditor) and not (csDestroying in ComponentState) then
+              begin
+                FEditing := True;
+                FEditErrorText := E.Message;
+                RefocusEditor;
+                Invalidate;
+              end;
+
+              raise;
+            end;
+          end;
+
+          if FChangeTracker <> nil then
+          begin
+            FChangeTracker.TrackCellChange(LCol, LDataRow, LOldValue, LNewValue);
+          end;
+
           DoEditCommitted(LCol, LDataRow, LOldValue, LNewValue);
 
           { 주의: 자동 병합된 칸은 <b>범위의 모든 행</b>에 같은 값을 쓴다 — 앵커만 바꾸면 그 순간

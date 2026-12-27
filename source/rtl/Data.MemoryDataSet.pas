@@ -1179,7 +1179,7 @@ type
 
     // BLOB 필드 IO — CreateBlobStream 이 사용. 활성 행/FEditRow 의 Variant 를 바이트로 왕복.
     function  GetBlobFieldBytes(AFieldIdx: Integer): TBytes;
-    procedure SetBlobFieldBytes(AFieldIdx: Integer; const ABytes: TBytes);
+    procedure SetBlobFieldBytes(AField: TField; AFieldIdx: Integer; const ABytes: TBytes);
 
     // 개별 컬럼 추가/삭제 — 미적용 델타가 있으면 금지. Active 면 Close→스키마 변경→재Open
     //   (행 데이터는 Close 에도 유지되므로 보존됨). TMemoryDataSet 이 public 으로 승격해 노출한다.
@@ -2336,6 +2336,9 @@ procedure ApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
 /// <exception cref="EDatabaseError">식이 틀렸거나 값이 필드에 맞지 않을 때. 필드 이름이 들어 있다.</exception>
 procedure AssignDefaultExpressions(ADataSet: TDataSet);
 
+/// <summary>AWork 가 필드에 넣는 값에 <c>OnValidate</c> 를 부르지 않는다. 사용자의 입력이 아니라 저장된 행을 불러올 때 쓴다.</summary>
+procedure FillWithoutValidation(ADataSet: TDataSet; const AWork: TProc);
+
 implementation
 
 {$REGION 'uses'}
@@ -2396,13 +2399,16 @@ type
   TMemoryBlobStream = class(TMemoryStream)
   strict private
     FDataSet: TCustomMemoryDataSet;
+    FField: TField;
+    FRefusal: TObject;            // OnValidate 의 예외 — 스트림을 다 치운 뒤에 낸다
     FFieldIdx: Integer;
     FMode: TBlobStreamMode;
     FModified: Boolean;
     FNarrow: Boolean;             // TMemoField(델파이에서 온 폼) — 저장은 넓은 글자, 스트림은 UTF-8
   public
-    constructor Create(ADataSet: TCustomMemoryDataSet; AFieldIdx: Integer; AMode: TBlobStreamMode; ANarrow: Boolean);
+    constructor Create(ADataSet: TCustomMemoryDataSet; AField: TField; AFieldIdx: Integer; AMode: TBlobStreamMode; ANarrow: Boolean);
     destructor Destroy; override;
+    procedure FreeInstance; override;
     // 플랫폼의 TStream 은 Write 가 하나다(TNativeCount = Longint) — 델파이 Win64 의 두 슬롯 중 하나만.
     function Write(const Buffer; Count: TNativeCount): TNativeCount; override;
   end;
@@ -3631,9 +3637,10 @@ end;
 {$ENDREGION}
 
 {$REGION 'TMemoryBlobStream'}
-constructor TMemoryBlobStream.Create(ADataSet: TCustomMemoryDataSet; AFieldIdx: Integer; AMode: TBlobStreamMode; ANarrow: Boolean);
+constructor TMemoryBlobStream.Create(ADataSet: TCustomMemoryDataSet; AField: TField; AFieldIdx: Integer; AMode: TBlobStreamMode; ANarrow: Boolean);
 begin
   inherited Create;
+  FField := AField;
   FNarrow := ANarrow;
 
   FDataSet := ADataSet;
@@ -3661,7 +3668,8 @@ end;
 
 destructor TMemoryBlobStream.Destroy;
 begin
-  if FModified and (FMode in [bmWrite, bmReadWrite]) and (FFieldIdx >= 0) then
+  // bmWrite 는 비운 채 시작한다 — TBlobField.Clear 와 빈 글은 아무것도 쓰지 않고 해제한다
+  if (FMode = bmWrite) or ((FMode = bmReadWrite) and FModified) then
   begin
     var LBytes: TBytes;
     SetLength(LBytes, Size);
@@ -3675,10 +3683,24 @@ begin
       LBytes := TEncoding.Convert(TEncoding.UTF8, TEncoding.Unicode, LBytes);
     end;
 
-    FDataSet.SetBlobFieldBytes(FFieldIdx, LBytes);
+    try
+      FDataSet.SetBlobFieldBytes(FField, FFieldIdx, LBytes);
+    except
+      FRefusal := TObject(AcquireExceptionObject);
+    end;
   end;
 
   inherited;
+end;
+
+procedure TMemoryBlobStream.FreeInstance;
+begin
+  var LRefusal := FRefusal;
+  inherited;
+  if Assigned(LRefusal) then
+  begin
+    raise LRefusal;
+  end;
 end;
 
 function TMemoryBlobStream.Write(const Buffer; Count: TNativeCount): TNativeCount;
@@ -6294,6 +6316,30 @@ begin
   Result := FEvalFn(AStore, ARawRowIdx);
 end;
 
+procedure FillWithoutValidation(ADataSet: TDataSet; const AWork: TProc);
+begin
+  var LFields: TArray<TField> := nil;
+  var LEvents: TArray<TFieldNotifyEvent> := nil;
+  for var I := 0 to ADataSet.FieldCount - 1 do
+  begin
+    if Assigned(ADataSet.Fields[I].OnValidate) then
+    begin
+      LFields := LFields + [ADataSet.Fields[I]];
+      LEvents := LEvents + [ADataSet.Fields[I].OnValidate];
+      ADataSet.Fields[I].OnValidate := nil;
+    end;
+  end;
+
+  try
+    AWork();
+  finally
+    for var I := 0 to High(LFields) do
+    begin
+      LFields[I].OnValidate := LEvents[I];
+    end;
+  end;
+end;
+
 procedure AssignDefaultExpressions(ADataSet: TDataSet);
 begin
   // 주의: 마스터 키처럼 이미 든 값은 두고, 빈 필드에만 넣는다.
@@ -8340,6 +8386,13 @@ begin
   begin
     var LBuf := CalcFieldBuffer;
     var LOfs := CRecBufSize + Field.Offset;
+    var LBefore: TBytes := nil;
+    if Assigned(Field.OnValidate) then
+    begin
+      SetLength(LBefore, Field.DataSize + 1);
+      Move(PByte(LBuf)[LOfs], LBefore[0], Length(LBefore));
+    end;
+
     if Buffer = nil then
     begin
       PByte(LBuf)[LOfs] := 0;
@@ -8348,6 +8401,17 @@ begin
     begin
       PByte(LBuf)[LOfs] := 1;
       Move(Buffer[0], PByte(LBuf)[LOfs + 1], Field.DataSize);
+    end;
+
+    try
+      ValidateNewValue(Field);
+    except
+      if State in [dsEdit, dsInsert] then
+      begin
+        Move(LBefore[0], PByte(CalcFieldBuffer)[LOfs], Length(LBefore));
+      end;
+
+      raise;
     end;
 
     if State in [dsEdit, dsInsert, dsCalcFields] then
@@ -8483,10 +8547,33 @@ begin
   begin
     if Length(FEditRow) <> Length(FSchema) then
       SetLength(FEditRow, Length(FSchema));
+    var LBefore := FEditRow[AFieldIdx];
+    var LWasUnset := (AFieldIdx <= High(FEditUnset)) and FEditUnset[AFieldIdx];
     FEditRow[AFieldIdx] := AValue;
     if AFieldIdx <= High(FEditUnset) then
     begin
       FEditUnset[AFieldIdx] := False;
+    end;
+
+    try
+      ValidateNewValue(AField);
+    except
+      if FEditActive and (AFieldIdx <= High(FEditRow)) then
+      begin
+        FEditRow[AFieldIdx] := LBefore;
+        if AFieldIdx <= High(FEditUnset) then
+        begin
+          FEditUnset[AFieldIdx] := LWasUnset;
+        end;
+      end;
+
+      raise;
+    end;
+
+    // OnValidate 가 편집을 끝냈으면(Cancel) 알릴 변경이 없다
+    if not FEditActive then
+    begin
+      Exit;
     end;
 
     // RTL TDataSet 계약: 필드에 값을 쓰면 Modified 를 세워야 한다. 그래야 CheckBrowseMode 가
@@ -8584,7 +8671,7 @@ begin
   Result := VariantToBytes(V);
 end;
 
-procedure TCustomMemoryDataSet.SetBlobFieldBytes(AFieldIdx: Integer; const ABytes: TBytes);
+procedure TCustomMemoryDataSet.SetBlobFieldBytes(AField: TField; AFieldIdx: Integer; const ABytes: TBytes);
 begin
   if (AFieldIdx < 0) or (AFieldIdx >= Length(FSchema)) then
   begin
@@ -8593,27 +8680,20 @@ begin
 
   if FEditActive and (State in [dsEdit, dsInsert]) then
   begin
-    if Length(FEditRow) <> Length(FSchema) then
-      SetLength(FEditRow, Length(FSchema));
-
-    if SchemaTypeClass(FSchema[AFieldIdx].DataType) = tcMemo then
-      FEditRow[AFieldIdx] := TEncoding.Unicode.GetString(ABytes)
+    if ABytes = nil then
+      StoreEditValue(AField, AFieldIdx, Null)
     else
-      FEditRow[AFieldIdx] := BytesToVariant(ABytes);
-
-    if AFieldIdx <= High(FEditUnset) then
-    begin
-      FEditUnset[AFieldIdx] := False;
-    end;
-
-    SetModified(True);
+    if SchemaTypeClass(FSchema[AFieldIdx].DataType) = tcMemo then
+      StoreEditValue(AField, AFieldIdx, TEncoding.Unicode.GetString(ABytes))
+    else
+      StoreEditValue(AField, AFieldIdx, BytesToVariant(ABytes));
   end;
 end;
 
 function TCustomMemoryDataSet.CreateBlobStream(Field: TField; Mode: TBlobStreamMode): TStream;
 begin
   var LIdx := SchemaFieldIndex(Field);
-  Result := TMemoryBlobStream.Create(Self, LIdx, Mode, (Field is TMemoField) and (LIdx >= 0) and
+  Result := TMemoryBlobStream.Create(Self, Field, LIdx, Mode, (Field is TMemoField) and (LIdx >= 0) and
     (SchemaTypeClass(FSchema[LIdx].DataType) = tcMemo));
 end;
 
@@ -16937,16 +17017,20 @@ begin
       end;
 
       try
-        ATarget.Append;
-        for var C := 0 to LRow.Count - 1 do
-        begin
-          if (C <= High(LFields)) and Assigned(LFields[C]) then
+        FillWithoutValidation(ATarget,
+          procedure
           begin
-            DesignCellRead(LFields[C], LRow, C);
-          end;
-        end;
+            ATarget.Append;
+            for var C := 0 to LRow.Count - 1 do
+            begin
+              if (C <= High(LFields)) and Assigned(LFields[C]) then
+              begin
+                DesignCellRead(LFields[C], LRow, C);
+              end;
+            end;
 
-        ATarget.Post;
+            ATarget.Post;
+          end);
       finally
         LRow.Free;
       end;

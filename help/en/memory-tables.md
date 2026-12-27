@@ -49,6 +49,21 @@ OrdersQuery.FieldByName('due').DefaultExpression := 'CURRENT_DATE + 7';
 
 It is the same in `TQuery`, `TTable`, `TMemTable` and `TRestDataSet`. The expression of a calculated or lookup field is not used.
 
+`OnValidate` of a field checks a new value. It is called before the value goes into the field. When it raises an exception, the value stays as it was and `OnChange` is not called. The field gives the new value inside the event.
+
+```pascal
+procedure TOrderForm.AmountValidate(Sender: TField);
+begin
+  if Sender.AsCurrency < 0 then
+    raise EDatabaseError.Create('The amount cannot be negative.');
+end;
+```
+
+- It checks what the user edits, what the program assigns, and `Clear`. It is called under `DisableControls` too, and for memo and BLOB fields.
+- It is not called when rows are loaded, when `Data` or a delta is put in, for a search key, or for the first value from `DefaultExpression`. Nor is it called for calculated (`fkCalculated`) and lookup fields.
+- When it refuses a value in a data control, the focus and the typed text stay in the control. In a grid the cell stays open. Esc goes back to the value of the field, and the control can be left.
+- Check fields against each other in `BeforePost`.
+
 | Call | When a row cannot be saved |
 |---|---|
 | `ApplyUpdates` | Rolls everything back and raises. All changes stay. |

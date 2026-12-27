@@ -719,6 +719,13 @@ it:
   without quotes, another field, a value that is too long, out of range or would be rounded
   raises `EDatabaseError` with the name of the field. `OnChange` is not called. A `TDataSet`
   of your own calls `AssignDefaultExpressions` (`Data.MemoryDataSet`) in `DoOnNewRecord`.
+- `TField.OnValidate` is called in `dsEdit` and `dsInsert` for `fkData` and `fkInternalCalc`
+  fields, memo and BLOB fields included (when the stream is freed), with the new value in the
+  field. An exception puts the old value back; `OnChange` comes only after an accepted value. A
+  value the handler gives the same field is not asked about again. `AppendRowsFrom` and
+  `UpdateRowsFrom` call it, loading and deltas do not; `FillWithoutValidation`
+  (`Data.MemoryDataSet`) fills a dataset without it. A `TDataSet` of your own calls
+  `ValidateNewValue` once the value is in its edit buffer, and restores the buffer when it raises.
 - An exception in `OnNewRecord` leaves the dataset in `dsBrowse` without the new row.
 - `ApplyUpdates` needs every column of the key in the row. With a part of the key only,
   the row fails and nothing is changed; before, the rest of the key found other rows too.

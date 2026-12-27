@@ -149,6 +149,8 @@ type
   { AShortCut: a TShortCut; ACaption: what the key does, in a word or two }
   TKeyHintProc = reference to procedure(AShortCut: Word; const ACaption: string);
 
+  TValueRestoreEvent = function(AIsUndone: Boolean): Boolean of object;
+
   TControl = class(TComponent)
   private
     FParent: TControl;
@@ -156,6 +158,7 @@ type
       set to 0, a wheel or menu marked handled, goes no further), Click and Resize after it }
     FOnClick, FOnDblClick, FOnMouseEnter, FOnMouseLeave, FOnEnter, FOnExit, FOnResize: TNotifyEvent;
     FValueWriter: TNotifyEvent;
+    FValueRestorer: TValueRestoreEvent;
     FOnMouseDown, FOnMouseUp: TMouseEvent;
     FOnMouseMove: TMouseMoveEvent;
     FOnMouseWheel: TMouseWheelEvent;
@@ -414,6 +417,12 @@ type
     { Puts the control's value where it is kept - a data control's into its field. Set by what binds the control;
       called by FinishEdit and when the focus leaves, before OnExit }
     property ValueWriter: TNotifyEvent read FValueWriter write FValueWriter;
+    { The other way round: shows what is kept again. Called by TakeBackEdit, AIsUndone when UndoEdit had something to put back.
+      False: there was nothing that waited to be written either }
+    property ValueRestorer: TValueRestoreEvent read FValueRestorer write FValueRestorer;
+    { Esc in the control: UndoEdit, and a data control has nothing to write any more. Where the field refused the value the
+      focus went and came back, so UndoEdit has nothing to go back to; the field has }
+    function TakeBackEdit: Boolean;
     procedure WriteValue;
     { A step of a drag at X, Y (this control's units). AOther: what is dragged, to the control under the pointer
       (dsStart may put another object there); where it was dropped, to the one it began on (nil: nowhere). True
@@ -1673,6 +1682,12 @@ function TControl.SharesStop(AOther: TControl): Boolean; begin Result := False; 
 function TControl.ArrowsLeave: Boolean; begin Result := False; end;
 function TControl.GivesKeyBack(AKey: Word): Boolean; begin Result := False; end;
 function TControl.UndoEdit: Boolean; begin Result := False; end;
+function TControl.TakeBackEdit: Boolean;
+begin
+  Result := UndoEdit;
+  if Assigned(FValueRestorer) and not (csDestroying in ComponentState) then
+    Result := FValueRestorer(Result) or Result;
+end;
 procedure TControl.KeepEdit; begin end;
 
 procedure TControl.WriteValue;

@@ -5567,7 +5567,7 @@ begin
     while Assigned(LAround) and (LAround <> Self) do
     begin
       var LOuter := LAround.Parent;
-      if LAround.UndoEdit then
+      if LAround.TakeBackEdit then
       begin
         Exit(True);
       end;

@@ -146,7 +146,12 @@ begin
 
     if FLink.Binding.IsEditing then
     begin
-      FLink.Binding.CommitRecord;
+      try
+        FLink.Binding.CommitRecord;
+      except
+        SetFocus;
+        raise;
+      end;
     end;
   end;
 

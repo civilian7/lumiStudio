@@ -49,6 +49,21 @@ OrdersQuery.FieldByName('due').DefaultExpression := 'CURRENT_DATE + 7';
 
 `TQuery`, `TTable`, `TMemTable`, `TRestDataSet`에서 모두 같습니다. 계산 필드와 룩업 필드의 식은 쓰지 않습니다.
 
+필드의 `OnValidate`에서는 새 값을 검사합니다. 값이 필드에 들어가기 전에 부르고, 예외를 내면 값은 바뀌지 않고 `OnChange`도 부르지 않습니다. 이벤트 안에서 읽는 필드 값은 새 값입니다.
+
+```pascal
+procedure TOrderForm.AmountValidate(Sender: TField);
+begin
+  if Sender.AsCurrency < 0 then
+    raise EDatabaseError.Create('금액은 0 이상이어야 합니다.');
+end;
+```
+
+- 화면에서 고친 값과 프로그램에서 대입한 값, `Clear`를 모두 검사합니다. `DisableControls` 중에도 부르고, 메모와 BLOB 필드에서도 부릅니다.
+- 행을 불러오거나 `Data`, 델타를 넣을 때, 검색 키를 적을 때, `DefaultExpression`이 처음 값을 넣을 때는 부르지 않습니다. 계산 필드(`fkCalculated`)와 룩업 필드에서도 부르지 않습니다.
+- 데이터 컨트롤에서 거부되면 포커스와 친 글이 그 컨트롤에 남습니다. 격자에서는 셀이 열린 채로 남습니다. Esc를 누르면 필드의 값으로 돌아가고 다른 칸으로 갈 수 있습니다.
+- 여러 필드를 함께 보는 검사는 `BeforePost`에서 합니다.
+
 | 부르는 법 | 저장하지 못한 행이 있으면 |
 |---|---|
 | `ApplyUpdates` | 모두 되돌리고 예외를 냅니다. 변경은 그대로 남습니다. |

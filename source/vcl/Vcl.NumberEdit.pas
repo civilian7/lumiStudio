@@ -2572,7 +2572,7 @@ begin
     { 값만 보인다. 저장이나 닫기는 한 번 더 눌러야 한다. }
     if Key = VK_ESCAPE then
     begin
-      UndoEdit;
+      TakeBackEdit;
     end
     else
     if FinishTyped(True) then
