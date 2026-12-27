@@ -13,7 +13,10 @@ uses
   SqliteNumberTests,
   PersistentFieldTests,
   DecimalLossTests,
-  BcdVariantTests;
+  BcdVariantTests,
+  PivotDecimalTests,
+
+  TreeCellTests;
 {$ENDREGION}
 
 begin

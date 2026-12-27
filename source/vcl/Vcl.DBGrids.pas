@@ -386,6 +386,7 @@ uses
   { TDataSetCursor — 룩업 소스로 데이터셋을 감싸는 커서. }
   Vcl.DataSetBinding,
   Data.MemoryDataSet,
+  System.Decimals,
   Vcl.Glyphs,
   // cgsChecked — 노드 체크 상태 판정(TCheckGlyphState)
   System.Lang,
@@ -1015,7 +1016,16 @@ begin
   case AColumnType of
     ctNumber:
     begin
-      AField.AsFloat := StrToFloat(AText, FormatSettings);
+      { Double 은 15자리까지만 담는다 — 적힌 자릿수를 필드에 그대로 준다. 필드가 담지 못하는 수는 예외다. }
+      var LNumber: TDecimal;
+      if (AField is TNumericField) and TDecimal.TryParse(AText, LNumber, FormatSettings) then
+      begin
+        AField.AsDecimal := LNumber;
+      end
+      else
+      begin
+        AField.AsFloat := StrToFloat(AText, FormatSettings);
+      end;
     end;
 
     ctDate:

@@ -385,6 +385,7 @@ implementation
 uses
   System.Math,
   Vcl.Bar,              { TPopupMenu — 오른쪽 클릭 메뉴 }
+  Data.FmtBcd,
   Data.Export.Manager,   { TDataExport — 형식 이름으로 내보내기 }
   System.Lang,
   System.Log,
@@ -1029,7 +1030,20 @@ begin
   end;
 
   try
-    Result := FormatFloat(LFormat, LValue);
+    // Double 로 바꾸면 15자리 뒤가 달라진다 — 십진수와 통화는 제 형으로 서식한다.
+    if VarIsFMTBcd(LValue) then
+    begin
+      Result := FormatBCD(LFormat, VarToBcd(LValue));
+    end
+    else
+    if VarIsType(LValue, varCurrency) then
+    begin
+      Result := FormatCurr(LFormat, LValue);
+    end
+    else
+    begin
+      Result := FormatFloat(LFormat, LValue);
+    end;
   except
     on E: Exception do
     begin
