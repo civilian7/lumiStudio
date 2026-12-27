@@ -1130,7 +1130,7 @@ entry without `en` holds whatever the English says.
   form file.
 - `lumi terms set <word> [--en=a,b] [--also=a,b] [--avoid=a,b] [--note=text] [--remove]`: an entry of the project's own. What is
   not given stays; the file's other entries stay as they are written. One for an English word of the platform's glossary stands in
-  its place. In the IDE: Tools > Glossary, where the words not to check are listed too.
+  its place. In the IDE: Tools > Glossary and Phrases, where the words not to check are listed too.
 - `lumi terms import <file.tbx>`: a terminology list (Microsoft's, for one) kept on this computer to compare with. `find` shows
   its words with their part of speech and how often the list has them, the most used first; `check --reference` tells where it takes the English word over and the text does not (`LUMI4101`, a hint).
 
@@ -1162,7 +1162,7 @@ has `common` below it), each in three tones for the kind of program it is:
 | `friendly` | programs for anybody | `{name}{을\|를} 삭제할까요?` |
 | `brief` | tills and handheld devices | `{name} 삭제?` |
 
-- Tools > Phrase Dictionary: found by a word, put at the caret. In a Pascal source that is an expression -
+- Tools > Glossary and Phrases, its Phrase tab: found by a word, put at the caret. In a Pascal source that is an expression -
   `JosaBind('{name}{을|를} 삭제하시겠습니까?', ['name', AName])` - with `System.Hangul` in the uses; the variables in the
   brackets are yours to fill in.
 - `System.Hangul`: `JosaBind` puts values in by name and fits the particle to each: 거래처를, 품목을. In the braces: with a

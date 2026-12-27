@@ -799,6 +799,7 @@ Arguments: `name: type`, `?` when optional.
 | `tools.apiClient.show` | Show API Client |  |  |
 | `tools.configureTools` | Configure Tools |  |  |
 | `tools.debuggerOptions` | Debugger Options |  |  |
+| `tools.dictionary` | Glossary and Phrases: the words of the Korean screens (the project's own, the ones not checked) and the sentences they share |  |  |
 | `tools.editorOptions` | Editor Options |  |  |
 | `tools.external.1` |  |  |  |
 | `tools.external.10` |  |  |  |
@@ -821,7 +822,6 @@ Arguments: `name: type`, `?` when optional.
 | `tools.external.8` |  |  |  |
 | `tools.external.9` |  |  |  |
 | `tools.formatterOptions` | Formatter Options |  |  |
-| `tools.glossary` | Glossary: the words of the Korean screens, the project's own and the ones not checked |  |  |
 | `tools.importDelphiSettings` | Import Delphi Settings |  |  |
 | `tools.keymap.default` | Default (Delphi) |  |  |
 | `tools.keymap.visualStudio` | Visual Studio |  |  |
@@ -829,7 +829,6 @@ Arguments: `name: type`, `?` when optional.
 | `tools.language.korean` | Korean |  |  |
 | `tools.languageEditor` | Language Editor |  |  |
 | `tools.options` | Options |  |  |
-| `tools.phrases` | Phrase Dictionary |  |  |
 | `tools.repository` | Repository |  |  |
 | `tools.restartElevated` | Restart lumiStudio as administrator (UAC), its folder open again; changed files saved first |  |  |
 | `tools.serviceRoutes` | Show the routes of the open service project |  |  |

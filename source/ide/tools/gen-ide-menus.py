@@ -348,8 +348,7 @@ tools|도구(&T)|&Tools|
   tools.templateLibraries|템플릿 라이브러리(&T)...|&Template Libraries...|
   tools.themeEditor|테마 편집기(&H)...|T&heme Editor...|
   tools.languageEditor|언어 편집기(&L)...|&Language Editor...|
-  tools.glossary|용어 사전(&G)...|&Glossary...|
-  tools.phrases|문구 사전(&P)...|&Phrase Dictionary...|
+  tools.dictionary|용어와 문구 사전(&G)...|&Glossary and Phrases...|
   tools.terms|용어 교정(&M)|Correct Ter&ms|
     tools.terms.file|이 파일(&F)|This &File||file
     tools.terms.project|프로젝트(&P)|&Project||project
@@ -535,7 +534,7 @@ MENU_ICONS = {
     'component.installPackages': 'plugin', 'component.packageEditor': 'plugin',
     'tools.options': 'settings', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template', 'tools.themeEditor': 'theme-dark',
     'tools.importDelphiSettings': 'file-open', 'options.export': 'export', 'options.import': 'file-open',
-    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.glossary': 'list-bullet', 'tools.phrases': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
+    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.dictionary': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
     'view.newEditWindow': 'file-new', 'window.next': 'tab-next', 'window.list': 'list-bullet', 'window.saveFileSet': 'file-save',
     'window.openFileSet': 'folder-open', 'window.deleteFileSet': 'trash',
     'help.contents': 'help', 'help.gettingStarted': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',

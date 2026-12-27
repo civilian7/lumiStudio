@@ -5330,8 +5330,7 @@ begin
     end);
   Router.Route('project.resources', procedure begin ProjectArea.ResourcesDialog; end);
   Router.Route('tools.languageEditor', procedure begin LanguageEditor.Show; end);
-  Router.Route('tools.phrases', procedure begin ShowPhrases(Self); end);
-  Router.Route('tools.glossary', procedure begin ShowPhrases(Self, True); end);
+  Router.Route('tools.dictionary', procedure begin ShowDictionary(Self); end);
   Router.Route(['tools.terms.file', 'tools.terms.project', 'tools.terms.group'], procedure(const AId: string) begin CorrectTerms(Self, AId); end);
   Router.Route('tools.language.korean', procedure begin SetLanguage('ko'); end);
 

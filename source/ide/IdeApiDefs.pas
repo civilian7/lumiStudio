@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..695] of TApiMethod = (
+  Methods: array[0..694] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -916,6 +916,7 @@ const
     (Id: 'tools.apiClient.show'; Schema: ''),
     (Id: 'tools.configureTools'; Schema: ''),
     (Id: 'tools.debuggerOptions'; Schema: ''),
+    (Id: 'tools.dictionary'; Schema: ''),
     (Id: 'tools.editorOptions'; Schema: ''),
     (Id: 'tools.external.1'; Schema: ''),
     (Id: 'tools.external.10'; Schema: ''),
@@ -938,7 +939,6 @@ const
     (Id: 'tools.external.8'; Schema: ''),
     (Id: 'tools.external.9'; Schema: ''),
     (Id: 'tools.formatterOptions'; Schema: ''),
-    (Id: 'tools.glossary'; Schema: ''),
     (Id: 'tools.importDelphiSettings'; Schema: ''),
     (Id: 'tools.keymap.default'; Schema: ''),
     (Id: 'tools.keymap.visualStudio'; Schema: ''),
@@ -946,7 +946,6 @@ const
     (Id: 'tools.language.korean'; Schema: ''),
     (Id: 'tools.languageEditor'; Schema: ''),
     (Id: 'tools.options'; Schema: ''),
-    (Id: 'tools.phrases'; Schema: ''),
     (Id: 'tools.repository'; Schema: ''),
     (Id: 'tools.restartElevated'; Schema: ''),
     (Id: 'tools.serviceRoutes'; Schema: ''),

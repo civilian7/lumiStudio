@@ -1,6 +1,6 @@
 unit IdePhrases;
 
-{ Tools > Glossary and Tools > Phrase Dictionary, two tabs of one window. The terms are IdeGlossary's. The phrases: the sentences a program's screens share (Insight.Terms), found by a word, shown in the tone of
+{ Tools > Glossary and Phrases, a window of two tabs. The terms are IdeGlossary's. The phrases: the sentences a program's screens share (Insight.Terms), found by a word, shown in the tone of
   the program and put in the editor - in a Pascal source as an expression, with the uses it needs. }
 
 interface
@@ -43,8 +43,8 @@ type
     property Terms: TGlossaryPage read FTerms;
   end;
 
-{ Tools > Phrase Dictionary; AOnTerms: Tools > Glossary }
-procedure ShowPhrases(AShell: TWinForm; AOnTerms: Boolean = False);
+{ Tools > Glossary and Phrases, on the tab it was closed on (the terms at first) }
+procedure ShowDictionary(AShell: TWinForm);
 
 implementation
 
@@ -307,12 +307,16 @@ begin
     Shell.AddUsesUnit(Editor, 'System.Hangul');
 end;
 
-procedure ShowPhrases(AShell: TWinForm; AOnTerms: Boolean);
+var
+  ClosedOnPhrases: Boolean;
+
+procedure ShowDictionary(AShell: TWinForm);
 begin
-  var Window := TPhraseWindow.Create(AShell, AOnTerms);
+  var Window := TPhraseWindow.Create(AShell, not ClosedOnPhrases);
   try
     if Window.Dialog.ShowModal = mrOk then
       Window.Insert;
+    ClosedOnPhrases := Window.FTabs.ActiveTabIndex = 1;
   finally
     Window.Free;
   end;
