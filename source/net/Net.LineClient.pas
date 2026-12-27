@@ -151,6 +151,7 @@ type
     procedure LinkEnded(ALink: TNetLink; const AError: TNetError);
     procedure Finish(ALink: TNetLink; const AError: TNetError);
     function LineBytes(const AText: string): TBytes;
+    function HasEnded: Boolean;
     class procedure FarewellPosted(AOwner: Pointer; const AEvent: TBackendEvent); static;
   protected
     { the last reference may go in a handler of this very object }
@@ -160,6 +161,8 @@ type
     /// <summary>연결을 끊고, 도는 처리기가 끝나기를 기다린다. 자기 처리기 안에서 마지막 참조가 없어지면 기다리지 않고 뒤에서
     ///   정리한다.</summary>
     destructor Destroy; override;
+    { at the end of the program: whoever waits in one of them is answered }
+    class procedure EndAll; static;
 
     function GetConnected: Boolean;
     function GetHost: string;
@@ -212,6 +215,8 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Net.Deadlines,
+  Net.Threads,
   Net.Http.Client.Tls,
   Net.Tls.Link;
 {$ENDREGION}
@@ -284,6 +289,12 @@ end;
 
 { TLineClient }
 
+var
+  { those that exist; the lock is not freed: one may go later than this unit }
+  LiveLock: TCriticalSection;
+  Live: TList<TLineClient>;
+  IsEnding: Boolean;
+
 constructor TLineClient.Create(const ATlsMode: TLineTlsMode);
 begin
   inherited Create;
@@ -313,10 +324,48 @@ begin
     begin
       FRoomEvent.SetEvent;
     end;
+
+  LiveLock.Enter;
+  Live.Add(Self);
+  if IsEnding then
+    FGroup.Stop;
+  LiveLock.Leave;
+end;
+
+class procedure TLineClient.EndAll;
+begin
+  LiveLock.Enter;
+  IsEnding := True;
+  { ends the connections and lets no new one begin; the news comes on the threads of the pool }
+  for var Client in Live do
+    Client.FGroup.Stop;
+  LiveLock.Leave;
+
+  while True do
+  begin
+    var IsQuiet := True;
+    LiveLock.Enter;
+    for var Client in Live do
+      IsQuiet := IsQuiet and Client.HasEnded;
+    LiveLock.Leave;
+    if IsQuiet or (TDeadlineWheel.Now >= TNetThread.EndLimit) then
+      Break;
+    Sleep(1);
+  end;
+end;
+
+function TLineClient.HasEnded: Boolean;
+begin
+  FLock.Enter;
+  Result := FEnded;
+  FLock.Leave;
 end;
 
 destructor TLineClient.Destroy;
 begin
+  LiveLock.Enter;
+  Live.Remove(Self);
+  LiveLock.Leave;
   { an object whose creation failed has not got all of them }
   if FGroup <> nil then
   begin
@@ -790,5 +839,13 @@ function TLineClient.GetTlsMode: TLineTlsMode;
 begin
   Result := FTlsMode;
 end;
+
+initialization
+  LiveLock := TCriticalSection.Create;
+  Live := TList<TLineClient>.Create;
+  IsEnding := False;
+
+finalization
+  TLineClient.EndAll;
 
 end.
