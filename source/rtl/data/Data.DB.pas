@@ -2441,7 +2441,7 @@ const
       {ftString} varOleStr,
       {ftSmallint} varSmallint,
       {ftInteger} varInteger,
-      {ftWord} varSmallint,
+      {ftWord} varWord,
       {ftBoolean} varBoolean,
       {ftFloat} varDouble,
       {ftCurrency} varCurrency,
@@ -13045,7 +13045,11 @@ begin
       Try
         FValue:=VarAsType(FValue,VT)
       except
-        Clear;
+        { a number too long for the type is told, not turned into NULL }
+        on EVariantOverflowError do
+          raise;
+        else
+          Clear;
       end { try }
       end;
 end;

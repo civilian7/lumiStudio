@@ -1,0 +1,16 @@
+program VariantRangeTest;
+
+{ VarAsType and VarCast to the integer types: a value the type cannot hold raises EVariantOverflowError, as in Delphi 13
+  Win64. The values were read from the same calls built with dcc64. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  VariantRangeTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

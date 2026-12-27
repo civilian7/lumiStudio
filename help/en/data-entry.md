@@ -514,6 +514,35 @@ Total := Query.FieldByName('total').AsDecimal * 2 + 1;   // TDecimal
   is -2. Use `AsDecimal.Round` to round a half up. A number that does not fit the `Integer` or `Int64` raises.
 - `VarIsNumeric` is True, `VarIsFloat` False.
 
+### Making a whole number of a `Variant`
+
+`VarAsType` and `VarCast` raise an `EVariantOverflowError` for a value the type cannot hold, as in Delphi.
+
+```pascal
+Level := VarAsType(Query['level'], varByte);   // 256 or -1 raises
+Level := Query['level'];                       // 256 becomes 0, -1 becomes 255
+```
+
+**Assigned to a short whole number variable, only the low bits are kept.** That goes for a `Byte`, `ShortInt`, `Word` and `SmallInt`
+variable, for a parameter of these types and for `Byte(Value)`. Delphi does the same. When the value may be too long, use
+`VarAsType` as above, or take it into an `Integer` and compare.
+
+| Type | A value that does not fit |
+|---|---|
+| `Byte` `ShortInt` `Word` `SmallInt` | `VarAsType` and `VarCast` raise; assigned, the low bits are kept |
+| `Integer` | raises |
+| `Cardinal` | more than 32 bits raises; a negative number in the range of an `Integer` keeps its bits: -1 is 4294967295 |
+| `Int64` | a `Double` that is too long raises; a `UInt64` keeps its bits |
+| `UInt64` | a negative number raises |
+
+- A `Cardinal` takes negative numbers because OLE hands colors and an `HRESULT` over as an `Integer`. Delphi takes them when
+  assigned and raises in `VarAsType`. A value of more than 32 bits, such as 5000000000, is cut when assigned in Delphi; here it
+  raises.
+- A fraction is rounded first: 255.4 fits a `Byte`, 255.5 becomes 256 and does not.
+- `True` has all bits set: 255 as a `Byte`, -1 as an `Integer`.
+- Changing the type of a parameter, as in `Param.DataType := ftSmallint`, raises too when the value is too long. A text that is no
+  number still becomes `Null`.
+
 ### Digits in Excel and in a pivot
 
 A number cell of Excel is a `Double` and shows 15 digits. Of a number of 20 digits typed into it the last five become 0. So
