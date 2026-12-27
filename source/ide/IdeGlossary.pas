@@ -8,7 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Types, Vcl.WinForms, Vcl.Edit, Vcl.ComboBox, Vcl.Buttons, Vcl.ListView, Vcl.Panel, Insight.Terms;
+  System.SysUtils, Vcl.Base.Controls, Vcl.WinForms, Vcl.Edit, Vcl.ComboBox, Vcl.Buttons, Vcl.ListView, Vcl.Panel, Insight.Terms;
 {$ENDREGION}
 
 type
@@ -22,7 +22,6 @@ type
   TGlossaryPage = class
   private
     FShell, FDialog: TWinForm;
-    FPage: TPanel;
     FSearch: TEdit;
     FKind: TComboBox;
     FList: TListView;
@@ -38,7 +37,8 @@ type
     function AskTerm(const ACaption: string; var AEntry: TTermEntry): Boolean;
     procedure AskIgnored;
   public
-    constructor Create(AShell, ADialog: TWinForm; ABar: TPanel; const ABounds: TRectF);
+    { APage: the tab's sheet it fills }
+    constructor Create(AShell, ADialog: TWinForm; ABar: TPanel; APage: TControl);
     procedure Fill;
     { the buttons' }
     procedure Add;
@@ -53,11 +53,16 @@ type
     property Visible: Boolean write SetVisible;
   end;
 
+{ the row over a list in a tab: the search box, and the lists added to its right (one added later stands left of the
+  ones before) }
+function SearchRow(APage: TControl; out ASearch: TEdit): TPanel;
+function RowCombo(ARow: TPanel): TComboBox;
+
 implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.Math, Winapi.Windows, System.Hangul, System.Lang, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Labels,
+  System.Classes, System.Math, Winapi.Windows, System.Hangul, System.Lang, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Labels,
   Vcl.CheckControls, IdeShell, IdeStrings, IdeMenus, IdeTermFix;
 {$ENDREGION}
 
@@ -77,7 +82,32 @@ begin
   Result := string.Join(', ', AWords);
 end;
 
-constructor TGlossaryPage.Create(AShell, ADialog: TWinForm; ABar: TPanel; const ABounds: TRectF);
+function SearchRow(APage: TControl; out ASearch: TEdit): TPanel;
+begin
+  Result := TPanel.Create(APage);
+  Result.Parent := APage;
+  Result.Height := 26;
+  Result.Align := alTop;
+  Result.AlignWithMargins := True;
+  Result.Margins.SetBounds(0, 0, 0, 8);
+  ASearch := TEdit.Create(APage);
+  ASearch.Parent := Result;
+  ASearch.Align := alClient;
+  ASearch.TextHint := SRes(@SLanguageEditorSearch);
+end;
+
+function RowCombo(ARow: TPanel): TComboBox;
+begin
+  Result := TComboBox.Create(ARow);
+  Result.Parent := ARow;
+  Result.Style := csDropDownList;
+  Result.Width := 160;
+  Result.Align := alRight;
+  Result.AlignWithMargins := True;
+  Result.Margins.SetBounds(8, 0, 0, 0);
+end;
+
+constructor TGlossaryPage.Create(AShell, ADialog: TWinForm; ABar: TPanel; APage: TControl);
 
   function BarButton(const ACaption: string; ABefore: TButton; const AAction: TProc): TButton;
   begin
@@ -92,31 +122,20 @@ begin
   inherited Create;
   FShell := AShell;
   FDialog := ADialog;
-  FPage := TPanel.Create(ADialog);
-  FPage.Parent := ADialog;
-  FPage.SetBounds(ABounds.Left, ABounds.Top, ABounds.Width, ABounds.Height);
-  var Width := FPage.Width - 2 * Side;
-  FSearch := TEdit.Create(ADialog);
-  FSearch.Parent := FPage;
-  FSearch.TextHint := SRes(@SLanguageEditorSearch);
-  FSearch.SetBounds(Side, Side, Width - 158, 26);
-  FKind := TComboBox.Create(ADialog);
-  FKind.Parent := FPage;
-  FKind.Style := csDropDownList;
-  FKind.SetBounds(FPage.Width - Side - 150, Side, 150, 26);
+  FKind := RowCombo(SearchRow(APage, FSearch));
   FKind.Items.Add(SRes(@SLanguageEditorAllTexts));
   FKind.Items.Add(SRes(@SPhraseProject));
   FKind.Items.Add(SRes(@SGlossaryIgnored));
   FKind.ItemIndex := 0;
   FList := TListView.Create(ADialog);
-  FList.Parent := FPage;
+  FList.Parent := APage;
+  FList.Align := alClient;
   FList.ViewStyle := lvsReport;
-  FList.Columns.Add(SRes(@SGlossaryWord), 110);
-  FList.Columns.Add(SRes(@SGlossaryEnglish), 130);
-  FList.Columns.Add(SRes(@SGlossaryAvoid), 130);
-  FList.Columns.Add(SRes(@SGlossaryNote), 210);
-  FList.Columns.Add(SRes(@SGlossarySource), 90);
-  FList.SetBounds(Side, Side + 26 + 8, Width, FPage.Height - Side - (Side + 26 + 8));
+  FList.Columns.Add(SRes(@SGlossaryWord), 120);
+  FList.Columns.Add(SRes(@SGlossaryEnglish), 180);
+  FList.Columns.Add(SRes(@SGlossaryAvoid), 250);
+  FList.Columns.Add(SRes(@SGlossaryNote), 370);
+  FList.Columns.Add(SRes(@SGlossarySource), 100);
   FAdd := BarButton(SRes(@SRepositoryAdd), nil, procedure begin Add; end);
   FEdit := BarButton(SRes(@SRepositoryEdit), FAdd, procedure begin Edit; end);
   FRemove := BarButton(SRes(@SRepositoryRemove), FEdit, procedure begin Remove; end);
@@ -134,7 +153,6 @@ end;
 
 procedure TGlossaryPage.SetVisible(AValue: Boolean);
 begin
-  FPage.Visible := AValue;
   FAdd.Visible := AValue;
   FEdit.Visible := AValue;
   FRemove.Visible := AValue;

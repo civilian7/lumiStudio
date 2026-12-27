@@ -7,7 +7,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, Vcl.WinForms, Vcl.Edit, Vcl.ComboBox, Vcl.Buttons, Vcl.ListView, Vcl.Panel, Vcl.TabControl, Insight.Terms, IdeGlossary;
+  System.SysUtils, Vcl.WinForms, Vcl.Edit, Vcl.ComboBox, Vcl.Buttons, Vcl.ListView, Vcl.Panel, Vcl.PageControl, Insight.Terms, IdeGlossary;
 {$ENDREGION}
 
 type
@@ -21,10 +21,10 @@ type
     FDomain, FTone: TComboBox;
     FList: TListView;
     FInsert, FCopy, FToProject: TButton;
-    FTabs: TTabControl;
-    FPage: TPanel;
+    FTabs: TPageControl;
     FTerms: TGlossaryPage;
     procedure ShowPage;
+    procedure TabChanged(ASender: TObject; AIndex: Integer);
     function DomainName(const ADomain: string): string;
     function ChosenTone: string;
     function Chosen(out APhrase: TPhrase): Boolean;
@@ -56,7 +56,6 @@ uses
 
 const
   Side = 16;
-  TabsHeight = 30;
   Tones: array[0..2] of string = ('formal', 'friendly', 'brief');
 
 constructor TPhraseWindow.Create(AShell: TWinForm; AOnTerms: Boolean);
@@ -64,7 +63,7 @@ begin
   inherited Create;
   FShell := AShell;
   Build;
-  FTabs.TabIndex := if AOnTerms then 0 else 1;
+  FTabs.ActiveTabIndex := if AOnTerms then 0 else 1;
   ShowPage;
 end;
 
@@ -91,29 +90,25 @@ begin
   var Shell := TIdeShell(FShell);
   var Glossary := if Shell.FFolder <> '' then GlossaryOf(Shell.FFolder) else nil;
   FAll := PhrasesFor(Glossary);
-  Dialog := Shell.ModalDialog(SRes(@SDictionaryTitle), dsLarge);
-  var Width := Dialog.ClientWidth - 2 * Side;
-  FTabs := TTabControl.Create(Dialog);
+  { the widest: a phrase and a term's note are long }
+  Dialog := Shell.ModalDialog(SRes(@SDictionaryTitle), dsView);
+  var Bar := Shell.DialogBar(Dialog);
+  FTabs := TPageControl.Create(Dialog);
   FTabs.Parent := Dialog;
-  FTabs.SetBounds(Side, 8, Width, TabsHeight);
-  FTabs.Tabs.Add(SRes(@SGlossaryWord));
-  FTabs.Tabs.Add(SRes(@SPhraseText));
-  FPage := TPanel.Create(Dialog);
-  FPage.Parent := Dialog;
-  FPage.SetBounds(0, 8 + TabsHeight, Dialog.ClientWidth, Dialog.ClientHeight - 44 - 8 - TabsHeight);
+  FTabs.Align := alClient;
+  FTabs.AlignWithMargins := True;
+  FTabs.Margins.SetBounds(Side, 8, Side, 12);
+  FTabs.Options := [];
+  FTabs.TabCloseStyle := tcsNone;
+  FTabs.ShowBorder := True;
+  FTabs.ContentBorderEdges := [beLeft, beRight, beBottom];
+  FTabs.ContentPadding.SetBounds(12, 12, 12, 12);
+  var TermsPage := FTabs.AddTab(SRes(@SGlossaryWord));
+  var Page := FTabs.AddTab(SRes(@SPhraseText));
 
-  FSearch := TEdit.Create(Dialog);
-  FSearch.Parent := FPage;
-  FSearch.TextHint := SRes(@SLanguageEditorSearch);
-  FSearch.SetBounds(Side, Side, Width - 2 * 158, 26);
-  FDomain := TComboBox.Create(Dialog);
-  FDomain.Parent := FPage;
-  FDomain.Style := csDropDownList;
-  FDomain.SetBounds(Dialog.ClientWidth - Side - 150 - 158, Side, 150, 26);
-  FTone := TComboBox.Create(Dialog);
-  FTone.Parent := FPage;
-  FTone.Style := csDropDownList;
-  FTone.SetBounds(Dialog.ClientWidth - Side - 150, Side, 150, 26);
+  var Top := SearchRow(Page, FSearch);
+  FTone := RowCombo(Top);
+  FDomain := RowCombo(Top);
 
   { the domains there are phrases of; the project's own first }
   FDomain.Items.Add(SRes(@SLanguageEditorAllTexts));
@@ -133,7 +128,6 @@ begin
     if Assigned(Glossary) and SameText(Glossary.Tone, Tones[I]) then
       FTone.ItemIndex := I;
 
-  var Bar := Shell.DialogBar(Dialog);
   FInsert := BarButton(Bar, SRes(@SPhraseInsert), Side, nil);
   FInsert.ModalResult := mrOk;
   FInsert.Default := True;
@@ -146,21 +140,25 @@ begin
   FToProject := BarButton(Bar, SRes(@SPhraseSetTone), FCopy.Left + FCopy.Width + 8, procedure begin ToneToProject; end);
   var Close := BarButton(Bar, SRes(@SDialogClose), 0, nil);
   Close.Left := Dialog.ClientWidth - Side - Close.Width;
+  Close.Anchors := [akTop, akRight];
   Close.ModalResult := mrCancel;
   Close.Cancel := True;
 
   { what is put in a source, below the list }
   FCode := TEdit.Create(Dialog);
-  FCode.Parent := FPage;
+  FCode.Parent := Page;
   FCode.ReadOnly := True;
-  FCode.SetBounds(Side, FPage.Height - Side - 26, Width, 26);
+  FCode.Height := 26;
+  FCode.Align := alBottom;
+  FCode.AlignWithMargins := True;
+  FCode.Margins.SetBounds(0, 8, 0, 0);
   FList := TListView.Create(Dialog);
-  FList.Parent := FPage;
+  FList.Parent := Page;
+  FList.Align := alClient;
   FList.ViewStyle := lvsReport;
-  FList.Columns.Add(SRes(@SPhraseText), 400);
-  FList.Columns.Add(SRes(@SPhraseUsage), 180);
-  FList.Columns.Add(SRes(@SPhraseDomain), 90);
-  FList.SetBounds(Side, Side + 26 + 8, Width, FCode.Top - 8 - (Side + 26 + 8));
+  FList.Columns.Add(SRes(@SPhraseText), 600);
+  FList.Columns.Add(SRes(@SPhraseUsage), 270);
+  FList.Columns.Add(SRes(@SPhraseDomain), 130);
 
   FSearch.OnChange := ToolButtonHandler(procedure begin Fill; end);
   FDomain.OnChange := ToolButtonHandler(procedure begin Fill; end);
@@ -172,14 +170,18 @@ begin
         Dialog.ModalResult := mrOk;
     end);
   Fill;
-  FTerms := TGlossaryPage.Create(Shell, Dialog, Bar, FPage.BoundsRect);
-  FTabs.OnChange := ToolButtonHandler(procedure begin ShowPage; end);
+  FTerms := TGlossaryPage.Create(Shell, Dialog, Bar, TermsPage);
+  FTabs.OnTabChange := TabChanged;
+end;
+
+procedure TPhraseWindow.TabChanged(ASender: TObject; AIndex: Integer);
+begin
+  ShowPage;
 end;
 
 procedure TPhraseWindow.ShowPage;
 begin
-  var OnTerms := FTabs.TabIndex = 0;
-  FPage.Visible := not OnTerms;
+  var OnTerms := FTabs.ActiveTabIndex = 0;
   FInsert.Visible := not OnTerms;
   FCopy.Visible := not OnTerms;
   FToProject.Visible := not OnTerms;
