@@ -6,6 +6,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.Json,
   fpcunit,
   testregistry,
   TestChk,
@@ -23,6 +24,8 @@ type
     procedure Drives_SystemDriveReady;
     procedure Session_HasComputerAndUser;
     procedure EveryList_Answers;
+    procedure ToJson_LeavesOutWhoItIs;
+    procedure ToJson_PersonalAndParts;
   end;
 
 implementation
@@ -121,6 +124,48 @@ begin
   var Missing: string := ExtractFilePath(ParamStr(0)) + 'no-such-file.exe';
   Chk.IsTrue(GetFileVersion(Missing) = Cardinal(-1), 'a Unicode name');
   Chk.IsTrue(GetFileVersion(AnsiString(Missing)) = Cardinal(-1), 'an Ansi name');
+end;
+
+procedure TSysInfoTests.ToJson_LeavesOutWhoItIs;
+begin
+  var Text := TSysInfo.ToJson;
+  var Json := TJsonObject.Parse(Text) as TJsonObject;
+  try
+    Chk.AreEqual(Integer(TSysInfo.OS.BuildNumber), StrToInt(Json.O['os'].S['version'].Split(['.'])[2]));
+    Chk.IsTrue(Json.A['omitted'].Count > 10);
+    Chk.IsFalse(Json.O['session'].Contains('user'));
+    Chk.IsTrue(Json.A['programs'].Count > 0);
+  finally
+    Json.Free;
+  end;
+
+  { not anywhere in it, whatever the field }
+  var Session := TSysInfo.Session;
+  var Machine := TSysInfo.Machine;
+  var Secrets: TArray<string> := [Session.ComputerName, Machine.Uuid];
+  for var Adapter in TSysInfo.NetAdapters do
+    Secrets := Secrets + [Adapter.MacAddress] + Adapter.IpAddresses;
+  for var Disk in TSysInfo.StorageDevices do
+    Secrets := Secrets + [Disk.SerialNumber];
+  for var Secret in Secrets do
+  begin
+    if Secret.Length > 5 then
+      Chk.IsFalse(Text.ToUpper.Contains('"' + Secret.ToUpper + '"'), Secret);
+  end;
+  Chk.IsFalse(Text.ToUpper.Contains('\\USERS\\'), 'a folder of the user');
+end;
+
+procedure TSysInfoTests.ToJson_PersonalAndParts;
+begin
+  var Json := TJsonObject.Parse(TSysInfo.ToJson([sipSession, sipNetwork], True)) as TJsonObject;
+  try
+    Chk.AreEqual(TSysInfo.Session.UserName, Json.O['session'].S['user']);
+    Chk.IsFalse(Json.Contains('omitted'));
+    Chk.IsFalse(Json.Contains('os'));
+    Chk.IsTrue(Json.A['network'].Count > 0);
+  finally
+    Json.Free;
+  end;
 end;
 
 initialization

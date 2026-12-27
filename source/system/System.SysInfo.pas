@@ -328,6 +328,24 @@ type
     KernelNonPagedBytes: UInt64;
   end;
 
+  /// <summary><see cref="TSysInfo.ToJson"/> 에 넣을 것.</summary>
+  TSysInfoPart = (
+    sipOS,
+    sipMachine,
+    sipCpu,
+    sipMemory,
+    sipDisplay,
+    sipStorage,
+    sipNetwork,
+    sipPrinters,
+    sipDevices,
+    sipPrograms,
+    sipPower,
+    sipSession,
+    sipPerformance
+  );
+  TSysInfoParts = set of TSysInfoPart;
+
   /// <summary>
   ///   시스템 정보를 읽습니다. 모두 클래스 메서드이고 인스턴스를 만들지 않습니다.
   /// </summary>
@@ -405,6 +423,17 @@ type
     /// <summary>지금 부하. CPU 사용률은 <b>직전 호출과의 차이</b>로 잽니다.</summary>
     /// <remarks>주의: 첫 호출은 기준점만 잡고 <c>CpuUsagePercent</c> 가 0 이다.</remarks>
     class function Performance: TPerformanceInfo; static;
+
+    /// <summary>한꺼번에 JSON 글로. 지원을 요청할 때 붙이는 자료로 쓴다.</summary>
+    /// <param name="AParts">넣을 것. 장치와 설치된 프로그램이 가장 크고 느리다.</param>
+    /// <param name="APersonal">사람이나 PC 를 알아볼 수 있는 것도 넣는다.</param>
+    /// <remarks>
+    ///   <para>기본으로 빼는 것: 일련번호와 UUID, 사용자와 PC 와 도메인의 이름, 등록한 사람, IP 와 MAC 주소, 프린터와
+    ///   볼륨과 네트워크 연결에 붙인 이름, 장치에 붙인 이름과 블루투스 주소, 프로그램이 설치된 폴더. 뺀 항목의 이름은 <c>omitted</c> 에 적힌다.</para>
+    ///   <para>주의: 이름의 목록을 정해 빼는 것이라 남은 글(설치된 프로그램의 이름 등)에 무엇이 들었는지까지는 모른다. 보내기
+    ///   전에 사용자에게 보여 주는 것이 좋다.</para>
+    /// </remarks>
+    class function ToJson(AParts: TSysInfoParts = [Low(TSysInfoPart)..High(TSysInfoPart)]; APersonal: Boolean = False): string; static;
   end;
 
 implementation
@@ -413,6 +442,7 @@ implementation
 uses
   System.Math,
   System.DateUtils,
+  System.Json,
   System.Generics.Collections,
   Winapi.IpTypes,
   Winapi.IpHlpApi,
@@ -2088,6 +2118,407 @@ begin
   FLastIdle := LNowIdle;
   FLastKernel := LNowKernel;
   FLastUser := LNowUser;
+end;
+{$ENDREGION}
+
+{$REGION 'TSysInfo — JSON'}
+type
+  { 지금 있는 정보를 JSON 으로 옮긴다. 새 필드가 저절로 섞이지 않게 하나씩 적는다. }
+  TSysInfoWriter = class
+  strict private
+    FOmitted: TStringList;
+    FPersonal: Boolean;
+    FRoot: TJsonObject;
+    procedure Personal(ATarget: TJsonObject; const APath, AName, AValue: string); overload;
+    procedure Personal(ATarget: TJsonObject; const APath, AName: string; const AValues: TArray<string>); overload;
+    procedure WriteCpu;
+    procedure WriteDevices;
+    procedure WriteDisplay;
+    procedure WriteMachine;
+    procedure WriteMemory;
+    procedure WriteNetwork;
+    procedure WriteOS;
+    procedure WritePerformance;
+    procedure WritePower;
+    procedure WritePrinters;
+    procedure WritePrograms;
+    procedure WriteSession;
+    procedure WriteStorage;
+  public
+    constructor Create(APersonal: Boolean);
+    destructor Destroy; override;
+
+    procedure Write(APart: TSysInfoPart);
+    function  Text: string;
+  end;
+
+constructor TSysInfoWriter.Create(APersonal: Boolean);
+begin
+  inherited Create;
+  FPersonal := APersonal;
+  FOmitted := TStringList.Create;
+  FRoot := TJsonObject.Create;
+  FRoot.S['createdAt'] := DateToISO8601(Now, False);
+end;
+
+destructor TSysInfoWriter.Destroy;
+begin
+  FRoot.Free;
+  FOmitted.Free;
+  inherited;
+end;
+
+procedure TSysInfoWriter.Personal(ATarget: TJsonObject; const APath, AName, AValue: string);
+begin
+  if FPersonal then
+    ATarget.S[AName] := AValue
+  else if FOmitted.IndexOf(APath + '.' + AName) < 0 then
+    FOmitted.Add(APath + '.' + AName);
+end;
+
+procedure TSysInfoWriter.Personal(ATarget: TJsonObject; const APath, AName: string; const AValues: TArray<string>);
+begin
+  if not FPersonal then
+  begin
+    Personal(ATarget, APath, AName, '');
+    Exit;
+  end;
+  var Items := ATarget.A[AName];
+  for var Text in AValues do
+    Items.Add(Text);
+end;
+
+function TSysInfoWriter.Text: string;
+begin
+  if not FPersonal then
+  begin
+    var Items := FRoot.A['omitted'];
+    for var Name in FOmitted do
+      Items.Add(Name);
+  end;
+  Result := FRoot.ToJSON(False);
+end;
+
+procedure TSysInfoWriter.Write(APart: TSysInfoPart);
+begin
+  case APart of
+    sipOS: WriteOS;
+    sipMachine: WriteMachine;
+    sipCpu: WriteCpu;
+    sipMemory: WriteMemory;
+    sipDisplay: WriteDisplay;
+    sipStorage: WriteStorage;
+    sipNetwork: WriteNetwork;
+    sipPrinters: WritePrinters;
+    sipDevices: WriteDevices;
+    sipPrograms: WritePrograms;
+    sipPower: WritePower;
+    sipSession: WriteSession;
+    sipPerformance: WritePerformance;
+  end;
+end;
+
+procedure TSysInfoWriter.WriteCpu;
+const
+  ARCHS: array[TCpuArch] of string = ('unknown', 'x86', 'x64', 'arm', 'arm64');
+begin
+  var Info := TSysInfo.Cpu;
+  var Target := FRoot.O['cpu'];
+  Target.S['name'] := Info.Name;
+  Target.S['vendor'] := Info.Vendor;
+  Target.S['identifier'] := Info.Identifier;
+  Target.S['arch'] := ARCHS[Info.Arch];
+  Target.L['mhz'] := Info.MHz;
+  Target.L['sockets'] := Info.Sockets;
+  Target.L['cores'] := Info.PhysicalCores;
+  Target.L['logical'] := Info.LogicalCount;
+  Target.L['l1Kb'] := Info.L1CacheKb;
+  Target.L['l2Kb'] := Info.L2CacheKb;
+  Target.L['l3Kb'] := Info.L3CacheKb;
+end;
+
+procedure TSysInfoWriter.WriteDevices;
+begin
+  var Items := FRoot.A['devices'];
+  for var Info in TSysInfo.Devices do
+  begin
+    var Target := Items.AddObject;
+    Target.S['class'] := Info.ClassName;
+    Target.S['description'] := Info.Description;
+    Target.S['manufacturer'] := Info.Manufacturer;
+    { 블루투스 장치의 것에는 그 장치의 주소가 든다 }
+    if Info.HardwareId.StartsWith('BTH', True) then
+      Personal(Target, 'devices', 'hardwareId(Bluetooth)', Info.HardwareId)
+    else
+      Target.S['hardwareId'] := Info.HardwareId;
+    Target.B['problem'] := Info.HasProblem;
+    { 블루투스 장치에는 "홍길동의 iPhone" 같은 이름이 있다 }
+    Personal(Target, 'devices', 'friendlyName', Info.FriendlyName);
+  end;
+end;
+
+procedure TSysInfoWriter.WriteDisplay;
+begin
+  var Items := FRoot.A['displays'];
+  for var Info in TSysInfo.Displays do
+  begin
+    var Target := Items.AddObject;
+    Target.S['device'] := Info.DeviceName;
+    Target.S['adapter'] := Info.AdapterName;
+    Target.B['primary'] := Info.IsPrimary;
+    Target.L['width'] := Info.Width;
+    Target.L['height'] := Info.Height;
+    Target.L['refreshHz'] := Info.RefreshHz;
+    Target.L['bitsPerPixel'] := Info.BitsPerPixel;
+  end;
+
+  Items := FRoot.A['gpus'];
+  for var Info in TSysInfo.Gpus do
+  begin
+    var Target := Items.AddObject;
+    Target.S['description'] := Info.Description;
+    Target.L['vendorId'] := Info.VendorId;
+    Target.L['deviceId'] := Info.DeviceId;
+    Target.U['dedicatedVideoMemory'] := Info.DedicatedVideoMemory;
+    Target.U['sharedSystemMemory'] := Info.SharedSystemMemory;
+    Target.B['software'] := Info.IsSoftware;
+  end;
+
+  Items := FRoot.A['monitors'];
+  for var Info in TSysInfo.Monitors do
+  begin
+    var Target := Items.AddObject;
+    Target.S['name'] := Info.Name;
+    Target.S['manufacturer'] := Info.ManufacturerCode;
+    Target.S['product'] := Info.ProductCode;
+    Target.L['year'] := Info.ManufactureYear;
+    Target.L['widthMm'] := Info.WidthMm;
+    Target.L['heightMm'] := Info.HeightMm;
+    Personal(Target, 'monitors', 'serialNumber', Info.SerialNumber);
+  end;
+end;
+
+procedure TSysInfoWriter.WriteMachine;
+begin
+  var Info := TSysInfo.Machine;
+  var Target := FRoot.O['machine'];
+  Target.S['manufacturer'] := Info.Manufacturer;
+  Target.S['model'] := Info.Model;
+  Target.S['version'] := Info.Version;
+  Target.S['sku'] := Info.Sku;
+  Target.S['family'] := Info.Family;
+  Target.S['boardManufacturer'] := Info.BoardManufacturer;
+  Target.S['boardProduct'] := Info.BoardProduct;
+  Target.S['chassis'] := Info.ChassisType;
+  Target.S['biosVendor'] := Info.BiosVendor;
+  Target.S['biosVersion'] := Info.BiosVersion;
+  Target.S['biosDate'] := Info.BiosDate;
+  Target.S['smbios'] := Info.SmbiosVersion;
+  Personal(Target, 'machine', 'serialNumber', Info.SerialNumber);
+  Personal(Target, 'machine', 'uuid', Info.Uuid);
+  Personal(Target, 'machine', 'boardSerial', Info.BoardSerial);
+end;
+
+procedure TSysInfoWriter.WriteMemory;
+begin
+  var Info := TSysInfo.Memory;
+  var Target := FRoot.O['memory'];
+  Target.U['installed'] := Info.InstalledPhysical;
+  Target.U['total'] := Info.TotalPhysical;
+  Target.U['available'] := Info.AvailPhysical;
+  Target.U['pageFileTotal'] := Info.TotalPageFile;
+  Target.U['pageFileAvailable'] := Info.AvailPageFile;
+  Target.L['loadPercent'] := Info.LoadPercent;
+
+  var Items := Target.A['modules'];
+  for var Module in Info.Modules do
+  begin
+    var Slot := Items.AddObject;
+    Slot.S['locator'] := Module.Locator;
+    Slot.S['bank'] := Module.BankLocator;
+    Slot.S['manufacturer'] := Module.Manufacturer;
+    Slot.S['partNumber'] := Module.PartNumber;
+    Slot.S['type'] := Module.MemoryType;
+    Slot.S['formFactor'] := Module.FormFactor;
+    Slot.L['sizeMb'] := Module.SizeMb;
+    Slot.L['speedMts'] := Module.SpeedMts;
+    Personal(Slot, 'memory.modules', 'serialNumber', Module.SerialNumber);
+  end;
+end;
+
+procedure TSysInfoWriter.WriteNetwork;
+begin
+  var Items := FRoot.A['network'];
+  for var Info in TSysInfo.NetAdapters do
+  begin
+    var Target := Items.AddObject;
+    { VPN 처럼 사람이 붙인 이름일 수 있다 }
+    Personal(Target, 'network', 'name', Info.FriendlyName);
+    Target.S['description'] := Info.Description;
+    Target.L['type'] := Info.IfType;
+    Target.B['up'] := Info.IsUp;
+    Target.B['loopback'] := Info.IsLoopback;
+    Target.L['mtu'] := Info.Mtu;
+    Target.U['transmitBps'] := Info.TransmitSpeedBps;
+    Target.U['receiveBps'] := Info.ReceiveSpeedBps;
+    Target.L['addressCount'] := Length(Info.IpAddresses);
+    Target.L['gatewayCount'] := Length(Info.Gateways);
+    Personal(Target, 'network', 'macAddress', Info.MacAddress);
+    Personal(Target, 'network', 'addresses', Info.IpAddresses);
+    Personal(Target, 'network', 'gateways', Info.Gateways);
+    Personal(Target, 'network', 'dnsServers', Info.DnsServers);
+    Personal(Target, 'network', 'dnsSuffix', Info.DnsSuffix);
+  end;
+end;
+
+procedure TSysInfoWriter.WriteOS;
+const
+  FIRMWARES: array[TFirmwareType] of string = ('unknown', 'bios', 'uefi');
+begin
+  var Info := TSysInfo.OS;
+  var Target := FRoot.O['os'];
+  Target.S['product'] := Info.ProductName;
+  Target.S['version'] := Info.VersionText;
+  Target.S['displayVersion'] := Info.DisplayVersion;
+  Target.S['edition'] := Info.EditionId;
+  { 제품 이름은 Windows 11 에서도 "Windows 10" 이다 }
+  Target.B['windows11'] := Info.IsWindows11;
+  Target.B['server'] := Info.IsServer;
+  Target.B['x64'] := Info.Is64Bit;
+  Target.S['firmware'] := FIRMWARES[Info.Firmware];
+  Target.B['secureBoot'] := Info.SecureBoot;
+  if Info.InstallDate > 0 then
+    Target.S['installed'] := DateToISO8601(Info.InstallDate, False);
+  Target.U['uptimeMs'] := Info.UptimeMs;
+  Personal(Target, 'os', 'registeredOwner', Info.RegisteredOwner);
+  Personal(Target, 'os', 'registeredOrganization', Info.RegisteredOrganization);
+end;
+
+procedure TSysInfoWriter.WritePerformance;
+begin
+  var Info := TSysInfo.Performance;
+  var Target := FRoot.O['performance'];
+  Target.L['processes'] := Info.ProcessCount;
+  Target.L['threads'] := Info.ThreadCount;
+  Target.L['handles'] := Info.HandleCount;
+  Target.U['commitTotal'] := Info.CommitTotalBytes;
+  Target.U['commitLimit'] := Info.CommitLimitBytes;
+  Target.U['kernelPaged'] := Info.KernelPagedBytes;
+  Target.U['kernelNonPaged'] := Info.KernelNonPagedBytes;
+end;
+
+procedure TSysInfoWriter.WritePower;
+begin
+  var Info := TSysInfo.Power;
+  var Target := FRoot.O['power'];
+  Target.B['acPower'] := Info.OnAcPower;
+  Target.B['battery'] := Info.HasBattery;
+  if Info.HasBattery then
+  begin
+    Target.I['batteryPercent'] := Info.BatteryPercent;
+    Target.B['charging'] := Info.IsCharging;
+  end;
+  Target.B['saver'] := Info.IsSaverOn;
+end;
+
+procedure TSysInfoWriter.WritePrinters;
+begin
+  var Items := FRoot.A['printers'];
+  for var Info in TSysInfo.Printers do
+  begin
+    var Target := Items.AddObject;
+    Target.S['driver'] := Info.DriverName;
+    Target.B['default'] := Info.IsDefault;
+    Target.B['network'] := Info.IsNetwork;
+    Target.B['shared'] := Info.IsShared;
+    Target.L['jobs'] := Info.JobCount;
+    Target.S['status'] := Info.StatusText;
+    { 이름과 포트에는 사람, 서버, 주소가 든다 }
+    Personal(Target, 'printers', 'name', Info.Name);
+    Personal(Target, 'printers', 'port', Info.PortName);
+    Personal(Target, 'printers', 'location', Info.Location);
+    Personal(Target, 'printers', 'comment', Info.Comment);
+  end;
+end;
+
+procedure TSysInfoWriter.WritePrograms;
+begin
+  var Items := FRoot.A['programs'];
+  for var Info in TSysInfo.InstalledPrograms do
+  begin
+    var Target := Items.AddObject;
+    Target.S['name'] := Info.DisplayName;
+    Target.S['version'] := Info.DisplayVersion;
+    Target.S['publisher'] := Info.Publisher;
+    Target.S['installed'] := Info.InstallDate;
+    Target.B['perUser'] := Info.IsPerUser;
+    Target.B['x86'] := Info.Is32BitOn64;
+    { 사용자 폴더의 이름이 든다 }
+    Personal(Target, 'programs', 'folder', Info.InstallLocation);
+  end;
+end;
+
+procedure TSysInfoWriter.WriteSession;
+begin
+  var Info := TSysInfo.Session;
+  var Target := FRoot.O['session'];
+  Target.S['locale'] := Info.LocaleName;
+  Target.S['timeZone'] := Info.TimeZoneName;
+  Target.I['timeZoneBias'] := Info.TimeZoneBiasMinutes;
+  Target.B['remote'] := Info.IsRemoteSession;
+  Target.B['elevated'] := Info.IsElevated;
+  Personal(Target, 'session', 'computer', Info.ComputerName);
+  Personal(Target, 'session', 'dnsDomain', Info.DnsDomain);
+  Personal(Target, 'session', 'user', Info.UserName);
+  Personal(Target, 'session', 'userDomain', Info.UserDomain);
+end;
+
+procedure TSysInfoWriter.WriteStorage;
+const
+  KINDS: array[TDriveKind] of string = ('unknown', 'noRoot', 'removable', 'fixed', 'remote', 'cdrom', 'ramDisk');
+begin
+  var Items := FRoot.A['drives'];
+  for var Info in TSysInfo.Drives do
+  begin
+    var Target := Items.AddObject;
+    Target.S['root'] := Info.Root;
+    Target.S['kind'] := KINDS[Info.Kind];
+    Target.B['ready'] := Info.IsReady;
+    if Info.IsReady then
+    begin
+      Target.S['fileSystem'] := Info.FileSystem;
+      Target.U['total'] := Info.TotalBytes;
+      Target.U['free'] := Info.FreeBytes;
+    end;
+    Personal(Target, 'drives', 'volumeName', Info.VolumeName);
+    Personal(Target, 'drives', 'serialNumber', IntToHex(Info.SerialNumber, 8));
+  end;
+
+  Items := FRoot.A['disks'];
+  for var Info in TSysInfo.StorageDevices do
+  begin
+    var Target := Items.AddObject;
+    Target.L['number'] := Info.Index;
+    Target.S['vendor'] := Info.VendorId;
+    Target.S['product'] := Info.ProductId;
+    Target.S['revision'] := Info.ProductRevision;
+    Target.S['bus'] := Info.BusType;
+    Target.U['size'] := Info.SizeBytes;
+    Target.B['removable'] := Info.IsRemovable;
+    Personal(Target, 'disks', 'serialNumber', Info.SerialNumber);
+  end;
+end;
+
+class function TSysInfo.ToJson(AParts: TSysInfoParts; APersonal: Boolean): string;
+begin
+  var Writer := TSysInfoWriter.Create(APersonal);
+  try
+    for var Part in AParts do
+      Writer.Write(Part);
+    Result := Writer.Text;
+  finally
+    Writer.Free;
+  end;
 end;
 {$ENDREGION}
 
