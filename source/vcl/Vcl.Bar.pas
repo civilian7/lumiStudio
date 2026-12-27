@@ -1058,6 +1058,10 @@ type
   ///   <c>AutoHotkeys := maManual</c> 이 그대로 되도록 받아서 간직할 뿐이다.
   /// </remarks>
   TMenuItemAutoFlag = (maAutomatic, maManual, maParent);
+  /// <summary>항목이 메뉴의 새 열을 시작하는지 — 델파이의 <c>TMenuBreak</c>.</summary>
+  /// <remarks><c>mbBreak</c> 는 새 열, <c>mbBarBreak</c> 는 세로줄을 그은 새 열이다.</remarks>
+  TMenuBreak = (mbNone, mbBreak, mbBarBreak);
+
   /// <summary>메뉴 자신(<c>TPopupMenu</c>·<c>TMenuBar</c>)이 갖는 <see cref="TMenuItemAutoFlag"/> 범위.</summary>
   TMenuAutoFlag = maAutomatic..maManual;
 
@@ -1085,6 +1089,7 @@ type
     FBitmap: TBitmap;
     FItems: TMenuItems;
     FAutoHotkeys: TMenuItemAutoFlag;
+    FBreak: TMenuBreak;
     FHelpContext: THelpContext;
     FLangKey: string;
     FMenuId: string;
@@ -1107,6 +1112,8 @@ type
     { 런타임 }
     FBounds: TRect;
     FState: TBarItemStates;
+    function  GetSubItem(AIndex: Integer): TMenuItem;
+    procedure SetBreak(AValue: TMenuBreak);
     procedure SetColor(AValue: TColor);
     procedure SetControlHeight(AValue: Integer);
     procedure SetDefault(AValue: Boolean);
@@ -1256,6 +1263,8 @@ type
     ///   이름으로 자손 아이템을 재귀 검색합니다.
     /// </summary>
     function FindByName(const AName: string): TMenuItem;
+    /// <summary>하위 항목 하나 — 델파이처럼 이름 없이 <c>Item[0]</c> 으로 쓴다(<c>Item.Items[0]</c> 와 같다).</summary>
+    property SubItems[AIndex: Integer]: TMenuItem read GetSubItem; default;
     /// <summary>하위 항목 수 — 델파이 <c>TMenuItem.Count</c>(<c>Items.Count</c> 와 같다).</summary>
     function Count: Integer;
     /// <summary>이미 만든 항목을 하위 항목의 끝에 붙인다 — 델파이 <c>TMenuItem.Add(Item)</c>.</summary>
@@ -1350,6 +1359,9 @@ type
     ///   이 경우 메뉴바를 <c>Align</c> 등으로 원하는 폭에 맞춰 두십시오.
     /// </summary>
     property RightAligned: Boolean read FRightAligned write SetRightAligned default False;
+    /// <summary>이 항목부터 메뉴의 새 열을 시작한다(델파이의 <c>Break</c>). 긴 메뉴를 여러 열로 나눌 때 쓴다.</summary>
+    /// <remarks>주의: 펼친 메뉴(팝업·하위 메뉴)에서만 듣는다. 메뉴 줄에 늘어선 맨 위 항목은 한 줄로 남는다.</remarks>
+    property Break: TMenuBreak read FBreak write SetBreak default mbNone;
     /// <summary>
     ///   항목 고유 색. <c>clNone</c>(기본)이면 테마 색을 그대로 씁니다.
     /// </summary>
@@ -4033,6 +4045,15 @@ begin
   end;
 end;
 
+procedure TMenuItem.SetBreak(AValue: TMenuBreak);
+begin
+  if FBreak <> AValue then
+  begin
+    FBreak := AValue;
+    Changed(True);
+  end;
+end;
+
 procedure TMenuItem.SetRightAligned(AValue: Boolean);
 begin
   if FRightAligned <> AValue then
@@ -4678,6 +4699,11 @@ end;
 function TMenuItems.IndexOf(AItem: TMenuItem): Integer;
 begin
   Result := if Assigned(AItem) and (AItem.Collection = Self) then AItem.Index else -1;
+end;
+
+function TMenuItem.GetSubItem(AIndex: Integer): TMenuItem;
+begin
+  Result := FItems[AIndex];
 end;
 
 function TMenuItem.Count: Integer;

@@ -134,6 +134,9 @@ Delphi's parameters. `Menu.Items.Add(NewItem('Open', TextToShortCut('Ctrl+O'), F
 as before. `NewMenu` returns a `TMenuBar`, already on the form it is given. `NewPopupMenu` takes only `paLeft` with
 `AutoPopup` on, and raises an `EArgumentException` for anything else.
 
+`Item[0]` is the first item below `Item`. `Break` (`mbBreak`, `mbBarBreak`) starts a new column of an open menu; on
+the items of a menu bar it has no effect. There is no `Handle`: a menu here is no `HMENU`.
+
 ## Combo boxes that the application draws
 
 `Style` takes `csOwnerDrawFixed` and `csOwnerDrawVariable`. In a form file they are written `cbsOwnerDrawFixed` and

@@ -18,7 +18,13 @@ type
   TMenuItems = Vcl.Bar.TMenuItems;
   TPopupMenu = Vcl.Bar.TPopupMenu;
   TMenuBar = Vcl.Bar.TMenuBar;
+  TMenuBreak = Vcl.Bar.TMenuBreak;
   TPopupAlignment = (paLeft, paRight, paCenter);
+
+const
+  mbNone = Vcl.Bar.mbNone;
+  mbBreak = Vcl.Bar.mbBreak;
+  mbBarBreak = Vcl.Bar.mbBarBreak;
 
 { An item of no menu yet: add it to one (Items.Add), which owns it from then on - before that it is the caller's to free.
   Delphi's parameters; HelpCtx is kept, as TMenuItem.HelpContext is. }

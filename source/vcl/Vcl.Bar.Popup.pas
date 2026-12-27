@@ -144,6 +144,14 @@ const
   CM_SCUIA_EXPAND = WM_APP + 220;
 
 type
+  /// <summary>메뉴의 한 열 — <c>TMenuItem.Break</c> 가 없으면 하나뿐이다.</summary>
+  TMenuColumn = record
+    First: Integer;           // 이 열의 첫 항목
+    Left, Width: Integer;
+    ShortcutWidth: Integer;
+    Line: Boolean;            // 앞 열과의 사이에 세로줄(mbBarBreak)
+  end;
+
   /// <summary>
   ///   팝업 메뉴 윈도우 (borderless form)
   /// </summary>
@@ -191,7 +199,7 @@ type
     FWheelRem: Integer;
     FTotalHeight: Integer;
     FMaxHeight: Integer;
-    FMaxShortcutWidth: Integer;
+    FColumns: TArray<TMenuColumn>;
     FNeedScroll: Boolean;
 
     procedure DoLayout;
@@ -242,7 +250,13 @@ type
     function  FindToolItemAt(AX, AY: Integer): Integer;
     function  ToolbarHasCaptions: Boolean;
     function  ToolbarHeight: Integer;
+    { the columns of the menu (TMenuItem.Break), measured into FColumns: one, the whole menu, when no item breaks }
     function  CalcMenuWidth: Integer;
+    { the width of the items AFirst..ALast, by the widest of each part }
+    function  ItemsWidth(AFirst, ALast: Integer; out AShortcutWidth: Integer): Integer;
+    function  ColumnOf(AIndex: Integer): Integer;
+    { the item beside AIndex in the next (1) or previous (-1) column, the nearest that can be chosen; -1 none }
+    function  ItemBeside(AIndex, ADelta: Integer): Integer;
     function  CalcMenuHeight: Integer;
     function  IsVisibleItem(AIndex: Integer): Boolean;
     procedure OpenSubmenu(AIndex: Integer);
@@ -688,6 +702,73 @@ end;
 
 function TPopupWindow.CalcMenuWidth: Integer;
 begin
+  var First := Default(TMenuColumn);
+  FColumns := [First];
+  var Started := False;
+  for var I := 0 to FItems.Count - 1 do
+  begin
+    if not IsVisibleItem(I) then
+      Continue;
+    { the first item begins the first column whether it breaks or not }
+    if Started and (FItems[I].Break <> mbNone) then
+    begin
+      var Column := Default(TMenuColumn);
+      Column.First := I;
+      Column.Line := FItems[I].Break = mbBarBreak;
+      FColumns := FColumns + [Column];
+    end;
+    Started := True;
+  end;
+
+  Result := 0;
+  for var I := 0 to High(FColumns) do
+  begin
+    if FColumns[I].Line then
+      Result := Result + Sc(CBarPopupSepH);
+    var Last := if I < High(FColumns) then FColumns[I + 1].First - 1 else FItems.Count - 1;
+    FColumns[I].Left := Result;
+    FColumns[I].Width := ItemsWidth(FColumns[I].First, Last, FColumns[I].ShortcutWidth);
+    Result := Result + FColumns[I].Width;
+  end;
+
+  if Result < Sc(MenuMetrics.MinWidth) then
+    Result := Sc(MenuMetrics.MinWidth);
+end;
+
+function TPopupWindow.ColumnOf(AIndex: Integer): Integer;
+begin
+  Result := High(FColumns);
+  while (Result > 0) and (FColumns[Result].First > AIndex) do
+    Dec(Result);
+end;
+
+function TPopupWindow.ItemBeside(AIndex, ADelta: Integer): Integer;
+begin
+  Result := -1;
+  if AIndex < 0 then
+    Exit;
+  var Target := ColumnOf(AIndex) + ADelta;
+  if (Target < 0) or (Target > High(FColumns)) then
+    Exit;
+  var Middle := FItems[AIndex].Bounds.CenterPoint.Y;
+  var Nearest := MaxInt;
+  for var I := FColumns[Target].First to FItems.Count - 1 do
+  begin
+    if ColumnOf(I) <> Target then
+      Break;
+    if FItems[I].IsSeparator or not FItems[I].Visible or not FItems[I].Enabled then
+      Continue;
+    var Distance := Abs(FItems[I].Bounds.CenterPoint.Y - Middle);
+    if Distance < Nearest then
+    begin
+      Nearest := Distance;
+      Result := I;
+    end;
+  end;
+end;
+
+function TPopupWindow.ItemsWidth(AFirst, ALast: Integer; out AShortcutWidth: Integer): Integer;
+begin
   var LMaxCaption := Sc(60);
   var LMaxShortcut := 0;
 
@@ -696,7 +777,7 @@ begin
     고르기 판이 첫 열만 보인다). 높이를 <c>ControlRowHeight</c> 가 컨트롤에게 묻듯 폭도 묻는다. }
   var LMaxControl := 0;
 
-  for var I := 0 to FItems.Count - 1 do
+  for var I := AFirst to ALast do
   begin
     if FItems[I].IsSeparator then
       Continue;
@@ -726,7 +807,7 @@ begin
     end;
   end;
 
-  FMaxShortcutWidth := LMaxShortcut;
+  AShortcutWidth := LMaxShortcut;
 
   { 주의: 여백은 TBarRenderer.DrawMenuItem 이 캔버스 배율(ScaledPx)로 올려 쓰는 값과 같아야 한다 —
     한쪽만 올리면 고배율에서 캡션이 말줄임되거나 키 캡이 캡션과 겹친다. }
@@ -751,9 +832,6 @@ begin
       Result := LNeeded;
     end;
   end;
-
-  if Result < Sc(MenuMetrics.MinWidth) then
-    Result := Sc(MenuMetrics.MinWidth);
 end;
 
 { 컨트롤 줄의 좌우 자리 — 폭을 재는 곳(CalcMenuWidth)과 앉히는 곳(DoLayout)이 함께 쓴다. }
@@ -851,17 +929,26 @@ function TPopupWindow.CalcMenuHeight: Integer;
 begin
   { 주의: 위아래 여백은 DoLayout 과 <b>같은 상수</b>를 써야 한다.
     값이 다르면 창이 콘텐츠보다 커져 마지막 항목 아래에 빈 띠가 남는다. }
-  Result := Sc(CBarPopupPadV) + ToolbarHeight;
+  var LRows := 0;     { the tallest column }
+  var LColumnRows := 0;
+  var LColumn := 0;
 
   for var I := 0 to FItems.Count - 1 do
   begin
     if not IsVisibleItem(I) then
       Continue;
 
-    Result := Result + MenuRowHeight(FItems[I]);
+    if ColumnOf(I) <> LColumn then
+    begin
+      LColumn := ColumnOf(I);
+      LColumnRows := 0;
+    end;
+
+    LColumnRows := LColumnRows + MenuRowHeight(FItems[I]);
+    LRows := Max(LRows, LColumnRows);
   end;
 
-  Result := Result + Sc(CBarPopupPadV);
+  Result := Sc(CBarPopupPadV) + ToolbarHeight + LRows + Sc(CBarPopupPadV);
 end;
 
 procedure TPopupWindow.DoLayout;
@@ -907,6 +994,7 @@ begin
     LTop := LTop + Sc(CScrollArrowH);
 
   LY := LTop - FScrollOffset;
+  var LColumn := 0;
   for var I := 0 to FItems.Count - 1 do
   begin
     LItem := FItems[I];
@@ -915,7 +1003,15 @@ begin
 
     LH := MenuRowHeight(LItem);
 
-    LItem.Bounds := Rect(1, LY, ClientWidth - 1, LY + LH);
+    if ColumnOf(I) <> LColumn then
+    begin
+      LColumn := ColumnOf(I);
+      LY := LTop - FScrollOffset;
+    end;
+
+    { the last column takes what is left of a window made wider (the tool bar line, the least width) }
+    LItem.Bounds := Rect(FColumns[LColumn].Left + 1, LY,
+      (if LColumn < High(FColumns) then FColumns[LColumn].Left + FColumns[LColumn].Width else ClientWidth) - 1, LY + LH);
 
     { 컨트롤 자리 — 팝업 창을 부모로 잡고 그 줄 안에 앉힌다. 좌우는 메뉴 텍스트가
       시작하는 거터 안쪽에 맞춘다(아이콘 자리를 침범하지 않는다). }
@@ -1905,7 +2001,7 @@ begin
 
         TBarRenderer.DrawMenuItem(FD2D, LItem.Bounds, LItem.State,
           LItem.Caption, LItem.Shortcut,
-          LItem.HasChildren, LItem.IsSeparator, FMaxShortcutWidth, CurrentPPI,
+          LItem.HasChildren, LItem.IsSeparator, FColumns[ColumnOf(I)].ShortcutWidth, CurrentPPI,
           FHotTrans.AlphaOf(I), LItem.SubCaption);
 
         { SVG 아이콘 / 색 견본 (D2D 세션 내부)
@@ -1949,6 +2045,11 @@ begin
           end;
         end;
       end;
+
+      for var LColumn in FColumns do
+        if LColumn.Line then
+          FD2D.DrawVLine(LColumn.Left - Sc(CBarPopupSepH) div 2 - 1, LClipTop + Sc(CBarPopupPadV),
+            LClipBottom - Sc(CBarPopupPadV), Theme('border'));
 
       FD2D.PopClip;
 
@@ -2369,6 +2470,14 @@ begin
         OpenSubmenu(FHotIndex);
       end
       else
+      if ItemBeside(FHotIndex, 1) >= 0 then
+      begin
+        { 여러 열로 나뉜 메뉴 — 옆 열로 }
+        GMenuOpenedByKey := False;
+        SetHotIndex(ItemBeside(FHotIndex, 1));
+        Invalidate;
+      end
+      else
       if GActiveMenuBar <> nil then
       begin
         { leaf 항목: 서브/루트 어느 레벨이든 오른쪽 인접 탑 메뉴로 전환.
@@ -2380,6 +2489,12 @@ begin
     end;
   VK_LEFT:
     begin
+      if ItemBeside(FHotIndex, -1) >= 0 then
+      begin
+        SetHotIndex(ItemBeside(FHotIndex, -1));
+        Invalidate;
+      end
+      else
       { 윈도우 표준: 하위 메뉴에서 ← 는 그 하위 메뉴를 닫고 상위 항목으로 돌아간다 — 왼쪽 탑 메뉴로
         넘어가는 것은 맨 위 팝업에서만이다. }
       if IsSubmenu then
