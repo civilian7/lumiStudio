@@ -5985,10 +5985,10 @@ end;
 
 { ---- lumi terms: the words of the Korean screens (Insight.Terms, LumiTerms) ---- }
 
-{ the .lang files below AFolder }
-procedure FindLanguageFiles(const AFolder: string; AFound: TStringList);
+{ the files like AMask below AFolder }
+procedure FindFilesBelow(const AFolder, AMask: string; AFound: TStringList);
 begin
-  for var Name in TDirectory.GetFiles(AFolder, '*.lang', TSearchOption.soAllDirectories) do
+  for var Name in TDirectory.GetFiles(AFolder, AMask, TSearchOption.soAllDirectories) do
   begin
     { (what is above AFolder does not count: a test's folder is in out) }
     var Below := '\' + LowerCase(Copy(Name, Length(IncludeTrailingPathDelimiter(AFolder)) + 1, MaxInt));
@@ -6216,7 +6216,8 @@ begin
     else
     begin
       FindSources(Target, True, Files);
-      FindLanguageFiles(Target, Files);
+      FindFilesBelow(Target, '*.lang', Files);
+      FindFilesBelow(Target, '*.form', Files);
       Files.Sort;
     end;
     var Reference: TTermReference := nil;
@@ -6233,10 +6234,10 @@ begin
         ChangedOnly, Reference, Texts, Glossaries) do
         if Hit.IsReference then
           AddDiag(Hit.FileName, Hit.Line, Hit.Column, 'hint', 'LUMI4101', Format('%s is "%s" in the reference list%s',
-            [Hit.Finding.English, Hit.Finding.Use, if Hit.Key <> '' then ' [' + Hit.Key + ']' else '']))
+            [Hit.Finding.English, Hit.Finding.Use, if Hit.Place <> '' then ' [' + Hit.Place + ']' else '']))
         else
           AddDiag(Hit.FileName, Hit.Line, Hit.Column, if Hit.Finding.Sure then 'error' else 'warning', 'LUMI4100',
-            Hit.Finding.Message + (if Hit.Key <> '' then ' [' + Hit.Key + ']' else ''));
+            Hit.Finding.Message + (if Hit.Place <> '' then ' [' + Hit.Place + ']' else ''));
       if WithUnused then
         for var Glossary in Glossaries do
           for var Item in Glossary.Ignored do

@@ -29,6 +29,8 @@ type
     FileName: string;
     Line, Column: Integer;
     Key: string;
+    { a form's: Button1.Caption }
+    Place: string;
     { from the reference list, not from the glossary }
     IsReference: Boolean;
     Finding: TTermFinding;
@@ -145,6 +147,7 @@ begin
         Hit.FileName := Name;
         Hit.Line := Text.Line;
         Hit.Key := Text.Key;
+        Hit.Place := if Text.Component <> '' then Text.Component + '.' + Text.Prop else Text.Key;
         if Assigned(Glossary) then
           for var Finding in Glossary.Check(Text.Text, Text.English) do
           begin

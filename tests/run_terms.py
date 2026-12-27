@@ -198,6 +198,59 @@ code, result = lumi('check', WORK)
 check(code != 0 and 'extends' in result['diagnostics'][0]['message'], 'extends: nothing else')
 WORK = WORK_ALL
 
+# a form file: what its screen shows, not its names, fields, SQL or data
+WORK = WORK_ALL / 'forms'
+write('terms.ko.json', json.dumps({'terms': [{'use': '단어', 'avoid': ['낱말']}, {'en': ['version'], 'use': '버전', 'avoid': ['판']}]}, ensure_ascii=False))
+write('Main.form', '''format 1
+
+form MainForm: TMainForm {
+  Caption = "낱말을 고르십시오"
+  낱말: TLabel {
+    Caption = "그 \\"낱말\\"과\\n낱말 // 낱말"
+    Hint = "새 판"
+  }
+  Query1: TQuery {
+    SQL = "select 낱말 from t"
+    Filter = "낱말 = 1"
+  }
+  Grid1: TDbGrid {
+    DataField = "낱말"
+    Columns = [
+      {
+        FieldName = "낱말"
+        Title = "낱말"
+        PickList = ["낱말", "글자"]
+      }
+    ]
+    FieldLabels = """
+      낱말=이름
+      id=낱말
+    """
+  }
+  Combo1: TComboBox {
+    Items = ["낱말", "가"]
+  }
+  Kept1: TLabel {
+    Caption = "낱말" // lumi:ignore LUMI4100 a quotation
+    // lumi:ignore LUMI4012, LUMI4100
+    Hint = "낱말"
+    Title = "낱말" // lumi:ignore LUMI4012
+  }
+  Broken: TLabel {
+    Caption = /* 낱말 = "낱말" */ "낱말"
+  }
+}
+''')
+code, result = lumi('check', WORK)
+places = [(d['line'], d['column'], d['message'][d['message'].index(' [') + 2:-1], d['severity']) for d in result['diagnostics']]
+check(code == 1 and places == [
+    (4, 14, 'MainForm.Caption', 'error'), (6, 20, '낱말.Caption', 'error'), (6, 27, '낱말.Caption', 'error'),
+    (6, 33, '낱말.Caption', 'error'), (7, 15, '낱말.Hint', 'warning'), (18, 18, 'Grid1.Columns[0].Title', 'error'),
+    (19, 22, 'Grid1.Columns[0].PickList[0]', 'error'), (24, 10, 'Grid1.FieldLabels', 'error'),
+    (28, 15, 'Combo1.Items[0]', 'error'), (34, 14, 'Kept1.Title', 'error')], 'forms: what a screen shows, where it is', str(places))
+check(lumi('ignore', '낱말')[1]['terms']['changed'] and [d['line'] for d in lumi('check', WORK)[1]['diagnostics']] == [7], 'forms: a word not to check')
+WORK = WORK_ALL
+
 # the platform's own
 code, result = lumi('check', ROOT / 'source')
 wrong = [f"{d['file']}({d['line']}) {d['message']}" for d in result['diagnostics'] if d['severity'] == 'error']

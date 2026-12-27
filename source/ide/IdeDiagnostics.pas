@@ -342,17 +342,21 @@ begin
   ShowDiagnostics;
 end;
 
-{ AWord not checked any more: in the project of AFileName, or for this user }
-procedure IgnoreTerm(const AFileName, AWord: string; AInProject: Boolean);
+procedure IgnoreTerm(const AFileName, AProject, AWord: string; AInProject: Boolean);
 begin
   if not AInProject then
   begin
     ChangeIgnored(PersonalGlossaryFile, AWord, '', False, False);
     Exit;
   end;
-  var Glossary := GlossaryOf(ExtractFileDir(AFileName));
-  if Assigned(Glossary) then
-    ChangeIgnored(Glossary.FileName, AWord, '', False, False);
+  { none above it: one is made in the project, over lumi's }
+  var Folder := ExtractFileDir(AFileName);
+  var Glossary := GlossaryOf(Folder);
+  var Project := IncludeTrailingPathDelimiter(AProject);
+  if (AProject <> '') and SameText(Copy(AFileName, 1, Length(Project)), Project) then
+    Folder := Project;
+  ChangeIgnored(if Assigned(Glossary) then Glossary.FileName else IncludeTrailingPathDelimiter(Folder) + 'terms.ko.json', AWord, '',
+    False, True);
 end;
 
 function TermDiagnostics(const AFileName, AText: string): TArray<TDiagnostic>;
@@ -360,7 +364,7 @@ begin
   Result := nil;
   var Glossary: TGlossary := nil;
   try
-    Glossary := GlossaryOf(ExtractFileDir(AFileName));
+    Glossary := GlossaryFor(ExtractFileDir(AFileName));
   except
     { the glossary is being written: when it can be read again }
     on Exception do
@@ -430,7 +434,7 @@ begin
       Kept := Kept + [Diagnostic];
     end;
   end;
-  { words the project's glossary says not to write (terms.ko.json in the file's folder or above it) }
+  { words the glossary says not to write (terms.ko.json in the file's folder or above it, else lumi's) }
   if Shell.Options.Inspections and HasTermTexts(AFileName) then
     Kept := Kept + TermDiagnostics(AFileName, AEditor.Text);
   { a class behind its interfaces, an interface its classes are behind }
@@ -774,7 +778,7 @@ begin
     for var Index := 0 to Shell.Tabs.PageCount - 1 do
       if (Shell.Tabs.Pages[Index].ControlCount > 0) and (Shell.Tabs.Pages[Index].Controls[0] = AEditor) then
         FileName := Shell.Tabs.Pages[Index].Hint;
-    IgnoreTerm(FileName, Copy(Id, Pos(':', Id) + 1, MaxInt), Id.StartsWith('terms.project:'));
+    IgnoreTerm(FileName, Shell.FFolder, Copy(Id, Pos(':', Id) + 1, MaxInt), Id.StartsWith('terms.project:'));
     QuickCheck(AEditor, FileName);
   end
   else if Id.StartsWith('unuses:') then

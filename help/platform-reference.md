@@ -1049,13 +1049,15 @@ the one in its folder or in the nearest folder above it.
 entry without `en` holds whatever the English says.
 
 - `lumi terms find <word>`: what the glossary has for an English or a Korean word. Ask before writing one.
-- `lumi terms check [folder|file] [--changed]`: the Korean strings of Pascal sources and `ko.lang` files that have a word to
-  avoid. `LUMI4100` is an error when the English beside it (`lang\en.lang`, `data\lang\en`) says which word it is, a
+- `lumi terms check [folder|file] [--changed]`: the Korean strings of Pascal sources, `.form` files and `ko.lang` files that
+  have a word to avoid. Of a form: the properties its screen shows (`Caption`, `Hint`, `Title`, `Description`, `Placeholder`,
+  `AccessibleName`, `Items`, `Lines` ...), not names, fields, SQL or rows of data. `LUMI4100` is an error when the English beside it (`lang\en.lang`, `data\lang\en`) says which word it is, a
   warning when it only may be. `--changed`: only lines changed since the last commit. `--unused`: also the ignored words
   that kept nothing from being found (`LUMI4102`, a hint); for a whole project.
 - `lumi terms ignore [word] [--in=phrase] [--remove]`: a word not to check in this project. It goes into `"ignore"` of the
   project's `terms.ko.json`, which is made over the platform's glossary (`"extends": "lumi"`) when there is none. Without a
-  word it lists them. One text alone: `// lumi:ignore LUMI4100 why` on its line, or alone on the line before.
+  word it lists them. One text alone: `// lumi:ignore LUMI4100 why` on its line, or alone on the line before, in a source or a
+  form file.
 - `lumi terms import <file.tbx>`: a terminology list (Microsoft's, for one) kept on this computer to compare with. `find` shows
   its words with their part of speech and how often the list has them, the most used first; `check --reference` tells where it takes the English word over and the text does not (`LUMI4101`, a hint).
 
@@ -1071,8 +1073,8 @@ An entry of the file replaces the platform's with the same English word. The qui
 project, on that line, or for this user in every project (`%LOCALAPPDATA%\Lumi\terms\ignore.ko.json`; the IDE only, so that
 `lumi terms check` finds the same on every computer).
 
-The IDE's editor marks the same words in a project that has a glossary, and its language editor in the IDE's own Korean
-texts. Other programs ask with `terms.find` and `terms.check` (`lumi ide call`, a tool of `lumi mcp`).
+The IDE's editor marks the same words - by the platform's glossary in a project that has none - and its language editor in the
+IDE's own Korean texts. Other programs ask with `terms.find` and `terms.check` (`lumi ide call`, a tool of `lumi mcp`).
 
 ### Phrases
 

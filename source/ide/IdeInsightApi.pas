@@ -210,12 +210,10 @@ begin
     Result.Add(Word);
 end;
 
-{ the glossary for a file or a folder: the nearest above it, else the IDE's own }
-function GlossaryFor(const AFolder: string): TGlossary;
+{ the glossary for a file or a folder }
+function NeededGlossary(const AFolder: string): TGlossary;
 begin
-  Result := if AFolder <> '' then GlossaryOf(AFolder) else nil;
-  if Result = nil then
-    Result := GlossaryIn(ExtractFilePath(ParamStr(0)) + 'data\terms.ko.json');
+  Result := GlossaryFor(AFolder);
   if Result = nil then
     raise ETerms.Create('no glossary (terms.ko.json)');
 end;
@@ -231,7 +229,7 @@ begin
   RegisterCommand('terms.find', function: string begin Result := 'The glossary''s word'; end,
     procedure(ACall: TCommandCall)
     begin
-      var Glossary := GlossaryFor(AShell.FFolder);
+      var Glossary := NeededGlossary(AShell.FFolder);
       var Entries := TJsonArray.Create;
       for var Entry in Glossary.Find(ACall.ArgText('word')) do
         Entries.Add(JsonObjectOf(['en', WordList(Entry.English), 'use', Entry.Use, 'also', WordList(Entry.Also), 'avoid',
@@ -257,7 +255,7 @@ begin
       var Count := 1;
       if ACall.ArgText('text') <> '' then
       begin
-        for var Finding in GlossaryFor(AShell.FFolder).Check(ACall.ArgText('text'), ACall.ArgText('english')) do
+        for var Finding in NeededGlossary(AShell.FFolder).Check(ACall.ArgText('text'), ACall.ArgText('english')) do
           Findings.Add(TermDoc(Finding, 1, Finding.Column, ''));
       end
       else
@@ -265,8 +263,8 @@ begin
         var Path := ACall.ArgText('path');
         Path := if Path <> '' then ExpandFileName(Path) else AShell.ModuleApi.PathOf(AShell.ModuleApi.EditorOf(''));
         if not HasTermTexts(Path) then
-          raise ETerms.CreateFmt('not a Pascal source or a Korean .lang file: %s', [Path]);
-        var Glossary := GlossaryFor(ExtractFileDir(Path));
+          raise ETerms.CreateFmt('not a Pascal source, a form file or a Korean .lang file: %s', [Path]);
+        var Glossary := NeededGlossary(ExtractFileDir(Path));
         var Texts := TermTexts(Path, AShell.UnitText(Path));
         Count := Length(Texts);
         for var Text in Texts do

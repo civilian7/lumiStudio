@@ -9,7 +9,7 @@ unit Insight.Terms;
 
   "ignore": words not to check in this project, whatever is said of them: ["표지", "인쇄 판", {"word": "판", "in": ["등사 판"]},
   {"word": "양식", "use": "서식"}] - the word everywhere (particles too), inside a phrase, or only one of the words to write
-  for it. One text alone: // lumi:ignore LUMI4100 why, on its line or alone on the line before.
+  for it. One text alone: // lumi:ignore LUMI4100 why, on its line or alone on the line before (a source's, a form file's).
   "extends": what lies below the file's own entries, one name or several, the nearest first: "lumi" is the platform's
   glossary (the words of its IDE), another name a domain's (terms\erp.ko.json beside it); without it the file stands alone.
 
@@ -48,6 +48,8 @@ type
     Column: Integer;
     { the word found, what to write, the English word it is for ('' any) }
     Found, Use, English, Note: string;
+    { what may be written: one, or several when the word may stand for either (then Use names them all) }
+    Choices: TArray<string>;
     { False: only when the word means that (no English to tell) }
     Sure: Boolean;
     function Message: string;
@@ -145,11 +147,20 @@ type
     function Check(const AText, AEnglish: string; AGlossary: TGlossary): TArray<TTermFinding>;
   end;
 
+  { what a text is: a source's string, a resourcestring, a .lang file's; a form's property, one of a form's list of texts, a
+    form's text that is a value too (typed, or kept in the data: Text, Choices) }
+  TTermTextKind = (ttLiteral, ttResource, ttLanguage, ttForm, ttFormList, ttFormValue);
+
   { a text of the screen in a file }
   TTermText = record
     Line, Column: Integer;
     { Unit.Name of a resourcestring or a .lang file's key, '' none }
     Key, Text, English: string;
+    Kind: TTermTextKind;
+    { a source's string that is a value to the code, and what it is there: '=', case, SQL, Pos ...; '' not known to be }
+    UsedAs: string;
+    { a form's: the component and its property (Columns[0].Title) }
+    Component, Prop: string;
     { its line says not to check it }
     Ignored: Boolean;
   end;
@@ -187,8 +198,18 @@ function PersonalGlossaryFile: string;
 function ChangeIgnored(const AFileName, AWord, AWithin: string; ARemove, AExtends: Boolean): Boolean;
 { the lines of a Pascal source where "// lumi:ignore LUMI4100 why" keeps the words from being checked: |12|13| }
 function IgnoredTermLines(const ASource: string): string;
-{ the Korean texts of a Pascal source or a Korean .lang file (ASource: what it holds now), with their English from the
-  .lang files beside it }
+{ the same of a form file: the comment at a property's line, or alone on the line before it }
+function IgnoredFormLines(const ASource: string): string;
+{ where AWord is in AText as a word of its own (a particle may follow), from AFrom on; 0 nowhere }
+function WordPosition(const AText, AWord: string; AFrom: Integer): Integer;
+function IsHangul(ALetter: Char): Boolean;
+{ the glossary for files in AFolder, lumi's where there is none above it (nil: that is not there either) }
+function GlossaryFor(const AFolder: string): TGlossary;
+{ the strings of a Pascal source that are values to its code (or, AAll, every one), without their quotes }
+function ValueStrings(const ASource: string; AAll: Boolean): TArray<string>;
+{ the Korean texts of a Pascal source, a form file (what a screen shows of its components) or a Korean .lang file (ASource:
+  what it holds now), with their English from the .lang files beside it. A text is as wide as it is in the file: an escape in
+  a form's (\n) is that many blanks }
 function TermTexts(const AFileName, ASource: string): TArray<TTermText>;
 { a file TermTexts reads }
 function HasTermTexts(const AFileName: string): Boolean;
@@ -203,7 +224,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, System.IOUtils, System.Json, System.AtomicFile, Insight.Lexer;
+  System.Math, System.IOUtils, System.Json, System.AtomicFile, System.RegularExpressions, System.FormText, Insight.Lexer;
 {$ENDREGION}
 
 const
@@ -269,7 +290,6 @@ begin
   Result := ((ALetter >= 'a') and (ALetter <= 'z')) or ((ALetter >= 'A') and (ALetter <= 'Z'));
 end;
 
-{ where AWord is in AText as a word of its own, from AFrom on; 0 nowhere }
 function WordPosition(const AText, AWord: string; AFrom: Integer): Integer;
 begin
   Result := Pos(AWord, AText, AFrom);
@@ -697,6 +717,7 @@ begin
         Finding.Column := Place;
         Finding.Found := Avoided;
         Finding.Use := Entry.Use;
+        Finding.Choices := [Entry.Use];
         Finding.Note := Entry.Note;
         Finding.Sure := (Matched <> '') or (Entry.English = nil);
         Finding.English := if Matched <> '' then Matched else string.Join('/', Entry.English);
@@ -714,6 +735,7 @@ begin
         else if not Finding.Sure and not Result[Same].Sure and (Finding.Found = Result[Same].Found) and
           (Finding.Use <> Result[Same].Use) then
         begin
+          Result[Same].Choices := Result[Same].Choices + [Finding.Use];
           Result[Same].Use := Result[Same].Use + '" or "' + Finding.Use;
           Result[Same].English := Result[Same].English + ' or ' + Finding.English;
         end;
@@ -805,6 +827,13 @@ begin
     Folder := Parent;
   end;
   Result := nil;
+end;
+
+function GlossaryFor(const AFolder: string): TGlossary;
+begin
+  Result := if AFolder <> '' then GlossaryOf(AFolder) else nil;
+  if Result = nil then
+    Result := GlossaryIn(LumiGlossaryFile);
 end;
 
 { ---- words not checked ---- }
@@ -1037,6 +1066,54 @@ begin
   end;
 end;
 
+function IgnoredFormLines(const ASource: string): string;
+const
+  Mark = '// lumi:ignore ';
+begin
+  Result := '|';
+  if not ASource.Contains(Mark) then
+    Exit;
+  var InBlock := False;
+  var Waiting := False;
+  var Lines := ASource.Replace(#13, '').Split([#10]);
+  for var I := 0 to High(Lines) do
+  begin
+    { where the comment begins: not in "..." }
+    var Comment := 0;
+    var InText := False;
+    var Place := 1;
+    while (Place <= Length(Lines[I])) and (Comment = 0) do
+    begin
+      if not InText and (Copy(Lines[I], Place, 3) = '"""') then
+      begin
+        InBlock := not InBlock;
+        Inc(Place, 2);
+      end
+      else if not InBlock then
+        if InText and (Lines[I][Place] = '\') then
+          Inc(Place)
+        else if Lines[I][Place] = '"' then
+          InText := not InText
+        else if not InText and (Copy(Lines[I], Place, 2) = '//') then
+          Comment := Place;
+      Inc(Place);
+    end;
+
+    var Before := Trim(if Comment > 0 then Copy(Lines[I], 1, Comment - 1) else Lines[I]);
+    if Before <> '' then
+    begin
+      if Waiting then
+        Result := Result + IntToStr(I + 1) + '|';
+      Waiting := False;
+    end;
+    if (Comment > 0) and TRegEx.IsMatch(Copy(Lines[I], Comment, MaxInt), '^// lumi:ignore\s+(LUMI\d+[\s,]+)*LUMI4100\b', [roIgnoreCase]) then
+      if Before = '' then
+        Waiting := True
+      else
+        Result := Result + IntToStr(I + 1) + '|';
+  end;
+end;
+
 { ---- the texts of a file ---- }
 
 { a .lang file's language: ko.lang, ko\ide.lang }
@@ -1053,9 +1130,14 @@ begin
   Result := '|.pas|.fpr|.dpr|.lpr|.pp|'.Contains('|' + LowerCase(ExtractFileExt(AFileName)) + '|');
 end;
 
+function IsForm(const AFileName: string): Boolean;
+begin
+  Result := SameText(ExtractFileExt(AFileName), '.form');
+end;
+
 function HasTermTexts(const AFileName: string): Boolean;
 begin
-  Result := IsPascal(AFileName) or (SameText(ExtractFileExt(AFileName), '.lang') and (LanguageOfFile(AFileName) = 'ko'));
+  Result := IsPascal(AFileName) or IsForm(AFileName) or (SameText(ExtractFileExt(AFileName), '.lang') and (LanguageOfFile(AFileName) = 'ko'));
 end;
 
 { a .lang file's line: its key and text }
@@ -1122,6 +1204,106 @@ begin
   Result := Kept.Texts;
 end;
 
+{ what the string ATokens[AIndex] is to the code when it is more than a text to read: '=', case, SQL, Pos, Values[] ...; ''
+  not known to be }
+function ValueUse(const ATokens: TArray<TToken>; AIndex: Integer): string;
+const
+  Calls = '|pos|posex|ansipos|sametext|samestr|comparetext|comparestr|ansicomparetext|ansicomparestr|ansisametext|ansisamestr|' +
+    'matchstr|matchtext|ansimatchstr|ansimatchtext|indexstr|indextext|ansiindexstr|ansiindextext|startsstr|startstext|endsstr|' +
+    'endstext|containsstr|containstext|ansistartsstr|ansiendsstr|ansicontainsstr|ansicontainstext|startswith|endswith|contains|' +
+    'indexof|lastindexof|indexofname|equals|compare|compareto|split|replace|stringreplace|ismatch|fieldbyname|findfield|' +
+    'parambyname|findparam|locate|lookup|findcomponent|trygetvalue|containskey|loadfromfile|savetofile|fileexists|' +
+    'directoryexists|forcedirectories|createdir|deletefile|renamefile|copyfile|extractfilename|extractfilepath|changefileext|' +
+    'combine|openkey|openkeyreadonly|createkey|deletekey|keyexists|valueexists|readstring|writestring|readinteger|writeinteger|' +
+    'readbool|writebool|sectionexists|erasesection|getstrprop|setstrprop|loadlibrary|getprocaddress|shellexecute|';
+  { what stands before a name whose = is no comparison: const Name = 'x', Name: string = 'x' }
+  Declaring = '|;|:|const|resourcestring|var|threadvar|private|protected|public|published|';
+  Sql = '\b(select\s.+\sfrom|insert\s+into|update\s.+\sset|delete\s+from|where\s.+[=<>]|order\s+by|group\s+by|(left|inner|right)\s+join)\b';
+
+  function TokenAt(APlace: Integer): string;
+  begin
+    Result := if (APlace >= 0) and (APlace <= High(ATokens)) and (ATokens[APlace].Kind <> tkString) then ATokens[APlace].Lower else '';
+  end;
+
+  function IsSql(const AText: string): Boolean;
+  begin
+    Result := TRegEx.IsMatch(AText, Sql, [roIgnoreCase, roSingleLine]);
+  end;
+
+begin
+  Result := '';
+  if IsSql(ATokens[AIndex].Text) then
+    Exit('SQL');
+  var Before := TokenAt(AIndex - 1);
+  var After := TokenAt(AIndex + 1);
+  if (After = '=') or (After = '<>') then
+    Exit(After);
+  if Before = '<>' then
+    Exit(Before);
+  if Before = '=' then
+  begin
+    var IsDeclared := (AIndex >= 2) and (ATokens[AIndex - 2].Kind = tkIdentifier) and
+      ((AIndex = 2) or (ATokens[AIndex - 3].Kind = tkDirective) or Declaring.Contains('|' + TokenAt(AIndex - 3) + '|'));
+    if not IsDeclared then
+      Exit(Before);
+  end;
+
+  { a label: 'a', 'b'..'c': }
+  var Next := AIndex + 1;
+  while (Next < High(ATokens)) and ((TokenAt(Next) = ',') or (TokenAt(Next) = '..')) and (ATokens[Next + 1].Kind = tkString) do
+    Inc(Next, 2);
+  if TokenAt(Next) = ':' then
+    Exit('case');
+
+  { the calls and the indexes it is in, and its statement }
+  var Depth := 0;
+  var Place := AIndex - 1;
+  while (Place >= 0) and (AIndex - Place < 400) do
+  begin
+    var Text := TokenAt(Place);
+    if (Text = ')') or (Text = ']') then
+      Inc(Depth)
+    else if (Text = '(') or (Text = '[') then
+    begin
+      if Depth > 0 then
+        Dec(Depth)
+      else if Place > 0 then
+      begin
+        var Name := TokenAt(Place - 1);
+        if Text = '(' then
+        begin
+          if Calls.Contains('|' + Name + '|') then
+            Exit(ATokens[Place - 1].Text);
+        end
+        else if Name = 'in' then
+          Exit('in')
+        else if (ATokens[Place - 1].Kind = tkIdentifier) and not '|of|array|and|or|not|then|else|do|return|'.Contains('|' + Name + '|') then
+          Exit(ATokens[Place - 1].Text + '[]');
+      end;
+    end
+    else if (Text = ';') or (Text = 'begin') or (Text = 'then') or (Text = 'do') then
+      Break
+    else if (Text = 'sql') or (Text = 'execsql') or (Text = 'commandtext') then
+      Exit('SQL')
+    else if (ATokens[Place].Kind = tkString) and IsSql(ATokens[Place].Text) then
+      Exit('SQL');
+    Dec(Place);
+  end;
+end;
+
+function ValueStrings(const ASource: string; AAll: Boolean): TArray<string>;
+begin
+  Result := nil;
+  var Tokens := Tokenize(ASource);
+  for var I := 0 to High(Tokens) do
+  begin
+    var Text := Tokens[I].Text;
+    if (Tokens[I].Kind = tkString) and HasHangul(Text) and (Text[1] = '''') and (Text[Length(Text)] = '''') and
+      (AAll or (ValueUse(Tokens, I) <> '')) then
+      Result := Result + [Copy(Text, 2, Length(Text) - 2).Replace('''''', '''')];
+  end;
+end;
+
 function PascalTexts(const ASource: string): TArray<TTermText>;
 begin
   Result := nil;
@@ -1157,12 +1339,15 @@ begin
     begin
       { a string of several lines: each on its own }
       var Lines := Token.Text.Replace(#13, '').Split([#10]);
+      var Usage := ValueUse(Tokens, I);
       for var Row := 0 to High(Lines) do
       begin
         var Item := Default(TTermText);
         Item.Line := Token.Line + Row;
         Item.Column := if Row = 0 then Token.Column else 1;
         Item.Key := Key;
+        Item.Kind := if Key <> '' then ttResource else ttLiteral;
+        Item.UsedAs := Usage;
         Item.Text := Lines[Row];
         if HasHangul(Item.Text) then
           Result := Result + [Item];
@@ -1171,15 +1356,177 @@ begin
   end;
 end;
 
+{ ---- a form's texts ---- }
+
+const
+  { what a screen shows of a component; names, fields, SQL, formats and rows of data are not in it }
+  ShownProperties = '|caption|hint|title|description|placeholder|texthint|accessiblename|accessibledescription|subtext|subcaption|' +
+    'emptytext|errortext|displaylabel|fieldlabels|headercaption|headergroup|footercaption|footertext|buttoncaption|backcaption|' +
+    'actioncaption|texton|textoff|checkedtext|prompttext|idletext|dialogtitle|mincaption|maxcaption|confirmcaption|okbuttonlabel|' +
+    'tabhint|disabledhint|centertext|centersubtext|selectedcaption|availablecaption|windowcaption|guidetext|contextname|message|';
+  ShownLists = '|items|lines|';
+  { shown, and a value too: what is typed in, what is kept in the data }
+  ShownValues = '|text|choices|picklist|';
+
+type
+  TFormTexts = class
+  private
+    FSource: string;
+    { where each line begins, from 1 }
+    FStarts: TArray<Integer>;
+    FTexts: TArray<TTermText>;
+    procedure AddText(AValue: TFormPropNode; const AText: TTermText; AIsLabels: Boolean);
+    procedure AddValue(AValue: TFormPropNode; const AComponent, APath, AName: string; AIsBound: Boolean);
+    procedure AddObject(AObject: TFormObjNode);
+  public
+    constructor Create(const ASource: string);
+  end;
+
+constructor TFormTexts.Create(const ASource: string);
+begin
+  inherited Create;
+  FSource := ASource;
+  FStarts := [1];
+  for var I := 1 to Length(ASource) do
+    if ASource[I] = #10 then
+      FStarts := FStarts + [I + 1];
+  var Parser := TFormTextParser.Create;
+  var Root: TFormObjNode := nil;
+  try
+    Root := Parser.Parse(ASource);
+    if Assigned(Root) then
+      AddObject(Root);
+  finally
+    Root.Free;
+    Parser.Free;
+  end;
+end;
+
+{ a text in quotes, from where the file has it (the parser's value has no escapes, nor their places) }
+procedure TFormTexts.AddText(AValue: TFormPropNode; const AText: TTermText; AIsLabels: Boolean);
+begin
+  if not HasHangul(AValue.Value) then
+    Exit;
+  var First := FStarts[AValue.Line - 1] + AValue.Col - 1;
+  var Last := FStarts[AValue.EndLine - 1] + AValue.EndCol - 2;
+  { after its name and = }
+  if AValue.Name <> '' then
+  begin
+    First := Pos('=', FSource, First + Length(AValue.Name)) + 1;
+    while (First < Last) and CharInSet(FSource[First], [' ', #9, #13, #10]) do
+      Inc(First);
+  end;
+  { a comment in between: its place is not known }
+  if (First >= Last) or (FSource[First] <> '"') or (FSource[Last] <> '"') then
+    Exit;
+
+  var Raw := Copy(FSource, First, Last - First + 1);
+  if not Raw.StartsWith('"""') then
+  begin
+    var Place := 1;
+    while Place < Length(Raw) do
+    begin
+      if Raw[Place] = '\' then
+      begin
+        var Stop := Place + 1;
+        if Copy(Raw, Place, 3) = '\u{' then
+          Stop := Max(Stop, Pos('}', Raw, Place));
+        for var I := Place to Stop do
+          Raw[I] := ' ';
+        Place := Stop;
+      end;
+      Inc(Place);
+    end;
+  end;
+
+  var Line := AValue.Line;
+  while (Line < Length(FStarts)) and (FStarts[Line] <= First) do
+    Inc(Line);
+  var Rows := Raw.Split([#10]);
+  for var Row := 0 to High(Rows) do
+  begin
+    var Item := AText;
+    Item.Line := Line + Row;
+    Item.Column := if Row = 0 then First - FStarts[Line - 1] + 1 else 1;
+    Item.Text := Rows[Row].TrimRight([#13]);
+    { field=what is shown }
+    var Equal := Pos('=', Item.Text);
+    if AIsLabels and (Equal > 0) then
+      Item.Text := StringOfChar(' ', Equal) + Copy(Item.Text, Equal + 1, MaxInt);
+    if HasHangul(Item.Text) then
+      FTexts := FTexts + [Item];
+  end;
+end;
+
+procedure TFormTexts.AddValue(AValue: TFormPropNode; const AComponent, APath, AName: string; AIsBound: Boolean);
+begin
+  { Header.Caption, Lines.Strings }
+  var Name := LowerCase(AName);
+  if Name.EndsWith('.strings') then
+    Name := Copy(Name, 1, Length(Name) - Length('.strings'));
+  Name := '|' + Copy(Name, Name.LastIndexOf('.') + 2, MaxInt) + '|';
+  if AValue.Kind = vkString then
+  begin
+    var Item := Default(TTermText);
+    Item.Component := AComponent;
+    Item.Prop := APath;
+    if ShownProperties.Contains(Name) then
+      Item.Kind := ttForm
+    else if ShownLists.Contains(Name) then
+      Item.Kind := if AIsBound then ttFormValue else ttFormList
+    else if ShownValues.Contains(Name) then
+      Item.Kind := ttFormValue
+    else
+      Exit;
+    AddText(AValue, Item, Name = '|fieldlabels|');
+    Exit;
+  end;
+  { a list: of texts, or of objects with properties }
+  for var I := 0 to AValue.Items.Count - 1 do
+    AddValue(TFormPropNode(AValue.Items[I]), AComponent, APath + '[' + IntToStr(I) + ']', AName, AIsBound);
+  for var I := 0 to AValue.Props.Count - 1 do
+  begin
+    var Prop := TFormPropNode(AValue.Props[I]);
+    AddValue(Prop, AComponent, APath + '.' + Prop.Name, Prop.Name, AIsBound);
+  end;
+end;
+
+procedure TFormTexts.AddObject(AObject: TFormObjNode);
+begin
+  { on a field: what its list has is what the data gets }
+  var IsBound := False;
+  for var I := 0 to AObject.Props.Count - 1 do
+    IsBound := IsBound or SameText(TFormPropNode(AObject.Props[I]).Name, 'DataField');
+  for var I := 0 to AObject.Props.Count - 1 do
+  begin
+    var Prop := TFormPropNode(AObject.Props[I]);
+    AddValue(Prop, AObject.Name, Prop.Name, Prop.Name, IsBound);
+  end;
+  for var I := 0 to AObject.Children.Count - 1 do
+    AddObject(TFormObjNode(AObject.Children[I]));
+end;
+
+function FormTexts(const ASource: string): TArray<TTermText>;
+begin
+  if not HasHangul(ASource) then
+    Exit(nil);
+  var Reader := TFormTexts.Create(ASource);
+  try
+    Result := Reader.FTexts;
+  finally
+    Reader.Free;
+  end;
+end;
+
 function TermTexts(const AFileName, ASource: string): TArray<TTermText>;
 begin
   Result := nil;
   if not HasTermTexts(AFileName) then
     Exit;
-  if IsPascal(AFileName) then
+  if IsForm(AFileName) or IsPascal(AFileName) then
   begin
-    Result := PascalTexts(ASource);
-    var Ignored := IgnoredTermLines(ASource);
+    Result := if IsForm(AFileName) then FormTexts(ASource) else PascalTexts(ASource);
+    var Ignored := if IsForm(AFileName) then IgnoredFormLines(ASource) else IgnoredTermLines(ASource);
     for var I := 0 to High(Result) do
       Result[I].Ignored := Ignored.Contains('|' + IntToStr(Result[I].Line) + '|');
   end
@@ -1192,6 +1539,7 @@ begin
       if not LanguageLine(Lines[I], Item.Key, Item.Text) or not HasHangul(Item.Text) then
         Continue;
       Item.Line := I + 1;
+      Item.Kind := ttLanguage;
       Item.Column := Length(Item.Key) + 2;
       Result := Result + [Item];
     end;
