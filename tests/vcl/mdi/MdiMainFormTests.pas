@@ -14,6 +14,10 @@ uses
   System.Types,
   fpcunit,
   testregistry,
+  Winapi.Windows,
+  Vcl.Controls,
+  Vcl.Direct2D,
+  Vcl.Panel,
   Vcl.Forms;
 {$ENDREGION}
 
@@ -21,6 +25,11 @@ type
   TMdiMainFormTests = class(TTestCase)
   private
     FMain: TForm;
+    FPaints: Integer;
+    { where the children are, at each paint of the area }
+    FLayouts: TStringList;
+    function Layout: string;
+    procedure CountPaint(ASender: TObject; ACanvas: TD2DCanvas; var ADefaultDraw: Boolean);
     function  NewChild(const ACaption: string): TForm;
   protected
     procedure SetUp; override;
@@ -34,6 +43,12 @@ type
     procedure MainForm_KeepsItsType;
     procedure OwnMembers_OfTheForm_Win;
     procedure UsesOrder_DoesNotMatter;
+    { ---- the area the children sit in (Delphi code asked ClientHandle for it) ---- }
+    procedure Area_IsWhatTheDockedControlsLeave;
+    procedure Area_OnTheScreen_IsInPixels;
+    procedure Area_IsWhereAChildSits;
+    procedure Area_WithoutMdi_IsEmpty;
+    procedure Opening_SeveralChildren_ShowsOnlyTheLastLayout;
   end;
 
 implementation
@@ -73,6 +88,7 @@ procedure TMdiMainFormTests.TearDown;
 begin
   Application.SetMainForm(nil);
   FreeAndNil(FMain);
+  FreeAndNil(FLayouts);
   Application.ProcessMessages;
 end;
 
@@ -206,6 +222,101 @@ procedure TMdiMainFormTests.UsesOrder_DoesNotMatter;
 begin
   NewChild('one');
   AssertEquals(1, MainFormChildCount);
+end;
+
+procedure TMdiMainFormTests.Area_IsWhatTheDockedControlsLeave;
+begin
+  var Panel := TPanel.Create(FMain);
+  Panel.Parent := FMain;
+  Panel.Align := alTop;
+  Panel.Height := 40;
+  var Side := TPanel.Create(FMain);
+  Side.Parent := FMain;
+  Side.Align := alLeft;
+  Side.Width := 70;
+  Application.ProcessMessages;
+
+  var Area := FMain.MDIAreaRect;
+  AssertTrue(Format('%d, %d - %d, %d', [Area.Left, Area.Top, Area.Right, Area.Bottom]),
+    Area = Rect(70, 40, FMain.ClientWidth, FMain.ClientHeight));
+  AssertTrue('through the application', Application.MainForm.MDIAreaRect = Area);
+
+  { the whole of it, whatever is scrolled }
+  NewChild('far').SetBounds(2000, 100, 300, 200);
+  Application.ProcessMessages;
+  AssertTrue('with scroll bars', FMain.MDIAreaRect = Area);
+end;
+
+procedure TMdiMainFormTests.Area_OnTheScreen_IsInPixels;
+begin
+  FMain.Zoom := 1.5;
+  Application.ProcessMessages;
+  var Area := FMain.MDIAreaRect;
+  var Screen := FMain.MDIAreaScreenRect;
+  AssertTrue('its corner', Screen.TopLeft = FMain.ClientToScreen(Area.TopLeft));
+  AssertEquals('its width', Area.Width * FMain.Scale, Screen.Width, 1);
+  AssertEquals('its height', Area.Height * FMain.Scale, Screen.Height, 1);
+  AssertTrue('through the application', Application.MainForm.MDIAreaScreenRect = Screen);
+
+  { the window's own numbers }
+  var Window: TRect;
+  Winapi.Windows.GetWindowRect(FMain.WindowHandle, Window);
+  AssertTrue('inside the window', (Screen.Left >= Window.Left) and (Screen.Top >= Window.Top) and
+    (Screen.Right <= Window.Right) and (Screen.Bottom <= Window.Bottom));
+end;
+
+procedure TMdiMainFormTests.Area_IsWhereAChildSits;
+begin
+  var Child := NewChild('child');
+  Child.SetBounds(0, 0, 300, 200);
+  AssertTrue('its frame at 0, 0 is at the corner of the area',
+    Child.MdiFrame.ClientToScreen(Point(0, 0)) = FMain.MDIAreaScreenRect.TopLeft);
+end;
+
+procedure TMdiMainFormTests.Area_WithoutMdi_IsEmpty;
+begin
+  var Plain := TForm.CreateNew(nil);
+  try
+    AssertTrue(Plain.MDIAreaRect.IsEmpty);
+    AssertTrue(Plain.MDIAreaScreenRect.IsEmpty);
+  finally
+    Plain.Free;
+  end;
+end;
+
+function TMdiMainFormTests.Layout: string;
+begin
+  Result := '';
+  for var I := 0 to FMain.MDIChildCount - 1 do
+    Result := Result + Format('%d,%d ', [FMain.MDIChildren[I].Left, FMain.MDIChildren[I].Top]);
+end;
+
+procedure TMdiMainFormTests.CountPaint(ASender: TObject; ACanvas: TD2DCanvas; var ADefaultDraw: Boolean);
+begin
+  Inc(FPaints);
+  if Assigned(FLayouts) then
+    FLayouts.Add(Layout);
+end;
+
+procedure TMdiMainFormTests.Opening_SeveralChildren_ShowsOnlyTheLastLayout;
+begin
+  { what LockWindowUpdate(ClientHandle) around such code is for: here nothing is drawn before the handler
+    returns, and every frame after it shows the children where they ended up }
+  FMain.MdiClient.OnAfterPaint := CountPaint;
+  Application.ProcessMessages;
+  FPaints := 0;
+  FLayouts := TStringList.Create;
+  for var I := 1 to 5 do
+    NewChild('child').SetBounds(I * 20, I * 20, 300, 200);
+  FMain.Cascade;
+  AssertEquals('while they are made', 0, FPaints);
+  FMain.MdiClient.Invalidate;
+  AssertEquals('Invalidate does not draw either', 0, FPaints);
+  Application.ProcessMessages;
+  FMain.MdiClient.OnAfterPaint := nil;
+  AssertTrue('painted after it', FPaints > 0);
+  for var Shown in FLayouts do
+    AssertEquals('a frame shows', Layout, Shown);
 end;
 
 initialization

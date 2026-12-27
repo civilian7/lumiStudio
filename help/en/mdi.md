@@ -44,6 +44,9 @@ When the main form is closed, it first asks each child's `OnCloseQuery`. If one 
 | `ArrangeIcons` | Lines up the minimized windows along the bottom. |
 | `Next`, `Previous` | Go to the next or the previous child window. |
 | `WindowMenu` | The list of open windows is added under this menu item. |
+| `MDIAreaRect` | The area the child windows sit in, in the form's coordinates and in the unit of `Left` and `Width` |
+| `MDIAreaScreenRect` | The same area in screen coordinates (the monitor's pixels) |
+| `MdiClient` | The control that is that area, or `nil` when the form is no MDI main form |
 | `MDIOptions` | The choices described under "Better than Delphi" |
 | `MDIBackground` | The picture behind the child windows |
 | `MDIBackgroundStyle` | How that picture is placed |
@@ -145,10 +148,27 @@ These are improvements that do not change what unchanged Delphi code gets. Where
 ## Differences from Delphi
 
 - A child window has no window handle of its own and is drawn inside the main window. A child form's `Handle` is the main window's handle.
+- The area the child windows sit in has no window handle either, so there is no `ClientHandle`. See "Code that used `ClientHandle`" below for what to write.
 - Calling `Show` on an `fsMDIChild` form when there is no MDI main form does not raise an exception. The form opens as a window of its own.
 - The caption height, border width and cascade step are those of the application's theme, not of Windows. The rule of the cascade is the same.
 - Setting `FormStyle` to `fsMDIChild` on a form that is already shown as a window of its own does not move it into the area.
 - Controls that have their own window, such as ActiveX controls and web views, show through child windows that overlap them.
+
+## Code that used `ClientHandle`
+
+| Delphi code | Here |
+|---|---|
+| `GetWindowRect(ClientHandle, R)` | `R := MDIAreaScreenRect` |
+| Sizing a child window by what `GetWindowRect` gave | `R.Width` and `R.Height` of `R := MDIAreaRect` |
+| `Windows.GetClientRect(ClientHandle, R)` | `R := MdiClient.ClientRect` |
+| `InvalidateRect(ClientHandle, nil, True)` | `MdiClient.Invalidate` |
+| `LockWindowUpdate(ClientHandle)` and `LockWindowUpdate(0)` | Delete both lines. |
+| `SendMessage(ClientHandle, WM_MDICASCADE, 0, 0)` | `Cascade`. `WM_MDITILE` is `Tile`, `WM_MDINEXT` is `Next`, `WM_MDIICONARRANGE` is `ArrangeIcons`. |
+
+- `MDIAreaRect` is in units of 96 DPI, `MDIAreaScreenRect` in the monitor's pixels. At a display scale other than 100% their sizes differ. Use `MDIAreaRect` to size controls and forms, and `MDIAreaScreenRect` for functions of Windows.
+- Both are the whole area, also while it shows scroll bars. They are empty when the form is no MDI main form.
+- `Width` and `Height` of a child form are its inside, without the border and the caption. To fill the area, set `WindowState := wsMaximized` instead of computing a size.
+- `LockWindowUpdate` is not needed because nothing is drawn while a handler makes or moves windows. After it returns, only their final places are shown.
 
 ## Moving a Delphi project
 

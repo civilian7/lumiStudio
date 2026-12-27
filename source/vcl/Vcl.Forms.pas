@@ -163,6 +163,8 @@ type
 
     function  GetActiveMDIChild: TCustomForm;
     function  GetMdiClient: TMdiClient;
+    function  GetMDIAreaRect: TRect;
+    function  GetMDIAreaScreenRect: TRect;
     function  GetMDIChildCount: Integer;
     function  GetMDIChildren(AIndex: Integer): TCustomForm;
     function  GetWindowMenu: TMenuItem;
@@ -462,6 +464,18 @@ type
     function DisplayTitle: string;
     /// <summary>MDI 메인 폼의 작업 영역. 메인 폼이 아니면 nil.</summary>
     property MdiClient: TMdiClient read GetMdiClient;
+    /// <summary>
+    ///   MDI 메인 폼에서 자식 창이 놓이는 영역 — <b>폼 클라이언트 좌표</b>, 폼의 <c>ClientWidth</c>·<c>Left</c> 와 같은
+    ///   단위(96DPI 논리 px). MDI 메인 폼이 아니면 빈 사각형이다.
+    /// </summary>
+    /// <remarks>
+    ///   스크롤 막대가 나와 있으면 그것까지 든 영역 전체다. 자식 창의 <c>Left</c>·<c>Top</c> 은 이 영역의 왼쪽 위가 0 이다.
+    ///   작업 영역은 제 창 핸들이 없다 — 델파이의 <c>GetWindowRect(ClientHandle, R)</c> 자리에
+    ///   <see cref="MDIAreaScreenRect"/> 를 쓴다. 다시 그리게 하려면 <c>MdiClient.Invalidate</c>.
+    /// </remarks>
+    property MDIAreaRect: TRect read GetMDIAreaRect;
+    /// <summary><see cref="MDIAreaRect"/> 를 <b>화면 좌표</b>(모니터의 실제 화소)로. <c>GetWindowRect</c> 와 같은 단위다.</summary>
+    property MDIAreaScreenRect: TRect read GetMDIAreaScreenRect;
     /// <summary>
     ///   델파이 이름의 폼 스크롤 막대. <b>값만 간직한다</b> — 폼은 스스로 스크롤하지 않는다.
     /// </summary>
@@ -966,6 +980,8 @@ type
     function  GetMainMDIChildCount: Integer;
     function  GetMainMDIChildren(AIndex: Integer): TCustomForm;
     function  GetMainMdiClient: TMdiClient;
+    function  GetMainMDIAreaRect: TRect;
+    function  GetMainMDIAreaScreenRect: TRect;
     function  GetMainTileMode: TTileMode;
     procedure SetMainTileMode(AValue: TTileMode);
   public
@@ -978,6 +994,8 @@ type
     property MDIChildCount: Integer read GetMainMDIChildCount;
     property MDIChildren[AIndex: Integer]: TCustomForm read GetMainMDIChildren;
     property MdiClient: TMdiClient read GetMainMdiClient;
+    property MDIAreaRect: TRect read GetMainMDIAreaRect;
+    property MDIAreaScreenRect: TRect read GetMainMDIAreaScreenRect;
     property TileMode: TTileMode read GetMainTileMode write SetMainTileMode;
   end;
 
@@ -1735,6 +1753,18 @@ function TMainFormHelper.GetMainMdiClient: TMdiClient;
 begin
   var LForm := MdiForm;
   Result := if Assigned(LForm) then LForm.MdiClient else nil;
+end;
+
+function TMainFormHelper.GetMainMDIAreaRect: TRect;
+begin
+  var LForm := MdiForm;
+  Result := if Assigned(LForm) then LForm.MDIAreaRect else TRect.Empty;
+end;
+
+function TMainFormHelper.GetMainMDIAreaScreenRect: TRect;
+begin
+  var LForm := MdiForm;
+  Result := if Assigned(LForm) then LForm.MDIAreaScreenRect else TRect.Empty;
 end;
 
 function TMainFormHelper.GetMainTileMode: TTileMode;
@@ -3509,6 +3539,36 @@ begin
   end;
 
   Result := FMdiClient;
+end;
+
+function TCustomForm.GetMDIAreaRect: TRect;
+begin
+  Result := TRect.Empty;
+  var LArea := GetMdiClient;
+  if LArea = nil then
+  begin
+    Exit;
+  end;
+
+  Result := LArea.ClientRect;
+  { 본문 패널 안에 있을 수 있다 — 폼까지 거슬러 올라간다 }
+  var LAround: Vcl.Base.Controls.TControl := LArea;
+  while Assigned(LAround) and (LAround <> Vcl.Base.Controls.TControl(Self)) do
+  begin
+    Result.Offset(LAround.Left, LAround.Top);
+    LAround := LAround.Parent;
+  end;
+end;
+
+function TCustomForm.GetMDIAreaScreenRect: TRect;
+begin
+  Result := TRect.Empty;
+  var LArea := GetMdiClient;
+  if Assigned(LArea) then
+  begin
+    Result := TRect.Create(LArea.ClientToScreen(Point(0, 0)),
+      LArea.ClientToScreen(Point(LArea.Width, LArea.Height)));
+  end;
 end;
 
 function TCustomForm.ShowHosted: Boolean;

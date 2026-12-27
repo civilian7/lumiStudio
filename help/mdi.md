@@ -44,6 +44,9 @@ end;
 | `ArrangeIcons` | 최소화한 창을 아래쪽에 가지런히 놓습니다. |
 | `Next`, `Previous` | 다음, 이전 자식 창으로 갑니다. |
 | `WindowMenu` | 이 메뉴 항목 아래에 열린 창의 목록을 붙입니다. |
+| `MDIAreaRect` | 자식 창이 놓이는 영역. 폼 안의 좌표이고 `Left`, `Width`와 같은 단위입니다. |
+| `MDIAreaScreenRect` | 같은 영역을 화면 좌표(모니터의 화소)로 |
+| `MdiClient` | 그 영역을 맡는 컨트롤. MDI 메인 폼이 아니면 `nil` |
 | `MDIOptions` | 아래 "델파이보다 나은 점"의 선택 사항 |
 | `MDIBackground` | 자식 창 뒤에 깔리는 그림 |
 | `MDIBackgroundStyle` | 그 그림을 넣는 방식 |
@@ -145,10 +148,27 @@ WindowMenu := MenuBar1.FindByName('Window1');
 ## 델파이와 다른 점
 
 - 자식 창은 제 창 핸들이 없고 메인 창 안에 그려집니다. 자식 폼의 `Handle`은 메인 창의 핸들입니다.
+- 자식 창이 놓이는 영역에도 창 핸들이 없어서 `ClientHandle`이 없습니다. 대신 쓸 것은 아래 "`ClientHandle`을 쓰던 코드"에 있습니다.
 - MDI 메인 폼이 없을 때 `fsMDIChild` 폼을 `Show`하면 예외가 나지 않고 제 창으로 뜹니다.
 - 캡션 높이, 테두리 두께, 계단 간격은 Windows의 것이 아니라 앱 테마의 것입니다. 계단식 배치의 규칙은 같습니다.
 - 이미 제 창으로 떠 있는 폼의 `FormStyle`을 `fsMDIChild`로 바꿔도 영역으로 들어가지 않습니다.
 - ActiveX 컨트롤이나 웹 화면처럼 제 창을 가진 컨트롤은 겹친 자식 창 위로 비쳐 보입니다.
+
+## `ClientHandle`을 쓰던 코드
+
+| 델파이 코드 | 여기서 |
+|---|---|
+| `GetWindowRect(ClientHandle, R)` | `R := MDIAreaScreenRect` |
+| `GetWindowRect`로 구한 크기에 자식 창 맞추기 | `R := MDIAreaRect`의 `R.Width`, `R.Height` |
+| `Windows.GetClientRect(ClientHandle, R)` | `R := MdiClient.ClientRect` |
+| `InvalidateRect(ClientHandle, nil, True)` | `MdiClient.Invalidate` |
+| `LockWindowUpdate(ClientHandle)`와 `LockWindowUpdate(0)` | 두 줄 모두 지웁니다. |
+| `SendMessage(ClientHandle, WM_MDICASCADE, 0, 0)` | `Cascade`. `WM_MDITILE`은 `Tile`, `WM_MDINEXT`는 `Next`, `WM_MDIICONARRANGE`는 `ArrangeIcons` |
+
+- `MDIAreaRect`는 96 DPI 기준의 단위이고 `MDIAreaScreenRect`는 모니터의 화소입니다. 배율이 100%가 아니면 크기가 다릅니다. 컨트롤이나 폼의 크기를 정할 때는 `MDIAreaRect`를 쓰세요. `MDIAreaScreenRect`는 Windows 함수에 넘길 때 씁니다.
+- 두 값은 스크롤 막대가 나와 있어도 영역 전체입니다. MDI 메인 폼이 아니면 빈 사각형입니다.
+- 자식 폼의 `Width`와 `Height`는 테두리와 캡션을 뺀 안쪽 크기입니다. 영역을 가득 채우려면 크기를 계산하지 말고 `WindowState := wsMaximized`를 쓰세요.
+- `LockWindowUpdate`가 필요 없는 까닭은 창을 여러 개 만들거나 옮기는 동안에는 그리지 않고, 처리기가 끝난 뒤 마지막 배치만 화면에 나오기 때문입니다. 남겨 두면 `ClientHandle`이 없어 컴파일되지 않습니다.
 
 ## 델파이 프로젝트 옮기기
 
