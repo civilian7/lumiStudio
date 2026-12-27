@@ -51,6 +51,8 @@ type
     procedure Timeouts_DoNotWaitForThePeer;
     procedure Compression_StopsAtTheBodyLimit;
     procedure AccessLog_KeepsItsLinesWhenRotationFails;
+    procedure Listener_StaysOnThisPcWhileTesting;
+    procedure UdpServer_StaysOnThisPcWhileTesting;
   end;
 
 implementation
@@ -59,13 +61,73 @@ implementation
 uses
   System.Classes,
   System.SyncObjs,
+  Winapi.Windows,
   Net.Winsock2,
   Net.HttpServer.Base,
   Net.HttpClient,
   Net.HttpAccessLog,
   System.IOUtils,
+  Net.UdpSocket,
   Net.SslDemoCert;
 {$ENDREGION}
+
+{ the address a listener that asked for AAddress is bound to: bound only, so nothing is asked of the firewall }
+function BoundAddress(const AAddress: string): string;
+begin
+  var Hints := Default(TRawAddrInfo);
+  Hints.ai_flags := AI_PASSIVE or AI_NUMERICHOST;
+  Hints.ai_socktype := SOCK_STREAM;
+  var Info := TSocketAPI.GetAddrInfo(AAddress, 0, Hints);
+  if Info = nil then
+    Exit('no address');
+  var Handle := TSocketAPI.NewSocket(Info.ai_family, SOCK_STREAM, IPPROTO_TCP);
+  try
+    if TSocketAPI.BindListener(Handle, Info.ai_addr, Info.ai_addrlen) <> 0 then
+      Exit('not bound');
+    var Bound: TRawSockAddrIn;
+    Bound.AddrLen := SizeOf(Bound.Addr6);
+    TSocketAPI.GetSockName(Handle, @Bound.Addr, Bound.AddrLen);
+    var Port: Word;
+    TSocketAPI.ExtractAddrInfo(@Bound.Addr, Bound.AddrLen, Result, Port);
+  finally
+    TSocketAPI.CloseSocket(Handle);
+    TSocketAPI.FreeAddrInfo(Info);
+  end;
+end;
+
+procedure TAdoptTests.UdpServer_StaysOnThisPcWhileTesting;
+begin
+  var Server: IUdpServer := TUdpServer.Create(1);
+  Chk.IsTrue(Server.Start('0.0.0.0', 0, AF_INET), 'started');
+  try
+    var Bound: TRawSockAddrIn;
+    Bound.AddrLen := SizeOf(Bound.Addr6);
+    TSocketAPI.GetSockName(Server.Socket, @Bound.Addr, Bound.AddrLen);
+    var Address: string;
+    var Port: Word;
+    TSocketAPI.ExtractAddrInfo(@Bound.Addr, Bound.AddrLen, Address, Port);
+    Chk.AreEqual('127.0.0.1', Address, 'all addresses of IPv4');
+  finally
+    Server.Close;
+  end;
+end;
+
+procedure TAdoptTests.Listener_StaysOnThisPcWhileTesting;
+begin
+  { RunTests has set it }
+  Chk.AreEqual('1', System.SysUtils.GetEnvironmentVariable('LUMI_LOCAL_ONLY'), 'set for every test');
+  Chk.AreEqual('127.0.0.1', BoundAddress('0.0.0.0'), 'all addresses of IPv4');
+  Chk.AreEqual('::1', BoundAddress('::'), 'all addresses of IPv6');
+  Chk.AreEqual('127.0.0.1', BoundAddress('127.0.0.1'), 'an address of its own stays');
+
+  Winapi.Windows.SetEnvironmentVariable('LUMI_LOCAL_ONLY', '0');
+  try
+    Chk.AreEqual('0.0.0.0', BoundAddress('0.0.0.0'), 'without the switch');
+    Chk.AreEqual('::', BoundAddress('::'), 'without the switch, IPv6');
+  finally
+    Winapi.Windows.SetEnvironmentVariable('LUMI_LOCAL_ONLY', '1');
+  end;
+end;
 
 const
   HelloRequest = 'GET /hello HTTP/1.1'#13#10'Host: test'#13#10#13#10;

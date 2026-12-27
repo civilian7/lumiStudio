@@ -204,3 +204,9 @@ Write `"parallel": false` in the project file of tests that share a window, a po
 - there is no Git repository
 
 A project whose `paths` name a folder outside the repository always runs. When a test starts another program, a change in that program is not seen. Run everything, without options, before a release. `lumi ci run` and GitHub Actions always do.
+
+## Tests that start a server
+
+While tests run, a server that listens on `0.0.0.0` or `::` listens on this PC only (`127.0.0.1`, `::1`). The Windows firewall does not ask for permission, so the run does not stop. Programs started by a test follow the same rule.
+
+For a program you start yourself, set the environment variable `LUMI_LOCAL_ONLY` to `1`. Set it to `0` to turn this off for tests. An address written out, such as `192.168.0.10`, is not changed.

@@ -1348,7 +1348,7 @@ begin
       if (LAddrInfo.ai_family = AF_INET6) then
         TSocketAPI.SetSockOpt<Integer>(LListenSocket, IPPROTO_IPV6, IPV6_V6ONLY, 1);
 
-      if (TSocketAPI.Bind(LListenSocket, LAddrInfo.ai_addr, LAddrInfo.ai_addrlen) < 0) then
+      if (TSocketAPI.BindListener(LListenSocket, LAddrInfo.ai_addr, LAddrInfo.ai_addrlen) < 0) then
       begin
         _LogLastOsError('TIocpSocket.Listen.Bind(%s:%d, family=%d)', [AHost, APort, LAddrInfo.ai_family]);
         _AbandonAddr;

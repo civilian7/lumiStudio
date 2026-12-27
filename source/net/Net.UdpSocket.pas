@@ -187,7 +187,7 @@ type
     ///   호출자는 실패 뒤에 그 소켓을 닫지 않는다(두 번 닫으면 그새 재사용된 남의 핸들을 닫는다).</remarks>
     function StartEngine(const ASocket: TSocket; const AFamily: Integer): Boolean;
     /// <summary>host:port 로 바인딩된 UDP 소켓 생성(AReuse=True 면 SO_REUSEADDR). AHost='' 이면 와일드카드.</summary>
-    function CreateBoundSocket(const AHost: string; const APort: Word; const AFamily: Integer; const AReuse: Boolean; out ASocket: TSocket): Boolean;
+    function CreateBoundSocket(const AHost: string; const APort: Word; const AFamily: Integer; const AReuse, AIsServer: Boolean; out ASocket: TSocket): Boolean;
     /// <summary>호스트:포트 문자열을 SOCKADDR_STORAGE 로 변환(getaddrinfo). 성공 시 ALen 설정.</summary>
     function ResolveAddr(const AHost: string; const APort: Word; out AAddr: TSockAddrStorage; out ALen: Integer): Boolean;
     /// <summary>IO 스레드 1회 완료 처리. False 면 스레드 종료.</summary>
@@ -429,7 +429,7 @@ begin
   Result := True;
 end;
 
-function TUdpBase.CreateBoundSocket(const AHost: string; const APort: Word; const AFamily: Integer; const AReuse: Boolean; out ASocket: TSocket): Boolean;
+function TUdpBase.CreateBoundSocket(const AHost: string; const APort: Word; const AFamily: Integer; const AReuse, AIsServer: Boolean; out ASocket: TSocket): Boolean;
 var
   LAddr: TSockAddrStorage;
   LLen: Integer;
@@ -461,7 +461,10 @@ begin
     Exit(False);
   end;
 
-  if (TSocketAPI.Bind(ASocket, PSockAddr(@LAddr), LLen) <> 0) then
+  // 서버만 LUMI_LOCAL_ONLY 를 따른다. 클라이언트는 밖으로 보내야 하고, 멀티캐스트는 모든 주소에 묶여야 받는다
+  var LBound := if AIsServer then TSocketAPI.BindListener(ASocket, PSockAddr(@LAddr), LLen)
+    else TSocketAPI.Bind(ASocket, PSockAddr(@LAddr), LLen);
+  if (LBound <> 0) then
   begin
     TSocketAPI.CloseSocket(ASocket);
     ASocket := INVALID_SOCKET;
@@ -832,7 +835,7 @@ begin
     Exit(False);
 
   FFamily := AFamily;
-  if not CreateBoundSocket(AHost, APort, AFamily, False, LSocket) then
+  if not CreateBoundSocket(AHost, APort, AFamily, False, True, LSocket) then
     Exit(False);
 
   Result := StartEngine(LSocket, AFamily);
@@ -871,7 +874,7 @@ begin
   end;
 
   // ephemeral bind(port 0) + connect(대상)
-  if not CreateBoundSocket('', 0, LFamily, False, LSocket) then
+  if not CreateBoundSocket('', 0, LFamily, False, False, LSocket) then
     Exit(False);
 
   if (TSocketAPI.Connect(LSocket, PSockAddr(@FTargetAddr), FTargetLen) <> 0) then
@@ -942,7 +945,7 @@ begin
 
   FFamily := AFamily;
   // 멀티캐스트 수신은 SO_REUSEADDR 로 다중 가입자 허용
-  if not CreateBoundSocket('', APort, AFamily, True, LSocket) then
+  if not CreateBoundSocket('', APort, AFamily, True, False, LSocket) then
     Exit(False);
 
   Result := StartEngine(LSocket, AFamily);

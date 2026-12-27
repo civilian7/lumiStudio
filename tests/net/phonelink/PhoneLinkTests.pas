@@ -58,6 +58,7 @@ type
   published
     procedure Start_OpensOneAddress;
     procedure Start_NotOnAllAddresses;
+    procedure Addresses_ThisPcWhileTesting;
     procedure Page_OnlyWithTheToken;
     procedure Page_SaysWhatIsAllowed;
     procedure Photo_IsReceivedAndSaved;
@@ -326,6 +327,11 @@ begin
       FLink.Start;
     end, EPhoneLinkError, 'all addresses');
   Chk.IsFalse(FLink.Active, 'not listening');
+end;
+
+procedure TPhoneLinkTests.Addresses_ThisPcWhileTesting;
+begin
+  Chk.AreEqual('127.0.0.1', string.Join(',', PhoneLinkAddresses), 'no address of the network');
 end;
 
 procedure TPhoneLinkTests.Page_OnlyWithTheToken;
