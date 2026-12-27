@@ -2750,19 +2750,15 @@ writeln;
 
   function FormatBCD ( const Format : string;
                              BCD : tBCD ) : string;
+  var
+    Digits: array[0..MaxFmtBCDFractionSize] of Char;
   begin
-    var Digits := string(BCDToStr(BCD, TFormatSettings.Invariant));
-    var Negative := (Digits <> '') and (Digits[1] = '-');
-    if Negative then
-      Delete(Digits, 1, 1);
-    var Point := Pos('.', Digits);
-    var Decimals := 0;
-    if Point > 0 then
+    for var Index := 0 to BCD.Precision - 1 do
       begin
-      Decimals := Length(Digits) - Point;
-      Delete(Digits, Point, 1);
+      var Pair := BCD.Fraction[Index div 2 + __low_Fraction];
+      Digits[Index] := Char(Ord('0') + (if Odd(Index) then Pair and 15 else Pair shr 4));
       end;
-    Result := FormatDecimalDigits(Format, Digits, -Decimals, Negative, DefaultFormatSettings);
+    Result := FormatDecimalDigits(Format, @Digits[0], BCD.Precision, -BCDScale(BCD), IsBCDNegative(BCD), DefaultFormatSettings);
   end;
 
 {$ifdef additional_routines}

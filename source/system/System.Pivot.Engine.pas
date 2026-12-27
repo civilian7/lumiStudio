@@ -600,6 +600,9 @@ type
     /// <param name="AColLine">열 라인 인덱스</param>
     /// <returns>측정 인덱스. 측정 레벨이 없으면 0</returns>
     function  MeasureOfColLine(AColLine: Integer): Integer;
+    /// <summary>금액이나 십진 필드를 세는 측정인지. 그 평균은 <c>Double</c> 이어도 십진수로 서식한다.</summary>
+    /// <param name="AMeasure">측정 번호.</param>
+    function IsExactMeasure(AMeasure: Integer): Boolean;
     /// <summary>
     ///   지정한 원본 필드의 내용을 요약한다(고유값 수·NULL 수·표본 값). 필드 목록 UI 가
     ///   행/열 배치를 판단하는 데 쓴다. 온디맨드로 계산하며 결과를 캐시한다 — 같은
@@ -816,6 +819,8 @@ begin
     end;
 
     SumC[ASlot] := SumC[ASlot] + LValue;
+    // 금액의 합이 Currency 에 담기는지 가늠한다(CurrencySum).
+    SumF[ASlot] := SumF[ASlot] + LNumber;
 
     if LFirst then
     begin
@@ -906,6 +911,37 @@ begin
   end;
 
   Result := System.Math.CompareValue(Double(ALeft), Double(ARight));
+end;
+
+{ 금액의 합. Currency 는 922조까지라 그보다 크면 넘쳐 음수가 되기도 한다 — 그때는 15자리까지 맞는 실수의 합 ARough 를 준다. }
+function CurrencySum(const ASum: Currency; const ARough: Double): Variant;
+const
+  CLargest = 922337203000000.0;
+begin
+  if System.Abs(ARough) > CLargest then
+  begin
+    Result := ARough;
+  end
+  else
+  begin
+    Result := ASum;
+  end;
+end;
+
+{ 금액의 평균. 합이 15자리를 넘으면 실수로 나눈 몫의 끝이 틀어지므로 소수 넷째 자리까지의 금액으로 준다. }
+function CurrencyAverage(const ASum: Currency; const ARough: Double; ACount: Integer): Variant;
+const
+  CExact = 99999999999.0;
+begin
+  var LSum := CurrencySum(ASum, ARough);
+  if VarIsType(LSum, varCurrency) and (System.Abs(ARough) > CExact) then
+  begin
+    Result := (TDecimal(ASum) / TDecimal(ACount)).Round(4).ToCurrency;
+  end
+  else
+  begin
+    Result := Double(LSum) / ACount;
+  end;
 end;
 
 { 십진 합계의 평균. 나눗셈은 끝없이 이어질 수 있으므로 15자리까지, 합계의 소수가 더 길면 그 자리까지 남긴다. }
@@ -1076,6 +1112,7 @@ begin
       if LStore.IsCurrency then
       begin
         LSumC := LSumC + LStore.SumC[LRef.Slot];
+        LSumF := LSumF + LStore.SumF[LRef.Slot];
 
         if not LHasValue then
         begin
@@ -1149,7 +1186,7 @@ begin
         else
         if LStore.IsCurrency then
         begin
-          Result := LSumC;
+          Result := CurrencySum(LSumC, LSumF);
         end
         else
         begin
@@ -1165,7 +1202,7 @@ begin
         else
         if LStore.IsCurrency then
         begin
-          Result := Double(LSumC) / LNumCount;
+          Result := CurrencyAverage(LSumC, LSumF, LNumCount);
         end
         else
         begin
@@ -2316,6 +2353,11 @@ begin
   end;
 end;
 
+function TPivotEngine.IsExactMeasure(AMeasure: Integer): Boolean;
+begin
+  Result := (AMeasure >= 0) and (AMeasure < FStores.Count) and (FStores[AMeasure].IsCurrency or FStores[AMeasure].IsDecimal);
+end;
+
 function TPivotEngine.MeasureOfColLine(AColLine: Integer): Integer;
 begin
   Result := 0;
@@ -3139,8 +3181,13 @@ begin
       else
       if LIsCurrency then
       begin
-        var LValue: Currency := LRaw;
-        LSumC := LSumC + LValue;
+        LSumF := LSumF + Double(LRaw);
+        // 넘친 합은 실수로 온다(CurrencySum) — 그러면 누계도 실수다.
+        if VarIsType(LRaw, varCurrency) or (System.Abs(LSumF) < 900000000000000.0) then
+        begin
+          var LValue: Currency := LRaw;
+          LSumC := LSumC + LValue;
+        end;
       end
       else
       begin
@@ -3158,7 +3205,7 @@ begin
     else
     if LIsCurrency then
     begin
-      LRunning := LSumC;
+      LRunning := CurrencySum(LSumC, LSumF);
     end
     else
     begin

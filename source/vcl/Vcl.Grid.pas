@@ -11,6 +11,7 @@ uses
   Winapi.D2D1,
   System.SysUtils,
   System.Classes,
+  System.Decimals,
   System.Generics.Collections,
   System.Generics.Defaults,
   System.Types,
@@ -296,6 +297,24 @@ type
     /// <summary>최솟값.</summary>
     ffMin
   );
+
+  /// <summary>한 열의 합계 — 바닥글과 묶음 소계가 함께 쓴다.</summary>
+  /// <remarks>실수 필드만 <c>Double</c> 로 더한다. 나머지는 십진수로 더해 끝자리까지 맞다.</remarks>
+  TGridTotal = record
+    { 실수 필드의 열 }
+    IsReal: Boolean;
+    Reals: Integer;
+    Sum: Double;
+    Min: Double;
+    Max: Double;
+    { 그 밖의 열 }
+    Exact: TDecimalTotal;
+    /// <summary>수로 읽지 못한 칸(빈칸은 빼고).</summary>
+    Unread: Integer;
+    procedure AddReal(const AValue: Double);
+    /// <summary>합계·평균·최댓값·최솟값의 글. 센 수가 없으면 빈 글.</summary>
+    function  Text(AFunction: TFooterFunction): string;
+  end;
 
   /// <summary>
   ///   집계 함수를 푸터에 붙일 <b>짧은 표시</b>로 바꿉니다.
@@ -1919,6 +1938,7 @@ type
     function CalcFooterValue(ACol: Integer): string;
     function ComputeFooterValue(ACol: Integer; out AUnread: Integer): string;
     function ReadFooter(ACol: Integer; out AUnread: Integer): string;
+    procedure AddCellTo(var ATotal: TGridTotal; ACol, ADataRow: Integer);
     /// <summary>내부 데이터나 보기(필터·그룹·열)가 바뀌었음을 표시합니다 — 파생 캐시를 낡게 합니다.</summary>
     /// <remarks>
     ///   주의: <b>행·셀을 바꾸는 경로는 반드시 이것을 부른다.</b> 빠지면 바닥글이 옛 합계를 보인다.
@@ -2857,6 +2877,15 @@ type
     ///   <c>Key</c> 를 0 으로 만들었거나 포커스를 옮겼으면 오지 않는다. 파생 그리드의 제 키도 여기에 둔다.
     /// </summary>
     procedure TakeGridKey(var Key: Word; Shift: TShiftState); virtual;
+    /// <summary>실수(<c>Double</c>) 필드를 보이는 열인지. 그러면 합계와 표시 서식도 실수로 한다.</summary>
+    function IsRealColumn(ACol: Integer): Boolean; virtual;
+    /// <summary>합계에 보탤 칸의 수를 보이는 글이 아닌 곳에서 읽는다. 데이터 그리드는 필드의 값을 준다.</summary>
+    /// <param name="ACol">열.</param>
+    /// <param name="ADataRow">데이터 행.</param>
+    /// <param name="AValue">읽은 수.</param>
+    /// <param name="AFound">값이 있으면 True. 빈칸이면 False.</param>
+    /// <returns>False 면(기본) 그리드가 칸의 글을 읽는다.</returns>
+    function ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean; virtual;
     /// <summary>지금 칸의 글자를 고칠 수 있는가. False 면 편집기를 열지 않는다.</summary>
     function CanEdit: Boolean; virtual;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -4649,7 +4678,6 @@ implementation
 uses
   Vcl.Forms,          { UsesKeyEntry }
   System.StrUtils,
-  System.Decimals,
   System.Json,
   System.JsonHelpers,
   Vcl.Bar,
@@ -7197,38 +7225,111 @@ begin
   end;
 
   { Sum/Average/Max/Min: 숫자 값 필요 }
-  var LCount := 0;
-  var LSum: Double := 0;
-  var LMin: Double := 0;
-  var LMax: Double := 0;
+  var LTotal := Default(TGridTotal);
+  LTotal.IsReal := IsRealColumn(ACol);
   for var I := 0 to FSortMap.Count - 1 do
   begin
-    var LText := GetCell(ACol, FSortMap[I]);
-    var LVal: Double;
-    if TryReadNumber(LText, LVal) then
+    AddCellTo(LTotal, ACol, FSortMap[I]);
+  end;
+
+  AUnread := LTotal.Unread;
+  Result := LTotal.Text(LFunc);
+end;
+
+procedure TCustomGrid.AddCellTo(var ATotal: TGridTotal; ACol, ADataRow: Integer);
+begin
+  if ATotal.IsReal then
+  begin
+    var LText := GetCell(ACol, ADataRow);
+    var LReal: Double;
+    if TryReadNumber(LText, LReal) then
     begin
-      if (LCount = 0) or (LVal < LMin) then
-        LMin := LVal;
-      if (LCount = 0) or (LVal > LMax) then
-        LMax := LVal;
-      LSum := LSum + LVal;
-      Inc(LCount);
+      ATotal.AddReal(LReal);
     end
     else
     if not IsBlankCellText(LText) then
     begin
-      Inc(AUnread);
+      Inc(ATotal.Unread);
     end;
+
+    Exit;
   end;
 
-  if LCount = 0 then
-    Exit;
+  var LValue: TDecimal;
+  var LFound: Boolean;
+  if ReadCellNumber(ACol, ADataRow, LValue, LFound) then
+  begin
+    if LFound then
+    begin
+      ATotal.Exact.Add(LValue);
+    end;
 
-  case LFunc of
-    ffSum: Result := FormatFloat('#,##0.##', LSum);
-    ffAverage: Result := FormatFloat('#,##0.##', LSum / LCount);
-    ffMax: Result := FormatFloat('#,##0.##', LMax);
-    ffMin: Result := FormatFloat('#,##0.##', LMin);
+    Exit;
+  end;
+
+  var LCell := GetCell(ACol, ADataRow);
+  if not ATotal.Exact.TryAdd(LCell) and not IsBlankCellText(LCell) then
+  begin
+    Inc(ATotal.Unread);
+  end;
+end;
+
+function TCustomGrid.IsRealColumn(ACol: Integer): Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomGrid.ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean;
+begin
+  AValue := TDecimal.Zero;
+  AFound := False;
+  Result := False;
+end;
+
+procedure TGridTotal.AddReal(const AValue: Double);
+begin
+  if (Reals = 0) or (AValue < Min) then
+  begin
+    Min := AValue;
+  end;
+
+  if (Reals = 0) or (AValue > Max) then
+  begin
+    Max := AValue;
+  end;
+
+  Sum := Sum + AValue;
+  Inc(Reals);
+end;
+
+function TGridTotal.Text(AFunction: TFooterFunction): string;
+const
+  CFormat = '#,##0.##';
+begin
+  Result := '';
+  if IsReal then
+  begin
+    if Reals > 0 then
+    begin
+      case AFunction of
+        ffSum: Result := FormatFloat(CFormat, Sum);
+        ffAverage: Result := FormatFloat(CFormat, Sum / Reals);
+        ffMax: Result := FormatFloat(CFormat, Max);
+        ffMin: Result := FormatFloat(CFormat, Min);
+      end;
+    end;
+
+    Exit;
+  end;
+
+  if Exact.Count > 0 then
+  begin
+    case AFunction of
+      ffSum: Result := Exact.Sum.Format(CFormat);
+      ffAverage: Result := Exact.Average.Format(CFormat);
+      ffMax: Result := Exact.Max.Format(CFormat);
+      ffMin: Result := Exact.Min.Format(CFormat);
+    end;
   end;
 end;
 
@@ -10678,14 +10779,17 @@ begin
   case AColumn.ColumnType of
     ctNumber:
     begin
-      if TryReadNumber(AValue, LFloat) then
+      { 실수 필드가 아니면 적힌 자릿수대로 — 같은 금액이 숫자 입력칸·필드의 표시와 같은 글이 된다 }
+      if IsRealColumn(AColumn.Index) then
       begin
-        { Double 은 15자리까지만 담는다 — 긴 수는 적힌 자릿수대로 서식한다 }
-        var LExact: TDecimal;
-        if (Length(AValue) > 15) and TDecimal.TryParse(AValue, LExact, FormatSettings) then
-          Result := LExact.Format(LFormat)
-        else
+        if TryReadNumber(AValue, LFloat) then
           Result := FormatFloat(LFormat, LFloat);
+      end
+      else
+      begin
+        var LExact: TDecimal;
+        if TryReadNumber(AValue, LExact) then
+          Result := LExact.Format(LFormat);
       end;
     end;
 
@@ -24970,12 +25074,9 @@ end;
 
 { 그룹 요약 누적기 — BuildDisplayRows 내부 전용 }
 type
-  TGroupAggAcc = record
-    Count: Integer;       // 그룹 내 데이터행 수
-    NumCount: Integer;    // 숫자 변환 성공 셀 수
-    Sum: Double;
-    Min: Double;
-    Max: Double;
+  TGroupAggAcc = class
+    Rows: Integer;        // 그룹 내 데이터행 수
+    Total: TGridTotal;
   end;
 
 function TCustomGrid.GroupBuildSignature: string;
@@ -25007,7 +25108,7 @@ var
   LChildCounts: TDictionary<string, Integer>;
   LComparer: IComparer<Integer>;
   LAggCols: TList<Integer>;
-  LAggs: TDictionary<string, TGroupAggAcc>;
+  LAggs: TObjectDictionary<string, TGroupAggAcc>;
   LKeys: TArray<TSortKeyColumn>;
 begin
   DataChanged;
@@ -25083,7 +25184,7 @@ begin
     { 각 그룹 경로별 데이터행 수(ChildCount) + 그룹 요약 집계 사전 계산 }
     LChildCounts := FGroupChildCounts;
     LAggCols := TList<Integer>.Create;
-    LAggs := TDictionary<string, TGroupAggAcc>.Create;
+    LAggs := TObjectDictionary<string, TGroupAggAcc>.Create([doOwnsValues]);
     try
       { 요약 대상 컬럼 = FooterFunction<>ffNone 이고 그룹 기준 컬럼이 아닌 것 }
       if FShowGroupSummaries then
@@ -25119,35 +25220,16 @@ begin
             var LAcc: TGroupAggAcc;
             if not LAggs.TryGetValue(LAggKey, LAcc) then
             begin
-              { 첫 진입 — Min/Max 는 첫 숫자 셀(NumCount=0 분기)에서 실제값으로 설정되므로 0 으로 둔다 }
-              LAcc.Count := 0;
-              LAcc.NumCount := 0;
-              LAcc.Sum := 0;
-              LAcc.Min := 0;
-              LAcc.Max := 0;
+              LAcc := TGroupAggAcc.Create;
+              LAcc.Total.IsReal := IsRealColumn(LAggCol);
+              LAggs.Add(LAggKey, LAcc);
             end;
 
-            Inc(LAcc.Count);
-            var LCellVal: Double;
-            if TryReadNumber(GetCell(LAggCol, LDataRow), LCellVal) then
+            Inc(LAcc.Rows);
+            if FColumns[LAggCol].FooterFunction <> ffCount then
             begin
-              if LAcc.NumCount = 0 then
-              begin
-                LAcc.Min := LCellVal;
-                LAcc.Max := LCellVal;
-              end
-              else
-              begin
-                if LCellVal < LAcc.Min then
-                  LAcc.Min := LCellVal;
-                if LCellVal > LAcc.Max then
-                  LAcc.Max := LCellVal;
-              end;
-              LAcc.Sum := LAcc.Sum + LCellVal;
-              Inc(LAcc.NumCount);
+              AddCellTo(LAcc.Total, LAggCol, LDataRow);
             end;
-
-            LAggs.AddOrSetValue(LAggKey, LAcc);
           end;
         end;
       end;
@@ -25163,23 +25245,8 @@ begin
           if not LAggs.TryGetValue(LAggKey, LAcc) then
             Continue;
 
-          var LStr := '';
-          case FColumns[LAggCol].FooterFunction of
-            ffCount:
-              LStr := IntToStr(LAcc.Count);
-            ffSum:
-              if LAcc.NumCount > 0 then
-                LStr := FormatFloat('#,##0.##', LAcc.Sum);
-            ffAverage:
-              if LAcc.NumCount > 0 then
-                LStr := FormatFloat('#,##0.##', LAcc.Sum / LAcc.NumCount);
-            ffMax:
-              if LAcc.NumCount > 0 then
-                LStr := FormatFloat('#,##0.##', LAcc.Max);
-            ffMin:
-              if LAcc.NumCount > 0 then
-                LStr := FormatFloat('#,##0.##', LAcc.Min);
-          end;
+          var LStr := if FColumns[LAggCol].FooterFunction = ffCount then IntToStr(LAcc.Rows)
+            else LAcc.Total.Text(FColumns[LAggCol].FooterFunction);
 
           if LStr <> '' then
             FGroupAggCache.AddOrSetValue(LAggKey, LStr);
