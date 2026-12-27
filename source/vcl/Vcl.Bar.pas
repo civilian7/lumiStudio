@@ -30,6 +30,7 @@ uses
   Vcl.CommandManager,
   Vcl.MenuManager,
   Vcl.Direct2D,
+  Vcl.OwnerDraw,
   Vcl.ControlEvents,
   Vcl.ListBox,
   Vcl.PopupControl,
@@ -1062,6 +1063,17 @@ type
   /// <remarks><c>mbBreak</c> 는 새 열, <c>mbBarBreak</c> 는 세로줄을 그은 새 열이다.</remarks>
   TMenuBreak = (mbNone, mbBreak, mbBarBreak);
 
+  /// <summary>
+  ///   앱이 그리는 항목의 크기를 묻는다. <c>AWidth</c>·<c>AHeight</c> 는 항목의 온 크기이고, 이 메뉴가 그렸을 때의 값이 들어 있다.
+  /// </summary>
+  TMenuMeasureItemEvent = procedure(ASender: TObject; ACanvas: Vcl.Graphics.TCanvas;
+    var AWidth, AHeight: Integer) of object;
+  /// <summary>앱이 항목을 그린다 — <c>ARect</c> 는 항목의 온 자리이고 바탕은 칠해져 있다.</summary>
+  TMenuDrawItemEvent = procedure(ASender: TObject; ACanvas: Vcl.Graphics.TCanvas; ARect: TRect;
+    ASelected: Boolean) of object;
+  /// <summary>메뉴가 뜨는 자리: 받은 점이 메뉴의 왼쪽 끝·오른쪽 끝·가운데.</summary>
+  TPopupAlignment = (paLeft, paRight, paCenter);
+
   /// <summary>메뉴 자신(<c>TPopupMenu</c>·<c>TMenuBar</c>)이 갖는 <see cref="TMenuItemAutoFlag"/> 범위.</summary>
   TMenuAutoFlag = maAutomatic..maManual;
 
@@ -1088,6 +1100,7 @@ type
     FImageIndex: Integer;
     FBitmap: TBitmap;
     FItems: TMenuItems;
+    FIsRoot: Boolean;
     FAutoHotkeys: TMenuItemAutoFlag;
     FBreak: TMenuBreak;
     FHelpContext: THelpContext;
@@ -1101,6 +1114,11 @@ type
     FCommandName: string;
     FEventOwner: TComponent;
 
+    FOnMeasureItem: TMenuMeasureItemEvent;
+    FOnDrawItem: TMenuDrawItemEvent;
+    { OnMeasureItem 이 정한 크기 — 메뉴를 재는 쪽이 채운다 }
+    FOwnSize: TSize;
+
     FOnClick: TNotifyEvent;
     { AddItem·AddCmd·AddToolItem 이 받은 람다. 공개 프로퍼티가 아니다 — 코드로 람다를 걸 자리는
       OnClick + MapEvent 다. 항목마다 쥐는 까닭: 다시 짓는 메뉴(최근 파일·창 목록·애드온)에서 어댑터가
@@ -1112,6 +1130,9 @@ type
     { 런타임 }
     FBounds: TRect;
     FState: TBarItemStates;
+    function  RootMenu: TPersistent;
+    procedure SetOnMeasureItem(const AValue: TMenuMeasureItemEvent);
+    procedure SetOnDrawItem(const AValue: TMenuDrawItemEvent);
     function  GetSubItem(AIndex: Integer): TMenuItem;
     procedure SetBreak(AValue: TMenuBreak);
     procedure SetColor(AValue: TColor);
@@ -1133,6 +1154,8 @@ type
     function GetIconName: string;
     function GetIsSeparator: Boolean;
     function GetParent: TMenuItem;
+    { 뿌리(TMenuItems.Root)로 만든다 — AItems 를 제 하위 항목으로 쓸 뿐 갖지 않는다. }
+    constructor CreateRoot(AItems: TMenuItems);
     { 주의: published 게터가 <b>남의 값</b>(Command·LangKey·자식 집계)을 돌려주는 자리들이다 —
       그대로 두면 그 남의 값이 .dfm 에 저장되고, 다시 읽을 때 이 항목 자신의 값으로
       굳어 버린다. 자기 값일 때만 저장하도록 stored 로 가른다. }
@@ -1263,6 +1286,14 @@ type
     ///   이름으로 자손 아이템을 재귀 검색합니다.
     /// </summary>
     function FindByName(const AName: string): TMenuItem;
+    /// <summary>
+    ///   하위 항목 가운데 캡션이 <paramref name="ACaption"/> 인 첫 항목 — 델파이 <c>Find</c>. 없으면 <c>nil</c>.
+    /// </summary>
+    /// <remarks>
+    ///   양쪽에서 단축 글자 표시(<c>&amp;</c>)를 떼고 대소문자를 가리지 않고 견준다. 더 아래 항목은 찾지 않는다.
+    ///   주의: 캡션은 번역되면 달라진다 — 새 코드는 이름으로 찾는 <see cref="FindByName"/> 을 쓴다.
+    /// </remarks>
+    function Find(const ACaption: string): TMenuItem;
     /// <summary>하위 항목 하나 — 델파이처럼 이름 없이 <c>Item[0]</c> 으로 쓴다(<c>Item.Items[0]</c> 와 같다).</summary>
     property SubItems[AIndex: Integer]: TMenuItem read GetSubItem; default;
     /// <summary>하위 항목 수 — 델파이 <c>TMenuItem.Count</c>(<c>Items.Count</c> 와 같다).</summary>
@@ -1295,6 +1326,15 @@ type
     ///   마지막으로 그린 화면 사각형. 렌더러가 채우며 히트 테스트에 쓰입니다(런타임 전용).
     /// </summary>
     property Bounds: TRect read FBounds write FBounds;
+    /// <summary>앱이 그리는 항목인지 — 메뉴의 <c>OwnerDraw</c> 가 켜져 있고 <see cref="OnDrawItem"/> 이 걸려 있다.</summary>
+    function  OwnerDrawn: Boolean;
+    /// <summary>앱이 그리는 항목의 크기를 묻는다(<see cref="OnMeasureItem"/>). 받은 크기는 이 메뉴가 그렸을 때의 것이다.</summary>
+    procedure MeasureOwn(AFont: Vcl.Graphics.TFont; var AWidth: Integer; AHeight: Integer);
+    /// <summary>마지막으로 물은 크기.</summary>
+    property OwnSize: TSize read FOwnSize;
+    /// <summary><see cref="OnDrawItem"/> 으로 그린다. <paramref name="AVisible"/> 밖은 그리지 않는다.</summary>
+    procedure DrawOwn(AD2D: TD2DCanvas; AFont: Vcl.Graphics.TFont; const AVisible: TRect; ABackColor: TColor;
+      ASelected: Boolean);
     /// <summary>연결 커맨드. 지정하면 <see cref="CommandName"/> 이 함께 갱신됩니다.</summary>
     /// <remarks>
     ///   주의: <c>TCommand</c> 는 컴포넌트가 아니라 <c>.dfm</c> 에 참조를 실을 수 없다 —
@@ -1315,8 +1355,13 @@ type
     property Control: TControl read FControl write FControl;
     /// <summary>이 항목이 구분선인지(캡션이 <c>'-'</c> 이면 참).</summary>
     property IsSeparator: Boolean read GetIsSeparator;
-    /// <summary>부모 항목. 최상위 항목이면 nil.</summary>
+    /// <summary>
+    ///   부모 항목. 메뉴의 최상위 항목이면 그 메뉴의 뿌리(<see cref="TMenuItems.Root"/>)이고, 뿌리이거나 아직 메뉴에
+    ///   넣지 않은 항목이면 <c>nil</c> 이다 — 델파이와 같다.
+    /// </summary>
     property Parent: TMenuItem read GetParent;
+    /// <summary>메뉴의 뿌리인지(<see cref="TMenuItems.Root"/>). 화면에 나오는 항목은 모두 False 다.</summary>
+    property IsRoot: Boolean read FIsRoot;
     /// <summary>렌더 상태(호버·눌림 등). 렌더러가 채웁니다(런타임 전용).</summary>
     property State: TBarItemStates read FState write FState;
   published
@@ -1515,6 +1560,15 @@ type
     ///   표시 시점 훅이므로 단축키 실행 경로에서는 호출되지 않는다 — 실행 핸들러의 자체 가드는 유지할 것.
     /// </summary>
     property OnUpdate: TNotifyEvent read FOnUpdate write FOnUpdate;
+    /// <summary>
+    ///   앱이 그리는 항목의 크기. 메뉴의 <c>OwnerDraw</c> 와 <see cref="OnDrawItem"/> 이 함께 있을 때만 온다.
+    /// </summary>
+    /// <remarks>메뉴바에 놓인 맨 위 항목은 폭만 듣는다 — 높이는 막대의 것이다.</remarks>
+    property OnMeasureItem: TMenuMeasureItemEvent read FOnMeasureItem write SetOnMeasureItem;
+    /// <summary>
+    ///   앱이 항목을 그린다. 메뉴의 <c>OwnerDraw</c> 가 True 일 때만 온다. 하위 메뉴의 화살표는 메뉴가 그린다.
+    /// </summary>
+    property OnDrawItem: TMenuDrawItemEvent read FOnDrawItem write SetOnDrawItem;
   end;
 
   /// <summary>
@@ -1542,10 +1596,13 @@ type
         property Current: TMenuItem read GetCurrent;
       end;
   private
+    FRoot: TMenuItem;
+    function  GetRoot: TMenuItem;
     function  GetItem(AIndex: Integer): TMenuItem;
     procedure SetItem(AIndex: Integer; AValue: TMenuItem);
   public
     constructor Create(AOwner: TPersistent);
+    destructor Destroy; override;
     /// <summary>빈 항목을 추가합니다.</summary>
     function  Add: TMenuItem; overload;
     /// <summary>이미 만든 항목을 끝에 붙인다 — 델파이 <c>Items.Add(Item)</c>. 다른 메뉴에 있던 항목이면 옮긴다.</summary>
@@ -1582,8 +1639,22 @@ type
     ///   <c>.dfm</c> 을 읽은 뒤 이것으로 한 번 묶어 두십시오.
     /// </remarks>
     function  FindByName(const AName: string): TMenuItem;
+    /// <summary>
+    ///   이 목록의 항목 가운데 캡션이 <paramref name="ACaption"/> 인 첫 항목 — 델파이 <c>Items.Find</c>.
+    ///   <see cref="TMenuItem.Find"/> 와 같다.
+    /// </summary>
+    function  Find(const ACaption: string): TMenuItem;
     /// <summary>for-in 순회를 지원합니다.</summary>
     function  GetEnumerator: TEnumerator;
+    /// <summary>
+    ///   이 목록을 하위 항목으로 갖는 <c>TMenuItem</c>. 하위 메뉴의 목록이면 그 항목이고, 메뉴의 목록이면 화면에
+    ///   나오지 않는 뿌리 항목이다 — 델파이의 <c>MainMenu1.Items</c> 에 해당한다.
+    /// </summary>
+    /// <remarks>
+    ///   메뉴를 <c>TMenuItem</c> 하나로 받아 아래로 내려가는 코드에 쓴다: <c>Walk(MainMenu1.Items.Root)</c>.
+    ///   뿌리에 넣고 빼는 것은 이 목록에 하는 것과 같다. 뿌리는 이 목록이 갖는다 — 해제하지 않는다.
+    /// </remarks>
+    property Root: TMenuItem read GetRoot;
     /// <summary>인덱스로 항목에 접근합니다.</summary>
     property Items[AIndex: Integer]: TMenuItem read GetItem write SetItem; default;
   end;
@@ -1599,6 +1670,8 @@ type
     FImages: TImageList;
     FAutoHotkeys: TMenuAutoFlag;
     FAutoPopup: Boolean;
+    FAlignment: TPopupAlignment;
+    FOwnerDraw: Boolean;
     FHelpContext: THelpContext;
     FOnPopup: TNotifyEvent;
     FPopupComponent: TComponent;
@@ -1721,6 +1794,15 @@ type
     /// </summary>
     property AutoPopup: Boolean read FAutoPopup write FAutoPopup default True;
 
+    /// <summary>
+    ///   <see cref="Popup"/> 이 받은 점이 메뉴의 어디인지 — <c>paLeft</c>(기본) 왼쪽 끝, <c>paRight</c> 오른쪽 끝,
+    ///   <c>paCenter</c> 가운데. 화면을 벗어나면 안으로 민다.
+    /// </summary>
+    property Alignment: TPopupAlignment read FAlignment write FAlignment default paLeft;
+
+    /// <summary>True 면 <c>OnDrawItem</c> 이 걸린 항목을 앱이 그린다(하위 메뉴까지). 걸리지 않은 항목은 그대로다.</summary>
+    property OwnerDraw: Boolean read FOwnerDraw write FOwnerDraw default False;
+
     /// <summary>팝업이 표시되기 직전 발생합니다. 디자이너에서 붙일 수 있습니다.</summary>
     property OnPopup: TNotifyEvent read FOnPopup write FOnPopup;
   end;
@@ -1733,6 +1815,7 @@ type
   private
     FItems: TMenuItems;
     FImages: TImageList;
+    FOwnerDraw: Boolean;
     FKeyboardActivation: Boolean;
     FShortCutKeys: Boolean;
     FHotIndex: Integer;
@@ -1757,6 +1840,9 @@ type
     procedure DoItemLayout;
     procedure SetImages(AValue: TImageList);
     procedure SetMaxWidth(AValue: Integer);
+    procedure SetOwnerDraw(AValue: Boolean);
+    { 맨 위 항목의 폭 }
+    function  BarItemWidth(AIndex: Integer): Integer;
     procedure SetMenuItems(AValue: TMenuItems);
     /// <summary>「»」 를 눌렀다 — 숨긴 메뉴의 이름을 늘어놓고, 고른 것을 「»」 아래에 연다.</summary>
     procedure ShowOverflow;
@@ -1919,6 +2005,9 @@ type
     /// </summary>
     /// <remarks>주의: 메뉴바에 놓인 맨 위 항목 자신에는 그림을 그리지 않는다 — 펼친 메뉴의 항목만이다.</remarks>
     property Images: TImageList read FImages write SetImages;
+
+    /// <summary>True 면 <c>OnDrawItem</c> 이 걸린 항목을 앱이 그린다(하위 메뉴까지). 걸리지 않은 항목은 그대로다.</summary>
+    property OwnerDraw: Boolean read FOwnerDraw write SetOwnerDraw default False;
 
     /// <summary>
     ///   Alt(혼자 눌렀다 뗌)·F10 으로 이 메뉴바를 열지. 기본 True.
@@ -4090,8 +4179,24 @@ begin
   FItems := TMenuItems.Create(Self);
 end;
 
+constructor TMenuItem.CreateRoot(AItems: TMenuItems);
+begin
+  Create(nil);
+
+  FItems.Free;
+  FItems := AItems;
+  FIsRoot := True;
+end;
+
 destructor TMenuItem.Destroy;
 begin
+  { 뿌리의 목록은 메뉴의 것이다 — 놓기만 한다. }
+  if FIsRoot then
+  begin
+    FItems.FRoot := nil;
+    FItems := nil;
+  end;
+
   // 명령이 이 항목보다 오래 살면 해제할 때 죽은 항목을 부른다 — 먼저 해지한다.
   if Assigned(FCommand) then
   begin
@@ -4324,11 +4429,7 @@ function TMenuItem.GetParent: TMenuItem;
 begin
   { 부모는 이 항목이 담긴 컬렉션의 주인이다 — 별도 필드로 들고 있으면 디자이너가
     만든 항목에서 비어 버린다. }
-  Result := nil;
-  if Assigned(Collection) and (Collection.Owner is TMenuItem) then
-  begin
-    Result := TMenuItem(Collection.Owner);
-  end;
+  Result := if Collection is TMenuItems then TMenuItems(Collection).Root else nil;
 end;
 
 function TMenuItem.IsCaptionStored: Boolean;
@@ -4485,17 +4586,90 @@ begin
   Changed(False);
 end;
 
+function TMenuItem.RootMenu: TPersistent;
+begin
+  { 맨 위 메뉴까지 올라간다 — 항목이 든 컬렉션의 주인이 항목이면 하위 메뉴다. }
+  Result := if Assigned(Collection) then Collection.Owner else nil;
+  while Result is TMenuItem do
+  begin
+    var LParentItem := TMenuItem(Result);
+    Result := if Assigned(LParentItem.Collection) then LParentItem.Collection.Owner else nil;
+  end;
+end;
+
+procedure TMenuItem.SetOnMeasureItem(const AValue: TMenuMeasureItemEvent);
+begin
+  FOnMeasureItem := AValue;
+  Changed(False);
+end;
+
+procedure TMenuItem.SetOnDrawItem(const AValue: TMenuDrawItemEvent);
+begin
+  FOnDrawItem := AValue;
+  Changed(False);
+end;
+
+function TMenuItem.OwnerDrawn: Boolean;
+begin
+  if not Assigned(FOnDrawItem) or IsControl then
+  begin
+    Exit(False);
+  end;
+
+  var LMenu := RootMenu;
+  Result := ((LMenu is TPopupMenu) and TPopupMenu(LMenu).OwnerDraw) or
+    ((LMenu is TMenuBar) and TMenuBar(LMenu).OwnerDraw and not (csDesigning in TMenuBar(LMenu).ComponentState));
+end;
+
+procedure TMenuItem.MeasureOwn(AFont: Vcl.Graphics.TFont; var AWidth: Integer; AHeight: Integer);
+begin
+  if Assigned(FOnMeasureItem) then
+  begin
+    var LBitmap := TBitmap.Create(1, 1);
+    try
+      LBitmap.Canvas.Font := AFont;
+      FOnMeasureItem(Self, LBitmap.Canvas, AWidth, AHeight);
+    finally
+      LBitmap.Free;
+    end;
+  end;
+
+  AWidth := Max(1, AWidth);
+  FOwnSize := TSize.Create(AWidth, Max(1, AHeight));
+end;
+
+procedure TMenuItem.DrawOwn(AD2D: TD2DCanvas; AFont: Vcl.Graphics.TFont; const AVisible: TRect; ABackColor: TColor;
+  ASelected: Boolean);
+begin
+  var LLook: TOwnerItemLook;
+  LLook.Font := AFont;
+  LLook.TextColor := Theme(if Enabled then 'text' else 'text.secondary');
+  LLook.BackColor := ABackColor;
+
+  var LBounds := FBounds;
+  var LCanvas := Vcl.Graphics.TCanvas.Create;
+  try
+    var LState: TOwnerDrawState := [];
+    if ASelected then
+    begin
+      LState := [odSelected];
+    end;
+
+    PaintOwnerDrawn(AD2D, LCanvas, LBounds, AVisible, LState, LLook,
+      procedure
+      begin
+        FOnDrawItem(Self, LCanvas, LBounds, ASelected);
+      end);
+  finally
+    LCanvas.Free;
+  end;
+end;
+
 function TMenuItem.MenuImages: TImageList;
 begin
   Result := nil;
 
-  { 맨 위 메뉴까지 올라간다 — 항목이 든 컬렉션의 주인이 항목이면 하위 메뉴다. }
-  var LOwner: TPersistent := if Assigned(Collection) then Collection.Owner else nil;
-  while LOwner is TMenuItem do
-  begin
-    var LParentItem := TMenuItem(LOwner);
-    LOwner := if Assigned(LParentItem.Collection) then LParentItem.Collection.Owner else nil;
-  end;
+  var LOwner := RootMenu;
 
   if LOwner is TPopupMenu then
   begin
@@ -4604,6 +4778,43 @@ end;
 constructor TMenuItems.Create(AOwner: TPersistent);
 begin
   inherited Create(AOwner, TMenuItem);
+end;
+
+destructor TMenuItems.Destroy;
+begin
+  { inherited 가 항목을 해제하는 동안에도 항목의 Parent 는 읽힌다 — 뿌리는 그 뒤에 놓는다. }
+  inherited;
+
+  FRoot.Free;
+end;
+
+function TMenuItems.GetRoot: TMenuItem;
+begin
+  if Owner is TMenuItem then
+  begin
+    Exit(TMenuItem(Owner));
+  end;
+
+  if not Assigned(FRoot) then
+  begin
+    FRoot := TMenuItem.CreateRoot(Self);
+  end;
+
+  Result := FRoot;
+end;
+
+function TMenuItems.Find(const ACaption: string): TMenuItem;
+begin
+  var LCaption := StripHotkey(ACaption);
+  for var I := 0 to Count - 1 do
+  begin
+    if AnsiSameText(StripHotkey(GetItem(I).Caption), LCaption) then
+    begin
+      Exit(GetItem(I));
+    end;
+  end;
+
+  Result := nil;
 end;
 
 function TMenuItems.FindByName(const AName: string): TMenuItem;
@@ -4818,6 +5029,11 @@ begin
   Result := FItems.Add;
   Result.Caption := ACaption;
   Result.LangKey := ALangKey;
+end;
+
+function TMenuItem.Find(const ACaption: string): TMenuItem;
+begin
+  Result := FItems.Find(ACaption);
 end;
 
 function TMenuItem.FindByName(const AName: string): TMenuItem;
@@ -7757,6 +7973,28 @@ begin
   Invalidate;
 end;
 
+procedure TMenuBar.SetOwnerDraw(AValue: Boolean);
+begin
+  if FOwnerDraw <> AValue then
+  begin
+    FOwnerDraw := AValue;
+    InvalidateLayout;
+  end;
+end;
+
+function TMenuBar.BarItemWidth(AIndex: Integer): Integer;
+begin
+  var LDummy1: Integer;
+  var LDummy2: Integer;
+  Result := MeasureTextWidth(StripAccelKeepMnemonic(FItems[AIndex].Caption, LDummy1, LDummy2)) +
+    Sc(CMenuBarItemPadding_96) * 2;
+
+  if FItems[AIndex].OwnerDrawn then
+  begin
+    FItems[AIndex].MeasureOwn(Font, Result, ClientHeight);
+  end;
+end;
+
 procedure TMenuBar.DoItemLayout;
 var
   LX, LW: Integer;
@@ -7803,9 +8041,7 @@ begin
     if not FItems[I].Visible or FItems[I].RightAligned then
       Continue;
 
-    var LDummy1: Integer;
-    var LDummy2: Integer;
-    LWidths[I] := MeasureTextWidth(StripAccelKeepMnemonic(FItems[I].Caption, LDummy1, LDummy2)) + LPad * 2;
+    LWidths[I] := BarItemWidth(I);
     Inc(LTotal, LWidths[I]);
   end;
 
@@ -7871,9 +8107,7 @@ begin
     if not FItems[I].RightAligned then
       Continue;
 
-    var LDummy1: Integer;
-    var LDummy2: Integer;
-    LW := MeasureTextWidth(StripAccelKeepMnemonic(FItems[I].Caption, LDummy1, LDummy2)) + LPad * 2;
+    LW := BarItemWidth(I);
 
     { 왼쪽 항목과 겹치면 더 밀지 않는다 — 겹친 항목은 클릭 대상이 뒤엉킨다. }
     if LRX - LW < LX then
@@ -8151,8 +8385,15 @@ begin
       Include(LState, bisDisabled);
     end;
 
-    TBarRenderer.DrawMenuBarItem(D2D, FItems[I].Bounds, LState, FItems[I].Caption,
-      PartHoverAlpha(I));
+    if FItems[I].OwnerDrawn then
+    begin
+      FItems[I].DrawOwn(D2D, Font, ClientRect, LBgCol, LState * [bisHot, bisPressed] <> []);
+    end
+    else
+    begin
+      TBarRenderer.DrawMenuBarItem(D2D, FItems[I].Bounds, LState, FItems[I].Caption,
+        PartHoverAlpha(I));
+    end;
 
     { 주의: 키보드 포커스 표시 — 마우스 호버(bisHot)와 <b>구분되어야 한다</b>. 호버는
       "가리키는 중", 포커스는 "Enter 를 누르면 이것이 열린다" 로 뜻이 다르다.

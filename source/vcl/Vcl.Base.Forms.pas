@@ -52,6 +52,8 @@ type
     FModalOwner: HWND;
     { the owner it had before, given back when it ends }
     FOwnerBeforeModal: HWND;
+    { made topmost for the time it is modal: its owner is }
+    FTopmostWithOwner: Boolean;
     procedure SetBorderStyle(AValue: TFormBorderStyle);
     procedure SetFormStyle(AValue: TFormStyle);
   private
@@ -61,6 +63,8 @@ type
     FConstraints: TSizeConstraints;
     { the window around the client area, as last seen neither minimized nor maximized }
     FFrameWidth, FFrameHeight: Integer;
+    { the window takes a size CanResize has seen }
+    FSizingWindow: Boolean;
     FCaption: string;
     FOnCreate: TNotifyEvent;
     FOnShow: TNotifyEvent;
@@ -110,7 +114,8 @@ type
     procedure SetOnDropFiles(AValue: TDropFilesEvent);
     procedure AcceptDroppedFiles;
     function ShowModalInside(AHost: TWinControl): Integer;
-    procedure BelongToActiveWindow(AActive: HWND);
+    procedure BelongToActiveWindow;
+    procedure StandOverOwner;
     { ShowModal between OnModalBegin and OnModalEnd; AActiveBefore: the window that is active again afterwards }
     function RunModal(AActiveBefore: HWND): Integer;
     procedure GiveOwnerBack;
@@ -143,9 +148,11 @@ type
     procedure SetConstraints(AValue: TSizeConstraints);
     function Constrained(AValue, AMin, AMax: Single): Single;
     procedure ConstraintsChanged(Sender: TObject);
+    procedure GetSizeLimits(out AMinWidth, AMinHeight, AMaxWidth, AMaxHeight: Integer);
     procedure WindowSizeLimits(out AMin, AMax: TPoint);
     procedure LimitTracking(var AInfo: MINMAXINFO);
     procedure LimitPlacing(var APlace: WINDOWPOS);
+    procedure AskPlacing(var APlace: WINDOWPOS);
   protected
     function WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT; override;
     procedure Paint(ACanvas: TCanvas); override;
@@ -172,6 +179,13 @@ type
     procedure ShowInactive; virtual;
     { the window exists now (Handle) - not shown yet }
     procedure HandleCreated; virtual;
+    { Delphi's, about the form's inside (Width and Height), as Constraints are: the limits a new size is held to,
+      Constraints' to begin with (0: none) }
+    procedure ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer); virtual;
+    { may the form have this size? NewWidth and NewHeight may be changed; False leaves the size as it is. Asked when the
+      size is set and while the user drags an edge of the window - not when it is minimized, maximized or restored }
+    function CanResize(var NewWidth, NewHeight: Integer): Boolean; virtual;
+    procedure SizeAsked(var AWidth, AHeight: Single); override;
     { Left, Top, Width or Height set on a form with a window: the window moves
       (not unattended: that keeps it out of the mouse's reach) or takes the
       client size }
@@ -208,6 +222,8 @@ type
     function EmbeddedIn: HWND;
     { the space kept free inside the form's edges, around the aligned children (Delphi's BorderWidth) }
     function EdgeWidth: Integer; virtual;
+    { the same for each edge, the form's Padding with it }
+    function EdgeSpace: TRectF; virtual;
     { AMargins of a title bar that is one of the aligned children: it stays at the window's edges, and the free space
       begins below it }
     function BarMargins(const AMargins: TRectF): TRectF;
@@ -722,6 +738,17 @@ var
   too (another program is in front, or the run is unattended). }
 function InnermostModalForm: TForm;
 
+{ The window of this thread the user was last in, while another program is in front (GetActiveWindow is 0 then). 0: it
+  is gone or hidden, or there was none. }
+function LastActiveWindow: HWND;
+
+{ The window a dialog opened now belongs to, for the ones Windows shows (MessageBoxW, a file dialog) as for a modal form:
+  the active one, or the one a popup that is active belongs to; while another program is in front, the innermost modal
+  form, else LastActiveWindow, else the main form, else the topmost form that can be used. A minimized one is passed by.
+  A dialog that belongs to none goes behind the program's windows, and MessageBoxW leaves them all to be used. 0: there
+  is none that is seen. }
+function DialogOwnerWindow: HWND;
+
 { The topmost of this thread's visible platform forms whose client area holds AScreenRect (screen pixels)
   whole, or nil: where something can be shown inside (an overlay). Not by the mouse's place: a window out of
   the mouse's reach (an unattended run) counts too. }
@@ -766,7 +793,7 @@ uses
   Win32.System.SystemServices, Win32.System.Power, Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, System.CommandLine,
   Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Accessibility, Win32.System.Com, Win32.System.Threading, Win32.Graphics.Gdi, Win32.Storage.Xps, Win32.System.LibraryLoader, Win32.System.Registry, Win32.Macros, Vcl.FormFile, Vcl.ActionList,
   Vcl.Automation,  { linked with every form: answers UI Automation clients }
-  Win32.UI.Controls, Win32.System.Diagnostics.Debug, Vcl.Clipbrd, System.ExceptionReport, System.StackWalk;
+  Win32.UI.Controls, Win32.System.Diagnostics.Debug, Vcl.Clipbrd, System.DialogOwner, System.ExceptionReport, System.StackWalk;
 
 resourcestring
   SErrorTitle = '오류';
@@ -1076,6 +1103,72 @@ begin
   finally
     UIUnlock;
   end;
+end;
+
+threadvar
+  { see LastActiveWindow }
+  GLastActive: HWND;
+
+function OfThisThread(AWindow: HWND): Boolean;
+begin
+  Result := (AWindow <> 0) and IsWindow(AWindow) and (GetWindowThreadProcessId(AWindow, nil) = GetCurrentThreadId);
+end;
+
+function LastActiveWindow: HWND;
+begin
+  Result := GLastActive;
+  if not OfThisThread(Result) then
+    Exit(0);
+  { a dialog of Windows' own that is open over it }
+  var Popup := GetLastActivePopup(Result);
+  if (Popup <> Result) and OfThisThread(Popup) and IsWindowVisible(Popup) and IsWindowEnabled(Popup) then
+    Result := Popup;
+  if not IsWindowVisible(Result) then
+    Result := 0;
+end;
+
+{ a popup (a dropdown, a menu) goes away: the window it belongs to }
+function UnderPopups(AWindow: HWND): HWND;
+begin
+  Result := AWindow;
+  while (Result <> 0) and (GetWindowLongPtrW(Result, GWL_EXSTYLE) and WS_EX_TOOLWINDOW <> 0) and
+    (GetWindowLongPtrW(Result, GWL_STYLE) and WS_CAPTION <> WS_CAPTION) do
+    Result := GetWindow(Result, GW_OWNER);
+end;
+
+{ EnumThreadWindows goes from the top of the z-order down }
+function FindUsableForm(AWindow: HWND; AParam: LPARAM): BOOL; stdcall;
+begin
+  Result := not IsWindowVisible(AWindow) or not IsWindowEnabled(AWindow) or IsIconic(AWindow) or
+    (UnderPopups(AWindow) <> AWindow) or not Assigned(FormOfWindow(AWindow));
+  if not Result then
+    PHandle(AParam)^ := AWindow;
+end;
+
+function DialogOwnerWindow: HWND;
+
+  { AWindow is seen. Not a minimized one: Windows hides its windows with it. Nor one that was hidden while another
+    program was in front, which stays the active one }
+  function Take(AWindow: HWND): Boolean;
+  begin
+    Result := (AWindow <> 0) and IsWindowVisible(AWindow) and not IsIconic(AWindow);
+    if Result then
+      DialogOwnerWindow := AWindow;
+  end;
+
+begin
+  Result := 0;
+  if Take(UnderPopups(GetActiveWindow)) then
+    Exit;
+  var Outer := InnermostModalForm;
+  if Assigned(Outer) and Take(Outer.FHandle) then
+    Exit;
+  if Take(UnderPopups(LastActiveWindow)) then
+    Exit;
+  if Assigned(Application) and Assigned(Application.MainForm) and OfThisThread(Application.MainForm.FHandle) and
+    Take(Application.MainForm.FHandle) then
+    Exit;
+  EnumThreadWindows(GetCurrentThreadId, @FindUsableForm, LPARAM(@Result));
 end;
 
 function InnermostModalForm: TForm;
@@ -1563,8 +1656,14 @@ end;
 
 function TForm.BarMargins(const AMargins: TRectF): TRectF;
 begin
-  var Edge := EdgeWidth;
-  Result := TRectF.Create(AMargins.Left - Edge, AMargins.Top - Edge, AMargins.Right - Edge, AMargins.Bottom + Edge);
+  var Edge := EdgeSpace;
+  Result := TRectF.Create(AMargins.Left - Edge.Left, AMargins.Top - Edge.Top, AMargins.Right - Edge.Right,
+    AMargins.Bottom + Edge.Top);
+end;
+
+function TForm.EdgeSpace: TRectF;
+begin
+  Result := TRectF.Create(EdgeWidth, EdgeWidth, EdgeWidth, EdgeWidth);
 end;
 
 { Windows chose where the window is (or spScreenCenter did), and nothing has moved it since }
@@ -1601,6 +1700,24 @@ begin
     BoundsChanged(False, True);
 end;
 
+procedure TForm.ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer);
+begin
+end;
+
+function TForm.CanResize(var NewWidth, NewHeight: Integer): Boolean;
+begin
+  Result := True;
+end;
+
+procedure TForm.GetSizeLimits(out AMinWidth, AMinHeight, AMaxWidth, AMaxHeight: Integer);
+begin
+  AMinWidth := FConstraints.MinWidth;
+  AMinHeight := FConstraints.MinHeight;
+  AMaxWidth := FConstraints.MaxWidth;
+  AMaxHeight := FConstraints.MaxHeight;
+  ConstrainedResize(AMinWidth, AMinHeight, AMaxWidth, AMaxHeight);
+end;
+
 { the window's limits in pixels, its frame included; 0 = none }
 procedure TForm.WindowSizeLimits(out AMin, AMax: TPoint);
 begin
@@ -1614,14 +1731,16 @@ begin
   end;
   AMin := Point(0, 0);
   AMax := Point(0, 0);
-  if FConstraints.MinWidth > 0 then
-    AMin.X := Ceil(FConstraints.MinWidth * Scale) + FFrameWidth;
-  if FConstraints.MinHeight > 0 then
-    AMin.Y := Ceil(FConstraints.MinHeight * Scale) + FFrameHeight;
-  if FConstraints.MaxWidth > 0 then
-    AMax.X := Max(AMin.X, Floor(FConstraints.MaxWidth * Scale) + FFrameWidth);
-  if FConstraints.MaxHeight > 0 then
-    AMax.Y := Max(AMin.Y, Floor(FConstraints.MaxHeight * Scale) + FFrameHeight);
+  var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer;
+  GetSizeLimits(MinWidth, MinHeight, MaxWidth, MaxHeight);
+  if MinWidth > 0 then
+    AMin.X := Ceil(MinWidth * Scale) + FFrameWidth;
+  if MinHeight > 0 then
+    AMin.Y := Ceil(MinHeight * Scale) + FFrameHeight;
+  if MaxWidth > 0 then
+    AMax.X := Max(AMin.X, Floor(MaxWidth * Scale) + FFrameWidth);
+  if MaxHeight > 0 then
+    AMax.Y := Max(AMin.Y, Floor(MaxHeight * Scale) + FFrameHeight);
 end;
 
 { what the user may drag the window to }
@@ -1660,6 +1779,75 @@ begin
     APlace.cy := Min(APlace.cy, Largest.Y);
   APlace.cx := Max(APlace.cx, Smallest.X);
   APlace.cy := Max(APlace.cy, Smallest.Y);
+  if not FSizingWindow then
+    AskPlacing(APlace);
+end;
+
+{ CanResize for a size that comes to the window: the user drags an edge, or another program sets it }
+procedure TForm.AskPlacing(var APlace: WINDOWPOS);
+begin
+  var Window: TRect;
+  GetWindowRect(FHandle, Window);
+  if (APlace.cx = Window.Width) and (APlace.cy = Window.Height) then
+    Exit;
+  var AskedWidth: Integer := Round((APlace.cx - FFrameWidth) / Scale);
+  var AskedHeight: Integer := Round((APlace.cy - FFrameHeight) / Scale);
+  { the same size in another resolution, or as the window is made }
+  if (AskedWidth = Round(Width)) and (AskedHeight = Round(Height)) then
+    Exit;
+
+  var Right := APlace.x + APlace.cx;
+  var Bottom := APlace.y + APlace.cy;
+  var NewWidth := AskedWidth;
+  var NewHeight := AskedHeight;
+  if CanResize(NewWidth, NewHeight) then
+  begin
+    if NewWidth <> AskedWidth then
+      APlace.cx := Round(NewWidth * Scale) + FFrameWidth;
+    if NewHeight <> AskedHeight then
+      APlace.cy := Round(NewHeight * Scale) + FFrameHeight;
+  end
+  else
+  begin
+    APlace.cx := Window.Width;
+    APlace.cy := Window.Height;
+  end;
+
+  { the left or the top edge is dragged: the other one stays where it is }
+  if Cardinal(APlace.flags) and Cardinal(SWP_NOMOVE) = 0 then
+  begin
+    if (APlace.x <> Window.Left) and (Right = Window.Right) then
+      APlace.x := Right - APlace.cx;
+    if (APlace.y <> Window.Top) and (Bottom = Window.Bottom) then
+      APlace.y := Bottom - APlace.cy;
+  end;
+end;
+
+procedure TForm.SizeAsked(var AWidth, AHeight: Single);
+begin
+  inherited;
+  { a constructor sets a size before the limits exist }
+  if not Assigned(FConstraints) or (csDestroying in ComponentState) then
+    Exit;
+
+  var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer;
+  GetSizeLimits(MinWidth, MinHeight, MaxWidth, MaxHeight);
+  AWidth := Constrained(AWidth, MinWidth, MaxWidth);
+  AHeight := Constrained(AHeight, MinHeight, MaxHeight);
+  var AskedWidth: Integer := Round(AWidth);
+  var AskedHeight: Integer := Round(AHeight);
+  var NewWidth := AskedWidth;
+  var NewHeight := AskedHeight;
+  if not CanResize(NewWidth, NewHeight) then
+  begin
+    AWidth := Width;
+    AHeight := Height;
+    Exit;
+  end;
+  if NewWidth <> AskedWidth then
+    AWidth := NewWidth;
+  if NewHeight <> AskedHeight then
+    AHeight := NewHeight;
 end;
 
 procedure TForm.BoundsChanged(AMoved, AResized: Boolean);
@@ -1667,8 +1855,10 @@ begin
   { a size set in code: within the limits, whether the form has its window yet or not }
   if AResized and Assigned(FConstraints) then
   begin
-    var AllowedWidth := Constrained(Width, FConstraints.MinWidth, FConstraints.MaxWidth);
-    var AllowedHeight := Constrained(Height, FConstraints.MinHeight, FConstraints.MaxHeight);
+    var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer;
+    GetSizeLimits(MinWidth, MinHeight, MaxWidth, MaxHeight);
+    var AllowedWidth := Constrained(Width, MinWidth, MaxWidth);
+    var AllowedHeight := Constrained(Height, MinHeight, MaxHeight);
     if (AllowedWidth <> Width) or (AllowedHeight <> Height) then
     begin
       SetBounds(Left, Top, AllowedWidth, AllowedHeight);
@@ -1689,8 +1879,14 @@ begin
     begin
       var Window: TRect;
       GetWindowRect(FHandle, Window);
-      SetWindowPos(FHandle, 0, 0, 0, Window.Right - Window.Left + WantedWidth - Client.Right,
-        Window.Bottom - Window.Top + WantedHeight - Client.Bottom, SWP_NOMOVE or SWP_NOZORDER or SWP_NOACTIVATE);
+      var WasSizing := FSizingWindow;
+      FSizingWindow := True;
+      try
+        SetWindowPos(FHandle, 0, 0, 0, Window.Right - Window.Left + WantedWidth - Client.Right,
+          Window.Bottom - Window.Top + WantedHeight - Client.Bottom, SWP_NOMOVE or SWP_NOZORDER or SWP_NOACTIVATE);
+      finally
+        FSizingWindow := WasSizing;
+      end;
     end;
   end;
   if AMoved and (FParentWindow <> 0) then
@@ -2312,32 +2508,23 @@ begin
   Result := FModalResult;
 end;
 
-{ The window a modal form belongs to: the one that was active - for a popup (a dropdown, a menu), which goes away,
-  the window it belongs to. Without an active one (another program is in front, an unattended run), the modal form
-  this one opens over. 0: neither, or one that would take the form off the screen with it (Windows hides the windows
-  of a minimized one). }
-function ModalOwnerFor(AForm: TForm; AActive: HWND): HWND;
+{ AUpper is above ALower among the windows }
+function IsAbove(AUpper, ALower: HWND): Boolean;
 begin
-  Result := AActive;
-  while (Result <> 0) and (GetWindowLongPtrW(Result, GWL_EXSTYLE) and WS_EX_TOOLWINDOW <> 0) and
-    (GetWindowLongPtrW(Result, GWL_STYLE) and WS_CAPTION <> WS_CAPTION) do
-    Result := GetWindow(Result, GW_OWNER);
-  if Result = 0 then
-  begin
-    var Outer := InnermostModalForm;
-    if Assigned(Outer) then
-      Result := Outer.FHandle;
-  end;
-  if (Result = AForm.FHandle) or not IsWindowVisible(Result) or IsIconic(Result) then
-    Result := 0;
+  var Window := ALower;
+  while (Window <> 0) and (Window <> AUpper) do
+    Window := GetWindow(Window, GW_HWNDPREV);
+  Result := Window <> 0;
 end;
 
-procedure TForm.BelongToActiveWindow(AActive: HWND);
+procedure TForm.BelongToActiveWindow;
 begin
   { the main form belongs to no window, and an embedded one is a child }
   if (FParentWindow <> 0) or (Assigned(Application) and (Application.MainForm = Self)) then
     Exit;
-  FModalOwner := ModalOwnerFor(Self, AActive);
+  FModalOwner := DialogOwnerWindow;
+  if FModalOwner = FHandle then
+    FModalOwner := 0;
   if FModalOwner = 0 then
     Exit;
   { the window is there already (its controls needed it): asked again who owns it - PopupParent and the class's own
@@ -2351,14 +2538,42 @@ begin
     SetWindowLongPtrW(FHandle, GWLP_HWNDPARENT, NativeInt(FModalOwner));
 end;
 
+{ Windows keeps a window over its owner only when it makes it for that owner: one that is given its owner later stays
+  where it is, and one of an owner that stays on top is under it - seen by nobody, with all else disabled }
+procedure TForm.StandOverOwner;
+const
+  Quietly = SWP_NOACTIVATE or SWP_NOMOVE or SWP_NOSIZE;
+begin
+  var Above := GetWindow(FHandle, GW_OWNER);
+  if (Above = 0) or (FParentWindow <> 0) then
+    Exit;
+  if (GetWindowLongPtrW(Above, GWL_EXSTYLE) and WS_EX_TOPMOST <> 0) and
+    (GetWindowLongPtrW(FHandle, GWL_EXSTYLE) and WS_EX_TOPMOST = 0) then
+  begin
+    FTopmostWithOwner := True;
+    SetWindowPos(FHandle, HWND_TOPMOST, 0, 0, 0, 0, Quietly);
+  end;
+  if IsAbove(FHandle, Above) then
+    Exit;
+  { under the window that is over the owner now: this program need not be the one in front for that }
+  var Upper := GetWindow(Above, GW_HWNDPREV);
+  SetWindowPos(FHandle, if Upper <> 0 then Upper else HWND_TOP, 0, 0, 0, 0, Quietly);
+end;
+
 { not left with it: a form kept and shown again would go with a dialog freed meanwhile }
 procedure TForm.GiveOwnerBack;
 begin
-  if FModalOwner = 0 then
-    Exit;
-  FModalOwner := 0;
-  if FHandle <> 0 then
-    SetWindowLongPtrW(FHandle, GWLP_HWNDPARENT, NativeInt(if IsWindow(FOwnerBeforeModal) then FOwnerBeforeModal else 0));
+  if FModalOwner <> 0 then
+  begin
+    FModalOwner := 0;
+    if FHandle <> 0 then
+      SetWindowLongPtrW(FHandle, GWLP_HWNDPARENT, NativeInt(if IsWindow(FOwnerBeforeModal) then FOwnerBeforeModal else 0));
+  end;
+  { not while it still has an owner on top: Windows would take that one down with it }
+  if FTopmostWithOwner and (FHandle <> 0) and
+    (GetWindowLongPtrW(GetWindow(FHandle, GW_OWNER), GWL_EXSTYLE) and WS_EX_TOPMOST = 0) then
+    SetWindowPos(FHandle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE or SWP_NOMOVE or SWP_NOSIZE);
+  FTopmostWithOwner := False;
 end;
 
 function TForm.ShowModal: Integer;
@@ -2386,7 +2601,8 @@ begin
     Exit(ShowModalInside(Host));
   EnsureDialogTitleBar;
   HandleNeeded;
-  BelongToActiveWindow(GetActiveWindow);
+  BelongToActiveWindow;
+  StandOverOwner;
   AddModalForm(Self);
   var Disabled := DisableTaskWindows(FHandle);
   try
@@ -2399,6 +2615,7 @@ begin
     GModalLoops := GModalLoops + [Self];
     try
       Show;
+      StandOverOwner;
       while Assigned(Application) and not Application.Terminated and not ModalEnded do
         Application.HandleMessage;
       DropTypedWhenCancelled;
@@ -2411,7 +2628,10 @@ begin
       Disabled := nil;
       Hide;
       if (AActiveBefore <> 0) and IsWindowVisible(AActiveBefore) then
-        SetActiveWindow(AActiveBefore);
+        SetActiveWindow(AActiveBefore)
+      else if (GetActiveWindow = FHandle) and IsWindowVisible(GetWindow(FHandle, GW_OWNER)) then
+        { opened while another program was in front: Windows leaves the hidden one active then }
+        SetActiveWindow(GetWindow(FHandle, GW_OWNER));
     end;
   finally
     { not reached above (Show raised before the loop's own finally): the windows are not left disabled }
@@ -2635,6 +2855,8 @@ begin
       end;
     WM_ACTIVATE:
       begin
+        if (LoWord(AWParam) <> WA_INACTIVE) and (FParentWindow = 0) then
+          GLastActive := FHandle;
         if FFocusWhenActive and (LoWord(AWParam) <> WA_INACTIVE) then
         begin
           FFocusWhenActive := False;
@@ -3931,7 +4153,7 @@ begin
     if not Assigned(Indirect) then
     begin
       { no task dialog (comctl32 v5): a plain box with the same text }
-      MessageBoxW(0, PWideChar(UnicodeString(GErrorReportText)), PWideChar(UnicodeString(Title)), MB_ICONERROR or MB_OK);
+      MessageBoxW(OwnerForDialog, PWideChar(UnicodeString(GErrorReportText)), PWideChar(UnicodeString(Title)), MB_ICONERROR or MB_OK);
       Exit;
     end;
     var Buttons: array[0..2] of TASKDIALOG_BUTTON;
@@ -3960,7 +4182,7 @@ begin
     GErrorFramesBox := 0;
     var Config := Default(TASKDIALOGCONFIG);
     Config.cbSize := SizeOf(Config);
-    Config.hwndParent := GetActiveWindow;
+    Config.hwndParent := DialogOwnerWindow;
     { the call stack shown at once (the user: when such an error comes, the call stack has to be seen) }
     Config.dwFlags := TDF_ALLOW_DIALOG_CANCELLATION or TDF_SIZE_TO_CONTENT or TDF_CALLBACK_TIMER;
     Config.pszWindowTitle := PWideChar(WideTitle);
@@ -4690,7 +4912,8 @@ begin
   FillChar(Info, SizeOf(Info), 0);
   Info.cbSize := SizeOf(Info);
   Info.fMask := SEE_MASK_NOCLOSEPROCESS or SEE_MASK_NOASYNC;
-  if Assigned(FMainForm) then
+  Info.hwnd := DialogOwnerWindow;
+  if (Info.hwnd = 0) and Assigned(FMainForm) then
     Info.hwnd := FMainForm.Handle;
   Info.lpVerb := 'runas';
   Info.lpFile := PWideChar(ExeName);
@@ -4930,6 +5153,8 @@ initialization
   Application := TApplication.Create(nil);
   CreateSyncWindow;
   WakeMainThread := Application.WakeMain;
+  { what the units under the VCL show (a message box, Windows' credentials) belongs to the same window }
+  DialogOwnerHook := DialogOwnerWindow;
   { an exception nothing caught: the error window (SetUnattended puts its own back) }
   ExceptProc := FriendlyUnhandled;
   { the frames an exception keeps: the RTL's 16 end inside the VCL, before the application's own code }
@@ -4939,6 +5164,9 @@ initialization
 
 finalization
   WakeMainThread := nil;
+  { this package may go while the program stays }
+  if @DialogOwnerHook = @DialogOwnerWindow then
+    DialogOwnerHook := nil;
   if GSyncWindow <> 0 then
     DestroyWindow(GSyncWindow);
 

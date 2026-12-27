@@ -129,6 +129,8 @@
     function IsShowHintStored: Boolean;
     function GetCurrentPPI: Integer;
     procedure SpacingChanged(Sender: TObject);
+    procedure AssignMargins(AValue: TMargins);
+    procedure AssignPadding(AValue: TPadding);
     procedure SetAlignWithMargins(AValue: Boolean);
     procedure SetImeMode(AValue: TImeMode);
     procedure TurnImeOff(AOff: Boolean);
@@ -321,8 +323,8 @@
 {$IFDEF CONTROL_SURFACE_FORM}
     function IsColorStored: Boolean;
 {$ELSE}
-    { Color is set, to what it was too: before anything else happens }
-    procedure ColorAssigned; virtual;
+    { Color is set to AValue, which may be what it was: before anything else happens }
+    procedure ColorAssigned(AValue: TColor); virtual;
 {$ENDIF}
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); overload; virtual;
     { VCL's two-argument form (a ported control overrides it): the three-argument one calls it }
@@ -367,8 +369,8 @@
 {$IFNDEF CONTROL_SURFACE_FORM}
     property Constraints: TSizeConstraints read FConstraints write SetConstraints;
 {$ENDIF}
-    property Margins: TMargins read FMargins write FMargins;
-    property Padding: TPadding read FPadding write FPadding;
+    property Margins: TMargins read FMargins write AssignMargins;
+    property Padding: TPadding read FPadding write AssignPadding;
     property AlignWithMargins: Boolean read FAlignWithMargins write SetAlignWithMargins default False;
     { the right button's menu, as Delphi's: an SC TPopupMenu (Vcl.Bar), shown by SC's controls; told when
       it goes (FreeNotification) }
@@ -411,6 +413,11 @@
     function OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean; override;
 {$ENDIF}
     procedure ParentFontChanged; override;
+    { the font is another one, before CM_FONTCHANGED tells so: what is measured with it is out of date, also for a
+      descendant that answers the message without inherited }
+    procedure FontApplied; virtual;
+    { Color is another one, before CM_COLORCHANGED tells so (as FontApplied) }
+    procedure ColorApplied; virtual;
     procedure ParentColorChanged; override;
     property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
     { right-to-left reading (data: the platform lays out left to right); public, as Delphi's }
@@ -846,9 +853,18 @@ begin
     FParentFont := False;
     FFollowsFont := False;
   end;
+  FontApplied;
   Perform(CM_FONTCHANGED, 0, 0);
   Invalidate;
   TellChildrenFont;
+end;
+
+procedure CONTROL_SURFACE_CLASS.FontApplied;
+begin
+end;
+
+procedure CONTROL_SURFACE_CLASS.ColorApplied;
+begin
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetFont(AValue: TFont);
@@ -876,6 +892,7 @@ begin
     Exit;
   FColorSet := IsSet;
   FColor := if IsSet then AValue else clBtnFace;
+  ColorApplied;
   Perform(CM_COLORCHANGED, 0, 0);
   Invalidate;
   TellChildrenColor;
@@ -890,18 +907,19 @@ begin
     AColor := Default(Vcl.Styles.TStyleColor);
 end;
 {$ELSE}
-procedure CONTROL_SURFACE_CLASS.ColorAssigned;
+procedure CONTROL_SURFACE_CLASS.ColorAssigned(AValue: TColor);
 begin
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetColor(AValue: TColor);
 begin
-  ColorAssigned;
+  ColorAssigned(AValue);
   if FColor <> AValue then
   begin
     FColor := AValue;
     FParentColor := False;
     FFollowsColor := False;
+    ColorApplied;
     Perform(CM_COLORCHANGED, 0, 0);
     Invalidate;
     TellChildrenColor;
@@ -966,6 +984,7 @@ begin
   if (ParentsColor = clNone) or (ParentsColor = FColor) then
     Exit;
   FColor := ParentsColor;
+  ColorApplied;
   Perform(CM_COLORCHANGED, 0, 0);
   Invalidate;
   TellChildrenColor;
@@ -1477,6 +1496,16 @@ begin
     Exclude(FControlState, csAligning);
     FInAlign := False;
   end;
+end;
+
+procedure CONTROL_SURFACE_CLASS.AssignMargins(AValue: TMargins);
+begin
+  FMargins.Assign(AValue);
+end;
+
+procedure CONTROL_SURFACE_CLASS.AssignPadding(AValue: TPadding);
+begin
+  FPadding.Assign(AValue);
 end;
 
 procedure CONTROL_SURFACE_CLASS.SpacingChanged(Sender: TObject);

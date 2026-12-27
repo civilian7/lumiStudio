@@ -845,6 +845,26 @@ def named_like_checks():
         check(subprocess.run([next((WORK / 'named-like-out').rglob('Like.exe'))], timeout=30).returncode == 42, 'a control that draws itself has its font and its color', written)
 
 
+# a color behind a text is seen only where Transparent is off, in Delphi as here
+@side_by_side
+def label_color_checks():
+    texts = ''.join(f"  object Text{i}: {kind}\n    Left = 10\n    Top = {10 + i * 30}\n    Width = 80\n    Height = 17\n    AutoSize = False\n    Caption = 'x'\n    Color = clLime\n    ParentColor = False\n{seen}  end\n"
+                    for i, (kind, seen) in enumerate([('TLabel', '    Transparent = False\n'), ('TLabel', ''), ('TStaticText', '    Transparent = False\n'), ('TStaticText', '')]))
+    code, result = lumi('migrate', source('label-color', {
+        'Texts.dpr': "program Texts; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm', texts),
+        'Main.pas': 'unit Main; interface uses Windows, Classes, Graphics, Controls, Forms, StdCtrls; type TMainForm = class(TForm) Text0, Text1: TLabel; Text2, Text3: TStaticText; public function Value: Integer; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                    'function TMainForm.Value: Integer; var I: Integer; Picture: TBitmap; begin Result := 0; Show; Update; Picture := TBitmap.Create; Picture.SetSize(300, 200);\n'
+                    'for I := 0 to ControlCount - 1 do begin PaintControlTo(Controls[I], Picture.Canvas.Handle, Controls[I].Left, Controls[I].Top); if Picture.Canvas.Pixels[80, Controls[I].Top + 8] = clLime then Result := Result or (1 shl I); end; end; end.\n'}),
+        f'--out={WORK / "label-color-out"}')
+    check(code == 0, 'the color behind a text: converted', result)
+    code, result = lumi('build', WORK / 'label-color-out')
+    check(code == 0, 'the color behind a text: the project builds', result['diagnostics'])
+    if code == 0:
+        drawn = subprocess.run([next((WORK / 'label-color-out').rglob('Texts.exe'))], timeout=30).returncode
+        check(drawn == 5, 'the color behind a text: drawn only where Transparent is off', drawn)
+
+
 # a data set in memory: its columns, its indexes and the order; totals are told, for they are said in another way
 @side_by_side
 def data_set_checks():
@@ -1605,18 +1625,21 @@ check('VendorNote_1: TVendorNote' in (made / 'OrderMain.pas').read_text('utf-8-s
 def usual_code_checks():
     lines = ['Said.Layout := tlCenter;', 'Quick.Layout := blGlyphTop;', 'Box.Repaint;', 'Box.SelectNext(Quick, True, True);', 'Notes.Perform(EM_SCROLLCARET, 0, 0);',
              'Shape.Brush.Color := clRed;', 'Application.Title := Said.Caption;', 'Screen.Cursor := crHourGlass;', 'Item.Caption := Said.Caption;',
-             "Item.ShortCut := TextToShortCut('Ctrl+C');", 'if Item.ShortCut = ShortCut(67, [ssCtrl]) then Item.ShortCut := 0;', 'with Item do ShortCut := Other.ShortCut;']
+             "Item.ShortCut := TextToShortCut('Ctrl+C');", 'if Item.ShortCut = ShortCut(67, [ssCtrl]) then Item.ShortCut := 0;', 'with Item do ShortCut := Other.ShortCut;', 'with TLabel.Create(Self) do begin Parent := Box; Layout := tlBottom; end;',
+             'Root := Menu.Items;', 'Root := Holder.FHeld.Items;', 'if (Item.Parent = Menu.Items) and (Menu.Items.Count > 0) then Menu.Items[0].Tag := 1;', 'for var Each in Menu.Items do Each.Tag := 2;', 'with Menu.Items do Clear;']
     gone = ['Application.NoSuchThing := True;', 'Screen.NoSuchThing := 1;', 'Item.NoSuchThing := nil;', 'Box.NoSuchThing;']
     code, result = lumi('migrate', source('usual', {
         'Usual.dpr': "program Usual; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Application.Run; end.",
         'Main.dfm': form('MainForm', '  object Said: TLabel\n  end\n  object Quick: TSpeedButton\n  end\n  object Box: TPanel\n  end\n  object Notes: TMemo\n  end\n  object Shape: TShape\n  end\n'
                          '  object Menu: TPopupMenu\n    object Item: TMenuItem\n    end\n    object Other: TMenuItem\n    end\n  end\n'),
         'Main.pas': 'unit Main; interface uses Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, StdCtrls, ExtCtrls, Buttons, Menus;\n'
-                    'type TMainForm = class(TForm) Said: TLabel; Quick: TSpeedButton; Box: TPanel; Notes: TMemo; Shape: TShape; Menu: TPopupMenu; Item, Other: TMenuItem; public procedure Go; end;\n'
-                    'var MainForm: TMainForm; implementation {$R *.dfm}\nprocedure TMainForm.Go; begin\n' + '\n'.join(lines) + '\n{$ifdef GONE}\n' + '\n'.join(gone) + '\n{$endif}\nend; end.'}),
+                    'type TMainForm = class(TForm) Said: TLabel; Quick: TSpeedButton; Box: TPanel; Notes: TMemo; Shape: TShape; Menu: TPopupMenu; Item, Other: TMenuItem; public procedure Go; end; THolder = class private FHeld: TPopupMenu; end;\n'
+                    'var MainForm: TMainForm; implementation {$R *.dfm}\nprocedure TMainForm.Go; var Holder: THolder; Root: TMenuItem; begin Holder := nil;\n' + '\n'.join(lines) + '\n{$ifdef GONE}\n' + '\n'.join(gone) + '\n{$endif}\nend; end.'}),
         f'--out={WORK / "usual-out"}')
     check(code in (0, 3) and subjects(result, 'todo') == {'TApplication.NoSuchThing', 'TScreen.NoSuchThing', 'TMenuItem.NoSuchThing', 'TPanel.NoSuchThing'},
           'usual code: what is not there is told, and nothing else', result)
+    text = (WORK / 'usual-out/Main.pas').read_text('utf-8-sig')
+    check('Root := Menu.Items.Root;' in text and 'Root := Holder.FHeld.Items.Root;' in text and '(Item.Parent = Menu.Items.Root) and (Menu.Items.Count > 0)' in text and 'in Menu.Items do' in text and 'with Menu.Items do' in text, 'usual code: a menu\'s Items as an item is its Root', text)
     code, result = lumi('build', WORK / 'usual-out')
     check(code == 0, 'usual code: it builds', result['diagnostics'])
 

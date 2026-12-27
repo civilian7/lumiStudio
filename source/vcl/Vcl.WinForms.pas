@@ -116,8 +116,19 @@ type
     FAlphaBlendValue: Byte;
     procedure SetAlphaBlend(AValue: Boolean);
     procedure SetAlphaBlendValue(AValue: Byte);
-    { the window's layered style and opacity, as AlphaBlend and AlphaBlendValue say (a window that exists) }
+    { the window's layered style, opacity and color key, as AlphaBlend, AlphaBlendValue, TransparentColor and
+      TransparentColorValue say (a window that exists) }
     procedure ApplyAlphaBlend;
+  private
+    FTransparentColor: Boolean;
+    FTransparentColorValue: TColor;
+    procedure SetTransparentColor(AValue: Boolean);
+    procedure SetTransparentColorValue(AValue: TColor);
+    { neither blended nor with a color key any more }
+    procedure RemoveLayer;
+    function GetPixelsPerInch: Integer;
+    procedure SetPixelsPerInch(AValue: Integer);
+  private
     procedure SetPopupParent(AValue: TCustomWinForm);
     procedure SetIcon(AValue: TIcon);
     procedure IconChanged(Sender: TObject);
@@ -142,6 +153,10 @@ type
     { WndProc has asked (CloseQuery), before OnClose }
     function CloseMessageAllowed: Boolean; override;
 
+    { the base fires OnConstrainedResize and OnCanResize }
+    procedure ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer); override;
+    function CanResize(var NewWidth, NewHeight: Integer): Boolean; override;
+
     { ---- VCL's virtual methods SC's forms override ---- }
     procedure InitializeNewForm; virtual;
     { what both constructors do after the platform's own }
@@ -149,6 +164,7 @@ type
     { virtual: a form in a frame inside another window (an MDI child) has that frame's state }
     function GetWindowState: TWindowState; virtual;
     procedure SetWindowState(AValue: TWindowState); virtual;
+    procedure SetBorderIcons(AValue: TBorderIcons); virtual;
     procedure CreateParams(var Params: TCreateParams); virtual;
     { the window exists: the base makes sure of it (Handle) }
     procedure CreateWnd; virtual;
@@ -168,6 +184,7 @@ type
       of its own) a message-only one, its messages to this form's WndProc }
     function MessageHandle: HWND;
     function EdgeWidth: Integer; override;
+    function EdgeSpace: TRectF; override;
     { whether the form may close: OnCloseQuery's answer. The event is the platform form's: with one of its own here, a
       handler a .form file names went to the other one, and a dialog's buttons and Esc did not ask it (2026-12-24) }
     function CloseQuery: Boolean; virtual;
@@ -199,11 +216,19 @@ type
     property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
     { a shown window's own state, changed by its user too; before it is shown, how it will be }
     property WindowState: TWindowState read GetWindowState write SetWindowState default wsNormal;
-    property BorderIcons: TBorderIcons read FBorderIcons write FBorderIcons default [biSystemMenu, biMinimize, biMaximize];
+    property BorderIcons: TBorderIcons read FBorderIcons write SetBorderIcons default [biSystemMenu, biMinimize, biMaximize];
     { Delphi's: the whole window drawn see-through, AlphaBlendValue of 255 its opacity (a layered window). Kept until
       the window exists, so a form file may set them; a form shown inside another (no window of its own) is not blended }
     property AlphaBlend: Boolean read FAlphaBlend write SetAlphaBlend default False;
     property AlphaBlendValue: Byte read FAlphaBlendValue write SetAlphaBlendValue default 255;
+    { Delphi's: what the form paints in TransparentColorValue is not there - what is behind the window shows, and gets
+      the mouse. Only that very color: the edges of a curve or of text are blended with it and stay as a fringe. Not
+      for a form shown inside another }
+    property TransparentColor: Boolean read FTransparentColor write SetTransparentColor default False;
+    property TransparentColorValue: TColor read FTransparentColorValue write SetTransparentColorValue default clBlack;
+    { Controls measure in 96ths of an inch whatever the monitor (it is scaled when it is drawn): always 96. A value
+      written changes nothing, as in Delphi once the form is made }
+    property PixelsPerInch: Integer read GetPixelsPerInch write SetPixelsPerInch stored False;
     property PopupMode: TPopupMode read FPopupMode write FPopupMode default pmNone;
     property PopupParent: TCustomWinForm read FPopupParent write SetPopupParent;
     { the window's own icon (empty: the application's) }
@@ -332,6 +357,9 @@ type
     FCursor: TCursor;
     FFonts: TStringList;
     FCursors: array of record Cursor: TCursor; Handle: HCURSOR; end;
+    FOnActiveFormChange: TNotifyEvent;
+    { the form it was told for; compared only }
+    FFormToldActive: Pointer;
     function GetSystemFont(AIndex: Integer): TFont;
     procedure ReadSystemFont(AKind: TScreenFontKind);
     { Windows' settings changed: the fonts that were asked for are read again, the same objects }
@@ -360,6 +388,11 @@ type
     function MonitorFromWindow(AWindow: HWND; ADefault: TMonitorDefaultTo = mdNearest): TMonitor;
     { controls measure in DIPs: 96, whatever the monitor (the target scales) }
     function PixelsPerInch: Integer;
+    { Delphi's: another form of the application became the active one, after its OnActivate; so does an MDI child in its
+      main form, and the main form when the last child is gone. Not when the application itself comes back }
+    property OnActiveFormChange: TNotifyEvent read FOnActiveFormChange write FOnActiveFormChange;
+    { AForm is the active one now: OnActiveFormChange, if it was not told for it }
+    procedure ActiveFormChanged(AForm: TCustomWinForm);
     property Cursor: TCursor read FCursor write SetCursor;
     { the shape of a cursor value: the system's, or one an application registered }
     property Cursors[ACursor: TCursor]: HCURSOR read GetCursorHandle write SetCursorHandle;
@@ -446,6 +479,12 @@ type
     procedure SetOnHelp(AValue: THelpEvent);
     function GetHelpFile: string;
     procedure SetHelpFile(const AValue: string);
+    function GetHintColor: TColor;
+    procedure SetHintColor(AValue: TColor);
+    function GetShowHint: Boolean;
+    procedure SetShowHint(AValue: Boolean);
+    function GetBiDiMode: TBiDiMode;
+    procedure SetBiDiMode(AValue: TBiDiMode);
   public
     { the main form as a VCL-shaped form (nil when it is a plain platform form) }
     function MainForm: TWinForm;
@@ -459,7 +498,16 @@ type
     { the hint of what the mouse is over (status bars listen: OnHint) }
     property Hint: string read GetHint write SetHint;
     property OnHint: TNotifyEvent read GetOnHint write SetOnHint;
-    { before the hover hint shows (ActivateHint): HintStr, CanShow, and HintInfo's HintPos and HintMaxWidth
+    { the back of the hints; clInfoBk (the default): the theme's. The text is black or white, what is read on it }
+    property HintColor: TColor read GetHintColor write SetHintColor;
+    { False: no control's hint shows in the whole application. True by default }
+    property ShowHint: Boolean read GetShowHint write SetShowHint;
+    { data: controls are laid out from left to right whatever it says }
+    property BiDiMode: TBiDiMode read GetBiDiMode write SetBiDiMode;
+    { the window of the main form in front of the other programs', or the dialog or popup open over it (Windows may only
+      flash its button in the task bar when another program is being used) }
+    procedure BringToFront;
+    { before the hover hint shows (ActivateHint): HintStr, CanShow, and HintInfo's HintPos, HintMaxWidth and HintColor
       are followed }
     property OnShowHint: TShowHintEvent read GetOnShowHint write SetOnShowHint;
     { milliseconds: before a hint shows / how long it stays }
@@ -612,6 +660,7 @@ begin
   FPosition := poDefaultPosOnly;
   FBorderIcons := [biSystemMenu, biMinimize, biMaximize];
   FAlphaBlendValue := 255;
+  FTransparentColorValue := clBlack;
   FIcon := TIcon.Create;
   FIcon.OnChange := IconChanged;
   InitializeNewForm;
@@ -682,6 +731,8 @@ begin
   finally
     UIUnlock;
   end;
+  if Assigned(Screen) and (Screen.FFormToldActive = Pointer(Self)) then
+    Screen.FFormToldActive := nil;
   if FReleasePending then
   begin
     FReleasePending := False;
@@ -852,7 +903,11 @@ begin
   if (FPopupMode = pmExplicit) and Assigned(FPopupParent) then
     AParams.Owner := FPopupParent.Handle
   else if FPopupMode = pmAuto then
-    AParams.Owner := GetActiveWindow;
+  begin
+    AParams.Owner := DialogOwnerWindow;
+    if HWND(AParams.Owner) = Handle then
+      AParams.Owner := 0;
+  end;
   Params := Default(TCreateParams);
   Params.Style := AParams.Style;
   Params.ExStyle := AParams.ExStyle;
@@ -874,11 +929,52 @@ begin
   if FAlphaBlend <> AValue then
   begin
     FAlphaBlend := AValue;
-    if AValue then
+    if AValue or FTransparentColor then
       ApplyAlphaBlend
-    else if (Handle <> 0) and not (csDesigning in ComponentState) then
-      SetWindowLongW(Handle, GWL_EXSTYLE, GetWindowLongW(Handle, GWL_EXSTYLE) and not WS_EX_LAYERED);
+    else
+      RemoveLayer;
   end;
+end;
+
+procedure TCustomWinForm.RemoveLayer;
+begin
+  if (Handle <> 0) and not (csDesigning in ComponentState) then
+    SetWindowLongW(Handle, GWL_EXSTYLE, GetWindowLongW(Handle, GWL_EXSTYLE) and not WS_EX_LAYERED);
+end;
+
+procedure TCustomWinForm.SetTransparentColor(AValue: Boolean);
+begin
+  if FTransparentColor <> AValue then
+  begin
+    FTransparentColor := AValue;
+    if AValue or FAlphaBlend then
+      ApplyAlphaBlend
+    else
+      RemoveLayer;
+    Invalidate;
+  end;
+end;
+
+procedure TCustomWinForm.SetTransparentColorValue(AValue: TColor);
+begin
+  if FTransparentColorValue <> AValue then
+  begin
+    FTransparentColorValue := AValue;
+    if FTransparentColor then
+    begin
+      ApplyAlphaBlend;
+      Invalidate;
+    end;
+  end;
+end;
+
+function TCustomWinForm.GetPixelsPerInch: Integer;
+begin
+  Result := USER_DEFAULT_SCREEN_DPI;
+end;
+
+procedure TCustomWinForm.SetPixelsPerInch(AValue: Integer);
+begin
 end;
 
 procedure TCustomWinForm.SetAlphaBlendValue(AValue: Byte);
@@ -893,12 +989,15 @@ end;
 procedure TCustomWinForm.ApplyAlphaBlend;
 begin
   { not blended: the window is left as it is (it may be layered for another reason) }
-  if not FAlphaBlend or (Handle = 0) or (csDesigning in ComponentState) then
+  if not (FAlphaBlend or FTransparentColor) or (Handle = 0) or (csDesigning in ComponentState) then
     Exit;
   var ExStyle := GetWindowLongW(Handle, GWL_EXSTYLE);
   if ExStyle and WS_EX_LAYERED = 0 then
     SetWindowLongW(Handle, GWL_EXSTYLE, ExStyle or WS_EX_LAYERED);
-  SetLayeredWindowAttributes(Handle, 0, FAlphaBlendValue, LWA_ALPHA);
+  { the key as the form paints it: a system color is the theme's }
+  SetLayeredWindowAttributes(Handle, ColorToRGB(ThemedColor(FTransparentColorValue)),
+    if FAlphaBlend then FAlphaBlendValue else 255,
+    (if FAlphaBlend then LWA_ALPHA else 0) or (if FTransparentColor then LWA_COLORKEY else 0));
 end;
 
 procedure TCustomWinForm.HandleCreated;
@@ -925,6 +1024,46 @@ end;
 function TCustomWinForm.EdgeWidth: Integer;
 begin
   Result := BorderWidth;
+end;
+
+function TCustomWinForm.EdgeSpace: TRectF;
+begin
+  Result := inherited EdgeSpace;
+  if Assigned(FPadding) then
+    Result := TRectF.Create(Result.Left + FPadding.Left, Result.Top + FPadding.Top, Result.Right + FPadding.Right,
+      Result.Bottom + FPadding.Bottom);
+end;
+
+procedure TCustomWinForm.ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer);
+begin
+  inherited;
+  if Assigned(OnConstrainedResize) then
+    OnConstrainedResize(Self, MinWidth, MinHeight, MaxWidth, MaxHeight);
+end;
+
+function TCustomWinForm.CanResize(var NewWidth, NewHeight: Integer): Boolean;
+begin
+  Result := inherited CanResize(NewWidth, NewHeight);
+  if Result and Assigned(OnCanResize) then
+    OnCanResize(Self, NewWidth, NewHeight, Result);
+end;
+
+procedure TCustomWinForm.SetBorderIcons(AValue: TBorderIcons);
+begin
+  if FBorderIcons = AValue then
+    Exit;
+  FBorderIcons := AValue;
+  { designed it is kept: the design window has a frame of its own, or none }
+  if (Handle = 0) or (csDesigning in ComponentState) or (EmbeddedIn <> 0) then
+    Exit;
+
+  { the window's own buttons only: its other bits say too that it is maximized, or shown }
+  const Buttons = NativeInt(WS_SYSMENU or WS_MINIMIZEBOX or WS_MAXIMIZEBOX);
+  var Params := Default(TWindowParams);
+  CreateWindowParams(Params);
+  var Style := GetWindowLongPtrW(Handle, GWL_STYLE);
+  SetWindowLongPtrW(Handle, GWL_STYLE, (Style and not Buttons) or (NativeInt(Params.Style) and Buttons));
+  SetWindowPos(Handle, 0, 0, 0, 0, 0, SWP_FRAMECHANGED or SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
 end;
 
 function TCustomWinForm.MonitorToOpenOn: HMONITOR;
@@ -1323,7 +1462,10 @@ begin
       if LOWORD(AWParam) = WA_INACTIVE then
         Deactivate
       else
+      begin
         Activate;
+        Screen.ActiveFormChanged(Self);
+      end;
   end;
   Message := Default(TMessage);
   Message.Msg := AMsg;
@@ -1703,6 +1845,15 @@ begin
   Result := if Active is TCustomWinForm then TCustomWinForm(Active) else nil;
 end;
 
+procedure TScreen.ActiveFormChanged(AForm: TCustomWinForm);
+begin
+  if FFormToldActive = Pointer(AForm) then
+    Exit;
+  FFormToldActive := Pointer(AForm);
+  if Assigned(FOnActiveFormChange) then
+    FOnActiveFormChange(Self);
+end;
+
 function TScreen.DataModuleCount: Integer;
 begin
   Result := 0;
@@ -1803,6 +1954,51 @@ var
   AppHelpFile: string;
   { the hint window ActivateHint shows }
   AppHintWindow: TCustomHintWindow;
+  AppHintColor: TColor = clInfoBk;
+  AppShowsHints: Boolean = True;
+  AppBiDiMode: TBiDiMode = bdLeftToRight;
+
+function TApplicationHelper.GetHintColor: TColor;
+begin
+  Result := AppHintColor;
+end;
+
+procedure TApplicationHelper.SetHintColor(AValue: TColor);
+begin
+  AppHintColor := AValue;
+end;
+
+function TApplicationHelper.GetShowHint: Boolean;
+begin
+  Result := AppShowsHints;
+end;
+
+procedure TApplicationHelper.SetShowHint(AValue: Boolean);
+begin
+  if AppShowsHints <> AValue then
+  begin
+    AppShowsHints := AValue;
+    if not AValue then
+      HideHint;
+  end;
+end;
+
+function TApplicationHelper.GetBiDiMode: TBiDiMode;
+begin
+  Result := AppBiDiMode;
+end;
+
+procedure TApplicationHelper.SetBiDiMode(AValue: TBiDiMode);
+begin
+  AppBiDiMode := AValue;
+end;
+
+procedure TApplicationHelper.BringToFront;
+begin
+  var Main := Vcl.Base.Forms.TForm(PlatformMainForm);
+  if Assigned(Main) and (Main.Handle <> 0) then
+    SetForegroundWindow(GetLastActivePopup(Main.Handle));
+end;
 
 function TApplicationHelper.Handle: HWND;
 begin
@@ -1972,12 +2168,13 @@ end;
 
 procedure TApplicationHelper.ActivateHint(const ACursorPos: TPoint);
 begin
-  var Text := HintAtScreen(ACursorPos);
+  var Text := if AppShowsHints then HintAtScreen(ACursorPos) else '';
   if Text = '' then
   begin
     HideHint;
     Exit;
   end;
+  var BackColor := AppHintColor;
   var Place := Point(ACursorPos.X, ACursorPos.Y + 20);
   var MaxWidth := Screen.Width div 3;
   if Assigned(AppOnShowHint) then
@@ -1988,7 +2185,7 @@ begin
     Info.HintWindowClass := HintWindowClass;
     Info.HintPos := Place;
     Info.HintMaxWidth := MaxWidth;
-    Info.HintColor := clInfoBk;
+    Info.HintColor := AppHintColor;
     Info.CursorPos := Local;
     Info.HideTimeout := AppHintHidePause;
     Info.HintStr := Text;
@@ -2000,11 +2197,17 @@ begin
       Exit;
     end;
     Place := Info.HintPos;
+    BackColor := Info.HintColor;
     if Info.HintMaxWidth > 0 then
       MaxWidth := Info.HintMaxWidth;
   end;
   if not Assigned(AppHintWindow) then
     AppHintWindow := HintWindowClass.Create(nil);
+  if AppHintWindow.BackColor <> BackColor then
+  begin
+    AppHintWindow.BackColor := BackColor;
+    AppHintWindow.Color := BackColor;
+  end;
   var Area := AppHintWindow.CalcHintRect(MaxWidth, Text, nil);
   Area.Offset(Place.X, Place.Y);
   AppHintWindow.ActivateHint(Area, Text);
@@ -2046,7 +2249,7 @@ end;
 
 function TApplicationHelper.MessageBox(Text, Caption: PChar; Flags: Longint): Integer;
 begin
-  var Owner := GetActiveWindow;
+  var Owner := DialogOwnerWindow;
   ModalStarted;
   try
     Result := MessageBoxW(Owner, Text, Caption, Flags);
@@ -2354,6 +2557,24 @@ begin
   end;
 end;
 
+function FormPadding(AControl: Vcl.Base.Controls.TControl; out APadding: TPadding): Boolean;
+begin
+  Result := AControl is TCustomWinForm;
+  if Result then
+    APadding := TCustomWinForm(AControl).FPadding;
+end;
+
+function FormHelpKeyword(AControl: Vcl.Base.Controls.TControl; AStore: Boolean; var AValue: string): Boolean;
+begin
+  Result := AControl is TCustomWinForm;
+  if not Result then
+    Exit;
+  if AStore then
+    TCustomWinForm(AControl).FHelpKeyword := AValue
+  else
+    AValue := TCustomWinForm(AControl).FHelpKeyword;
+end;
+
 function FormKeyPress(AControl: Vcl.Base.Controls.TControl; var Message: TWMKey): Boolean;
 begin
   Result := (AControl is TCustomWinForm) and TCustomWinForm(AControl).DoKeyPress(Message);
@@ -2435,6 +2656,8 @@ initialization
   AddStyleListener(ReadScreenFonts);
   SurfaceKeyPressHook := FormKeyPress;
   FormSurfaceValueHook := FormSurfaceValue;
+  FormPaddingHook := FormPadding;
+  FormHelpKeywordHook := FormHelpKeyword;
   ActionIdleHook := UpdateActionsOnIdle;
 
 finalization

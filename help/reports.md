@@ -603,7 +603,7 @@ order by amount desc]]></sql>
 | `kind` | `database`(기본), `rest` |
 | `driver` | `sqlite`(기본), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc` |
 | `server`, `port`, `database`, `userName`, `password` | DB 접속 정보. SQLite는 `database`에 파일을 적고 상대 경로면 템플릿이 있는 폴더에서 찾습니다 |
-| `options` | 드라이버에 넘길 `이름=값`을 한 줄에 하나씩. MySQL·MariaDB의 암호화는 `sslmode`로 정합니다(아래 표). SQL Server는 설치된 ODBC Driver 18, 17, Windows에 딸린 옛 드라이버 순으로 골라 씁니다. 옛 드라이버만 있으면 `date`·`datetime2` 열이 글자로 옵니다. Oracle의 `INTEGER`는 자릿수가 38이라 실수로 오므로 정수로 받으려면 `NUMBER(10)`처럼 자릿수를 적습니다 |
+| `options` | 드라이버에 넘길 `이름=값`을 한 줄에 하나씩. MySQL·MariaDB의 암호화는 `sslmode`로 정합니다(아래 표). SQL Server는 설치된 ODBC Driver 18, 17, Windows에 딸린 옛 드라이버 순으로 골라 씁니다. 옛 드라이버만 있으면 `date`·`datetime2` 열이 글자로 옵니다. Oracle의 `INTEGER`는 자릿수가 38이라 십진수로 오므로 정수로 받으려면 `NUMBER(10)`처럼 자릿수를 적습니다 |
 | `onServer` | 켜면 리포트 서버에 있는 같은 이름의 연결. 주소와 암호는 저장하지 않습니다 |
 | `baseUrl` | REST 서비스의 주소. 쿼리의 `path`가 뒤에 붙습니다 |
 | `auth` | `none`, `bearer`(`token`), `apiKey`(`apiKeyHeader`와 `token`), `basic`(`userName`과 `password`) |
@@ -645,6 +645,8 @@ REST의 `path`와 `body`, 헤더, 그리고 연결의 모든 글에는 `${이름
 ## Excel로 저장
 
 셀에는 글이 아니라 값이 들어갑니다. 숫자와 날짜는 서식과 함께 그대로 저장하므로 Excel에서 계산할 수 있습니다. 모든 쪽을 한 시트에 잇고, 쪽마다 되풀이하는 머리글은 한 번만 넣습니다. 쪽을 시트 하나씩으로 나누려면 `xsPages`를 넘깁니다.
+
+Excel의 숫자는 15자리까지만 정확합니다. 그보다 긴 숫자는 끝자리가 바뀌지 않도록 리포트에 찍힌 글로 넣습니다.
 
 ```pascal
 Report1.ExportExcel('C:\work\ledger.xlsx', xsPages);
@@ -764,6 +766,7 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 
 - 인자가 비어 있으면(null) 결과도 비어 있습니다. `NVL`, `COALESCE`, `ISEMPTY`, `SAFEDIV`처럼 빈 값을 다루려고 있는 함수는 예외입니다.
 - 0으로 나누는 `MOD`, `DIV`, `PERCENT`는 오류 대신 빈 값을 냅니다. `SAFEDIV`는 셋째 인자를 대신 냅니다.
+- 템플릿의 쿼리로 읽은 금액과 데이터셋의 십진수 필드(`ftFMTBcd`, `ftCurrency`)는 15자리를 넘어도 합계, 반올림, `KOREAN` 같은 함수에서 끝자리까지 맞습니다.
 - `CEILING`, `FLOOR`, `ROUNDUP`, `ROUNDDOWN`의 둘째 인자는 소수 자릿수입니다. `-2`면 백 단위입니다.
 - `DATEDIFF(시작, 끝, 단위)`의 단위는 `y` `m` `w` `d` `h` `n` `s`이고 생략하면 일수입니다. 달과 해는 달력으로 셉니다. 24일에서 다음 달 24일이 한 달입니다.
 - `DAYOFWEEK`는 일요일이 1입니다. `WEEK`는 ISO 8601 주차입니다. `MONTHNAME`과 `DAYNAME`은 Windows에 설정된 언어로 나옵니다.

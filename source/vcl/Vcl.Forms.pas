@@ -257,6 +257,8 @@ type
     function  ShortCutForm: Vcl.Base.Forms.TForm; override;
     function  GetWindowState: TWindowState; override;
     procedure SetWindowState(AValue: TWindowState); override;
+    procedure SetBorderIcons(AValue: TBorderIcons); override;
+    procedure SizeAsked(var AWidth, AHeight: Single); override;
     procedure CaptionChanged; override;
     procedure FormStyleChanged(AOld: TFormStyle); override;
     /// <summary>창의 제목에 보이는 글이 바뀌었다(<see cref="DisplayTitle"/>) — 캡션을 직접 그리는 폼이 따라간다.</summary>
@@ -855,12 +857,21 @@ type
     property KeyPreview;
     property AlphaBlend;
     property AlphaBlendValue;
+    property TransparentColor;
+    property TransparentColorValue;
     /// <summary>정렬된 자식의 둘레에 비워 두는 폭(DIP). 캡션을 안쪽에 그리는 폼의 캡션 막대는 가장자리에 그대로 붙는다.</summary>
     /// <remarks>
     ///   주의: 델파이는 클라이언트 영역의 바깥에 이 폭을 더한다. 여기서는 폼의 <c>Width</c>·<c>Height</c> 안에서 뺀다.
     ///   정렬하지 않은(<c>alNone</c>) 자식의 자리는 바뀌지 않는다.
     /// </remarks>
     property BorderWidth;
+    /// <summary>
+    ///   정렬된 자식의 둘레에 변마다 따로 비워 두는 폭(DIP). <c>BorderWidth</c> 에 더해지고, 캡션을 안쪽에 그리는 폼의 캡션
+    ///   막대는 가장자리에 그대로 붙는다. 정렬하지 않은(<c>alNone</c>) 자식의 자리는 바뀌지 않는다.
+    /// </summary>
+    property Padding;
+    /// <summary>F1 도움말에서 이 폼을 가리키는 말. 비면 폼의 이름을 쓴다.</summary>
+    property HelpKeyword;
     /// <summary>열릴 모니터. 자리를 스스로 정한 폼(<c>Left</c>·<c>Top</c>, 기억한 자리)은 옮기지 않는다.</summary>
     property DefaultMonitor;
     /// <summary>
@@ -878,6 +889,13 @@ type
     { 폼 자신의 델파이식 이벤트: 올리지 않으면 폼 파일이 바닥의 것(OnClose 는 TNotifyEvent, 마우스는 Single 좌표)을
       찾아 델파이 모양의 처리기를 받지 못한다 }
     property OnClose;
+    /// <summary>
+    ///   새 크기를 물린다: <c>Resize := False</c> 면 크기가 그대로고, <c>NewWidth</c>·<c>NewHeight</c> 를 고칠 수도 있다.
+    ///   크기를 정할 때와 창의 가장자리를 끄는 동안 불린다 — 최대화·최소화할 때는 묻지 않는다.
+    /// </summary>
+    property OnCanResize;
+    /// <summary>폼 크기의 한계를 그때그때 정한다. <c>Constraints</c> 의 값으로 시작하고 0 은 한계가 없다는 뜻이다.</summary>
+    property OnConstrainedResize;
     property OnMouseDown;
     property OnMouseUp;
     property OnMouseMove;
@@ -953,11 +971,11 @@ type
     /// <summary>크기를 바꿀 수 있는 창인가 — 그런 창만 좌·우·아래에 보이지 않는 크기 조절 테두리를 둔다(WMNCCalcSize).</summary>
     function  IsSizableFrame: Boolean;
     procedure SetupFrameless; virtual;
-    procedure CMTextChanged(var AMessage: TMessage); message CM_TEXTCHANGED;
     procedure WMActivate(var AMessage: TWMActivate); message WM_ACTIVATE;
     procedure WMNCActivate(var AMessage: TWMNCActivate); message WM_NCACTIVATE;
     procedure WMNCCalcSize(var AMessage: TWMNCCalcSize); message WM_NCCALCSIZE;
   protected
+    procedure CaptionChanged; override;
     /// <summary>
     ///   창 테두리 색 — Windows 처럼 입력을 받는 창과 아닌 창이 다르다. 활성: 테마 토큰
     ///   <c>window.border.active</c>(없으면 <c>border.strong</c>), 비활성: <c>window.border.inactive</c>(없으면
@@ -1806,6 +1824,13 @@ end;
 function DefaultActiveHostWindow: TCustomWinForm;
 begin
   var LForm := Screen.ActiveWinForm;
+  // 다른 프로그램이 앞에 있으면 활성 창이 없다 — 사용자가 마지막에 있던 창을 고른다.
+  if not Assigned(LForm) then
+  begin
+    var LLast := FormOfWindow(DialogOwnerWindow);
+    LForm := if LLast is TCustomWinForm then TCustomWinForm(LLast) else nil;
+  end;
+
   if Assigned(LForm) then
   begin
     LForm := Vcl.WinForms.GetParentForm(LForm, True);
@@ -4424,6 +4449,20 @@ begin
   Result := inherited CloseQuery;
 end;
 
+procedure TCustomForm.SizeAsked(var AWidth, AHeight: Single);
+begin
+  { 틀이 폼에게 이미 물었다(TMdiChildFrame.Constrain) — 여기서 또 줄이면 틀과 폼의 크기가 어긋난다 }
+  if not Assigned(FMdiFrame) then
+    inherited;
+end;
+
+procedure TCustomForm.SetBorderIcons(AValue: TBorderIcons);
+begin
+  inherited;
+  if Assigned(FMdiFrame) then
+    FMdiFrame.FormChanged;
+end;
+
 procedure TCustomForm.SetBounds(ALeft, ATop, AWidth, AHeight: Single);
 begin
   if Assigned(FMdiFrame) and not FMdiFrame.PlacingForm and not (csDestroying in ComponentState) then
@@ -5052,7 +5091,7 @@ begin
   Result := BorderStyle in [bsSizeable, bsSizeToolWin];
 end;
 
-procedure TFramelessForm.CMTextChanged(var AMessage: TMessage);
+procedure TFramelessForm.CaptionChanged;
 begin
   inherited;
   if FCaptionBar <> nil then

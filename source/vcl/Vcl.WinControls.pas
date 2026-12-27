@@ -386,6 +386,8 @@ type
     function GetTextLen: Integer;
     { the caption into ABuffer (at most ASize - 1 characters and a #0); the count copied }
     function GetTextBuf(ABuffer: PChar; ASize: Integer): Integer;
+    { the caption, or an edit's text, from a #0 terminated string; nil: none }
+    procedure SetTextBuf(ABuffer: PChar);
     { controls measure in DIPs and the target scales: nothing to do }
     procedure ScaleForPPI(ANewPPI: Integer);
     procedure ScaleForCurrentDPI;
@@ -423,6 +425,9 @@ type
     function GetBiDiMode: TBiDiMode;
     procedure SetBiDiMode(AValue: TBiDiMode);
     property BiDiMode: TBiDiMode read GetBiDiMode write SetBiDiMode;
+    { Delphi's: BiDiMode is one of the right to left ones / is bdRightToLeft }
+    function IsRightToLeft: Boolean;
+    function UseRightToLeftAlignment: Boolean;
     { Delphi's: see the VCL surface's ControlState }
     function GetControlState: TControlState;
     procedure SetControlState(AValue: TControlState);
@@ -674,6 +679,7 @@ type
     procedure EnsureWindowCreated;
     procedure DoActionChange(Sender: TObject);
     procedure TrackActionClient;
+    procedure HoldToLimits(var AWidth, AHeight: Integer);
   protected
     { ---- actions (VCL) ---- }
     function GetAction: TBasicAction; virtual;
@@ -687,6 +693,9 @@ type
     property FollowingAction: Boolean read FFollowingAction;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     property ActionLink: TControlActionLink read FActionLink write FActionLink;
+    { the caption is another one, before CM_TEXTCHANGED tells so: for what is made of it elsewhere (a tab's width, a
+      title), also for a descendant that answers the message without inherited }
+    procedure CaptionChanged; virtual;
     { ---- the control's window, in VCL's terms ---- }
     procedure WndProc(var Message: TMessage); virtual;
     procedure CreateParams(var Params: TCreateParams); virtual;
@@ -713,6 +722,10 @@ type
       OnConstrainedResize. Asked when the size is set (SetBounds, Width, Height) - not when the parent's
       alignment places the control. }
     procedure ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer); virtual;
+    { VCL: may the control have this size (within the limits)? The base fires OnCanResize. NewWidth and NewHeight may be
+      changed; False leaves the size as it is. Asked as ConstrainedResize is }
+    function CanResize(var NewWidth, NewHeight: Integer): Boolean; virtual;
+    procedure SizeAsked(var AWidth, AHeight: Single); override;
     procedure BoundsChanged(AMoved, AResized: Boolean); override;
     { VCL's bevel and 3D look: values only (a ported form keeps them, nothing is drawn from them) }
     property BevelEdges: TBevelEdges read FBevelEdges write FBevelEdges default [beLeft, beTop, beRight, beBottom];
@@ -793,6 +806,7 @@ type
   TCustomHintWindow = class(TCustomWinControl)
   private
     FOverlayHost: Vcl.Base.Controls.TWinControl;
+    FBackColor: TColor;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure Paint; override;
@@ -812,6 +826,8 @@ type
     procedure ActivateHintData(ARect: TRect; const AHint: string; AData: TCustomData); virtual;
     { the rectangle (at 0, 0) AHint needs, at most AMaxWidth wide }
     function CalcHintRect(AMaxWidth: Integer; const AHint: string; AData: TCustomData): TRect; virtual;
+    { the back Application.HintColor or OnShowHint asked for; clInfoBk: none, the theme's }
+    property BackColor: TColor read FBackColor write FBackColor;
     { hide it and give up its window }
     procedure ReleaseHandle;
     function IsHintMsg(var Msg: TMsg): Boolean; virtual;
@@ -931,6 +947,9 @@ var
     see Vcl.WinForms: False when AControl is not such a form }
   FormSurfaceValueHook: function(AControl: Vcl.Base.Controls.TControl; AKind: Integer; AStore: Boolean;
     var AValue: Integer): Boolean = nil;
+  { the same for a form's Padding and HelpKeyword }
+  FormPaddingHook: function(AControl: Vcl.Base.Controls.TControl; out APadding: TPadding): Boolean = nil;
+  FormHelpKeywordHook: function(AControl: Vcl.Base.Controls.TControl; AStore: Boolean; var AValue: string): Boolean = nil;
   { the class Application shows hints with }
   HintWindowClass: THintWindowClass = TCustomHintWindow;
 
@@ -1329,11 +1348,34 @@ begin
   Result := 0;
   if (ABuffer = nil) or (ASize <= 0) then
     Exit;
+  { an edit answers itself }
+  if Perform(WM_GETTEXTLENGTH, 0, 0) > 0 then
+    Exit(Integer(Perform(WM_GETTEXT, WPARAM(ASize), LPARAM(ABuffer))));
   var Text := Caption;
   Result := Min(Length(Text), ASize - 1);
   if Result > 0 then
     Move(PChar(Text)^, ABuffer^, Result * SizeOf(Char));
   ABuffer[Result] := #0;
+end;
+
+procedure TControlHelper.SetTextBuf(ABuffer: PChar);
+begin
+  var Text := string(ABuffer);
+  { an edit answers the message (1); other controls have a caption }
+  if Perform(WM_SETTEXT, 0, LPARAM(PChar(Text))) = 0 then
+    Caption := Text;
+end;
+
+function TControlHelper.IsRightToLeft: Boolean;
+begin
+  Result := BiDiMode <> bdLeftToRight;
+end;
+
+function TControlHelper.UseRightToLeftAlignment: Boolean;
+begin
+  if Self is TCustomWinControl then
+    Exit(TCustomWinControl(Self).UseRightToLeftAlignment);
+  Result := BiDiMode = bdRightToLeft;
 end;
 
 procedure TControlHelper.ScaleForPPI(ANewPPI: Integer);
@@ -1467,13 +1509,22 @@ end;
 
 function TControlHelper.GetHelpKeyword: string;
 begin
-  Result := if Self is TCustomWinControl then TCustomWinControl(Self).HelpKeyword else '';
+  Result := '';
+  if Self is TCustomWinControl then
+    Result := TCustomWinControl(Self).HelpKeyword
+  else if Assigned(FormHelpKeywordHook) then
+    FormHelpKeywordHook(Self, False, Result);
 end;
 
 procedure TControlHelper.SetHelpKeyword(const AValue: string);
 begin
   if Self is TCustomWinControl then
-    TCustomWinControl(Self).HelpKeyword := AValue;
+    TCustomWinControl(Self).HelpKeyword := AValue
+  else if Assigned(FormHelpKeywordHook) then
+  begin
+    var Value := AValue;
+    FormHelpKeywordHook(Self, True, Value);
+  end;
 end;
 
 function TControlHelper.GetHelpContext: THelpContext;
@@ -1760,6 +1811,8 @@ function TControlHelper.Padding: TPadding;
 begin
   if Self is TCustomWinControl then
     Exit(TCustomWinControl(Self).Padding);
+  if Assigned(FormPaddingHook) and FormPaddingHook(Self, Result) then
+    Exit;
   if not Assigned(ScratchPadding) then
     ScratchPadding := TPadding.Create;
   Result := ScratchPadding;
@@ -1808,7 +1861,9 @@ end;
 
 function TControlHelper.GetTextLen: Integer;
 begin
-  Result := Length(Caption);
+  Result := Integer(Perform(WM_GETTEXTLENGTH, 0, 0));
+  if Result <= 0 then
+    Result := Length(Caption);
 end;
 
 function TControlHelper.ContainsControl(AControl: Vcl.Base.Controls.TControl): Boolean;
@@ -2590,6 +2645,7 @@ constructor TCustomHintWindow.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   Color := clInfoBk;
+  FBackColor := clInfoBk;
   Font.Color := clInfoText;
 end;
 
@@ -2925,11 +2981,16 @@ begin
       Result := DefWindowProcW(FUtilityWindow, Msg, WParam, LParam);
 end;
 
+procedure TCustomWinControl.CaptionChanged;
+begin
+end;
+
 procedure TCustomWinControl.SetCaption(const AValue: TCaption);
 begin
   if FCaption <> AValue then
   begin
     FCaption := AValue;
+    CaptionChanged;
     Perform(CM_TEXTCHANGED, 0, 0);
     Invalidate;
   end;
@@ -2969,18 +3030,22 @@ begin
     OnConstrainedResize(Self, MinWidth, MinHeight, MaxWidth, MaxHeight);
 end;
 
-procedure TCustomWinControl.BoundsChanged(AMoved, AResized: Boolean);
+function TCustomWinControl.CanResize(var NewWidth, NewHeight: Integer): Boolean;
 begin
-  inherited BoundsChanged(AMoved, AResized);
-  if not AResized or not Assigned(Constraints) or (csDestroying in ComponentState) then
-    Exit;
+  Result := True;
+  if Assigned(OnCanResize) then
+    OnCanResize(Self, NewWidth, NewHeight, Result);
+end;
+
+procedure TCustomWinControl.HoldToLimits(var AWidth, AHeight: Integer);
+begin
   var MinWidth := Constraints.MinWidth;
   var MinHeight := Constraints.MinHeight;
   var MaxWidth := Constraints.MaxWidth;
   var MaxHeight := Constraints.MaxHeight;
   ConstrainedResize(MinWidth, MinHeight, MaxWidth, MaxHeight);
-  var AllowedWidth := Width;
-  var AllowedHeight := Height;
+  var AllowedWidth := AWidth;
+  var AllowedHeight := AHeight;
   if (MaxWidth > 0) and (AllowedWidth > MaxWidth) then
     AllowedWidth := MaxWidth;
   if (MinWidth > 0) and (AllowedWidth < MinWidth) then
@@ -2989,6 +3054,43 @@ begin
     AllowedHeight := MaxHeight;
   if (MinHeight > 0) and (AllowedHeight < MinHeight) then
     AllowedHeight := MinHeight;
+  AWidth := AllowedWidth;
+  AHeight := AllowedHeight;
+end;
+
+procedure TCustomWinControl.SizeAsked(var AWidth, AHeight: Single);
+begin
+  inherited;
+  { a constructor sets a size before its fields exist }
+  if not Assigned(Constraints) or (csDestroying in ComponentState) then
+    Exit;
+
+  var AskedWidth: Integer := Round(AWidth);
+  var AskedHeight: Integer := Round(AHeight);
+  var NewWidth := AskedWidth;
+  var NewHeight := AskedHeight;
+  HoldToLimits(NewWidth, NewHeight);
+  if not CanResize(NewWidth, NewHeight) then
+  begin
+    AWidth := inherited Width;
+    AHeight := inherited Height;
+    Exit;
+  end;
+  if NewWidth <> AskedWidth then
+    AWidth := NewWidth;
+  if NewHeight <> AskedHeight then
+    AHeight := NewHeight;
+end;
+
+procedure TCustomWinControl.BoundsChanged(AMoved, AResized: Boolean);
+begin
+  inherited BoundsChanged(AMoved, AResized);
+  { new Constraints, and what an override of SetBounds made of the size }
+  if not AResized or not Assigned(Constraints) or (csDestroying in ComponentState) then
+    Exit;
+  var AllowedWidth := Width;
+  var AllowedHeight := Height;
+  HoldToLimits(AllowedWidth, AllowedHeight);
   if (AllowedWidth <> Width) or (AllowedHeight <> Height) then
     SetBounds(Left, Top, AllowedWidth, AllowedHeight);
 end;

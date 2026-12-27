@@ -2570,6 +2570,8 @@ type
     function GetOwner: TPersistent; override;
     procedure Loaded; virtual;
     procedure Loading; virtual;
+    { its properties are being read (csReading), by a reader of another format than TReader's }
+    procedure SetReading(Value: Boolean);
     procedure Notification(AComponent: TComponent;
       Operation: TOperation); virtual;
     procedure PaletteCreated; dynamic;
@@ -14467,6 +14469,14 @@ begin
       TComponent(FComponents.Items[Runner]).SetAncestor(Value);
 end;
 
+
+Procedure TComponent.SetReading(Value: Boolean);
+begin
+  If Value then
+    Include(FComponentState,csReading)
+  else
+    Exclude(FComponentState,csReading);
+end;
 
 Procedure TComponent.SetDesigning(Value: Boolean; SetChildren : Boolean = True);
 

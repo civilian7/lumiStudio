@@ -371,7 +371,7 @@
     "TStatusBar": {"Panels[].Width": "50"}
   },
   "ownPaint": ["TFontDialog", "TColorDialog", "TPageSetupDialog"],
-  "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "AlphaBlend", "AlphaBlendValue", "BorderWidth", "DefaultMonitor", "ShowHint", "WindowState", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
+  "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "PrintScale", "AlphaBlend", "AlphaBlendValue", "BorderWidth", "DefaultMonitor", "ShowHint", "WindowState", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
   "props": {
     "*": {
       "Ctl3D": "drop",
@@ -419,7 +419,6 @@
       "TransparentColor": {"dropIf": ["False"], "report": "no color of a form is seen through: a form without a border and Opacity, or its own drawing"},
       "CustomTitleBar": "drop",
       "SnapBuffer": "drop",
-      "PrintScale": "drop",
       "PopupMode": "drop",
       "Icon": {"report": "the program's icon is the project's (\"icon\")"},
       "FormStyle": {"dropIf": ["fsNormal"]},
@@ -429,6 +428,12 @@
       "OnMouseWheelDown": {"report": "OnMouseWheel, by the sign of its delta"},
       "OnMouseWheelUp": {"report": "OnMouseWheel, by the sign of its delta"},
       "OldCreateOrder": {"code": true, "reads": "False"}
+    },
+    "TMainMenu": {
+      "Items": {"code": true, "valueAs": "Items.Root"}
+    },
+    "TPopupMenu": {
+      "Items": {"code": true, "valueAs": "Items.Root"}
     },
     "TMenuItem": {
       "ShortCut": {"code": true, "setAs": "ShortCutToText", "readAs": "TextToShortCut"}
@@ -444,13 +449,11 @@
       "VerticalAlignment": {"to": "CaptionLayout", "values": {"taAlignTop": "pclTop", "taVerticalCenter": "pclCenter"}}
     },
     "TLabel": {
-      "Transparent": "drop",
       "Layout": {"values": {"tlTop": "svaTop", "tlCenter": "svaCenter", "tlBottom": "svaBottom"}},
       "EllipsisPosition": {"to": "Ellipsis", "values": {"epNone": "leNone", "epEndEllipsis": "leEnd", "epWordEllipsis": "leEnd", "epPathEllipsis": "lePath"}}
     },
     "TStaticText": {
-      "BorderStyle": {"dropIf": ["sbsNone"], "report": "a border in Style"},
-      "Transparent": "drop"
+      "BorderStyle": {"dropIf": ["sbsNone"], "report": "a border in Style"}
     },
     "TEdit": {
       "BorderStyle": {"dropIf": ["bsSingle"]},

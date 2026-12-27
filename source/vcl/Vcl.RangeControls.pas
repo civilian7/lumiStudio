@@ -43,10 +43,12 @@ type
   );
 
   /// <summary>
-  ///   델파이 <c>Vcl.ComCtrls.TProgressBarOrientation</c> — 옮긴 코드가 이름으로 쓴다. 진행바는 가로로만 그리므로
-  ///   이 값을 받는 속성은 없다.
+  ///   진행바의 방향(델파이의 <c>Vcl.ComCtrls.TProgressBarOrientation</c>). <c>pbVertical</c> 은 아래에서 위로 찬다.
   /// </summary>
   TProgressBarOrientation = (pbHorizontal, pbVertical);
+
+  /// <summary>델파이의 <c>TProgressBarStyle</c>. <c>pbstMarquee</c> 는 값 대신 막대가 흐른다(<c>Indeterminate</c>).</summary>
+  TProgressBarStyle = (pbstNormal, pbstMarquee);
 
   /// <summary>진행 상태 — 채움의 색으로 나타낸다(델파이의 <c>TProgressBarState</c>, PBM_SETSTATE).</summary>
   TProgressBarState = (
@@ -71,6 +73,7 @@ type
     FGlowIntensity: Single;
     FIndeterminate: Boolean;
     FKind: TProgressBarKind;
+    FOrientation: TProgressBarOrientation;
     FMarqueePos: Single;
     { 화면에 그릴 진행률(0..1). Position 과 따로 두어 값이 튀지 않고 흘러가게 한다 —
       주의: Position 자체는 즉시 바뀌므로 읽는 쪽(UIA·앱 코드)은 영향이 없다. }
@@ -100,6 +103,9 @@ type
     /// <summary>그라디언트의 끝 색. 없으면(단색) clNone.</summary>
     function  FillEndColor: TColor;
     procedure SetState(AValue: TProgressBarState);
+    function  GetStyle: TProgressBarStyle;
+    procedure SetStyle(AValue: TProgressBarStyle);
+    procedure SetOrientation(AValue: TProgressBarOrientation);
     procedure SetFillColor(AValue: TColor);
     procedure SetFillColor2(AValue: TColor);
     procedure SetTrackColor(AValue: TColor);
@@ -124,6 +130,7 @@ type
   protected
     procedure CreateWnd; override;
     procedure DestroyWnd; override;
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
   public
@@ -195,6 +202,21 @@ type
     property FillColor2: TColor read FFillColor2 write SetFillColor2 default clNone;
     /// <summary>진행바 모양(막대·캡슐·분절·링).</summary>
     property Kind: TProgressBarKind read FKind write SetKind default pbkBar;
+    /// <summary>
+    ///   차오르는 방향. 기본 <c>pbHorizontal</c>(왼쪽에서 오른쪽), <c>pbVertical</c> 은 아래에서 위.
+    /// </summary>
+    /// <remarks>
+    ///   모든 모양과 흐르는 막대·샤인·글로우가 이 방향을 따른다(링은 방향이 없다). 크기는 바꾸지 않는다 —
+    ///   세로로 긴 자리는 <c>Width</c>·<c>Height</c> 로 준다. 백분율 글자는 눕지 않는다.
+    /// </remarks>
+    property Orientation: TProgressBarOrientation read FOrientation write SetOrientation default pbHorizontal;
+    /// <summary>
+    ///   델파이의 이름 — <c>pbstMarquee</c> 는 <see cref="Indeterminate"/> 를 켠 것과 같다.
+    /// </summary>
+    /// <remarks>
+    ///   주의: 컨트롤 공통의 <c>Style</c>(CSS 글)을 가린다. 진행바 하나의 CSS 는 <c>StyleClass</c> 와 스타일시트로 준다.
+    /// </remarks>
+    property Style: TProgressBarStyle read GetStyle write SetStyle stored False;
     /// <summary>
     ///   트랙(아직 차지 않은 홈) 색. <c>clNone</c>(기본)이면 스타일/테마를 따릅니다.
     /// </summary>
@@ -335,8 +357,6 @@ type
     FTrackHeight: Integer;    // 96DPI 논리 px
 
     { 장식(제목·현재값·±버튼·눈금) — TRangeSlider 와 같은 어휘. Vcl.SliderDecor 가 렌더한다. }
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FCaption: string;
     FCaptionPos: TSliderCaptionPos;
     FLabelMode: TSliderLabelMode;
     FShowFullTrack: Boolean;
@@ -1140,6 +1160,25 @@ begin
   Invalidate;
 end;
 
+function TProgressBar.GetStyle: TProgressBarStyle;
+begin
+  Result := if FIndeterminate then pbstMarquee else pbstNormal;
+end;
+
+procedure TProgressBar.SetStyle(AValue: TProgressBarStyle);
+begin
+  SetIndeterminate(AValue = pbstMarquee);
+end;
+
+procedure TProgressBar.SetOrientation(AValue: TProgressBarOrientation);
+begin
+  if FOrientation <> AValue then
+  begin
+    FOrientation := AValue;
+    Invalidate;
+  end;
+end;
+
 procedure TProgressBar.SetKind(AValue: TProgressBarKind);
 begin
   if FKind = AValue then
@@ -1490,6 +1529,11 @@ begin
   end;
 end;
 
+function TProgressBar.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TProgressBar.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   var LRect := ClientRect;
@@ -1518,7 +1562,21 @@ begin
   end
   else
   begin
-    DrawTrack(LRect, LFraction);
+    if FOrientation = pbVertical then
+    begin
+      { 가로로 누운 막대를 왼쪽으로 돌려 세운다 — 왼쪽 끝이 바닥이 된다 }
+      var LMiddle := LRect.Height / 2;
+      D2D.RotateAround(LMiddle, LMiddle, -90);
+      try
+        DrawTrack(Rect(0, 0, LRect.Height, LRect.Width), LFraction);
+      finally
+        D2D.PopTransform;
+      end;
+    end
+    else
+    begin
+      DrawTrack(LRect, LFraction);
+    end;
 
     if LText <> '' then
     begin
@@ -1761,7 +1819,7 @@ end;
 function TSlider.DecorParams: TSliderDecorParams;
 begin
   Result := Default(TSliderDecorParams);
-  Result.Caption := FCaption;
+  Result.Caption := Caption;
   Result.CaptionPos := FCaptionPos;
   Result.ShowValue := FShowValue;
   Result.ValueText := ValueText;
@@ -1823,7 +1881,6 @@ procedure TSlider.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   RepaintSlider;
 end;
 

@@ -121,7 +121,7 @@ type
     procedure SetMovable(AValue: Boolean);
     procedure SetPanelId(const AValue: string);
   protected
-    procedure CMTextChanged(var AMessage: TMessage); message CM_TEXTCHANGED;
+    procedure CaptionChanged; override;
     /// <summary>보임 변화 통지. <see cref="OnShownChanged"/> 를 부른다.</summary>
     /// <param name="AShown">지금 실제로 보이면 True.</param>
     procedure DoShownChanged(AShown: Boolean); virtual;
@@ -634,7 +634,7 @@ begin
   end;
 end;
 
-procedure TWorkbenchPanel.CMTextChanged(var AMessage: TMessage);
+procedure TWorkbenchPanel.CaptionChanged;
 begin
   inherited;
 

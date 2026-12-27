@@ -83,7 +83,9 @@ type
     procedure AddJson(AObject: TJsonObject); overload;
     { every table with its columns, its rows and what they are under, each value as it is: a text that looks like a
       date stays a text }
-    function TablesToJson: TJsonArray;
+    // AWithDecimals: a decimal as its digits, {"Decimal": "0.10"}; without, for a reader from before them, as the
+    // number a Double makes of it
+    function TablesToJson(AWithDecimals: Boolean = True): TJsonArray;
     { what TablesToJson gave; a table of the same name is replaced }
     procedure AddTablesFromJson(ATables: TJsonArray);
     { with the tables inside it; those related to it stand on their own from then on }
@@ -109,6 +111,8 @@ uses
   System.Lang,
   System.Variants,
   System.NetEncoding,
+  Data.FmtBcd,
+  Reporting.Numbers,
   Reporting.Expressions;
 {$ENDREGION}
 
@@ -403,9 +407,6 @@ begin
             SetValue(RowNumber, I, Field.AsString)
           else if Field.DataType in [ftDate, ftDateTime, ftTimeStamp] then
             SetValue(RowNumber, I, VarFromDateTime(Field.AsDateTime))
-          else if Field.DataType = ftFMTBcd then
-            { a custom variant: a number for the sums and the formats }
-            SetValue(RowNumber, I, Field.AsFloat)
           else
             SetValue(RowNumber, I, Field.Value);
         end;
@@ -536,7 +537,7 @@ begin
 end;
 
 { a date and bytes are objects, as JSON has neither }
-function TReportData.TablesToJson: TJsonArray;
+function TReportData.TablesToJson(AWithDecimals: Boolean): TJsonArray;
 begin
   Result := TJsonArray.Create;
   try
@@ -570,6 +571,10 @@ begin
             Cells.Add(Boolean(Value))
           else if VarType(Value) = varCurrency then
             Cells.AddObject.S['Amount'] := CurrToStr(Currency(Value), TFormatSettings.Invariant)
+          else if VarIsFMTBcd(Value) and not AWithDecimals then
+            Cells.Add(Double(Value))
+          else if VarIsFMTBcd(Value) then
+            Cells.AddObject.S['Decimal'] := ReportNumberText(Value)
           else if VarIsOrdinal(Value) then
             Cells.Add(Int64(Value))
           else if VarIsFloat(Value) then
@@ -598,6 +603,8 @@ procedure TReportData.AddTablesFromJson(ATables: TJsonArray);
             Result := Null
           else if Marked.Contains('Date') then
             Result := VarFromDateTime(TDateTime(Marked.F['Date']))
+          else if Marked.Contains('Decimal') then
+            Result := VarFMTBcdCreate(StrToBcd(Marked.S['Decimal'], TFormatSettings.Invariant))
           else if Marked.Contains('Amount') then
             Result := StrToCurr(Marked.S['Amount'], TFormatSettings.Invariant)
           else

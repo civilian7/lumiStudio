@@ -440,6 +440,7 @@ type
     FExtendedSelect: Boolean;
     FIntegralHeight: Boolean;
     FOnMeasureItem: TMeasureItemEvent;
+    FTabWidth: Integer;
     FOnDrawItem: TDrawItemEvent;
     FOnData: TLBGetDataEvent;
     FOnDataFind: TLBFindDataEvent;
@@ -492,6 +493,9 @@ type
     procedure SetCount(AValue: Integer);
     procedure SetOnDrawItem(const AValue: TDrawItemEvent);
     procedure SetOnMeasureItem(const AValue: TMeasureItemEvent);
+    procedure SetTabWidth(AValue: Integer);
+    { 탭(#9)으로 나눈 글을 TabWidth 의 칸에 맞춰 그린다 }
+    procedure DrawTabbedText(const ARect: TRect; const AText: string; AColor: TColor; AAlpha: Single; AInset: Integer);
     procedure SetIconSize(AValue: Integer);
     procedure SetItemHeight(AValue: Integer);
     procedure SetTextPadding(AValue: Integer);
@@ -763,6 +767,8 @@ type
     procedure KeyPress(var AKey: Char); override;
     procedure DblClick; override;
     function  KeepsFontOffsets: Boolean; override;
+    function  PaintsChosenColor: Boolean; override;
+    function  IsDefaultColor(AValue: TColor): Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
@@ -840,6 +846,11 @@ type
     function  ItemAtY(AY: Integer): Integer;
     /// <summary>그 점의 항목(클라이언트 좌표). 여러 열(<see cref="Columns"/>)이면 X 도 본다. 없으면 -1.</summary>
     function  ItemAtPoint(AX, AY: Integer): Integer;
+    /// <summary>
+    ///   그 점의 항목(델파이). 항목 아래의 빈자리는 <paramref name="AExisting"/> 이 True 면 -1, False 면 항목 수다 —
+    ///   끌어다 놓을 자리(<c>Items.Insert</c>)로 바로 쓴다. 목록 밖이면 늘 -1.
+    /// </summary>
+    function  ItemAtPos(const APos: TPoint; AExisting: Boolean): Integer;
     /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LB_FINDSTRING).</summary>
     function  FindItem(const AText: string; AStart: Integer = -1): Integer;
     /// <summary>글자가 <c>AText</c> 와 같은 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LB_FINDSTRINGEXACT).</summary>
@@ -1163,6 +1174,13 @@ type
     ///   <c>lbOwnerDrawVariable</c> 이면 듣지 않는다. <see cref="ScrollWidth"/> 는 한 열일 때의 것이다.
     /// </remarks>
     property Columns: Integer read FColumns write SetColumns default 0;
+
+    /// <summary>
+    ///   항목 글자의 탭(#9)을 맞출 칸의 폭. 델파이처럼 대화상자 단위(글자 평균 폭의 1/4)라 <c>40</c> 이면 열 글자쯤이다.
+    ///   <c>0</c>(기본)이면 탭으로 나누지 않는다.
+    /// </summary>
+    /// <remarks>앱이 그리는 항목(<c>OnDrawItem</c>·<c>OnDrawItemText</c>)에는 효과가 없다.</remarks>
+    property TabWidth: Integer read FTabWidth write SetTabWidth default 0;
 
     /// <summary>
     ///   항목 앞에 체크 상자를 보여 줍니다. 기본 False.
@@ -3675,6 +3693,57 @@ begin
   Result := -1;
 end;
 
+function TCustomListBox.ItemAtPos(const APos: TPoint; AExisting: Boolean): Integer;
+begin
+  if not PtInRect(ClientRect, APos) or (APos.Y < EffectiveHeaderHeight) then
+  begin
+    Exit(-1);
+  end;
+
+  Result := ItemAtPoint(APos.X, APos.Y);
+  if (Result < 0) and not AExisting then
+  begin
+    Result := ItemCount;
+  end;
+end;
+
+procedure TCustomListBox.SetTabWidth(AValue: Integer);
+begin
+  AValue := Max(0, AValue);
+  if FTabWidth <> AValue then
+  begin
+    FTabWidth := AValue;
+    Invalidate;
+  end;
+end;
+
+procedure TCustomListBox.DrawTabbedText(const ARect: TRect; const AText: string; AColor: TColor; AAlpha: Single;
+  AInset: Integer);
+begin
+  { 대화상자 단위: 글자 평균 폭의 1/4 — LB_SETTABSTOPS 와 같다 }
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  var LStop := Max(1, FTabWidth * D2D.TextWidth(LETTERS) / (Length(LETTERS) * 4));
+
+  var LAt: Double := 0;
+  for var LPart in AText.Split([#9]) do
+  begin
+    var LRect := ARect;
+    LRect.Left := LRect.Left + Round(LAt);
+    if LRect.Width <= AInset then
+    begin
+      Break;
+    end;
+
+    if LPart <> '' then
+    begin
+      D2D.DrawTextRect(LRect, LPart, taLeftJustify, AColor, AAlpha, AInset);
+    end;
+
+    { 글이 끝난 자리 다음의 칸 }
+    LAt := (Floor((LAt + D2D.TextWidth(LPart)) / LStop) + 1) * LStop;
+  end;
+end;
+
 function TCustomListBox.ItemAtPoint(AX, AY: Integer): Integer;
 begin
   if not InColumns then
@@ -4317,6 +4386,16 @@ begin
     end);
 end;
 
+function TCustomListBox.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
+
+function TCustomListBox.IsDefaultColor(AValue: TColor): Boolean;
+begin
+  Result := inherited IsDefaultColor(AValue) or (AValue = clWindow);
+end;
+
 procedure TCustomListBox.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 콘텐츠 크기 갱신 — 베이스가 뷰포트/PPI 동기화 }
@@ -4639,6 +4718,12 @@ begin
       FOnDrawItemText(Self, D2D, I, Rect(LTextLeft + LTextInset, LY, LRowRight - LTextRPad, LY + LTitleH),
         LSelected, I = FHoverIndex, LTextDrawn);
     end;
+    if not LTextDrawn and (FTabWidth > 0) and (Pos(#9, LItem.Caption) > 0) then
+    begin
+      DrawTabbedText(Rect(LTextLeft, LY, LRowRight - LTextRPad, LY + LTitleH), LItem.Caption, LTextColor, LAlpha,
+        LTextInset);
+    end
+    else
     if not LTextDrawn then
     begin
       D2D.DrawTextRect(

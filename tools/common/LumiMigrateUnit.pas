@@ -1321,7 +1321,13 @@ begin
   begin
     var Other: TFormFacts;
     if not FContext.Forms.TryGetValue('t' + FTokens[AToken - 2].Lower, Other) then
+    begin
+      { Owner.FMenu: the field of a class this unit declares }
+      if FTokens[AToken].Text.StartsWith('F') and (FLocal.IndexOf(LowerCase(ClassOf(FTokens[AToken - 2].Text))) >= 0) and
+        FVariables.TryGetValue(FTokens[AToken].Lower, Result) then
+        AFirst := AToken - 2;
       Exit;
+    end;
     AFirst := AToken - 2;
     if not Other.Classes.TryGetValue(FTokens[AToken].Lower, Result) then
       Result := '';
@@ -1350,6 +1356,13 @@ begin
   begin
     Result := FTokens[At - 1].Text;
     AFirst := At - 1;
+  end;
+  { with TLabel.Create(Self) do }
+  if (Result = '') and (At > 2) and FTokens[At - 1].IsWord('Create') and FTokens[At - 2].IsWord('.') and (FTokens[At - 3].Kind = tkIdentifier) and
+    FTokens[At - 3].Text.StartsWith('T') and ((At < 4) or not FTokens[At - 4].IsWord('.')) then
+  begin
+    Result := FTokens[At - 3].Text;
+    AFirst := At - 3;
   end;
 end;
 
@@ -1525,6 +1538,14 @@ begin
           Tell(mgTodo, Final + 2, Subject + '.' + FTokens[Final].Text, Rule.S['report']);
       Exit;
     end;
+  end;
+  { "valueAs": the property itself, not a member of it: a menu's Items is an item in Delphi and a list here }
+  if (AUse.Member < High(FTokens)) and FContext.Resolver.RuleOf(Found.Chain, Member, Rule, IsDropped) and Assigned(Rule) and
+    (Rule.S['valueAs'] <> '') then
+  begin
+    if not Among(FTokens[AUse.Member + 1].Text, ['.', '[', ':=']) and not Among(FTokens[AUse.First - 1].Text, ['with', 'in']) then
+      Edit(AUse.Member, AUse.Member, Rule.S['valueAs']);
+    Exit;
   end;
   if not IsThere and FContext.Resolver.RuleOf(Found.Chain, Member, Rule, IsDropped) and
     ((AUse.Question = nil) or not AUse.Question.Exists or Assigned(Rule)) then

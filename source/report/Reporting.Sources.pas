@@ -100,6 +100,8 @@ uses
   System.Variants,
   System.IOUtils,
   System.NetEncoding,
+  Data.FmtBcd,
+  Reporting.Numbers,
   Reporting.Engine,
   Net.HttpClient,
   Net.HttpRequest;
@@ -138,7 +140,7 @@ begin
     varCurrency:
       Result := CurrToStr(Currency(AValue), TFormatSettings.Invariant);
   else
-    Result := VarToStr(AValue);
+    Result := if VarIsFMTBcd(AValue) then ReportNumberText(AValue) else VarToStr(AValue);
   end;
 end;
 
@@ -368,7 +370,8 @@ procedure TReportSources.LoadRows(AQuery: TReportQuery; AConnection: TReportConn
 begin
   var Rows := TQuery.Create(nil);
   try
-    Rows.Database := DatabaseOf(AConnection);
+    var Database := DatabaseOf(AConnection);
+    Rows.Database := Database;
     Rows.SQL.Text := AQuery.Sql.Text;
     for var I := 0 to Rows.Params.Count - 1 do
     begin
@@ -384,7 +387,15 @@ begin
       else
         Parameter.Value := Answer;
     end;
-    Rows.Open;
+
+    { an amount with all its digits; the application's own database is left as it was }
+    var WasExact := Database.EnableBCD;
+    Database.EnableBCD := True;
+    try
+      Rows.Open;
+    finally
+      Database.EnableBCD := WasExact;
+    end;
     AData.AddDataSet(AQuery.Name, Rows, AMaxRows);
   finally
     Rows.Free;

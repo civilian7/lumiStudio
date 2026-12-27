@@ -163,6 +163,15 @@ with `light-dark(<light>, <dark>)` (the default sheet's colors all do) and
 `@media (prefers-color-scheme: dark) { ... }` blocks; every form is drawn
 again and its frame follows (DWM). `OnColorSchemeChanged` tells the
 application.
+
+`SetTheme(ttDark)` and `SetTheme(ttLight)` (`Vcl.Themes`) set
+`Application.ColorScheme` to `csDark` and `csLight`. `SetThemeByName`
+sets it to the side of the theme it names, and a theme of your own stays
+until another one is chosen or the scheme goes to the other side. An
+application that followed Windows does not follow it any longer then:
+to go back to that, set `Application.ColorScheme := csSystem`. With
+`FollowPlatformTheme := False` these calls leave `ColorScheme` alone.
+
 Style sheets are checked at build time with the form files, at their line
 and column: `LUMI2001` syntax, `LUMI2002` unknown property, `LUMI2003`
 invalid value, `LUMI2004` unknown control type, `LUMI2005` no such
@@ -353,6 +362,25 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   `ModalStarted` / `ModalFinished` around a dialog of another library's count it
   too; `ModalLevel` is how many are open. A form's `Monitor` is the monitor it is
   on, before it has a window the one it will open on.
+- **The window a dialog belongs to**: a modal form, a message box and a file
+  dialog belong to the active window and stand over it, also when that one stays
+  on top. While another program is in front none is active: the innermost modal
+  form, else the window the user was last in, else the main form. A minimized
+  window is passed by. `DialogOwnerWindow` gives it for a dialog of Windows' or
+  another library's (`GetActiveWindow` is 0 then, and a dialog of no window goes
+  behind the program's). The units under the VCL - Windows Hello
+  (`TUserConsent`), Windows' credentials (`TWinCred`), `ShellOpen`, a script's
+  `host.alert` - take the same one through `OwnerForDialog` (System.DialogOwner):
+  the window the caller gives, else the VCL's choice, else, without the VCL or
+  on another thread, the active window.
+- **Own controls**: what follows a control's caption, font or color is best
+  kept in `CaptionChanged`, `FontApplied` (`MetricsChanged` in a
+  `TCustomControl`) or `ColorApplied`: they run before `CM_TEXTCHANGED`,
+  `CM_FONTCHANGED` and `CM_COLORCHANGED`, also when a descendant answers the
+  message without `inherited`. While a `.form` is read, a component is
+  `csReading` as long as its properties and children are read (as in Delphi),
+  and `Loaded` runs once, after the form's last file (its base forms' come
+  first).
 - **Administrator rights**: `IsElevated`, `RegisterElevatedTask`,
   `RunElevated` (the same executable, elevated, runs only that task; the UI
   keeps painting; `EElevationCancelled` when the user says no).

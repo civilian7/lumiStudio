@@ -14,6 +14,7 @@ uses
   UITypesLastTests,
   SystemNamesTests,
   SmallNamesTests,
+  StdMemberTests,
   ControlNamesTests,
   GraphicResourceTests,
   OldCallsTests,
@@ -26,10 +27,15 @@ uses
   FormMonitorTests,
   ParentLookTests,
   FormColorTests,
+  ControlColorTests,
+  LabelFontTests,
+  LivePropertyTests,
+  ThemeSchemeTests,
   ThemeDrawTests,
   OverriddenDrawTests,
   GridEditorTests,
-  GridMovingTests;
+  GridMovingTests,
+  RecordFormsTests;
 {$ENDREGION}
 
 begin

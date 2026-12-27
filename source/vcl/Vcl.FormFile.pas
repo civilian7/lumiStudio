@@ -606,7 +606,7 @@ type
     Fixups: array of TFixup;
     { the components made from the file, in order: csLoading while their properties are read, Loaded at the end
       (as Delphi's reader: a data set's Active waits for its field definitions, a timer's Enabled for its interval) }
-    Created: array of TComponent;
+    Created: TArray<TComponent>;
     { told without keeping the form from loading (CheckPlaces) }
     Warnings: TFormDiagnostics;
     procedure Error(ALine, ACol: Integer; const ACode, AMsg: string);
@@ -621,6 +621,7 @@ type
     procedure WalkProp(AClass: TClass; AInstance: TObject; AProp: TFormPropNode; const AName: string);
     procedure WalkProps(AClass: TClass; AInstance: TObject; AProps: TList);
     { AParentClass: what the children of ANode are put into }
+    procedure WalkComponent(AInstance: TComponent; ANode: TFormObjNode; AClass: TClass);
     procedure WalkChildren(AParentInstance: TComponent; ANode: TFormObjNode; AParentClass: TClass);
     procedure CheckPlaces(AChild: TFormObjNode; AParentClass: TClass);
     procedure ResolveFixups;
@@ -1170,6 +1171,20 @@ begin
   end;
 end;
 
+{ csReading while its properties and its children are read, as Delphi's TReader has it }
+procedure TWalker.WalkComponent(AInstance: TComponent; ANode: TFormObjNode; AClass: TClass);
+begin
+  if Assigned(AInstance) then
+    TComponentAccess(AInstance).SetReading(True);
+  try
+    WalkProps(AClass, AInstance, ANode.Props);
+    WalkChildren(AInstance, ANode, AClass);
+  finally
+    if Assigned(AInstance) then
+      TComponentAccess(AInstance).SetReading(False);
+  end;
+end;
+
 procedure TWalker.WalkChildren(AParentInstance: TComponent; ANode: TFormObjNode; AParentClass: TClass);
 begin
   for var Index := 0 to ANode.Children.Count - 1 do
@@ -1195,8 +1210,13 @@ begin
       if Apply then
         BaseComponent := Root.FindComponent(Child.Name);
       CheckPlaces(Child, AParentClass);
-      WalkProps(BaseClass, BaseComponent, Child.Props);
-      WalkChildren(BaseComponent, Child, BaseClass);
+      { its base form was finished before (a designer applies each file by itself): it loads again, as Delphi's does }
+      if Assigned(BaseComponent) and not (csLoading in BaseComponent.ComponentState) then
+      begin
+        TComponentAccess(BaseComponent).Loading;
+        Created := Created + [BaseComponent];
+      end;
+      WalkComponent(BaseComponent, Child, BaseClass);
       Continue;
     end;
     var ChildClass := ClassNamed(Child.TypeName);
@@ -1227,8 +1247,7 @@ begin
       Created := Created + [Component];
     end;
     CheckPlaces(Child, AParentClass);
-    WalkProps(ChildClass, Component, Child.Props);
-    WalkChildren(Component, Child, ChildClass);
+    WalkComponent(Component, Child, ChildClass);
   end;
 end;
 
@@ -1407,8 +1426,16 @@ end;
 { ARootClass: the class whose form file AText is (checked against its form
   line); ARoot: the instance it is applied to (a descendant when a derived
   form loads its bases), nil to check only }
+{ each component finishes, in the file's order }
+procedure FinishLoading(const AComponents: TArray<TComponent>);
+begin
+  for var Made in AComponents do
+    TComponentAccess(Made).Loaded;
+end;
+
+{ ALoading: the components not finished yet - of the base forms' files before this one, then this one's too }
 function Walk(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string;
-  out AWarnings: TFormDiagnostics): TFormDiagnostics;
+  out AWarnings: TFormDiagnostics; var ALoading: TArray<TComponent>): TFormDiagnostics;
 begin
   AWarnings := nil;
   var Parser := TFormTextParser.Create;
@@ -1456,6 +1483,7 @@ begin
         Walker.FileModule := FindClassHInstance(ARootClass);
         Walker.Apply := Assigned(ARoot);
         Walker.Root := ARoot;
+        Walker.Created := ALoading;
         { the form's name, as Delphi's loader sets it }
         if Assigned(ARoot) and ((ARoot.ClassType = ARootClass) or FormDesignActive) and (Node.Name <> '') then
           ARoot.Name := FreeRootName(ARoot, Node.Name);
@@ -1466,14 +1494,11 @@ begin
         if Length(Parser.Diags) = 0 then
         begin
           try
-            Walker.WalkProps(ARootClass, ARoot, Node.Props);
-            Walker.WalkChildren(ARoot, Node, ARootClass);
+            Walker.WalkComponent(ARoot, Node, ARootClass);
             if Walker.Apply and (Length(Parser.Diags) = 0) then
               Walker.ResolveFixups;
           finally
-            { references resolved: now each component finishes (Delphi's order, the file's) }
-            for var Made in Walker.Created do
-              TComponentAccess(Made).Loaded;
+            ALoading := Walker.Created;
           end;
         end;
         { one name in two places: the form file's components and the class's
@@ -1603,17 +1628,23 @@ begin
       Chain := [Def] + Chain;
     FormClass := FormClass.ClassParent;
   end;
-  for var Def in Chain do
-  begin
-    var Warnings: TFormDiagnostics;
-    var Diags := Walk(Def.FormClass, AForm, Def.Text, Def.FileName, Warnings);
-    if Length(Diags) > 0 then
+  { the components finish when the whole form is read, with what the forms derived from it change (Delphi's Loaded) }
+  var Reading: TArray<TComponent> := nil;
+  try
+    for var Def in Chain do
     begin
-      var Message := '';
-      for var Diag in Diags do
-        Message := Message + Diag.ToText + LineEnding;
-      raise EFormFileError.Create(Message);
+      var Warnings: TFormDiagnostics;
+      var Diags := Walk(Def.FormClass, AForm, Def.Text, Def.FileName, Warnings, Reading);
+      if Length(Diags) > 0 then
+      begin
+        var Message := '';
+        for var Diag in Diags do
+          Message := Message + Diag.ToText + LineEnding;
+        raise EFormFileError.Create(Message);
+      end;
     end;
+  finally
+    FinishLoading(Reading);
   end;
   { a designer links nothing }
   if not FormDesignActive and (Length(Chain) > 0) then
@@ -1669,7 +1700,8 @@ end;
 function CheckFormText(ARootClass: TClass; const AText, AFileName: string): TFormDiagnostics;
 begin
   var Warnings: TFormDiagnostics;
-  Result := Walk(ARootClass, nil, AText, AFileName, Warnings);
+  var Reading: TArray<TComponent> := nil;
+  Result := Walk(ARootClass, nil, AText, AFileName, Warnings, Reading);
   Result := Result + Warnings;
 end;
 
@@ -1737,13 +1769,18 @@ end;
 function WalkFormText(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string): TFormDiagnostics;
 begin
   var Warnings: TFormDiagnostics;
-  Result := Walk(ARootClass, ARoot, AText, AFileName, Warnings);
+  Result := WalkFormText(ARootClass, ARoot, AText, AFileName, Warnings);
 end;
 
 function WalkFormText(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string;
   out AWarnings: TFormDiagnostics): TFormDiagnostics;
 begin
-  Result := Walk(ARootClass, ARoot, AText, AFileName, AWarnings);
+  var Reading: TArray<TComponent> := nil;
+  try
+    Result := Walk(ARootClass, ARoot, AText, AFileName, AWarnings, Reading);
+  finally
+    FinishLoading(Reading);
+  end;
 end;
 
 function ParseFormHeader(const AText, AFileName: string; out AClassName, ABaseClassName: string): TFormDiagnostics;

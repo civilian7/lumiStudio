@@ -291,7 +291,7 @@ begin
   Box.Timer := SetTimer(0, 0, Min(CountdownInterval, ATimeout), @BoxTimerProc);
   Box.Hook := SetWindowsHookExW(WH_GETMESSAGE, @BoxMessageHook, 0, GetCurrentThreadId);
   try
-    Result := Integer(MessageBoxW(GetActiveWindow, PWideChar(AText), PWideChar(ACaption), AStyle));
+    Result := Integer(MessageBoxW(DialogOwnerWindow, PWideChar(AText), PWideChar(ACaption), AStyle));
     if Box.TimedOut then
       Result := TD_TIMEOUT;
   finally
@@ -318,7 +318,7 @@ begin
     Application.ModalStarted;
   try
     Result := if ATimeout > 0 then TimedMessageBox(AText, ACaption, AStyle, ATimeout)
-      else Integer(MessageBoxW(GetActiveWindow, PWideChar(AText), PWideChar(ACaption), AStyle));
+      else Integer(MessageBoxW(DialogOwnerWindow, PWideChar(AText), PWideChar(ACaption), AStyle));
   finally
     if Assigned(Application) then
       Application.ModalFinished;
@@ -387,7 +387,7 @@ end;
 
 function TFileDialog.Execute: Boolean;
 begin
-  Result := Execute(GetActiveWindow);
+  Result := Execute(DialogOwnerWindow);
 end;
 
 function ShellItemPath(const AItem: IShellItem): string;

@@ -31,9 +31,6 @@ type
     FAutoSize: Boolean;
     { UpdateWidth 가 폭을 넣는 중 — 그 SetBounds 가 다시 UpdateWidth 로 돌아오지 않게. }
     FUpdatingWidth: Boolean;
-    { 주의: <c>Caption</c> 의 <b>캐시</b>다 — 여기에 직접 쓰지 마라. 값의 주인은
-      <c>TControl.Caption</c> 이고 갱신은 <see cref="CMTextChanged"/> 한 곳뿐이다. }
-    FCaption: string;
     FChipColor: TColor;
     FClosable: Boolean;
     FHotClose: Boolean;
@@ -239,7 +236,6 @@ procedure TChip.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   UpdateWidth;
   Invalidate;
 end;
@@ -291,7 +287,7 @@ begin
     Exit;
   end;
 
-  var LW := Sc(CPadH) * 2 + MeasureTextWidth(FCaption);
+  var LW := Sc(CPadH) * 2 + MeasureTextWidth(Caption);
   if FIconName <> '' then
     Inc(LW, Sc(CIconSize) + Sc(CIconGap));
 
@@ -405,7 +401,7 @@ begin
   var LTextCol := StyleTextColor(LStyle, LFg, LTextDraw);
   if LTextDraw then
   begin
-    D2D.DrawTextRect(Rect(LTextX, 0, LTextRight, Height), FCaption, taLeftJustify, LTextCol, 1.0, 0);
+    D2D.DrawTextRect(Rect(LTextX, 0, LTextRight, Height), Caption, taLeftJustify, LTextCol, 1.0, 0);
   end;
 
   { 닫기 버튼 }

@@ -35,10 +35,6 @@ type
     FAllowGrayed: Boolean;
     FAlignment: TLeftRight;
     FWordWrap: Boolean;
-    { 주의: <c>Caption</c> 의 <b>캐시</b>다 — 여기에 직접 쓰지 마라. 값의 주인은
-      <c>TControl.Caption</c> 이고 갱신은 <see cref="CMTextChanged"/> 한 곳뿐이다.
-      그리기 경로가 프레임마다 <c>WM_GETTEXT</c> 왕복을 하지 않게 두는 것이 전부다. }
-    FCaption: string;
     FFocusBorder: TBorder;
     FLangKey: string;
     FState: TCheckBoxState;
@@ -99,6 +95,7 @@ type
     /// <summary>Windows 처럼 마우스를 <b>안에서 떼는</b> 때와 Space 의 KeyUp 에서 토글한다(끌어서 벗어나면 취소). Enter 는 토글하지 않는다.</summary>
     procedure DoClick; override;
     function  PressesOnEnter: Boolean; override;
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
   public
@@ -228,8 +225,6 @@ type
   [ComponentPlatforms(pfidWindows)]
   TRadioButton = class(TButtonControl, IAccessibleControl)
   private
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
-    FCaption: string;
     FChecked: Boolean;
     FAlignment: TLeftRight;
     FWordWrap: Boolean;
@@ -266,6 +261,7 @@ type
     /// <summary>Windows 처럼 마우스를 <b>안에서 떼는</b> 때와 Space 의 KeyUp 에서 토글한다(끌어서 벗어나면 취소). Enter 는 토글하지 않는다.</summary>
     procedure DoClick; override;
     function  PressesOnEnter: Boolean; override;
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     /// <summary>방향키로 같은 그룹의 이웃 라디오로 옮기며 <b>곧바로 선택</b>한다(끝에서 순환, 비활성·숨김은 건너뜀) — Windows 라디오 그룹과 같다.</summary>
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -390,8 +386,6 @@ type
   TCustomGroupBox = class(TCustomControl, IAccessibleControl)
   private
     FBorder: TBorder;
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
-    FCaption: string;
     FCaptionAlignment: TAlignment;
     FCaptionHeight: Integer;
     FContentPadding: TPadding;
@@ -402,7 +396,6 @@ type
     FTitleStyle: TGroupTitleStyle;
 
     procedure BorderChanged(ASender: TObject);
-    procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure RecalcCaptionHeight;
     procedure SetBorder(const AValue: TBorder);
@@ -422,6 +415,7 @@ type
     /// <summary>현재 상태를 공통 렌더러 파라미터로 옮긴다(색은 호출측이 덮어쓴다).</summary>
     function  TitleParams: TGroupTitleParams;
   protected
+    procedure MetricsChanged; override;
     procedure AdjustClientRect(var Rect: TRect); override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     /// <summary>주의: <b>자식이 둥근 모서리 바깥을 메울 때 묻는 색</b>입니다. <c>Paint</c> 와
@@ -432,6 +426,7 @@ type
     ///   반지름은 그대로라 <c>FrameRadius</c> 를 재도 값이 같아 <b>실측으로는 잡히지 않는다</b>
     ///   — 목측으로만 드러난다(<c>TScrollBox</c> 도 같은 이유로 재정의한다).</remarks>
     function  PaintedBgColor: TColor; override;
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
     procedure ThemeChanged; override;
@@ -647,7 +642,7 @@ const
 
 function TCustomCheckBox.TextBaseline: Single;
 begin
-  if FCaption = '' then
+  if Caption = '' then
   begin
     Exit(inherited TextBaseline);
   end;
@@ -664,11 +659,11 @@ begin
   end;
 
   Result := MulDiv(Result, FCurrentPPI, 96);
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     { 가속키 표시는 그려지지 않는다. 한 픽셀은 잰 폭과 그린 폭의 반올림 차이다. }
     var LPosition: Integer;
-    Result := Result + MulDiv(CHK_TEXT_GAP + 2 * CAPTION_PAD, FCurrentPPI, 96) + D2DMeasureTextWidth(Font, StripAccelerator(FCaption, LPosition), CurrentPPI) + 1;
+    Result := Result + MulDiv(CHK_TEXT_GAP + 2 * CAPTION_PAD, FCurrentPPI, 96) + D2DMeasureTextWidth(Font, StripAccelerator(Caption, LPosition), CurrentPPI) + 1;
   end;
 end;
 
@@ -763,7 +758,6 @@ procedure TCustomCheckBox.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -854,6 +848,11 @@ begin
   Invalidate;
 end;
 
+function TCustomCheckBox.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TCustomCheckBox.DoPaintD2D(ACanvas: TD2DCanvas);
 var
   LBoxX, LBoxY: Integer;
@@ -931,7 +930,7 @@ begin
   TGlyphs.DrawCheckBox(D2D, LBoxRect, LGlyphState, Hot, Enabled, FCurrentPPI);
 
   { 캡션 텍스트 — 폰트/색 스타일 적용(미지정 시 기존 유지) }
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     StyleApplyFont(LStyle);
     LTextRect := if FAlignment = taLeftJustify then Rect(0, 0, Width - LBox - LGap, Height) else Rect(LBox + LGap, 0, Width, Height);
@@ -940,7 +939,7 @@ begin
     var LTextCol := StyleTextColor(LStyle, Theme('text'), LTextDraw);
     if LTextDraw then
     begin
-      D2D.DrawTextRect(LTextRect, FCaption, taLeftJustify, LTextCol, 1.0, 4, not FWordWrap);
+      D2D.DrawTextRect(LTextRect, Caption, taLeftJustify, LTextCol, 1.0, 4, not FWordWrap);
     end;
   end;
 
@@ -962,7 +961,7 @@ begin
     LFbR := MulDiv(FFocusBorder.CornerRadius, FCurrentPPI, 96);
   end;
 
-    if FCaption <> '' then
+    if Caption <> '' then
     begin
       var LFocusRect := if FAlignment = taLeftJustify then Rect(1, 1, Width - LBox - LGap + 2, Height - 1) else Rect(LBox + LGap - 2, 1, Width - 1, Height - 1);
       { 주의: 기본(실선 1px)이면 가는 점선 초점 사각으로 그린다 — 키보드로 옮겨 다닐 때 "여기"임을 알리는
@@ -1014,7 +1013,7 @@ begin
 
   if FRequired and not Checked then
   begin
-    var LName := StringReplace(FCaption, '&', '', [rfReplaceAll]);
+    var LName := StringReplace(Caption, '&', '', [rfReplaceAll]);
     if LName = '' then
     begin
       LName := Name;
@@ -1062,7 +1061,7 @@ end;
 
 function TCustomCheckBox.UIAName: string;
 begin
-  Result := UIACaptionName(FCaption);
+  Result := UIACaptionName(Caption);
 end;
 
 function TCustomCheckBox.UIAValue: string;
@@ -1189,7 +1188,7 @@ const
 {$REGION 'TRadioButton'}
 function TRadioButton.TextBaseline: Single;
 begin
-  if FCaption = '' then
+  if Caption = '' then
   begin
     Exit(inherited TextBaseline);
   end;
@@ -1206,11 +1205,11 @@ begin
   end;
 
   Result := MulDiv(Result, FCurrentPPI, 96);
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     { 가속키 표시는 그려지지 않는다. 한 픽셀은 잰 폭과 그린 폭의 반올림 차이다. }
     var LPosition: Integer;
-    Result := Result + MulDiv(RB_TEXT_GAP + 2 * CAPTION_PAD, FCurrentPPI, 96) + D2DMeasureTextWidth(Font, StripAccelerator(FCaption, LPosition), CurrentPPI) + 1;
+    Result := Result + MulDiv(RB_TEXT_GAP + 2 * CAPTION_PAD, FCurrentPPI, 96) + D2DMeasureTextWidth(Font, StripAccelerator(Caption, LPosition), CurrentPPI) + 1;
   end;
 end;
 
@@ -1309,7 +1308,6 @@ procedure TRadioButton.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -1364,6 +1362,11 @@ end;
 procedure TRadioButton.ThemeChanged;
 begin
   Invalidate;
+end;
+
+function TRadioButton.PaintsChosenColor: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TRadioButton.DoPaintD2D(ACanvas: TD2DCanvas);
@@ -1442,7 +1445,7 @@ begin
     FChecked, Hot, Enabled, FCurrentPPI);
 
   { 캡션 텍스트 — 폰트/색 스타일 적용(미지정 시 기존 유지) }
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     StyleApplyFont(LStyle);
     LTextRect := if FAlignment = taLeftJustify then Rect(0, 0, Width - LCircle - LGap, Height) else Rect(LCircle + LGap, 0, Width, Height);
@@ -1451,7 +1454,7 @@ begin
     var LTextCol := StyleTextColor(LStyle, Theme('text'), LTextDraw);
     if LTextDraw then
     begin
-      D2D.DrawTextRect(LTextRect, FCaption, taLeftJustify, LTextCol, 1.0, 4, not FWordWrap);
+      D2D.DrawTextRect(LTextRect, Caption, taLeftJustify, LTextCol, 1.0, 4, not FWordWrap);
     end;
   end;
 
@@ -1580,7 +1583,7 @@ end;
 
 function TRadioButton.UIAName: string;
 begin
-  Result := UIACaptionName(FCaption);
+  Result := UIACaptionName(Caption);
 end;
 
 function TRadioButton.UIAValue: string;
@@ -1766,7 +1769,7 @@ begin
     들어가므로 통째로 비우는 것이 맞다. }
   var LBand := FCaptionHeight;
 
-  if (FTitleStyle = gtsNone) or (FCaption = '') then
+  if (FTitleStyle = gtsNone) or (Caption = '') then
   begin
     LBand := 0;
   end
@@ -1796,6 +1799,11 @@ begin
     { 투명 — 내가 칠하지 않으니 내 부모가 칠한 색이 그대로 보인다. }
     Result := ParentBgColor;
   end;
+end;
+
+function TCustomGroupBox.PaintsChosenColor: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TCustomGroupBox.DoPaintD2D(ACanvas: TD2DCanvas);
@@ -1864,9 +1872,15 @@ begin
   end;
 
   { 캡션 텍스트 — 폰트/색 스타일 적용 후 공통 렌더러로 }
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     StyleApplyFont(LStyle);
+
+    var LOwnText: TColor;
+    if ChosenTextColor(LState, LOwnText) then
+    begin
+      LStyle.Fg := LOwnText;
+    end;
 
     var LTextDraw: Boolean;
     var LTextCol := StyleTextColor(LStyle, Theme('text'), LTextDraw);
@@ -1881,11 +1895,12 @@ end;
 function TCustomGroupBox.TitleParams: TGroupTitleParams;
 begin
   Result := Default(TGroupTitleParams);
-  Result.Text := FCaption;
+  Result.Text := Caption;
   Result.Style := FTitleStyle;
   Result.Alignment := FCaptionAlignment;
 
-  if FHeaderFont.Name <> '' then
+  { 주의: 아무도 정하지 않은 제목은 HeaderFont 의 처음 값으로 그린다 — 컨트롤의 글꼴(system.font)과 다르다. }
+  if IsHeaderFontStored or not FontIsChosen then
   begin
     Result.FontName := FHeaderFont.Name;
     Result.FontSize := FHeaderFont.Size;
@@ -1895,7 +1910,7 @@ begin
   begin
     Result.FontName := Font.Name;
     Result.FontSize := Font.Size;
-    Result.Bold := False;
+    Result.Bold := fsBold in Font.Style;
   end;
 
   Result.PPI := FCurrentPPI;
@@ -2005,7 +2020,6 @@ procedure TCustomGroupBox.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -2061,7 +2075,7 @@ begin
   end;
 end;
 
-procedure TCustomGroupBox.CMFontChanged(var AMsg: TMessage);
+procedure TCustomGroupBox.MetricsChanged;
 begin
   inherited;
   RecalcCaptionHeight;

@@ -101,7 +101,7 @@ type
     function  CaptionSize: Integer;
     function  NormalBorder: Integer;
     function  NormalCaption: Integer;
-    function  CanResize: Boolean;
+    function  IsSizable: Boolean;
     procedure EndKeyCommand(AKeep: Boolean);
     procedure Constrain(var AWidth, AHeight: Integer);
     function  EdgesAt(AX, AY: Integer): TMdiEdges;
@@ -424,16 +424,44 @@ begin
   if not Assigned(FForm) then
     Exit;
 
-  { 폼의 Constraints 는 폼 안쪽의 크기다 }
-  var Limits := FForm.Constraints;
-  if Limits.MaxWidth > 0 then
-    AWidth := Min(AWidth, Limits.MaxWidth + ChromeWidth);
-  if Limits.MaxHeight > 0 then
-    AHeight := Min(AHeight, Limits.MaxHeight + ChromeHeight);
-  if Limits.MinWidth > 0 then
-    AWidth := Max(AWidth, Limits.MinWidth + ChromeWidth);
-  if Limits.MinHeight > 0 then
-    AHeight := Max(AHeight, Limits.MinHeight + ChromeHeight);
+  { 폼의 Constraints 와 OnConstrainedResize 는 폼 안쪽의 크기다 }
+  var MinWidth := FForm.Constraints.MinWidth;
+  var MinHeight := FForm.Constraints.MinHeight;
+  var MaxWidth := FForm.Constraints.MaxWidth;
+  var MaxHeight := FForm.Constraints.MaxHeight;
+  TFormAccess(FForm).ConstrainedResize(MinWidth, MinHeight, MaxWidth, MaxHeight);
+  if MaxWidth > 0 then
+    AWidth := Min(AWidth, MaxWidth + ChromeWidth);
+  if MaxHeight > 0 then
+    AHeight := Min(AHeight, MaxHeight + ChromeHeight);
+  if MinWidth > 0 then
+    AWidth := Max(AWidth, MinWidth + ChromeWidth);
+  if MinHeight > 0 then
+    AHeight := Max(AHeight, MinHeight + ChromeHeight);
+
+  { 폼에게 묻는다(OnCanResize): 지금의(최대화·최소화 중이면 돌아올) 크기에서 바뀔 때만 }
+  var NowWidth := Round(FForm.Width) + ChromeWidth;
+  var NowHeight := Round(FForm.Height) + ChromeHeight;
+  if FState <> wsNormal then
+  begin
+    NowWidth := FRestoreBounds.Width;
+    NowHeight := FRestoreBounds.Height;
+  end;
+  if (AWidth = NowWidth) and (AHeight = NowHeight) then
+    Exit;
+
+  var NewWidth := AWidth - ChromeWidth;
+  var NewHeight := AHeight - ChromeHeight;
+  if TFormAccess(FForm).CanResize(NewWidth, NewHeight) then
+  begin
+    AWidth := NewWidth + ChromeWidth;
+    AHeight := NewHeight + ChromeHeight;
+  end
+  else
+  begin
+    AWidth := NowWidth;
+    AHeight := NowHeight;
+  end;
 end;
 
 function TMdiChildFrame.Buttons: TArray<TCaptionBarButton>;
@@ -442,7 +470,7 @@ begin
   Result := [FBtnClose, FBtnMaximize, FBtnMinimize];
 end;
 
-function TMdiChildFrame.CanResize: Boolean;
+function TMdiChildFrame.IsSizable: Boolean;
 begin
   Result := (FState = wsNormal) and Assigned(FForm) and (FForm.BorderStyle in [bsSizeable, bsSizeToolWin]);
 end;
@@ -652,7 +680,7 @@ const
   CORNER = 14;
 begin
   Result := [];
-  if not CanResize then
+  if not IsSizable then
     Exit;
 
   var Border := BorderSize;
@@ -879,7 +907,7 @@ begin
   case ACommand of
     mcRestore: Result := FState <> wsNormal;
     mcMove: Result := FState <> wsMaximized;
-    mcSize: Result := CanResize;
+    mcSize: Result := IsSizable;
     mcMinimize: Result := (biMinimize in Icons) and (FState <> wsMinimized);
     mcMaximize: Result := (biMaximize in Icons) and (FState <> wsMaximized);
     mcClose, mcNext: Result := True;
@@ -1353,6 +1381,8 @@ begin
   Changed;
   if Assigned(AFrame.Form) then
     TFormAccess(AFrame.Form).DoHide;
+  if WasActive and not Assigned(FActive) then
+    Screen.ActiveFormChanged(GetParentForm(Self));
 end;
 
 procedure TMdiClient.FrameGone(AFrame: TMdiChildFrame);
@@ -1398,6 +1428,8 @@ begin
   UpdateBarChrome;
   Changed;
   Invalidate;
+  if WasActive and not Assigned(FActive) then
+    Screen.ActiveFormChanged(GetParentForm(Self));
 end;
 
 procedure TMdiClient.Activate(AFrame: TMdiChildFrame; AFocus: Boolean);
@@ -1463,6 +1495,8 @@ begin
     RefreshWindowMenu;
     UpdateBarChrome;
     Changed;
+    if Assigned(AFrame.Form) then
+      Screen.ActiveFormChanged(AFrame.Form);
   end;
 end;
 
@@ -2015,7 +2049,7 @@ begin
   if Assigned(FWindowMenu) then
   begin
     var Item := FWindowMenu;
-    while Assigned(Item.Parent) do
+    while Assigned(Item.Parent) and not Item.Parent.IsRoot do
       Item := Item.Parent;
 
     if Item.Collection is TMenuItems then

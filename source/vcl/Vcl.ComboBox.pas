@@ -709,6 +709,11 @@ type
     /// <summary>타이핑에 따라 목록을 걸러냅니다. <c>cbsDropDownList</c> 에서는 타이핑이
     ///   없으므로 의미가 없습니다.</summary>
     property AutoFilter: Boolean read FAutoFilter write FAutoFilter default True;
+    /// <summary>
+    ///   델파이의 이름 — <see cref="AutoFilter"/> 와 같은 값이다: 친 글자로 항목을 찾아 준다. 델파이처럼 나머지 글자를 칸에 채우지는
+    ///   않고 맞는 항목만 목록에 남긴다. False 면 친 대로 둔다.
+    /// </summary>
+    property AutoComplete: Boolean read FAutoFilter write FAutoFilter stored False;
     /// <summary>항목을 저장값(코드)으로도 찾는다. 기본은 False.</summary>
     /// <remarks>
     ///   101 을 치면 저장값이 101 로 시작하는 항목이 목록에 남고, 101 을 다 치고 떠나면 그 항목이 골라진다.

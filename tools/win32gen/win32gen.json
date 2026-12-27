@@ -258,7 +258,39 @@
   "constantTypes": { "NTSTATUS": "Cardinal" },
   // Delphi's Winapi.Windows: EnumFonts(DC, nil, @Proc, Pointer(Self)) - its lpszData: PChar beside the SDK's LPARAM
   // EnumEnhMetaFile(DC, Handle, @Proc, Data, Rect): the rectangle itself beside the SDK's pointer
-  "delphiParamTypes": { "EnumFontsW": { "lParam": "PWideChar" }, "EnumEnhMetaFile": { "lpRect": "const TRect" } },
+  // The rest the same way: a record itself where the SDK has an optional pointer, which stays beside it for nil and @Area
+  "delphiParamTypes": {
+    "EnumFontsW": [ { "lParam": "PWideChar" } ],
+    "EnumEnhMetaFile": [ { "lpRect": "const TRect" } ],
+    "ExtTextOutW": [ { "lprect": "const TRect" } ],
+    "InvalidateRect": [ { "lpRect": "const TRect" } ],
+    "ValidateRect": [ { "lpRect": "const TRect" } ],
+    "GetUpdateRect": [ { "lpRect": "var TRect" } ],
+    "RedrawWindow": [ { "lprcUpdate": "const TRect" } ],
+    "ScrollWindowEx": [ { "prcScroll": "const TRect", "prcClip": "const TRect" } ],
+    "CalculatePopupWindowPosition": [
+      { "anchorPoint": "const TPoint", "windowSize": "const TSize", "excludeRect": "const TRect", "popupWindowPosition": "var TRect" },
+      { "excludeRect": "const TRect", "popupWindowPosition": "var TRect" } ],
+    "ChangeDisplaySettingsW": [ { "lpDevMode": "var DEVMODEW" } ],
+    "ChangeDisplaySettingsExW": [ { "lpDevMode": "var DEVMODEW" } ],
+    // (the first with a count of the free bytes that may be nil; Int64 is Delphi's TLargeInteger)
+    "GetDiskFreeSpaceExW": [
+      { "lpFreeBytesAvailableToCaller": "var UInt64", "lpTotalNumberOfBytes": "var UInt64" },
+      { "lpFreeBytesAvailableToCaller": "var Int64", "lpTotalNumberOfBytes": "var Int64", "lpTotalNumberOfFreeBytes": "PInt64" } ],
+    "AdjustTokenPrivileges": [
+      { "NewState": "const TOKEN_PRIVILEGES", "PreviousState": "var TOKEN_PRIVILEGES", "ReturnLength": "var Cardinal" },
+      { "NewState": "const TOKEN_PRIVILEGES", "ReturnLength": "var Cardinal" } ],
+    "DrawThemeTextEx": [ { "pOptions": "var DTTOPTS" } ],
+    // (GetVersionEx fills the longer record too, by its dwOSVersionInfoSize)
+    "GetVersionExW": [ { "lpVersionInformation": "var OSVERSIONINFOEXW" } ],
+    "SystemParametersInfoW": [ { "pvParam": "var Integer" }, { "pvParam": "var TRect" } ],
+    "FileTimeToLocalFileTime": [ { "lpLocalFileTime": "var TFileTime" } ],
+    "LocalFileTimeToFileTime": [ { "lpFileTime": "var TFileTime" } ],
+    "FileTimeToSystemTime": [ { "lpSystemTime": "var SYSTEMTIME" } ],
+    "FileTimeToDosDateTime": [ { "lpFatDate": "var Word", "lpFatTime": "var Word" } ],
+    "ScrollConsoleScreenBufferW": [ { "lpFill": "const CHAR_INFO" } ],
+    "StgSetTimes": [ { "pctime": "const TFileTime", "patime": "const TFileTime", "pmtime": "const TFileTime" } ]
+  },
   // Which of Windows' libraries a program may import as it starts, and the one place that says so: a function of any other
   // is declared delayed (its library is loaded at the first call; a missing one is then an exception that names it, not a
   // program that does not start, 0xC0000135), and lumi package reports a module that imports another one ("include", made

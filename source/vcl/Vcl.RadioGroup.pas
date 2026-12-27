@@ -17,6 +17,7 @@ uses
   System.Classes,
   System.Types,
   Vcl.WinControls,
+  Vcl.Items,
   Vcl.ItemGroup,
   Vcl.UIAProvider;
 {$ENDREGION}
@@ -27,6 +28,8 @@ type
   ///   TRadioButton 자식 없이 D2D로 직접 렌더링합니다.
   /// </summary>
   TCustomRadioGroup = class(TCustomItemGroup)
+  private
+    function  GetButton(AIndex: Integer): TItem;
   protected
     /// <summary>동그란 라디오 글리프. 공용 렌더러(TGlyphs)에 위임한다.</summary>
     procedure DrawItemGlyph(const AGlyphRect: TRect; AIndex: Integer); override;
@@ -40,6 +43,12 @@ type
     function  ItemUIAPatterns: TUIAPatterns; override;
   public
     constructor Create(AOwner: TComponent); override;
+    /// <summary>단추 하나 — <c>Buttons[0].Enabled := False</c>. 범위를 벗어나면 예외다.</summary>
+    /// <remarks>
+    ///   주의: 델파이에서는 <c>TRadioButton</c> 이지만 이 그룹은 자식 컨트롤 없이 그리므로 <c>Items</c> 의 항목이다
+    ///   (<c>Caption</c>·<c>Enabled</c>·<c>Color</c>·<c>IconName</c>·<c>Tag</c>). <c>TRadioButton</c> 으로 바꿔 부르지 말 것.
+    /// </remarks>
+    property Buttons[AIndex: Integer]: TItem read GetButton;
   end;
 
   [ComponentPlatforms(pfidWindows)]
@@ -60,6 +69,11 @@ begin
 
   { 아무것도 선택되지 않은 상태로 시작한다(기존 동작). }
   FocusIndex := -1;
+end;
+
+function TCustomRadioGroup.GetButton(AIndex: Integer): TItem;
+begin
+  Result := Items[AIndex] as TItem;
 end;
 
 procedure TCustomRadioGroup.DrawItemGlyph(const AGlyphRect: TRect; AIndex: Integer);
