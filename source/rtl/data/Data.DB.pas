@@ -2680,6 +2680,34 @@ end;
 
 function BcdToDecimal(const AValue: TBCD): TDecimal;
 begin
+  var Precision: Integer := AValue.Precision;
+  var Places: Integer := AValue.SignSpecialPlaces and $3F;
+  if (Precision > 0) and (Places <= Precision) then
+  begin
+    { the digits as they are packed, two in a byte: faster than by way of BCDToStr }
+    var Text := '';
+    SetLength(Text, Precision + 2);
+    Text[1] := if (AValue.SignSpecialPlaces and $80) <> 0 then '-' else '+';
+    var Used := 1;
+    var IsPlain := True;
+    for var I := 0 to Precision - 1 do
+    begin
+      if I = Precision - Places then
+      begin
+        Inc(Used);
+        Text[Used] := '.';
+      end;
+      var Digit: Integer := AValue.Fraction[I div 2];
+      Digit := if Odd(I) then Digit and $F else Digit shr 4;
+      IsPlain := IsPlain and (Digit <= 9);
+      Inc(Used);
+      Text[Used] := Char(Ord('0') + Digit);
+    end;
+    SetLength(Text, Used);
+    if IsPlain and TDecimal.TryParse(Text, Result) then
+      Exit;
+  end;
+
   Result := TDecimal.Parse(string(BCDToStr(AValue, TFormatSettings.Invariant)));
 end;
 
