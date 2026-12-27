@@ -324,6 +324,8 @@ type
     procedure ChildRemoved(AChild: TControl); virtual;
     { After the size changed (SetBounds or the parent's layout); UI thread. }
     procedure Resize; virtual;
+    { SetBounds is about to give the control this size: a control may give it another one, or keep its own }
+    procedure SizeAsked(var AWidth, AHeight: Single); virtual;
     { SetBounds changed the place or the size: a form moves or sizes its window }
     procedure BoundsChanged(AMoved, AResized: Boolean); virtual;
     { Delphi's: a control overrides it to follow Enabled (EnabledChanged comes after the change) }
@@ -1154,6 +1156,13 @@ begin
     some thousand controls. }
   if not Resized and not WasMoved then
     Exit;
+  if Resized then
+  begin
+    SizeAsked(AWidth, AHeight);
+    Resized := (AWidth <> FWidth) or (AHeight <> FHeight);
+    if not Resized and not WasMoved then
+      Exit;
+  end;
   UILock;
   try
     FLeft := ALeft;
@@ -1183,6 +1192,10 @@ end;
 function TControl.PlaceControl: TControl;
 begin
   Result := Self;
+end;
+
+procedure TControl.SizeAsked(var AWidth, AHeight: Single);
+begin
 end;
 
 procedure TControl.BoundsChanged(AMoved, AResized: Boolean);

@@ -12,12 +12,13 @@ uses
 {$ENDREGION}
 
 type
-  { what stands in for a class the host does not have. A frame publishes Padding and a form does not, and the file does
-    not say which it is: one that sets Padding is opened on TFrameSurface, the others' inspector does not offer it.
-    That a form's file sets it is told by the application's build, which has the class }
+  { what stands in for a class the host does not have: a form or a frame, the file does not say which }
   TFormSurface = class(Vcl.Base.Forms.TForm)
   private
     FAlphaBlend: Boolean;
+    FHelpKeyword: string;
+    FOnCanResize: TCanResizeEvent;
+    FOnConstrainedResize: TConstrainedResizeEvent;
     FAlphaBlendValue: Byte;
     FBorderIcons: TBorderIcons;
     FBorderWidth: Integer;
@@ -55,7 +56,6 @@ type
     { Color, when it was set: the surface is painted as the form will be }
     function OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean; override;
     function HintShown: Boolean; override;
-    property Padding: TPadding read FPadding write SetPadding;
   published
     { Delphi's form properties a form file may set: kept, the design surface does nothing with them }
     property BorderIcons: TBorderIcons read FBorderIcons write FBorderIcons default [biSystemMenu, biMinimize, biMaximize];
@@ -64,8 +64,13 @@ type
     property AlphaBlendValue: Byte read FAlphaBlendValue write FAlphaBlendValue default 255;
     property DefaultMonitor: TDefaultMonitor read FDefaultMonitor write FDefaultMonitor default dmActiveForm;
     property ShowHint: Boolean read FShowHint write FShowHint default False;
+    property HelpKeyword: string read FHelpKeyword write FHelpKeyword;
+    property OnCanResize: TCanResizeEvent read FOnCanResize write FOnCanResize;
+    property OnConstrainedResize: TConstrainedResizeEvent read FOnConstrainedResize write FOnConstrainedResize;
     { this one shows: the space around the aligned children }
     property BorderWidth: Integer read FBorderWidth write SetBorderWidth default 0;
+    { this one }
+    property Padding: TPadding read FPadding write SetPadding;
     { and this one }
     property Color: System.UITypes.TColor read GetSurfaceColor write SetSurfaceColor stored IsColorStored;
     { an MDI main form's (Vcl.Forms): shown where the area of its children will be }

@@ -129,6 +129,8 @@
     function IsShowHintStored: Boolean;
     function GetCurrentPPI: Integer;
     procedure SpacingChanged(Sender: TObject);
+    procedure AssignMargins(AValue: TMargins);
+    procedure AssignPadding(AValue: TPadding);
     procedure SetAlignWithMargins(AValue: Boolean);
     procedure SetImeMode(AValue: TImeMode);
     procedure TurnImeOff(AOff: Boolean);
@@ -321,8 +323,8 @@
 {$IFDEF CONTROL_SURFACE_FORM}
     function IsColorStored: Boolean;
 {$ELSE}
-    { Color is set, to what it was too: before anything else happens }
-    procedure ColorAssigned; virtual;
+    { Color is set to AValue, which may be what it was: before anything else happens }
+    procedure ColorAssigned(AValue: TColor); virtual;
 {$ENDIF}
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); overload; virtual;
     { VCL's two-argument form (a ported control overrides it): the three-argument one calls it }
@@ -367,8 +369,8 @@
 {$IFNDEF CONTROL_SURFACE_FORM}
     property Constraints: TSizeConstraints read FConstraints write SetConstraints;
 {$ENDIF}
-    property Margins: TMargins read FMargins write FMargins;
-    property Padding: TPadding read FPadding write FPadding;
+    property Margins: TMargins read FMargins write AssignMargins;
+    property Padding: TPadding read FPadding write AssignPadding;
     property AlignWithMargins: Boolean read FAlignWithMargins write SetAlignWithMargins default False;
     { the right button's menu, as Delphi's: an SC TPopupMenu (Vcl.Bar), shown by SC's controls; told when
       it goes (FreeNotification) }
@@ -890,13 +892,13 @@ begin
     AColor := Default(Vcl.Styles.TStyleColor);
 end;
 {$ELSE}
-procedure CONTROL_SURFACE_CLASS.ColorAssigned;
+procedure CONTROL_SURFACE_CLASS.ColorAssigned(AValue: TColor);
 begin
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetColor(AValue: TColor);
 begin
-  ColorAssigned;
+  ColorAssigned(AValue);
   if FColor <> AValue then
   begin
     FColor := AValue;
@@ -1477,6 +1479,16 @@ begin
     Exclude(FControlState, csAligning);
     FInAlign := False;
   end;
+end;
+
+procedure CONTROL_SURFACE_CLASS.AssignMargins(AValue: TMargins);
+begin
+  FMargins.Assign(AValue);
+end;
+
+procedure CONTROL_SURFACE_CLASS.AssignPadding(AValue: TPadding);
+begin
+  FPadding.Assign(AValue);
 end;
 
 procedure CONTROL_SURFACE_CLASS.SpacingChanged(Sender: TObject);

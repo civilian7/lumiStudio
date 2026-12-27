@@ -1605,7 +1605,7 @@ check('VendorNote_1: TVendorNote' in (made / 'OrderMain.pas').read_text('utf-8-s
 def usual_code_checks():
     lines = ['Said.Layout := tlCenter;', 'Quick.Layout := blGlyphTop;', 'Box.Repaint;', 'Box.SelectNext(Quick, True, True);', 'Notes.Perform(EM_SCROLLCARET, 0, 0);',
              'Shape.Brush.Color := clRed;', 'Application.Title := Said.Caption;', 'Screen.Cursor := crHourGlass;', 'Item.Caption := Said.Caption;',
-             "Item.ShortCut := TextToShortCut('Ctrl+C');", 'if Item.ShortCut = ShortCut(67, [ssCtrl]) then Item.ShortCut := 0;', 'with Item do ShortCut := Other.ShortCut;']
+             "Item.ShortCut := TextToShortCut('Ctrl+C');", 'if Item.ShortCut = ShortCut(67, [ssCtrl]) then Item.ShortCut := 0;', 'with Item do ShortCut := Other.ShortCut;', 'with TLabel.Create(Self) do begin Parent := Box; Layout := tlBottom; end;']
     gone = ['Application.NoSuchThing := True;', 'Screen.NoSuchThing := 1;', 'Item.NoSuchThing := nil;', 'Box.NoSuchThing;']
     code, result = lumi('migrate', source('usual', {
         'Usual.dpr': "program Usual; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Application.Run; end.",
