@@ -20,6 +20,8 @@ begin
 end;
 ```
 
+A form made more than once gets the names Delphi gives: `OrderForm`, `OrderForm_1`, `OrderForm_2`.
+
 The close button of a child window, or `Close`, calls `OnCloseQuery` and then `OnClose`. As in Delphi, `Action` starts as `caMinimize`. To free the form when it is closed, set `caFree` as above.
 
 | `Action` | What happens |

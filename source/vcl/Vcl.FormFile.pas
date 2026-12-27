@@ -1328,6 +1328,25 @@ begin
   end;
 end;
 
+{ the form's name for a form made now: a form file opened twice for one owner (an MDI application's child windows) gives
+  SheetForm, SheetForm_1, SheetForm_2 as Delphi's loader does, not "Duplicate name". The designer's form keeps the
+  file's name: it is saved under it }
+function FreeRootName(ARoot: TComponent; const AName: string): string;
+begin
+  Result := AName;
+  if FormDesignActive or not Assigned(ARoot.Owner) then
+    Exit;
+  var Number := 0;
+  while True do
+  begin
+    var Taken := ARoot.Owner.FindComponent(Result);
+    if (Taken = nil) or (Taken = ARoot) then
+      Exit;
+    Inc(Number);
+    Result := AName + '_' + Number.ToString;
+  end;
+end;
+
 { ARootClass: the class whose form file AText is (checked against its form
   line); ARoot: the instance it is applied to (a descendant when a derived
   form loads its bases), nil to check only }
@@ -1382,7 +1401,7 @@ begin
         Walker.Root := ARoot;
         { the form's name, as Delphi's loader sets it }
         if Assigned(ARoot) and ((ARoot.ClassType = ARootClass) or FormDesignActive) and (Node.Name <> '') then
-          ARoot.Name := Node.Name;
+          ARoot.Name := FreeRootName(ARoot, Node.Name);
         { handlers are looked up on the instance's class: a base form's handlers
           are its methods too }
         Walker.RootClass := if Assigned(ARoot) then ARoot.ClassType else ARootClass;

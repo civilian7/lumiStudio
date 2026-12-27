@@ -11,6 +11,7 @@ uses
   ActionUpdateTests,
   ControlsTests,
   FocusEnterTests,
+  FormNameTests,
   FormVisibleTests,
   GridFilterTests,
   ItemActionTests,

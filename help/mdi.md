@@ -20,6 +20,8 @@ begin
 end;
 ```
 
+같은 폼을 여러 번 만들면 이름은 델파이처럼 `OrderForm`, `OrderForm_1`, `OrderForm_2`가 됩니다.
+
 자식 창의 닫기 단추를 누르거나 `Close`를 부르면 `OnCloseQuery`를 거쳐 `OnClose`가 불립니다. `Action`의 기본값은 델파이와 같이 `caMinimize`입니다. 닫을 때 폼을 없애려면 위처럼 `caFree`를 줍니다.
 
 | `Action` | 일어나는 일 |
