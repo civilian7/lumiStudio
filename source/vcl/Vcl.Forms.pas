@@ -252,7 +252,7 @@ type
     ///   자식(라디오·체크박스)을 건너뛴다.
     /// </summary>
     /// <param name="AForward">True 면 다음, False 면 이전.</param>
-    procedure NavigateFocus(AForward: Boolean);
+    procedure NavigateFocus(AForward: Boolean; APastGroup: Boolean = False);
     procedure ApplyDwmTheme; virtual;
     /// <summary>
     ///   DWM 창 테두리(DWMWA_BORDER_COLOR)에 쓸 기본 색. StyleClass 의 border-color 가
@@ -813,7 +813,8 @@ type
     /// <remarks>
     ///   자료 입력 화면에서 키패드 Enter 로 칸을 옮기는 습관을 위한 것이다. 켜져 있어도 <b>Enter 를
     ///   스스로 쓰는 칸은 건드리지 않는다</b> — 메모처럼 <c>DLGC_WANTALLKEYS</c> 를 돌려주는 컨트롤과
-    ///   단추(<c>DLGC_BUTTON</c>)에서는 그대로 흘려 줄바꿈·누름이 된다.
+    ///   단추(<c>DLGC_BUTTON</c>)에서는 그대로 흘려 줄바꿈·누름이 된다. 체크 상자와 라디오 단추에서는 다음 칸으로
+    ///   가고, 라디오 그룹은 한 칸으로 친다.
     ///   주의: 단추가 아닌 마지막 칸에서 Enter 를 눌러도 저장되지 않는다 — 다음 칸으로 갈 뿐이다. 그것이
     ///   이 옵션의 뜻이므로 저장은 단추로 하게 안내한다.
     /// </remarks>
@@ -4998,7 +4999,7 @@ begin
   end;
 end;
 
-procedure TCustomForm.NavigateFocus(AForward: Boolean);
+procedure TCustomForm.NavigateFocus(AForward: Boolean; APastGroup: Boolean);
 begin
   { Tab/Shift+Tab 이동을 GetTabOrderList(재귀 평탄 리스트) 기반으로 직접 처리.
     표준 SelectNext 는 내부적으로 GetTabControlList 의 컨테이너 필터를 거치는데,
@@ -5045,6 +5046,18 @@ begin
       LIdx := 0;
     end;
 
+    { Enter 는 라디오 그룹을 한 칸으로 지나간다 — 고르기는 화살표의 일이다. }
+    if APastGroup and (ActiveControl is TCustomControl) then
+    begin
+      var LFrom := TCustomControl(ActiveControl);
+      var LLeft := LTabs.Count;
+      while (LLeft > 0) and (LTabs[LIdx] <> LFrom) and LFrom.SharesStop(LTabs[LIdx]) do
+      begin
+        LIdx := (LIdx + (if AForward then 1 else LTabs.Count - 1)) mod LTabs.Count;
+        Dec(LLeft);
+      end;
+    end;
+
     LTabs[LIdx].SetFocus;
   finally
     LTabs.Free;
@@ -5060,7 +5073,7 @@ begin
     var LCode := ActiveControl.Perform(WM_GETDLGCODE, 0, 0);
     if LCode and (DLGC_WANTALLKEYS or DLGC_BUTTON or DLGC_DEFPUSHBUTTON or DLGC_UNDEFPUSHBUTTON) = 0 then
     begin
-      NavigateFocus(GetKeyState(VK_SHIFT) >= 0);
+      NavigateFocus(GetKeyState(VK_SHIFT) >= 0, True);
       AMsg.Result := 1;
       Exit;
     end;

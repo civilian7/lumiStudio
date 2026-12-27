@@ -277,6 +277,8 @@ type
     function TextBaseline: Single; override;
     /// <summary>표시와 캡션이 한 줄에 다 보이는 폭.</summary>
     function PreferredWidth: Integer;
+    /// <summary>같은 부모, 같은 <c>GroupIndex</c> 의 라디오인가 — Enter 로 옮길 때 그룹을 한 칸으로 친다.</summary>
+    function SharesStop(AOther: TControl): Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -1503,6 +1505,12 @@ end;
 function TRadioButton.PressesOnEnter: Boolean;
 begin
   Result := False;
+end;
+
+function TRadioButton.SharesStop(AOther: TControl): Boolean;
+begin
+  Result := (AOther is TRadioButton) and (AOther.Parent = Parent) and
+    (TRadioButton(AOther).FGroupIndex = FGroupIndex);
 end;
 
 function TRadioButton.WantKeyDlgCode: Word;

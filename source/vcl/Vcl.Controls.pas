@@ -680,6 +680,10 @@ type
     ///   키보드 컨트롤(메뉴바/리스트 등)이 override 하여 DLGC_WANTARROWS 등을 반환한다.
     /// </summary>
     function WantKeyDlgCode: Word; virtual;
+  public
+    /// <summary>AOther 와 한 묶음(라디오 단추의 그룹)이라 Enter 로 칸을 옮길 때 함께 지나치는가. 기본은 False.</summary>
+    function SharesStop(AOther: TControl): Boolean; virtual;
+  protected
     /// <summary>
     ///   언어 변경 시 호출됩니다. 서브클래스에서 텍스트를 갱신하세요.
     /// </summary>
@@ -3536,6 +3540,11 @@ begin
   end;
 
   Invalidate;
+end;
+
+function TCustomControl.SharesStop(AOther: TControl): Boolean;
+begin
+  Result := False;
 end;
 
 procedure TCustomControl.DoExit;

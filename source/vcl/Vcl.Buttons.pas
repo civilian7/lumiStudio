@@ -4794,7 +4794,8 @@ end;
 
 procedure TButtonControl.WMGetDlgCode(var AMsg: TWMGetDlgCode);
 begin
-  AMsg.Result := DLGC_BUTTON;
+  { 체크·라디오는 Enter 로 눌리지 않는다 — 단추라고 답하면 EnterMovesFocus 폼이 Enter 를 기본 단추로 보낸다. }
+  AMsg.Result := if PressesOnEnter then DLGC_BUTTON else 0;
 end;
 
 {$ENDREGION}
