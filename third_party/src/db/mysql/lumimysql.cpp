@@ -760,7 +760,8 @@ static void SetupStmtResultBinds(MySQLStmt* LSt)
             {
             case MYSQL_TYPE_TINY:     LSt->colDeclTypes[i] = L"TINYINT"; break;
             case MYSQL_TYPE_SHORT:    LSt->colDeclTypes[i] = L"SMALLINT"; break;
-            case MYSQL_TYPE_LONG:     LSt->colDeclTypes[i] = L"INT"; break;
+            /* INT UNSIGNED goes up to 4,294,967,295: more than a 32-bit field holds */
+            case MYSQL_TYPE_LONG:     LSt->colDeclTypes[i] = (LFields[i].flags & UNSIGNED_FLAG) ? L"BIGINT" : L"INT"; break;
             case MYSQL_TYPE_LONGLONG: LSt->colDeclTypes[i] = L"BIGINT"; break;
             case MYSQL_TYPE_FLOAT:    LSt->colDeclTypes[i] = L"FLOAT"; break;
             case MYSQL_TYPE_DOUBLE:   LSt->colDeclTypes[i] = L"DOUBLE"; break;
