@@ -232,6 +232,7 @@ implementation
 uses
   System.Math,
   System.SyncObjs,
+  System.DllLoader,
   System.Generics.Collections,
   System.Lang,
   System.TypInfo,
@@ -1619,12 +1620,14 @@ begin
 end;
 
 function HidD_GetProductString(ADevice: THandle; ABuffer: Pointer; ASize: Cardinal): Boolean; stdcall;
-  external 'hid.dll' name 'HidD_GetProductString';
+  external 'hid.dll' name 'HidD_GetProductString' delayed;
 
-{ what the device calls itself; '' when it does not say (one of PS/2) }
+{ what the device calls itself; '' when it does not say (one of PS/2), or this Windows cannot be asked }
 function ProductName(const ADevice: string): string;
 begin
   Result := '';
+  if not TDllLoader.HasSystemLibrary('hid.dll') then
+    Exit;
   { without asking for reading: Windows keeps the keyboards to itself }
   var Device := CreateFileW(PWideChar(ADevice), 0, FILE_SHARE_READ or FILE_SHARE_WRITE, nil, OPEN_EXISTING, 0, 0);
   if Device = INVALID_HANDLE_VALUE then

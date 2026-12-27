@@ -1763,10 +1763,10 @@ function HRGN_UserSize(param0: PCardinal; param1: Cardinal; constref param2: HRG
 function HRGN_UserMarshal(param0: PCardinal; param1: PByte; constref param2: HRGN): PByte; overload; stdcall; external 'ole32.dll' name 'HRGN_UserMarshal';
 function HRGN_UserUnmarshal(param0: PCardinal; param1: PByte; out param2: HRGN): PByte; overload; stdcall; external 'ole32.dll' name 'HRGN_UserUnmarshal';
 procedure HRGN_UserFree(param0: PCardinal; constref param1: HRGN); overload; stdcall; external 'ole32.dll' name 'HRGN_UserFree';
-function HRGN_UserSize64(param0: PCardinal; param1: Cardinal; constref param2: HRGN): Cardinal; overload; stdcall; external 'api-ms-win-core-marshal-l1-1-0.dll' name 'HRGN_UserSize64';
-function HRGN_UserMarshal64(param0: PCardinal; param1: PByte; constref param2: HRGN): PByte; overload; stdcall; external 'api-ms-win-core-marshal-l1-1-0.dll' name 'HRGN_UserMarshal64';
-function HRGN_UserUnmarshal64(param0: PCardinal; param1: PByte; out param2: HRGN): PByte; overload; stdcall; external 'api-ms-win-core-marshal-l1-1-0.dll' name 'HRGN_UserUnmarshal64';
-procedure HRGN_UserFree64(param0: PCardinal; constref param1: HRGN); overload; stdcall; external 'api-ms-win-core-marshal-l1-1-0.dll' name 'HRGN_UserFree64';
+function HRGN_UserSize64(param0: PCardinal; param1: Cardinal; constref param2: HRGN): Cardinal; overload; stdcall; external 'api-ms-win-core-marshal-l1-1-0.dll' name 'HRGN_UserSize64' delayed;
+function HRGN_UserMarshal64(param0: PCardinal; param1: PByte; constref param2: HRGN): PByte; overload; stdcall; external 'api-ms-win-core-marshal-l1-1-0.dll' name 'HRGN_UserMarshal64' delayed;
+function HRGN_UserUnmarshal64(param0: PCardinal; param1: PByte; out param2: HRGN): PByte; overload; stdcall; external 'api-ms-win-core-marshal-l1-1-0.dll' name 'HRGN_UserUnmarshal64' delayed;
+procedure HRGN_UserFree64(param0: PCardinal; constref param1: HRGN); overload; stdcall; external 'api-ms-win-core-marshal-l1-1-0.dll' name 'HRGN_UserFree64' delayed;
 function OleCreatePropertyFrame(hwndOwner: HWND; x: Cardinal; y: Cardinal; lpszCaption: PWSTR; cObjects: Cardinal; var ppUnk: IUnknown; cPages: Cardinal; constref pPageClsID: TGUID; lcid: Cardinal; dwReserved: Cardinal; pvReserved: Pointer): HRESULT; overload; stdcall; external 'oleaut32.dll' name 'OleCreatePropertyFrame';
 function OleCreatePropertyFrameIndirect(constref lpParams: OCPFIPARAMS): HRESULT; overload; stdcall; external 'oleaut32.dll' name 'OleCreatePropertyFrameIndirect';
 function OleTranslateColor(clr: Cardinal; hpal: HPALETTE; out lpcolorref: COLORREF): HRESULT; overload; stdcall; external 'oleaut32.dll' name 'OleTranslateColor';
@@ -1779,17 +1779,17 @@ function OleLoadPictureFile(varFileName: VARIANT_; out lplpdispPicture: IDispatc
 function OleLoadPictureFileEx(varFileName: VARIANT_; xSizeDesired: Cardinal; ySizeDesired: Cardinal; dwFlags: LOAD_PICTURE_FLAGS; out lplpdispPicture: IDispatch): HRESULT; overload; stdcall; external 'oleaut32.dll' name 'OleLoadPictureFileEx';
 function OleSavePictureFile(lpdispPicture: IDispatch; bstrFileName: BSTR): HRESULT; overload; stdcall; external 'oleaut32.dll' name 'OleSavePictureFile';
 function OleIconToCursor(hinstExe: HMODULE; aHIcon: HICON): HCURSOR; overload; stdcall; external 'oleaut32.dll' name 'OleIconToCursor';
-function OleUIAddVerbMenuW(lpOleObj: IOleObject; lpszShortType: PWSTR; aHMenu: HMENU; uPos: Cardinal; uIDVerbMin: Cardinal; uIDVerbMax: Cardinal; bAddConvert: BOOL; idConvert: Cardinal; out lphMenu: HMENU): BOOL; overload; stdcall; external 'oledlg.dll' name 'OleUIAddVerbMenuW';
-function OleUIInsertObjectW(constref param0: OLEUIINSERTOBJECTW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIInsertObjectW';
-function OleUIPasteSpecialW(constref param0: OLEUIPASTESPECIALW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIPasteSpecialW';
-function OleUIEditLinksW(constref param0: OLEUIEDITLINKSW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIEditLinksW';
-function OleUIChangeIconW(constref param0: OLEUICHANGEICONW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIChangeIconW';
-function OleUIConvertW(constref param0: OLEUICONVERTW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIConvertW';
-function OleUICanConvertOrActivateAs(constref rClsid: TGUID; fIsLinkedObject: BOOL; wFormat: Word): BOOL; overload; stdcall; external 'oledlg.dll' name 'OleUICanConvertOrActivateAs';
-function OleUIBusyW(constref param0: OLEUIBUSYW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIBusyW';
-function OleUIChangeSourceW(constref param0: OLEUICHANGESOURCEW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIChangeSourceW';
-function OleUIObjectPropertiesW(constref param0: OLEUIOBJECTPROPSW): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIObjectPropertiesW';
-function OleUIUpdateLinksW(lpOleUILinkCntr: IOleUILinkContainerW; hwndParent: HWND; lpszTitle: PWSTR; cLinks: Integer): BOOL; overload; stdcall; external 'oledlg.dll' name 'OleUIUpdateLinksW';
+function OleUIAddVerbMenuW(lpOleObj: IOleObject; lpszShortType: PWSTR; aHMenu: HMENU; uPos: Cardinal; uIDVerbMin: Cardinal; uIDVerbMax: Cardinal; bAddConvert: BOOL; idConvert: Cardinal; out lphMenu: HMENU): BOOL; overload; stdcall; external 'oledlg.dll' name 'OleUIAddVerbMenuW' delayed;
+function OleUIInsertObjectW(constref param0: OLEUIINSERTOBJECTW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIInsertObjectW' delayed;
+function OleUIPasteSpecialW(constref param0: OLEUIPASTESPECIALW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIPasteSpecialW' delayed;
+function OleUIEditLinksW(constref param0: OLEUIEDITLINKSW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIEditLinksW' delayed;
+function OleUIChangeIconW(constref param0: OLEUICHANGEICONW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIChangeIconW' delayed;
+function OleUIConvertW(constref param0: OLEUICONVERTW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIConvertW' delayed;
+function OleUICanConvertOrActivateAs(constref rClsid: TGUID; fIsLinkedObject: BOOL; wFormat: Word): BOOL; overload; stdcall; external 'oledlg.dll' name 'OleUICanConvertOrActivateAs' delayed;
+function OleUIBusyW(constref param0: OLEUIBUSYW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIBusyW' delayed;
+function OleUIChangeSourceW(constref param0: OLEUICHANGESOURCEW_): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIChangeSourceW' delayed;
+function OleUIObjectPropertiesW(constref param0: OLEUIOBJECTPROPSW): Cardinal; overload; stdcall; external 'oledlg.dll' name 'OleUIObjectPropertiesW' delayed;
+function OleUIUpdateLinksW(lpOleUILinkCntr: IOleUILinkContainerW; hwndParent: HWND; lpszTitle: PWSTR; cLinks: Integer): BOOL; overload; stdcall; external 'oledlg.dll' name 'OleUIUpdateLinksW' delayed;
 
 implementation
 

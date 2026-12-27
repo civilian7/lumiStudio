@@ -10748,7 +10748,7 @@ function SysStringByteLen(aBstr: BSTR): Cardinal; overload; stdcall; external 'o
 function SysAllocStringByteLen(psz: PSTR; len: Cardinal): BSTR; overload; stdcall; external 'oleaut32.dll' name 'SysAllocStringByteLen';
 function CloseHandle(hObject: HANDLE): BOOL; overload; stdcall; external 'kernel32.dll' name 'CloseHandle';
 function DuplicateHandle(hSourceProcessHandle: HANDLE; hSourceHandle: HANDLE; hTargetProcessHandle: HANDLE; out lpTargetHandle: HANDLE; dwDesiredAccess: Cardinal; bInheritHandle: BOOL; dwOptions: DUPLICATE_HANDLE_OPTIONS): BOOL; overload; stdcall; external 'kernel32.dll' name 'DuplicateHandle';
-function CompareObjectHandles(hFirstObjectHandle: HANDLE; hSecondObjectHandle: HANDLE): BOOL; overload; stdcall; external 'api-ms-win-core-handle-l1-1-0.dll' name 'CompareObjectHandles';
+function CompareObjectHandles(hFirstObjectHandle: HANDLE; hSecondObjectHandle: HANDLE): BOOL; overload; stdcall; external 'api-ms-win-core-handle-l1-1-0.dll' name 'CompareObjectHandles' delayed;
 function GetHandleInformation(hObject: HANDLE; out lpdwFlags: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetHandleInformation';
 function SetHandleInformation(hObject: HANDLE; dwMask: Cardinal; dwFlags: HANDLE_FLAGS): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetHandleInformation';
 function FreeLibrary(hLibModule: HMODULE): BOOL; overload; stdcall; external 'kernel32.dll' name 'FreeLibrary';

@@ -87,8 +87,8 @@ const
   ID_DOCUMENTPACKAGETARGET_OPENXPS: TGUID = '{0056BB72-8C9C-4612-BD0F-93012A87099D}';
   ID_DOCUMENTPACKAGETARGET_OPENXPS_WITH_3D: TGUID = '{63DBD720-8B14-4577-B074-7BB11B596D28}';
 
-function StartXpsPrintJob(printerName: PWSTR; jobName: PWSTR; outputFileName: PWSTR; progressEvent: HANDLE; completionEvent: HANDLE; printablePagesOn: PByte; printablePagesOnCount: Cardinal; out xpsPrintJob: IXpsPrintJob; out documentStream: IXpsPrintJobStream; out printTicketStream: IXpsPrintJobStream): HRESULT; overload; stdcall; external 'xpsprint.dll' name 'StartXpsPrintJob';
-function StartXpsPrintJob1(printerName: PWSTR; jobName: PWSTR; outputFileName: PWSTR; progressEvent: HANDLE; completionEvent: HANDLE; out xpsPrintJob: IXpsPrintJob; out printContentReceiver: IXpsOMPackageTarget): HRESULT; overload; stdcall; external 'xpsprint.dll' name 'StartXpsPrintJob1';
+function StartXpsPrintJob(printerName: PWSTR; jobName: PWSTR; outputFileName: PWSTR; progressEvent: HANDLE; completionEvent: HANDLE; printablePagesOn: PByte; printablePagesOnCount: Cardinal; out xpsPrintJob: IXpsPrintJob; out documentStream: IXpsPrintJobStream; out printTicketStream: IXpsPrintJobStream): HRESULT; overload; stdcall; external 'xpsprint.dll' name 'StartXpsPrintJob' delayed;
+function StartXpsPrintJob1(printerName: PWSTR; jobName: PWSTR; outputFileName: PWSTR; progressEvent: HANDLE; completionEvent: HANDLE; out xpsPrintJob: IXpsPrintJob; out printContentReceiver: IXpsOMPackageTarget): HRESULT; overload; stdcall; external 'xpsprint.dll' name 'StartXpsPrintJob1' delayed;
 
 implementation
 
