@@ -1875,6 +1875,241 @@ begin
   Check(Refused and (CountRows(Database, 'SELECT COUNT(*) FROM Made') = 2), 'a text with a #0 is refused, not cut off');
 end;
 
+{ a field nobody gave a value is left out of the INSERT, so that the default of the database counts; one that was cleared
+  is sent as NULL }
+type
+  TNewRowFiller = class
+    procedure Fill(ADataSet: TDataSet);
+  end;
+
+procedure TNewRowFiller.Fill(ADataSet: TDataSet);
+begin
+  ADataSet.FieldByName('qty').AsInteger := 9;
+  ADataSet.FieldByName('memo').Value := Null;
+end;
+
+procedure CheckDefaults;
+var
+  Database: TDatabase;
+
+  { the row in the database }
+  function Row(AId: Integer): string;
+  begin
+    Result := '';
+    var Reader := autofree TQuery.Create(nil);
+    Reader.Database := Database;
+    Reader.SQL.Text := 'SELECT name, status, qty, memo, note FROM goods WHERE id = ' + AId.ToString;
+    Reader.Open;
+    for var I := 0 to Reader.FieldCount - 1 do
+      Result := Result + (if I > 0 then '|' else '') + (if Reader.Fields[I].IsNull then 'NULL' else Reader.Fields[I].AsString);
+  end;
+
+  { the row as the dataset has it }
+  function Shown(ADataSet: TDataSet): string;
+  begin
+    Result := '';
+    for var Name in ['name', 'status', 'qty', 'memo', 'note'] do
+      Result := Result + (if Name <> 'name' then '|' else '') +
+        (if ADataSet.FieldByName(Name).IsNull then 'NULL' else ADataSet.FieldByName(Name).AsString);
+  end;
+
+  procedure IsRow(const AWhat: string; AId: Integer; const AWanted: string);
+  begin
+    Check(Row(AId) = AWanted, 'defaults: ' + AWhat + ' (' + Row(AId) + ')');
+  end;
+
+begin
+  Database := autofree TDatabase.Create(nil);
+  Database.Driver := dbSQLite;
+  Database.DatabaseName := ':memory:';
+  Database.Pooling.Enabled := False;
+  Database.Connected := True;
+  Execute(Database, 'CREATE TABLE goods (id INTEGER PRIMARY KEY, name TEXT, status TEXT NOT NULL DEFAULT ''new'', ' +
+    'qty INTEGER DEFAULT 5, memo TEXT DEFAULT ''m'', note TEXT)');
+
+  var Goods := autofree TQuery.Create(nil);
+  Goods.Database := Database;
+  Goods.TableName := 'goods';
+  Goods.SQL.Text := 'SELECT * FROM goods';
+  Goods.Open;
+  Goods.Append;
+  Goods.FieldByName('name').AsString := 'pen';
+  Goods.Post;
+  IsRow('left alone', 1, 'pen|new|5|m|NULL');
+  Check(Shown(Goods) = 'pen|new|5|m|NULL', 'defaults: the row shows what the database put in (' + Shown(Goods) + ')');
+
+  Goods.Append;
+  Goods.FieldByName('name').AsString := 'cup';
+  Goods.FieldByName('qty').Clear;
+  Goods.FieldByName('memo').Value := Null;
+  Goods.Post;
+  IsRow('cleared', 2, 'cup|new|NULL|NULL|NULL');
+
+  Goods.AppendRecord([Null, 'hat', 'old', Null]);
+  IsRow('AppendRecord: Null is a value, what is not in it is none', 3, 'hat|old|NULL|m|NULL');
+
+  Goods.Append;
+  Goods.Post;
+  IsRow('nothing at all', 4, 'NULL|new|5|m|NULL');
+  Check(Goods.FieldByName('id').AsInteger = 4, 'defaults: nothing at all, the number comes back');
+
+  var Filler := autofree TNewRowFiller.Create;
+  Goods.OnNewRecord := Filler.Fill;
+  Goods.Append;
+  Goods.FieldByName('name').AsString := 'jar';
+  Goods.Post;
+  IsRow('OnNewRecord gives a value and a Null', 5, 'jar|new|9|NULL|NULL');
+  Goods.OnNewRecord := nil;
+
+  { kept until ApplyUpdates }
+  Goods.CachedUpdates := True;
+  Goods.Append;
+  Goods.FieldByName('name').AsString := 'bag';
+  Goods.Post;
+  Goods.Edit;
+  Goods.FieldByName('qty').Clear;
+  Goods.Post;
+  Goods.Edit;
+  Goods.FieldByName('memo').Clear;
+  Goods.Post;
+  Goods.UndoLastChange;
+  Goods.Append;
+  Goods.FieldByName('name').AsString := 'cap';
+  Goods.Post;
+  Goods.ApplyUpdates(0);
+  IsRow('kept: cleared later, the second change undone', 6, 'bag|new|NULL|m|NULL');
+  IsRow('kept: the next row', 7, 'cap|new|5|m|NULL');
+  Check(Shown(Goods) = 'cap|new|5|m|NULL', 'defaults: kept, the row shows them (' + Shown(Goods) + ')');
+  Goods.CachedUpdates := False;
+
+  { the row was read as it is in the database: a change after it is no conflict }
+  Goods.UpdateMode := upWhereAll;
+  Goods.Append;
+  Goods.FieldByName('name').AsString := 'box';
+  Goods.Post;
+  Goods.Edit;
+  Goods.FieldByName('note').AsString := 'n';
+  Goods.Post;
+  IsRow('changed at once, upWhereAll', 8, 'box|new|5|m|n');
+  Goods.UpdateMode := upWhereKeyOnly;
+
+  { a statement of the program's own: its parameters are the row's values, as ever }
+  Goods.SQLInsert.Text := 'INSERT INTO goods (name, status, qty) VALUES (:name, ''own'', :qty)';
+  Goods.Append;
+  Goods.FieldByName('name').AsString := 'own';
+  Goods.Post;
+  IsRow('SQLInsert', 9, 'own|own|NULL|m|NULL');
+  Goods.SQLInsert.Clear;
+
+  { through the delta: as bytes, as JSON, and by way of another dataset }
+  for var Way in ['dataset', 'bytes', 'json', 'snapshot', 'other'] do
+  begin
+    var Rows := autofree TMemoryDataSet.Create(nil);
+    Rows.AddField('id', ftInteger);
+    Rows.AddField('name', ftString, 20);
+    Rows.AddField('status', ftString, 20);
+    Rows.AddField('qty', ftInteger);
+    Rows.AddField('memo', ftString, 20);
+    Rows.AddField('note', ftString, 20);
+    Rows.Open;
+    for var I := 0 to 1 do
+    begin
+      Rows.Append;
+      Rows.FieldByName('id').AsInteger := 100 + I;
+      Rows.FieldByName('name').AsString := Way;
+      if I = 1 then
+        Rows.FieldByName('memo').Clear;
+      Rows.Post;
+    end;
+
+    var Carried := autofree TMemoryDataSet.Create(nil);
+    var Source := Carried;
+    case Way of
+      'dataset': Source := Rows;
+      'bytes': Carried.Data := Rows.Delta;
+      'json': Carried.LoadFromJSONText(Rows.DeltaToJSON);
+      'snapshot':
+        begin
+          var Bytes := autofree TMemoryStream.Create;
+          Rows.SaveToStream(Bytes, True);
+          Bytes.Position := 0;
+          Carried.LoadFromStream(Bytes);
+          Check(Bytes.Position = Bytes.Size, 'defaults: the snapshot is read to its end');
+        end;
+      'other':
+        begin
+          { note is no field of it }
+          for var Name in ['name', 'status', 'memo'] do
+            Carried.AddField(Name, ftString, 20);
+          Carried.AddField('id', ftInteger);
+          Carried.AddField('qty', ftInteger);
+          Carried.IndexDefs.Add('main', 'id', [ixPrimary]);
+          Carried.Open;
+          Carried.ApplyDelta(Rows);
+        end;
+    end;
+    Goods.ApplyDelta(Source);
+    IsRow('delta as ' + Way, 100, Way + '|new|5|m|NULL');
+    IsRow('delta as ' + Way + ', cleared', 101, Way + '|new|5|NULL|NULL');
+    Execute(Database, 'DELETE FROM goods WHERE id >= 100');
+  end;
+
+  { a row that could not be saved keeps it, though a deleted row before it is gone }
+  var Mixed := autofree TMemoryDataSet.Create(nil);
+  Mixed.AddField('id', ftInteger);
+  Mixed.AddField('name', ftString, 20);
+  Mixed.AddField('qty', ftInteger);
+  Mixed.Open;
+  Mixed.UpdateMode := upWhereKeyOnly;
+  Mixed.AppendRecord([1, 'pen', 5]);
+  Mixed.MergeChangeLog;
+  Mixed.Delete;
+  Mixed.Append;
+  Mixed.FieldByName('id').AsInteger := 2;
+  Mixed.FieldByName('name').AsString := 'twice';
+  Mixed.Post;
+  Check((Goods.ApplyDelta(Mixed, 5) = 1) and (Mixed.ChangeCount = 1), 'defaults: one of two rows is refused');
+  Mixed.Edit;
+  Mixed.FieldByName('id').AsInteger := 300;
+  Mixed.Post;
+  Goods.ApplyDelta(Mixed);
+  IsRow('the refused row, corrected', 300, 'twice|new|5|m|NULL');
+
+  { a key with a default, and columns that are not the table's }
+  Execute(Database, 'CREATE TABLE lines (doc TEXT, line INTEGER DEFAULT 1, name TEXT DEFAULT ''-'', PRIMARY KEY (doc, line))');
+  var Lines := autofree TQuery.Create(nil);
+  Lines.Database := Database;
+  Lines.TableName := 'lines';
+  Lines.SQL.Text := 'SELECT doc, line, name, 1 + 1 AS two FROM lines';
+  Lines.Open;
+  Lines.Append;
+  Lines.FieldByName('doc').AsString := 'a';
+  Lines.Post;
+  Check((Lines.FieldByName('line').AsInteger = 1) and (Lines.FieldByName('name').AsString = '-'), 'defaults: a part of the key comes back');
+  Lines.Edit;
+  Lines.FieldByName('name').AsString := 'pen';
+  Lines.Post;
+  Check(CountRows(Database, 'SELECT COUNT(*) FROM lines WHERE doc = ''a'' AND line = 1 AND name = ''pen''') = 1, 'defaults: and finds the row');
+
+  { rolled back: the row is as it was, and saved again with the defaults }
+  Goods.CachedUpdates := True;
+  Goods.Append;
+  Goods.FieldByName('name').AsString := 'late';
+  Goods.Post;
+  Execute(Database, 'CREATE TRIGGER stop BEFORE INSERT ON goods BEGIN SELECT RAISE(ABORT, ''stopped''); END');
+  var Told := '';
+  try
+    Goods.ApplyUpdates(-1);
+  except
+    on E: Exception do
+      Told := E.Message;
+  end;
+  Check(Told.Contains('stopped') and (Goods.ChangeCount = 1) and Goods.FieldByName('qty').IsNull, 'defaults: refused, nothing is put in the row');
+  Execute(Database, 'DROP TRIGGER stop');
+  Goods.ApplyUpdates(-1);
+  Check(Shown(Goods) = 'late|new|5|m|NULL', 'defaults: saved the second time (' + Shown(Goods) + ')');
+end;
+
 type
   { the rows of an ApplyUpdates each in a savepoint, as for PostgreSQL - on SQLite, whose savepoints read the same }
   TGuardedQuery = class(TQuery)
@@ -2961,6 +3196,7 @@ begin
       TFile.Delete(LGuardFile);
     CheckDeltaSavepoints(LGuardFile);
     CheckDeltaSavepointsOnPostgres;
+    CheckDefaults;
     CheckMapperEngine;
     var WholeFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlwhole.db');
     if TFile.Exists(WholeFile) then

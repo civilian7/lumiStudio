@@ -702,6 +702,11 @@ it:
   the primary key of the table. The database is asked for it at the first save and not at
   `Open`. Without a primary key an update or a delete, and `ApplyUpdates`, raises before
   anything is written, and says to set `KeyFields`; a unique index is not taken instead.
+- An INSERT names only the columns that were given a value; the others get the default of the
+  database, which is read back into the row (one SELECT by the key; a column that came back
+  NULL is not asked for again until the dataset is reopened). `Clear` and `Value := Null` are
+  values: NULL is sent. A delta carries the difference: `TDeltaRecord.UnsetFields`, `unset` in
+  the JSON of a change. A delta without it, from an older version, sends every column.
 - `ApplyUpdates` needs every column of the key in the row. With a part of the key only,
   the row fails and nothing is changed; before, the rest of the key found other rows too.
 - A mapper statement whose conditions are all left out (`<where>`, `<if>`, `<choose>`,

@@ -184,6 +184,7 @@ type
     FDefaultRowHeight: Integer;
     /// <summary>편집 중인 레코드 열. 편집 중이 아니면 -1.</summary>
     FEditRecord: Integer;
+    FEditInitial: string;      // 열 때 편집기가 보인 값
     /// <summary>편집 중인 행 인덱스. 편집 중이 아니면 -1.</summary>
     FEditRow: Integer;
     FInplaceEditors: array[TEditorKind] of IGridInplaceEditor;
@@ -1208,6 +1209,8 @@ begin
 
   // 룩업 행은 저장값(코드)이 아니라 명칭으로 편집한다 — 목록에도 명칭이 뜬다.
   FActiveEditor.Activate(LRect, LRow.ToEditContext, LookupDisplayOf(LRow, GetCellText(ARow, ARecord)));
+  var LAccepted := False;
+  FEditInitial := FActiveEditor.GetValue(LAccepted);
   FActiveEditor.PostActivate;
 
   Result := True;
@@ -1550,7 +1553,14 @@ begin
       var LText := LEditor.GetValue(LAccepted);
       if LAccepted then
       begin
-        SetCellText(LRow, LRecord, LookupCodeOf(RowAt(LRow), LEditor, LText));
+        var LRowItem := RowAt(LRow);
+        var LCode := LookupCodeOf(LRowItem, LEditor, LText);
+        { 손대지 않고 닫은 편집은 아무것도 쓰지 않는다(그리드와 같다) — 새 행의 칸을 지나가기만 해도 NULL 을 넣은
+          것이 되어 데이터베이스의 기본값이 들어가지 못한다. 룩업은 명칭이 같은 다른 코드를 골랐을 수 있다. }
+        if (LText <> FEditInitial) or (LRowItem <> nil) and (LRowItem.LookupList.Count > 0) and (LCode <> GetCellText(LRow, LRecord)) then
+        begin
+          SetCellText(LRow, LRecord, LCode);
+        end;
       end;
     end;
   finally

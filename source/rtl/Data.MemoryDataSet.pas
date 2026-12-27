@@ -215,6 +215,8 @@ type
     Kind: TRowChangeKind;
     PrevStatus: TRowUpdateStatus;
     BeforeValues: TArray<Variant>;
+    /// <summary>그때 값을 넣지 않은 필드(<see cref="TDeltaRecord.UnsetFields"/>).</summary>
+    BeforeUnset: TArray<Boolean>;
   end;
 
   /// <summary>
@@ -240,6 +242,12 @@ type
     CurrentValues: TArray<Variant>;
     /// <summary>값 배열과 같은 순서의 필드명.</summary>
     FieldNames: TArray<string>;
+    /// <summary>
+    ///   삽입 행에서 <b>아무도 값을 넣지 않은</b> 필드. 값 배열과 같은 순서이고, 비어 있으면 모든 필드에 값을 넣은 것입니다.
+    ///   <c>INSERT</c> 는 이 필드를 빼서 데이터베이스의 기본값이 들어가게 합니다. 일부러 비운 필드(<c>Clear</c>,
+    ///   <c>Value := Null</c>)는 여기 들지 않습니다.
+    /// </summary>
+    UnsetFields: TArray<Boolean>;
   end;
 
   /// <summary><see cref="TDeltaRecord"/> 의 배열.</summary>
@@ -682,6 +690,8 @@ type
     FKeys: array[TKeyBufferKind] of TKeyBuffer;
     FKeyBefore: TKeyBuffer;                    // Cancel 로 되돌릴 값
     FKeyNow: TKeyBufferKind;                   // dsSetKey 에서 받고 있는 것
+    FEditUnset: TArray<Boolean>;               // FEditRow 에서 아직 아무도 값을 넣지 않은 필드(새 행만, nil = 없음)
+    FUnset: TDictionary<Integer, TArray<Boolean>>;   // 넣은 행의 같은 것. FOriginal 처럼 원본과 클론이 함께 본다
     FEditActive: Boolean;                      // FEditRow 가 활성인가
     FEditNew: Boolean;                         // FEditRow 가 넣는 행인가
     FIndexFieldNames: string;
@@ -825,6 +835,9 @@ type
     procedure ApplySort;
     procedure SortRows(ARows: TList<Integer>);
     procedure WriteSnapshot(AStream: TStream; AIncludeDelta: Boolean; ARows: TSaveRows);
+    // 값을 넣지 않은 필드(CFlagUnset). APlaces: 쓴 자리와 행
+    procedure WriteUnset(AStream: TStream; const APlaces: TArray<TPair<Integer, Integer>>);
+    procedure ReadUnset(AStream: TStream);
     procedure WriteHeader(AStream: TStream; AFlags: Byte);
     procedure WriteDelta(AStream: TStream);
     { 나쁜 크기에 메모리를 다 쓰지 않게 — 스트림에 남은 것보다 크면 예외 }
@@ -1067,6 +1080,9 @@ type
     // 표시 매핑 중앙 재구성: ①ResetVisible ②ApplyFilter ③ApplySort. Active 면 Resync+First 는 호출측.
     procedure RebuildView;
 
+    // 행의 값을 넣지 않은 필드를 적어 둔다. 비어 있는 것이 없으면 지운다
+    procedure KeepUnset(ARawRowIdx: Integer; const AUnset: TArray<Boolean>; const ARow: TMemoryRow);
+
     // 변경 저널에 엔트리 1개 추가(Undo/SavePoint 전용 — Task 5 소비). LogChanges=False 면 no-op.
     procedure JournalAppend(AKind: TRowChangeKind; ARawRowIdx: Integer; APrevStatus: TRowUpdateStatus; const ABefore: TMemoryRow);
 
@@ -1088,6 +1104,8 @@ type
     /// </param>
     procedure DoImmediateFlush(AKind: TRowChangeKind; ARawRowIdx: Integer;
       const AOldRow: TMemoryRow; var ANewRow: TMemoryRow); virtual;
+    // 넣고 있는 행에서 아무도 값을 넣지 않은 필드(DoImmediateFlush 가 본다)
+    property UnsetInEdit: TArray<Boolean> read FEditUnset;
 
     /// <summary>
     ///   현재 활성 행의 필드값 — dsEdit/dsInsert 중이면 FEditRow, 그 외 FStore[raw].
@@ -2645,6 +2663,8 @@ const
   CFlagDelta = $01;
   { bit1 = 바뀐 행만(Delta) — 고친 행은 원래 행과 고친 행 두 줄 }
   CFlagChangesOnly = $02;
+  { bit2 = 끝에 값을 넣지 않은 필드(UnsetFields)가 붙어 있다. 이것을 모르는 판은 뒤에 남은 것을 읽지 않는다 }
+  CFlagUnset = $04;
 
 // 필드 타입 → 내부 분류. GetFieldData/SetFieldData/비교/필터/직렬화 전 분기가 모두 이 함수를 경유한다.
 function SchemaTypeClass(AType: TFieldType): TTypeClass;
@@ -6817,6 +6837,7 @@ begin
   FStore := TColumnStore.Create;
   FRowStatus := TList<TRowUpdateStatus>.Create;
   FOriginal := TDictionary<Integer, TMemoryRow>.Create;
+  FUnset := TDictionary<Integer, TArray<Boolean>>.Create;
   FVisible := TList<Integer>.Create;
   FCurrentRecord := -1;
   FCursorOpen := False;
@@ -6890,6 +6911,7 @@ begin
 
     FreeAndNil(FJournal);
     FOriginal.Free;
+    FUnset.Free;
     FVisible.Free;
     FRowStatus.Free;
     FStore.Free;
@@ -7121,6 +7143,7 @@ begin
     FStore.Clear;
     FRowStatus.Clear;
     FOriginal.Clear;
+    FUnset.Clear;
     FVisible.Clear;
     FJournal.Clear;
     FSortKeys := nil;
@@ -8273,6 +8296,10 @@ begin
     if Length(FEditRow) <> Length(FSchema) then
       SetLength(FEditRow, Length(FSchema));
     FEditRow[AFieldIdx] := AValue;
+    if AFieldIdx <= High(FEditUnset) then
+    begin
+      FEditUnset[AFieldIdx] := False;
+    end;
 
     // RTL TDataSet 계약: 필드에 값을 쓰면 Modified 를 세워야 한다. 그래야 CheckBrowseMode 가
     //   스크롤 시 Post 로 확정한다(미호출 시 Modified=False → Cancel → 편집 조용히 폐기).
@@ -8386,6 +8413,11 @@ begin
     else
       FEditRow[AFieldIdx] := BytesToVariant(ABytes);
 
+    if AFieldIdx <= High(FEditUnset) then
+    begin
+      FEditUnset[AFieldIdx] := False;
+    end;
+
     SetModified(True);
   end;
 end;
@@ -8451,7 +8483,32 @@ begin
     LEntry.BeforeValues := nil;
   end;
 
+  LEntry.BeforeUnset := nil;
+  FUnset.TryGetValue(ARawRowIdx, LEntry.BeforeUnset);
   FJournal.Add(LEntry);
+end;
+
+procedure TCustomMemoryDataSet.KeepUnset(ARawRowIdx: Integer; const AUnset: TArray<Boolean>; const ARow: TMemoryRow);
+begin
+  var LKept: TArray<Boolean> := nil;
+  for var I := 0 to High(AUnset) do
+  begin
+    // 번호를 받은 필드는 비어 있지 않다
+    if AUnset[I] and VarIsNull(ARow[I]) then
+    begin
+      SetLength(LKept, Length(AUnset));
+      LKept[I] := True;
+    end;
+  end;
+
+  if LKept = nil then
+  begin
+    FUnset.Remove(ARawRowIdx);
+  end
+  else
+  begin
+    FUnset.AddOrSetValue(ARawRowIdx, LKept);
+  end;
 end;
 
 procedure TCustomMemoryDataSet.DoImmediateFlush(AKind: TRowChangeKind; ARawRowIdx: Integer;
@@ -8481,6 +8538,13 @@ begin
 
   // FEditRow 초기화 — 현재 값으로
   FEditRow := FStore.ExtractRow(LRawIdx);
+  FEditUnset := nil;
+  var LUnset: TArray<Boolean>;
+  if FUnset.TryGetValue(LRawIdx, LUnset) then
+  begin
+    FEditUnset := Copy(LUnset);
+  end;
+
   FEditActive := True;
   FEditNew := False;
 end;
@@ -8519,9 +8583,11 @@ begin
       SetLength(FEditRow, Length(FSchema));
     end;
 
+    SetLength(FEditUnset, Length(FEditRow));
     for var I := 0 to High(FEditRow) do
     begin
       FEditRow[I] := Null;
+      FEditUnset[I] := True;
     end;
 
     FEditActive := True;
@@ -8533,6 +8599,7 @@ begin
       for var K := 0 to High(FMasterFieldIdx) do
       begin
         FEditRow[FMasterFieldIdx[K]] := FMasterValues[K];
+        FEditUnset[FMasterFieldIdx[K]] := False;
       end;
 
       GetCalcFields(TRecBuf(ActiveBuffer));
@@ -8575,6 +8642,7 @@ begin
           begin
             FRowStatus.Add(susInserted);
             JournalAppend(ckInsert, FStore.RowCount - 1, susUnmodified, nil);
+            KeepUnset(FStore.RowCount - 1, FEditUnset, LCopy);
           end
           else
           begin
@@ -8620,6 +8688,7 @@ begin
             if LPrevStatus = susUnmodified then
               FRowStatus[LRawIdx] := susModified;
             JournalAppend(ckModify, LRawIdx, LPrevStatus, LOldRow);
+            KeepUnset(LRawIdx, FEditUnset, LCopy);
           end
           else
           begin
@@ -9470,6 +9539,11 @@ begin
 
     Result := TMemoryDataSet.Create(nil);
     FEditRow[LFieldIdx] := WrapNestedHolder(Result);
+    if LFieldIdx <= High(FEditUnset) then
+    begin
+      FEditUnset[LFieldIdx] := False;
+    end;
+
     SetModified(True);   // RTL 계약 — 필드 값을 썼으니 Modified 를 세워야 Post 로 확정된다.
     Exit;
   end;
@@ -9506,6 +9580,7 @@ begin
   var LPlace := FindVisible(ARawRowIdx);
   var LMark := BeginRowChange(ARawRowIdx);
   FStore.SetRow(ARawRowIdx, AValues);
+  FUnset.Remove(ARawRowIdx);
 
   // 정렬 키나 필터에 걸리는 값이 바뀌었으면 자리도 바뀐다. 서 있던 행에는 그대로 선다.
   if Active and (LPlace >= 0) then
@@ -9584,6 +9659,7 @@ begin
     for var I := 0 to FRowStatus.Count - 1 do
       FRowStatus[I] := susUnmodified;
     FOriginal.Clear;
+    FUnset.Clear;
     FJournal.Clear;   // 물리 인덱스 이동 뒤 저널의 raw index 참조는 모두 무효
 
     RebuildView;
@@ -9713,6 +9789,7 @@ begin
     for var I := 0 to FRowStatus.Count - 1 do
       FRowStatus[I] := susUnmodified;
     FOriginal.Clear;
+    FUnset.Clear;
     FJournal.Clear;   // 물리 인덱스 이동 뒤 저널의 raw index 참조는 모두 무효
     RebuildView;
 
@@ -9809,6 +9886,7 @@ begin
 
     // 남는 원본은 앞에서 없어지는 행만큼 당겨진 번호로 다시 넣는다. FOriginal 은 커서들이 함께 본다.
     var LKept := autofree TList<TPair<Integer, TMemoryRow>>.Create;
+    var LKeptUnset := autofree TList<TPair<Integer, TArray<Boolean>>>.Create;
     var LGone := autofree TList<Integer>.Create;
     for var I := 0 to High(LMerged) do
     begin
@@ -9818,6 +9896,12 @@ begin
         if FOriginal.TryGetValue(I, LOrig) then
         begin
           LKept.Add(TPair<Integer, TMemoryRow>.Create(I - LGone.Count, LOrig));
+        end;
+
+        var LUnset: TArray<Boolean>;
+        if FUnset.TryGetValue(I, LUnset) then
+        begin
+          LKeptUnset.Add(TPair<Integer, TArray<Boolean>>.Create(I - LGone.Count, LUnset));
         end;
       end
       else
@@ -9841,6 +9925,12 @@ begin
     for var LPair in LKept do
     begin
       FOriginal.Add(LPair.Key, LPair.Value);
+    end;
+
+    FUnset.Clear;
+    for var LPair in LKeptUnset do
+    begin
+      FUnset.Add(LPair.Key, LPair.Value);
     end;
 
     FJournal.Clear;   // 저장된 것은 되돌리지 않는다. 남은 엔트리의 행 번호도 맞지 않는다.
@@ -9952,6 +10042,12 @@ begin
         Result[LOut].OriginalValues := CopyRow(LOrig);
       if FRowStatus[I] <> susDeleted then
         Result[LOut].CurrentValues := CopyRow(FStore.ExtractRow(I));
+      var LUnset: TArray<Boolean>;
+      if (FRowStatus[I] = susInserted) and FUnset.TryGetValue(I, LUnset) then
+      begin
+        Result[LOut].UnsetFields := Copy(LUnset);
+      end;
+
       Inc(LOut);
     end;
   finally
@@ -9976,6 +10072,7 @@ begin
       begin
         FStore.SetRow(AEntry.RawRowIdx, AEntry.BeforeValues);
         FRowStatus[AEntry.RawRowIdx] := AEntry.PrevStatus;
+        KeepUnset(AEntry.RawRowIdx, AEntry.BeforeUnset, AEntry.BeforeValues);
         if AEntry.PrevStatus = susUnmodified then
         begin
           FOriginal.Remove(AEntry.RawRowIdx);   // 첫 변경이었음 — 스냅샷 철회
@@ -9988,6 +10085,7 @@ begin
         FStore.DeleteRow(AEntry.RawRowIdx);
         FRowStatus.Delete(AEntry.RawRowIdx);
         FOriginal.Remove(AEntry.RawRowIdx);
+        FUnset.Remove(AEntry.RawRowIdx);
       end;
     ckDelete:
       begin
@@ -10330,6 +10428,7 @@ begin
   //   FVisible(뷰)은 Create 가 이미 독립적으로 만들어 뒀으므로 그대로 유지한다.
   FreeAndNil(FJournal);
   FreeAndNil(FOriginal);
+  FreeAndNil(FUnset);
   FreeAndNil(FRowStatus);
   FreeAndNil(FStore);
   FreeAndNil(FDataLock);   // Create 가 만든 자기 소유 락을 버리고 원본 락을 참조 공유(F2/ThreadSafe 모두 원본이 유일 소유자).
@@ -10338,6 +10437,7 @@ begin
   FStore := AOrigin.FStore;
   FRowStatus := AOrigin.FRowStatus;
   FOriginal := AOrigin.FOriginal;
+  FUnset := AOrigin.FUnset;
   FJournal := AOrigin.FJournal;
   FDataLock := AOrigin.FDataLock;
   // 주의: F2: FNextSeq/FAutoIncNext 는 여기서 값 복사하지 않는다 — NextSeqValue/NextAutoIncValue 가
@@ -10393,6 +10493,7 @@ begin
   FStore.Rebuild(FSchema);   // 스키마 형상은 유지(FSchema 는 여기서 리셋하지 않는다) — 컬럼 구성만 재구성, 0 행
   FRowStatus := TList<TRowUpdateStatus>.Create;
   FOriginal := TDictionary<Integer, TMemoryRow>.Create;
+  FUnset := TDictionary<Integer, TArray<Boolean>>.Create;
   FJournal := TList<TChangeEntry>.Create;
   FDataLock := TCriticalSection.Create;   // 원본이 곧 자신의 FDataLock 을 해제하므로 반드시 자체 생성으로 복귀(공유 참조 유지 금지).
   FNextSeq := 1;
@@ -10797,6 +10898,7 @@ begin
   FStore.Clear;
   FRowStatus.Clear;
   FOriginal.Clear;
+  FUnset.Clear;
   FVisible.Clear;
   FJournal.Clear;
   FCurrentRecord := -1;
@@ -12016,6 +12118,18 @@ begin
         end;
       end;
 
+    // 소스에 없는 필드에도 아무도 값을 넣지 않았다
+    var LUnsetHere: TFunc<TArray<Boolean>, TArray<Boolean>> :=
+      function(ASourceUnset: TArray<Boolean>): TArray<Boolean>
+      begin
+        Result := nil;
+        SetLength(Result, Length(FSchema));
+        for var F := 0 to High(Result) do
+        begin
+          Result[F] := (LFrom[F] < 0) or (LFrom[F] <= High(ASourceUnset)) and ASourceUnset[LFrom[F]];
+        end;
+      end;
+
     var LPlaces := autofree TDictionary<string, Integer>.Create;
     for var I := 0 to FStore.RowCount - 1 do
     begin
@@ -12139,6 +12253,7 @@ begin
               FStore.AppendRow(LRow);
               FRowStatus.Add(susInserted);
               JournalAppend(ckInsert, FStore.RowCount - 1, susUnmodified, nil);
+              KeepUnset(FStore.RowCount - 1, LUnsetHere(LDelta[LPlan.Delta].UnsetFields), LRow);
               NoteUnique(LRow, nil);
             end;
           susModified:
@@ -12246,6 +12361,7 @@ begin
         FStore.DeleteRow(I);
         FRowStatus.Delete(I);
         FOriginal.Remove(I);
+        FUnset.Remove(I);
       end;
 
       FAppendBatchDirty := True;   // 묶음이 끝날 때 보기를 다시 짓는다
@@ -14942,6 +15058,18 @@ begin
       begin
         WriteRow(LChange.O['row'], FStore.ExtractRow(I));
       end;
+
+      var LUnset: TArray<Boolean>;
+      if (FRowStatus[I] = susInserted) and FUnset.TryGetValue(I, LUnset) then
+      begin
+        for var F := 0 to High(LUnset) do
+        begin
+          if LUnset[F] then
+          begin
+            LChange.A['unset'].Add(FSchema[F].Name);
+          end;
+        end;
+      end;
     end;
   finally
     UnlockData;
@@ -14986,6 +15114,21 @@ begin
     if LIndex <> 2 then
     begin
       AddRow(RowFrom(LChange.O['row']), if LIndex = 0 then susInserted else susModified);
+      if (LIndex = 0) and LChange.Contains('unset') then
+      begin
+        var LUnset: TArray<Boolean> := nil;
+        SetLength(LUnset, Length(FSchema));
+        for var K := 0 to LChange.A['unset'].Count - 1 do
+        begin
+          var LField := FindFieldIndex(LChange.A['unset'].S[K]);
+          if LField >= 0 then
+          begin
+            LUnset[LField] := True;
+          end;
+        end;
+
+        KeepUnset(FStore.RowCount - 1, LUnset, FStore.ExtractRow(FStore.RowCount - 1));
+      end;
     end;
 
     if LIndex <> 0 then
@@ -15578,7 +15721,8 @@ procedure TCustomMemoryDataSet.WriteDelta(AStream: TStream);
 begin
   LockData;
   try
-    WriteHeader(AStream, CFlagDelta or CFlagChangesOnly);
+    WriteHeader(AStream, CFlagDelta or CFlagChangesOnly or (if FUnset.Count > 0 then CFlagUnset else 0));
+    var LUnsetPlaces: TArray<TPair<Integer, Integer>> := nil;   // 쓴 자리, 원래 행
 
     var LRows := 0;
     for var I := 0 to FRowStatus.Count - 1 do
@@ -15627,6 +15771,11 @@ begin
           begin
             WriteCell(AStream, FStore, I, F);
           end;
+
+          if (FRowStatus[I] = usInserted) and FUnset.ContainsKey(I) then
+          begin
+            LUnsetPlaces := LUnsetPlaces + [TPair<Integer, Integer>.Create(LPlace, I)];
+          end;
         end;
 
         Inc(LPlace);
@@ -15647,6 +15796,8 @@ begin
     finally
       LOriginals.Free;
     end;
+
+    WriteUnset(AStream, LUnsetPlaces);
   finally
     UnlockData;
   end;
@@ -15678,11 +15829,59 @@ begin
   end;
 end;
 
+{ 행마다 자리와, 필드마다 한 바이트(1 = 값을 넣지 않음). 적을 행이 없는 데이터셋은 헤더에 표시도 없다 }
+procedure TCustomMemoryDataSet.WriteUnset(AStream: TStream; const APlaces: TArray<TPair<Integer, Integer>>);
+begin
+  if FUnset.Count = 0 then
+  begin
+    Exit;
+  end;
+
+  var LCount: Integer := Length(APlaces);
+  AStream.WriteBuffer(LCount, SizeOf(LCount));
+  for var LPlace in APlaces do
+  begin
+    var LRow: Integer := LPlace.Key;
+    AStream.WriteBuffer(LRow, SizeOf(LRow));
+    for var LIsUnset in FUnset[LPlace.Value] do
+    begin
+      var LByte: Byte := Ord(LIsUnset);
+      AStream.WriteBuffer(LByte, 1);
+    end;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.ReadUnset(AStream: TStream);
+begin
+  var LCount: Integer;
+  AStream.ReadBuffer(LCount, SizeOf(LCount));
+  for var K := 0 to LCount - 1 do
+  begin
+    var LRow: Integer;
+    AStream.ReadBuffer(LRow, SizeOf(LRow));
+    if (LRow < 0) or (LRow >= FStore.RowCount) then
+    begin
+      raise EDatabaseError.Create(SRes(@SDataDamaged, [LRow.ToString]));
+    end;
+
+    var LUnset: TArray<Boolean> := nil;
+    SetLength(LUnset, Length(FSchema));
+    for var F := 0 to High(LUnset) do
+    begin
+      var LByte: Byte;
+      AStream.ReadBuffer(LByte, 1);
+      LUnset[F] := LByte <> 0;
+    end;
+
+    KeepUnset(LRow, LUnset, FStore.ExtractRow(LRow));
+  end;
+end;
+
 procedure TCustomMemoryDataSet.WriteSnapshot(AStream: TStream; AIncludeDelta: Boolean; ARows: TSaveRows);
 begin
   LockData;
   try
-    WriteHeader(AStream, if AIncludeDelta then CFlagDelta else 0);
+    WriteHeader(AStream, if not AIncludeDelta then 0 else if FUnset.Count > 0 then CFlagDelta or CFlagUnset else CFlagDelta);
 
     if AIncludeDelta then
     begin
@@ -15711,6 +15910,14 @@ begin
           WriteCell(AStream, F, LPair.Value[F]);
         end;
       end;
+
+      var LUnsetPlaces: TArray<TPair<Integer, Integer>> := nil;
+      for var LRaw in FUnset.Keys do
+      begin
+        LUnsetPlaces := LUnsetPlaces + [TPair<Integer, Integer>.Create(LRaw, LRaw)];
+      end;
+
+      WriteUnset(AStream, LUnsetPlaces);
     end
     else
     begin
@@ -15864,6 +16071,11 @@ begin
         end;
 
         FOriginal.AddOrSetValue(LRowIdx, LOrig);
+      end;
+
+      if (LFlags and CFlagUnset) <> 0 then
+      begin
+        ReadUnset(AStream);
       end;
 
       if (LFlags and CFlagChangesOnly) <> 0 then
@@ -16040,6 +16252,7 @@ begin
   end;
 
   var LFirstRow := FStore.RowCount;
+  var LNotInSource: TArray<Boolean> := nil;
 
   // 대상 스키마 → 소스 필드 이름 매핑 (없는 필드는 -1 → Null 로 채움)
   var LMap := TList<Integer>.Create;
@@ -16055,6 +16268,7 @@ begin
       begin
         LMap.Add(-1);
       end;
+      LNotInSource := LNotInSource + [LField = nil];
     end;
 
     ASource.DisableControls;
@@ -16095,6 +16309,7 @@ begin
           begin
             FRowStatus[FStore.RowCount - 1] := susInserted;
             JournalAppend(ckInsert, FStore.RowCount - 1, susUnmodified, nil);
+            KeepUnset(FStore.RowCount - 1, LNotInSource, FStore.ExtractRow(FStore.RowCount - 1));
           end;
 
           ASource.Next;

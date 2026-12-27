@@ -54,6 +54,7 @@ type
     procedure PanelCheck_EscDropsIt;
     procedure PanelMemo_EscDropsIt;
     procedure VerticalDate_EnterAndEsc;
+    procedure Vertical_LookedAtIsNotWritten;
     procedure Dialog_EscIsTheCells;
     procedure CellNotEdited_EscCancels;
     procedure Number_KeysAsInATextCell;
@@ -264,6 +265,21 @@ begin
   Chk.AreEqual('2026-01-15', Sheet.Cells[0, 0]);
   Chk.IsFalse(Sheet.IsEditing);
   Chk.AreEqual(0, Oks + Cancels);
+end;
+
+procedure TCellEditorKeyTests.Vertical_LookedAtIsNotWritten;
+begin
+  var Sheet := TVerticalGrid.Create(Form);
+  Sheet.Parent := Form;
+  Sheet.SetBounds(0, 0, 400, 100);
+  Sheet.Rows.AddRow('Day').EditorKind := ekDate;
+  Sheet.RecordCount := 1;
+  Form.Show;
+  { a date editor shows today for an empty cell }
+  Chk.IsTrue(Sheet.BeginEdit(0, 0));
+  Pump;
+  Sheet.EndEdit(True);
+  Chk.AreEqual('', Sheet.Cells[0, 0]);
 end;
 
 procedure TCellEditorKeyTests.Dialog_EscIsTheCells;

@@ -426,6 +426,50 @@ begin
     Check((Told = '') and Seen.Contains(' (box, shelf, number, name, price) VALUES') and (AServer.Count('lumi_new_identity') = 0),
       AName + ': a number the program gave is saved', Told + ' / ' + AServer.Seen);
 
+    { a field nobody touched is not the same as one that was cleared: it is left out, so that its default counts }
+    var IsMySql := AName.StartsWith('MySQL');
+    for var IsCleared in [False, True] do
+    begin
+      Rows.Append;
+      Rows.FieldByName('box').AsInteger := 6;
+      Rows.FieldByName('shelf').AsString := 'f';
+      Rows.FieldByName('name').AsString := 'jar';
+      if IsCleared then
+        Rows.FieldByName('price').Clear;
+      Rows.Post;
+      AServer.Forget;
+      Told := '';
+      try
+        Query.ApplyDelta(Rows);
+      except
+        on E: Exception do
+          Told := E.Message;
+      end;
+      Seen := AServer.Seen.Replace('"', '').Replace('`', '').Replace('[', '').Replace(']', '');
+      Check((Told = '') and Seen.Contains(if IsCleared then ' (box, shelf, name, price) VALUES' else ' (box, shelf, name) VALUES'),
+        AName + ': price cleared, ' + BoolToStr(IsCleared, True), Told + ' / ' + AServer.Seen);
+      if not IsCleared then
+        Check(Seen.Contains('price FROM ') and Seen.Contains(' WHERE shelf = ') and
+          (AName.StartsWith('PostgreSQL') = (AServer.Count('SAVEPOINT lumi_given') = 2)), AName + ': and its value is read again', AServer.Seen);
+    end;
+
+    Rows.Append;
+    Rows.Post;
+    AServer.Forget;
+    AServer.Ways := '';
+    Told := '';
+    try
+      Query.ApplyDelta(Rows);
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Check((Told = '') and AServer.Seen.Contains(if IsMySql then ' () VALUES ()' else ' DEFAULT VALUES'), AName + ': a row nobody touched',
+      Told + ' / ' + AServer.Seen);
+    if AName.StartsWith('SQL Server') then
+      Check(AServer.Ways.StartsWith('bp') and AServer.Seen.Contains(' WHERE ') and (Rows.FieldByName('number').AsString = '42'),
+        AName + ': SET NOCOUNT ends with that statement too, and the number is in the row', AServer.Ways + ' / ' + AServer.Seen);
+
     { no key: nothing is sent, not even BEGIN }
     AServer.Answers := [AKeyPart + '|', ANumberPart + '|'];
     var Other := autofree TQuery.Create(nil);

@@ -506,9 +506,20 @@ begin
   Table.Open;
   Statements := '';
   Add(Table);
-  Check(Got('c.OWNER = ''HR'' AND c.TABLE_NAME = ''PAY''') and Got('INSERT INTO "HR"."PAY" ("PART", "NAME") VALUES') and Got(' RETURNING "ID" INTO :'),
+  Check(Got('c.OWNER = ''HR'' AND c.TABLE_NAME = ''PAY''') and Got('INSERT INTO "HR"."PAY" ("NAME") VALUES') and Got(' RETURNING "ID" INTO :'),
     'the blank key is left out and comes back', Statements);
   Check(not Got('IDENTITY'), 'and needs no other question', Statements);
+
+  { nobody gave a value: Oracle has no DEFAULT VALUES }
+  Statements := '';
+  Table.Append;
+  try
+    Table.Post;
+  except
+    on E: Exception do
+      Table.Cancel;
+  end;
+  Check(Got('INSERT INTO "HR"."PAY" ("ID") VALUES (DEFAULT) RETURNING "ID" INTO :'), 'a row nobody touched', Statements);
 
   { a blank number that is no key: Oracle 12c tells its identity columns, 11g has no such dictionary and saves as before }
   for var Known in [True, False] do

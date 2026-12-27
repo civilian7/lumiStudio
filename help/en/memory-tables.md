@@ -26,6 +26,8 @@ if GoodsTable.ChangeCount > 0 then
 
 The database is asked for the primary key once, at the first save. For a table without one, a view or a synonym, set `KeyFields` to the columns that name one row (`'code'`, or `'doc;line'` for several). Without them the save raises before anything is written; a unique index is not used in place of a primary key. The key columns must be in the data set, so put them in the `SELECT`.
 
+A field of a new row that was given no value is left out of the INSERT statement. The column gets its default (`DEFAULT`) from the database, and the row shows it after the save. To save NULL, clear the field on purpose, as in `FieldByName('qty').Clear`; `OnNewRecord` is a good place for it. With an `SQLInsert` of your own, the parameter of a field without a value is NULL.
+
 An identity, serial or `AUTO_INCREMENT` column that is left empty is numbered by the server. A value you put there is saved as it is.
 
 | Call | When a row cannot be saved |

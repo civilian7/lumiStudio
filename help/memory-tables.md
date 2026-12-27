@@ -26,6 +26,8 @@ if GoodsTable.ChangeCount > 0 then
 
 기본 키는 처음 저장할 때 한 번 데이터베이스에 묻습니다. 기본 키가 없는 테이블이나 뷰, 동의어(synonym)는 행 하나를 가리키는 열을 `KeyFields`에 적습니다(`'code'`, 여러 열이면 `'doc;line'`). 적지 않으면 저장하기 전에 예외가 납니다. 고유 색인이 있어도 대신 쓰지 않습니다. 키 열은 데이터셋에 있어야 하므로 `SELECT`에 넣습니다.
 
+새 행에서 값을 넣지 않은 필드는 INSERT 문에 쓰지 않습니다. 그 열에는 데이터베이스의 기본값(`DEFAULT`)이 들어가고, 저장한 뒤 행에도 보입니다. NULL을 저장하려면 `FieldByName('qty').Clear`처럼 일부러 비웁니다. `OnNewRecord`에서 비워도 됩니다. `SQLInsert`를 직접 적었으면 값을 넣지 않은 필드의 파라미터는 NULL입니다.
+
 identity, serial, `AUTO_INCREMENT` 열은 값을 넣지 않으면 서버가 번호를 매깁니다. 값을 넣으면 그 값을 저장합니다.
 
 | 부르는 법 | 저장하지 못한 행이 있으면 |
