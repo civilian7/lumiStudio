@@ -195,7 +195,7 @@ rich = source('rich', {
                 'Application.CreateForm(TMainForm, MainForm); MainForm.Tell; end.',
     'Main.dfm': form('MainForm', "  object Note: TRichEdit\n    Left = 1\n    Top = 1\n    Width = 200\n    Height = 90\n    Color = clInfoBk\n"
                                  "    Font.Charset = HANGEUL_CHARSET\n    Font.Color = clWindowText\n    Font.Height = -16\n    Font.Name = 'Tahoma'\n    Font.Style = []\n"
-                                 "    ImeName = 'x'\n    Lines.Strings = (\n      'one'\n      'two')\n    ParentFont = False\n    ScrollBars = ssVertical\n    Zoom = 100\n"
+                                 "    ImeName = 'x'\n    Lines.Strings = (\n      'one'\n      'two')\n    ParentFont = False\n    ScrollBars = ssVertical\n    Zoom = 100\n    AlignWithMargins = True\n    Margins.Left = 12\n"
                                  '    OnChange = NoteChange\n  end\n'),
     'Main.pas': 'unit Main; interface uses Windows, Messages, SysUtils, Classes, Graphics, Controls, StdCtrls, Forms, ComCtrls; type TMainForm = class(TForm) Note: TRichEdit; '
                 'procedure NoteChange(Sender: TObject); public Changes: Integer; procedure Tell; procedure Paint(Edit: TCustomRichEdit; Style: TNumberingStyle); end; '
@@ -936,6 +936,9 @@ def unit_list_checks():
 # the Internet functions keep their unit
 @side_by_side
 def wininet_checks():
+    consts = lumi('migrate', source('consts', {'Texts.dpr': "program Texts; uses SysUtils, Consts; begin Halt(Length(SOKButton) + Ord(SMsgDlgYes <> '') * 40); end."}), f'--out={WORK / "consts-out"}')
+    code, result = lumi('build', WORK / 'consts-out')
+    check(code == 0, "Consts: the texts of Delphi's buttons are there", (result['diagnostics'], consts))
     code, result = lumi('migrate', source('wininet', {'Inet.dpr': 'program Inet; uses Windows, WinInet; var Net: HINTERNET; begin Net := nil; if InternetCloseHandle(Net) then Halt(1); Halt(INTERNET_OPEN_TYPE_DIRECT + 41); end.'}), f'--out={WORK / "wininet-out"}')
     code, result = lumi('build', WORK / 'wininet-out')
     check(code == 0, 'WinInet: the project builds', result['diagnostics'])
@@ -984,6 +987,51 @@ def ansi_call_checks():
         check(subprocess.run([next((WORK / 'ansi-calls-out').rglob('Ansi.exe'))], timeout=30).returncode == 42, 'ANSI text: measured as the wide one is')
 
 
+# an address in a message: whole
+@side_by_side
+def message_cast_checks():
+    code, result = lumi('migrate', source('casts', {'Cast.dpr': "program Cast; uses Windows, Messages, SysUtils; var Text: array[0..31] of Char; W: HWND; begin W := CreateWindowEx(0, 'EDIT', 'before', 0, 0, 0, 9, 9, 0, 0, HInstance, nil);\n"
+        "SendMessage(W, WM_SETTEXT, 0, Longint(PChar('forty two'))); SendMessage(W, WM_GETTEXT, Cardinal(Length(Text)), Integer(@Text)); SendMessage(W, WM_SETTEXT, 0, LPARAM(Integer(0)));\n"
+        "DestroyWindow(W); if Text = 'forty two' then Halt(Integer(42)); end."}), f'--out={WORK / "casts-out"}')
+    text = (WORK / 'casts-out/Cast.fpr').read_text('utf-8-sig')
+    check("NativeInt(PChar('forty two'))" in text and 'NativeUInt(Length(Text)), NativeInt(@Text)' in text and 'LPARAM(Integer(0))' in text and 'Halt(Integer(42))' in text, 'a message: no address is cut', text)
+    code, result = lumi('build', WORK / 'casts-out')
+    check(code == 0, 'a message: the program builds', (result['diagnostics'], text))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'casts-out').rglob('Cast.exe'))], timeout=30).returncode == 42, 'a message: the text arrives')
+
+
+# a message a list box does not answer, and the names of a library that is not there
+@side_by_side
+def told_once_checks():
+    names = ' '.join(f'VendorTrace{number}(1);' for number in range(12))
+    code, result = lumi('migrate', source('told', {
+        'Told.dpr': "program Told; uses Windows, Messages, Traces in 'Traces.pas', Few in 'Few.pas'; begin SendMessage(0, LB_SETTABSTOPS, 0, 0); SendMessage(0, LB_SETTABSTOPS, 1, 0); SendMessage(0, LB_ADDSTRING, 0, 0); end.",
+        'Traces.pas': f'unit Traces; interface procedure Go; implementation procedure Go; begin {names} end; end.',
+        'Few.pas': 'unit Few; interface procedure Go; implementation procedure Go; begin VendorOne(1); VendorTwo(2); end; end.'}), f'--out={WORK / "told-out"}')
+    notes = [(note['subject'], note['text']) for note in result['migrate'].get('notes', []) if note['grade'] == 'todo']
+    check([subject for subject, _ in notes].count('LB_SETTABSTOPS') == 1 and 'LB_ADDSTRING' not in str(notes), 'a message nobody answers: told once', notes)
+    check([subject for subject, _ in notes if subject.startswith('Vendor')] == ['VendorOne', 'VendorTwo'] and
+          [text for subject, text in notes if subject == 'Traces'][0].startswith('12 names') and 'VendorTrace11' in str(notes), 'many names of a library that is not there: one thing to do', notes)
+
+
+# what is asked of a control's PopupMenu
+@side_by_side
+def popup_menu_checks():
+    code, result = lumi('migrate', source('popup-menu', {
+        'Pop.dpr': "program Pop; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm', "  object Name1: TEdit\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 21\n    PopupMenu = Things\n  end\n  object Things: TPopupMenu\n    object One: TMenuItem\n      Caption = 'One'\n    end\n  end\n"),
+        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, StdCtrls, Menus; type TMainForm = class(TForm) Name1: TEdit; Things: TPopupMenu; One: TMenuItem; public function Value: Integer; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                    'function TMainForm.Value: Integer; var Item: TMenuItem; begin PopupMenu := TPopupMenu.Create(Self); PopupMenu.AutoHotkeys := maManual; Item := TMenuItem.Create(Self); PopupMenu.Items.Add(Item);\n'
+                    'Name1.PopupMenu.Items[0].Enabled := False; Self.Name1.PopupMenu.Items[0].Tag := 40; Result := PopupMenu.Items.Count + Things.Items[0].Tag + Ord(not Things.Items[0].Enabled); end; end.\n'}), '--adapters', f'--out={WORK / "popup-menu-out"}')
+    unit = (WORK / 'popup-menu-out/Main.pas').read_text('utf-8-sig')
+    check('TPopupMenu(Self.Name1.PopupMenu).Items[0].Tag' in unit, "a control's PopupMenu: as what it is", unit)
+    code, result = lumi('build', WORK / 'popup-menu-out')
+    check(code == 0, "a control's PopupMenu: the project builds", (result['diagnostics'], unit))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'popup-menu-out').rglob('Pop.exe'))], timeout=30).returncode == 42, "a control's PopupMenu: its items are reached")
+
+
 # a menu's items are no components: looked for there they are not found, and the project still builds
 @side_by_side
 def menu_component_checks():
@@ -993,7 +1041,8 @@ def menu_component_checks():
         'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Menus; type TMainForm = class(TForm) Bar: TMainMenu; One: TMenuItem; public function Value: Integer; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
                     'function TMainForm.Value: Integer; var I: Integer; Item: TMenuItem; begin Result := 42; for I := 0 to ComponentCount - 1 do begin\n'
                     'if Components[I] is TMenuItem then Result := 1; if Self.Components[I] is TMenuItem then Result := 2; if ((Self as TForm).Components[I]) is TMenuItem then Result := 3;\n'
-                    "if Components[I].Name = 'One' then begin Item := ((Self as TForm).Components[I]) as TMenuItem; Item.Caption := (Components[I] as TMenuItem).Caption; end; end; end; end.\n"}), f'--out={WORK / "menu-parts-out"}')
+                    "if Components[I].Name = 'One' then begin Item := ((Self as TForm).Components[I]) as TMenuItem; Item.Caption := (Components[I] as TMenuItem).Caption; end; end;\n"
+                    "if TMenuItem(Self.FindComponent('One')) <> nil then Result := 4; if (FindComponent('One') as TMenuItem) <> nil then Result := 5; end; end.\n"}), f'--out={WORK / "menu-parts-out"}')
     unit = (WORK / 'menu-parts-out/Main.pas').read_text('utf-8-sig')
     check([note['subject'] for note in result['migrate']['notes'] if note['grade'] == 'todo'] == ['Components'], 'menu items as components: told once', (result['migrate'], unit))
     code, result = lumi('build', WORK / 'menu-parts-out')

@@ -119,6 +119,7 @@ type
   { a grid without texts of its own: OnDrawCell draws }
   TDrawGrid = class(TGrid)
   private
+    FDrawingStyle: TGridDrawingStyle;
     FOptions: TGridOptions;
     FBorderStyle: TBorderStyle;
     FFixedRows: Integer;
@@ -325,6 +326,8 @@ type
     property ColWidthsText: string write SetColWidthsText;
     property RowHeightsText: string write SetRowHeightsText;
     property DefaultDrawing: Boolean read FDefaultDrawing write FDefaultDrawing default True;
+    { kept: the grid is drawn in the style of the platform whatever it says }
+    property DrawingStyle: TGridDrawingStyle read FDrawingStyle write FDrawingStyle default gdsThemed;
     property Options: TGridOptions read FOptions write SetOptions default [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRangeSelect];
     property OnDrawCell: TDrawCellEvent read FOnDrawCell write SetOnDrawCell;
     property OnSelectCell: TSelectCellEvent read FOnSelectCell write FOnSelectCell;
@@ -806,6 +809,7 @@ end;
 
 procedure TDrawGrid.SetOptions(AValue: TGridOptions);
 begin
+  FDrawingStyle := gdsThemed;
   FOptions := AValue;
   var Ours: Vcl.Grid.TGridOptions := [];
   if not (goEditing in AValue) then

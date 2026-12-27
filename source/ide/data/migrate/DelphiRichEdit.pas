@@ -112,10 +112,6 @@ type
     function GetText: string;
     procedure SetText(const AValue: string);
     procedure SetLines(AValue: TStrings);
-    function GetSelStart: Integer;
-    procedure SetSelStart(AValue: Integer);
-    function GetSelLength: Integer;
-    procedure SetSelLength(AValue: Integer);
     function GetSelText: string;
     procedure SetSelText(const AValue: string);
     function GetCaretPos: TPoint;
@@ -140,6 +136,11 @@ type
     procedure HostCommand(ACode: Integer);
     function Ask(AMessage: Cardinal; AWide: WPARAM = 0; ALong: LPARAM = 0): LRESULT;
   protected
+    { virtual, as Delphi's are: a library's rich edit has its own }
+    function GetSelStart: Integer; virtual;
+    procedure SetSelStart(AValue: Integer); virtual;
+    function GetSelLength: Integer; virtual;
+    procedure SetSelLength(AValue: Integer); virtual;
     procedure Change; virtual;
     procedure SelectionChange; virtual;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;

@@ -622,13 +622,16 @@ begin
   if (FContext.ProjectUnits.IndexOf(LowerCase(AName)) >= 0) then
     Exit;
   var Known := FContext.Rules.O['units'];
-  { a unit that comes with the converter, whatever else has the name: System.JSON is another one here }
+  { a unit that comes with the converter, whatever else has the name: System.JSON is another one here; '' none is needed }
   if Known.Contains('instead') then
     for var I := 0 to Known.O['instead'].Count - 1 do
     begin
       var Delphi := Known.O['instead'].Names[I];
       if SameText(Delphi, AName) or Delphi.EndsWith('.' + AName, True) then
-        Exit(Known.O['instead'].S[Delphi]);
+      begin
+        AKeep := Known.O['instead'].S[Delphi] <> '';
+        Exit(if AKeep then Known.O['instead'].S[Delphi] else AName);
+      end;
     end;
   for var Scope in Scopes do
     for var I := 0 to Known.A['here'].Count - 1 do
@@ -1105,6 +1108,7 @@ end;
 
 procedure TUnitMigration.ReadTypes;
 begin
+  var Told := autofree TStringList.Create;
   var Classes := FContext.Rules.O['classes'];
   for var I := 0 to High(FTokens) do
   begin
@@ -1136,6 +1140,14 @@ begin
         if SameText(Known.Names[J], FTokens[I].Text) then
         begin
           var Rule := Known.O[Known.Names[J]];
+          { it stays, and does not do what it did }
+          if Rule.S['todo'] <> '' then
+          begin
+            if Told.IndexOf(Known.Names[J]) < 0 then
+              Tell(mgTodo, I, Known.Names[J], Rule.S['todo']);
+            Told.Add(Known.Names[J]);
+            Continue;
+          end;
           Edit(I, I, Rule.S['to']);
           Names.Add(LowerCase(Rule.S['to'].Split(['.'])[0]));
           if Rule.S['check'] <> '' then
@@ -1903,6 +1915,7 @@ begin
     if not Among(Name, FUsesInterface) then
       ForInterface.Add(Name);
   var ForImplementation := autofree TStringList.Create;
+  var Nowhere: TArray<Integer> := [];
   for var Name in Missing do
   begin
     { taken out in ReadTypes }
@@ -1951,13 +1964,30 @@ begin
           IsMember := FContext.Resolver.HasMember(FTokens[I].Text, Name);
       if (First >= 0) and not IsMember and (FContext.Resolver.Resolve(FTokens[First].Text).State = 'unknown') and not FContext.Resolver.IsAdapter(FTokens[First].Text) and
         FContext.Resolver.First('name ' + Name) then
-        Tell(mgTodo, First, FTokens[First].Text, 'declared nowhere here');
+        Nowhere := Nowhere + [First];
       Continue;
     end;
     var Into := if (First >= FImplementation) and not FIsProgram then ForImplementation else ForInterface;
     if Into.IndexOf(Found) < 0 then
       Into.Add(Found);
   end;
+  { many of them in one unit are one thing to do: what gave them is not here }
+  if Length(Nowhere) > 8 then
+  begin
+    var Gone := autofree TStringList.Create;
+    var Earliest := Nowhere[0];
+    for var I in Nowhere do
+    begin
+      Gone.Add(FTokens[I].Text);
+      if I < Earliest then
+        Earliest := I;
+    end;
+    Gone.Sort;
+    Tell(mgTodo, Earliest, ChangeFileExt(ExtractFileName(FFileName), ''), Format('%d names declared nowhere here, of a library that is not here: ', [Gone.Count]) + string.Join(', ', Gone.ToStringArray));
+  end
+  else
+    for var I in Nowhere do
+      Tell(mgTodo, I, FTokens[I].Text, 'declared nowhere here');
   { a member that a unit of the project's gives to a class of the platform's }
   for var I := 2 to High(FTokens) do
     if FTokens[I].IsWord('metafile') and FTokens[I - 1].IsWord('.') and FTokens[I - 2].IsWord('picture') then

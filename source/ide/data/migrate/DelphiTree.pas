@@ -541,9 +541,10 @@ begin
   Result := NodeOf(FShown.Children[AIndex]);
 end;
 
+{ what a TVM_ message names a node by }
 function TTreeNode.GetItemId: Pointer;
 begin
-  Result := Self;
+  Result := FShown;
 end;
 
 function TTreeNode.GetLevel: Integer;
@@ -1027,7 +1028,7 @@ end;
 
 function TTreeNodes.GetNode(AItemId: Pointer): TTreeNode;
 begin
-  Result := TTreeNode(AItemId);
+  Result := NodeOf(Vcl.TreeView.TTreeNode(AItemId));
 end;
 
 { ---- TDelphiTreeView ---- }
