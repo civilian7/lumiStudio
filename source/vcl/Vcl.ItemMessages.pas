@@ -1,11 +1,12 @@
 ﻿unit Vcl.ItemMessages;
 
-{ The messages of Win32's combo box for the combos that draw themselves: code written for the VCL sends CB_GETCURSEL,
-  CB_ADDSTRING, CB_SETDROPPEDWIDTH ... to a combo's Handle (or by Perform), and they do here what they do there.
-  TCustomComboBox hands the messages nobody took to HandleComboMessage (from DefaultHandler, so that a derived class's
-  own message method comes first, as in the VCL) and answers IComboMessageTarget.
+{ The messages of Win32's combo and list boxes for the controls that draw themselves: code written for the VCL sends
+  CB_GETCURSEL, LB_ADDSTRING, CB_SETDROPPEDWIDTH ... to a control's Handle (or by Perform), and they do here what they do
+  there. TCustomComboBox and TCustomListBox hand the messages nobody took to HandleComboMessage and HandleListMessage (from
+  DefaultHandler, so that a derived class's own message method comes first, as in the VCL) and answer IComboMessageTarget
+  and IListMessageTarget.
 
-  Strings are the caller's: CB_GETLBTEXT writes CB_GETLBTEXTLEN's characters and a #0, as Win32 does - it is not told
+  Strings are the caller's: CB_GETLBTEXT and LB_GETTEXT write CB_GETLBTEXTLEN's (LB_GETTEXTLEN's) characters and a #0, as Win32 does - it is not told
   the size of the buffer. A program's messages raise no event but the list's opening, as in Win32.
 
   What differs, on purpose:
@@ -15,11 +16,17 @@
     field is empty. Win32 says CB_ERR.
   - CB_GETITEMDATA of an item without data is 0; an item added with a value or an icon (AddItem) keeps them.
   - A list as wide as the control or narrower (CB_SETDROPPEDWIDTH) still widens to its longest item.
-  - An owner-drawn combo has its strings always (CBS_HASSTRINGS): lParam of CB_ADDSTRING is a text.
+  - An owner-drawn control has its strings always (CBS_HASSTRINGS, LBS_HASSTRINGS): lParam of CB_ADDSTRING is a text.
+  - A list's rows have one height (ItemHeight): LB_SETITEMHEIGHT sets all of them, whatever its number.
+  - LB_GETCURSEL of a multiple-selection list with no row the keyboard is on is LB_ERR, LB_GETITEMRECT of an empty list
+    too.
+  - A virtual list (VirtualCount) has the application's items: LB_SETCOUNT sets their number, adding and deleting fail.
 
   Not answered (CB_ERR, and the control says so once - TCustomWinControl.DefaultHandler): CB_DIR, CB_SETEXTENDEDUI on,
   CB_SETLOCALE, CB_GETLOCALE, CB_GETTOPINDEX, CB_SETTOPINDEX, CB_SETHORIZONTALEXTENT, CB_MULTIPLEADDSTRING,
-  CB_GETCOMBOBOXINFO, and CB_SETITEMHEIGHT where each line is asked its height (csOwnerDrawVariable). }
+  CB_GETCOMBOBOXINFO, and CB_SETITEMHEIGHT where each line is asked its height (csOwnerDrawVariable); LB_DIR,
+  LB_ADDFILE, LB_SETTABSTOPS, LB_SETCOLUMNWIDTH, LB_SETLOCALE, LB_GETLOCALE, LB_MULTIPLEADDSTRING, LB_GETLISTBOXINFO,
+  and LB_SETCOUNT of a list that is not virtual. }
 
 interface
 
@@ -82,10 +89,42 @@ type
     procedure SetLinesShown(AValue: Integer);
   end;
 
+  { the places and sizes are the control's, in pixels }
+  IListMessageTarget = interface(IItemMessageTarget)
+    ['{0C6E1F9A-52A7-4B0E-9C1D-7E3B8D4F6A25}']
+    function SelectsMany: Boolean;
+    function IsItemChosen(AIndex: Integer): Boolean;
+    { many: chosen, the row the keyboard is on goes there too }
+    procedure ChooseItem(AIndex: Integer; AValue: Boolean);
+    procedure ChooseAll(AValue: Boolean);
+    procedure SelectRange(AFrom, ATo: Integer; AValue: Boolean = True);
+    function SelectedCount: Integer;
+    function SelectedIndices: TArray<Integer>;
+    function GetSelectionAnchor: Integer;
+    procedure SetSelectionAnchor(AValue: Integer);
+    function GetTopIndex: Integer;
+    procedure SetTopIndex(AValue: Integer);
+    function ItemRect(AIndex: Integer): TRect;
+    function IsItemShown(AIndex: Integer): Boolean;
+    { the item nearest to the place, -1 when there is none; AInside: the place is on it }
+    function NearestItem(AX, AY: Integer; out AInside: Boolean): Integer;
+    function GetLineHeight(AIndex: Integer): Integer;
+    procedure SetLineHeight(AValue: Integer);
+    { 0: as wide as the list }
+    function GetScrollWidth: Integer;
+    procedure SetScrollWidth(AValue: Integer);
+    { the items are the application's (LBS_NODATA); False: the list is not such a one }
+    function SetVirtualItemCount(AValue: Integer): Boolean;
+  end;
+
 { True: the message was one of a combo's and AMessage.Result is its answer. }
 function HandleComboMessage(const ATarget: IComboMessageTarget; var AMessage: TMessage): Boolean;
 { a combo's message HandleComboMessage did not answer: its Result says it failed (DefWindowProc's 0 would be item 0) }
 procedure RefuseComboMessage(var AMessage: TMessage);
+
+{ the same of a list's }
+function HandleListMessage(const ATarget: IListMessageTarget; var AMessage: TMessage): Boolean;
+procedure RefuseListMessage(var AMessage: TMessage);
 
 implementation
 
@@ -102,7 +141,9 @@ const
   CB_GETCUEBANNER = $1704;
   { a combo's messages end before it }
   CB_END = $0165;
-  { the number that means the field, not a line (CB_SETITEMHEIGHT), or every item (CB_SETITEMDATA) }
+  { and a list's }
+  LB_END = $01B3;
+  { the number that means the field, not a line (CB_SETITEMHEIGHT), or every item (CB_SETITEMDATA, LB_SETSEL) }
   FIELD_OR_ALL = -1;
 
 { the message's number is an item's }
@@ -336,6 +377,153 @@ begin
   if (AMessage.Msg >= CB_GETEDITSEL) and (AMessage.Msg < CB_END) and (AMessage.Msg <> CB_GETCOMBOBOXINFO) and
     (AMessage.Msg <> CB_SETHORIZONTALEXTENT) then
     AMessage.Result := CB_ERR;
+end;
+
+function SetSelection(const ATarget: IListMessageTarget; AIndex: Integer; AValue: Boolean): Integer;
+begin
+  Result := LB_OKAY;
+  if AIndex = FIELD_OR_ALL then
+    ATarget.ChooseAll(AValue)
+  else
+  if IsItem(ATarget, AIndex) then
+    ATarget.ChooseItem(AIndex, AValue)
+  else
+    Result := LB_ERR;
+end;
+
+{ no more of them than the buffer holds; how many }
+function CopySelectedIndices(const ATarget: IListMessageTarget; const AMessage: TMessage): Integer;
+begin
+  if AMessage.LParam = 0 then
+    Exit(LB_ERR);
+  var Chosen := ATarget.SelectedIndices;
+  Result := Length(Chosen);
+  if NativeUInt(Result) > AMessage.WParam then
+    Result := Integer(AMessage.WParam);
+  for var I := 0 to Result - 1 do
+    PInteger(AMessage.LParam)[I] := Chosen[I];
+end;
+
+{ LOWORD the item, HIWORD 1 when the place is not on it }
+function ItemFromPoint(const ATarget: IListMessageTarget; APlace: LPARAM): LRESULT;
+begin
+  var Inside: Boolean;
+  var Index := ATarget.NearestItem(SmallInt(LoWord(DWORD(APlace))), SmallInt(HiWord(DWORD(APlace))), Inside);
+  Result := Cardinal(MakeLong(Word(Index), Ord(not Inside)));
+end;
+
+function HandleListMessage(const ATarget: IListMessageTarget; var AMessage: TMessage): Boolean;
+begin
+  Result := True;
+  var Number := Integer(AMessage.WParam);
+  var Many := ATarget.SelectsMany;
+  case AMessage.Msg of
+    LB_GETCOUNT: AMessage.Result := ATarget.MessageItemCount;
+    LB_GETCURSEL: AMessage.Result := ATarget.GetMessageItemIndex;
+    LB_SETCURSEL:
+      begin
+        AMessage.Result := if IsItem(ATarget, Number) and not Many then Number else LB_ERR;
+        if not Many and ((Number = -1) or IsItem(ATarget, Number)) then
+          ATarget.SetMessageItemIndex(Number);
+      end;
+    LB_ADDSTRING: AMessage.Result := Add(ATarget, AMessage);
+    LB_INSERTSTRING: AMessage.Result := Insert(ATarget, AMessage);
+    LB_DELETESTRING: AMessage.Result := Delete(ATarget, Number);
+    LB_RESETCONTENT:
+      begin
+        ATarget.ClearMessageItems;
+        AMessage.Result := LB_OKAY;
+      end;
+    LB_INITSTORAGE: AMessage.Result := ATarget.MessageItemCount + Number;
+    LB_SETCOUNT:
+      begin
+        Result := ATarget.SetVirtualItemCount(Number);
+        AMessage.Result := if Result then LB_OKAY else LB_ERR;
+      end;
+    LB_GETTEXT: AMessage.Result := CopyItemText(ATarget, AMessage);
+    LB_GETTEXTLEN:
+      AMessage.Result := if IsItem(ATarget, Number) then Length(ATarget.MessageItemText(Number)) else LB_ERR;
+    LB_GETITEMDATA:
+      AMessage.Result := if IsItem(ATarget, Number) then ATarget.GetMessageItemData(Number) else LB_ERR;
+    LB_SETITEMDATA: AMessage.Result := SetItemData(ATarget, Number, AMessage.LParam);
+    LB_FINDSTRING: AMessage.Result := Find(ATarget, AMessage, False);
+    LB_FINDSTRINGEXACT: AMessage.Result := Find(ATarget, AMessage, True);
+    LB_SELECTSTRING:
+      begin
+        AMessage.Result := if Many then LB_ERR else Find(ATarget, AMessage, False);
+        if AMessage.Result >= 0 then
+          ATarget.SetMessageItemIndex(AMessage.Result);
+      end;
+    LB_GETSEL: AMessage.Result := if IsItem(ATarget, Number) then Ord(ATarget.IsItemChosen(Number)) else LB_ERR;
+    LB_SETSEL:
+      AMessage.Result := if Many then SetSelection(ATarget, Integer(AMessage.LParam), AMessage.WParam <> 0) else LB_ERR;
+    LB_SELITEMRANGE:
+      begin
+        AMessage.Result := if Many then LB_OKAY else LB_ERR;
+        ATarget.SelectRange(LoWord(DWORD(AMessage.LParam)), HiWord(DWORD(AMessage.LParam)), AMessage.WParam <> 0);
+      end;
+    LB_SELITEMRANGEEX:
+      begin
+        AMessage.Result := if Many then LB_OKAY else LB_ERR;
+        { the last before the first: they are let go }
+        ATarget.SelectRange(Number, Integer(AMessage.LParam), Number <= Integer(AMessage.LParam));
+      end;
+    LB_GETSELCOUNT: AMessage.Result := if Many then ATarget.SelectedCount else LB_ERR;
+    LB_GETSELITEMS: AMessage.Result := if Many then CopySelectedIndices(ATarget, AMessage) else LB_ERR;
+    LB_GETANCHORINDEX: AMessage.Result := ATarget.GetSelectionAnchor;
+    LB_SETANCHORINDEX:
+      begin
+        AMessage.Result := if IsItem(ATarget, Number) then LB_OKAY else LB_ERR;
+        if IsItem(ATarget, Number) then
+          ATarget.SetSelectionAnchor(Number);
+      end;
+    LB_GETCARETINDEX: AMessage.Result := if ATarget.GetMessageItemIndex < 0 then 0 else ATarget.GetMessageItemIndex;
+    LB_SETCARETINDEX:
+      begin
+        AMessage.Result := if Many and IsItem(ATarget, Number) then LB_OKAY else LB_ERR;
+        if AMessage.Result = LB_OKAY then
+          ATarget.SetMessageItemIndex(Number);
+      end;
+    LB_GETTOPINDEX: AMessage.Result := ATarget.GetTopIndex;
+    LB_SETTOPINDEX:
+      begin
+        AMessage.Result := if IsItem(ATarget, Number) then LB_OKAY else LB_ERR;
+        if IsItem(ATarget, Number) then
+          ATarget.SetTopIndex(Number);
+      end;
+    LB_GETITEMRECT:
+      begin
+        AMessage.Result := LB_ERR;
+        if AMessage.LParam = 0 then
+          Exit;
+        PRect(AMessage.LParam)^ := ATarget.ItemRect(Number);
+        if IsItem(ATarget, Number) then
+          AMessage.Result := Ord(ATarget.IsItemShown(Number));
+      end;
+    LB_ITEMFROMPOINT: AMessage.Result := ItemFromPoint(ATarget, AMessage.LParam);
+    LB_GETITEMHEIGHT: AMessage.Result := ATarget.GetLineHeight(Number);
+    LB_SETITEMHEIGHT:
+      begin
+        AMessage.Result := if AMessage.LParam > 0 then LB_OKAY else LB_ERR;
+        if AMessage.LParam > 0 then
+          ATarget.SetLineHeight(Integer(AMessage.LParam));
+      end;
+    LB_GETHORIZONTALEXTENT: AMessage.Result := ATarget.GetScrollWidth;
+    LB_SETHORIZONTALEXTENT:
+      begin
+        ATarget.SetScrollWidth(Number);
+        AMessage.Result := LB_OKAY;
+      end;
+  else
+    Result := False;
+  end;
+end;
+
+procedure RefuseListMessage(var AMessage: TMessage);
+begin
+  { the failure of LB_SETTABSTOPS is 0 }
+  if (AMessage.Msg >= LB_ADDSTRING) and (AMessage.Msg < LB_END) and (AMessage.Msg <> LB_SETTABSTOPS) then
+    AMessage.Result := LB_ERR;
 end;
 
 end.

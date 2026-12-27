@@ -27,6 +27,7 @@ uses
   Vcl.Printers,           { IPrintable — 인쇄 계약 }
   Vcl.ImgList,
   Vcl.ScrollControl,
+  Vcl.ItemMessages,       { Win32 목록의 메시지(LB_GETCURSEL …) }
   Vcl.ItemSearch,
   Vcl.ItemsJson,
   Vcl.Svg,
@@ -332,7 +333,8 @@ type
   ///   <para>주의: 대량 항목을 넣을 때는 <c>Items.BeginUpdate</c>/<c>EndUpdate</c> 로 감싸십시오 —
   ///   항목마다 배치를 다시 재면 O(N²) 가 됩니다.</para>
   /// </remarks>
-  TCustomListBox = class(TScrollControl, IAccessibleControl, IAccessibleSelectionState, IPrintable, IEditTarget, ILineSized)
+  TCustomListBox = class(TScrollControl, IAccessibleControl, IAccessibleSelectionState, IPrintable, IEditTarget, ILineSized,
+    IItemMessageTarget, IListMessageTarget)
   private
     { 구분선 논리 높이(96DPI 기준) — 일반 항목보다 얇게, 24px 통째 차지 방지 }
     const CSeparatorHLogical = 9;
@@ -377,6 +379,7 @@ type
     FSelectionColor: TColor;  // 선택 배경(clNone=Theme('accent') 알파 0.5)
     FImagesLink: TImageListLink;
     FItemHeight: Integer;
+    FScrollWidth: Integer;   // 항목 폭(물리 px, 0 = 목록의 폭)
     FTextPadding: Integer;   // 96DPI 논리 px
     { 항목 윗변의 누적 높이(콘텐츠 좌표). [I] = 항목 I 의 윗변, [Count] = 전체 높이.
       주의: 보통 모드 전용 — 가상 모드는 OnGetItem 이 높이를 말없이 바꿀 수 있어 쓰지 않는다. }
@@ -517,6 +520,38 @@ type
     /// </remarks>
     procedure SyncContentSize;
     procedure UpdateContentSize;
+    { IItemMessageTarget, IListMessageTarget: the messages of Win32's list box (Vcl.ItemMessages) }
+    function  MessageItemCount: Integer;
+    function  MessageItemText(AIndex: Integer): string;
+    function  MessageItemsOwned: Boolean;
+    function  AddMessageItem(const AText: string): Integer;
+    procedure InsertMessageItem(AIndex: Integer; const AText: string);
+    procedure DeleteMessageItem(AIndex: Integer);
+    procedure ClearMessageItems;
+    function  GetMessageItemData(AIndex: Integer): NativeInt;
+    procedure SetMessageItemData(AIndex: Integer; AValue: NativeInt);
+    function  GetMessageItemIndex: Integer;
+    procedure SetMessageItemIndex(AValue: Integer);
+    function  SelectsMany: Boolean;
+    function  IsItemChosen(AIndex: Integer): Boolean;
+    procedure ChooseItem(AIndex: Integer; AValue: Boolean);
+    procedure ChooseAll(AValue: Boolean);
+    function  GetSelectionAnchor: Integer;
+    procedure SetSelectionAnchor(AValue: Integer);
+    function  IsItemShown(AIndex: Integer): Boolean;
+    function  NearestItem(AX, AY: Integer; out AInside: Boolean): Integer;
+    function  GetLineHeight(AIndex: Integer): Integer;
+    procedure SetLineHeight(AValue: Integer);
+    function  GetScrollWidth: Integer;
+    procedure SetScrollWidth(AValue: Integer);
+    function  SetVirtualItemCount(AValue: Integer): Boolean;
+    { 항목을 그 자리에 넣고 지운다 — 고른 항목은 번호가 밀려도 그 항목이고, 지워지면 선택이 없다 }
+    procedure InsertItemAt(AIndex: Integer; const ACaption: string);
+    procedure RemoveItemAt(AIndex: Integer);
+    /// <summary>가로로 굴릴 내용의 폭. 0 이면 가로로 굴리지 않는다.</summary>
+    function  ContentExtent: Integer;
+    /// <summary>항목의 내용이 왼쪽으로 밀린 거리(가로 스크롤).</summary>
+    function  ContentShift: Integer;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
   protected
@@ -645,6 +680,9 @@ type
     /// </remarks>
     procedure DrawOverlay; virtual;
     procedure Resize; override;
+    { the messages no one took: a derived class's message method (LB_ADDSTRING ...) comes before the list's answer,
+      its inherited leads here }
+    procedure DefaultHandler(var AMessage); override;
   public
     /// <summary>한 줄의 기본 높이(96DPI 논리 px).</summary>
     const DefaultItemHeight = CItemHeightLogical;
@@ -957,6 +995,15 @@ type
     ///   그대로 차지하므로 그룹 사이 간격을 만드는 데 쓴다).
     /// </remarks>
     property SeparatorColor: TColor read FSeparatorColor write SetSeparatorColor default clNone;
+    /// <summary>
+    ///   항목의 폭(px). 목록보다 넓으면 가로 스크롤바가 생긴다. 0(기본)이면 항목은 목록의 폭이고, 긴 글은 줄인다
+    ///   (델파이의 <c>ScrollWidth</c>, LB_SETHORIZONTALEXTENT).
+    /// </summary>
+    /// <remarks>
+    ///   주의: 글의 폭을 스스로 재지 않는다 — 가장 긴 항목의 폭은 넣는 쪽이 잰다. 체크가 스위치 모양
+    ///   (<c>lcsSwitch</c>)이면 듣지 않는다(스위치가 목록의 오른쪽 끝에 붙는다).
+    /// </remarks>
+    property ScrollWidth: Integer read FScrollWidth write SetScrollWidth default 0;
 
     /// <summary>
     ///   항목 앞에 체크 상자를 보여 줍니다. 기본 False.
@@ -1933,8 +1980,7 @@ end;
 
 procedure TListBoxStrings.Delete(AIndex: Integer);
 begin
-  FOwner.Items.Delete(AIndex);
-  FOwner.Invalidate;
+  FOwner.RemoveItemAt(AIndex);
 end;
 
 function TListBoxStrings.Add(const AValue: string): Integer;
@@ -1945,12 +1991,7 @@ end;
 
 procedure TListBoxStrings.Insert(AIndex: Integer; const AValue: string);
 begin
-  { 주의: TCollection.Insert 는 <b>그 자리에</b> 새 항목을 만든다 — Add 후 Move 가 아니다. }
-  var LItem := FOwner.Items.Insert(AIndex) as TListItem;
-  { 준 자리를 지킨다 — Sorted 여도 }
-  LItem.FCaption := AValue;
-  LItem.Changed(False);
-  FOwner.Invalidate;
+  FOwner.InsertItemAt(AIndex, AValue);
 end;
 {$ENDREGION}
 
@@ -2486,6 +2527,7 @@ begin
   { 물리 픽셀로 보관하는 행 높이/아이콘 크기를 새 배율에 맞게 재계산 }
   FIconSize := MulDiv(FIconSize, M, D);
   FItemHeight := MulDiv(FItemHeight, M, D);
+  FScrollWidth := MulDiv(FScrollWidth, M, D);
   inherited;
 end;
 
@@ -2544,7 +2586,7 @@ begin
 
   { 항목이 실제로 보이는 창은 머리글과 바닥글 사이다 — 그만큼 좁은 창으로 재지 않으면
     맨 아래 항목이 늘 띠 뒤에 절반쯤 숨는다. }
-  var LView := ClientHeight - EffectiveHeaderHeight - EffectiveFooterHeight;
+  var LView := ScrollViewportRect.Height;
 
   if LTop < ScrollTop then
   begin
@@ -2657,6 +2699,12 @@ begin
   if (not FScrollBarOverlay) and HasVScroll then
   begin
     Dec(Result.Right, EffectiveScrollBarWidth);
+  end;
+
+  { 가로 바도 같다 — 두면 마지막 항목이 바 밑에 남는다 }
+  if (not FScrollBarOverlay) and (ContentExtent > 0) and HasHScroll then
+  begin
+    Dec(Result.Bottom, EffectiveScrollBarWidth);
   end;
 end;
 
@@ -3367,7 +3415,7 @@ begin
   end
   else
   begin
-    LOnCheck := AX < MulDiv(FTextPadding, CurrentPPI, 96) + CheckBoxWidth;
+    LOnCheck := AX + ContentShift < MulDiv(FTextPadding, CurrentPPI, 96) + CheckBoxWidth;
   end;
 
   if FShowCheckBoxes and LOnCheck and (LIndex >= 0) and (LIndex < ItemCount) and
@@ -3414,23 +3462,7 @@ begin
 
     if LAllow then
     begin
-      FItems.Delete(LIndex);
-
-      { 선택·호버 인덱스를 지운 자리에 맞춰 당긴다 — 안 하면 엉뚱한 항목이 선택돼 보인다. }
-      if FSelectedIndex = LIndex then
-      begin
-        FSelectedIndex := -1;
-      end
-      else
-      if FSelectedIndex > LIndex then
-      begin
-        Dec(FSelectedIndex);
-      end;
-
-      FHoverIndex := -1;
-      ChangeHotPart(NO_PART);
-      UpdateContentSize;
-      Invalidate;
+      RemoveItemAt(LIndex);
     end;
 
     Exit;
@@ -3613,7 +3645,7 @@ end;
 procedure TCustomListBox.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 콘텐츠 크기 갱신 — 베이스가 뷰포트/PPI 동기화 }
-  SetContentSize(ClientWidth, GetContentHeight);
+  SetContentSize(Max(ClientWidth, ContentExtent), GetContentHeight);
 
   { 콘텐츠 배경 box — 미지정 시 기존 Theme('bg') = 회귀 0. 부분(part) 스타일은 아이템
     루프 밖에서 1회만 해석(핫패스) — separator/altrow/item(hover·selected·disabled)
@@ -3671,14 +3703,18 @@ begin
     LSelFade := 0.45;
   end;
 
-  var LTextLeft := GetTextLeft;
+  { 가로로 굴린 만큼 항목의 내용이 왼쪽으로 간다. 배경·선택·구분선은 늘 보이는 폭이다. }
+  var LShift := ContentShift;
+  var LTextLeft := GetTextLeft - LShift;
 
   { 아이템 영역 우측 끝 — 뷰포트에서 가져온다. 오버레이면 클라이언트 끝과 같고,
     아니면 스크롤바가 차지한 폭만큼 이미 좁혀져 있다(ScrollViewportRect 단일 출처). }
   var LContentRight := ScrollViewportRect.Right - MulDiv(1, CurrentPPI, 96);
+  { 글의 오른쪽 끝 — ScrollWidth 가 넓으면 보이는 폭을 넘는다 }
+  var LRowRight := Max(LContentRight, ContentExtent - LShift);
 
   { 현재 DPI 로 스케일된 렌더 상수 — Paint 진입 시점 1회 산출 }
-  var LIconLeft := MulDiv(FTextPadding, CurrentPPI, 96) + CheckBoxWidth;
+  var LIconLeft := MulDiv(FTextPadding, CurrentPPI, 96) + CheckBoxWidth - LShift;
 
   { DrawTextRect 의 기본 안쪽 여백(4)과 같은 값 — 제목·설명이 같은 X 에서 시작하도록
     두 곳에서 같은 상수를 쓴다. }
@@ -3756,7 +3792,7 @@ begin
     if LItem.IsGroupHeader then
     begin
       D2D.SetFont(Font.Name, Font.Size, True);
-      D2D.DrawTextRect(Rect(LSepLeft, LY, LContentRight, LY + LItemH),
+      D2D.DrawTextRect(Rect(LSepLeft - LShift, LY, LRowRight, LY + LItemH),
         LItem.Caption, taLeftJustify, LSepColor, 1.0, 0);
       D2D.SetFont(Font.Name, Font.Size, False);
       LY := LY + LItemH;
@@ -3768,7 +3804,7 @@ begin
     if Assigned(FOnDrawItem) then
     begin
       var LHandled := False;
-      FOnDrawItem(Self, D2D, I, Rect(1, LY, LContentRight, LY + LItemH),
+      FOnDrawItem(Self, D2D, I, Rect(1 - LShift, LY, LRowRight, LY + LItemH),
         I = FSelectedIndex, I = FHoverIndex, LHandled);
       if LHandled then
       begin
@@ -3845,9 +3881,9 @@ begin
     begin
       var LChkSize := MulDiv(16, CurrentPPI, 96);
       var LChkRect := Rect(
-        MulDiv(FTextPadding, CurrentPPI, 96),
+        MulDiv(FTextPadding, CurrentPPI, 96) - LShift,
         LY + (FItemHeight - LChkSize) div 2,
-        MulDiv(FTextPadding, CurrentPPI, 96) + LChkSize,
+        MulDiv(FTextPadding, CurrentPPI, 96) + LChkSize - LShift,
         LY + (FItemHeight + LChkSize) div 2);
 
       var LChkState := cgsUnchecked;
@@ -3864,7 +3900,7 @@ begin
     begin
       // 체크 표시 — 상자를 그리지 않는다(하나만 켜지는 목록의 그림이다).
       var LMarkSize := MulDiv(16, CurrentPPI, 96);
-      var LMarkCx := MulDiv(FTextPadding, CurrentPPI, 96) + LMarkSize div 2;
+      var LMarkCx := MulDiv(FTextPadding, CurrentPPI, 96) + LMarkSize div 2 - LShift;
       var LMarkCy := LY + FItemHeight div 2;
 
       D2D.DrawCheckmark(LMarkCx, LMarkCy, MulDiv(10, CurrentPPI, 96), LTextColor);
@@ -3901,13 +3937,13 @@ begin
     var LTextDrawn := False;
     if Assigned(FOnDrawItemText) then
     begin
-      FOnDrawItemText(Self, D2D, I, Rect(LTextLeft + LTextInset, LY, LContentRight - LTextRPad, LY + LTitleH),
+      FOnDrawItemText(Self, D2D, I, Rect(LTextLeft + LTextInset, LY, LRowRight - LTextRPad, LY + LTitleH),
         I = FSelectedIndex, I = FHoverIndex, LTextDrawn);
     end;
     if not LTextDrawn then
     begin
       D2D.DrawTextRect(
-        Rect(LTextLeft, LY, LContentRight - LTextRPad, LY + LTitleH),
+        Rect(LTextLeft, LY, LRowRight - LTextRPad, LY + LTitleH),
         LItem.Caption, taLeftJustify, LTextColor, LAlpha, LTextInset);
     end;
 
@@ -3921,7 +3957,7 @@ begin
     if LItem.Description <> '' then
     begin
       var LDescRect := Rect(LTextLeft + LTextInset, LY + FItemHeight,
-        LContentRight - LTextRPad, LY + LItemH);
+        LRowRight - LTextRPad, LY + LItemH);
 
       var LDescSize := Font.Size - 1;
       if LDescSize < 7 then
@@ -4129,6 +4165,220 @@ begin
   UpdateContentSize;
 end;
 
+procedure TCustomListBox.DefaultHandler(var AMessage);
+begin
+  if HandleListMessage(Self, TMessage(AMessage)) then
+    Exit;
+
+  inherited DefaultHandler(AMessage);
+  RefuseListMessage(TMessage(AMessage));
+end;
+
+{ ---- Win32 목록의 메시지 ---- }
+
+function TCustomListBox.MessageItemCount: Integer;
+begin
+  Result := ItemCount;
+end;
+
+function TCustomListBox.MessageItemText(AIndex: Integer): string;
+begin
+  Result := ItemAt(AIndex).Caption;
+end;
+
+function TCustomListBox.MessageItemsOwned: Boolean;
+begin
+  Result := CanModifyItems;
+end;
+
+function TCustomListBox.AddMessageItem(const AText: string): Integer;
+begin
+  Result := FItems.Add(AText).Index;
+end;
+
+procedure TCustomListBox.InsertMessageItem(AIndex: Integer; const AText: string);
+begin
+  InsertItemAt(AIndex, AText);
+end;
+
+procedure TCustomListBox.DeleteMessageItem(AIndex: Integer);
+begin
+  RemoveItemAt(AIndex);
+end;
+
+procedure TCustomListBox.ClearMessageItems;
+begin
+  if CanModifyItems then
+    Clear
+  else
+    VirtualCount := 0;
+end;
+
+function TCustomListBox.GetMessageItemData(AIndex: Integer): NativeInt;
+begin
+  Result := NativeInt(Pointer(ItemAt(AIndex).Data));
+end;
+
+procedure TCustomListBox.SetMessageItemData(AIndex: Integer; AValue: NativeInt);
+begin
+  FItems[AIndex].Data := TObject(Pointer(AValue));
+end;
+
+function TCustomListBox.GetMessageItemIndex: Integer;
+begin
+  Result := FSelectedIndex;
+end;
+
+procedure TCustomListBox.SetMessageItemIndex(AValue: Integer);
+begin
+  SelectedIndex := AValue;
+end;
+
+function TCustomListBox.SelectsMany: Boolean;
+begin
+  Result := FMultiSelect;
+end;
+
+function TCustomListBox.IsItemChosen(AIndex: Integer): Boolean;
+begin
+  Result := GetSelected(AIndex);
+end;
+
+procedure TCustomListBox.ChooseItem(AIndex: Integer; AValue: Boolean);
+begin
+  SetSelected(AIndex, AValue);
+  if AValue then
+    FSelAnchor := AIndex;
+end;
+
+procedure TCustomListBox.ChooseAll(AValue: Boolean);
+begin
+  if AValue then
+    SelectAll
+  else
+    ClearSelection;
+end;
+
+function TCustomListBox.GetSelectionAnchor: Integer;
+begin
+  Result := if FMultiSelect and (FSelAnchor < ItemCount) then FSelAnchor else FSelectedIndex;
+end;
+
+procedure TCustomListBox.SetSelectionAnchor(AValue: Integer);
+begin
+  FSelAnchor := AValue;
+end;
+
+function TCustomListBox.IsItemShown(AIndex: Integer): Boolean;
+begin
+  var LRow := ItemClientRect(AIndex);
+  Result := (LRow.Bottom > EffectiveHeaderHeight) and (LRow.Top < ContentBottom);
+end;
+
+function TCustomListBox.NearestItem(AX, AY: Integer; out AInside: Boolean): Integer;
+begin
+  var LFirst := EffectiveHeaderHeight;
+  var LLast := ContentBottom - 1;
+  AInside := (AX >= 0) and (AX < ClientWidth) and (AY >= LFirst) and (AY <= LLast);
+  Result := ItemAtY(Max(LFirst, Min(AY, LLast)));
+  if Result < 0 then
+  begin
+    AInside := False;
+    Result := ItemCount - 1;
+  end;
+end;
+
+function TCustomListBox.GetLineHeight(AIndex: Integer): Integer;
+begin
+  Result := if (AIndex >= 0) and (AIndex < ItemCount) then ItemHeightAt(AIndex) else FItemHeight;
+end;
+
+procedure TCustomListBox.SetLineHeight(AValue: Integer);
+begin
+  ItemHeight := AValue;
+end;
+
+function TCustomListBox.SetVirtualItemCount(AValue: Integer): Boolean;
+begin
+  Result := (AValue >= 0) and ((FVirtualCount > 0) or Assigned(FOnGetItem));
+  if Result then
+    VirtualCount := AValue;
+end;
+
+procedure TCustomListBox.InsertItemAt(AIndex: Integer; const ACaption: string);
+begin
+  { 주의: TCollection.Insert 는 <b>그 자리에</b> 새 항목을 만든다 — Add 후 Move 가 아니다. }
+  var LItem := FItems.Insert(AIndex) as TListItem;
+  { 준 자리를 지킨다 — Sorted 여도 }
+  LItem.FCaption := ACaption;
+  LItem.Changed(False);
+
+  if FSelectedIndex >= AIndex then
+    Inc(FSelectedIndex);
+  if FSelAnchor >= AIndex then
+    Inc(FSelAnchor);
+  Invalidate;
+end;
+
+procedure TCustomListBox.RemoveItemAt(AIndex: Integer);
+begin
+  { 지우기 전에 잡는다 — 지우면서 범위 밖이 된 선택은 컬렉션이 푼다(TListItems.Update) }
+  var LSelected := FSelectedIndex;
+  FItems.Delete(AIndex);
+
+  if LSelected > AIndex then
+    Dec(LSelected)
+  else
+  if LSelected = AIndex then
+    LSelected := -1;
+  FSelectedIndex := LSelected;
+
+  if FSelAnchor > AIndex then
+    Dec(FSelAnchor)
+  else
+  if FSelAnchor = AIndex then
+    FSelAnchor := -1;
+
+  FHoverIndex := -1;
+  ChangeHotPart(NO_PART);
+  UpdateContentSize;
+  Invalidate;
+end;
+
+{ ---- 가로 스크롤 ---- }
+
+function TCustomListBox.GetScrollWidth: Integer;
+begin
+  Result := FScrollWidth;
+end;
+
+procedure TCustomListBox.SetScrollWidth(AValue: Integer);
+begin
+  AValue := Max(0, AValue);
+  if FScrollWidth = AValue then
+    Exit;
+
+  FScrollWidth := AValue;
+  { 목록은 세로 바만 켠 채로 태어난다. 바를 아예 끈 목록(sbvNone)은 그대로 둔다 }
+  if (FScrollWidth > 0) and (ScrollBarVisible = sbvVertical) then
+    ScrollBarVisible := sbvBoth
+  else
+  if (FScrollWidth = 0) and (ScrollBarVisible = sbvBoth) then
+    ScrollBarVisible := sbvVertical;
+  UpdateContentSize;
+  Invalidate;
+end;
+
+function TCustomListBox.ContentExtent: Integer;
+begin
+  Result := if FShowCheckBoxes and (FCheckStyle = lcsSwitch) then 0 else FScrollWidth;
+end;
+
+function TCustomListBox.ContentShift: Integer;
+begin
+  Result := if ContentExtent > 0 then ScrollLeft else 0;
+end;
+
 function TCustomListBox.EnsureItemTops: Boolean;
 begin
   { 주의: 가상 모드에서도 누적 높이를 든다. 들지 않으면 그리기·마우스 이동·내용 높이가 매번 0번부터 전 항목을
@@ -4184,7 +4434,7 @@ begin
     LWidth := ClientWidth;
   end;
 
-  SetContentSize(LWidth, FItemTops[High(FItemTops)]);
+  SetContentSize(Max(LWidth, ContentExtent), FItemTops[High(FItemTops)]);
 end;
 
 function TCustomListBox.ItemIndexAtContentY(AContentY: Integer): Integer;
@@ -4227,7 +4477,7 @@ begin
     LWidth := ClientWidth;
   end;
 
-  SetContentSize(LWidth, GetContentHeight);
+  SetContentSize(Max(LWidth, ContentExtent), GetContentHeight);
 end;
 
 procedure TCustomListBox.UpdateContentSize;
