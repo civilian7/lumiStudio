@@ -18,7 +18,7 @@ end;
 - On a display scaled above 100% the coordinates stay the same and the canvas scales. Text and lines are sharp; bitmaps are stretched.
 - `Canvas` works in `TPaintBox.OnPaint` as well, and is in what `RenderToBitmap` and `SaveToFile` give.
 
-A control that does not use `Canvas` is not slower for it. In a new control `D2D` is the faster way: the screen is read back when `Canvas` is first used, and again each time after Direct2D has drawn.
+A control that does not use `Canvas` is not slower for it. In a new control `D2D` is the faster way: `Canvas` reads the screen back before it draws. Controls side by side whose `Paint` uses nothing but `Canvas` are read together. One that draws with `inherited Paint` or `D2D` first and then uses `Canvas` is read on its own, which takes two or three times as long.
 
 ## Mixing with Direct2D
 

@@ -83,6 +83,11 @@ type
     procedure ObjectsOfTheCallers_AreGoneAfterwards;
     procedure PaintingThatFails_LeavesTheNextOneWhole;
     procedure Paintings_DoNotLeak;
+    { one reading of the frame for controls side by side }
+    procedure Siblings_AreReadForAtOnce;
+    procedure Sibling_OverAnother_SeesIt;
+    procedure Sibling_OverDirect2D_SeesIt;
+    procedure ReadForAtOnce_IsTheSameAsReadAlone;
     { the window's own frame }
     procedure Window_ShowsIt;
     procedure Window_AtHalfAsMuchAgain;
@@ -863,6 +868,209 @@ begin
   end;
   var After := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
   Check(After <= Before + 5, Format('%d GDI objects, %d before', [After, Before]));
+end;
+
+procedure TCanvasPaintTests.Siblings_AreReadForAtOnce;
+begin
+  for var I := 0 to 11 do
+  begin
+    var Control := TPlainControl.Create(FForm);
+    Control.Parent := FForm;
+    Control.SetBounds(10 + (I mod 4) * 45, 10 + (I div 4) * 35, 40, 30);
+  end;
+  ShowForm;
+  for var I := 1 to 3 do
+  begin
+    var Before := FrameReadings;
+    DrawFrame;
+    CheckEquals(1, FrameReadings - Before, 'readings');
+  end;
+  var Scale := Vcl.Base.Controls.TWinControl(FForm).Scale;
+  for var I := 0 to 11 do
+  begin
+    CheckWindow(Round((30 + (I mod 4) * 45) * Scale), Round((25 + (I div 4) * 35) * Scale), clRed, 'drawn');
+    CheckWindow(Round((10.5 + (I mod 4) * 45) * Scale), Round((25 + (I div 4) * 35) * Scale), Ground, 'not drawn on');
+  end;
+end;
+
+{ X, Y of the form's picture }
+procedure TCanvasPaintTests.Sibling_OverAnother_SeesIt;
+begin
+  for var I := 0 to 3 do
+  begin
+    var Control := TTestControl.Create(FForm);
+    Control.Parent := FForm;
+    Control.Painting := procedure(AControl: TTestControl)
+      begin
+        PatBlt(AControl.Canvas.Handle, 0, 0, 40, 30, DSTINVERT);
+      end;
+    Control.SetBounds(10 + I * 20, 10, 40, 30);
+  end;
+  for var I := 1 to 2 do
+  begin
+    FreeAndNil(FShot);
+    FShot := FForm.GetFormImage;
+    CheckColor(20, 20, clBlue, 'once');
+    CheckColor(40, 20, Ground, 'twice');
+    CheckColor(60, 20, Ground, 'twice');
+    CheckColor(80, 20, Ground, 'twice');
+    CheckColor(100, 20, clBlue, 'once');
+  end;
+end;
+
+procedure TCanvasPaintTests.Sibling_OverDirect2D_SeesIt;
+begin
+  for var I := 0 to 5 do
+  begin
+    var Control := TTestControl.Create(FForm);
+    Control.Parent := FForm;
+    if Odd(I) then
+      Control.Painting := procedure(AControl: TTestControl)
+        begin
+          AControl.Fill2D(clRed, Rect(0, 0, 40, 30));
+        end
+    else
+      Control.Painting := procedure(AControl: TTestControl)
+        begin
+          PatBlt(AControl.Canvas.Handle, 0, 0, 40, 30, DSTINVERT);
+        end;
+    { 1 lies over 0 and under 2, and so on }
+    Control.SetBounds(10 + I * 30, 10, 40, 30);
+  end;
+  for var I := 1 to 2 do
+  begin
+    FreeAndNil(FShot);
+    FShot := FForm.GetFormImage;
+    CheckColor(30, 20, clBlue, '0');
+    CheckColor(45, 20, clRed, '1 over 0');
+    CheckColor(75, 20, clAqua, '2 over 1');
+    CheckColor(90, 20, clBlue, '2');
+    CheckColor(105, 20, clRed, '3 over 2');
+    CheckColor(135, 20, clAqua, '4 over 3');
+  end;
+end;
+
+var
+  { every control reads the frame for itself }
+  ReadAlone: Boolean;
+
+type
+  { draws one of several ways by its Tag }
+  TAnyControl = class(TCustomControl)
+  protected
+    procedure Paint; override;
+  end;
+
+procedure TAnyControl.Paint;
+begin
+  if ReadAlone then
+    { who has the target may have drawn }
+    PaintTarget;
+  var Shade := RGB(Tag * 37 mod 256, Tag * 91 mod 256, Tag * 13 mod 256);
+  Canvas.Brush.Color := Shade;
+  case Tag mod 8 of
+    0:
+      PatBlt(Canvas.Handle, 0, 0, Width div 2, Height, DSTINVERT);
+    1:
+      begin
+        Canvas.Brush.Style := bsClear;
+        Canvas.TextOut(1, 1, 'Text ' + IntToStr(Tag));
+      end;
+    2:
+      if BeginD2DPaint then
+      begin
+        D2D.FillRoundRect(Rect(0, 0, Width, Height), 8, Shade);
+        D2D.EndDraw;
+      end;
+    3:
+      begin
+        if BeginD2DPaint then
+        begin
+          D2D.FillEllipse(Rect(0, 0, Width, Height), Shade);
+          D2D.EndDraw;
+        end;
+        PatBlt(Canvas.Handle, Width div 3, 0, Width div 3, Height, DSTINVERT);
+      end;
+    4:
+      Canvas.Ellipse(0, 0, Width, Height);
+    5:
+      begin
+        Canvas.CopyRect(Rect(0, 0, Width div 2, Height div 2), Canvas, Rect(Width div 2, Height div 2, Width, Height));
+        if BeginD2DPaint then
+        begin
+          D2D.PushOpacity(0.5);
+          Canvas.FillRect(Rect(0, 0, 9, 9));
+          D2D.PopClip;
+          D2D.EndDraw;
+        end;
+        PatBlt(Canvas.Handle, 0, Height div 2, Width, 3, DSTINVERT);
+      end;
+    6:
+      ;
+    7:
+      begin
+        Canvas.FillRect(Rect(3, 3, Width - 3, Height - 3));
+        Canvas.Brush.Style := bsClear;
+        Canvas.TextOut(4, 4, 'Over');
+      end;
+  end;
+end;
+
+{ controls anywhere over each other and in each other, painted both ways }
+procedure TCanvasPaintTests.ReadForAtOnce_IsTheSameAsReadAlone;
+begin
+  RandSeed := 20261228;
+  var Saved := 0;
+  for var Round := 1 to 40 do
+  begin
+    FreeAndNil(FForm);
+    SetUp;
+    var Made: TArray<TAnyControl> := nil;
+    for var I := 0 to 29 do
+    begin
+      var Control := TAnyControl.Create(FForm);
+      Control.Tag := Random(1000);
+      if (I > 5) and (Random(3) = 0) then
+        Control.Parent := Made[Random(I)]
+      else
+        Control.Parent := FForm;
+      if Random(6) = 0 then
+        Control.Opacity := 100 + Random(150);
+      Control.Font.Color := RGB(Random(256), Random(256), Random(256));
+      Control.SetBounds(Random(280) - 20, Random(190) - 15, 10 + Random(90), 10 + Random(60));
+      Made := Made + [Control];
+    end;
+
+    FForm.HandleNeeded;
+    ReadAlone := True;
+    var Alone: TBitmap := nil;
+    var Together: TBitmap := nil;
+    try
+      var Before := FrameReadings;
+      Alone := FForm.GetFormImage;
+      var ReadingsAlone := FrameReadings - Before;
+      ReadAlone := False;
+      { the first time from the class, then from what each did }
+      for var J := 1 to 2 do
+      begin
+        FreeAndNil(Together);
+        Before := FrameReadings;
+        Together := FForm.GetFormImage;
+        Inc(Saved, ReadingsAlone - (FrameReadings - Before));
+        for var Line := 0 to Alone.Height - 1 do
+          if not CompareMem(Alone.ScanLine[Line], Together.ScanLine[Line], Alone.Width * 4) then
+            for var X := 0 to Alone.Width - 1 do
+              if ColorToRGB(Alone.Canvas.Pixels[X, Line]) <> ColorToRGB(Together.Canvas.Pixels[X, Line]) then
+                Fail(Format('round %d, painting %d, at %d, %d: %s, alone %s', [Round, J, X, Line,
+                  ColorText(Together.Canvas.Pixels[X, Line]), ColorText(Alone.Canvas.Pixels[X, Line])]));
+      end;
+    finally
+      ReadAlone := False;
+      Alone.Free;
+      Together.Free;
+    end;
+  end;
+  Check(Saved > 0, 'no reading was saved');
 end;
 
 procedure TCanvasPaintTests.Window_ShowsIt;

@@ -26,7 +26,7 @@ uses
   Winapi.Windows, Winapi.Messages, SysUtils, Classes, Types,
   Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.Graphics.Dxgi.Common, Vcl.Base.Graphics, Vcl.Base.Controls,
   { after Vcl.Base.Graphics: TColor is Delphi's }
-  System.UITypes, Vcl.Graphics, Vcl.CanvasFrame, Vcl.ActnList,
+  System.UITypes, Vcl.Graphics, Vcl.CanvasWalk, Vcl.CanvasFrame, Vcl.ActnList,
   Win32.Foundation, Vcl.WinControls, export Vcl.Base.Forms;
 
 type

@@ -796,7 +796,8 @@ implementation
 
 uses
   System.Math,
-  Win32.Graphics.Dxgi.Common;
+  Win32.Graphics.Dxgi.Common,
+  Vcl.CanvasWalk;
 
 function FinishEditBefore(ACommand: TObject): Boolean;
 begin
@@ -2863,6 +2864,13 @@ end;
 { the window onto its screen; with AOnly, that control onto ADC instead }
 procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
 
+  { C, or what is painted for it, may have drawn since FrameTouched was set to False }
+  procedure TellDrawn(C: TControl; X, Y: Single);
+  begin
+    if FrameKept and FrameTouched then
+      FrameDrawn(FCanvas.PlacingTarget, X, Y, C.FWidth, C.FHeight);
+  end;
+
   procedure PaintTree(C: TControl; X, Y: Single; ADesigner: TDesigner);
   var
     I: Integer;
@@ -2879,7 +2887,7 @@ procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
     var Before: D2D_MATRIX_3X2_F;
     if Zoom <> 1 then
     begin
-      FCanvas.Target.GetTransform(Before);
+      FCanvas.PlacingTarget.GetTransform(Before);
       var Magnify: D2D_MATRIX_3X2_F;
       Magnify._11 := Zoom;
       Magnify._12 := 0;
@@ -2895,14 +2903,16 @@ procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
       Combined._22 := Magnify._21 * Before._12 + Magnify._22 * Before._22;
       Combined._31 := Magnify._31 * Before._11 + Magnify._32 * Before._21 + Before._31;
       Combined._32 := Magnify._31 * Before._12 + Magnify._32 * Before._22 + Before._32;
-      FCanvas.Target.SetTransform(Combined);
+      FCanvas.PlacingTarget.SetTransform(Combined);
     end;
     FCanvas.SetOrigin(X, Y);
     FCanvas.PushClip(0, 0, C.FWidth, C.FHeight);
     try
+      FrameTouched := False;
       C.Paint(FCanvas);
       if Assigned(ADesigner) and C.AcceptsControls then
         ADesigner.PaintBackground(C, FCanvas);
+      TellDrawn(C, X, Y);
       for I := 0 to C.FChildren.Count - 1 do
       begin
         K := TControl(C.FChildren[I]);
@@ -2915,19 +2925,23 @@ procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
       if C.FChildren.Count > 0 then
       begin
         FCanvas.SetOrigin(X, Y);
+        FrameTouched := False;
         C.PaintOver(FCanvas);
+        TellDrawn(C, X, Y);
       end;
       { its selection, handles and guides over it }
       if Surface then
       begin
         FCanvas.SetOrigin(X, Y);
+        FrameTouched := False;
         ADesigner.PaintOverlay(TWinControl(C), FCanvas);
+        TellDrawn(C, X, Y);
       end;
     finally
       FCanvas.SetOrigin(X, Y);
       FCanvas.PopClip;
       if Zoom <> 1 then
-        FCanvas.Target.SetTransform(Before);
+        FCanvas.PlacingTarget.SetTransform(Before);
     end;
   end;
 
@@ -2969,7 +2983,12 @@ procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
         Succeed(Interop.GetDC(D2D1_DC_INITIALIZE_MODE_COPY, TargetDC));
         BitBlt(TargetDC, 0, 0, PixelWidth, PixelHeight, ADC, AX, AY, SRCCOPY);
         Interop.ReleaseDC(nil);
-        PaintTree(AOnly, 0, 0, nil);
+        var Walk := BeginFrameWalk(Target);
+        try
+          PaintTree(AOnly, 0, 0, nil);
+        finally
+          EndFrameWalk(Walk);
+        end;
         Succeed(Interop.GetDC(D2D1_DC_INITIALIZE_MODE_COPY, TargetDC));
         BitBlt(ADC, AX, AY, PixelWidth, PixelHeight, TargetDC, 0, 0, SRCCOPY);
         Interop.ReleaseDC(nil);
@@ -3054,6 +3073,7 @@ begin
     end;
     FRendering := True;
     FTarget.BeginDraw;
+    var Walk := BeginFrameWalk(FTarget);
     try
       PaintTree(Self, 0, 0, FDesigner);
       if Assigned(FOverlays) then
@@ -3068,6 +3088,9 @@ begin
           if Overlay.FOverlayHitTest and Overlay.OverlayShadow then
           begin
             FCanvas.SetOrigin(0, 0);
+            { it reaches past the control }
+            if FrameKept then
+              ForgetFrame;
             for var Layer := OverlayShadowSize downto 1 do
               FCanvas.FillRect(Overlay.FLeft + OverlayShadowSize - Layer, Overlay.FTop + OverlayShadowSize - Layer,
                 Overlay.FWidth + 2 * Layer - OverlayShadowSize, Overlay.FHeight + 2 * Layer - OverlayShadowSize,
@@ -3081,6 +3104,7 @@ begin
         FDesigner.PaintOverlay(Self, FCanvas);
       end;
     finally
+      EndFrameWalk(Walk);
       FRendering := False;
       HR := FTarget.EndDraw(nil, nil);
       FFramePainted := Succeeded(HR);
