@@ -104,6 +104,8 @@ type
     property Rows: TStrings read FRows write SetRows;
     { what the form file and the inspector had on it before (FPC's TMemDataset published them) }
     property Active;
+    /// <summary>레코드가 지켜야 할 조건. Post 할 때 본다.</summary>
+    property Constraints;
     property FieldDefs;
     /// <summary>이름 있는 인덱스. IndexName 으로 고른다.</summary>
     property IndexDefs;

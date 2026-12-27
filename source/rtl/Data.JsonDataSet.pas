@@ -426,6 +426,8 @@ type
     property SendOriginalValues: Boolean read FSendOriginalValues write FSendOriginalValues default False;
   published
     property Active;
+    /// <summary>레코드가 지켜야 할 조건. Post 할 때 본다.</summary>
+    property Constraints;
     property FieldDefs stored IsJsonFieldDefsStored;
     property Filtered;
 
@@ -1601,6 +1603,10 @@ begin
   FEditRow.AddOrSetValue(AField.FieldName, AValue);
   try
     ValidateNewValue(AField);
+    if FEditActive then
+    begin
+      CheckFieldConstraint(AField);
+    end;
   except
     if FEditActive then
     begin
@@ -1735,6 +1741,7 @@ end;
 procedure TJsonDataSet.InternalPost;
 begin
   CheckRequiredFields;
+  CheckRowConstraints(Self);
   case State of
     dsInsert:
       begin

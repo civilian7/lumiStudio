@@ -1391,6 +1391,8 @@ type
   published
     property Active;
     property CachedUpdates;
+    /// <summary>레코드가 지켜야 할 조건. Post 할 때, 서버에 보내기 전에 본다.</summary>
+    property Constraints;
     property Database;
     property MasterSource;
     property Description;
@@ -1452,6 +1454,8 @@ type
   published
     property Active;
     property CachedUpdates;
+    /// <summary>레코드가 지켜야 할 조건. Post 할 때, 서버에 보내기 전에 본다.</summary>
+    property Constraints;
     property Database;
     property MasterSource;
     property Description;

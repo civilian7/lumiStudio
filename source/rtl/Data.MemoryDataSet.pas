@@ -67,6 +67,9 @@ resourcestring
   SFilterExprTotalInTotal = '집계 함수 안에 집계 함수를 넣을 수 없습니다';
   SFilterExprTotalExpected = 'SUM, AVG, MIN, MAX, COUNT 가운데 하나는 있어야 합니다';
   SDefaultExpressionError = '필드 "%s" 의 DefaultExpression "%s" 오류: %s';
+  SConstraintExpressionError = '%s 의 조건 "%s" 오류: %s';
+  SConstraintFieldFailed = '필드 "%s" 의 값이 조건에 맞지 않습니다: %s';
+  SConstraintRowFailed = '레코드가 조건에 맞지 않습니다: %s';
   SDefaultExprPlace = '%s (위치 %d)';
   SDefaultExprNameUnknown = '모르는 이름 "%s" — 글자는 작은따옴표로 묶습니다. 다른 필드는 쓸 수 없습니다';
   SDefaultExprTooLong = '값 "%s" 이(가) 필드의 크기를 넘습니다';
@@ -2318,6 +2321,8 @@ type
   published
     /// <summary>필드 표시 이름(한글) — <c>필드이름=한글 이름</c>. 열 때 DisplayLabel 로 옮긴다.</summary>
     property FieldLabels;
+    /// <summary>레코드가 지켜야 할 조건. Post 할 때 본다.</summary>
+    property Constraints;
     // TDataSet.Active 는 기본이 public(비published) 이라 그대로는 .dfm 에 저장되지 않는다
     //   (TQuery 가 이미 같은 이유로 재선언한 전례와 동일 — SCDb.Components.pas 참조). Schema
     //   컬렉션(.dfm 영속)과 Active=True 조합의 자동 오픈(Loaded)이 이 published 재선언에 의존한다.
@@ -2355,7 +2360,23 @@ procedure ApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
 /// <exception cref="EDatabaseError">식이 틀렸거나 값이 필드에 맞지 않을 때. 필드 이름이 들어 있다.</exception>
 procedure AssignDefaultExpressions(ADataSet: TDataSet);
 
-/// <summary>AWork 가 필드에 넣는 값에 <c>OnValidate</c> 를 부르지 않는다. 사용자의 입력이 아니라 저장된 행을 불러올 때 쓴다.</summary>
+/// <summary>필드의 값이 <c>CustomConstraint</c> 에 맞는지 본다. 맞지 않으면 예외. 조건이 없으면 아무 일도 하지 않는다.</summary>
+/// <remarks>
+///   <c>TQuery</c>·<c>TTable</c>·<c>TMemTable</c>·<c>TRestDataSet</c> 등은 편집 중인 필드에 값을 넣을 때와 <c>Post</c> 할 때 스스로 부른다.
+///   식은 필터의 조건과 같다(<c>x &gt; 0 AND x &lt; 100</c>). 필드가 아닌 이름은 이 필드의 값이고, 다른 필드의 이름도 쓸 수 있다.
+///   SQL 의 CHECK 처럼, 비교하는 값이 NULL 이라 알 수 없으면 맞는 것으로 본다. 비우지 못하게 하려면 <c>Required</c> 를 쓴다.
+/// </remarks>
+/// <exception cref="EDatabaseError">맞지 않으면 <c>ConstraintErrorMessage</c> 로, 식을 읽지 못하면 필드 이름과 식이 든 글로.</exception>
+procedure CheckFieldConstraint(AField: TField);
+
+/// <summary>모든 필드의 <c>CustomConstraint</c> 와 데이터셋의 <c>Constraints</c> 에 지금 레코드가 맞는지 본다.</summary>
+/// <remarks>
+///   <c>Constraints</c> 의 식에는 필드 이름만 쓸 수 있다. <c>ImportedConstraint</c> 는 서버의 SQL 이라 보지 않는다.
+/// </remarks>
+/// <exception cref="EDatabaseError">맞지 않거나 식을 읽지 못할 때.</exception>
+procedure CheckRowConstraints(ADataSet: TDataSet);
+
+/// <summary>AWork 가 필드에 넣는 값에 <c>OnValidate</c> 를 부르지 않고 조건(<c>CustomConstraint</c>, <c>Constraints</c>)도 보지 않는다. 사용자의 입력이 아니라 저장된 행을 불러올 때 쓴다.</summary>
 procedure FillWithoutValidation(ADataSet: TDataSet; const AWork: TProc);
 
 implementation
@@ -2618,6 +2639,7 @@ type
     FEvalFn: TFilterEvalFn;
     FTotaling: Boolean;                // 집계 식을 읽는다
     FIsDefault: Boolean;               // 새 행의 처음 값(DefaultExpression)을 읽는다
+    FIsCheck: Boolean;                 // 레코드가 지켜야 할 조건(CustomConstraint)을 읽는다
     FInTotal: Boolean;                 // SUM( ... ) 안
     FTotals: TArray<TDataSetFilterNode>;
     FTotalValues: TArray<TFilterValue>;
@@ -2626,6 +2648,8 @@ type
     //   자식 클로저를 합성, fnCompare/fnLike/fnIsNull 은 타입클래스·연산자·리터럴이 이 시점에
     //   전부 확정되므로 특화된 클로저를 만든다 — 반환된 클로저는 이후 행마다 재사용된다.
     function  CompileEval(ANode: TDataSetFilterNode): TFilterEvalFn;
+    { 부정을 비교까지 내려보낸 나무 — 알 수 없는 것(NULL)은 부정해도 맞지 않게 된다 }
+    function  PushNot(ANode: TDataSetFilterNode; AIsNegated: Boolean): TDataSetFilterNode;
     procedure Fail(const AMsg: string);
     function  MatchLike(const AText, APattern: string): Boolean;
     function  NewNode(AKind: TDataSetFilterNodeKind): TDataSetFilterNode;
@@ -2669,6 +2693,9 @@ type
     constructor CreateFieldTotal(AKind: TAggregateKind; AFieldIdx: Integer; const AFieldTypeOf: TFunc<Integer, TFieldType>);
     { DefaultExpression — 필드가 들지 않는 값 하나 }
     constructor CreateDefault(const AText: string);
+    { 레코드가 지켜야 할 조건. 주의: Evaluate 는 조건을 어긴 것이 분명할 때 True 다 — NULL 이라 알 수 없으면 False }
+    constructor CreateCheck(const AText: string; const AResolveField: TFunc<string, Integer>;
+      const AFieldTypeOf: TFunc<Integer, TFieldType>);
     destructor Destroy; override;
     { 새 행의 필드에 값을 넣는다 }
     procedure AssignTo(AField: TField);
@@ -4115,6 +4142,57 @@ begin
   end;
 end;
 
+constructor TFilterExpr.CreateCheck(const AText: string; const AResolveField: TFunc<string, Integer>;
+  const AFieldTypeOf: TFunc<Integer, TFieldType>);
+begin
+  inherited Create;
+  FText := AText;
+  FPos := 1;
+  FOptions := [foNoPartialCompare];
+  FResolveField := AResolveField;
+  FFieldTypeOf := AFieldTypeOf;
+  FNodes := TObjectList<TDataSetFilterNode>.Create(True);
+  FNow := Now;
+  FIsCheck := True;
+
+  NextToken;
+  FRoot := RequireCondition(ParseOr);
+  if FTokKind <> ftkEnd then
+  begin
+    Fail(SRes(@SFilterExprSurplusToken));
+  end;
+
+  FRoot := PushNot(FRoot, True);
+  FEvalFn := CompileEval(FRoot);
+end;
+
+function TFilterExpr.PushNot(ANode: TDataSetFilterNode; AIsNegated: Boolean): TDataSetFilterNode;
+const
+  COpposite: array[TFilterCompareOp] of TFilterCompareOp = (fcNe, fcEq, fcGe, fcGt, fcLe, fcLt);
+begin
+  Result := ANode;
+  case ANode.Kind of
+    fnNot:
+      Result := PushNot(ANode.Left, not AIsNegated);
+    fnAnd, fnOr:
+      begin
+        ANode.Left := PushNot(ANode.Left, AIsNegated);
+        ANode.Right := PushNot(ANode.Right, AIsNegated);
+        if AIsNegated then
+        begin
+          ANode.Kind := if ANode.Kind = fnAnd then fnOr else fnAnd;
+        end;
+      end;
+    fnCompare, fnCompareValues:
+      if AIsNegated then
+      begin
+        ANode.CompareOp := COpposite[ANode.CompareOp];
+      end;
+    fnLike, fnIsNull:
+      ANode.Negate := ANode.Negate <> AIsNegated;
+  end;
+end;
+
 procedure TFilterExpr.AssignTo(AField: TField);
 
   function TextOf(const AValue: TFilterValue): string;
@@ -4952,8 +5030,8 @@ begin
     raise EDatabaseError.Create(SRes(@SAggregateExpressionError, [FText, FTokPos, AMsg]));
   end;
 
-  // 필드 이름과 식은 AssignDefaultExpressions 가 붙인다
-  if FIsDefault then
+  // 필드 이름과 식은 부른 쪽(AssignDefaultExpressions, RunCheck)이 붙인다
+  if FIsDefault or FIsCheck then
   begin
     raise EDatabaseError.Create(SRes(@SDefaultExprPlace, [AMsg, FTokPos]));
   end;
@@ -5945,6 +6023,15 @@ begin
     end;
   end;
 
+  // SQL 의 논리값 0, 1
+  if FIsCheck and (AClass = vcBool) and (ANode.Kind = fnLiteral) and (ANode.Value.Kind = fvWhole) and
+     (ANode.Value.Whole in [0, 1]) then
+  begin
+    ANode.Value := TFilterValue.OfBool(ANode.Value.Whole = 1);
+    ANode.ValueClass := vcBool;
+    Exit;
+  end;
+
   Fail(SRes(@SFilterExprTypeMismatch));
 end;
 
@@ -6019,7 +6106,8 @@ begin
   end;
 
   // 필드와 리터럴 — 컬럼을 직접 읽는 빠른 길. 리터럴이 정확히 담기지 않는 수면 아래에서 십진수로 견준다.
-  if (ALeft.Kind = fnField) and (ARight.Kind = fnLiteral) and
+  //   주의: 이 길은 타입이 맞지 않는 리터럴을 조용히 "맞지 않음"으로 본다. 지켜야 할 조건에서는 오류여야 한다.
+  if not FIsCheck and (ALeft.Kind = fnField) and (ARight.Kind = fnLiteral) and
      not (ARight.Rough and (SchemaTypeClass(ALeft.FieldType) in [tcInteger, tcCurrency, tcBcd])) then
   begin
     Result := NewNode(fnCompare);
@@ -6335,6 +6423,9 @@ begin
   Result := FEvalFn(AStore, ARawRowIdx);
 end;
 
+type
+  TDataSetAccess = class(TDataSet);
+
 procedure FillWithoutValidation(ADataSet: TDataSet; const AWork: TProc);
 begin
   var LFields: TArray<TField> := nil;
@@ -6349,9 +6440,12 @@ begin
     end;
   end;
 
+  var LTarget := TDataSetAccess(ADataSet);
+  LTarget.ConstraintsOff := LTarget.ConstraintsOff + 1;
   try
     AWork();
   finally
+    LTarget.ConstraintsOff := LTarget.ConstraintsOff - 1;
     for var I := 0 to High(LFields) do
     begin
       LFields[I].OnValidate := LEvents[I];
@@ -6374,6 +6468,8 @@ begin
     var LOnValidate := LField.OnValidate;
     LField.OnChange := nil;
     LField.OnValidate := nil;
+    var LTarget := TDataSetAccess(ADataSet);
+    LTarget.ConstraintsOff := LTarget.ConstraintsOff + 1;
     try
       try
         var LExpr := autofree TFilterExpr.CreateDefault(LField.DefaultExpression);
@@ -6385,8 +6481,160 @@ begin
         end;
       end;
     finally
+      LTarget.ConstraintsOff := LTarget.ConstraintsOff - 1;
       LField.OnChange := LOnChange;
       LField.OnValidate := LOnValidate;
+    end;
+  end;
+end;
+
+{ 저장소의 셀이 갖는 모양으로 }
+function CellOfField(AField: TField): Variant;
+begin
+  if AField.IsNull then
+  begin
+    Exit(Null);
+  end;
+
+  case SchemaTypeClass(AField.DataType) of
+    tcInteger:
+      Result := AField.AsLargeInt;
+    tcCurrency:
+      Result := AField.AsCurrency;
+    tcFloat:
+      begin
+        var LAmount: Currency;
+        if TDataSetAccess(AField.DataSet).GetFieldCurrency(AField, LAmount) then
+          Result := LAmount
+        else
+          Result := AField.AsFloat;
+      end;
+    tcBcd:
+      Result := BcdToStr(AField.AsBCD, TFormatSettings.Invariant);
+    tcDateTime:
+      Result := AField.AsDateTime;
+    tcBoolean:
+      Result := AField.AsBoolean;
+    tcString, tcMemo:
+      Result := AField.AsString;
+  else
+    Result := '?';   // 비었는지만 본다
+  end;
+end;
+
+{ AField 가 nil 이면 레코드의 조건 }
+procedure RunCheck(ADataSet: TDataSet; AField: TField; const AText, AMessage: string);
+begin
+  var LUsed: TArray<TField> := nil;
+  var LAlias := '';
+  var LHasOwnName := False;
+  var LIsBroken := False;
+  try
+    var LExpr := autofree TFilterExpr.CreateCheck(AText,
+      function(AName: string): Integer
+      begin
+        var LField := ADataSet.FindField(AName);
+        if LField <> nil then
+        begin
+          LHasOwnName := LHasOwnName or (LField = AField);
+        end
+        else
+        begin
+          // 필드의 조건에서 모르는 이름 하나는 그 필드의 값이다. NOW 같은 것은 함수로 남긴다
+          for var LEach in CFilterFunctions do
+          begin
+            if (LEach.MinArgs = 0) and SameText(LEach.Name, AName) then
+            begin
+              Exit(-1);
+            end;
+          end;
+
+          if (AField = nil) or (LAlias <> '') and not SameText(LAlias, AName) then
+          begin
+            Exit(-1);
+          end;
+
+          LAlias := AName;
+          LField := AField;
+        end;
+
+        for var I := 0 to High(LUsed) do
+        begin
+          if LUsed[I] = LField then
+          begin
+            Exit(I);
+          end;
+        end;
+
+        LUsed := LUsed + [LField];
+        Result := High(LUsed);
+      end,
+      function(AIndex: Integer): TFieldType
+      begin
+        Result := LUsed[AIndex].DataType;
+      end);
+
+    // 제 이름을 쓰면서 모르는 이름도 쓴 식은 다른 필드의 이름을 잘못 적은 것이다
+    if LHasOwnName and (LAlias <> '') then
+    begin
+      raise EDatabaseError.Create(SRes(@SFilterExprFieldNotFound, [LAlias]));
+    end;
+
+    var LSchema: TArray<TMemoryFieldDef> := nil;
+    var LRow: TMemoryRow := nil;
+    for var LField in LUsed do
+    begin
+      var LIsText := not (SchemaTypeClass(LField.DataType) in [tcBlob, tcDataSet, tcUnsupported]);
+      LSchema := LSchema + [TMemoryFieldDef.Make('F' + Length(LSchema).ToString, if LIsText then LField.DataType else ftWideString, 0)];
+      LRow := LRow + [CellOfField(LField)];
+    end;
+
+    var LStore := autofree TColumnStore.Create;
+    LStore.Rebuild(LSchema);
+    LStore.AppendRow(LRow);
+    LIsBroken := LExpr.Evaluate(LStore, 0);
+  except
+    on E: Exception do
+    begin
+      var LName := if AField <> nil then AField.FieldName else if ADataSet.Name <> '' then ADataSet.Name else ADataSet.ClassName;
+      raise EDatabaseError.Create(SRes(@SConstraintExpressionError, [LName, AText, E.Message]));
+    end;
+  end;
+
+  if LIsBroken then
+  begin
+    raise EDatabaseError.Create(if AMessage <> '' then AMessage
+      else if AField <> nil then SRes(@SConstraintFieldFailed, [AField.DisplayName, AText])
+      else SRes(@SConstraintRowFailed, [AText]));
+  end;
+end;
+
+procedure CheckFieldConstraint(AField: TField);
+begin
+  if (AField.CustomConstraint.Trim <> '') and (TDataSetAccess(AField.DataSet).ConstraintsOff = 0) then
+  begin
+    RunCheck(AField.DataSet, AField, AField.CustomConstraint, AField.ConstraintErrorMessage);
+  end;
+end;
+
+procedure CheckRowConstraints(ADataSet: TDataSet);
+begin
+  if TDataSetAccess(ADataSet).ConstraintsOff > 0 then
+  begin
+    Exit;
+  end;
+
+  for var I := 0 to ADataSet.FieldCount - 1 do
+  begin
+    CheckFieldConstraint(ADataSet.Fields[I]);
+  end;
+
+  var LConstraints := TDataSetAccess(ADataSet).Constraints;
+  for var I := 0 to LConstraints.Count - 1 do
+  begin
+    if LConstraints[I].CustomConstraint.Trim <> '' then
+    begin
+      RunCheck(ADataSet, nil, LConstraints[I].CustomConstraint, LConstraints[I].ErrorMessage);
     end;
   end;
 end;
@@ -8922,6 +9170,10 @@ begin
 
     try
       ValidateNewValue(AField);
+      if FEditActive then
+      begin
+        CheckFieldConstraint(AField);
+      end;
     except
       if FEditActive and (AFieldIdx <= High(FEditRow)) then
       begin
@@ -9259,6 +9511,7 @@ var
 begin
   CalcInternalOfEdit;
   inherited;   // Required 필드가 비었으면 여기서 멈춘다
+  CheckRowConstraints(Self);
   var LChangedRow := -1;
   LMark := 0;
 

@@ -311,7 +311,6 @@ type
     FFieldName : String;
     FFieldNo : Longint;
     FFields : TFields;
-    FHasConstraints : Boolean;
     FImportedConstraint : String;
     FIsIndexField : Boolean;
     FKeyFields : String;
@@ -337,6 +336,7 @@ type
     { OnValidate runs for a value the data set has put in place already }
     FCheckingValue : Boolean;
     FVisible : Boolean;
+    function GetHasConstraints: Boolean;
     function GetIndex : longint;
     function GetLookup: Boolean;
     procedure SetAlignment(const AValue: TAlignMent);
@@ -514,7 +514,8 @@ type
     property DisplayWidth: Longint read GetDisplayWidth write SetDisplayWidth stored IsDisplayWidthStored;
     property FieldKind: TFieldKind read FFieldKind write FFieldKind;
     property FieldName: string read FFieldName write FFieldName;
-    property HasConstraints: Boolean read FHasConstraints;
+    { a CustomConstraint or an ImportedConstraint is set }
+    property HasConstraints: Boolean read GetHasConstraints;
     property Index: Longint read GetIndex write SetIndex;
     property ImportedConstraint: string read FImportedConstraint write FImportedConstraint;
     property KeyFields: string read FKeyFields write FKeyFields;
@@ -1448,9 +1449,10 @@ type
     FErrorMessage : String;
     FFromDictionary : Boolean;
     FImportedConstraint : String;
+  protected
+    function GetDisplayName: string; override;
   public
     procedure Assign(Source: TPersistent); override;
-  //  function GetDisplayName: string; override;
   published
     property CustomConstraint: string read FCustomConstraint write FCustomConstraint;
     property ErrorMessage: string read FErrorMessage write FErrorMessage;
@@ -1462,6 +1464,7 @@ type
 
   TCheckConstraints = class(TCollection)
   Private
+   FOwner: TPersistent;
    Function GetItem(Index : Longint) : TCheckConstraint;
    Procedure SetItem(index : Longint; Value : TCheckConstraint);
   protected
@@ -1854,6 +1857,7 @@ type
     FCalcBuffer: TRecordBuffer;
     FCalcFieldsSize: Longint;
     FConstraints: TCheckConstraints;
+    FConstraintsOff: Integer;
     FDisableControlsCount : Integer;
     FDisableControlsState : TDatasetState;
     FCurrentRecord: Longint;
@@ -1890,6 +1894,7 @@ type
     Function  GetField (Index : Longint) : TField;
     Procedure RegisterDataSource(ADataSource : TDataSource);
     Procedure RemoveField (Field : TField);
+    function HasRecordConstraints: Boolean;
     procedure SetConstraints(Value: TCheckConstraints);
     Procedure SetField (Index : Longint;Value : TField);
     Procedure ShiftBuffersForward;
@@ -2008,7 +2013,10 @@ type
     property CalcBuffer: TRecordBuffer read FCalcBuffer;
     property CalcFieldsSize: Longint read FCalcFieldsSize;
     property InternalCalcFields: Boolean read FInternalCalcFields;
-    property Constraints: TCheckConstraints read FConstraints write SetConstraints;
+    { conditions of a record, asked by the data set at Post. TDataSet itself asks nothing }
+    property Constraints: TCheckConstraints read FConstraints write SetConstraints stored HasRecordConstraints;
+    { above 0 while defaults and stored rows are put in: no constraint is asked }
+    property ConstraintsOff: Integer read FConstraintsOff write FConstraintsOff;
     { the value of a TAggregateField; Null when the dataset keeps no totals }
     function GetAggregateValue(Field: TField): Variant; virtual;
     { a TAggregateField came, went or changed }
@@ -3024,9 +3032,27 @@ end;
 { TCheckConstraint }
 
 procedure TCheckConstraint.Assign(Source: TPersistent);
-
 begin
-  //!! To be implemented
+  if not (Source is TCheckConstraint) then
+  begin
+    inherited Assign(Source);
+    Exit;
+  end;
+
+  var From := TCheckConstraint(Source);
+  FCustomConstraint := From.FCustomConstraint;
+  FErrorMessage := From.FErrorMessage;
+  FFromDictionary := From.FFromDictionary;
+  FImportedConstraint := From.FImportedConstraint;
+end;
+
+function TCheckConstraint.GetDisplayName: string;
+begin
+  Result := FCustomConstraint;
+  if Result = '' then
+    Result := FImportedConstraint;
+  if Result = '' then
+    Result := inherited GetDisplayName;
 end;
 
 
@@ -3036,39 +3062,36 @@ end;
 Function TCheckConstraints.GetItem(Index : Longint) : TCheckConstraint;
 
 begin
-  //!! To be implemented
-  Result := nil;
+  Result := TCheckConstraint(inherited GetItem(Index));
 end;
 
 
 Procedure TCheckConstraints.SetItem(index : Longint; Value : TCheckConstraint);
 
 begin
-  //!! To be implemented
+  inherited SetItem(Index, Value);
 end;
 
 
 function TCheckConstraints.GetOwner: TPersistent;
 
 begin
-  //!! To be implemented
-  Result := nil;
+  Result := FOwner;
 end;
 
 
 constructor TCheckConstraints.Create(AOwner: TPersistent);
 
 begin
-  //!! To be implemented
   inherited Create(TCheckConstraint);
+  FOwner := AOwner;
 end;
 
 
 function TCheckConstraints.Add: TCheckConstraint;
 
 begin
-  //!! To be implemented
-  Result := nil;
+  Result := TCheckConstraint(inherited Add);
 end;
 
 { TLookupList }
@@ -5748,6 +5771,11 @@ begin
   //!! To be implemented
 end;
 
+function TDataSet.HasRecordConstraints: Boolean;
+begin
+  Result := FConstraints.Count > 0;
+end;
+
 procedure TDataSet.SetConstraints(Value: TCheckConstraints);
 begin
   FConstraints.Assign(Value);
@@ -7078,6 +7106,11 @@ begin
   SetAsUnicodeString(AValue);
 end;
 
+
+function TField.GetHasConstraints: Boolean;
+begin
+  Result := (FCustomConstraint <> '') or (FImportedConstraint <> '');
+end;
 
 procedure TField.SetData(Buffer: Pointer);
 
