@@ -2572,9 +2572,9 @@ begin
     다른 유닛들과 같은 길이다. }
   FUIAHost.Release;
 
-  { 링크 레지스트리에서 해제 }
-  if not (csDesigning in ComponentState) then
-    TLinkManager.Unregister(Self);
+  { 링크 레지스트리에서 해제. 디자인 상태인지는 묻지 않는다 — 만든 뒤에 디자인 상태가 된 폼(폼 디자이너의 폼)은
+    생성자에서 이미 등록되어 있어, 여기서 빼지 않으면 사라진 폼의 주소가 남는다 }
+  TLinkManager.Unregister(Self);
 
   FreeAndNil(FDispatcher);
 
@@ -3278,17 +3278,12 @@ begin
 
   { 주의: <b>옛 이름으로 등록을 먼저 뺀다.</b> 이름을 바꾼 뒤에 빼면 레지스트리가 새 키를 찾아
     엉뚱한 곳을 뒤지고, 옛 키에는 죽은 참조가 남는다. }
-  { 등록 조건은 생성자(:879)·소멸자(:580)와 <b>같은 것</b>을 본다 — 여기만 다르게 판단하면
-    디자이너에서 레지스트리에 유령이 남는다. }
-  var LWasLinked := not (csDesigning in ComponentState);
-  if LWasLinked then
-  begin
-    TLinkManager.Unregister(Self);
-  end;
+  TLinkManager.Unregister(Self);
 
   FLinkName := AValue;
 
-  if LWasLinked then
+  { 디자인 중인 폼은 등록하지 않는다(생성자와 같다) }
+  if not (csDesigning in ComponentState) then
   begin
     TLinkManager.Register(Self);
   end;
