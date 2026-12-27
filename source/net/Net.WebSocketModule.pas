@@ -12,13 +12,12 @@ unit Net.WebSocketModule;
 {
   WebSocket 모듈 시스템(HTTP 모듈 Net.HttpModule 과 대칭).
 
-  - IWebSocketModule.Install(wsserver) 안에서 모듈이 자신의 WS 핸들러(OnOpen/OnMessage/
-    OnClose)를 등록한다.
+  - IWebSocketModule.Install(서버) 안에서 모듈이 자신의 WebSocket 라우트를 등록한다. WebSocket 은 HTTP 서버의 라우트
+    하나다(Net.WebSocket.Server): 같은 포트, 미들웨어, TLS 를 쓴다.
   - TWebSocketModules 레지스트리에 unit initialization 에서 셀프 등록 → 앱은
-    TWebSocketModules.InstallAll(wsserver) 한 번이면 끝(개별 wiring 없음).
-  - WS 서버 이벤트는 전역(모든 연결 공통)이므로, 여러 모듈이 섞이지 않도록
-    TWsEndpointModule(경로 스코프)을 제공한다. 핸드셰이크 경로(AConnection.Path)가
-    엔드포인트 경로와 일치하는 연결만 콜백으로 디스패치한다.
+    TWebSocketModules.InstallAll(서버) 한 번이면 끝(개별 wiring 없음).
+  - 경로 하나에 처리기를 거는 모듈은 TWsEndpointModule 이다. 받을 Origin, 한도, 하위 프로토콜까지 정하려면
+    TWebSocketSetup 을 받는 WebSocketEndpoint 를 쓴다.
 }
 
 interface
@@ -31,8 +30,9 @@ uses
   System.Generics.Collections,
   System.Generics.Defaults,
 
-  Net.WebSocketParser,
-  Net.WebSocketServer;
+  Net.Http.Server,
+  Net.WebSocket.Links,
+  Net.WebSocket.Server;
 {$ENDREGION}
 
 type
@@ -46,7 +46,7 @@ type
     /// <summary>설치 순서. 작을수록 먼저 설치된다(기본 100).</summary>
     function  GetPriority: Integer;
     /// <summary>서버에 이 모듈의 WS 핸들러를 설치한다.</summary>
-    procedure Install(const AServer: IWebSocketServer);
+    procedure Install(const AServer: THttpServer);
 
     /// <summary>모듈 이름(진단/열거용)</summary>
     property Name: string read GetName;
@@ -62,35 +62,34 @@ type
   protected
     function  GetName: string; virtual;
     function  GetPriority: Integer; virtual;
-    procedure Install(const AServer: IWebSocketServer); virtual; abstract;
+    procedure Install(const AServer: THttpServer); virtual; abstract;
   end;
 
   /// <summary>
-  ///   경로 스코프 WebSocket 엔드포인트 모듈. 지정 경로로 핸드셰이크한 연결의
-  ///   OnOpen/OnMessage/OnClose 만 콜백으로 디스패치한다(전역 이벤트 충돌 방지).
+  ///   경로 하나의 WebSocket 엔드포인트 모듈. 같은 경로에 둘을 걸면 먼저 설치된 것이 받는다.
   /// </summary>
   TWsEndpointModule = class(TWebSocketModule)
   private
     FName: string;
     FPriority: Integer;
     FPath: string;
-    FOnOpen: TWsServerOnOpen;
-    FOnMessage: TWsServerOnMessage;
-    FOnClose: TWsServerOnClose;
+    FSetup: TWebSocketSetup;
   protected
     function  GetName: string; override;
     function  GetPriority: Integer; override;
-    procedure Install(const AServer: IWebSocketServer); override;
+    procedure Install(const AServer: THttpServer); override;
   public
     /// <summary>경로 스코프 엔드포인트 모듈 생성</summary>
-    /// <param name="APath">핸드셰이크 경로(정확 일치)</param>
+    /// <param name="APath">핸드셰이크 경로. 라우터의 무늬다(Net.Http.Router)</param>
     /// <param name="AOnMessage">메시지 수신 콜백</param>
     /// <param name="AOnOpen">연결 콜백(선택)</param>
     /// <param name="AOnClose">닫힘 콜백(선택)</param>
     /// <param name="APriority">설치 순서</param>
-    constructor Create(const APath: string; const AOnMessage: TWsServerOnMessage;
-      const AOnOpen: TWsServerOnOpen = nil; const AOnClose: TWsServerOnClose = nil;
-      const APriority: Integer = 100);
+    constructor Create(const APath: string; const AOnMessage: TWebSocketMessageEvent;
+      const AOnOpen: TWebSocketEvent = nil; const AOnClose: TWebSocketEndEvent = nil;
+      const APriority: Integer = 100); overload;
+    /// <summary>받을 Origin, 한도, 하위 프로토콜, 받아들이는 훅까지 정한다.</summary>
+    constructor Create(const APath: string; const ASetup: TWebSocketSetup; const APriority: Integer = 100); overload;
   end;
 
   /// <summary>
@@ -106,7 +105,7 @@ type
     /// <summary>모듈 팩토리를 등록한다(보통 unit initialization 에서 호출).</summary>
     class procedure RegisterModule(const AFactory: TWebSocketModuleFactory); static;
     /// <summary>등록된 모든 모듈을 Priority 순으로 서버에 설치한다.</summary>
-    class procedure InstallAll(const AServer: IWebSocketServer); static;
+    class procedure InstallAll(const AServer: THttpServer); static;
     /// <summary>등록된 모듈 팩토리 개수.</summary>
     class function Count: Integer; static;
     /// <summary>등록을 모두 비운다(주로 테스트용).</summary>
@@ -114,12 +113,15 @@ type
   end;
 
 /// <summary>단일 WS 모듈을 서버에 설치하는 헬퍼.</summary>
-procedure InstallWsModule(const AServer: IWebSocketServer; const AModule: IWebSocketModule);
+procedure InstallWsModule(const AServer: THttpServer; const AModule: IWebSocketModule);
 
 /// <summary>경로 스코프 WebSocket 엔드포인트 모듈 팩토리.</summary>
-function WebSocketEndpoint(const APath: string; const AOnMessage: TWsServerOnMessage;
-  const AOnOpen: TWsServerOnOpen = nil; const AOnClose: TWsServerOnClose = nil;
-  const APriority: Integer = 100): IWebSocketModule;
+function WebSocketEndpoint(const APath: string; const AOnMessage: TWebSocketMessageEvent;
+  const AOnOpen: TWebSocketEvent = nil; const AOnClose: TWebSocketEndEvent = nil;
+  const APriority: Integer = 100): IWebSocketModule; overload;
+/// <summary>받을 Origin, 한도, 하위 프로토콜, 받아들이는 훅까지 정한 엔드포인트의 모듈.</summary>
+function WebSocketEndpoint(const APath: string; const ASetup: TWebSocketSetup;
+  const APriority: Integer = 100): IWebSocketModule; overload;
 
 implementation
 
@@ -137,17 +139,23 @@ end;
 
 { TWsEndpointModule }
 
-constructor TWsEndpointModule.Create(const APath: string; const AOnMessage: TWsServerOnMessage;
-  const AOnOpen: TWsServerOnOpen; const AOnClose: TWsServerOnClose; const APriority: Integer);
+constructor TWsEndpointModule.Create(const APath: string; const AOnMessage: TWebSocketMessageEvent;
+  const AOnOpen: TWebSocketEvent; const AOnClose: TWebSocketEndEvent; const APriority: Integer);
+begin
+  var Setup := TWebSocketSetup.Default;
+  Setup.Handlers.OnOpened := AOnOpen;
+  Setup.Handlers.OnMessage := AOnMessage;
+  Setup.Handlers.OnClosed := AOnClose;
+  Create(APath, Setup, APriority);
+end;
+
+constructor TWsEndpointModule.Create(const APath: string; const ASetup: TWebSocketSetup; const APriority: Integer);
 begin
   inherited Create;
-
   FName := 'WsEndpoint(' + APath + ')';
   FPriority := APriority;
   FPath := APath;
-  FOnOpen := AOnOpen;
-  FOnMessage := AOnMessage;
-  FOnClose := AOnClose;
+  FSetup := ASetup;
 end;
 
 function TWsEndpointModule.GetName: string;
@@ -160,44 +168,10 @@ begin
   Result := FPriority;
 end;
 
-procedure TWsEndpointModule.Install(const AServer: IWebSocketServer);
+procedure TWsEndpointModule.Install(const AServer: THttpServer);
 begin
-  // 필드를 지역변수로 복사해 클로저가 콜백을 직접 캡처하게 한다(모듈 수명과 무관).
-  var LPath := FPath;
-
-  if Assigned(FOnOpen) then
-  begin
-    var LOnOpen := FOnOpen;
-    AServer.OnOpen(
-      procedure(const AConnection: IWebSocketConnection)
-      begin
-        if (AConnection.Path = LPath) then
-          LOnOpen(AConnection);
-      end);
-  end;
-
-  if Assigned(FOnMessage) then
-  begin
-    var LOnMessage := FOnMessage;
-    AServer.OnMessage(
-      procedure(const AConnection: IWebSocketConnection;
-        const ARequestType: TWsMessageType; const ARequestData: TBytes)
-      begin
-        if (AConnection.Path = LPath) then
-          LOnMessage(AConnection, ARequestType, ARequestData);
-      end);
-  end;
-
-  if Assigned(FOnClose) then
-  begin
-    var LOnClose := FOnClose;
-    AServer.OnClose(
-      procedure(const AConnection: IWebSocketConnection)
-      begin
-        if (AConnection.Path = LPath) then
-          LOnClose(AConnection);
-      end);
-  end;
+  // 라우트가 설정의 사본을 가지므로 모듈이 없어져도 된다.
+  AServer.Router.Get(FPath, WebSocketRoute(FSetup));
 end;
 
 { TWebSocketModules }
@@ -226,7 +200,7 @@ begin
   end;
 end;
 
-class procedure TWebSocketModules.InstallAll(const AServer: IWebSocketServer);
+class procedure TWebSocketModules.InstallAll(const AServer: THttpServer);
 var
   LFactories: TArray<TWebSocketModuleFactory>;
   LModules: TList<IWebSocketModule>;
@@ -284,17 +258,23 @@ end;
 
 { 헬퍼/팩토리 }
 
-procedure InstallWsModule(const AServer: IWebSocketServer; const AModule: IWebSocketModule);
+procedure InstallWsModule(const AServer: THttpServer; const AModule: IWebSocketModule);
 begin
   if Assigned(AModule) then
     AModule.Install(AServer);
 end;
 
-function WebSocketEndpoint(const APath: string; const AOnMessage: TWsServerOnMessage;
-  const AOnOpen: TWsServerOnOpen; const AOnClose: TWsServerOnClose;
+function WebSocketEndpoint(const APath: string; const AOnMessage: TWebSocketMessageEvent;
+  const AOnOpen: TWebSocketEvent; const AOnClose: TWebSocketEndEvent;
   const APriority: Integer): IWebSocketModule;
 begin
   Result := TWsEndpointModule.Create(APath, AOnMessage, AOnOpen, AOnClose, APriority);
+end;
+
+function WebSocketEndpoint(const APath: string; const ASetup: TWebSocketSetup;
+  const APriority: Integer): IWebSocketModule;
+begin
+  Result := TWsEndpointModule.Create(APath, ASetup, APriority);
 end;
 
 end.

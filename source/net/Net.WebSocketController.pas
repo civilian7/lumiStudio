@@ -18,9 +18,9 @@ unit Net.WebSocketController;
     로 셀프 등록. 브리지 모듈을 통해 TWebSocketModules.InstallAll 에 함께 묶인다.
 
   액션 시그니처(고정):
-    [WsOnOpen]/[WsOnClose] procedure(const AConnection: IWebSocketConnection);
-    [WsOnMessage]          procedure(const AConnection: IWebSocketConnection;
-                                     const AType: TWsMessageType; const AData: TBytes);
+    [WsOnOpen]    procedure(const ALink: TWebSocketLink);
+    [WsOnMessage] procedure(const ALink: TWebSocketLink; const AMessage: TWebSocketMessage);
+    [WsOnClose]   procedure(const ALink: TWebSocketLink; const AEnd: TWebSocketEnd);
 }
 
 interface
@@ -34,8 +34,8 @@ uses
   System.SyncObjs,
   System.Generics.Collections,
 
-  Net.WebSocketParser,
-  Net.WebSocketServer,
+  Net.Http.Server,
+  Net.WebSocket.Links,
   Net.WebSocketModule;
 {$ENDREGION}
 
@@ -77,13 +77,14 @@ type
 
     class constructor Create;
     class destructor Destroy;
-    class function MakeConnHandler(const AInstance: TObject; const AMethod: TRttiMethod): TWsServerOnOpen; static;
-    class function MakeMsgHandler(const AInstance: TObject; const AMethod: TRttiMethod): TWsServerOnMessage; static;
+    class function MakeOpenHandler(const AInstance: TObject; const AMethod: TRttiMethod): TWebSocketEvent; static;
+    class function MakeMessageHandler(const AInstance: TObject; const AMethod: TRttiMethod): TWebSocketMessageEvent; static;
+    class function MakeCloseHandler(const AInstance: TObject; const AMethod: TRttiMethod): TWebSocketEndEvent; static;
   public
     /// <summary>컨트롤러 클래스를 등록한다(보통 unit initialization 에서 호출).</summary>
     class procedure RegisterController(const AClass: TWsControllerClass); static;
     /// <summary>등록된 모든 컨트롤러를 RTTI 로 스캔해 WS 서버 엔드포인트로 설치한다.</summary>
-    class procedure InstallAll(const AServer: IWebSocketServer); static;
+    class procedure InstallAll(const AServer: THttpServer); static;
     /// <summary>등록된 컨트롤러 개수.</summary>
     class function Count: Integer; static;
     /// <summary>등록을 모두 비운다(주로 테스트용).</summary>
@@ -114,7 +115,7 @@ type
   protected
     function  GetName: string; override;
     function  GetPriority: Integer; override;
-    procedure Install(const AServer: IWebSocketServer); override;
+    procedure Install(const AServer: THttpServer); override;
   end;
 
 function TWsControllersModule.GetName: string;
@@ -127,7 +128,7 @@ begin
   Result := 500;
 end;
 
-procedure TWsControllersModule.Install(const AServer: IWebSocketServer);
+procedure TWsControllersModule.Install(const AServer: THttpServer);
 begin
   TWsControllers.InstallAll(AServer);
 end;
@@ -137,9 +138,9 @@ end;
 type
   // 컨트롤러 액션 고정 시그니처. RTTI 로 찾은 메서드를 메서드 포인터로 바인딩해
   // 요청당 직접 호출(TRttiMethod.Invoke / TValue 마샬링 제거).
-  TWsConnAction = procedure(const AConnection: IWebSocketConnection) of object;
-  TWsMsgAction = procedure(const AConnection: IWebSocketConnection;
-    const ARequestType: TWsMessageType; const ARequestData: TBytes) of object;
+  TWsOpenAction = procedure(const ALink: TWebSocketLink) of object;
+  TWsMessageAction = procedure(const ALink: TWebSocketLink; const AMessage: TWebSocketMessage) of object;
+  TWsCloseAction = procedure(const ALink: TWebSocketLink; const AEnd: TWebSocketEnd) of object;
 
 class constructor TWsControllers.Create;
 begin
@@ -157,39 +158,54 @@ begin
   FreeAndNil(FLock);
 end;
 
-class function TWsControllers.MakeConnHandler(const AInstance: TObject;
-  const AMethod: TRttiMethod): TWsServerOnOpen;
+class function TWsControllers.MakeOpenHandler(const AInstance: TObject;
+  const AMethod: TRttiMethod): TWebSocketEvent;
 var
-  LBinding: TMethod;
-  LAction: TWsConnAction;
+  Binding: TMethod;
 begin
-  // RTTI 발견 → 메서드 포인터 직접 호출 바인딩(요청당 Invoke/TValue 제거).
-  LBinding.Data := AInstance;
-  LBinding.Code := AMethod.CodeAddress;
-  LAction := TWsConnAction(LBinding);
+  // RTTI 로 찾은 메서드를 메서드 포인터로 바인딩한다(부를 때마다 Invoke/TValue 를 거치지 않는다).
+  Binding.Data := AInstance;
+  Binding.Code := AMethod.CodeAddress;
+  var Action := TWsOpenAction(Binding);
 
   Result :=
-    procedure(const AConnection: IWebSocketConnection)
+    procedure(const ALink: TWebSocketLink)
     begin
-      LAction(AConnection);
+      Action(ALink);
     end;
 end;
 
-class function TWsControllers.MakeMsgHandler(const AInstance: TObject;
-  const AMethod: TRttiMethod): TWsServerOnMessage;
+class function TWsControllers.MakeMessageHandler(const AInstance: TObject;
+  const AMethod: TRttiMethod): TWebSocketMessageEvent;
 var
-  LBinding: TMethod;
-  LAction: TWsMsgAction;
+  Binding: TMethod;
 begin
-  LBinding.Data := AInstance;
-  LBinding.Code := AMethod.CodeAddress;
-  LAction := TWsMsgAction(LBinding);
+  // RTTI 로 찾은 메서드를 메서드 포인터로 바인딩한다(부를 때마다 Invoke/TValue 를 거치지 않는다).
+  Binding.Data := AInstance;
+  Binding.Code := AMethod.CodeAddress;
+  var Action := TWsMessageAction(Binding);
 
   Result :=
-    procedure(const AConnection: IWebSocketConnection;
-      const ARequestType: TWsMessageType; const ARequestData: TBytes)
+    procedure(const ALink: TWebSocketLink; const AMessage: TWebSocketMessage)
     begin
-      LAction(AConnection, ARequestType, ARequestData);
+      Action(ALink, AMessage);
+    end;
+end;
+
+class function TWsControllers.MakeCloseHandler(const AInstance: TObject;
+  const AMethod: TRttiMethod): TWebSocketEndEvent;
+var
+  Binding: TMethod;
+begin
+  // RTTI 로 찾은 메서드를 메서드 포인터로 바인딩한다(부를 때마다 Invoke/TValue 를 거치지 않는다).
+  Binding.Data := AInstance;
+  Binding.Code := AMethod.CodeAddress;
+  var Action := TWsCloseAction(Binding);
+
+  Result :=
+    procedure(const ALink: TWebSocketLink; const AEnd: TWebSocketEnd)
+    begin
+      Action(ALink, AEnd);
     end;
 end;
 
@@ -219,29 +235,17 @@ begin
   Result := (AParam.ParamType <> nil) and (AParam.ParamType.Handle = AType);
 end;
 
-// [WsOnOpen]/[WsOnClose] 액션: procedure(const IWebSocketConnection)
-function IsConnAction(const AMethod: TRttiMethod): Boolean;
-var
-  LParams: TArray<TRttiParameter>;
+// 첫 인자가 연결이고 둘째가 ASecond(nil 이면 없음)인 액션인지
+function IsAction(const AMethod: TRttiMethod; const ASecond: PTypeInfo): Boolean;
 begin
-  LParams := AMethod.GetParameters;
-  Result := IsInstanceProcedure(AMethod) and (Length(LParams) = 1)
-    and ParamIs(LParams[0], TypeInfo(IWebSocketConnection));
+  var Params := AMethod.GetParameters;
+  var Wanted := if ASecond = nil then 1 else 2;
+  Result := IsInstanceProcedure(AMethod) and (Length(Params) = Wanted)
+    and ParamIs(Params[0], TypeInfo(TWebSocketLink))
+    and ((ASecond = nil) or ParamIs(Params[1], ASecond));
 end;
 
-// [WsOnMessage] 액션: procedure(const IWebSocketConnection; const TWsMessageType; const TBytes)
-function IsMsgAction(const AMethod: TRttiMethod): Boolean;
-var
-  LParams: TArray<TRttiParameter>;
-begin
-  LParams := AMethod.GetParameters;
-  Result := IsInstanceProcedure(AMethod) and (Length(LParams) = 3)
-    and ParamIs(LParams[0], TypeInfo(IWebSocketConnection))
-    and ParamIs(LParams[1], TypeInfo(TWsMessageType))
-    and ParamIs(LParams[2], TypeInfo(TBytes));
-end;
-
-class procedure TWsControllers.InstallAll(const AServer: IWebSocketServer);
+class procedure TWsControllers.InstallAll(const AServer: THttpServer);
 var
   LClasses: TArray<TWsControllerClass>;
   LClass: TWsControllerClass;
@@ -250,8 +254,9 @@ var
   LMethod: TRttiMethod;
   LPath: string;
   LInstance: TObject;
-  LOnOpen, LOnClose: TWsServerOnOpen;
-  LOnMessage: TWsServerOnMessage;
+  LOnOpen: TWebSocketEvent;
+  LOnMessage: TWebSocketMessageEvent;
+  LOnClose: TWebSocketEndEvent;
 begin
   FLock.Enter;
   try
@@ -290,24 +295,24 @@ begin
       begin
         if (LAttr is WsOnOpenAttribute) then
         begin
-          if not IsConnAction(LMethod) then
-            raise Exception.CreateFmt('%s.%s: [WsOnOpen] 액션은 (const IWebSocketConnection) 시그니처여야 합니다',
+          if not IsAction(LMethod, nil) then
+            raise Exception.CreateFmt('%s.%s: [WsOnOpen] 액션은 (const TWebSocketLink) 시그니처여야 합니다',
               [LClass.ClassName, LMethod.Name]);
-          LOnOpen := MakeConnHandler(LInstance, LMethod);
+          LOnOpen := MakeOpenHandler(LInstance, LMethod);
         end
         else if (LAttr is WsOnCloseAttribute) then
         begin
-          if not IsConnAction(LMethod) then
-            raise Exception.CreateFmt('%s.%s: [WsOnClose] 액션은 (const IWebSocketConnection) 시그니처여야 합니다',
+          if not IsAction(LMethod, TypeInfo(TWebSocketEnd)) then
+            raise Exception.CreateFmt('%s.%s: [WsOnClose] 액션은 (const TWebSocketLink; const TWebSocketEnd) 시그니처여야 합니다',
               [LClass.ClassName, LMethod.Name]);
-          LOnClose := MakeConnHandler(LInstance, LMethod);
+          LOnClose := MakeCloseHandler(LInstance, LMethod);
         end
         else if (LAttr is WsOnMessageAttribute) then
         begin
-          if not IsMsgAction(LMethod) then
-            raise Exception.CreateFmt('%s.%s: [WsOnMessage] 액션은 (const IWebSocketConnection; const TWsMessageType; const TBytes) 시그니처여야 합니다',
+          if not IsAction(LMethod, TypeInfo(TWebSocketMessage)) then
+            raise Exception.CreateFmt('%s.%s: [WsOnMessage] 액션은 (const TWebSocketLink; const TWebSocketMessage) 시그니처여야 합니다',
               [LClass.ClassName, LMethod.Name]);
-          LOnMessage := MakeMsgHandler(LInstance, LMethod);
+          LOnMessage := MakeMessageHandler(LInstance, LMethod);
         end;
       end;
     end;

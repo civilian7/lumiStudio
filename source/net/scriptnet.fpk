@@ -1,8 +1,8 @@
 package scriptnet;
 
 { JavaScript's network over the platform's clients: the browser's WebSocket for scripts
-  (System.Script.QuickJS.WebSocket over Net.WebSocketClient). Apart from script so that a program running scripts
-  without the network ships no HTTP client, and apart from nethttp so that a program with HTTP needs no
+  (System.Script.QuickJS.WebSocket over Net.WebSocket.Client). Apart from script so that a program running scripts
+  without the network ships no HTTP client, and apart from httpbase so that a program with HTTP needs no
   JavaScript engine. Run-only. }
 {$RUNONLY}
 {$I package.inc}
@@ -12,7 +12,10 @@ requires
   rtl,
   rtlwinx,
   script,
-  nethttp;
+  netbase,
+  tlsbase,
+  httpbase,
+  httptls;
 
 contains
   System.Script.QuickJS.WebSocket;
