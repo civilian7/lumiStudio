@@ -149,6 +149,7 @@ type
     destructor Destroy; override;
     function IsDeclaredByProject(const AName: string): Boolean; override;
     function QueryOf(AToken: Integer): string; override;
+    procedure Need(const AName: string); override;
     procedure Check(AToken: Integer; const ASubject, AText: string); override;
     procedure ToDo(AToken: Integer; const ASubject, AText: string); override;
     { the text, with the answers }
@@ -548,6 +549,7 @@ begin
   ReadDeclared;
   ReadFields;
   ReadTypes;
+  ConvertSource(smNames, Self);
   ReadMembers;
   ConvertSource(smEnd, Self);
   { the names it says that nothing in it declares }
@@ -1104,6 +1106,11 @@ begin
     Exit;
   Edit(AToken, AToken, '{ migrate: $' + Text + ' }');
   Tell(mgTodo, AToken, '$' + Parts[0] + ' ' + Name, 'a file that did not come along: the line is out');
+end;
+
+procedure TUnitMigration.Need(const AName: string);
+begin
+  Names.Add(LowerCase(AName));
 end;
 
 procedure TUnitMigration.ReadTypes;

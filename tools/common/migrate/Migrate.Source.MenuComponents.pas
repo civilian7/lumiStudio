@@ -21,48 +21,6 @@ type
     procedure Convert(ASource: TSourceText); override;
   end;
 
-{ the "(" or "[" that the token AToken closes; -1 none }
-function Opening(const ATokens: TArray<TToken>; AToken: Integer): Integer;
-begin
-  var Depth := 0;
-  for var I := AToken downto 0 do
-    if ATokens[I].IsWord(')') or ATokens[I].IsWord(']') then
-      Inc(Depth)
-    else if ATokens[I].IsWord('(') or ATokens[I].IsWord('[') then
-    begin
-      Dec(Depth);
-      if Depth = 0 then
-        Exit(I);
-    end;
-  Result := -1;
-end;
-
-{ the "(" or "[" at AToken belongs to the name before it: Find(X), Items[X]; not that of if (X) }
-function IsOfName(const ATokens: TArray<TToken>; AToken: Integer): Boolean;
-begin
-  Result := (AToken > 0) and (ATokens[AToken - 1].Kind = tkIdentifier) and
-    not Among(ATokens[AToken - 1].Text, ['if', 'while', 'until', 'case', 'of', 'with', 'in', 'is', 'as', 'and', 'or', 'xor', 'not', 'div', 'mod', 'shl', 'shr',
-      'to', 'downto', 'then', 'else', 'do', 'begin', 'repeat', 'try', 'finally', 'except', 'raise']);
-end;
-
-{ the first token of A.B(C).Components, whose last one is AToken }
-function StartOfName(const ATokens: TArray<TToken>; AToken: Integer): Integer;
-begin
-  Result := AToken;
-  while (Result > 1) and ATokens[Result - 1].IsWord('.') do
-  begin
-    Dec(Result, 2);
-    if ATokens[Result].IsWord(')') or ATokens[Result].IsWord(']') then
-    begin
-      Result := Opening(ATokens, Result);
-      if Result < 0 then
-        Exit;
-      if IsOfName(ATokens, Result) then
-        Dec(Result);
-    end;
-  end;
-end;
-
 { the token AToken ends Components[..] or FindComponent(..) }
 function IsLookup(const ATokens: TArray<TToken>; AToken: Integer): Boolean;
 begin
