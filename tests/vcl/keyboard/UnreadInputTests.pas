@@ -159,6 +159,7 @@ type
     procedure GiveUp_GoodValue;
     procedure GiveUp_GridCell;
     procedure GiveUp_GridNewRow;
+    procedure GiveUp_TreeCell;
     procedure GiveUp_VerticalGridCell;
     procedure GiveUp_VerticalGridData;
     procedure GiveUp_ButtonsWithoutFocus;
@@ -1604,6 +1605,102 @@ begin
   Pump;
   Chk.AreEqual(1, FData.RecordCount);
   Chk.AreEqual(1, FData.FieldByName('Item').AsInteger);
+end;
+
+procedure TUnreadInputTests.GiveUp_TreeCell;
+begin
+  Application.OnException := Failed;
+  FTold := 0;
+  UseData(ftInteger);
+  FData.Close;
+  FData.AddField('Id', ftInteger);
+  FData.AddField('Parent', ftInteger);
+  FData.Open;
+  FData.AppendRecord([1, 1, Null]);
+  FData.AppendRecord([2, 2, Null]);
+  var Tree := TDBTreeList.Create(Form);
+  Tree.Parent := Form;
+  Tree.SetBounds(10, 10, 300, 120);
+  Tree.KeyField := 'Id';
+  Tree.ParentField := 'Parent';
+  Tree.DataSource := FSource;
+  Show;
+  Cancel.OnClick := CancelPressed;
+  var Item := FData.FieldByName('Item');
+  { the record of the node being typed in need not be the current one }
+  for var Refuses := False to True do
+    for var Way in ['stays', 'cancels', 'posts', 'another'] do
+    begin
+      var What := Way + (if Refuses then ', refused' else '');
+      if Refuses and (Way = 'posts') then
+        Continue;
+      FData.First;
+      Tree.SetFocus;
+      Tree.Row := 1;
+      Tree.Col := 0;
+      if Way = 'another' then
+        FData.Edit;
+      Tree.EditorMode := True;
+      Pump;
+      Chk.IsTrue(Tree.EditorMode, What + ': opened');
+      FRefuses := Refuses;
+      Item.OnValidate := RefuseIt;
+      Say('25');
+      Cancels := 0;
+      if Way = 'stays' then
+        FWhenCancel := nil
+      else
+      if Way = 'posts' then
+        FWhenCancel := procedure begin FData.Post; end
+      else
+        FWhenCancel := procedure begin FData.Cancel; end;
+      Click(Cancel);
+      Chk.AreEqual(1, Cancels, What);
+      Chk.AreEqual(0, FTold, What);
+      { 'another': the record given up is not the one typed in }
+      Chk.IsTrue(Tree.EditorMode = ((Way = 'stays') or (Way = 'another')), What + ': the editor');
+      if Way <> 'stays' then
+        Chk.IsTrue(FData.State = dsBrowse, What + ': the state');
+      if Tree.EditorMode then
+        Tree.CloseEdit(False);
+      if FData.State <> dsBrowse then
+        FData.Cancel;
+      Ok.SetFocus;
+      Pump;
+      Item.OnValidate := nil;
+      Chk.IsTrue(FData.Locate('Id', 2, []));
+      Chk.AreEqual(Integer(if Way = 'posts' then 25 else 2), Item.AsInteger, What + ': the field');
+      if Way = 'posts' then
+      begin
+        FData.Edit;
+        Item.AsInteger := 2;
+        FData.Post;
+      end;
+      Chk.IsTrue(FData.Locate('Id', 1, []));
+      Chk.AreEqual(1, Item.AsInteger, What + ': the other record');
+    end;
+
+  { left without the cancel button, it is kept as before; posted by another's Post, it goes with it }
+  Tree.SetFocus;
+  Tree.Row := 1;
+  Tree.Col := 0;
+  Tree.EditorMode := True;
+  Pump;
+  Say('31');
+  Ok.SetFocus;
+  Pump;
+  Chk.IsTrue(FData.Locate('Id', 2, []));
+  Chk.AreEqual(31, Item.AsInteger, 'left');
+  FData.Edit;
+  Tree.SetFocus;
+  Tree.Row := 1;
+  Tree.EditorMode := True;
+  Pump;
+  Say('32');
+  FData.Post;
+  Chk.IsFalse(Tree.EditorMode, 'posted');
+  Chk.AreEqual(32, Item.AsInteger, 'posted');
+  Chk.IsTrue(FData.State = dsBrowse);
 end;
 
 procedure TUnreadInputTests.GiveUp_VerticalGridData;
