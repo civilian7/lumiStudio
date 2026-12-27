@@ -126,7 +126,8 @@ type
     FLeft: string;
     FDatabase: string;
     { the packet "OK", with the server's state: 2 autocommit, 1 inside a transaction }
-    function Accepted: TBytes;
+    { the statement went well; ACount: the rows it has changed }
+    function Accepted(ACount: Byte = 0): TBytes;
     { an error's packet, or the packet "OK" }
     function Run(const ASql: string): TBytes;
   protected
@@ -407,6 +408,15 @@ begin
   var Text := ASql.ToLower;
   Result := Text.StartsWith('insert') or Text.StartsWith('update') or Text.StartsWith('create') or
     Text.StartsWith('delete');
+end;
+
+{ how many rows a statement of the tests changes: "update touching 3"; one when it does not say so }
+function RowsTouched(const ASql: string): Integer;
+const
+  Word = 'touching ';
+begin
+  var Place := ASql.IndexOf(Word);
+  Result := if Place >= 0 then StrToInt(ASql.Substring(Place + Word.Length, 1)) else Ord(ChangesData(ASql));
 end;
 
 {$REGION 'TPostgresSession'}
@@ -773,7 +783,14 @@ begin
   if ChangesData(ASql) then
   begin
     Change(ASql);
-    Tag := 'UPDATE 1';
+    Tag := 'UPDATE ' + IntToStr(RowsTouched(ASql));
+    if ASql.Contains('touching ') and Text.Contains('RETURNING') then
+    begin
+      { rows, and the count in the last message in place of "SELECT 1" }
+      Result := PostgresNames(['first']);
+      SetLength(Result, Length(Result) - 14);
+      Exit(Result + PostgresText('C', Tag));
+    end;
   end;
   Result := PostgresText('C', Tag);
 end;
@@ -1104,9 +1121,19 @@ begin
   end;
 end;
 
-function TMySqlSession.Accepted: TBytes;
+function TMySqlSession.Accepted(ACount: Byte): TBytes;
 begin
-  Result := MySqlPacket(1, [0, 0, 0, if FInTransaction then 3 else 2, 0, 0, 0]);
+  Result := MySqlPacket(1, [0, ACount, 0, if FInTransaction then 3 else 2, 0, 0, 0]);
+end;
+
+{ What a procedure answers that selects first: one row, marked as not the last answer, and then that of the CALL itself with the
+  count of its last statement ("call shows, touching 4"), or the error of the statement behind the select ("call spoils"). }
+function MySqlProcedure(const ASql: string): TBytes;
+begin
+  Result := MySqlPacket(1, [1]) + MySqlPacket(2, MySqlColumn('answer', 8)) + MySqlPacket(3, [$FE, 0, 0, $0A, 0]) +
+    MySqlPacket(4, [0, 0] + MySqlNumber(1)) + MySqlPacket(5, [$FE, 0, 0, $0A, 0]);
+  var Last := if ASql.StartsWith('call spoils') then MySqlSpilling(6) else MySqlPacket(6, [0, RowsTouched(ASql), 0, 2, 0, 0, 0]);
+  Result := Result + Last;
 end;
 
 { one row of two text columns, without the end }
@@ -1193,6 +1220,7 @@ begin
       FServer.See('(session: ' + FLeft + 'in ' + FDatabase + ')');
     if ChangesData(ASql) then
       Change(ASql);
+    Exit(Accepted(RowsTouched(ASql)));
   end;
   Result := Accepted;
 end;
@@ -1338,6 +1366,12 @@ begin
         { a prepared statement's rows have another form than the ones Run gives }
         if (FServer.Dictionary <> '') and AsksDictionary(Statement) then
           SendBytes(MySqlError(1142, '42000', DictionaryError))
+        else
+        if Statement.StartsWith('call shows') or Statement.StartsWith('call spoils') then
+        begin
+          FServer.See(Statement);
+          SendBytes(MySqlProcedure(Statement));
+        end
         else
           SendBytes(Run(Statement));
         end;

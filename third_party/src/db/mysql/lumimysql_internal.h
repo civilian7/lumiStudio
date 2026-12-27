@@ -37,7 +37,9 @@ struct MySQLDB {
     std::wstring serverVersion;
     std::wstring sslCipher;      /* 주 연결의 TLS 암호 이름. 비면 암호화되지 않은 연결 */
 
-    int64_t      lastAffectedRows = 0;  /* LumiMysql_Execute 가 drain 전에 캡처 (mysql_next_result 가 -1 로 리셋하는 버그 회피) */
+    /* 마지막으로 실행한 문의 행 수: 결과 열이 있는 문(SELECT, MariaDB 의 RETURNING)은 -1, 실패한 문은 0.
+     * LumiMysql_Execute 는 drain 전에 캡처한다(mysql_next_result 가 -1 로 리셋하는 버그 회피). */
+    int64_t      lastAffectedRows = 0;
     bool         inTransaction = false; /* LumiMysql_Begin/Commit/Rollback 가 추적 — IsAutoCommit 용 */
 
     /* 명령 하나의 답을 기다리는 최대 시간(ms). 0 = 제한 없음.
@@ -78,6 +80,7 @@ struct MySQLStmt {
        Prepare 시점엔 mysql_stmt_prepare 만, Bind* 로 값 모은 뒤 첫 Step 에서 bind_param+execute. */
     bool          deferred = false;
     bool          executed = false;   /* execute 완료 (non-deferred 는 Prepare 에서 true) */
+    bool          finished = false;   /* 행과, 저장 프로시저가 뒤에 보낸 답까지 모두 읽었다 */
     int           paramCount = 0;
     std::vector<std::string>   paramVals;   /* 텍스트 또는 바이너리 바이트 */
     std::vector<unsigned long> paramLens;   /* 바이트 길이 */
