@@ -181,6 +181,8 @@ type
     procedure WMKeyDown(var AMessage: TWMKey); message WM_KEYDOWN;
     procedure WMSysChar(var AMessage: TWMKey); message WM_SYSCHAR;
     function  TellAccelerator(ACharacter: Word): Boolean;
+    { 활성 MDI 자식이 있으면 그 폼 }
+    function  KeyForm: Vcl.Base.Controls.TControl; override;
     procedure MdiChanged(ASender: TObject);
     procedure MdiMoreWindows(ASender: TObject);
     procedure SetMdiOptions(AValue: TMdiOptions);
@@ -834,6 +836,8 @@ type
     property OnMouseMove;
     { KeyPreview 가 부르는 것. 바닥의 OnKeyDown 은 이름만 같고 폼이 먼저 보는 글쇠를 듣지 않는다 }
     property OnKeyDown;
+    property OnKeyPress;
+    property OnKeyUp;
 
     /// <summary>
     ///   캡션바 설정 단추 팝업에 낼 절 — 테마·언어·환경설정. 기본은 셋 다. 빼면 그 절이 팝업에 나오지 않는다.
@@ -2874,7 +2878,6 @@ begin
 
   Font.Name := SLang('system.font');
   Font.Size := 9;
-  KeyPreview := True;
   Position := poDesigned;
   { 폼 자체 스크롤 안 함 — 시스템 스크롤바 번쩍임 차단(CreateParams WS_SCROLL 제거와 함께).
     스크롤이 필요한 콘텐츠는 자식 TScrollBox 가 담당. }
@@ -4392,6 +4395,15 @@ begin
   inherited;
 end;
 
+function TCustomForm.KeyForm: Vcl.Base.Controls.TControl;
+begin
+  Result := inherited KeyForm;
+  if Assigned(FMdiClient) and Assigned(FMdiClient.ActiveFrame) and Assigned(FMdiClient.ActiveFrame.Form) then
+  begin
+    Result := FMdiClient.ActiveFrame.Form;
+  end;
+end;
+
 procedure TCustomForm.WMSysChar(var AMessage: TWMKey);
 begin
   { Windows 의 MDI 글쇠: Alt+- 는 활성 자식 창의 시스템 메뉴 }
@@ -5651,7 +5663,8 @@ begin
     AMsg.Result := 1;
   end
   else
-  if AMsg.CharCode = VK_ESCAPE then
+  { KeyPreview 면 폼의 OnKeyDown·OnKeyPress 가 먼저 본다 — 아무도 쓰지 않으면 그때 닫힌다(UnusedEscape) }
+  if (AMsg.CharCode = VK_ESCAPE) and not LooksAtEscape then
   begin
     ModalResult := mrCancel;
     AMsg.Result := 1;

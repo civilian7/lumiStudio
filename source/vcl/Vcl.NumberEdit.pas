@@ -264,6 +264,7 @@ type
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     procedure CMSCUIAExpand(var AMsg: TMessage); message CM_SCUIA_EXPAND;
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
+    function EnterIsForOpenList: Boolean; override;
   protected
     { 실제로 쓰는 종류·자릿수·범위. DB 판은 직접 준 것이 없으면 필드의 것을 준다. }
     function  EffectiveKind: TNumberKind; virtual;
@@ -2520,6 +2521,11 @@ begin
   begin
     AAdd(VK_F4, SLangDef('fieldkey.calculator', '계산기'));
   end;
+end;
+
+function TCustomNumberEdit.EnterIsForOpenList: Boolean;
+begin
+  Result := CalculatorOpen;
 end;
 
 procedure TCustomNumberEdit.CMWantSpecialKey(var AMsg: TWMKey);

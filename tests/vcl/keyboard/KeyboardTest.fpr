@@ -17,6 +17,7 @@ uses
   KeyMouselessTests,
   KeyFastTests,
   KeyHintTests,
+  KeyPreviewTests,
   PopupKeyTests;
 {$ENDREGION}
 

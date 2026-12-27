@@ -170,6 +170,32 @@ Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the dev
 `TPageControl.OnChange` comes when the user goes to another tab, not when code sets `ActivePageIndex`, as in Delphi.
 `OnTabChange` comes both times.
 
+## KeyPreview and Enter to the next field
+
+`KeyPreview` works as in Delphi: the form's `OnKeyDown`, `OnKeyPress` and `OnKeyUp` come before the control's, and a key they make 0
+(`#0`) does not reach it. It is off unless the form file turns it on. A form without a focused control gets the keys either way.
+
+A key goes through these in order, and ends at the first that uses it:
+
+1. shortcuts of actions and menus
+2. Tab; Enter for the default button, Esc for the cancel button, and both for the cell being edited in a grid and for `KeyEntry`
+3. forms with `KeyPreview`, the outer one before a form inside it
+4. the control
+
+- **Enter to the next field:** `if Key = #13 then begin Key := #0; SelectNext(ActiveControl, True, True); end` in `FormKeyPress` moves
+  one field, and so does `Perform(WM_NEXTDLGCTL, 0, 0)`. With a default button on the form Enter presses the button only, as in
+  Delphi. With `KeyEntry` on, that moves the focus and `FormKeyPress` does not see the Enter.
+- **Order of the fields:** `SelectNext`, `SelectFirst` and `FindNextControl` go by `TabOrder`.
+- **Esc in a modal form:** the form closes when no handler of a form with `KeyPreview` makes Esc 0 (`#0`). Esc that closes an open
+  list is not told to the form.
+- **Memo, code editor, grid:** Enter that `FormKeyPress` makes `#0` adds no line and moves no row.
+- **Forms of their own:** a main form does not see the keys of its MDI children, and no form those of a dialog shown in it.
+- **Alt:** `FormKeyDown` gets Alt+letter and F10. Made 0, the letter is no access key and the menu does not open. There is no
+  `OnKeyPress` with Alt.
+- **Korean and emoji:** letters composed in an edit or a memo go straight into it, without `OnKeyPress`. An emoji comes to
+  `OnKeyPress` in two halves.
+- **Barcode scanner:** what `TBarcodeScanner` takes is not told to the form.
+
 ## Classes of your own on a standard control
 
 - **Text and keys:** `GetSelText` of an edit and a memo is what `SelText` reads, and `DoKeyDown` gets each key after the form's

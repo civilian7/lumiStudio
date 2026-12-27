@@ -252,6 +252,7 @@
     procedure WMKeyDown(var Message: TWMKeyDown); message WM_KEYDOWN;
     procedure WMSysKeyDown(var Message: TWMKeyDown); message WM_SYSKEYDOWN;
     procedure WMKeyUp(var Message: TWMKeyUp); message WM_KEYUP;
+    procedure WMSysKeyUp(var Message: TWMKeyUp); message WM_SYSKEYUP;
     { Delphi's: what the two messages above do with the key - KeyDown, and so OnKeyDown. True: it took the key (made it
       0). A form's KeyPreview, Tab and a dialog's Enter and Esc were asked before the message came here; KeyEntry
       takes what the control left }
@@ -924,8 +925,8 @@ end;
 function CONTROL_SURFACE_CLASS.KeyMessage(AMsg: Cardinal; AWParam: NativeUInt; ALParam: NativeInt): Boolean;
 begin
   var Handled := Perform(AMsg, AWParam, ALParam);
-  { WM_SYSKEYDOWN a control did not take goes on to the window (Alt+F4, menus) }
-  Result := (AMsg <> WM_SYSKEYDOWN) or (Handled <> 0);
+  { Alt and a key a control did not take goes on to the window (Alt+F4, menus) }
+  Result := ((AMsg <> WM_SYSKEYDOWN) and (AMsg <> WM_SYSKEYUP)) or (Handled <> 0);
 end;
 
 function CONTROL_SURFACE_CLASS.ImeMessage(AMsg: Cardinal; AWParam: NativeUInt; ALParam: NativeInt; out AResult: NativeInt): Boolean;
@@ -964,6 +965,12 @@ begin
   var Key: Word := Message.CharCode;
   KeyUp(Key, KeyDataToShiftState(Message.KeyData));
   Message.CharCode := Key;
+end;
+
+procedure CONTROL_SURFACE_CLASS.WMSysKeyUp(var Message: TWMKeyUp);
+begin
+  WMKeyUp(Message);
+  Message.Result := Ord(Message.CharCode = 0);
 end;
 {$ENDIF}
 

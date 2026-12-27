@@ -2294,8 +2294,6 @@ uses
 ;
 
 type
-  TTextEditorAccessWinControl = class(TWinControl);
-
   { 진단 물결 밑줄 한 토막 — 줄 루프가 모아 두었다가 <b>루프가 끝난 뒤</b> 한꺼번에 그린다.
     주의: 그래야 아랫줄 배경에 덮이지 않는다(PaintD2D 의 LWaves 주석 참조). }
   TTextEditorWaveSegment = record
@@ -16294,7 +16292,6 @@ end;
 procedure TCustomTextEditor.DoKeyPressW(var AMessage: TWMKey);
 var
   LKey: Char;
-  LForm: TCustomWinForm;
 begin
   LKey := Char(AMessage.CharCode);
 
@@ -16308,12 +16305,6 @@ begin
     else
       FCompletionProposalTimer.Enabled := False;
   end;
-
-  LForm := GetParentForm(Self);
-
-  if Assigned(LForm) and (LForm <> TWinControl(Self)) and LForm.KeyPreview and (LKey <= High(AnsiChar)) and
-    TTextEditorAccessWinControl(LForm).DoKeyPress(AMessage) then
-    Exit;
 
   if csNoStdEvents in ControlStyle then
     Exit;
