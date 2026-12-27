@@ -600,11 +600,7 @@
     },
     "TShape": {
       "Shape": {"values": {"stRectangle": "sckRectangle", "stSquare": "sckSquare", "stRoundRect": "sckRoundRect", "stRoundSquare": "sckRoundSquare", "stEllipse": "sckEllipse", "stCircle": "sckCircle"}},
-      "Brush.Color": {"to": "FillColor", "unless": {"Brush.Style": "bsClear"}},
-      "Brush.Style": {"to": "FillColor", "dropIf": ["bsSolid"], "values": {"bsClear": "clNone"}, "report": "a shape is filled with one color, FillColor, or not at all"},
-      "Pen.Color": {"to": "LineColor"},
-      "Pen.Width": {"to": "LineWidth"},
-      "Pen.Style": {"to": "LineStyle", "values": {"psSolid": "slsSolid", "psDash": "slsDash", "psDot": "slsDot", "psDashDot": "slsDash", "psDashDotDot": "slsDot", "psInsideFrame": "slsSolid"}, "report": "a line of a shape is slsSolid, slsDash or slsDot"}
+      "Pen.Width": {"values": {"0": "1"}}
     },
     "TSplitter": {
       "Beveled": "drop",
