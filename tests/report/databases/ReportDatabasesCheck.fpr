@@ -22,6 +22,7 @@ uses
   System.IOUtils,
   System.Generics.Collections,
   Data.Sql.Components,
+  Reporting.Expressions,
   Reporting.Data,
   Reporting.Model,
   Reporting.Pages,
@@ -219,6 +220,24 @@ begin
     varString, varUString, varOleStr: Result := 'text';
   else
     Result := 'type ' + IntToStr(VarType(AValue));
+  end;
+end;
+
+{ more digits than a Double keeps, through a report's own query }
+procedure CheckLongDecimal(const AServer: TServer);
+begin
+  var Document := autofree TReportDocument.Create;
+  var Data := autofree TReportData.Create;
+  var Answers := autofree TDictionary<string, Variant>.Create;
+  Answers.Add('secret', AServer.Password);
+  Document.LoadFromText(TemplateOf(AServer, 'select cast(''12345678901234567.89'' as decimal(30,2)) as amount' +
+    (if AServer.Dialect = 'oracle' then ' from dual' else '')));
+  try
+    LoadReportSources(Document, Data, Answers);
+    CheckText('a long decimal', FormatReportValue(Data.FindTable('sales')[0, 0], '#,##0.00'), '12,345,678,901,234,567.89');
+  except
+    on Error: Exception do
+      Check('a long decimal', False, Error.Message);
   end;
 end;
 
@@ -442,6 +461,7 @@ begin
       var Before := Failures;
       try
         CheckServer(Server);
+        CheckLongDecimal(Server);
       except
         on Error: Exception do
           Check('checked', False, Error.ClassName + ': ' + Error.Message);
