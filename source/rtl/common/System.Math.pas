@@ -2170,23 +2170,104 @@ function arctan2(y,x : float) : float;
   end;
 {$endif FPC_MATH_HAS_ARCTAN2}
 
+{ ---- hyperbolic functions ----
+
+  sinh, tanh and their reciprocals lose digits near 0 as differences of exponentials, all of them for a tiny x: up
+  to 1 they are x and a small correction from the series, whose terms have one sign and do not cancel. The
+  exponential serves above 1. exp(x) overflows before sinh(x) = exp(x)/2 does, and exp(-x) loses bits before
+  2*exp(-x) is subnormal: there the exponent is shifted by an integer (exact) and the factor makes up for it. }
+
 const
-  huge_single: single = 1e30;
   huge_double: double = 1e300;
+  HyperbolicOverflow = 7.10475860073943942030E+0002; { above it sinh and cosh are past the largest Double }
+
+{ sinh(x) - x for |x| <= 1 }
+function SinhTail(const x: Double): Double; inline;
+const
+  S1 = 0.16666666666666666; { 1/3! }
+  S2 = 0.008333333333333333; { 1/5! }
+  S3 = 0.0001984126984126984; { 1/7! }
+  S4 = 2.7557319223985893e-06; { 1/9! }
+  S5 = 2.505210838544172e-08; { 1/11! }
+  S6 = 1.6059043836821613e-10; { 1/13! }
+  S7 = 7.647163731819816e-13; { 1/15! }
+  S8 = 2.8114572543455206e-15; { 1/17! }
+  S9 = 8.22063524662433e-18; { 1/19! }
+var
+  z: Double;
+begin
+  z := x * x;
+  Result := x * z * (S1 + z * (S2 + z * (S3 + z * (S4 + z * (
+    S5 + z * (S6 + z * (S7 + z * (S8 + z * S9))))))));
+end;
+
+{ cosh(x) - 1 for |x| <= 1 }
+function CoshTail(const x: Double): Double; inline;
+const
+  C1 = 0.5; { 1/2! }
+  C2 = 0.041666666666666664; { 1/4! }
+  C3 = 0.001388888888888889; { 1/6! }
+  C4 = 2.48015873015873e-05; { 1/8! }
+  C5 = 2.755731922398589e-07; { 1/10! }
+  C6 = 2.08767569878681e-09; { 1/12! }
+  C7 = 1.1470745597729725e-11; { 1/14! }
+  C8 = 4.779477332387385e-14; { 1/16! }
+  C9 = 1.5619206968586225e-16; { 1/18! }
+var
+  z: Double;
+begin
+  z := x * x;
+  Result := z * (C1 + z * (C2 + z * (C3 + z * (C4 + z * (
+    C5 + z * (C6 + z * (C7 + z * (C8 + z * C9))))))));
+end;
+
+{ x*cosh(x) - sinh(x) for |x| <= 1 }
+function TanhTail(const x: Double): Double; inline;
+const
+  T1 = 0.3333333333333333; { 2/3! }
+  T2 = 0.03333333333333333; { 4/5! }
+  T3 = 0.0011904761904761906; { 6/7! }
+  T4 = 2.2045855379188714e-05; { 8/9! }
+  T5 = 2.505210838544172e-07; { 10/11! }
+  T6 = 1.9270852604185937e-09; { 12/13! }
+  T7 = 1.0706029224547743e-11; { 14/15! }
+  T8 = 4.498331606952833e-14; { 16/17! }
+  T9 = 1.4797143443923793e-16; { 18/19! }
+var
+  z: Double;
+begin
+  z := x * x;
+  Result := x * z * (T1 + z * (T2 + z * (T3 + z * (T4 + z * (
+    T5 + z * (T6 + z * (T7 + z * (T8 + z * T9))))))));
+end;
+
+{ exp(a)/2 up to HyperbolicOverflow }
+function HalfExp(const a: Double): Double;
+const
+  HalfExp3 = 10.042768461593834; { exp(3)/2 }
+begin
+  if a < 708 then
+    Result := 0.5 * Exp(a)
+  else
+    Result := Exp(a - 3.0) * HalfExp3;
+end;
+
+{ 2*exp(-a) for a > 1, down to the smallest Double }
+function TwiceExpNegated(const a: Double): Double;
+const
+  TwiceExpMinus64 = 3.207621781097276e-28; { 2*exp(-64) }
+begin
+  if a < 700 then
+    Result := 2.0 / Exp(a)
+  else
+    Result := TwiceExpMinus64 / Exp(a - 64.0);
+end;
 
 function cosh(x : Single) : Single;
-  var
-     temp : ValReal;
   begin
-     if (x>8.94159862326326216608E+0001) or (x<-8.94159862326326216608E+0001) then
 {$push}
 {$checkfpuexceptions on}
-       exit(huge_single*huge_single);
-{$pop}
-    temp:=exp(x);
-{$push}
-{$safefpuexceptions on}
-     cosh:=0.5*(temp+1.0/temp);
+     cosh:=cosh(Double(x));
 {$pop}
   end;
 
@@ -2195,11 +2276,14 @@ function cosh(x : Double) : Double;
   var
      temp : ValReal;
   begin
-     if (x>7.10475860073943942030E+0002) or (x<-7.10475860073943942030E+0002) then
+     x:=abs(x);
+     if x>HyperbolicOverflow then
 {$push}
 {$checkfpuexceptions on}
        exit(huge_double*huge_double);
 {$pop}
+     if x>20 then
+       exit(HalfExp(x));
      temp:=exp(x);
 {$push}
 {$safefpuexceptions on}
@@ -2218,53 +2302,43 @@ function cosh(x : Extended) : Extended;
   end;
 {$ENDIF}
 
-
 function sinh(x : Single) : Single;
-  var
-     temp : ValReal;
   begin
-     if x>8.94159862326326216608E+0001 then
 {$push}
 {$checkfpuexceptions on}
-       exit(huge_single*huge_single);
-{$pop}
-     if x<-8.94159862326326216608E+0001 then
-{$push}
-{$checkfpuexceptions on}
-       exit(-(huge_single*huge_single));
-{$pop}
-     temp:=exp(x);
-     { gives better behavior around zero, and in particular ensures that sinh(-0.0)=-0.0 }
-     if temp=1 then
-       exit(x);
-{$push}
-{$safefpuexceptions on}
-     sinh:=0.5*(temp-1.0/temp);
+     sinh:=sinh(Double(x));
 {$pop}
   end;
 
 
 function sinh(x : Double) : Double;
   var
-     temp : ValReal;
+     a,temp : Double;
   begin
-     if x>7.10475860073943942030E+0002 then
+     a:=abs(x);
+     if a<=1 then
+       begin
+         if a<1e-9 then
+           exit(x); { also -0.0 }
+         exit(x+SinhTail(x));
+       end;
+     if a>HyperbolicOverflow then
 {$push}
 {$checkfpuexceptions on}
-       exit(huge_double*huge_double);
+       exit(copysign(huge_double*huge_double,x));
 {$pop}
-     if x<-7.10475860073943942030E+0002 then
-{$push}
-{$checkfpuexceptions on}
-       exit(-(huge_double*huge_double));
-{$pop}
-     temp:=exp(x);
-     if temp=1 then
-       exit(x);
+     if a>20 then
+       result:=HalfExp(a)
+     else
+       begin
+         temp:=exp(a);
 {$push}
 {$safefpuexceptions on}
-     sinh:=0.5*(temp-1.0/temp);
+         result:=0.5*(temp-1.0/temp);
 {$pop}
+       end;
+     if x<0 then
+       result:=-result;
   end;
 
 
@@ -2280,70 +2354,33 @@ function sinh(x : Extended) : Extended;
   end;
 {$ENDIF}
 
-
 function tanh(x : Single) : Single;
-  var
-    tmp:ValReal;
   begin
-    if abs(x)>10 then
-      begin
-        result:=sign(x);
-        exit;
-      end;
-
-    if x < 0 then
-      begin
-        tmp:=exp(2*x);
-        if tmp=1 then
-          exit(x);
-{$push}
-{$safefpuexceptions on}
-        result:=(tmp-1)/(1+tmp)
-{$pop}
-      end
-    else
-      begin
-        tmp:=exp(-2*x);
-        if tmp=1 then
-          exit(x);
-{$push}
-{$safefpuexceptions on}
-        result:=(1-tmp)/(1+tmp)
-{$pop}
-      end;
+    tanh:=tanh(Double(x));
   end;
 
 
 function tanh(x : Double) : Double;
   var
-    tmp:ValReal;
+    a,tmp : Double;
   begin
-    if abs(x)>20 then
+    a:=abs(x);
+    if a<=1 then
       begin
-        result:=sign(x);
-        exit;
+        if a<1e-9 then
+          exit(x);
+        exit(x-TanhTail(x)/(1.0+CoshTail(x)));
       end;
+    if a>20 then
+      exit(sign(x));
 
-    if x < 0 then
-      begin
-        tmp:=exp(2*x);
-        if tmp=1 then
-          exit(x);
+    tmp:=exp(-2*a);
 {$push}
 {$safefpuexceptions on}
-        result:=(tmp-1)/(1+tmp)
+    result:=(1-tmp)/(1+tmp);
 {$pop}
-      end
-    else
-      begin
-        tmp:=exp(-2*x);
-        if tmp=1 then
-          exit(x);
-{$push}
-{$safefpuexceptions on}
-        result:=(1-tmp)/(1+tmp)
-{$pop}
-    end;
+    if x<0 then
+      result:=-result;
   end;
 
 
@@ -2375,31 +2412,29 @@ function tanh(x : Extended) : Extended;
   end;
 {$ENDIF}
 
-
 function SecH(const X: Single): Single;
-var
-  Ex: ValReal;
 begin
-  //https://en.wikipedia.org/wiki/Hyperbolic_functions#Definitions
-  //SecH = 2 / (e^X + e^-X)
-  Ex:=Exp(X);
-{$push}
-{$checkfpuexceptions on}
-{$safefpuexceptions on}
-  SecH:=2/(Ex+1/Ex);
-{$pop}
+  SecH:=SecH(Double(X));
 end;
 
 
 function SecH(const X: Double): Double;
 var
-  Ex: ValReal;
+  a, Ex: Double;
 begin
-  Ex:=Exp(X);
+  //https://en.wikipedia.org/wiki/Hyperbolic_functions#Definitions
+  //SecH = 2 / (e^X + e^-X)
+  a:=abs(X);
+  if a<=1 then
+    exit(1/(1+CoshTail(X)));
+  if a>20 then
+    exit(TwiceExpNegated(a));
+  Ex:=Exp(a);
 {$push}
-{$checkfpuexceptions on}
 {$safefpuexceptions on}
-  SecH:=2/(Ex+1/Ex);
+  { = r - r/(e^2a + 1) with r = 2*e^-a: the second part is small }
+  result:=2/Ex;
+  result:=result-result*(1/(Ex*Ex+1));
 {$pop}
 end;
 
@@ -2413,30 +2448,39 @@ begin
   SecH:=2/(Ex+1/Ex);
 end;
 {$ENDIF}
-
 function CscH(const X: Single): Single;
-var
-  Ex: ValReal;
 begin
-  //CscH = 2 / (e^X - e^-X)
-  Ex:=Exp(X);
 {$push}
 {$checkfpuexceptions on}
-{$safefpuexceptions on}
-  CscH:=2/(Ex-1/Ex);
+  CscH:=CscH(Double(X));
 {$pop}
 end;
 
 
 function CscH(const X: Double): Double;
 var
-  Ex: ValReal;
+  a, Ex: Double;
 begin
-  Ex:=Exp(X);
+  //CscH = 2 / (e^X - e^-X)
+  a:=abs(X);
 {$push}
 {$checkfpuexceptions on}
 {$safefpuexceptions on}
-  CscH:=2/(Ex-1/Ex);
+  if a<1e-9 then
+    exit(1/X);
+  if a<=1 then
+    exit(1/(X+SinhTail(X)));
+  if a>20 then
+    result:=TwiceExpNegated(a)
+  else
+    begin
+      Ex:=Exp(a);
+      { = r + r/(e^2a - 1) with r = 2*e^-a: the second part is small }
+      result:=2/Ex;
+      result:=result+result*(1/(Ex*Ex-1));
+    end;
+  if X<0 then
+    result:=-result;
 {$pop}
 end;
 
@@ -2450,58 +2494,32 @@ begin
   CscH:=2/(Ex-1/Ex);
 end;
 {$ENDIF}
-
 function CotH(const X: Single): Single;
-var
-  e2: ValReal;
 begin
-  if x < 0 then begin
-    e2:=exp(2*x);
-    if e2=1 then
-      exit(1/x);
 {$push}
 {$checkfpuexceptions on}
-{$safefpuexceptions on}
-    result:=(1+e2)/(e2-1)
+  CotH:=CotH(Double(X));
 {$pop}
-  end
-  else begin
-    e2:=exp(-2*x);
-    if e2=1 then
-      exit(1/x);
-{$push}
-{$checkfpuexceptions on}
-{$safefpuexceptions on}
-    result:=(1+e2)/(1-e2)
-{$pop}
-  end;
 end;
 
 
 function CotH(const X: Double): Double;
 var
-  e2: ValReal;
+  a, e2: Double;
 begin
-  if x < 0 then begin
-    e2:=exp(2*x);
-    if e2=1 then
-      exit(1/x);
+  a:=abs(X);
 {$push}
 {$checkfpuexceptions on}
 {$safefpuexceptions on}
-    result:=(1+e2)/(e2-1)
+  if a<1e-9 then
+    exit(1/X);
+  if a<=1 then
+    exit(1/X+TanhTail(X)/(X*(X+SinhTail(X))));
+  e2:=exp(-2*a);
+  result:=(1+e2)/(1-e2);
+  if X<0 then
+    result:=-result;
 {$pop}
-  end
-  else begin
-    e2:=exp(-2*x);
-    if e2=1 then
-      exit(1/x);
-{$push}
-{$checkfpuexceptions on}
-{$safefpuexceptions on}
-    result:=(1+e2)/(1-e2)
-{$pop}
-  end;
 end;
 
 
@@ -2524,7 +2542,6 @@ begin
   end;
 end;
 {$ENDIF}
-
 function arccosh(x : float) : float; inline;
   begin
      arccosh:=arcosh(x);
@@ -2627,7 +2644,7 @@ end;
 
 function ArcSecH(X : Single): Single;
 begin
-  ArcSecH:=lnxp1(sqrt((1.0-X)*(1.0+X)))-ln(X);
+  ArcSecH:=ArcSecH(Double(X));
 end;
 function ArcSecH(X : Double): Double;
 begin
@@ -2641,16 +2658,8 @@ end;
 {$ENDIF}
 
 function ArcCscH(X: Single): Single;
-var
-  R: Float;
 begin
-  if (X<>0.0) and (abs(X)<=1.0/MaxSingle) then
-    ArcCscH:=CopySign(ln(2.0)-ln(abs(X)),X)
-  else
-    begin
-      R:=1.0/X;
-      ArcCscH:=arsinh(R);
-    end;
+  ArcCscH:=ArcCscH(Double(X));
 end;
 function ArcCscH(X: Double): Double;
 var
@@ -2681,11 +2690,12 @@ end;
 
 function ArcCotH(X: Single): Single;
 begin
-  ArcCotH:=artanh(1.0/X);
+  ArcCotH:=ArcCotH(Double(X));
 end;
 function ArcCotH(X: Double): Double;
 begin
-  ArcCotH:=artanh(1.0/X);
+  { near 1, where the result grows, 1/X has lost what X-1 is; the subtraction is exact }
+  ArcCotH:=copysign(0.5*lnxp1(2.0/(abs(X)-1.0)),X);
 end;
 {$ifdef FPC_HAS_TYPE_EXTENDED}
 function ArcCotH(X: Extended): Extended;
