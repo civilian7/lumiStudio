@@ -205,6 +205,9 @@ type
     { on a window's overlay layer: the mouse goes to it (TWinControl.AddOverlay) }
     FOverlayHitTest: Boolean;
     FKeepsPlace: Boolean;
+    { how many focus events of this control are running, and whether it was freed in one of them }
+    FFocusEvents: Integer;
+    FFreedInEvent: Boolean;
     FContentScroll: TContentScroll;
     FLeft, FTop, FWidth, FHeight: Single;
     FVisible, FEnabled, FTabStop: Boolean;
@@ -229,6 +232,7 @@ type
     FTransitionKnown: Boolean;
     FTransitionFrom, FTransitionTo: TStyle;
     FTransitionStart: QWord;
+    procedure FocusEventDone;
     function CascadedStyle(const APart: string): TStyle;
     { AStyle's colors as the transition shows them at ANow; True while it runs }
     function BlendTransition(var AStyle: TStyle; ANow: QWord): Boolean;
@@ -445,6 +449,9 @@ type
     property AutomationProvider: IInterface read FAutomationProvider write FAutomationProvider;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    { freed by its own OnExit or OnEnter: the memory stays until the event returns, what overrides DoExit goes on with
+      this control after inherited }
+    procedure FreeInstance; override;
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Single); virtual;
     { the control whose place this one's Left and Top are for its user: itself - or, for a form that lives in a
       frame inside another window (an MDI child), that frame }
@@ -1051,6 +1058,22 @@ begin
     UIUnlock;
   end;
   inherited Destroy;
+end;
+
+procedure TControl.FreeInstance;
+begin
+  if FFocusEvents > 0 then
+    FFreedInEvent := True
+  else
+    inherited FreeInstance;
+end;
+
+{ last in the event: the memory of a control freed in it goes here }
+procedure TControl.FocusEventDone;
+begin
+  Dec(FFocusEvents);
+  if FFreedInEvent and (FFocusEvents = 0) then
+    FreeInstance;
 end;
 
 procedure TControl.SetParentComponent(AParent: TComponent);
@@ -1809,20 +1832,34 @@ function TControl.FocusWithoutTabStop: Boolean; begin Result := False; end;
 
 procedure TControl.EnteredMoved(AEntered: Boolean);
 begin
-  EnteredChanged(AEntered);
-  if AEntered and Assigned(FOnEnter) then
-    FOnEnter(Self)
-  else if not AEntered and Assigned(FOnExit) then
-    FOnExit(Self);
+  Inc(FFocusEvents);
+  try
+    EnteredChanged(AEntered);
+    if FFreedInEvent then
+      Exit;
+    if AEntered and Assigned(FOnEnter) then
+      FOnEnter(Self)
+    else if not AEntered and Assigned(FOnExit) then
+      FOnExit(Self);
+  finally
+    FocusEventDone;
+  end;
 end;
 
 procedure TControl.FocusMoved(AFocused: Boolean);
 begin
-  FocusChanged(AFocused);
-  if AFocused and Assigned(FOnEnter) then
-    FOnEnter(Self)
-  else if not AFocused and Assigned(FOnExit) then
-    FOnExit(Self);
+  Inc(FFocusEvents);
+  try
+    FocusChanged(AFocused);
+    if FFreedInEvent then
+      Exit;
+    if AFocused and Assigned(FOnEnter) then
+      FOnEnter(Self)
+    else if not AFocused and Assigned(FOnExit) then
+      FOnExit(Self);
+  finally
+    FocusEventDone;
+  end;
 end;
 
 procedure TControl.Click;
