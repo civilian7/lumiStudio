@@ -19,6 +19,8 @@ uses
   Vcl.Labels,
   Vcl.Panel,
   Vcl.TabControl,
+  Vcl.GridPanel,
+  Vcl.Workbench,
   Vcl.Forms;
 {$ENDREGION}
 
@@ -54,6 +56,9 @@ type
     procedure Tabs_ByTheMessage;
     procedure MoveWindowOrg_Moves;
     procedure ControlList_IsTold;
+    { CM_CONTROLCHANGE was sent by nobody: these two never heard of a child put in while designing (2026-12-27) }
+    procedure GridPanel_FollowsItsChildren;
+    procedure Workbench_FollowsItsPanels;
   end;
 
 implementation
@@ -89,6 +94,7 @@ type
   private
     FTold: string;
     procedure CMControlListChange(var Message: TCMControlListChange); message CM_CONTROLLISTCHANGE;
+    procedure CMControlChange(var Message: TCMControlChange); message CM_CONTROLCHANGE;
   end;
 
   { old code that handles WM_PAINT: the control paints, then something is drawn over it }
@@ -102,6 +108,11 @@ type
   protected
     procedure Paint; override;
     function PaintsWithGdi: Boolean; override;
+  end;
+
+  TDesigned = class(TForm)
+  public
+    procedure Design;
   end;
 
 function TNamedLabel.GetLabelText: string;
@@ -145,6 +156,12 @@ begin
     FTold := FTold + '+' + Message.Control.Name
   else
     FTold := FTold + '-';
+end;
+
+procedure TListPanel.CMControlChange(var Message: TCMControlChange);
+begin
+  inherited;
+  FTold := FTold + (if Message.Inserting then 'in ' else 'out ');
 end;
 
 function TPaintingControl.PaintsWithGdi: Boolean;
@@ -191,6 +208,11 @@ begin
   var Brush := CreateSolidBrush(ColorToRGB(clRed));
   Winapi.Windows.FillRect(Message.DC, Rect(0, 0, 10, 10), Brush);
   DeleteObject(Brush);
+end;
+
+procedure TDesigned.Design;
+begin
+  SetDesigning(True);
 end;
 
 procedure TOverriddenDrawTests.SetUp;
@@ -456,6 +478,56 @@ begin
   Chk.AreEqual(100, Points(Painting, clRed), 'and what the handler adds after it');
 end;
 
+procedure TOverriddenDrawTests.GridPanel_FollowsItsChildren;
+begin
+  var Form := TDesigned.CreateNew(nil);
+  try
+    Form.HandleNeeded;
+    var Grid := TGridPanel.Create(Form);
+    Grid.Parent := Form;
+    Form.Design;
+    var Child := TPanel.Create(Form);
+    Child.Name := 'Child';
+    Child.Parent := Grid;
+    Chk.AreEqual(1, Grid.ControlCollection.Count, 'an item for the child');
+    Chk.IsTrue(Grid.ControlCollection[0].Control = Child, 'its own');
+    Chk.AreEqual(-1, Grid.ControlCollection[0].Col, 'placed by the flow, as without an item');
+    Child.Parent := Form;
+    Chk.AreEqual(0, Grid.ControlCollection.Count, 'gone with the child');
+    Child.Parent := Grid;
+    Grid.ControlCollection[0].Col := 0;
+    Grid.ControlCollection[0].Row := 0;
+    Grid.ControlCollection[0].Caption := 'a cell';
+    Child.Free;
+    Chk.AreEqual(1, Grid.ControlCollection.Count, 'a cell with a text stays');
+    Chk.IsTrue(Grid.ControlCollection[0].Control = nil, 'without the control');
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TOverriddenDrawTests.Workbench_FollowsItsPanels;
+begin
+  var Form := TDesigned.CreateNew(nil);
+  try
+    Form.HandleNeeded;
+    var Bench := TWorkbench.Create(Form);
+    Bench.Parent := Form;
+    Bench.SetBounds(0, 0, 400, 300);
+    Form.Design;
+    var Panel := TWorkbenchPanel.Create(Form);
+    Panel.Parent := Bench;
+    Chk.IsTrue(Panel.Workbench = Bench, 'taken');
+    Panel.Parent := Form;
+    Chk.IsTrue(Panel.Workbench = nil, 'let go');
+    Panel.Parent := Bench;
+    Panel.Free;
+    Bench.Invalidate;
+  finally
+    Form.Free;
+  end;
+end;
+
 procedure TOverriddenDrawTests.DrawTab(Control: TCustomTabControl; TabIndex: Integer; const Rect: TRect; Active: Boolean);
 begin
   FTabs := FTabs + IntToStr(TabIndex) + (if Active then '*' else ' ');
@@ -522,9 +594,9 @@ begin
   var Child := TLabel.Create(FForm);
   Child.Name := 'Child1';
   Child.Parent := Panel;
-  Chk.AreEqual('+Child1', Panel.FTold, 'put in');
+  Chk.AreEqual('+Child1in ', Panel.FTold, 'put in');
   Child.Parent := FForm;
-  Chk.AreEqual('+Child1-', Panel.FTold, 'taken out');
+  Chk.AreEqual('+Child1in out -', Panel.FTold, 'taken out');
 end;
 
 initialization

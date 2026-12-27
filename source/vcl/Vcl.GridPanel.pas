@@ -2228,7 +2228,8 @@ end;
 
 procedure TCustomGridPanel.ChangeChild(AControl: TControl; AInserting: Boolean);
 begin
-  if not (csDesigning in ComponentState) or (csDestroying in ComponentState) then
+  { 읽는 중에 들어온 자식은 파일의 항목이 이름으로 찾는다(ResolvePlacements) — 여기서 더하면 항목이 둘이 된다. }
+  if not (csDesigning in ComponentState) or (ComponentState * [csLoading, csDestroying] <> []) then
   begin
     Exit;
   end;
@@ -2244,7 +2245,17 @@ begin
   end;
 
   var LItem := FControlCollection.FindByControl(AControl);
-  if Assigned(LItem) then
+  if not Assigned(LItem) then
+  begin
+    Exit;
+  end;
+
+  { 표의 칸은 컨트롤이 떠나도 남는다(Notification 과 같은 규칙) }
+  if LItem.HasCell then
+  begin
+    LItem.ReleaseControl;
+  end
+  else
   begin
     LItem.Free;
   end;

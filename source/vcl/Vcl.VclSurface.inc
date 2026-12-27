@@ -268,7 +268,7 @@
     function DoMouseWheelDown(Shift: TShiftState; MousePos: TPoint): Boolean; virtual;
     function DoMouseWheelUp(Shift: TShiftState; MousePos: TPoint): Boolean; virtual;
     procedure DoContextPopup(MousePos: TPoint; var Handled: Boolean); virtual;
-    { they send CM_CONTROLLISTCHANGE }
+    { they send CM_CONTROLLISTCHANGE and CM_CONTROLCHANGE }
     procedure ChildInserted(AChild: Vcl.Base.Controls.TControl); override;
     procedure ChildRemoved(AChild: Vcl.Base.Controls.TControl); override;
     procedure Paint; overload; virtual;
@@ -1427,14 +1427,20 @@ procedure CONTROL_SURFACE_CLASS.ChildInserted(AChild: Vcl.Base.Controls.TControl
 begin
   inherited;
   if not (csDestroying in ComponentState) then
+  begin
     Perform(CM_CONTROLLISTCHANGE, WPARAM(AChild), 1);
+    Perform(CM_CONTROLCHANGE, WPARAM(AChild), 1);
+  end;
 end;
 
 procedure CONTROL_SURFACE_CLASS.ChildRemoved(AChild: Vcl.Base.Controls.TControl);
 begin
   inherited;
   if not (csDestroying in ComponentState) then
+  begin
+    Perform(CM_CONTROLCHANGE, WPARAM(AChild), 0);
     Perform(CM_CONTROLLISTCHANGE, WPARAM(AChild), 0);
+  end;
 end;
 
 procedure CONTROL_SURFACE_CLASS.Paint;

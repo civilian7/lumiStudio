@@ -826,7 +826,7 @@ type
     Result: LRESULT;
   end;
 
-  { CM_CONTROLCHANGE: a child was inserted or removed }
+  { CM_CONTROLCHANGE: Control is among the children now (Inserting), or no longer - then it may be half destroyed }
   TCMControlChange = record
     Msg: Cardinal;
     MsgFiller: TDWordFiller;
