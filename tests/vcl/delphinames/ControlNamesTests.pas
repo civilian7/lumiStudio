@@ -97,6 +97,8 @@ type
     procedure PageTabs_HaveDelphisSizes;
     procedure GetSelText_IsWhatIsRead;
     procedure DoKeyDown_IsAsked;
+    { and the form's OnKeyDown set from outside was the platform's, which KeyPreview does not call }
+    procedure DoKeyDown_AfterTheFormsPreview;
     procedure PaintControls_DrawsTheChildren;
     procedure Transparent_IsTheGraphics;
     procedure AutoPopup_Off;
@@ -309,6 +311,20 @@ begin
   SendMessage(FForm.Handle, WM_KEYDOWN, VK_F3, 0);
   Chk.AreEqual(2, Edit.FAsked, 'another');
   Chk.AreEqual('control ', FTold, 'inherited calls OnKeyDown');
+end;
+
+procedure TControlNamesTests.DoKeyDown_AfterTheFormsPreview;
+begin
+  var Edit := TKeyEdit.Create(FForm);
+  Edit.Parent := FForm;
+  Edit.OnKeyDown := KeyWasPressed;
+  FForm.KeyPreview := True;
+  FForm.OnKeyDown := KeyWasPressed;
+  FForm.Show;
+  Edit.SetFocus;
+  SendMessage(FForm.Handle, WM_KEYDOWN, VK_F3, 0);
+  Chk.AreEqual('form control ', FTold, 'the form first, each once');
+  Chk.AreEqual(1, Edit.FAsked, 'once');
 end;
 
 procedure TControlNamesTests.PaintControls_DrawsTheChildren;

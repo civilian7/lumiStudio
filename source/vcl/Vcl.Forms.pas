@@ -832,6 +832,8 @@ type
     property OnMouseDown;
     property OnMouseUp;
     property OnMouseMove;
+    { KeyPreview 가 부르는 것. 바닥의 OnKeyDown 은 이름만 같고 폼이 먼저 보는 글쇠를 듣지 않는다 }
+    property OnKeyDown;
 
     /// <summary>
     ///   캡션바 설정 단추 팝업에 낼 절 — 테마·언어·환경설정. 기본은 셋 다. 빼면 그 절이 팝업에 나오지 않는다.
