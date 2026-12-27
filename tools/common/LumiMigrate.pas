@@ -181,8 +181,6 @@ type
     Added: TStringList;
     { a menu's items by their names, and the menu each is in }
     Items: TDictionary<string, string>;
-    { those with a Style }
-    Styled: TDictionary<string, Boolean>;
     { data sets in memory that were filled by a provider, and the query behind it }
     Queries: TDictionary<string, string>;
     constructor Create(const AClassName, ABase: string);
@@ -2251,11 +2249,7 @@ begin
   if FontLine > 0 then
     if FontStyle <> '' then Inc(Carried) else Inc(Dropped);
   if Style <> '' then
-  begin
     FLines.Add(Pad(AIndent) + 'Style = ' + Quote(Style));
-    if Assigned(Facts) then
-      Facts.Styled.AddOrSetValue(LowerCase(AObject.Name), True);
-  end;
 end;
 
 procedure TFormMigration.WriteChildren(AObject: TDfmObject; AIndent: Integer);
@@ -2559,7 +2553,6 @@ begin
   Classes := TDictionary<string, string>.Create;
   Items := TDictionary<string, string>.Create;
   Added := TStringList.Create;
-  Styled := TDictionary<string, Boolean>.Create;
   Queries := TDictionary<string, string>.Create;
 end;
 
@@ -2569,7 +2562,6 @@ begin
   Classes.Free;
   Items.Free;
   Added.Free;
-  Styled.Free;
   Queries.Free;
   inherited;
 end;

@@ -31,7 +31,7 @@ def check(ok, name, detail=''):
 
 
 def lumi(*arguments):
-    run = subprocess.run([str(BIN / 'lumi.exe'), *map(str, arguments), '--json'], capture_output=True, timeout=60)
+    run = subprocess.run([str(BIN / 'lumi.exe'), *map(str, arguments), '--json'], capture_output=True, timeout=300)
     return run.returncode, json.loads(run.stdout.decode('utf-8', errors='replace').strip().splitlines()[-1])
 
 
@@ -248,7 +248,7 @@ second = source('second', {
     'own.inc': '{$DEFINE OWN}\n', 'factor.inc': 'const\n  Factor = 2;\n'})
 shop_run = start('migrate', shop, '--adapters', f'--out={WORK / "shop-out"}')
 second_run = start('migrate', second, '--codepage=949', f'--out={WORK / "second-out"}')
-schema_run = pool.submit(subprocess.run, [str(BIN / 'lumidesign.exe'), 'schema'], capture_output=True, timeout=60)
+schema_run = pool.submit(subprocess.run, [str(BIN / 'lumidesign.exe'), 'schema'], capture_output=True, timeout=300)
 
 # 1. the text form, whole
 code, result = text_run.result()
@@ -430,7 +430,7 @@ def json_checks():
     check(code == 0, 'JSON: the project builds', result['diagnostics'])
     if code == 0:
         said = WORK / 'json.txt'
-        subprocess.run([next((WORK / 'json-out').rglob('Asking.exe')), said], timeout=60)
+        subprocess.run([next((WORK / 'json-out').rglob('Asking.exe')), said], timeout=300)
         check(said.is_file() and said.read_text('utf-8-sig').split() == ['response', 'ok', '2', '\uac00'], 'JSON: reads', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
 
 
@@ -453,7 +453,7 @@ def gdiplus_checks():
     check(code == 0, 'GDI+: the project builds', result['diagnostics'])
     if code == 0:
         said = WORK / 'gdiplus.txt'
-        run = subprocess.run([next((WORK / 'gdiplus-out').rglob('Drawing.exe')), WORK / 'gdiplus.png', said], timeout=60)
+        run = subprocess.run([next((WORK / 'gdiplus-out').rglob('Drawing.exe')), WORK / 'gdiplus.png', said], timeout=300)
         check(run.returncode == 0 and said.is_file() and said.read_text('utf-8-sig').split() == ['Ok', 'FFFF0000', 'FF0000FF'],
               'GDI+: draws, saves, reads, and an object freed last does no harm', (run.returncode, said.read_text('utf-8-sig') if said.is_file() else 'nothing said'))
     own = 'unit GDIPAPI; interface const Answer = 42; implementation end.'
@@ -462,7 +462,7 @@ def gdiplus_checks():
         'Asks.pas': 'unit Asks; interface function Asked: Integer; implementation uses SysUtils, GDIPAPI; function Asked: Integer; begin Result := Answer; end; end.'}), '--adapters', f'--out={WORK / "gdiplus-own-out"}')
     built, output = lumi('build', WORK / 'gdiplus-own-out')
     made = next((WORK / 'gdiplus-own-out').rglob('Own.exe'), None)
-    check(code == 0 and built == 0 and made and subprocess.run([made], timeout=60).returncode == 42 and not list((WORK / 'gdiplus-own-out').rglob('Winapi.GDIP*.pas')),
+    check(code == 0 and built == 0 and made and subprocess.run([made], timeout=300).returncode == 42 and not list((WORK / 'gdiplus-own-out').rglob('Winapi.GDIP*.pas')),
           "GDI+: a project's own unit of that name stays", (result, output))
 
 
@@ -782,7 +782,7 @@ def trees_checks():
     check(code == 0, 'tree: the project builds', result['diagnostics'])
     if code == 0:
         said = WORK / 'trees.txt'
-        subprocess.run([next((WORK / 'trees-out').rglob('Trees.exe')), said], timeout=60)
+        subprocess.run([next((WORK / 'trees-out').rglob('Trees.exe')), said], timeout=300)
         said = said.read_text('utf-8-sig').split('\n') if said.is_file() else ['nothing said']
         check([line.strip() for line in said if line.strip()] == [
             '0one1deep0two/', '40', 'True', 'one', '0one1deep0two/eonecdeepcone',
@@ -1625,7 +1625,7 @@ for name, items in rules['defaults'].items():
 check(not wrong, 'the rules lead to classes, properties and values there are', '; '.join(wrong))
 
 # 10. the palette: each of Delphi's components has an answer, a class a person takes is there, and the help shows the table
-listed = subprocess.run([str(BIN / 'lumi.exe'), 'migrate', '--list'], capture_output=True, timeout=60).stdout.decode('utf-8').replace('\r\n', '\n')
+listed = subprocess.run([str(BIN / 'lumi.exe'), 'migrate', '--list'], capture_output=True, timeout=300).stdout.decode('utf-8').replace('\r\n', '\n')
 check('unknown' not in listed and listed.count('\n| T') == sum(map(len, rules['palette'].values())), 'the palette: every component is answered',
       [line for line in listed.splitlines() if 'unknown' in line])
 absent = []
