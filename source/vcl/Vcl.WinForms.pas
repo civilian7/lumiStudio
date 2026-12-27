@@ -858,7 +858,11 @@ begin
   if (FPopupMode = pmExplicit) and Assigned(FPopupParent) then
     AParams.Owner := FPopupParent.Handle
   else if FPopupMode = pmAuto then
-    AParams.Owner := GetActiveWindow;
+  begin
+    AParams.Owner := DialogOwnerWindow;
+    if HWND(AParams.Owner) = Handle then
+      AParams.Owner := 0;
+  end;
   Params := Default(TCreateParams);
   Params.Style := AParams.Style;
   Params.ExStyle := AParams.ExStyle;
@@ -2092,7 +2096,7 @@ end;
 
 function TApplicationHelper.MessageBox(Text, Caption: PChar; Flags: Longint): Integer;
 begin
-  var Owner := GetActiveWindow;
+  var Owner := DialogOwnerWindow;
   ModalStarted;
   try
     Result := MessageBoxW(Owner, Text, Caption, Flags);

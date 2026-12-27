@@ -263,6 +263,8 @@ type
     { a sizable modal form belonged to no window, a dialog over one to the main form: once closed, the main form was in
       front of the dialog that had opened it (2026-12-26) }
     procedure Modal_BelongsToTheWindowItOpensFrom;
+    procedure Modal_OverAFormThatStaysOnTop;
+    procedure Modal_WhileAnotherProgramIsInFront;
     procedure Modal_StaysWhenItsOwnerGoes;
     { ShowActivated False: the active window stays the active one; the first focus comes with the activation (2026-12-24) }
     procedure Form_ShownWithoutActivating;
@@ -4136,6 +4138,141 @@ function WindowsInFront: string;
 
 begin
   Result := Format(' (active %s, foreground %s)', [Named(GetActiveWindow), Named(GetForegroundWindow)]);
+end;
+
+{ no window of the program is active, as while another program is in front; ALast is the one the user was last in }
+procedure LeaveProgram(ALast: TForm);
+begin
+  var Gone := TForm.CreateNew(nil);
+  Gone.Show;
+  SetActiveWindow(Gone.Handle);
+  var Others := DisableTaskWindows(Gone.Handle);
+  Gone.Free;
+  { while it is disabled: it does not take the focus then }
+  SendMessage(ALast.Handle, WM_ACTIVATE, WA_ACTIVE, 0);
+  EnableTaskWindows(Others);
+end;
+
+procedure TControlsTests.Modal_OverAFormThatStaysOnTop;
+begin
+  { a form gets its owner when it is shown: Windows leaves it under one that stays on top, seen by nobody }
+  var Under := autofree TForm.CreateNew(nil);
+  Under.SetBounds(0, 0, 100, 100);
+  Under.Show;
+  for var Kind := 0 to 3 do
+  begin
+    var What := Format('case %d: ', [Kind]);
+    var Back := TForm.CreateNew(nil);
+    var Shown: TCustomForm;
+    if Odd(Kind) then
+      Shown := TDialog.CreateNew(nil)
+    else
+      Shown := TForm.CreateNew(nil);
+    try
+      if Kind > 1 then
+        Shown.HandleNeeded;
+      Back.SetBounds(0, 0, 500, 400);
+      Shown.SetBounds(20, 20, 300, 200);
+      Back.FormStyle := fsStayOnTop;
+      Back.Show;
+      SetActiveWindow(Back.Handle);
+      var Over := False;
+      var Steps := autofree TStepper.Create([
+        procedure
+        begin
+          Over := IsAbove(Shown.Handle, Back.Handle);
+          Shown.ModalResult := mrOk;
+        end]);
+      Chk.AreEqual(Integer(mrOk), Shown.ShowModal, What + 'it ends');
+      Chk.IsTrue(Over, What + 'over the one it belongs to');
+      Chk.IsTrue(GetWindowLongPtr(Back.Handle, GWL_EXSTYLE) and WS_EX_TOPMOST <> 0, What + 'that one stays on top');
+      if GetWindow(Shown.Handle, GW_OWNER) = 0 then
+        Chk.IsTrue(GetWindowLongPtr(Shown.Handle, GWL_EXSTYLE) and WS_EX_TOPMOST = 0, What + 'it does not, afterwards');
+    finally
+      Shown.Free;
+      Back.Free;
+    end;
+  end;
+end;
+
+function FindMessageBox(AWindow: HWND; AParam: LPARAM): BOOL; stdcall;
+begin
+  var Name: array[0..31] of WideChar;
+  GetClassNameW(AWindow, Name, Length(Name));
+  Result := string(PWideChar(@Name[0])) <> '#32770';
+  if not Result then
+    PHandle(AParam)^ := AWindow;
+end;
+
+procedure TControlsTests.Modal_WhileAnotherProgramIsInFront;
+begin
+  { no window of ours is active then: a dialog still belongs to one, or it goes behind it }
+  var Back := TForm.CreateNew(nil);
+  var Side := TForm.CreateNew(nil);
+  try
+    Back.SetBounds(0, 0, 500, 400);
+    Side.SetBounds(100, 100, 500, 400);
+    Side.Show;
+    Back.Show;
+    for var Kind := 0 to 3 do
+    begin
+      var What := Format('case %d: ', [Kind]);
+      var Shown: TCustomForm;
+      if Odd(Kind) then
+        Shown := TDialog.CreateNew(nil)
+      else
+        Shown := TForm.CreateNew(nil);
+      try
+        if Kind > 1 then
+          Shown.HandleNeeded;
+        LeaveProgram(Side);
+        Chk.IsTrue(GetActiveWindow = 0, What + 'none is active' + WindowsInFront);
+        Chk.IsTrue(LastActiveWindow = Side.Handle, What + 'the last one');
+        { the second time right after the first, as two errors in a row }
+        for var Turn := 1 to 2 do
+        begin
+          var Owner: HWND := 0;
+          var Over := False;
+          var Steps := autofree TStepper.Create([
+            procedure
+            begin
+              Owner := GetWindow(Shown.Handle, GW_OWNER);
+              Over := IsAbove(Shown.Handle, Side.Handle);
+              Shown.ModalResult := mrOk;
+            end]);
+          Shown.ShowModal;
+          Chk.IsTrue(Owner = Side.Handle, What + Format('belongs to the last one, %d', [Turn]));
+          Chk.IsTrue(Over, What + Format('over it, %d', [Turn]));
+        end;
+      finally
+        Shown.Free;
+      end;
+    end;
+
+    LeaveProgram(Side);
+    var BoxOwner: HWND := 0;
+    var StillUsable := True;
+    var Steps := autofree TStepper.Create([
+      procedure
+      begin
+        var Box: HWND := 0;
+        EnumThreadWindows(GetCurrentThreadId, @FindMessageBox, LPARAM(@Box));
+        BoxOwner := GetWindow(Box, GW_OWNER);
+        StillUsable := IsWindowEnabled(Side.Handle);
+        EndDialog(Box, IDOK);
+      end]);
+    Application.MessageBox('text', 'title', MB_OK);
+    Chk.IsTrue(BoxOwner = Side.Handle, 'the message box too');
+    Chk.IsFalse(StillUsable, 'which is not to be used meanwhile');
+
+    { minimized, it would take the dialog off the screen with it }
+    LeaveProgram(Side);
+    ShowWindow(Side.Handle, SW_SHOWMINNOACTIVE);
+    Chk.IsTrue(DialogOwnerWindow = Back.Handle, 'not a minimized one');
+  finally
+    Side.Free;
+    Back.Free;
+  end;
 end;
 
 procedure TControlsTests.Modal_BelongsToTheWindowItOpensFrom;

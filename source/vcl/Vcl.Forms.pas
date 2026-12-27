@@ -1822,6 +1822,13 @@ end;
 function DefaultActiveHostWindow: TCustomWinForm;
 begin
   var LForm := Screen.ActiveWinForm;
+  // 다른 프로그램이 앞에 있으면 활성 창이 없다 — 사용자가 마지막에 있던 창을 고른다.
+  if not Assigned(LForm) then
+  begin
+    var LLast := FormOfWindow(DialogOwnerWindow);
+    LForm := if LLast is TCustomWinForm then TCustomWinForm(LLast) else nil;
+  end;
+
   if Assigned(LForm) then
   begin
     LForm := Vcl.WinForms.GetParentForm(LForm, True);

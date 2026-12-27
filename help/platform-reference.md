@@ -362,6 +362,13 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   `ModalStarted` / `ModalFinished` around a dialog of another library's count it
   too; `ModalLevel` is how many are open. A form's `Monitor` is the monitor it is
   on, before it has a window the one it will open on.
+- **The window a dialog belongs to**: a modal form, a message box and a file
+  dialog belong to the active window and stand over it, also when that one stays
+  on top. While another program is in front none is active: the innermost modal
+  form, else the window the user was last in, else the main form. A minimized
+  window is passed by. `DialogOwnerWindow` gives it for a dialog of Windows' or
+  another library's (`GetActiveWindow` is 0 then, and a dialog of no window goes
+  behind the program's).
 - **Administrator rights**: `IsElevated`, `RegisterElevatedTask`,
   `RunElevated` (the same executable, elevated, runs only that task; the UI
   keeps painting; `EElevationCancelled` when the user says no).
