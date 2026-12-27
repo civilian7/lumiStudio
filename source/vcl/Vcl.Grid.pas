@@ -814,9 +814,36 @@ type
     CommitOnPick: Boolean;
     Increment: Double;
     LookupList: TStrings;
+    { 앱이 정한 쪽만 범위다. 정하지 않은 쪽의 MinValue·MaxValue 는 뜻이 없다 }
+    HasMaxValue: Boolean;
+    HasMinValue: Boolean;
     MaxValue: Double;
     MinValue: Double;
     PickList: TStrings;
+  end;
+
+  /// <summary>컬럼(행)의 <c>MinValue</c>·<c>MaxValue</c> 와, 그것을 앱이 정했는지.</summary>
+  /// <remarks>
+  ///   주의: 정하지 않아도 0 과 100 으로 읽힌다(진행 막대가 그리는 범위). 그 수로 친 값을 막으면 정한 적 없는 한계가
+  ///   값을 바꾸므로, 숫자 편집기는 정한 쪽만 본다.
+  /// </remarks>
+  TCellLimits = record
+  private
+    FMax: Double;
+    FMaxGiven: Boolean;
+    FMin: Double;
+    FMinGiven: Boolean;
+    procedure SetMax(AValue: Double);
+    procedure SetMin(AValue: Double);
+  public
+    /// <summary>정하지 않은 0..100 으로 되돌린다.</summary>
+    procedure Reset;
+    /// <summary>편집기가 볼 범위를 적는다. 둘이 같으면 범위가 없다.</summary>
+    procedure PutInto(var AContext: TInplaceEditContext);
+    property Max: Double read FMax write SetMax;
+    property MaxGiven: Boolean read FMaxGiven;
+    property Min: Double read FMin write SetMin;
+    property MinGiven: Boolean read FMinGiven;
   end;
 
   /// <summary>셀 툴팁을 언제 낼지.</summary>
@@ -894,9 +921,14 @@ type
     FWidth: Integer;
     FButtonCaption: string;
     FIncrement: Double;
-    FMaxValue: Double;
-    FMinValue: Double;
+    FLimits: TCellLimits;
 
+    function  GetMaxValue: Double;
+    function  GetMinValue: Double;
+    function  IsMaxValueStored: Boolean;
+    function  IsMinValueStored: Boolean;
+    procedure SetMaxValue(AValue: Double);
+    procedure SetMinValue(AValue: Double);
     procedure SetLookupList(AValue: TStrings);
     procedure SetSubTextColor(AValue: TColor);
     procedure SetSubTextColumn(AValue: Integer);
@@ -1261,11 +1293,15 @@ type
     /// <summary>
     ///   ekSpin/ekProgress 최댓값 (기본: 100)
     /// </summary>
-    property MaxValue: Double read FMaxValue write FMaxValue;
+    /// <remarks>
+    ///   ekSpin 은 정한 때에만 막습니다. 넘는 수를 치면 셀이 열린 채 까닭을 보입니다. 정하지 않으면 필드의 범위를 따르고, 그것도 없으면
+    ///   범위가 없습니다. <c>MinValue</c> 와 같은 수로 정하면 범위가 없습니다. ekProgress 는 정하지 않아도 0..100 입니다.
+    /// </remarks>
+    property MaxValue: Double read GetMaxValue write SetMaxValue stored IsMaxValueStored;
     /// <summary>
-    ///   ekSpin/ekProgress 최솟값 (기본: 0)
+    ///   ekSpin/ekProgress 최솟값 (기본: 0). ekSpin 은 정한 때에만 막습니다(<see cref="MaxValue"/> 참조).
     /// </summary>
-    property MinValue: Double read FMinValue write FMinValue;
+    property MinValue: Double read GetMinValue write SetMinValue stored IsMinValueStored;
   end;
 
   /// <summary>
@@ -2930,6 +2966,8 @@ type
     procedure TakeGridKey(var Key: Word; Shift: TShiftState); virtual;
     /// <summary>실수(<c>Double</c>) 필드를 보이는 열인지. 그러면 합계와 표시 서식도 실수로 한다.</summary>
     function IsRealColumn(ACol: Integer): Boolean; virtual;
+    { 이 열의 셀을 여는 편집기에 줄 것. 데이터 그리드는 필드의 범위를 더한다 }
+    function EditContext(ACol: Integer): TInplaceEditContext; virtual;
     /// <summary>열이 수나 날짜의 필드를 보이면 그 종류. 그러면 정렬, 필터, 복사, 내보내기는 칸의 글이 아니라 값으로 한다.</summary>
     /// <param name="ACol">열.</param>
     /// <returns><c>gvkText</c>(기본)면 칸의 글이 곧 값이다. 앱이 글을 정하는 열도 그렇다.</returns>
@@ -5358,6 +5396,38 @@ end;
 {$ENDREGION}
 
 {$REGION 'TGridColumn'}
+{ TCellLimits }
+
+procedure TCellLimits.Reset;
+begin
+  FMin := 0;
+  FMax := 100;
+  FMinGiven := False;
+  FMaxGiven := False;
+end;
+
+procedure TCellLimits.SetMax(AValue: Double);
+begin
+  FMax := AValue;
+  FMaxGiven := True;
+end;
+
+procedure TCellLimits.SetMin(AValue: Double);
+begin
+  FMin := AValue;
+  FMinGiven := True;
+end;
+
+procedure TCellLimits.PutInto(var AContext: TInplaceEditContext);
+begin
+  { 이 라이브러리의 다른 범위처럼 둘이 같으면(0 과 0) 범위가 없다. 최솟값만 100 으로 정한 것은 그것과 다르다. }
+  var LNone := FMaxGiven and (FMin = FMax);
+  AContext.HasMaxValue := FMaxGiven and not LNone;
+  AContext.HasMinValue := FMinGiven and not LNone;
+  AContext.MaxValue := FMax;
+  AContext.MinValue := FMin;
+end;
+
 constructor TGridColumn.Create(ACollection: TCollection);
 begin
   inherited Create(ACollection);
@@ -5397,8 +5467,7 @@ begin
   FWidth := 100;
   FButtonCaption := '...';
   FIncrement := 1;
-  FMaxValue := 100;
-  FMinValue := 0;
+  FLimits.Reset;
 end;
 
 destructor TGridColumn.Destroy;
@@ -5527,8 +5596,7 @@ begin
     FWidth := LSrc.FWidth;
     FButtonCaption := LSrc.FButtonCaption;
     FIncrement := LSrc.FIncrement;
-    FMaxValue := LSrc.FMaxValue;
-    FMinValue := LSrc.FMinValue;
+    FLimits := LSrc.FLimits;
 
     { 주의: 룩업 설정도 함께 옮긴다 — 빠뜨리면 컬럼을 복사한 그리드에서 코드가 그대로 보인다.
       공급원(LookupCursor·필드명)까지 옮기고 적재 상태는 되돌린다 — 목록은 복사본이
@@ -5558,9 +5626,38 @@ begin
   Result.CommitOnPick := FCommitOnPick;
   Result.Increment := FIncrement;
   Result.LookupList := FLookupList;
-  Result.MaxValue := FMaxValue;
-  Result.MinValue := FMinValue;
+  FLimits.PutInto(Result);
   Result.PickList := FPickList;
+end;
+
+function TGridColumn.GetMaxValue: Double;
+begin
+  Result := FLimits.Max;
+end;
+
+function TGridColumn.GetMinValue: Double;
+begin
+  Result := FLimits.Min;
+end;
+
+function TGridColumn.IsMaxValueStored: Boolean;
+begin
+  Result := FLimits.MaxGiven;
+end;
+
+function TGridColumn.IsMinValueStored: Boolean;
+begin
+  Result := FLimits.MinGiven;
+end;
+
+procedure TGridColumn.SetMaxValue(AValue: Double);
+begin
+  FLimits.Max := AValue;
+end;
+
+procedure TGridColumn.SetMinValue(AValue: Double);
+begin
+  FLimits.Min := AValue;
 end;
 
 function TGridColumn.GetDisplayName: string;
@@ -7393,6 +7490,11 @@ begin
   begin
     Inc(ATotal.Unread);
   end;
+end;
+
+function TCustomGrid.EditContext(ACol: Integer): TInplaceEditContext;
+begin
+  Result := FColumns[ACol].ToEditContext;
 end;
 
 function TCustomGrid.IsRealColumn(ACol: Integer): Boolean;
@@ -24234,7 +24336,7 @@ begin
   end;
 
   FActiveEditor := LEditor;
-  FActiveEditor.Activate(LRect, FColumns[FCol].ToEditContext, LEditorText);
+  FActiveEditor.Activate(LRect, EditContext(FCol), LEditorText);
 
   var LInitialAccepted := False;
   FEditInitialValue := FActiveEditor.GetValue(LInitialAccepted);

@@ -204,6 +204,7 @@ type
   ///   스핀 편집기 를 <c>DataSource</c>/<c>DataField</c> 에 묶은 판. 현재 레코드의 값을
   ///   읽고 쓰며, 편집하면 데이터셋이 <c>Edit</c> 상태로 들어갑니다.
   /// </summary>
+  /// <remarks><c>Min</c>·<c>Max</c> 는 정한 쪽만 값을 막습니다. 정하지 않으면 범위가 없습니다.</remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBSpinEdit = class(TSpinEdit)
   strict private
@@ -227,6 +228,8 @@ type
   protected
     procedure DoChange; override;
     procedure DoExit; override;
+    { 정하지 않은 0..100 으로 레코드의 값을 자르지 않는다 }
+    function  HasDefaultLimits: Boolean; override;
     procedure FinishInput; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
@@ -1495,6 +1498,11 @@ begin
   begin
     FLink.FinishEdit;
   end;
+end;
+
+function TDBSpinEdit.HasDefaultLimits: Boolean;
+begin
+  Result := False;
 end;
 
 function TDBSpinEdit.IsBlank: Boolean;

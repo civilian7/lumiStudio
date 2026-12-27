@@ -957,6 +957,10 @@ type
 function ReadTypedNumber(const AText: string; APlaces: Integer; out AValue: TDecimal; out AError: string): Boolean;
 /// <summary>소수가 자릿수보다 많을 때 보이는 까닭.</summary>
 function TooManyDecimals(APlaces: Integer): string;
+/// <summary>수가 범위를 벗어났을 때 보이는 까닭. 정해지지 않은 쪽은 빈 글입니다.</summary>
+function OutsideRange(const AMin, AMax: string): string;
+/// <summary>칸이 담는 자릿수보다 많은 숫자를 쳤을 때 보이는 까닭.</summary>
+function TooManyDigits(ADigits: Integer): string;
 
 implementation
 
@@ -3916,6 +3920,28 @@ function TooManyDecimals(APlaces: Integer): string;
 begin
   Result := if APlaces <= 0 then SLangDef('input.whole', '정수로 입력하십시오.')
     else Format(SLangDef('input.decimals', '소수는 %d자리까지 입력하십시오.'), [APlaces]);
+end;
+
+function OutsideRange(const AMin, AMax: string): string;
+begin
+  if (AMin <> '') and (AMax <> '') then
+  begin
+    Result := Format(SLangDef('input.range', '%s 이상 %s 이하로 입력하십시오.'), [AMin, AMax]);
+  end
+  else
+  if AMin <> '' then
+  begin
+    Result := Format(SLangDef('input.range.min', '%s 이상으로 입력하십시오.'), [AMin]);
+  end
+  else
+  begin
+    Result := Format(SLangDef('input.range.max', '%s 이하로 입력하십시오.'), [AMax]);
+  end;
+end;
+
+function TooManyDigits(ADigits: Integer): string;
+begin
+  Result := Format(SLangDef('input.digits', '숫자는 %d자리까지 입력하십시오.'), [ADigits]);
 end;
 
 function ReadTypedNumber(const AText: string; APlaces: Integer; out AValue: TDecimal; out AError: string): Boolean;

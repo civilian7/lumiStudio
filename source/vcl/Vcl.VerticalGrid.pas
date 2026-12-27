@@ -83,12 +83,17 @@ type
     FHeight: Integer;
     FIncrement: Double;
     FLookupList: TStrings;
-    FMaxValue: Double;
-    FMinValue: Double;
+    FLimits: TCellLimits;
     FPickList: TStrings;
     FReadOnly: Boolean;
     FTitle: string;
     FVisible: Boolean;
+    function  GetMaxValue: Double;
+    function  GetMinValue: Double;
+    function  IsMaxValueStored: Boolean;
+    function  IsMinValueStored: Boolean;
+    procedure SetMaxValue(AValue: Double);
+    procedure SetMinValue(AValue: Double);
     procedure SetCategory(const AValue: string);
     procedure SetDisplayFormat(const AValue: string);
     procedure SetHeight(AValue: Integer);
@@ -129,10 +134,10 @@ type
     property Increment: Double read FIncrement write FIncrement;
     /// <summary>저장값 → 표시값 대응표(<c>코드=명칭</c> 한 줄에 하나).</summary>
     property LookupList: TStrings read FLookupList write SetLookupList;
-    /// <summary>ekSpin 최댓값.</summary>
-    property MaxValue: Double read FMaxValue write FMaxValue;
-    /// <summary>ekSpin 최솟값.</summary>
-    property MinValue: Double read FMinValue write FMinValue;
+    /// <summary>ekSpin 최댓값. 정한 때에만 막는다(<see cref="TGridColumn.MaxValue"/> 와 같다).</summary>
+    property MaxValue: Double read GetMaxValue write SetMaxValue stored IsMaxValueStored;
+    /// <summary>ekSpin 최솟값. 정한 때에만 막는다.</summary>
+    property MinValue: Double read GetMinValue write SetMinValue stored IsMinValueStored;
     /// <summary>ekCombo/ekDropDown 선택 목록.</summary>
     property PickList: TStrings read FPickList write SetPickList;
     /// <summary>편집 금지 여부.</summary>
@@ -244,6 +249,8 @@ type
     procedure SetShowRecordHeader(AValue: Boolean);
     function  IsRowsStored: Boolean;
   protected
+    { 이 행의 셀을 여는 편집기에 줄 것. 데이터 그리드는 필드의 범위를 더한다 }
+    function  EditContext(ARow: Integer): TInplaceEditContext; virtual;
     /// <summary>디자인 중 그 점의 행.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     /// <summary>96DPI 논리값을 현재 DPI 로 스케일한다.</summary>
@@ -602,8 +609,7 @@ begin
   FHeight := 0;
   FIncrement := 1;
   FLookupList := TStringList.Create;
-  FMaxValue := 100;
-  FMinValue := 0;
+  FLimits.Reset;
   FPickList := TStringList.Create;
   FVisible := True;
 end;
@@ -632,8 +638,7 @@ begin
     FHeight := LSrc.FHeight;
     FIncrement := LSrc.FIncrement;
     FLookupList.Assign(LSrc.FLookupList);
-    FMaxValue := LSrc.FMaxValue;
-    FMinValue := LSrc.FMinValue;
+    FLimits := LSrc.FLimits;
     FPickList.Assign(LSrc.FPickList);
     FReadOnly := LSrc.FReadOnly;
     FTitle := LSrc.FTitle;
@@ -668,9 +673,38 @@ begin
   Result.EditorKind := FEditorKind;
   Result.Increment := FIncrement;
   Result.LookupList := FLookupList;
-  Result.MaxValue := FMaxValue;
-  Result.MinValue := FMinValue;
+  FLimits.PutInto(Result);
   Result.PickList := FPickList;
+end;
+
+function TVertGridRow.GetMaxValue: Double;
+begin
+  Result := FLimits.Max;
+end;
+
+function TVertGridRow.GetMinValue: Double;
+begin
+  Result := FLimits.Min;
+end;
+
+function TVertGridRow.IsMaxValueStored: Boolean;
+begin
+  Result := FLimits.MaxGiven;
+end;
+
+function TVertGridRow.IsMinValueStored: Boolean;
+begin
+  Result := FLimits.MinGiven;
+end;
+
+procedure TVertGridRow.SetMaxValue(AValue: Double);
+begin
+  FLimits.Max := AValue;
+end;
+
+procedure TVertGridRow.SetMinValue(AValue: Double);
+begin
+  FLimits.Min := AValue;
 end;
 
 procedure TVertGridRow.SetCategory(const AValue: string);
@@ -1267,6 +1301,11 @@ begin
   Result := FActiveEditor <> nil;
 end;
 
+function TCustomVerticalGrid.EditContext(ARow: Integer): TInplaceEditContext;
+begin
+  Result := RowAt(ARow).ToEditContext;
+end;
+
 function TCustomVerticalGrid.BeginEdit(ARow, ARecord: Integer): Boolean;
 begin
   Result := False;
@@ -1308,7 +1347,7 @@ begin
   FEditRecord := ARecord;
 
   // 룩업 행은 저장값(코드)이 아니라 명칭으로 편집한다 — 목록에도 명칭이 뜬다.
-  FActiveEditor.Activate(LRect, LRow.ToEditContext, LookupDisplayOf(LRow, GetCellText(ARow, ARecord)));
+  FActiveEditor.Activate(LRect, EditContext(ARow), LookupDisplayOf(LRow, GetCellText(ARow, ARecord)));
   var LAccepted := False;
   FEditInitial := FActiveEditor.GetValue(LAccepted);
   FActiveEditor.PostActivate;

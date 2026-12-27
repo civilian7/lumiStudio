@@ -10,6 +10,7 @@ uses
   LumiTests,
   DatePickerKeyTests,
   CellEditorKeyTests,
+  CellLimitTests,
   SearchTagKeyTests,
   FormKeyTests,
   KeyEntryTests,

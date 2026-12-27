@@ -1457,8 +1457,8 @@ begin
     var LPoint := LNumber.LastIndexOfAny(['.', FormatSettings.DecimalSeparator]);
     { 기본 범위(0..100)로 값이 잘리지 않게 넓혀 둔다. 좁히는 것은 OnCreateEditor 의 몫이다. }
     TSpinEdit(AEditor).DecimalPlaces := LNumber.Length - LPoint - 1;
-    TSpinEdit(AEditor).Min := -MaxInt;
-    TSpinEdit(AEditor).Max := MaxInt;
+    TSpinEdit(AEditor).Min := -MaxDouble;
+    TSpinEdit(AEditor).Max := MaxDouble;
     TSpinEdit(AEditor).Value := LValue.ToDouble;
   end
   else

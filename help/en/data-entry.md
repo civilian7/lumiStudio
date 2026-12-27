@@ -308,6 +308,8 @@ Grid1.Columns[3].DisplayFormat := '#,##0.00';   // up to two decimals
 - A wrong expression or a number with too many decimals stays open and says why, even when another cell is clicked. Esc drops it.
 - `MinValue` and `MaxValue` are not used; check a range in `OnValidateEdit`.
 
+A column of a whole-number field is edited in a cell with up and down buttons (`ekSpin`). `MinValue` and `MaxValue` of the column, or else of the field, hold only when they were set: a number beyond them stays open and says why, and the buttons stop there. Nothing is limited otherwise, although `MaxValue` reads 100 when it was not set. The rows of `TDBVerticalGrid` do the same.
+
 The sum, average, maximum and minimum of the footer and of groups count a text such as `1,234` as 1,234; so do sorting, conditional formats and progress cells. The footer is that of all rows, with groups collapsed too. Text in a number column that is no number is left out of these, and sorts after the numbers. `FooterUnreadCount` is the number of cells left out; empty cells are not counted.
 
 ```pascal
