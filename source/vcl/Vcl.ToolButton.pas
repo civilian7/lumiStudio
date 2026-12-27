@@ -51,6 +51,10 @@ type
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure DrawGlyph(const AContent: TRect; AFg: TColor);
     function  DropWidth: Integer;
+    { between the picture and the caption, 96 to the inch: Spacing, and what this button's own gap has more }
+    function  CaptionGap: Integer;
+    { Margin holds the content at the left edge; without it the middle }
+    function  ContentAlignment: TAlignment;
     function  GetToolIcon: string;
     procedure SetAutoFit(AValue: Boolean);
     procedure SetDropdownMenu(AValue: TPopupMenu);
@@ -118,6 +122,16 @@ end;
 function TToolButton.DropWidth: Integer;
 begin
   Result := Sc(CDropWidth);
+end;
+
+function TToolButton.CaptionGap: Integer;
+begin
+  Result := (if Spacing < 0 then SPEED_SPACING_DEFAULT else Spacing) + CPictureGap - SPEED_SPACING_DEFAULT;
+end;
+
+function TToolButton.ContentAlignment: TAlignment;
+begin
+  Result := if Margin < 0 then taCenter else taLeftJustify;
 end;
 
 procedure TToolButton.FitWidth;
@@ -189,9 +203,11 @@ end;
 procedure TToolButton.DrawGlyph(const AContent: TRect; AFg: TColor);
 begin
   var LPicture := GlyphPicture;
-  var LGap := if Caption <> '' then Sc(CPictureGap) else 0;
+  var LGap := if Caption <> '' then Sc(CaptionGap) else 0;
   var LCaptionWidth := if Caption <> '' then D2D.TextWidth(Caption) else 0;
   var LLeft := Max(AContent.Left, AContent.Left + (AContent.Width - LPicture.Width - LGap - LCaptionWidth) div 2);
+  if ContentAlignment = taLeftJustify then
+    LLeft := AContent.Left;
   DrawSpeedImage(3, nil, LLeft, AContent.Top + (AContent.Height - LPicture.Height) div 2, 0, AFg);
   if Caption <> '' then
     D2D.DrawTextRect(Rect(LLeft + LPicture.Width + LGap, AContent.Top, AContent.Right, AContent.Bottom), Caption,
@@ -331,6 +347,14 @@ begin
   if FKind = tbkDropDown then
     LContent.Right := Width - DropWidth;
 
+  if Margin >= 0 then
+  begin
+    LContent.Left := Min(LContent.Right, EdgeMargin(0));
+    { a picture alone would be put in the middle of what is left }
+    if Caption = '' then
+      LContent.Right := Min(LContent.Right, LContent.Left + Sc(IconSize));
+  end;
+
   var LListIcon: TSvgIcon := nil;
   if IconName = '' then
     LListIcon := ItemIcon(ImageSource, ImageIndex, '');
@@ -344,8 +368,8 @@ begin
   if ShowsGlyph then
     DrawGlyph(LContent, LFg)
   else
-    DrawSegmentContent(D2D, LContent, Caption, IconName, LDisplay, IconSize, LFg, CurrentPPI, taCenter,
-      not (bisDisabled in LState), LListIcon);
+    DrawSegmentContent(D2D, LContent, Caption, IconName, LDisplay, IconSize, LFg, CurrentPPI,
+      ContentAlignment, not (bisDisabled in LState), LListIcon, CaptionGap);
 
   if FKind = tbkDropDown then
     DrawDropChevron(D2D, Rect(Width - DropWidth, 0, Width, Height), LFg, CurrentPPI);

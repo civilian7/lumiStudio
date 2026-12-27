@@ -44,6 +44,8 @@ type
 const
   /// <summary>한 번 더 누르기를 기다리는 기본 시간(초) — <c>TButton.ConfirmSeconds</c>.</summary>
   CONFIRM_SECONDS_DEFAULT = 10;
+  /// <summary><c>TSpeedButton.Spacing</c> 의 기본(델파이와 같다).</summary>
+  SPEED_SPACING_DEFAULT = 4;
 
 type
   /// <summary>무포커스 플랫 버튼 공통 베이스(TCustomControl 기반 — HWND 보유).
@@ -541,8 +543,12 @@ type
     FIconPosition: TIconPosition;
     FIconSize: Integer;
     FLangKey: string;
+    FMargin: Integer;
+    FSpacing: Integer;
 
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
+    procedure SetMargin(AValue: Integer);
+    procedure SetSpacing(AValue: Integer);
     procedure SetIconPosition(AValue: TIconPosition);
     procedure SetGlyph(AValue: TBitmap);
     procedure SetNumGlyphs(AValue: TNumGlyphs);
@@ -563,6 +569,23 @@ type
     FState: TButtonState;
     /// <summary>지금 모습을 델파이의 <see cref="TButtonState"/> 로 준다.</summary>
     function  CurrentState: TButtonState;
+    /// <summary>
+    ///   그림이 있는 쪽 가장자리와 그림(없으면 캡션) 사이(96DPI 논리 px) — 델파이 <c>TSpeedButton.Margin</c>. -1(기본)이면
+    ///   이 단추의 여백 그대로다.
+    /// </summary>
+    /// <remarks>주의: 델파이의 -1 은 그림과 캡션을 가운데에 모으지만, 이 단추는 왼쪽부터 놓는다.</remarks>
+    property Margin: Integer read FMargin write SetMargin default -1;
+    /// <summary>
+    ///   그림과 캡션 사이(96DPI 논리 px, 기본 4) — 델파이 <c>TSpeedButton.Spacing</c>. -1 이면 캡션을 그림과 반대쪽
+    ///   가장자리의 가운데에 둔다.
+    /// </summary>
+    /// <remarks>주의: 그림 옆의 캡션은 제 여백(4px)이 더 있다 — 0 이어도 그만큼은 떨어진다.</remarks>
+    property Spacing: Integer read FSpacing write SetSpacing default SPEED_SPACING_DEFAULT;
+    { Margin and Spacing in the control's pixels: APadding, the class's own, where Margin says nothing }
+    function  EdgeMargin(APadding: Integer): Integer;
+    function  PictureSpacing: Integer;
+    { a caption beside a picture (APicture): Spacing = -1 puts it in the middle of what is left }
+    function  CaptionAlignment(APicture: Boolean): TAlignment;
     { what PreferredWidth adds on each side of a caption beside its picture: DrawTextRect keeps it free }
     function  CaptionPadding: Integer; virtual;
     function  AcceptsActionPicture: Boolean; override;
@@ -681,6 +704,9 @@ type
 
   [ComponentPlatforms(pfidWindows)]
   TSpeedButton = class(TCustomSpeedButton)
+  published
+    property Margin;
+    property Spacing;
   end;
 
   /// <summary>
@@ -1484,6 +1510,8 @@ begin
   FGlyph.OnChange := GlyphChanged;
   FNumGlyphs := 1;
   FGlyphPartIndex := -1;
+  FMargin := -1;
+  FSpacing := SPEED_SPACING_DEFAULT;
 
   ControlStyle := ControlStyle + [csOpaque];
   FIconSize := 16;
@@ -1616,10 +1644,44 @@ begin
   Result := SPEED_TEXT_PADDING;
 end;
 
+function TCustomSpeedButton.EdgeMargin(APadding: Integer): Integer;
+begin
+  Result := Sc(if FMargin < 0 then APadding else FMargin);
+end;
+
+function TCustomSpeedButton.PictureSpacing: Integer;
+begin
+  Result := Sc(if FSpacing < 0 then SPEED_SPACING_DEFAULT else FSpacing);
+end;
+
+function TCustomSpeedButton.CaptionAlignment(APicture: Boolean): TAlignment;
+begin
+  Result := if APicture and (FSpacing < 0) then taCenter else taLeftJustify;
+end;
+
+procedure TCustomSpeedButton.SetMargin(AValue: Integer);
+begin
+  AValue := Max(-1, AValue);
+  if FMargin <> AValue then
+  begin
+    FMargin := AValue;
+    PictureChanged;
+  end;
+end;
+
+procedure TCustomSpeedButton.SetSpacing(AValue: Integer);
+begin
+  AValue := Max(-1, AValue);
+  if FSpacing <> AValue then
+  begin
+    FSpacing := AValue;
+    PictureChanged;
+  end;
+end;
+
 function TCustomSpeedButton.PreferredWidth: Integer;
 const
   CPadH = 6;      { Paint 와 같은 값 — 여기서 어긋나면 잰 폭이 그리는 폭과 달라진다 }
-  CIconGap = 4;
 begin
   { 주의: 자기 D2D 는 화면에 붙기 전에는 없다. 그때 현재 Width 를 돌려주면 "폭을 물었는데 지금
     폭을 돌려주는" 셈이라 아무것도 고쳐지지 않는다 — 배치는 보통 표시 전에 하므로 재기
@@ -1637,24 +1699,25 @@ begin
     end;
 
     { 주의: Paint 와 같은 Sc() 로 올린다 — MulDiv 는 앱 줌을 모르므로 줌에서 잰 폭과 그린 폭이 갈린다. }
-    var LPad := Sc(CPadH);
-    var LWidth := LPad * 2;
+    var LPads := Sc(CPadH) + (if FIconPosition = ipTop then Sc(CPadH) else EdgeMargin(CPadH));
+    var LGap := PictureSpacing;
+    var LWidth := LPads;
 
     { 아이콘이 있으면 그 폭과 간격을 더한다 — Paint 의 셋(Images·IconName·Glyph) 중
       하나라도 있으면 자리를 차지한다. }
     if (ImageSource <> nil) and ImageSource.IsValidIndex(PictureIndex) then
     begin
-      Inc(LWidth, Sc(FIconSize) + Sc(CIconGap));
+      Inc(LWidth, Sc(FIconSize) + LGap);
     end
     else
     if FIconName <> '' then
     begin
-      Inc(LWidth, Sc(FIconSize) + Sc(CIconGap));
+      Inc(LWidth, Sc(FIconSize) + LGap);
     end
     else
     if Assigned(FGlyph) and not FGlyph.Empty then
     begin
-      Inc(LWidth, GlyphPicture.Width + Sc(CIconGap));
+      Inc(LWidth, GlyphPicture.Width + LGap);
     end;
 
     var LCaption := ButtonCaption;
@@ -1665,7 +1728,7 @@ begin
       { 그림이 캡션 위에 있으면 둘 중 넓은 쪽이 폭이다 }
       if FIconPosition = ipTop then
       begin
-        LWidth := LPad * 2 + Max(LWidth - LPad * 2 - Sc(CIconGap), LCanvas.TextWidth(LCaption));
+        LWidth := LPads + Max(LWidth - LPads - LGap, LCanvas.TextWidth(LCaption));
       end
       else
       begin
@@ -1748,7 +1811,7 @@ begin
   end;
 
   { 주의: CPadH·IconSize·간격은 96DPI 논리값이다 — PreferredWidth 와 같은 Sc() 로 올려야 잰 폭과 그린 폭이 맞는다. }
-  LX := Sc(CPadH);
+  LX := EdgeMargin(CPadH);
   var LIconPx := Sc(FIconSize);
 
   { 그림 하나 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리), 그것도 없으면 Glyph.
@@ -1783,14 +1846,24 @@ begin
     LImageHeight := FGlyph.Height;
   end;
 
-  var LGap := if LImageKind <> 0 then Sc(4) else 0;
+  var LGap := if LImageKind <> 0 then PictureSpacing else 0;
 
   if FCaption = '' then
   begin
-    { 캡션이 없으면 그림을 가로 가운데에(델파이의 그림만 있는 단추) — 왼쪽에 붙으면 넓은 단추에서 치우쳐 보인다 }
+    { 캡션이 없으면 그림을 가로 가운데에(델파이의 그림만 있는 단추) — 왼쪽에 붙으면 넓은 단추에서 치우쳐 보인다.
+      Margin 을 정했으면 그림이 있는 쪽 가장자리에서 그만큼 }
     if LImageKind <> 0 then
     begin
-      DrawSpeedImage(LImageKind, LIcon, (Width - LImageWidth) div 2, (Height - LImageHeight) div 2, LIconPx, LFg);
+      var LLeft := (Width - LImageWidth) div 2;
+      var LTop := (Height - LImageHeight) div 2;
+      if FMargin >= 0 then
+        case FIconPosition of
+          ipRight: LLeft := Width - LX - LImageWidth;
+          ipTop: LTop := LX;
+        else
+          LLeft := LX;
+        end;
+      DrawSpeedImage(LImageKind, LIcon, LLeft, LTop, LIconPx, LFg);
     end;
   end
   else
@@ -1802,15 +1875,21 @@ begin
     var LTextDraw: Boolean;
     var LTextCol := StyleTextColor(LStyle, LFg, LTextDraw);
     var LTextRect: TRect;
-    var LTextAlign := taLeftJustify;
+    var LTextAlign := CaptionAlignment(LImageKind <> 0);
 
     case FIconPosition of
       ipRight:
         begin
           { 캡션 바로 뒤에 그림 — 캡션이 넘치면 그림은 오른쪽 끝에 두고 캡션을 줄인다 }
-          var LImageX := Min(LX + D2D.TextWidth(FCaption) + 2 * SPEED_TEXT_PADDING + LGap, Width - Sc(CPadH) - LImageWidth);
-          LImageX := Max(LImageX, LX);
-          LTextRect := Rect(LX, 0, if LImageKind <> 0 then LImageX - LGap else Width - Sc(CPadH), Height);
+          var LPad := Sc(CPadH);
+          var LImageX := Width - LX - LImageWidth;
+          if (FMargin < 0) and (FSpacing >= 0) then
+            LImageX := Min(LPad + D2D.TextWidth(FCaption) + 2 * SPEED_TEXT_PADDING + LGap, LImageX);
+          LImageX := Max(LImageX, LPad);
+          LTextRect := Rect(LPad, 0, if LImageKind <> 0 then LImageX - LGap else Width - LX, Height);
+          { Margin holds the picture (without one the caption) at the right edge: the caption goes with it }
+          if (FMargin >= 0) and (LTextAlign = taLeftJustify) then
+            LTextAlign := taRightJustify;
 
           if LImageKind <> 0 then
           begin
@@ -1822,7 +1901,13 @@ begin
         begin
           { 그림 위·캡션 아래, 둘을 한 덩어리로 세로 가운데 }
           var LTextHeight := D2D.TextHeight(FCaption);
-          var LGroupTop := Max(0, (Height - (LImageHeight + LGap + LTextHeight)) div 2);
+          var LGroupTop := if FMargin >= 0 then LX else Max(0, (Height - (LImageHeight + LGap + LTextHeight)) div 2);
+          { Spacing = -1: the caption in the middle of what is under the picture }
+          if (LImageKind <> 0) and (FSpacing < 0) then
+          begin
+            LTextHeight := Max(LTextHeight, Height - LGroupTop - LImageHeight);
+            LGap := 0;
+          end;
 
           if LImageKind <> 0 then
           begin
@@ -2081,7 +2166,7 @@ begin
   var LIcon := ItemIcon(ImageSource, PictureIndex, FIconName);
   if LIcon <> nil then
   begin
-    LIconX := if FCaption = '' then (Width - Sc(FIconSize)) div 2 else Sc(CPadH);
+    LIconX := if (FCaption = '') and (FMargin < 0) then (Width - Sc(FIconSize)) div 2 else EdgeMargin(CPadH);
     LIconY := (Height - Sc(FIconSize)) div 2;
     LIcon.DrawState(D2D, LIconX, LIconY, Sc(FIconSize), LFg, Enabled);
   end;
@@ -2089,12 +2174,13 @@ begin
   { 캡션 (아이콘 오른쪽에 표시) }
   if FCaption <> '' then
   begin
-    var LLeft := Sc(CPadH);
-    if (LIcon <> nil) or (FIconName <> '') then
-      LLeft := Sc(CPadH) + Sc(FIconSize) + Sc(4);
+    var LLeft := EdgeMargin(CPadH);
+    var LHasPicture := (LIcon <> nil) or (FIconName <> '');
+    if LHasPicture then
+      LLeft := LLeft + Sc(FIconSize) + PictureSpacing;
 
     D2D.SetFont(Font.Name, Font.Size);
-    D2D.DrawTextRect(Rect(LLeft, 0, Width - Sc(CPadH), Height), FCaption, taLeftJustify, LFg);
+    D2D.DrawTextRect(Rect(LLeft, 0, Width - Sc(CPadH), Height), FCaption, CaptionAlignment(LHasPicture), LFg);
   end;
 
   DrawFocusIndicator(ClientRect, LFg);
@@ -2216,15 +2302,16 @@ begin
 
   D2D.Clear(LBg);
 
-  LX := Sc(CPadH);
+  LX := EdgeMargin(CPadH);
   var LIconPx := Sc(FIconSize);
+  var LTextLeft := LX;
 
   { SVG 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
   if Assigned(ImageSource) and ImageSource.IsValidIndex(PictureIndex) then
   begin
     var LImgY := (Height - LIconPx) div 2;
     ImageSource.DrawState(D2D, PictureIndex, LX, LImgY, LIconPx, LFg, Enabled);
-    LX := LX + LIconPx + Sc(4);
+    LX := LX + LIconPx + PictureSpacing;
   end
   else
   if FIconName <> '' then
@@ -2234,7 +2321,7 @@ begin
     begin
       var LIconY := (Height - LIconPx) div 2;
       LIcon.DrawState(D2D, LX, LIconY, LIconPx, LFg, Enabled);
-      LX := LX + LIconPx + Sc(4);
+      LX := LX + LIconPx + PictureSpacing;
     end;
   end;
 
@@ -2243,7 +2330,7 @@ begin
   begin
     D2D.SetFont(Font.Name, Font.Size);
     D2D.DrawTextRect(Rect(LX, 0, Width - Sc(CPadH) - Sc(CDropdownArrowW), Height),
-      FCaption, taLeftJustify, LFg);
+      FCaption, CaptionAlignment(LX > LTextLeft), LFg);
   end;
 
   { 드롭다운 화살표 — 캐스케이드 밖(범위 밖, unify 후보) }
@@ -2735,21 +2822,21 @@ begin
   ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderCol);
   D2D.DrawVLine(LDropLeft, Sc(4), Height - Sc(4), LBorderCol);
 
-  LX := Sc(CPadH);
+  LX := EdgeMargin(CPadH);
 
   { SVG 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
   var LIcon := ItemIcon(ImageSource, PictureIndex, FIconName);
   if LIcon <> nil then
   begin
     LIcon.DrawState(D2D, LX, (Height - Sc(FIconSize)) div 2, Sc(FIconSize), LFg, Enabled);
-    Inc(LX, Sc(FIconSize) + Sc(4));
+    Inc(LX, Sc(FIconSize) + PictureSpacing);
   end;
 
   { 캡션 }
   if FCaption <> '' then
   begin
     D2D.SetFont(Font.Name, Font.Size);
-    D2D.DrawTextRect(Rect(LX, 0, LDropLeft - Sc(2), Height), FCaption, taLeftJustify, LFg);
+    D2D.DrawTextRect(Rect(LX, 0, LDropLeft - Sc(2), Height), FCaption, CaptionAlignment(LIcon <> nil), LFg);
   end;
 
   { 드롭다운 화살표 }

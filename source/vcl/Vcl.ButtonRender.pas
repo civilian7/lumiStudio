@@ -87,11 +87,12 @@ procedure DrawDropChevronAt(AD2D: TD2DCanvas; ACX, ACY: Integer; AColor: TColor;
 /// <param name="AAlign">텍스트 및 그룹 수평 정렬</param>
 /// <param name="AEnabled">False 이면 색 아이콘(풀 SVG)을 옅게 그립니다(<c>TSvgIcon.DrawState</c>)</param>
 /// <param name="AIcon">그릴 아이콘(이미지 리스트의 그림 등). 있으면 AIconName 대신 그립니다</param>
+/// <param name="AGap">아이콘과 글자 사이(96DPI 논리 px). 음수면 기본 간격</param>
 procedure DrawSegmentContent(AD2D: TD2DCanvas; const ARect: TRect;
   const ACaption, AIconName: string;
   ADisplay: TButtonDisplay; AIconSize: Integer;
   AFg: TColor; ACurrentPPI: Integer; AAlign: TAlignment; AEnabled: Boolean = True;
-  AIcon: TSvgIcon = nil);
+  AIcon: TSvgIcon = nil; AGap: Integer = -1);
 
 /// <summary>바 아이템 상태 집합(TBarItemStates)을 테마 토큰 색으로 변환합니다.
 ///   우선순위: Disabled > Pressed > Checked > Hot > 기본.
@@ -165,7 +166,7 @@ procedure DrawSegmentContent(AD2D: TD2DCanvas; const ARect: TRect;
   const ACaption, AIconName: string;
   ADisplay: TButtonDisplay; AIconSize: Integer;
   AFg: TColor; ACurrentPPI: Integer; AAlign: TAlignment; AEnabled: Boolean = True;
-  AIcon: TSvgIcon = nil);
+  AIcon: TSvgIcon = nil; AGap: Integer = -1);
 var
   LIcon: TSvgIcon;
   LScaledIconSize: Integer;
@@ -180,7 +181,7 @@ var
   LX: Integer;
 begin
   LScaledIconSize := MulDiv(AIconSize, ACurrentPPI, 96);
-  LGap := MulDiv(CSEG_GAP_DEFAULT, ACurrentPPI, 96);
+  LGap := MulDiv(if AGap < 0 then CSEG_GAP_DEFAULT else AGap, ACurrentPPI, 96);
 
   LHasIcon := (ADisplay in [bdIcon, bdIconText]) and ((AIcon <> nil) or (AIconName <> ''));
   LHasText := (ADisplay in [bdText, bdIconText]) and (ACaption <> '');

@@ -87,6 +87,8 @@ type
     procedure PopsUp(Sender: TObject);
     function NewPages: TPageControl;
     function Shot(AControl: TCustomWinControl): TBitmap;
+    { the first and last column that is not the button's ground }
+    procedure InkOf(AControl: TCustomWinControl; out AFirst, ALast: Integer);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -102,6 +104,9 @@ type
     procedure PaintControls_DrawsTheChildren;
     procedure Transparent_IsTheGraphics;
     procedure AutoPopup_Off;
+    procedure ButtonMargin_MovesThePicture;
+    procedure ButtonSpacing_IsBetween;
+    procedure ButtonDefaults_LookTheSame;
     procedure ControlState_FollowsTheButton;
     procedure ControlState_WhileItIsCopied;
   end;
@@ -222,6 +227,27 @@ begin
   Result.PixelFormat := pf32bit;
   Result.SetSize(AControl.Width, AControl.Height);
   AControl.PaintTo(Result.Canvas, 0, 0);
+end;
+
+procedure TControlNamesTests.InkOf(AControl: TCustomWinControl; out AFirst, ALast: Integer);
+begin
+  AFirst := MaxInt;
+  ALast := -1;
+  var Drawn := Shot(AControl);
+  try
+    var Ground := Drawn.Canvas.Pixels[AControl.Width div 2, 3];
+    for var Y := 4 to Drawn.Height - 5 do
+      for var X := 3 to Drawn.Width - 4 do
+        if Drawn.Canvas.Pixels[X, Y] <> Ground then
+        begin
+          if X < AFirst then
+            AFirst := X;
+          if X > ALast then
+            ALast := X;
+        end;
+  finally
+    Drawn.Free;
+  end;
 end;
 
 procedure Press(AControl: TPagesAccess; ATab: Integer);
@@ -421,6 +447,86 @@ begin
   FForm.Show;
   Chk.IsFalse(PopupContextMenu(Panel, Menu, Point(5, 5)), 'not by the right button');
   Chk.AreEqual('', FTold, 'nothing opened');
+end;
+
+procedure TControlNamesTests.ButtonMargin_MovesThePicture;
+begin
+  var Button := TSpeedButton.Create(FForm);
+  Button.Parent := FForm;
+  Button.SetBounds(10, 10, 200, 30);
+  Button.IconName := 'check';
+  Button.Caption := 'Go';
+  var First, Last, MovedFirst, MovedLast: Integer;
+  InkOf(Button, First, Last);
+  Button.Margin := 6;
+  InkOf(Button, MovedFirst, MovedLast);
+  Chk.AreEqual(First, MovedFirst, 'the usual margin');
+  Button.Margin := 46;
+  InkOf(Button, MovedFirst, MovedLast);
+  Chk.AreEqual(First + 40, MovedFirst, 'the picture');
+  Chk.AreEqual(Last + 40, MovedLast, 'and the caption with it');
+
+  Button.IconPosition := ipRight;
+  Button.Margin := 20;
+  InkOf(Button, MovedFirst, MovedLast);
+  Chk.IsTrue((MovedLast > 200 - 20 - 6) and (MovedLast < 200 - 20), 'from the right edge');
+  Chk.IsTrue(MovedFirst > 100, 'the caption beside it');
+
+  Button.IconPosition := ipLeft;
+  Button.Caption := '';
+  Button.Margin := 30;
+  InkOf(Button, MovedFirst, MovedLast);
+  Chk.IsTrue(MovedLast < 30 + Button.IconSize, 'a picture alone');
+end;
+
+procedure TControlNamesTests.ButtonSpacing_IsBetween;
+begin
+  var Button := TSpeedButton.Create(FForm);
+  Button.Parent := FForm;
+  Button.SetBounds(10, 10, 200, 30);
+  Button.IconName := 'check';
+  Button.Caption := 'Go';
+  var Wide := Button.PreferredWidth;
+  var First, Last, MovedFirst, MovedLast: Integer;
+  InkOf(Button, First, Last);
+  Button.Spacing := 24;
+  InkOf(Button, MovedFirst, MovedLast);
+  Chk.AreEqual(First, MovedFirst, 'the picture stays');
+  Chk.AreEqual(Last + 20, MovedLast, 'the caption goes');
+  Chk.AreEqual(Wide + 20, Button.PreferredWidth, 'and is counted');
+  Button.Margin := 16;
+  Chk.AreEqual(Wide + 30, Button.PreferredWidth, 'as the margin is');
+
+  Button.Margin := -1;
+  Button.Spacing := -1;
+  InkOf(Button, MovedFirst, MovedLast);
+  Chk.IsTrue((MovedLast > 100) and (MovedLast < 130), 'in the middle of the rest');
+end;
+
+procedure TControlNamesTests.ButtonDefaults_LookTheSame;
+begin
+  var Button := TSpeedButton.Create(FForm);
+  Chk.AreEqual(-1, Button.Margin, 'Margin');
+  Chk.AreEqual(4, Button.Spacing, 'Spacing');
+  Button.Parent := FForm;
+  Button.SetBounds(10, 10, 200, 30);
+  Button.IconName := 'check';
+  Button.Caption := 'Go';
+  var Before := Shot(Button);
+  Button.Margin := 6;
+  Button.Spacing := 4;
+  var After := Shot(Button);
+  try
+    var Different := 0;
+    for var Y := 0 to 29 do
+      for var X := 0 to 199 do
+        if Before.Canvas.Pixels[X, Y] <> After.Canvas.Pixels[X, Y] then
+          Inc(Different);
+    Chk.AreEqual(0, Different, 'what was drawn before is these two');
+  finally
+    After.Free;
+    Before.Free;
+  end;
 end;
 
 procedure TControlNamesTests.ControlState_FollowsTheButton;
