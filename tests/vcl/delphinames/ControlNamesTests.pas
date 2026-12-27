@@ -110,6 +110,7 @@ type
     procedure ButtonDefaults_LookTheSame;
     procedure BorderStyle_IsOneType;
     procedure BorderStyle_InTheForm;
+    procedure ScreenFonts_AreWindows;
     procedure ControlState_FollowsTheButton;
     procedure ControlState_WhileItIsCopied;
   end;
@@ -586,6 +587,27 @@ begin
     Edit.Free;
     Stream.Free;
   end;
+end;
+
+procedure TControlNamesTests.ScreenFonts_AreWindows;
+begin
+  var Metrics := Default(NONCLIENTMETRICSW);
+  Metrics.cbSize := SizeOf(Metrics);
+  Chk.IsTrue(SystemParametersInfoForDpi(Cardinal(SPI_GETNONCLIENTMETRICS), SizeOf(Metrics), @Metrics, 0, 96), 'asked');
+  Chk.AreEqual(string(PChar(@Metrics.lfMenuFont.lfFaceName[0])), Screen.MenuFont.Name, 'the menu''s name');
+  Chk.AreEqual(Integer(Metrics.lfMenuFont.lfHeight), Screen.MenuFont.Height, 'its height');
+  Chk.AreEqual(Integer(Metrics.lfStatusFont.lfHeight), Screen.HintFont.Height, 'the hint''s');
+  Chk.AreEqual(Integer(Metrics.lfMessageFont.lfHeight), Screen.MessageFont.Height, 'the message''s');
+  Chk.AreEqual(Integer(Metrics.lfCaptionFont.lfHeight), Screen.CaptionFont.Height, 'the caption''s');
+  Chk.IsTrue(Screen.IconFont.Name <> '', 'the icon''s');
+
+  { a form hears of a change of settings: read again, into the same object }
+  var MenuFont := Screen.MenuFont;
+  MenuFont.Height := -77;
+  FForm.HandleNeeded;
+  SendMessage(FForm.Handle, WM_SETTINGCHANGE, 0, 0);
+  Chk.IsTrue(MenuFont = Screen.MenuFont, 'the same font');
+  Chk.AreEqual(Integer(Metrics.lfMenuFont.lfHeight), MenuFont.Height, 'read again');
 end;
 
 procedure TControlNamesTests.ControlState_FollowsTheButton;

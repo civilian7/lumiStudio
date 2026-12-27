@@ -299,12 +299,20 @@ type
   TScreen = class
   private
     FMonitors: TList;
+  { the fonts Windows has for its own parts }
+  TScreenFontKind = (sfnMenu, sfnHint, sfnIcon, sfnMessage, sfnCaption);
+
     FCursor: TCursor;
     FFonts: TStringList;
+    FSystemFonts: array[TScreenFontKind] of TFont;
     FCursors: array of record Cursor: TCursor; Handle: HCURSOR; end;
     function GetCursorHandle(ACursor: TCursor): HCURSOR;
     procedure SetCursorHandle(ACursor: TCursor; AHandle: HCURSOR);
     function GetMonitor(AIndex: Integer): TMonitor;
+    function GetSystemFont(AIndex: Integer): TFont;
+    procedure ReadSystemFont(AKind: TScreenFontKind);
+    { Windows' settings changed: the fonts that were asked for are read again, the same objects }
+    procedure ReadSystemFonts;
     function GetMonitorCount: Integer;
     function GetPrimaryMonitor: TMonitor;
     function MonitorFor(AHandle: HMONITOR): TMonitor;
@@ -336,6 +344,15 @@ type
     property Width: Integer read GetWidth;
     property Height: Integer read GetHeight;
     property WorkAreaRect: TRect read GetWorkAreaRect;
+    { Windows' fonts for menus, tooltips and the status bar, the names of icons, message boxes and captions, as large
+      as they are at 96 to the inch: controls measure so, the monitor's scale comes when they are drawn. They follow
+      Windows' settings. To read, or Assign from: what is written to one of them changes nothing Windows or a
+      control draws }
+    property MenuFont: TFont index Ord(sfnMenu) read GetSystemFont;
+    property HintFont: TFont index Ord(sfnHint) read GetSystemFont;
+    property IconFont: TFont index Ord(sfnIcon) read GetSystemFont;
+    property MessageFont: TFont index Ord(sfnMessage) read GetSystemFont;
+    property CaptionFont: TFont index Ord(sfnCaption) read GetSystemFont;
     function WorkAreaLeft: Integer;
     function WorkAreaTop: Integer;
     function WorkAreaWidth: Integer;
@@ -483,6 +500,7 @@ uses
   Vcl.ActionList, Winapi.Imm,
   Win32.UI.WindowsAndMessaging,
   { the tooltip window (themed, simple HTML) registers itself as HintWindowClass: a unit of a package starts only
+  Vcl.Styles,
     when something uses it }
   Vcl.HintWindow,
   Vcl.Ime,
@@ -1267,6 +1285,8 @@ end;
 
 function EnumMonitorProc(AMonitor: HMONITOR; ADC: HDC; ARect: PRect; AData: LPARAM): BOOL; stdcall;
 begin
+  for var SystemFont in FSystemFonts do
+    SystemFont.Free;
   TScreen(AData).MonitorFor(AMonitor);
   Result := True;
 end;
@@ -1354,6 +1374,70 @@ begin
       ReleaseDC(0, DC);
     end;
     FFonts.Sort;
+function TScreen.GetSystemFont(AIndex: Integer): TFont;
+begin
+  var Kind := TScreenFontKind(AIndex);
+  if not Assigned(FSystemFonts[Kind]) then
+  begin
+    FSystemFonts[Kind] := TFont.Create;
+    ReadSystemFont(Kind);
+  end;
+  Result := FSystemFonts[Kind];
+end;
+
+procedure TScreen.ReadSystemFont(AKind: TScreenFontKind);
+begin
+  var LogFont := Default(TLogFontW);
+  if AKind = sfnIcon then
+  begin
+    if not SystemParametersInfoForDpi(Cardinal(SPI_GETICONTITLELOGFONT), SizeOf(LogFont), @LogFont, 0,
+      USER_DEFAULT_SCREEN_DPI) then
+      Exit;
+  end
+  else
+  begin
+    var Metrics := Default(NONCLIENTMETRICSW);
+    Metrics.cbSize := SizeOf(Metrics);
+    if not SystemParametersInfoForDpi(Cardinal(SPI_GETNONCLIENTMETRICS), SizeOf(Metrics), @Metrics, 0,
+      USER_DEFAULT_SCREEN_DPI) then
+      Exit;
+    case AKind of
+      sfnMenu: LogFont := Metrics.lfMenuFont;
+      sfnHint: LogFont := Metrics.lfStatusFont;
+      sfnMessage: LogFont := Metrics.lfMessageFont;
+      sfnCaption: LogFont := Metrics.lfCaptionFont;
+    end;
+  end;
+  var SystemFont := FSystemFonts[AKind];
+  SystemFont.Name := string(PWideChar(@LogFont.lfFaceName[0]));
+  SystemFont.Height := LogFont.lfHeight;
+  SystemFont.Charset := TFontCharset(LogFont.lfCharSet);
+  var Style: TFontStyles := [];
+  if LogFont.lfWeight >= FW_SEMIBOLD then
+    Include(Style, fsBold);
+  if LogFont.lfItalic <> 0 then
+    Include(Style, fsItalic);
+  if LogFont.lfUnderline <> 0 then
+    Include(Style, fsUnderline);
+  if LogFont.lfStrikeOut <> 0 then
+    Include(Style, fsStrikeOut);
+  SystemFont.Style := Style;
+end;
+
+procedure TScreen.ReadSystemFonts;
+begin
+  for var Kind := Low(TScreenFontKind) to High(TScreenFontKind) do
+    if Assigned(FSystemFonts[Kind]) then
+      ReadSystemFont(Kind);
+end;
+
+{ Vcl.Styles' listener: a form got WM_SETTINGCHANGE }
+procedure ReadScreenFonts;
+begin
+  if Assigned(Screen) then
+    Screen.ReadSystemFonts;
+end;
+
   end;
   Result := FFonts;
 end;
@@ -2182,6 +2266,8 @@ finalization
 end.
     3:
       if AStore then
+  AddStyleListener(ReadScreenFonts);
         Form.ControlState := StateOfBits(AValue)
       else
         AValue := BitsOfState(Form.ControlState);
+  RemoveStyleListener(ReadScreenFonts);

@@ -178,6 +178,8 @@ Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the dev
   underline, is `BorderLine`.
 - **Speed buttons:** `Margin` is counted from the edge the picture is at and `Spacing` lies between picture and caption. With
   `Margin` at -1 the content begins at the left, where Delphi puts it in the middle. The caption keeps 4 units of its own.
+- **`Screen`'s fonts:** `MenuFont`, `HintFont`, `IconFont`, `MessageFont` and `CaptionFont` are Windows' own, at 96 DPI. Writing to
+  them changes nothing on the screen.
 
 ## Names that are words of the language
 
