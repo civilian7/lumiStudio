@@ -562,6 +562,10 @@ var
   Ranked: array[0..2] of TArray<string>;
   Address: TIpAddress;
 begin
+  { under test: an address of the network would bring up the firewall's question (TSocketAPI.BindListener) }
+  if System.SysUtils.GetEnvironmentVariable('LUMI_LOCAL_ONLY') = '1' then
+    Exit(['127.0.0.1']);
+
   for var Adapter in TNetworkInterfaces.GetAll do
   begin
     if (Adapter.Status <> nsUp) or Adapter.IsLoopback then

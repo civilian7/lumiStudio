@@ -21,6 +21,8 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = Path(__file__).resolve().parent.parent
 # programs run on bin's packages and native libraries, as lumi runs them: nothing is copied beside them
 os.environ['PATH'] = str(ROOT / 'bin') + os.pathsep + os.environ.get('PATH', '')
+# a server started by a test listens on this PC only: no question of the firewall stops the run
+os.environ.setdefault('LUMI_LOCAL_ONLY', '1')
 # what the tests make (projects, reports) goes in the project's out/tests, not the system's temporary folder
 TEST_OUT = ROOT / 'out' / 'tests'
 TEST_OUT.mkdir(parents=True, exist_ok=True)
