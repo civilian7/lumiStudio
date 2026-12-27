@@ -211,6 +211,8 @@ type
     ///   거쳐야 한다 — 분기가 두 벌이면 한쪽만 고쳤을 때 창 높이와 항목 자리가 어긋난다.
     /// </remarks>
     function  MenuRowHeight(AItem: TMenuItem): Integer;
+    /// <summary>이 메뉴가 그릴 때의 높이 — 앱이 그리는 항목(OnMeasureItem)에는 처음 값으로 준다.</summary>
+    function  StandardRowHeight(AItem: TMenuItem): Integer;
     function  HasCaptionItems: Boolean;
     procedure GetControlInsets(out ALeft, ARight: Integer);
     /// <summary>
@@ -362,6 +364,19 @@ begin
     { 툴바 줄은 치수 계산 전에 넘겨야 한다 — CreatePopup 이 이미 Width/Height 를 잡았으므로
       여기서 다시 계산한다. }
     LWnd.SetToolbarItems(LMenu.ToolbarItems);
+
+    if LMenu.Alignment <> paLeft then
+    begin
+      { 자리는 화면 픽셀이고 폭은 96DPI 단위다 }
+      var LWidth := LWnd.Width;
+      var LMonitor := Screen.MonitorFromPoint(Point(AX, AY));
+      if Assigned(LMonitor) and (LMonitor.PixelsPerInch > 0) then
+      begin
+        LWidth := MulDiv(LWidth, LMonitor.PixelsPerInch, 96);
+      end;
+      AX := AX - (if LMenu.Alignment = paRight then LWidth else LWidth div 2);
+    end;
+
     LWnd.ShowAt(AX, AY);
   finally
     LWnd.Free;
@@ -776,9 +791,29 @@ begin
     120px 로 잡히고 <c>Relayout</c> 이 그 폭에 맞춰 <b>컨트롤을 눌러 버린다</b>(여러 열짜리
     고르기 판이 첫 열만 보인다). 높이를 <c>ControlRowHeight</c> 가 컨트롤에게 묻듯 폭도 묻는다. }
   var LMaxControl := 0;
+  var LMaxOwn := 0;
 
   for var I := AFirst to ALast do
   begin
+    if FItems[I].OwnerDrawn then
+    begin
+      if IsVisibleItem(I) then
+      begin
+        { 이 메뉴가 그렸을 때의 크기를 주고 묻는다 }
+        var LWidth := Sc(CBarMenuGutterWidth) + Sc(6) + Sc(24) + Sc(16) + Sc(MenuMetrics.ExtraPadding) * 2 +
+          D2DMeasureTextWidth(Font, FItems[I].Caption, CurrentPPI, FItems[I].Default);
+        if FItems[I].Shortcut <> '' then
+        begin
+          LWidth := LWidth + MeasureKbdShortcut(Font, FItems[I].Shortcut, CurrentPPI, FZoom);
+        end;
+        FItems[I].MeasureOwn(Font, LWidth, StandardRowHeight(FItems[I]));
+        { 항목은 창의 양 끝에서 1 씩 안에 놓인다 }
+        LMaxOwn := Max(LMaxOwn, LWidth + 2);
+      end;
+
+      Continue;
+    end;
+
     if FItems[I].IsSeparator then
       Continue;
 
@@ -817,7 +852,7 @@ begin
   else
     Result := Result + Sc(24); { 단축키 없어도 오른쪽 여백 확보 }
 
-  Result := Result + Sc(16) + Sc(MenuMetrics.ExtraPadding) * 2;
+  Result := Max(Result + Sc(16) + Sc(MenuMetrics.ExtraPadding) * 2, LMaxOwn);
 
   { 컨트롤 줄은 거터 안쪽에 앉고 오른쪽에 6px 을 남긴다(<c>Relayout</c> 의 배치식과
     같은 값이어야 한다) — 그 폭이 캡션으로 잡은 폭보다 넓으면 그쪽을 따른다. }
@@ -1047,6 +1082,11 @@ begin
 end;
 
 function TPopupWindow.MenuRowHeight(AItem: TMenuItem): Integer;
+begin
+  Result := if AItem.OwnerDrawn then AItem.OwnSize.cy else StandardRowHeight(AItem);
+end;
+
+function TPopupWindow.StandardRowHeight(AItem: TMenuItem): Integer;
 begin
   if AItem.IsSeparator then
   begin
@@ -1991,6 +2031,16 @@ begin
           begin
             LItem.State := LItem.State + [bisRadio];
           end;
+        end;
+
+        if LItem.OwnerDrawn then
+        begin
+          LItem.DrawOwn(FD2D, Font, Rect(0, LClipTop, ClientWidth, LClipBottom), Theme('tab.bar'), I = FHotIndex);
+          if LItem.HasChildren then
+          begin
+            FD2D.DrawArrow(LItem.Bounds.Right - Sc(10), LItem.Bounds.CenterPoint.Y, adRight, Theme('text.secondary'), Sc(5));
+          end;
+          Continue;
         end;
 
         if LItem.IsControl then
