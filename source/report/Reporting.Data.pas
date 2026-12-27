@@ -109,6 +109,8 @@ uses
   System.Lang,
   System.Variants,
   System.NetEncoding,
+  Data.FmtBcd,
+  Reporting.Numbers,
   Reporting.Expressions;
 {$ENDREGION}
 
@@ -403,9 +405,6 @@ begin
             SetValue(RowNumber, I, Field.AsString)
           else if Field.DataType in [ftDate, ftDateTime, ftTimeStamp] then
             SetValue(RowNumber, I, VarFromDateTime(Field.AsDateTime))
-          else if Field.DataType = ftFMTBcd then
-            { a custom variant: a number for the sums and the formats }
-            SetValue(RowNumber, I, Field.AsFloat)
           else
             SetValue(RowNumber, I, Field.Value);
         end;
@@ -570,6 +569,8 @@ begin
             Cells.Add(Boolean(Value))
           else if VarType(Value) = varCurrency then
             Cells.AddObject.S['Amount'] := CurrToStr(Currency(Value), TFormatSettings.Invariant)
+          else if VarIsFMTBcd(Value) then
+            Cells.AddObject.S['Decimal'] := ReportNumberText(Value)
           else if VarIsOrdinal(Value) then
             Cells.Add(Int64(Value))
           else if VarIsFloat(Value) then
@@ -598,6 +599,8 @@ procedure TReportData.AddTablesFromJson(ATables: TJsonArray);
             Result := Null
           else if Marked.Contains('Date') then
             Result := VarFromDateTime(TDateTime(Marked.F['Date']))
+          else if Marked.Contains('Decimal') then
+            Result := VarFMTBcdCreate(StrToBcd(Marked.S['Decimal'], TFormatSettings.Invariant))
           else if Marked.Contains('Amount') then
             Result := StrToCurr(Marked.S['Amount'], TFormatSettings.Invariant)
           else

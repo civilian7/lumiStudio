@@ -97,6 +97,8 @@ type
     FVariables: TDictionary<string, string>;
     FLocal: TStringList;
     FNeedsAdapters: Boolean;
+    { the names this put into statements }
+    FPutValues: TArray<string>;
     FUsesInterface, FUsesImplementation: TArray<string>;
     FTold: TStringList;
     { names that turned out to be members of what a "with" is about }
@@ -128,6 +130,8 @@ type
     function ClassOf(const AName: string): string;
     function CountOf(AMember: Integer): Integer;
     function TakeValueOut(const AName: string): Boolean;
+    procedure Bring(const AName: string);
+    procedure PutValue(AToken: Integer; const AValue: string);
     procedure ApplyUse(const AUse: TUse);
     procedure LearnMember(const AUse: TUse; const AFound: TCounterpart);
     function TypeOfTokens(AFirst, ALast: Integer; out AEnum: string): TShapeKind;
@@ -1210,8 +1214,10 @@ begin
       FContext.Forms.TryGetValue(LowerCase(Facts.Base), Base);
       Facts := Base;
     end;
-  if not FVariables.TryGetValue(LowerCase(AName), Result) then
-    Result := '';
+  if FVariables.TryGetValue(LowerCase(AName), Result) then
+    Exit;
+  { Delphi's one object of a class, by the name every unit knows it }
+  Result := if Among(AName, ['Application', 'Screen', 'Mouse', 'Printer', 'Clipboard']) and not IsProjects(AName) then 'T' + AName else '';
 end;
 
 { the parameters of a call: Member(a, b); -1 without brackets }
@@ -1345,6 +1351,13 @@ begin
     Result := FTokens[At - 1].Text;
     AFirst := At - 1;
   end;
+  { with TLabel.Create(Self) do }
+  if (Result = '') and (At > 2) and FTokens[At - 1].IsWord('Create') and FTokens[At - 2].IsWord('.') and (FTokens[At - 3].Kind = tkIdentifier) and
+    FTokens[At - 3].Text.StartsWith('T') and ((At < 4) or not FTokens[At - 4].IsWord('.')) then
+  begin
+    Result := FTokens[At - 3].Text;
+    AFirst := At - 3;
+  end;
 end;
 
 procedure TUnitMigration.AddUse(var AUse: TUse);
@@ -1360,7 +1373,7 @@ begin
     Exit;
   end;
   var Found := FContext.Resolver.Resolve(AUse.ClassName);
-  if not Found.Known then
+  if not Found.Known and not Found.Listed then
     Exit;
   { Delphi's name, but here it is a class of the project's }
   if not Found.Own and ((FLocal.IndexOf(LowerCase(AUse.ClassName)) >= 0) or IsProjects(AUse.ClassName)) then
@@ -1468,6 +1481,23 @@ begin
     end;
 end;
 
+{ a name this writes into a statement: its unit may be one that this unit does not use }
+procedure TUnitMigration.Bring(const AName: string);
+begin
+  if (Missing.IndexOf(LowerCase(AName)) < 0) and (FContext.UnitOf(AName) <> '') then
+  begin
+    Missing.Add(LowerCase(AName));
+    FPutValues := FPutValues + [LowerCase(AName)];
+  end;
+end;
+
+{ the platform's value for Delphi's }
+procedure TUnitMigration.PutValue(AToken: Integer; const AValue: string);
+begin
+  Edit(AToken, AToken, AValue);
+  Bring(AValue);
+end;
+
 procedure TUnitMigration.ApplyUse(const AUse: TUse);
 begin
   var Found := FContext.Resolver.Resolve(AUse.ClassName);
@@ -1497,7 +1527,7 @@ begin
       Edit(AUse.Member, Final, Rule.S['to']);
       if (Rule.Types['values'] = jdtObject) and (Final + 2 <= High(FTokens)) and (FTokens[Final + 1].IsWord(':=') or FTokens[Final + 1].IsWord('=') or FTokens[Final + 1].IsWord('<>')) then
         if Rule.O['values'].Contains(FTokens[Final + 2].Text) then
-          Edit(Final + 2, Final + 2, Rule.O['values'].S[FTokens[Final + 2].Text])
+          PutValue(Final + 2, Rule.O['values'].S[FTokens[Final + 2].Text])
         else
           Tell(mgTodo, Final + 2, Subject + '.' + FTokens[Final].Text, Rule.S['report']);
       Exit;
@@ -1518,6 +1548,29 @@ begin
         Inc(Call.Length);
       FEdits[FEdits.Count - 1] := Call;
       PutAfter(Last, ')');
+      Exit;
+    end;
+    { "setAs", "readAs": the property has a value of another type here, which these functions make of Delphi's and back }
+    if (Rule <> nil) and (Rule.S['setAs'] <> '') then
+    begin
+      if After(AUse.Member).IsWord(':=') and (Last > AUse.Member + 1) then
+      begin
+        Edit(AUse.Member + 1, AUse.Member + 1, ':= ' + Rule.S['setAs'] + '(');
+        var Before := FEdits.Last;
+        while (Before.Offset + Before.Length < Length(FText)) and (FText[Before.Offset + Before.Length + 1] = ' ') do
+          Inc(Before.Length);
+        FEdits[FEdits.Count - 1] := Before;
+        PutAfter(Last, ')');
+        Bring(Rule.S['setAs']);
+      end
+      else if IsEdited(AUse.First) then
+        Tell(mgTodo, AUse.Member, Subject, 'through ' + Rule.S['readAs'] + '()')
+      else
+      begin
+        Edit(AUse.First, AUse.First, Rule.S['readAs'] + '(' + FTokens[AUse.First].Text);
+        PutAfter(AUse.Member, ')');
+        Bring(Rule.S['readAs']);
+      end;
       Exit;
     end;
     { "index": Checked[I] is Items[I].Checked }
@@ -1557,7 +1610,7 @@ begin
       end;
     end;
     if IsValue then
-      Edit(Last, Last, Values.S[FTokens[Last].Text]);
+      PutValue(Last, Values.S[FTokens[Last].Text]);
     if Rule.S['to'] <> '' then
       Edit(AUse.Member, AUse.Member, Rule.S['to'])
     else if not IsValue and (Rule.S['report'] <> '') then
@@ -1976,7 +2029,7 @@ begin
         Nowhere := Nowhere + [First];
       Continue;
     end;
-    var Into := if (First >= FImplementation) and not FIsProgram then ForImplementation else ForInterface;
+    var Into := if ((First >= FImplementation) or Among(Name, FPutValues)) and not FIsProgram then ForImplementation else ForInterface;
     if Into.IndexOf(Found) < 0 then
       Into.Add(Found);
   end;

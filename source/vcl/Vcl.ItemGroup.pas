@@ -100,6 +100,7 @@ type
     procedure UIAElementInvoke(const AId: Integer); override;
     procedure UIAElementSelect(const AId: Integer); override;
 
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -375,8 +376,9 @@ begin
   Result.Text := Caption;
   Result.Style := FTitleStyle;
   Result.Alignment := FCaptionAlignment;
-  { 제목 글꼴 — HeaderFont 를 건드리지 않았으면 컨트롤 Font 를 굵게(기존 외형). }
-  if FHeaderFont.Name <> '' then
+  { 제목 글꼴 — HeaderFont 를 건드리지 않았고 Font 를 정했으면 그것. }
+  { 주의: 아무도 정하지 않은 제목은 HeaderFont 의 처음 값으로 그린다 — 컨트롤의 글꼴(system.font)과 다르다. }
+  if not FontIsFresh(FHeaderFont) or not FontIsChosen then
   begin
     Result.FontName := FHeaderFont.Name;
     Result.FontSize := FHeaderFont.Size;
@@ -386,7 +388,7 @@ begin
   begin
     Result.FontName := Font.Name;
     Result.FontSize := Font.Size;
-    Result.Bold := True;   { 기존 렌더가 굵게였다 — 외형 유지 }
+    Result.Bold := fsBold in Font.Style;
   end;
 
   Result.PPI := CurrentPPI;
@@ -662,6 +664,11 @@ begin
   end;
 end;
 
+function TCustomItemGroup.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TCustomItemGroup.DoPaintD2D(ACanvas: TD2DCanvas);
 var
   LCapH: Integer;
@@ -677,7 +684,10 @@ begin
   ResolveStyleColor(ResolvedStyle(ssNormal).Bg, ParentBgColor, LBg);
 
   var LFg: TColor;
-  ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
+  if not ChosenTextColor(ssNormal, LFg) then
+  begin
+    ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
+  end;
 
   D2D.Clear(LBg);
 

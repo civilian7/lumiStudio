@@ -7647,6 +7647,8 @@ begin
     if Bases.Count > 0 then
     begin
       var Homes := autofree TStringList.Create;
+      { class helpers in them give the controls much of what Delphi's have, as in the units that use them }
+      Homes.AddStrings(['Vcl.Controls', 'Vcl.Forms']);
       var Bodies := '';
       { by the line: the question }
       var Lines := autofree TDictionary<Integer, TMemberQuestion>.Create;
@@ -7656,7 +7658,8 @@ begin
         var Home := if SameText(Bases[Index], 'TComponent') then 'System.Classes' else Context.UnitOf(Bases[Index]);
         if (Home <> '') and (Homes.IndexOf(Home) < 0) then
           Homes.Add(Home);
-        Bodies := Bodies + Format('procedure Ask%d(A: %s; V: Variant); begin'#10, [Index, Bases[Index]]);
+        { with its unit: another of these units may have a class of that name }
+        Bodies := Bodies + Format('procedure Ask%d(A: %s; V: Variant); begin'#10, [Index, (if Home <> '' then Home + '.' else '') + Bases[Index]]);
         Inc(Line);
         for var Question in Context.Questions.Values do
           if SameText(Question.Base, Bases[Index]) then

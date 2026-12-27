@@ -430,11 +430,11 @@ begin
   { 주의: 못 찾은 것은 <b>색으로</b>도 알린다 — 같은 자리에 같은 모양으로 글자만 바뀌면 눈이 놓친다. }
   if AFound then
   begin
-    FLblStatus.Font.Color := Theme('text.dim');
+    FLblStatus.Font.Color := Theme('text.secondary');
   end
   else
   begin
-    FLblStatus.Font.Color := Theme('danger');
+    FLblStatus.Font.Color := Theme('status.danger');
   end;
 end;
 

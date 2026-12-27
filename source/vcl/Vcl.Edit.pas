@@ -472,6 +472,7 @@ type
     ///   선을 덮지 않도록 안쪽으로 들여야 할 픽셀 수(현재 DPI 기준 device px). 테두리 미표시
     ///   (Standalone=False)면 0 을 반환합니다.</summary>
     function  FrameInset: Integer;
+    function IsDefaultColor(AValue: TColor): Boolean; override;
     { 정해 준 Color·Font.Color 를 테마 색 자리에 넣는다 }
     procedure ApplyOwnColors(AState: TControlStyleState; var AStyle: TResolvedStyle);
     /// <summary>지금 그려질 외곽 테두리의 두께(device px). 테두리 미표시면 0.</summary>
@@ -1415,6 +1416,11 @@ begin
     LVisual.BorderWidth * CurrentPPI / 96);
 end;
 
+function TCustomEdit.IsDefaultColor(AValue: TColor): Boolean;
+begin
+  Result := inherited IsDefaultColor(AValue) or (AValue = clWindow);
+end;
+
 procedure TCustomEdit.ApplyOwnColors(AState: TControlStyleState; var AStyle: TResolvedStyle);
 begin
   { 다른 컨트롤 안에 든 편집 칸(값 목록·검색 상자)의 색은 그 컨트롤의 CSS·테마가 정한다. }
@@ -1423,24 +1429,16 @@ begin
     Exit;
   end;
 
-  var LOwnBg := not ParentColor and (Color <> clNone) and (Color <> clWindow);
-  var LOwnFg := Enabled and not ParentFont and (Font.Color <> clNone) and (Font.Color <> clWindowText);
-  if not LOwnBg and not LOwnFg then
+  var LOwnColor: TColor;
+  var LOwnBg := ChosenBackground(AState, LOwnColor);
+  if LOwnBg then
   begin
-    Exit;
+    AStyle.Bg := LOwnColor;
   end;
 
-  { AStyle 에는 라이브러리의 기본 시트 색이 이미 들어 있다(콤보는 바탕까지) — 앱의 CSS 가 준 것인지 따로 묻는다. }
-  var LAuthored := EmptyStyle;
-  OverlayAuthoredStyle(Self, '', AState, LAuthored);
-  if LOwnBg and (LAuthored.Bg = clNone) then
+  if ChosenTextColor(AState, LOwnColor) then
   begin
-    AStyle.Bg := Color;
-  end;
-
-  if LOwnFg and (LAuthored.Fg = clNone) then
-  begin
-    AStyle.Fg := Font.Color;
+    AStyle.Fg := LOwnColor;
   end;
 end;
 

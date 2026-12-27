@@ -104,8 +104,7 @@ begin
     LWorld.eDy := LMoveY - LPixels.Top;
     SetWorldTransform(LMemory, LWorld);
 
-    var LOldHandle := TDrawnCanvas(ACanvas).DeviceContext;
-    ACanvas.Handle := LMemory;
+    var LBefore := TDrawnCanvas(ACanvas).BeginContext(LMemory);
     try
       ACanvas.Font := ALook.Font;
       ACanvas.Font.Color := ALook.TextColor;
@@ -133,7 +132,7 @@ begin
         Winapi.Windows.DrawFocusRect(LMemory, ARect);
       end;
     finally
-      ACanvas.Handle := LOldHandle;
+      TDrawnCanvas(ACanvas).EndContext(LBefore);
     end;
 
     GdiFlush;

@@ -21,7 +21,8 @@ uses
   System.Hash,
   Data.DB,
   Vcl.DBCtrls,
-  System.DataBinding;
+  System.DataBinding,
+  System.Decimals;
 {$ENDREGION}
 
 type
@@ -33,7 +34,7 @@ type
   ///   들고 있고 해제하지 않는다. 인터페이스라 참조 카운팅이 도는데, 링크까지 소유하면
   ///   해제 순서가 두 곳에서 정해져 이중 해제가 난다.
   /// </remarks>
-  TDataSetFieldBinding = class(TInterfacedObject, IFieldBinding)
+  TDataSetFieldBinding = class(TInterfacedObject, IFieldBinding, IDecimalFieldBinding)
   private
     FDataLink: TFieldDataLink;
     /// <summary>바인딩된 필드. 미바인딩이면 nil.</summary>
@@ -66,6 +67,8 @@ type
     function  GetAsFloat: Double;
     /// <summary>수정할 수 있는 연결 필드에 배정밀도 실수 값을 쓴다.</summary>
     procedure SetAsFloat(const AValue: Double);
+    /// <summary>수정할 수 있는 필드에 십진수를 자릿수 그대로 쓴다. 필드가 담지 못하는 수는 예외다.</summary>
+    procedure SetAsDecimal(const AValue: TDecimal);
     /// <summary>연결된 필드의 값을 불리언으로 읽는다. 필드가 없거나 Null 이면 False.</summary>
     function  GetAsBoolean: Boolean;
     /// <summary>수정할 수 있는 연결 필드에 불리언 값을 쓴다.</summary>
@@ -201,7 +204,7 @@ type
   ///   <see cref="CommitRecord"/> 는 <b><c>Post</c> 하지 않는다</b> — 셀 하나를 확정하는 것이
   ///   레코드를 확정하는 것은 아니고, 행 이탈 시점을 정하는 것은 그리드의 몫이다.</para>
   /// </remarks>
-  TDataSetRowBinding = class(TInterfacedObject, IFieldBinding)
+  TDataSetRowBinding = class(TInterfacedObject, IFieldBinding, IDecimalFieldBinding)
   private
     FDataSet: TDataSet;
     /// <summary>고정된 0-based 행 번호.</summary>
@@ -249,6 +252,8 @@ type
     function  GetAsFloat: Double;
     /// <summary>대상 행을 편집할 수 있으면 필드에 배정밀도 실수 값을 바로 쓴다.</summary>
     procedure SetAsFloat(const AValue: Double);
+    /// <summary>수정할 수 있는 필드에 십진수를 자릿수 그대로 쓴다. 필드가 담지 못하는 수는 예외다.</summary>
+    procedure SetAsDecimal(const AValue: TDecimal);
     /// <summary>대상 행으로 이동해 필드 값을 불리언으로 읽는다. 필드를 읽을 수 없거나 Null 이면 False.</summary>
     function  GetAsBoolean: Boolean;
     /// <summary>대상 행을 편집할 수 있으면 필드에 불리언 값을 바로 쓴다.</summary>
@@ -528,6 +533,18 @@ begin
   if not TryISO8601ToDate(LText, Result, False) then
   begin
     Result := StrToDateTimeDef(LText, 0);
+  end;
+end;
+
+procedure FieldSetDecimal(AField: TField; const AValue: TDecimal);
+begin
+  if AField is TNumericField then
+  begin
+    AField.AsDecimal := AValue;
+  end
+  else
+  begin
+    AField.AsFloat := AValue.ToDouble;
   end;
 end;
 
@@ -1095,6 +1112,15 @@ begin
   end;
 end;
 
+procedure TDataSetFieldBinding.SetAsDecimal(const AValue: TDecimal);
+begin
+  var LField := Field;
+  if (LField <> nil) and CanModify then
+  begin
+    FieldSetDecimal(LField, AValue);
+  end;
+end;
+
 function TDataSetFieldBinding.GetAsBoolean: Boolean;
 begin
   var LField := Field;
@@ -1420,6 +1446,16 @@ begin
   end;
 
   FieldObject.AsFloat := AValue;
+end;
+
+procedure TDataSetRowBinding.SetAsDecimal(const AValue: TDecimal);
+begin
+  if not EnsureEditing then
+  begin
+    Exit;
+  end;
+
+  FieldSetDecimal(FieldObject, AValue);
 end;
 
 function TDataSetRowBinding.GetAsBoolean: Boolean;

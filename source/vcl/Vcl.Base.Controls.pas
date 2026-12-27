@@ -324,6 +324,8 @@ type
     procedure ChildRemoved(AChild: TControl); virtual;
     { After the size changed (SetBounds or the parent's layout); UI thread. }
     procedure Resize; virtual;
+    { SetBounds is about to give the control this size: a control may give it another one, or keep its own }
+    procedure SizeAsked(var AWidth, AHeight: Single); virtual;
     { SetBounds changed the place or the size: a form moves or sizes its window }
     procedure BoundsChanged(AMoved, AResized: Boolean); virtual;
     { Delphi's: a control overrides it to follow Enabled (EnabledChanged comes after the change) }
@@ -597,6 +599,18 @@ type
     { SettleLayouts at work: a paint asked for meanwhile comes after it }
     FSettling: Boolean;
     FPaintSkipped: Boolean;
+    { the last frame Windows was given was not shown to anybody though the display is on (the screen is locked, the
+      window is on another virtual desktop) }
+    FOccluded: Boolean;
+    { what a window nobody sees is painted into, and the last frame is in. Kept from one frame to the next: the bitmaps
+      the controls make for a target are made for it once }
+    FHiddenFrame: ID2D1BitmapRenderTarget;
+    FShownTriedAt: QWord;
+    { the paints asked for one soon after the other while nobody sees them, and when the last one was }
+    FUnseenPaints: Integer;
+    FUnseenAskedAt: QWord;
+    { the device context of the WM_PAINT being answered }
+    FPaintDC: HDC;
     FTrackingLeave: Boolean;
     FDesigner: TDesigner;
     { the overlay layer: controls drawn over the tree, outside it (see AddOverlay) }
@@ -612,6 +626,13 @@ type
     FEnterAsked: Boolean;
     { nobody used the Esc being pressed: its character may still be }
     FEscapeWaits: Boolean;
+    { a paint of its own accord has to wait: see RequestPaint }
+    function PaintWaits: Boolean;
+    procedure DeferPaint;
+    { FHiddenFrame, at least as large as the window }
+    function MakeHiddenFrame: HRESULT;
+    { the frame drawn while nobody saw the window, given to Windows; True: it is seen now }
+    function TryToShow: Boolean;
     { a control goes away, or to another window (AOutside: what it was in) }
     procedure ForgetEntered(AControl, AOutside: TControl);
     procedure TellFocusMoved;
@@ -663,6 +684,9 @@ type
     destructor Destroy; override;
     { Ask for a repaint. Any thread. }
     procedure RequestPaint;
+    { nobody can see what is painted: the display is off, the window is minimized, the screen is locked. It is painted
+      all the same (PrintWindow has the picture), but frames that ask for the next one come four times a second }
+    function IsUnseen: Boolean;
     { AControl, one of this window's or the window itself, onto a device context now: see the VCL surface's PaintTo }
     procedure PaintControlTo(AControl: TControl; ADC: HDC; X, Y: Integer);
     { the picture under AControl - what the controls it is in paint, from the outermost in, without their children -
@@ -734,6 +758,8 @@ const
   WM_UI_PAINT = WM_APP + 1;
   { the timer of a paint asked for while painting (TWinControl.RequestPaint) }
   DeferredPaintTimer = $7F51;
+  { asks whether a window nobody saw is seen again (TWinControl.TryToShow) }
+  HiddenFrameTimer = $7F52;
 
   crDefault = TCursor(0); crNone = TCursor(-1); crArrow = TCursor(-2); crCross = TCursor(-3);
   crIBeam = TCursor(-4); crSizeNESW = TCursor(-6); crSizeNS = TCursor(-7); crSizeNWSE = TCursor(-8);
@@ -828,6 +854,9 @@ function FinishEditBefore(ACommand: TObject = nil): Boolean;
   window does }
 function BeginGiveUp(AWindow: TWinControl): Boolean;
 procedure EndGiveUp(ABegun: Boolean);
+
+{ Windows has said that the display went off or on (Vcl.Base.Forms); on: every window is painted anew }
+procedure DisplayChanged(AIsOn: Boolean);
 
 implementation
 
@@ -1126,6 +1155,13 @@ begin
     some thousand controls. }
   if not Resized and not WasMoved then
     Exit;
+  if Resized then
+  begin
+    SizeAsked(AWidth, AHeight);
+    Resized := (AWidth <> FWidth) or (AHeight <> FHeight);
+    if not Resized and not WasMoved then
+      Exit;
+  end;
   UILock;
   try
     FLeft := ALeft;
@@ -1155,6 +1191,10 @@ end;
 function TControl.PlaceControl: TControl;
 begin
   Result := Self;
+end;
+
+procedure TControl.SizeAsked(var AWidth, AHeight: Single);
+begin
 end;
 
 procedure TControl.BoundsChanged(AMoved, AResized: Boolean);
@@ -2772,6 +2812,63 @@ begin
   RequestPaint;
 end;
 
+const
+  { between the frames of a window nobody sees, in ms }
+  UnseenInterval = 250;
+  { so many paints of such a window, one soon after the other, come at once; only an animation asks for more }
+  UnseenBurst = 30;
+
+var
+  GDisplayOff: Boolean;
+
+procedure DisplayChanged(AIsOn: Boolean);
+begin
+  if GDisplayOff <> AIsOn then
+    Exit;
+  GDisplayOff := not AIsOn;
+  if not AIsOn or not Assigned(GWinControls) then
+    Exit;
+  for var I := 0 to GWinControls.Count - 1 do
+  begin
+    var Window := TWinControl(GWinControls[I]);
+    if Window.OwnsWindow and (Window.FHandle <> 0) then
+    begin
+      Window.FOccluded := False;
+      Window.RequestPaint;
+    end;
+  end;
+end;
+
+function TWinControl.IsUnseen: Boolean;
+begin
+  if not OwnsWindow then
+    Exit(Assigned(FParent) and FParent.WindowControl.IsUnseen);
+  Result := GDisplayOff or FOccluded or ((FHandle <> 0) and IsIconic(GetAncestor(FHandle, GA_ROOT)));
+end;
+
+function TWinControl.PaintWaits: Boolean;
+begin
+  if FRendering then
+    Exit(True);
+  if not IsUnseen then
+    Exit(False);
+  { an animation with a timer of its own asks as often as the timer ticks }
+  var Asked := GetTickCount64;
+  if Asked - FUnseenAskedAt > UnseenInterval then
+    FUnseenPaints := 0;
+  FUnseenAskedAt := Asked;
+  Inc(FUnseenPaints);
+  Result := FUnseenPaints > UnseenBurst;
+end;
+
+procedure TWinControl.DeferPaint;
+begin
+  if FPaintDeferred then
+    Exit;
+  FPaintDeferred := True;
+  SetTimer(FHandle, DeferredPaintTimer, if IsUnseen then UnseenInterval else 1, nil);
+end;
+
 procedure TWinControl.RequestPaint;
 begin
   { inside another window: that one paints it }
@@ -2788,14 +2885,13 @@ begin
       parent that places its children while it paints): on a timer, not posted. A posted message comes before
       input and before every timer, so such a control kept the queue from ever being empty - no key, no click,
       no timer, and Application.ProcessMessages did not return. The timer is the lowest of them: the rest is
-      served first, and the frames come as fast as the display shows them. }
-    if FRendering and (GetWindowThreadProcessId(FHandle, nil) = GetCurrentThreadId) then
+      served first, and the frames come as fast as the display shows them.
+      With the display off Windows shows none, but keeps each one waiting for 30 ms and more: longer than the timer
+      takes. It was due again whenever the queue was looked at: ProcessMessages did not return, and the other timers
+      came half as often. So the frames nobody sees go another way (RenderUnseen) and come slowly. }
+    if (GetWindowThreadProcessId(FHandle, nil) = GetCurrentThreadId) and PaintWaits then
     begin
-      if not FPaintDeferred then
-      begin
-        FPaintDeferred := True;
-        SetTimer(FHandle, DeferredPaintTimer, 1, nil);
-      end;
+      DeferPaint;
       Exit;
     end;
     FPaintPosted := True;
@@ -2880,6 +2976,7 @@ end;
 
 procedure TWinControl.DiscardTarget;
 begin
+  FHiddenFrame := nil;
   { after the GPU's device was lost (EndDraw: D2DERR_RECREATE_TARGET) a display driver can fail while the old
     target is released (seen: nvwgf2umx.dll, an access violation) - the dead target is let go unreleased then, a
     new one is made at the next paint, the program goes on }
@@ -2893,6 +2990,65 @@ begin
   except
     Pointer(FTarget) := nil;
   end;
+end;
+
+function TWinControl.MakeHiddenFrame: HRESULT;
+begin
+  var Wanted, Made: D2D_SIZE_U;
+  FTarget.GetPixelSize(Wanted);
+  if FHiddenFrame <> nil then
+  begin
+    FHiddenFrame.GetPixelSize(Made);
+    if (Made.width >= Wanted.width) and (Made.height >= Wanted.height) then
+      Exit(S_OK);
+    FHiddenFrame := nil;
+  end;
+  { with room, so that a window being sized does not need another one at every step }
+  Wanted.width := (Wanted.width div 512 + 1) * 512;
+  Wanted.height := (Wanted.height div 512 + 1) * 512;
+  var DpiX, DpiY: Single;
+  FTarget.GetDpi(DpiX, DpiY);
+  var Extent: D2D_SIZE_F;
+  Extent.width := Wanted.width * 96 / DpiX;
+  Extent.height := Wanted.height * 96 / DpiY;
+  var PixelFormat := Default(D2D1_PIXEL_FORMAT);
+  PixelFormat.format := DXGI_FORMAT_B8G8R8A8_UNORM;
+  PixelFormat.alphaMode := D2D1_ALPHA_MODE_IGNORE;
+  Result := FTarget.CreateCompatibleRenderTarget(@Extent, @Wanted, @PixelFormat,
+    D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_GDI_COMPATIBLE, FHiddenFrame);
+end;
+
+function TWinControl.TryToShow: Boolean;
+begin
+  Result := False;
+  if FRendering then
+    Exit;
+  KillTimer(FHandle, HiddenFrameTimer);
+  { with the display off nothing is seen; when it comes on, all is painted }
+  if GDisplayOff or not FOccluded or (FHiddenFrame = nil) or (FTarget = nil) then
+    Exit;
+  FShownTriedAt := GetTickCount64;
+  var Frame: ID2D1Bitmap;
+  if Failed(FHiddenFrame.GetBitmap(Frame)) then
+    Exit;
+  FTarget.BeginDraw;
+  FTarget.DrawBitmap(Frame, nil);
+  var Code := FTarget.EndDraw(nil, nil);
+  if Code = D2DERR_RECREATE_TARGET then
+  begin
+    DiscardTarget;
+    FOccluded := False;
+    RequestPaint;
+    Exit;
+  end;
+  Result := FTarget.CheckWindowState = D2D1_WINDOW_STATE_NONE;
+  if Result then
+  begin
+    FOccluded := False;
+    FHiddenFrame := nil;
+  end
+  else
+    SetTimer(FHandle, HiddenFrameTimer, 2 * UnseenInterval, nil);
 end;
 
 { What waited for a layout inside this window, laid out now. One can move another (a form that grows with its content):
@@ -3014,12 +3170,18 @@ end;
 
 function TWinControl.PaintedTarget: ID2D1RenderTarget;
 begin
-  Result := if FRendering or not FFramePainted then nil else FTarget;
+  if FRendering or not FFramePainted then
+    Exit(nil);
+  { the last frame of a window nobody sees is there }
+  if FHiddenFrame <> nil then
+    Exit(FHiddenFrame);
+  Result := FTarget;
 end;
 
 function TWinControl.PaintsOn(const ATarget: ID2D1RenderTarget): Boolean;
 begin
-  Result := Pointer(ATarget) = Pointer(FTarget);
+  Result := (Pointer(ATarget) = Pointer(FTarget)) or
+    (Assigned(ATarget) and (Pointer(ATarget) = Pointer(ID2D1RenderTarget(FHiddenFrame))));
 end;
 
 { the window onto its screen; with AOnly, that control onto ADC instead }
@@ -3146,6 +3308,72 @@ procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
     end;
   end;
 
+  { the window's controls and what floats over them }
+  procedure PaintAll;
+  begin
+    PaintTree(Self, 0, 0, FDesigner);
+    if Assigned(FOverlays) then
+      for var Index := 0 to FOverlays.Count - 1 do
+      begin
+        var Overlay := TControl(FOverlays[Index]);
+        if not Overlay.FVisible then
+          Continue;
+        { a dialog or a drop-down floats: a soft shadow on its right and below it only (layers of a faint fill
+          moved right and down by the shadow's size, wider and fainter outwards, none reaching past its left or
+          top edge). A hint draws its own. }
+        if Overlay.FOverlayHitTest and Overlay.OverlayShadow then
+        begin
+          FCanvas.SetOrigin(0, 0);
+          for var Layer := OverlayShadowSize downto 1 do
+            FCanvas.FillRect(Overlay.FLeft + OverlayShadowSize - Layer, Overlay.FTop + OverlayShadowSize - Layer,
+              Overlay.FWidth + 2 * Layer - OverlayShadowSize, Overlay.FHeight + 2 * Layer - OverlayShadowSize,
+              StyleColorOf(0, 0.028), Layer + 2);
+        end;
+        PaintTree(Overlay, Overlay.FLeft, Overlay.FTop, nil);
+      end;
+    if Assigned(FDesigner) then
+    begin
+      FCanvas.SetOrigin(0, 0);
+      FDesigner.PaintOverlay(Self, FCanvas);
+    end;
+  end;
+
+  { a frame nobody sees: into a bitmap, and from there onto the window by GDI. Windows throws away what a window's
+    Direct2D target presents then, after a wait; what GDI draws PrintWindow finds - it sends WM_PAINT with a device
+    context of its own }
+  function RenderUnseen: HRESULT;
+  begin
+    Result := MakeHiddenFrame;
+    if Failed(Result) then
+      Exit;
+    var Target := FHiddenFrame;
+    var Interop := Target as ID2D1GdiInteropRenderTarget;
+    { left attached: what is made for a target is made again after each Attach }
+    if Pointer(FCanvas.Target) <> Pointer(ID2D1RenderTarget(Target)) then
+      FCanvas.Attach(Target);
+    Target.BeginDraw;
+    try
+      PaintAll;
+      var FrameDC: HDC := 0;
+      if Succeeded(Interop.GetDC(D2D1_DC_INITIALIZE_MODE_COPY, FrameDC)) then
+      begin
+        var Pixels: D2D_SIZE_U;
+        FTarget.GetPixelSize(Pixels);
+        { WM_PAINT's own shows only what was invalid }
+        var WindowDC := GetDC(FHandle);
+        BitBlt(WindowDC, 0, 0, Pixels.width, Pixels.height, FrameDC, 0, 0, SRCCOPY);
+        ReleaseDC(FHandle, WindowDC);
+        if FPaintDC <> 0 then
+          BitBlt(FPaintDC, 0, 0, Pixels.width, Pixels.height, FrameDC, 0, 0, SRCCOPY);
+        Interop.ReleaseDC(nil);
+      end;
+    finally
+      FCanvas.SetOrigin(0, 0);
+      FRendering := False;
+      Result := Target.EndDraw(nil, nil);
+    end;
+  end;
+
 var
   Props: D2D1_RENDER_TARGET_PROPERTIES;
   HProps: D2D1_HWND_RENDER_TARGET_PROPERTIES;
@@ -3215,45 +3443,42 @@ begin
       KillTimer(FHandle, DeferredPaintTimer);
     end;
     FRendering := True;
-    FTarget.BeginDraw;
-    try
-      PaintTree(Self, 0, 0, FDesigner);
-      if Assigned(FOverlays) then
-        for var Index := 0 to FOverlays.Count - 1 do
-        begin
-          var Overlay := TControl(FOverlays[Index]);
-          if not Overlay.FVisible then
-            Continue;
-          { a dialog or a drop-down floats: a soft shadow on its right and below it only (layers of a faint fill
-            moved right and down by the shadow's size, wider and fainter outwards, none reaching past its left or
-            top edge). A hint draws its own. }
-          if Overlay.FOverlayHitTest and Overlay.OverlayShadow then
-          begin
-            FCanvas.SetOrigin(0, 0);
-            for var Layer := OverlayShadowSize downto 1 do
-              FCanvas.FillRect(Overlay.FLeft + OverlayShadowSize - Layer, Overlay.FTop + OverlayShadowSize - Layer,
-                Overlay.FWidth + 2 * Layer - OverlayShadowSize, Overlay.FHeight + 2 * Layer - OverlayShadowSize,
-                StyleColorOf(0, 0.028), Layer + 2);
-          end;
-          PaintTree(Overlay, Overlay.FLeft, Overlay.FTop, nil);
-        end;
-      if Assigned(FDesigner) then
-      begin
-        FCanvas.SetOrigin(0, 0);
-        FDesigner.PaintOverlay(Self, FCanvas);
+    if IsUnseen then
+      HR := RenderUnseen
+    else
+    begin
+      if Pointer(FCanvas.Target) <> Pointer(ID2D1RenderTarget(FTarget)) then
+        FCanvas.Attach(FTarget);
+      FTarget.BeginDraw;
+      try
+        PaintAll;
+      finally
+        FRendering := False;
+        HR := FTarget.EndDraw(nil, nil);
       end;
-    finally
-      FRendering := False;
-      HR := FTarget.EndDraw(nil, nil);
-      FFramePainted := Succeeded(HR);
+      { asked after each frame: it tells of the last one }
+      FOccluded := FTarget.CheckWindowState <> D2D1_WINDOW_STATE_NONE;
+      if not FOccluded then
+        FHiddenFrame := nil;
+      { nobody has it: once more, the other way }
+      if FOccluded then
+        DeferPaint;
     end;
+    FFramePainted := Succeeded(HR);
   finally
     UIUnlock;
   end;
   if Failed(HR) then
     OutputDebugStringW(PWideChar(UnicodeString(Format('Vcl.Base.Controls: EndDraw failed %.8x (%s)', [Cardinal(HR), ClassName]))));
   if HR = D2DERR_RECREATE_TARGET then
-    DiscardTarget;
+    DiscardTarget
+  else
+  { is it seen again? Windows does not say; it waits, so not at every frame }
+  if FOccluded and not GDisplayOff and (FHiddenFrame <> nil) then
+    if GetTickCount64 - FShownTriedAt >= 2 * UnseenInterval then
+      TryToShow
+    else
+      SetTimer(FHandle, HiddenFrameTimer, 2 * UnseenInterval, nil);
 end;
 
 function MouseKeysToShiftState(AKeys: Word): TShiftState;
@@ -3782,8 +4007,13 @@ begin
     WM_PAINT:
       begin
         BeginPaint(FHandle, PS);
-        Render;
-        EndPaint(FHandle, PS);
+        FPaintDC := PS.hdc;
+        try
+          Render;
+        finally
+          FPaintDC := 0;
+          EndPaint(FHandle, PS);
+        end;
       end;
     WM_ERASEBKGND:
       Result := 1;
@@ -4053,8 +4283,15 @@ begin
       begin
         KillTimer(FHandle, DeferredPaintTimer);
         FPaintDeferred := False;
-        RequestPaint;
+        { it has waited: not once more }
+        if IsUnseen then
+          Render
+        else
+          RequestPaint;
       end
+      else
+      if AWParam = HiddenFrameTimer then
+        TryToShow
       else
       if Assigned(FFocused) then
         FFocused.Tick;

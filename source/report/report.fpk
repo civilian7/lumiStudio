@@ -13,6 +13,7 @@ requires
   dbrtl;
 
 contains
+  Reporting.Numbers,
   Reporting.Expressions,
   Reporting.Functions,
   Reporting.Data,

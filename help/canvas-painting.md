@@ -25,6 +25,7 @@ end;
 적은 순서대로 겹칩니다. Direct2D로 그리고 `Canvas`로 그린 뒤 다시 Direct2D로 그려도 됩니다. 두 가지만 지키면 됩니다.
 
 - `Canvas.Handle`은 쓸 때마다 읽습니다. 변수에 담아 둔 핸들로 Direct2D 다음에 그리면, 그 그림은 다음에 `Canvas`를 쓰거나 `Paint`가 끝날 때 얹힙니다.
+- 글자 크기를 재려고 `Canvas.Handle`에 다른 DC를 잠시 넣었다가 0으로 되돌려도 됩니다. 0은 "넣은 것이 없음"이라, 다음에 `Canvas`를 쓰면 컨트롤에 그립니다. `Paint`는 늘 컨트롤에 그리는 상태로 시작합니다.
 - `PaintTarget`도 `Canvas`로 그린 뒤에는 다시 읽습니다.
 
 같은 프레임에 `TD2DCanvas`를 따로 열 때는 `BeginDraw(Canvas.Handle, ...)` 대신 `BeginDraw(Canvas, ...)`를 씁니다. 핸들을 읽지 않으므로 화면을 읽어 오지 않습니다.

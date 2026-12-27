@@ -700,7 +700,8 @@ uses
   System.TypInfo,
   System.IOUtils,
   System.ImageFiles,
-  System.Generics.Defaults;
+  System.Generics.Defaults,
+  Reporting.Numbers;
 {$ENDREGION}
 
 resourcestring
@@ -866,7 +867,7 @@ function TotalOf(const ATotal: TTotalState; AKind: TReportAggregate): Variant;
 begin
   case AKind of
     raSum: Result := ATotal.Sum;
-    raAvg: Result := if ATotal.Count = 0 then Null else Variant(Double(ATotal.Sum) / ATotal.Count);
+    raAvg: Result := if ATotal.Count = 0 then Null else ReportDivided(ATotal.Sum, ATotal.Count);
     raMin: Result := ATotal.Lowest;
     raMax: Result := ATotal.Highest;
   else
@@ -1041,16 +1042,7 @@ end;
 
 function TReportEngine.NoteInexact(const AName: string; const AValue: Variant): Boolean;
 begin
-  Result := False;
-  { a Double keeps every number of fifteen digits }
-  if ReportValueIsNull(AValue) or not VarIsNumeric(AValue) or (VarType(AValue) in [varDouble, varSingle, varBoolean]) or
-    VarIsOrdinal(AValue) and (Abs(Double(AValue)) < 1E15) then
-    Exit;
-  var Digits := '';
-  for var Letter in VarToStr(AValue) do
-    if CharInSet(Letter, ['1'..'9']) or (Letter = '0') and (Digits <> '') then
-      Digits := Digits + Letter;
-  Result := Length(Digits.TrimRight(['0'])) > 15;
+  Result := ReportValueIsLong(AValue);
   if Result then
     FPages.Warnings.Add(SRes(@SReportInexact, [AName]));
 end;
@@ -1714,8 +1706,8 @@ begin
         else if VarIsStr(Value) then
         begin
           { a text column: MIN, MAX and COUNT take it, a sum takes the numbers among them }
-          var Number: Double;
-          if TryStrToFloat(VarToStr(Value), Number, TFormatSettings.Invariant) then
+          var Number: Variant;
+          if TryReportNumber(VarToStr(Value), Number) then
             ATotal.Sum := ATotal.Sum + Number;
         end;
         Continue;

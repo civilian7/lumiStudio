@@ -171,6 +171,8 @@ uses
   System.Math,
   System.DateUtils,
   System.Character,
+  Data.FmtBcd,
+  Reporting.Numbers,
   Reporting.Functions;
 {$ENDREGION}
 
@@ -296,8 +298,8 @@ begin
 
   if IsTextValue(AValue) then
   begin
-    var Number: Double;
-    if TryStrToFloat(Trim(VarToStr(AValue)), Number, TFormatSettings.Invariant) then
+    var Number: Variant;
+    if TryReportNumber(VarToStr(AValue), Number) then
       Exit(Number);
     raise EReportExpression.CreateFmt(SRes(@SReportExprNotNumber), [VarToStr(AValue)]);
   end;
@@ -325,10 +327,15 @@ begin
   if IsTextValue(ALeft) or IsTextValue(ARight) then
   begin
     { '10' = 10; a date against its text }
-    var LeftNumber, RightNumber: Double;
-    if (IsDateValue(ALeft) or TryStrToFloat(VarToStr(ALeft), LeftNumber, TFormatSettings.Invariant)) and
-      TryStrToFloat(VarToStr(ARight), RightNumber, TFormatSettings.Invariant) and not IsDateValue(ALeft) then
-      Exit(CompareValue(LeftNumber, RightNumber));
+    var LeftNumber := ALeft;
+    var RightNumber := ARight;
+    if (IsNumberValue(ALeft) or IsTextValue(ALeft) and TryReportNumber(VarToStr(ALeft), LeftNumber)) and
+      (IsNumberValue(ARight) or IsTextValue(ARight) and TryReportNumber(VarToStr(ARight), RightNumber)) then
+    begin
+      if not ReportValueIsExact(LeftNumber) and not ReportValueIsExact(RightNumber) then
+        Exit(CompareValue(Double(LeftNumber), Double(RightNumber)));
+      Exit(BcdCompare(ReportDecimalOf(LeftNumber), ReportDecimalOf(RightNumber)));
+    end;
 
     if IsDateValue(ALeft) then
       Exit(CompareStr(FormatReportValue(ALeft, ''), VarToStr(ARight)));
@@ -371,10 +378,8 @@ begin
   if IsNumberValue(AValue) then
   begin
     if AFormat <> '' then
-      Exit(FormatFloat(AFormat, Double(AValue)));
-    if VarIsOrdinal(AValue) then
-      Exit(IntToStr(Int64(AValue)));
-    Exit(FloatToStr(Double(AValue), TFormatSettings.Invariant));
+      Exit(FormatReportNumber(AValue, AFormat));
+    Exit(ReportNumberText(AValue));
   end;
 
   Result := VarToStr(AValue);
@@ -716,17 +721,20 @@ begin
     begin
       if ReportValueIsNull(A[0]) then
         Exit(Null);
-      Result := RoundHalfUp(Double(ReportNumberOf(A[0])), if Length(A) > 1 then Integer(A[1]) else 0);
+      var Number := ReportNumberOf(A[0]);
+      var Digits := if Length(A) > 1 then Integer(A[1]) else 0;
+      Result := if ReportValueIsExact(Number) then ReportRounded(Number, Digits, rrHalfUp) else
+        Variant(RoundHalfUp(Double(Number), Digits));
     end, fkNumber, 'ROUND(number, digits)');
   RegisterReportFunction('TRUNC', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then Null else Variant(Trunc(Double(ReportNumberOf(A[0]))));
+      Result := if ReportValueIsNull(A[0]) then Null else Variant(ReportWholeOf(ReportNumberOf(A[0])));
     end, fkNumber, 'TRUNC(number)');
   RegisterReportFunction('KOREAN', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then '' else NumberInKorean(Trunc(Double(ReportNumberOf(A[0]))));
+      Result := if ReportValueIsNull(A[0]) then '' else NumberInKorean(ReportWholeOf(ReportNumberOf(A[0])));
     end, fkConvert, 'KOREAN(number)');
 
   { text }
@@ -882,11 +890,15 @@ begin
     { nothing to divide by: blank in the report, not an exception }
     if Right = 0 then
       Exit(Null);
-    if AOperator = '%' then
-      Result := if VarIsOrdinal(Left) and VarIsOrdinal(Right) then Variant(Int64(Left) mod Int64(Right))
-        else Variant(FMod(Double(Left), Double(Right)))
+    if AOperator = '/' then
+      Exit(ReportDivided(Left, Right));
+
+    if VarIsOrdinal(Left) and VarIsOrdinal(Right) then
+      Result := Int64(Left) mod Int64(Right)
+    else if ReportValueIsExact(Left) or ReportValueIsExact(Right) then
+      Result := Left - Right * ReportQuotient(Left, Right, rrDown)
     else
-      Result := Double(Left) / Double(Right);
+      Result := FMod(Double(Left), Double(Right));
   end;
 end;
 

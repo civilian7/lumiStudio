@@ -163,6 +163,15 @@ with `light-dark(<light>, <dark>)` (the default sheet's colors all do) and
 `@media (prefers-color-scheme: dark) { ... }` blocks; every form is drawn
 again and its frame follows (DWM). `OnColorSchemeChanged` tells the
 application.
+
+`SetTheme(ttDark)` and `SetTheme(ttLight)` (`Vcl.Themes`) set
+`Application.ColorScheme` to `csDark` and `csLight`. `SetThemeByName`
+sets it to the side of the theme it names, and a theme of your own stays
+until another one is chosen or the scheme goes to the other side. An
+application that followed Windows does not follow it any longer then:
+to go back to that, set `Application.ColorScheme := csSystem`. With
+`FollowPlatformTheme := False` these calls leave `ColorScheme` alone.
+
 Style sheets are checked at build time with the form files, at their line
 and column: `LUMI2001` syntax, `LUMI2002` unknown property, `LUMI2003`
 invalid value, `LUMI2004` unknown control type, `LUMI2005` no such
@@ -240,6 +249,18 @@ form's caption), `CaptionButton` with `.minimize` `.maximize` `.close` and
 - **Repeatability.** `tests\stress.ps1 -Runs 40` runs the sample's self-test
   many times and keeps the input trace (`out\selftest.json.trace.txt`) of
   every failing run.
+
+## While nobody sees the window
+
+With the display off, the screen locked or the window minimized an animation has no one
+to show itself to. A control that asks for its next frame while it paints, or from a
+timer, is then painted about four times a second; the timers and `ProcessMessages` go on
+as usual. `IsUnseen` of a form tells it. Do not count frames to know how much time has
+gone by: ask the clock (`GetTickCount64`).
+
+What changes meanwhile is there when the display comes on. `SaveScreenshot`, `PaintTo` and
+`PrintWindow` give the window's picture with the display off too. A minimized window has
+none.
 
 ## Application services
 

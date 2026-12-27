@@ -1,4 +1,4 @@
-unit Vcl.Graphics;
+﻿unit Vcl.Graphics;
 
 { The graphic types SC is written around, for MoonCompiler (FPC). Not a VCL:
   SC's controls draw with Direct2D; these are the data and raster types its
@@ -264,12 +264,21 @@ type
     procedure Prepare(ACanvas: TCanvas); virtual; abstract;
     { before ACanvas puts its font, brush and pen on the device context, which others may share }
     procedure Take(ACanvas: TCanvas); virtual; abstract;
+    { ACanvas comes back to its own device context after another one (Handle := 0): as a new one }
+    procedure Renew(ACanvas: TCanvas); virtual; abstract;
+  end;
+
+  { what a canvas was on before TCanvas.BeginContext }
+  TCanvasContext = record
+    Handle: HDC;
+    OwnContext: HDC;
   end;
 
   { a GDI device context with Delphi's drawing methods }
   TCanvas = class(TPersistent)
   private
     FHandle: HDC;
+    FOwnContext: HDC;
     FGround: TCanvasGround;
     FFont: TFont;
     FBrush: TBrush;
@@ -285,6 +294,9 @@ type
     FOnChange: TNotifyEvent;
     function GetHandle: HDC;
     procedure SetHandle(AValue: HDC);
+    procedure SetOwnContext(AValue: HDC);
+    { CreateHandle, or the canvas's own device context again }
+    procedure NeedContext;
     procedure ObjectChanged(Sender: TObject);
     procedure SetFont(AValue: TFont);
     procedure SetBrush(AValue: TBrush);
@@ -312,6 +324,14 @@ type
     { the same, Ground being ready: to draw on or to read from }
     function DrawnContext: HDC;
     property Ground: TCanvasGround read FGround write FGround;
+    { Handle, for who made the canvas: also what it is on again after a program gave it another device context and then
+      0 ("none given") }
+    property OwnContext: HDC read FOwnContext write SetOwnContext;
+    { the canvas has no device context of its own any more; one a program gave it stays }
+    procedure LoseContext;
+    { the canvas draws on ADC until EndContext, also after a Handle := 0 in between }
+    function BeginContext(ADC: HDC): TCanvasContext;
+    procedure EndContext(const ABefore: TCanvasContext);
     { something was drawn (Delphi): a bitmap tells who holds it, through its own OnChange }
     procedure Changed; virtual;
   public
@@ -443,6 +463,9 @@ type
     FTransparentMode: TTransparentMode;
     FPalette: HPALETTE;
     FHandleType: TBitmapHandleType;
+    { the white of a new image has the fourth byte 255; what GDI draws on it has 0 }
+    FHasOpaqueGround: Boolean;
+    FIsDrawnOn: Boolean;
     { the brushes that fill with this bitmap (TBrush.Bitmap); under BrushesLock }
     FBrushes: array of TBrush;
     { the picture is another one: the brushes make their GDI brush again }
@@ -451,7 +474,9 @@ type
     procedure LoadFromResource(Resource: TResourceStream);
     { the bitmap goes: no brush points at it any more }
     procedure LeaveBrushes;
-    procedure Rebuild;
+    { AFills False: the caller writes every point itself }
+    procedure Rebuild(AFills: Boolean = True);
+    procedure FillNew(AOldWidth, AOldHeight: Integer);
     procedure FreeImage;
     function GetCanvas: TCanvas;
     function GetScanLine(ARow: Integer): Pointer;
@@ -478,6 +503,8 @@ type
     procedure SetPalette(AValue: HPALETTE); override;
     procedure ReadData(Stream: TStream); override;
     procedure WriteData(Stream: TStream); override;
+    { fourth bytes of 0 and 255 tell what GDI drew on the ground of a new image, not what is clear }
+    function HasDrawnGround: Boolean;
   public
     constructor Create; overload; override;
     constructor Create(AWidth, AHeight: Integer); overload;
@@ -1474,17 +1501,53 @@ procedure TCanvas.CreateHandle;
 begin
 end;
 
+procedure TCanvas.SetOwnContext(AValue: HDC);
+begin
+  FOwnContext := AValue;
+  SetHandle(AValue);
+end;
+
+procedure TCanvas.LoseContext;
+begin
+  FOwnContext := 0;
+end;
+
+function TCanvas.BeginContext(ADC: HDC): TCanvasContext;
+begin
+  Result.Handle := FHandle;
+  Result.OwnContext := FOwnContext;
+  OwnContext := ADC;
+end;
+
+procedure TCanvas.EndContext(const ABefore: TCanvasContext);
+begin
+  FOwnContext := ABefore.OwnContext;
+  SetHandle(ABefore.Handle);
+end;
+
+procedure TCanvas.NeedContext;
+begin
+  if FHandle <> 0 then
+    Exit;
+  if FOwnContext = 0 then
+  begin
+    CreateHandle;
+    Exit;
+  end;
+  FHandle := FOwnContext;
+  if Assigned(FGround) then
+    FGround.Renew(Self);
+end;
+
 function TCanvas.DeviceContext: HDC;
 begin
-  if FHandle = 0 then
-    CreateHandle;
+  NeedContext;
   Result := FHandle;
 end;
 
 function TCanvas.DrawnContext: HDC;
 begin
-  if FHandle = 0 then
-    CreateHandle;
+  NeedContext;
   if Assigned(FGround) then
     FGround.Prepare(Self);
   Result := DeviceContext;
@@ -1531,8 +1594,7 @@ end;
 procedure TCanvas.RequiredState;
 begin
   { making the device context may bring a ground }
-  if FHandle = 0 then
-    CreateHandle;
+  NeedContext;
   if Assigned(FGround) then
     FGround.Prepare(Self);
   SelectObjects;
@@ -1547,8 +1609,7 @@ const
 var
   LogFont: TLogFontW;
 begin
-  if FHandle = 0 then
-    CreateHandle;
+  NeedContext;
   if Assigned(FGround) then
     FGround.Take(Self);
   if FHandle = 0 then
@@ -2041,7 +2102,7 @@ begin
   if FDC <> 0 then
   begin
     if Assigned(FCanvas) then
-      FCanvas.Handle := 0;
+      FCanvas.OwnContext := 0;
     SelectObject(FDC, FOldBitmap);
     DeleteDC(FDC);
     FDC := 0;
@@ -2052,11 +2113,47 @@ begin
     FDIB := 0;
   end;
   FBits := nil;
+  FHasOpaqueGround := False;
+end;
+
+function TBitmap.HasDrawnGround: Boolean;
+begin
+  Result := FHasOpaqueGround and FIsDrawnOn;
+end;
+
+{ what a new or a larger image shows (measured with Delphi 13): the brush of Canvas, and white when the bitmap has no
+  canvas yet. White has all bits set then, of a brush's color the fourth byte is 0; bsClear leaves 0 }
+procedure TBitmap.FillNew(AOldWidth, AOldHeight: Integer);
+begin
+  var Kept := Rect(0, 0, Min(AOldWidth, FWidth), Min(AOldHeight, FHeight));
+  if (Kept.Right = FWidth) and (Kept.Bottom = FHeight) then
+    Exit;
+  if Kept.IsEmpty then
+    Kept := Rect(0, 0, 0, 0);
+  if FCanvas = nil then
+    FHasOpaqueGround := True;
+
+  if (FCanvas = nil) and Kept.IsEmpty and (FBits <> nil) then
+  begin
+    FillChar(FBits^, NativeInt(Stride) * FHeight, $FF);
+    Exit;
+  end;
+
+  for var Below := False to True do
+  begin
+    var Area := if Below then Rect(0, Kept.Bottom, FWidth, FHeight) else Rect(Kept.Right, 0, FWidth, Kept.Bottom);
+    if Area.IsEmpty then
+      Continue;
+    if FCanvas = nil then
+      PatBlt(FDC, Area.Left, Area.Top, Area.Width, Area.Height, WHITENESS)
+    else
+      Winapi.Windows.FillRect(FDC, Area, FCanvas.Brush.Handle);
+  end;
 end;
 
 { a new DIB section for the current size and format, the old pixels kept
   where they overlap }
-procedure TBitmap.Rebuild;
+procedure TBitmap.Rebuild(AFills: Boolean);
 var
   Info: TBitmapInfo;
   Bits: Pointer;
@@ -2064,6 +2161,7 @@ begin
   var OldDIB := FDIB;
   var OldDC := FDC;
   var OldBitmap := FOldBitmap;
+  var OldBits := PCardinal(FBits);
   FDIB := 0;
   FDC := 0;
   FBits := nil;
@@ -2087,9 +2185,30 @@ begin
     end;
     FDC := CreateCompatibleDC(0);
     FOldBitmap := SelectObject(FDC, FDIB);
+    var Old := Default(BITMAP);
     if OldDC <> 0 then
+    begin
+      GetObject(OldDIB, SizeOf(Old), @Old);
+      { GDI looks for the source's background color with whole points, and a fourth byte is not a color: white would
+        come out black. The old image goes after this }
+      if (FPixelFormat = pf1bit) and (Old.bmBitsPixel = 32) and (OldBits <> nil) then
+      begin
+        GdiFlush;
+        for var I := 1 to NativeInt(Old.bmWidth) * Old.bmHeight do
+        begin
+          OldBits^ := OldBits^ and $FFFFFF;
+          Inc(OldBits);
+        end;
+      end;
       BitBlt(FDC, 0, 0, FWidth, FHeight, OldDC, 0, 0, SRCCOPY);
-  end;
+    end;
+    if AFills then
+      FillNew(Old.bmWidth, Old.bmHeight);
+    { the points may be written through ScanLine next }
+    GdiFlush;
+  end
+  else
+    FHasOpaqueGround := False;
   if OldDC <> 0 then
   begin
     SelectObject(OldDC, OldBitmap);
@@ -2098,7 +2217,7 @@ begin
   if OldDIB <> 0 then
     DeleteObject(OldDIB);
   if Assigned(FCanvas) then
-    FCanvas.Handle := FDC;
+    FCanvas.OwnContext := FDC;
   { not every change of the format tells it with Changed }
   RenewBrushes;
 end;
@@ -2108,7 +2227,8 @@ begin
   if not Assigned(FCanvas) then
   begin
     FCanvas := TCanvas.Create;
-    FCanvas.Handle := FDC;
+    FCanvas.OwnContext := FDC;
+    FIsDrawnOn := True;
     { drawing on it changes the bitmap: a TPicture that holds it, and the control that shows that, hear of it }
     FCanvas.OnChange := Changed;
   end;
@@ -2280,7 +2400,7 @@ begin
   if FDC <> 0 then
   begin
     if Assigned(FCanvas) then
-      FCanvas.Handle := 0;
+      FCanvas.OwnContext := 0;
     SelectObject(FDC, FOldBitmap);
     DeleteDC(FDC);
     FDC := 0;
@@ -2321,11 +2441,11 @@ begin
       FDC := CreateCompatibleDC(0);
       FOldBitmap := SelectObject(FDC, FDIB);
       if Assigned(FCanvas) then
-        FCanvas.Handle := FDC;
+        FCanvas.OwnContext := FDC;
     end
     else
     begin
-      Rebuild;
+      Rebuild(False);
       var Source := CreateCompatibleDC(0);
       var Before := SelectObject(Source, AValue);
       if FDC <> 0 then
@@ -2419,7 +2539,9 @@ begin
     FreeImage;
     FWidth := Other.FWidth;
     FHeight := Other.FHeight;
-    Rebuild;
+    Rebuild(False);
+    FHasOpaqueGround := Other.FHasOpaqueGround;
+    FIsDrawnOn := Other.FIsDrawnOn or Assigned(FCanvas);
     if (FBits <> nil) and (Other.FBits <> nil) then
       Move(Other.FBits^, FBits^, Stride * FHeight)
     else if (FDC <> 0) and (Other.FDC <> 0) then
@@ -2470,7 +2592,7 @@ begin
   FreeImage;
   FWidth := Info.biWidth;
   FHeight := Abs(Info.biHeight);
-  Rebuild;
+  Rebuild(False);
   if OneBit then
   begin
     if FDIB = 0 then

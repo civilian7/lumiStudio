@@ -497,15 +497,13 @@ begin
     LAreaPanel.Padding.SetBounds(LPadPx, LPadPx, LPadPx, LPadPx);   { 박스 안쪽 여백 }
     LAreaPanel.Height := MulDiv(CPFL_AREA_PAD * 2 + CPFL_AREA_CAPTION_H + AreaContentHeightOf(LArea), CurrentPPI, 96);
 
-    { 영역 캡션 — 박스 밖 라벨. Vcl.SettingsForm 의 필드 캡션 관례(작은 폰트 +
-      Theme('text.secondary'))를 그대로 따른다. }
+    { 영역 캡션 — 박스 밖 라벨. Vcl.SettingsForm 의 필드 캡션 관례(작은 폰트)를 그대로 따른다. }
     var LAreaLabel := TLabel.Create(Self);
     LAreaLabel.Parent := LAreaPanel;
     LAreaLabel.Align := alTop;
     LAreaLabel.Height := LCaptionPx;
     LAreaLabel.Caption := AreaCaptionOf(LArea);
     LAreaLabel.Font.Size := 8;
-    LAreaLabel.Font.Color := Theme('text.secondary');
     LAreaLabel.ShowAccelChar := False;
 
     var LBox := TPivotAreaBox.CreateArea(Self, LArea);
