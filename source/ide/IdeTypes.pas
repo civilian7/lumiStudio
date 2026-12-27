@@ -134,6 +134,14 @@ type
     FileName: string;
     Line0: Integer;
     OldText, NewText: string;
+    { one piece of the line alone (its place from 1; 0: the line as a whole): several a line then, and an open design's text
+      in the design }
+    Column: Integer;
+    OldPiece, NewPiece: string;
+    { the heading it is listed under ('': its file), what is said of it, the word it is about, a form's component }
+    Group, Note, Word, Component: string;
+    { listed with its box empty }
+    Unchecked: Boolean;
   end;
 
   { a method's overrides at a line of a file (the gutter's override marks): the ancestors' methods it overrides, the

@@ -14,7 +14,7 @@ program lumi;
     lumi lint  [dir|file] [--json] code that compiles but is likely wrong (LUMI4001.., nothing is built)
     lumi uses  [dir] [--why=Unit] [--check] [--dot] [--json] what the units use of each other, and in a circle
     lumi format [dir|file] [--check] [--json] the sources' white space (--check: only told, exit code 1)
-    lumi terms find <word> | check [dir|file] [--changed] [--reference] [--unused] | ignore [word] | import <file.tbx> the words of the Korean
+    lumi terms find <word> | check [dir|file] [--changed] [--reference] [--unused] | fix [dir|file] [--dry-run] | ignore [word] | import <file.tbx> the words of the Korean
                                 screens: what to write for one, and texts with a word to avoid (terms.ko.json)
     lumi phrases find [word] [--domain=erp] [--tone=friendly] [--code] | check [file] | tone [formal|friendly|brief] the
                                 sentences screens share, in the tone of the program
@@ -56,7 +56,7 @@ program lumi;
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -6163,8 +6163,40 @@ begin
     WriteLn('nothing for ' + Target);
 end;
 
-{ lumi terms find <word> | check [folder|file] [--changed] [--reference] [--unused] | ignore [word] [--in=phrase]
-  [--remove] | import <file.tbx> }
+{ lumi terms fix [folder|file] [--changed] [--dry-run] }
+procedure TermsFix(const AFiles: TArray<string>; const AFolder: string; AChangedOnly, ADryRun: Boolean);
+begin
+  var Done: TArray<Boolean>;
+  var Unread: TArray<string>;
+  var Fixes := FixTerms(AFiles, AFolder, AChangedOnly, ADryRun, Done, Unread);
+  TermsOutput := JsonObjectOf(['dryRun', ADryRun]);
+  var Changed := TermsOutput.A['changed'];
+  var Left := TermsOutput.A['left'];
+  for var I := 0 to High(Fixes) do
+  begin
+    var Fix := Fixes[I];
+    var Item := JsonObjectOf(['file', Fix.FileName, 'line', Fix.Line, 'column', Fix.Column, 'old', Fix.OldText, 'new', Fix.NewText,
+      'place', Fix.Place, 'text', Trim(Fix.NewLine)]);
+    if Done[I] then
+      Changed.Add(Item)
+    else
+    begin
+      Item.A['reasons'] := JsonList(Fix.Reasons);
+      Item.S['detail'] := Fix.Detail;
+      Left.Add(Item);
+    end;
+    if not JsonOut then
+      WriteLn(Format('%s(%d,%d) %s"%s" -> "%s"%s', [Fix.FileName, Fix.Line, Fix.Column, if Done[I] then '' else 'left: ', Fix.OldText,
+        Fix.NewText, if Done[I] then '' else ' (' + string.Join(', ', Fix.Reasons) + (if Fix.Detail <> '' then ': ' + Fix.Detail else '') + ')']));
+  end;
+  for var Name in Unread do
+    AddDiag(Name, 0, 0, 'warning', 'LUMI4100', 'not UTF-8: left as it is');
+  if not JsonOut then
+    WriteLn(Format(if ADryRun then '%d to change, %d left' else '%d changed, %d left', [Changed.Count, Left.Count]));
+end;
+
+{ lumi terms find <word> | check [folder|file] [--changed] [--reference] [--unused] | fix [folder|file] [--changed]
+  [--dry-run] | ignore [word] [--in=phrase] [--remove] | import <file.tbx> }
 function TermsCommand: Boolean;
 begin
   Result := True;
@@ -6176,9 +6208,12 @@ begin
   var Target := '';
   var ChangedOnly := False;
   var WithReference := False;
+  var IsDry := False;
   for var I := 3 to ParamCount do
     if ParamStr(I) = '--changed' then
       ChangedOnly := True
+    else if ParamStr(I) = '--dry-run' then
+      IsDry := True
     else if ParamStr(I) = '--reference' then
       WithReference := True
     else if ParamStr(I) = '--unused' then
@@ -6201,7 +6236,7 @@ begin
   end
   else if Action = 'ignore' then
     TermsIgnore(Target, Within, IsRemoved)
-  else if Action = 'check' then
+  else if (Action = 'check') or (Action = 'fix') then
   begin
     Target := ExcludeTrailingPathDelimiter(ExpandFileName(if Target <> '' then Target else GetCurrentDir));
     var Files := autofree TStringList.Create;
@@ -6219,6 +6254,11 @@ begin
       FindFilesBelow(Target, '*.lang', Files);
       FindFilesBelow(Target, '*.form', Files);
       Files.Sort;
+    end;
+    if Action = 'fix' then
+    begin
+      TermsFix(Files.ToStringArray, Folder, ChangedOnly, IsDry);
+      Exit;
     end;
     var Reference: TTermReference := nil;
     if WithReference then
@@ -6250,6 +6290,7 @@ begin
   end
   else
     raise Exception.Create('lumi terms find <word> | check [folder|file] [--changed] [--reference] [--unused] | ' +
+      'fix [folder|file] [--changed] [--dry-run] | ' +
       'ignore [word] [--in=phrase] [--remove] | import <file.tbx>');
 end;
 
@@ -8869,7 +8910,7 @@ begin
   begin
     WriteLn('usage: lumi lib | lumi build|rebuild|check|run|test [project dir] [--json] [--fix] [--format=msbuild|github|delphi] | ' +
       'lumi lint [project dir|dir|file] [--json] | lumi format [project dir|dir|file] [--check] [--json] | ' +
-      'lumi terms find <word>|check [dir|file] [--changed] [--reference]|import <file.tbx> [--json] | ' +
+      'lumi terms find <word>|check [dir|file] [--changed] [--reference]|fix [dir|file] [--dry-run]|import <file.tbx> [--json] | ' +
       'lumi uses [project dir|dir] [--why=Unit] [--check] [--dot [--out=file]] [--json] | ' +
       'lumi tests [test project dir] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +

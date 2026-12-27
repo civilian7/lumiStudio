@@ -251,6 +251,104 @@ check(code == 1 and places == [
 check(lumi('ignore', '낱말')[1]['terms']['changed'] and [d['line'] for d in lumi('check', WORK)[1]['diagnostics']] == [7], 'forms: a word not to check')
 WORK = WORK_ALL
 
+# put right: only what is sure, the particle with it, the file's mark and line ends as they were
+WORK = WORK_ALL / 'fix'
+write('terms.ko.json', json.dumps({'terms': [
+    {'use': '템플릿', 'avoid': ['본보기']}, {'use': '커서', 'avoid': ['깜박']}, {'use': 'API', 'avoid': ['접점']}, {'use': '?', 'avoid': ['모름']},
+    {'en': ['version'], 'use': '버전', 'avoid': ['판']}, {'en': ['panel'], 'use': '패널', 'avoid': ['판']},
+    {'use': '고침', 'avoid': ['바꿈']}, {'en': ['fix'], 'use': '바꿈', 'avoid': ['손질']}]}, ensure_ascii=False))
+PARTICLES = [('본보기는', '템플릿은'), ('본보기가', '템플릿이'), ('본보기를', '템플릿을'), ('본보기와', '템플릿과'), ('본보기로', '템플릿으로'),
+             ('본보기의', '템플릿의'), ('본보기에서', '템플릿에서'), ('본보기라', '템플릿이라'), ('본보기입니다', '템플릿입니다'), ('본보기', '템플릿'),
+             ('깜박은', '커서는'), ('깜박으로', '커서로'), ('깜박이', '커서가'), ('깜박과', '커서와'), ('접점을', 'API를'), ('접점으로', 'API로'),
+             ('본보기를(을)', '템플릿를(을)'), ('본보기(을)를', '템플릿(을)를'), ('본보기{을|를}', '템플릿{을|를}'), ('본보기(&T)를', '템플릿(&T)을'),
+             ('“본보기”를', '“템플릿”을'), ('본보기를 본보기로', '템플릿을 템플릿으로')]
+UNIT = 'unit Texts;\ninterface\nresourcestring\n' + ''.join(f"  S{i} = '%s';\n" for i in range(len(PARTICLES)))
+UNIT += """  SBrackets = '본보기(v2)를';
+  SUnknown = '모름을';
+  SAgain = '손질';
+  SEither = '판을';
+  SBoth = '본보기와 템플릿';
+  SHere = '본보기'; // lumi:ignore LUMI4100
+implementation
+const
+  Kept = '본보기';
+procedure Show(const AText: string);
+begin
+  WriteLn('본보기');
+  if AText = '본보기' then
+    Exit;
+  case AText of
+    '가', '본보기': Exit;
+  end;
+  Query.SQL.Text := 'select a from t where b = ''본보기''';
+  if Pos('본보기', AText) > 0 then
+    Row.Values['본보기'] := Format('%%s', ['본보기']);
+end;
+end.
+"""
+before = UNIT % tuple(old for old, new in PARTICLES)
+after = UNIT % tuple(new for old, new in PARTICLES)
+path = WORK / 'Texts.pas'
+path.write_bytes(b'\xef\xbb\xbf' + before.replace('\n', '\r\n').encode())
+code, result = lumi('fix', WORK, '--dry-run')
+check(code == 0 and path.read_bytes() == b'\xef\xbb\xbf' + before.replace('\n', '\r\n').encode() and
+      len(result['terms']['changed']) == len(PARTICLES) + 1, 'fix: --dry-run', str(result)[:400])
+left = [(item['old'], item['reasons'], item['detail']) for item in result['terms']['left']]
+check(left == [('본보기', ['particle'], ''), ('모름을', ['particle'], ''), ('손질', ['meaning', 'again'], ''),
+               ('판을', ['meaning', 'choice'], ''), ('판을', ['meaning', 'choice'], ''), ('본보기와', ['both'], ''),
+               ('본보기', ['literal'], ''), ('본보기', ['literal'], ''), ('본보기', ['literal', 'value'], '='),
+               ('본보기', ['literal', 'value'], 'case'), ('본보기', ['literal', 'value'], 'SQL'), ('본보기', ['literal', 'value'], 'Pos'),
+               ('본보기', ['literal', 'value'], 'Values[]'), ('본보기', ['literal'], '')], 'fix: what waits for a person, and why', str(left))
+code, result = lumi('fix', WORK)
+check(path.read_bytes() == b'\xef\xbb\xbf' + after.replace('\n', '\r\n').encode(), 'fix: the particles, the mark and the line ends',
+      '\n'.join(line for line, wanted in zip(path.read_text('utf-8-sig').splitlines(), after.splitlines()) if line != wanted))
+check(not lumi('fix', WORK)[1]['terms']['changed'], 'fix: nothing more the second time')
+path.unlink()
+write('Main.pas', "unit Main;\ninterface\nimplementation\nprocedure T;\nbegin\n  if A = '본보기 가' then\n    Load('본보기 나', '본보기 다');\nend;\nend.\n")
+FORM = '''format 1
+
+form MainForm: TMainForm {
+  Caption = "\\"본보기\\"를"
+  A: TLabel {
+    Caption = "본보기 가"
+    Hint = "본보기 나"
+  }
+  B: TComboBox {
+    Items = ["본보기 다", "본보기 라"]
+    Text = "본보기 라"
+  }
+  C: TComboBox {
+    DataField = "KIND"
+    Items = ["본보기 마"]
+  }
+  D: TMemo {
+    Lines = """
+      본보기를 바라
+      그 본보기는
+    """
+  }
+}
+'''
+(WORK / 'Main.form').write_bytes(FORM.encode())
+(WORK / 'Old.pas').write_bytes("unit Old;\nresourcestring\n  S = '본보기';\n".encode('cp949'))
+code, result = lumi('fix', WORK)
+check([(item['place'], item['detail']) for item in result['terms']['left'] if item['file'].endswith('.form')] ==
+      [('A.Caption', "'본보기 가'"), ('B.Items[0]', "'본보기 다'"), ('B.Text', 'Text'), ('C.Items[0]', 'Items[0]')],
+      'fix: a form\'s text the code compares, one kept in the data', str(result['terms']['left']))
+fixed = FORM.replace('\\"본보기\\"를', '\\"템플릿\\"을').replace('본보기 나', '템플릿 나').replace('Items = ["본보기 다", "본보기 라"]',
+    'Items = ["본보기 다", "템플릿 라"]').replace('본보기를 바라', '템플릿을 바라').replace('본보기는', '템플릿은')
+check((WORK / 'Main.form').read_bytes() == fixed.encode(), 'fix: a form file, no mark and LF as it was', (WORK / 'Main.form').read_text('utf-8'))
+check(b'\xba' in (WORK / 'Old.pas').read_bytes() and any('UTF-8' in d['message'] for d in result['diagnostics']), 'fix: another encoding is left')
+(WORK / 'Old.pas').unlink()
+write('Main.pas', "unit Main;\ninterface\nresourcestring\n  STitle = '손질';\n  SPart = '판을';\nimplementation\nend.\n")
+write('data/lang/en/app.lang', 'Main.STitle=Title\nMain.SPart=The version\n')
+write('data/lang/ko/app.lang', 'Main.STitle=손질\nMain.SPart=판을\n')
+code, result = lumi('fix', WORK)
+check((WORK / 'data/lang/ko/app.lang').read_text('utf-8') == 'Main.STitle=손질\nMain.SPart=버전을\n' and
+      "SPart = '버전을'" in (WORK / 'Main.pas').read_text('utf-8'), 'fix: the English tells which, a key stays',
+      (WORK / 'data/lang/ko/app.lang').read_text('utf-8'))
+WORK = WORK_ALL
+
 # the platform's own
 code, result = lumi('check', ROOT / 'source')
 wrong = [f"{d['file']}({d['line']}) {d['message']}" for d in result['diagnostics'] if d['severity'] == 'error']

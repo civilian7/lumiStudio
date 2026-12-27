@@ -739,7 +739,7 @@ Arguments: `name: type`, `?` when optional.
 
 | Method | Description | Arguments | Result |
 |---|---|---|---|
-| `terms.check` | Words to avoid in a Korean text, or in the Korean texts of a file (Pascal, ko.lang). The same as lumi terms check | text: string?, english: string?, path: string? | findings: array?, texts: integer? |
+| `terms.check` | Words to avoid in a Korean text, or in the Korean texts of a file (Pascal, .form, ko.lang). The same as lumi terms check | text: string?, english: string?, path: string? | findings: array?, texts: integer? |
 | `terms.find` | What the glossary of the Korean screens has for a word, English or Korean: ask before writing one. The same as lumi terms find | word: string | glossary: array?, reference: array?, file: string? |
 
 ## test
@@ -826,6 +826,9 @@ Arguments: `name: type`, `?` when optional.
 | `tools.restartElevated` | Restart lumiStudio as administrator (UAC), its folder open again; changed files saved first |  |  |
 | `tools.serviceRoutes` | Show the routes of the open service project |  |  |
 | `tools.templateLibraries` | Template Libraries |  |  |
+| `tools.terms.file` | Correct Terms: This File |  |  |
+| `tools.terms.group` | Correct Terms: Project Group |  |  |
+| `tools.terms.project` | Correct Terms: Project |  |  |
 | `tools.themeEditor` | Theme Editor |  |  |
 
 ## translation

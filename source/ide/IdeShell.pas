@@ -460,6 +460,8 @@ type
     { Refactorings: the changes waiting, a box each, nothing changed before Apply }
     PendingTree: TTreeView;
     PendingEdits: TArray<TPendingEdit>;
+    { the files Correct Terms looked in, while its list is there (nil: other changes, or none) }
+    TermFiles: TArray<string>;
     FoundAt: TArray<TDiagnostic>;
     { Find in Files' results: the matched text of each FoundAt (marked in its row), and what each row of Search
       Results is - a FoundAt index, -1 for a file's heading and the summary. No rows: one row to a FoundAt }
@@ -868,6 +870,8 @@ type
     { the changes in Refactorings: shown (each checked), made (the checked ones: an open file's in its editor, one undo
       step), dropped }
     procedure ShowPendingEdits(const AEdits: TArray<TPendingEdit>; const AFolder: string);
+    { whose box is checked now }
+    function CheckedEdits: TArray<Boolean>;
     function ApplyPendingEdits: Integer;
     procedure DiscardPendingEdits;
     procedure PendingApplyClick(ASender: TObject);
@@ -1400,7 +1404,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.Hash, Net.HttpClient, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul;
+  IdeDesignArea, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix;
 {$ENDREGION}
 
 type
@@ -2084,6 +2088,30 @@ begin
         Length(PendingEdits) > 0;
       APopup.AddItem(SRes(@SRefactorDiscard), procedure(ASender: TObject) begin DiscardPendingEdits; end).Enabled :=
         Length(PendingEdits) > 0;
+      { a word of Correct Terms (or its heading): not to be checked }
+      var Node := PendingTree.SelectedNode;
+      if (TermFiles = nil) or (Node = nil) then
+        Exit;
+      var IsHeading := Node.Parent = nil;
+      if IsHeading and (Node.Children.Count > 0) then
+        Node := Node.Children[0];
+      if (Node.Tag < 0) or (Node.Tag > High(PendingEdits)) then
+        Exit;
+      var Edit := PendingEdits[Node.Tag];
+      APopup.AddSeparator;
+      APopup.AddItem(SRes(@STermIgnoreProject, [Edit.Word]), procedure(ASender: TObject)
+        begin
+          IgnoreTerm(Self, Edit.FileName, Edit.Word, True);
+        end);
+      APopup.AddItem(SRes(@STermIgnoreUser, [Edit.Word]), procedure(ASender: TObject)
+        begin
+          IgnoreTerm(Self, Edit.FileName, Edit.Word, False);
+        end);
+      if not IsHeading and not SameText(ExtractFileExt(Edit.FileName), '.lang') then
+        APopup.AddItem(SRes(@STermIgnoreHere), procedure(ASender: TObject)
+          begin
+            IgnoreTermHere(Self, Edit.FileName, Edit.Line0 + 1);
+          end);
     end);
   HelpArea.HelpHost := TPanel.Create(Self);
   NewPanel('help', HelpArea.HelpHost, BottomDock);
@@ -5301,6 +5329,7 @@ begin
   Router.Route('project.resources', procedure begin ProjectArea.ResourcesDialog; end);
   Router.Route('tools.languageEditor', procedure begin LanguageEditor.Show; end);
   Router.Route('tools.phrases', procedure begin ShowPhrases(Self); end);
+  Router.Route(['tools.terms.file', 'tools.terms.project', 'tools.terms.group'], procedure(const AId: string) begin CorrectTerms(Self, AId); end);
   Router.Route('tools.language.korean', procedure begin SetLanguage('ko'); end);
 
   Router.Route(['tools.keymap.default', 'tools.keymap.visualStudio'], procedure(const AId: string)
@@ -9278,7 +9307,7 @@ begin
         var NewLine := ReplacedIn(Lines[LineIndex], AText, AReplacement, ACaseSensitive, ARegex);
         if NewLine = Lines[LineIndex] then
           Continue;
-        var Edit: TPendingEdit;
+        var Edit := Default(TPendingEdit);
         Edit.FileName := FileName;
         Edit.Line0 := LineIndex;
         Edit.OldText := Lines[LineIndex];
@@ -9296,85 +9325,133 @@ end;
 procedure TIdeShell.ShowPendingEdits(const AEdits: TArray<TPendingEdit>; const AFolder: string);
 begin
   PendingEdits := AEdits;
+  TermFiles := nil;
   PendingTree.RootNodes.Clear;
-  var FileNode: TTreeNode := nil;
-  for var Index := 0 to High(AEdits) do
-  begin
-    var Edit := AEdits[Index];
-    if (FileNode = nil) or not SameText(FileNode.Hint, Edit.FileName) then
+  { the headings there are, and the one each is under }
+  var Groups := TDictionary<string, TTreeNode>.Create;
+  try
+    var FileNode: TTreeNode := nil;
+    for var Index := 0 to High(AEdits) do
     begin
-      FileNode := TTreeNode(PendingTree.RootNodes.Add);
-      FileNode.Text := if AFolder <> '' then ExtractRelativePath(IncludeTrailingPathDelimiter(AFolder), Edit.FileName)
+      var Edit := AEdits[Index];
+      var ShownFile := if AFolder <> '' then ExtractRelativePath(IncludeTrailingPathDelimiter(AFolder), Edit.FileName)
         else ExtractFileName(Edit.FileName);
-      FileNode.Hint := Edit.FileName;
-      FileNode.Checked := True;
-      FileNode.Expanded := True;
+      var Parent: TTreeNode := nil;
+      if (Edit.Group <> '') and not Groups.TryGetValue(Edit.Group, Parent) then
+      begin
+        Parent := TTreeNode(PendingTree.RootNodes.Add);
+        Parent.Text := Edit.Group;
+        Parent.Expanded := True;
+        Groups.Add(Edit.Group, Parent);
+      end
+      else if Edit.Group = '' then
+      begin
+        if (FileNode = nil) or not SameText(FileNode.Hint, Edit.FileName) then
+        begin
+          FileNode := TTreeNode(PendingTree.RootNodes.Add);
+          FileNode.Text := ShownFile;
+          FileNode.Hint := Edit.FileName;
+          FileNode.Checked := True;
+          FileNode.Expanded := True;
+        end;
+        Parent := FileNode;
+      end;
+      var EditNode := Parent.AddChild(if Edit.Group <> '' then Format('%s(%d) %s', [ShownFile, Edit.Line0 + 1, Trim(Edit.NewText)])
+        else Format('(%d) %s', [Edit.Line0 + 1, Trim(Edit.NewText)]));
+      EditNode.SubText := (if Edit.Note <> '' then '[' + Edit.Note + '] ' else '') + Trim(Edit.OldText);
+      EditNode.Tag := Index;
+      EditNode.Checked := not Edit.Unchecked;
     end;
-    var EditNode := FileNode.AddChild(Format('(%d) %s', [Edit.Line0 + 1, Trim(Edit.NewText)]));
-    EditNode.SubText := Trim(Edit.OldText);
-    EditNode.Tag := Index;
-    EditNode.Checked := True;
+  finally
+    Groups.Free;
   end;
   PendingTree.Invalidate;
   if Length(AEdits) > 0 then
     ShowBottomPanel('refactorings');
 end;
 
+function TIdeShell.CheckedEdits: TArray<Boolean>;
+begin
+  { a heading's box sets its lines' boxes }
+  Result := nil;
+  SetLength(Result, Length(PendingEdits));
+  for var RootIndex := 0 to PendingTree.RootNodes.Count - 1 do
+  begin
+    var Root := TTreeNode(PendingTree.RootNodes[RootIndex]);
+    for var Child := 0 to Root.Children.Count - 1 do
+    begin
+      var EditNode := Root.Children[Child];
+      if (EditNode.Tag >= 0) and (EditNode.Tag < Length(Result)) then
+        Result[EditNode.Tag] := EditNode.Checked;
+    end;
+  end;
+end;
+
 function TIdeShell.ApplyPendingEdits: Integer;
 begin
   Result := 0;
-  { the checked lines, a file at a time (a file's box sets its lines' boxes) }
-  var Wanted: TArray<Boolean> := nil;
-  SetLength(Wanted, Length(PendingEdits));
-  for var FileIndex := 0 to PendingTree.RootNodes.Count - 1 do
-  begin
-    var FileNode := TTreeNode(PendingTree.RootNodes[FileIndex]);
-    for var Child := 0 to FileNode.Children.Count - 1 do
-    begin
-      var EditNode := FileNode.Children[Child];
-      if (EditNode.Tag >= 0) and (EditNode.Tag < Length(Wanted)) then
-        Wanted[EditNode.Tag] := EditNode.Checked;
-    end;
-  end;
+  { the checked lines, a file at a time }
+  var Wanted := CheckedEdits;
   var Done: TArray<string> := nil;
   for var Index := 0 to High(PendingEdits) do
   begin
     var FileName := PendingEdits[Index].FileName;
-    var Seen := False;
-    for var Have in Done do
-      Seen := Seen or SameText(Have, FileName);
-    if Seen then
+    if not Wanted[Index] or IsListed(FileName, Done) then
       Continue;
     Done := Done + [FileName];
-    var Lines := TStringList.Create;
-    try
-      Lines.Text := UnitText(FileName);
-      var Changed := False;
+
+    { pieces of lines (Correct Terms) }
+    if PendingEdits[Index].Column > 0 then
+    begin
+      var Fixes: TArray<TTermFix> := nil;
       for var Other := Index to High(PendingEdits) do
-        if Wanted[Other] and SameText(PendingEdits[Other].FileName, FileName) and (PendingEdits[Other].Line0 < Lines.Count) and
-          (Lines[PendingEdits[Other].Line0] = PendingEdits[Other].OldText) then
+        if Wanted[Other] and SameText(PendingEdits[Other].FileName, FileName) then
         begin
-          Lines[PendingEdits[Other].Line0] := PendingEdits[Other].NewText;
-          Changed := True;
-          Inc(Result);
+          var Fix := Default(TTermFix);
+          Fix.Line := PendingEdits[Other].Line0 + 1;
+          Fix.Column := PendingEdits[Other].Column;
+          Fix.LineText := PendingEdits[Other].OldText;
+          Fix.OldText := PendingEdits[Other].OldPiece;
+          Fix.NewText := PendingEdits[Other].NewPiece;
+          Fixes := Fixes + [Fix];
         end;
-      if not Changed then
-        Continue;
-      { a line taken out (Replace in Forms' removed property: NewText #0), from the end: the indexes above stay }
-      for var LineIndex := Lines.Count - 1 downto 0 do
-        if Lines[LineIndex] = #0 then
-          Lines.Delete(LineIndex);
-      var Editor := EditorForFile(FileName);
-      if Assigned(Editor) then
-        ReplaceEditorText(Editor, Lines.Text)
-      else
-      begin
-        Lines.WriteBOM := False;
-        Lines.SaveToFile(FileName, TEncoding.UTF8);
-      end;
-    finally
-      Lines.Free;
+      Inc(Result, MakeTermFixes(Self, FileName, Fixes));
+      Continue;
     end;
+
+    var Text: string;
+    var HasMark: Boolean;
+    if not ReadCurrent(Self, FileName, False, Text, HasMark) then
+    begin
+      if FileExists(FileName) then
+        Log(SRes(@STermNotUtf8, [FileName]), okWarning);
+      Continue;
+    end;
+    { each line with its own end }
+    var Lines := Text.Split([#10]);
+    var Changed := False;
+    for var Other := Index to High(PendingEdits) do
+    begin
+      var Line0 := PendingEdits[Other].Line0;
+      if not Wanted[Other] or not SameText(PendingEdits[Other].FileName, FileName) or (Line0 > High(Lines)) then
+        Continue;
+      var Line := Lines[Line0].TrimRight([#13]);
+      if Line <> PendingEdits[Other].OldText then
+        Continue;
+      var LineEnd := Copy(Lines[Line0], Length(Line) + 1, MaxInt);
+      { a line taken out (Replace in Forms' removed property) is marked for now: the indexes stay }
+      Lines[Line0] := if PendingEdits[Other].NewText = DeletedLine then DeletedLine
+        else PendingEdits[Other].NewText.Replace(#13#10, #10).Replace(#10, LineEnd + #10) + LineEnd;
+      Changed := True;
+      Inc(Result);
+    end;
+    if not Changed then
+      Continue;
+    var Kept: TArray<string> := nil;
+    for var Line in Lines do
+      if Line <> DeletedLine then
+        Kept := Kept + [Line];
+    WriteCurrent(Self, FileName, False, string.Join(#10, Kept), HasMark);
   end;
   Log(SRes(@SRefactorApplied, [Result]));
   DiscardPendingEdits;
@@ -9383,6 +9460,7 @@ end;
 procedure TIdeShell.DiscardPendingEdits;
 begin
   PendingEdits := nil;
+  TermFiles := nil;
   PendingTree.RootNodes.Clear;
   PendingTree.Invalidate;
 end;
@@ -9398,10 +9476,18 @@ begin
     Exit;
   var Edit := PendingEdits[ANode.Tag];
   RecordPlace;
+  { a form's text: the component that has it }
+  if Edit.Component <> '' then
+  begin
+    var Design := FormDesigner.OpenDesign(Edit.FileName);
+    if Assigned(Design) and Assigned(Design.Surface.FindComponent(Edit.Component)) then
+      Design.Designer.SelectComponent(Design.Surface.FindComponent(Edit.Component));
+    Exit;
+  end;
   var Editor := OpenFile(Edit.FileName);
   if Editor = nil then
     Exit;
-  Editor.TextPosition := GetPosition(1, Edit.Line0);
+  Editor.TextPosition := GetPosition(Max(Edit.Column, 1), Edit.Line0);
   Editor.SetFocus;
 end;
 

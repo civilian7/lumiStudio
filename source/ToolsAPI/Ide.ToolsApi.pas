@@ -845,7 +845,7 @@ type
     ['{9B7D89D4-5E3A-4AF1-AAC5-2A074E6BC212}']
     { terms.find: What the glossary of the Korean screens has for a word, English or Korean: ask before writing one. The same as lumi terms find }
     function Find(const AWord: WideString): WideString; safecall;
-    { terms.check: Words to avoid in a Korean text, or in the Korean texts of a file (Pascal, ko.lang). The same as lumi terms check }
+    { terms.check: Words to avoid in a Korean text, or in the Korean texts of a file (Pascal, .form, ko.lang). The same as lumi terms check }
     function Check(const AText, AEnglish, APath: WideString): WideString; safecall;
   end;
 

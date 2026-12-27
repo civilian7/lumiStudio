@@ -34,7 +34,7 @@
       }
     },
     "terms.check": {
-      "description": "Words to avoid in a Korean text, or in the Korean texts of a file (Pascal, ko.lang). The same as lumi terms check",
+      "description": "Words to avoid in a Korean text, or in the Korean texts of a file (Pascal, .form, ko.lang). The same as lumi terms check",
       "args": {
         "type": "object",
         "properties": {

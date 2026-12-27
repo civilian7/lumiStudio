@@ -121,6 +121,15 @@
     },
     "tools.templateLibraries": {
       "description": "Template Libraries"
+    },
+    "tools.terms.file": {
+      "description": "Correct Terms: This File"
+    },
+    "tools.terms.group": {
+      "description": "Correct Terms: Project Group"
+    },
+    "tools.terms.project": {
+      "description": "Correct Terms: Project"
     }
   }
 }

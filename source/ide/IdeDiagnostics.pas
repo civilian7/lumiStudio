@@ -7,7 +7,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.Timers, System.Json, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
-  System.Generics.Collections, IdeTypes, IdeSpell, IdeStructSearch;
+  System.Generics.Collections, IdeTypes, IdeSpell, IdeStructSearch, Insight.TermFix;
 {$ENDREGION}
 
 type
@@ -24,6 +24,9 @@ type
     { the inspections' marks of each file, and the saved patterns they were found with }
     FPatternMarks: TDictionary<string, TSpellMarks>;
     FPatternsFound: string;
+    { the words to avoid of each file checked, and what they become }
+    FTermFixes: TDictionary<string, TArray<TTermFix>>;
+    function TermDiagnostics(const AFileName, AText: string): TArray<TDiagnostic>;
   public
     { the IDE's main window (a TIdeShell: Shell, in this unit's implementation) }
     ShellForm: Vcl.WinForms.TWinForm;
@@ -77,9 +80,9 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math, System.IOUtils, System.TypInfo, Win32.UI.WindowsAndMessaging, Win32.System.Threading,
-  Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, System.Lang, Insight.Syntax, Insight.Inspections, Insight.Terms, LumiLint, Insight.Outline,
+  Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, System.Lang, System.Hangul, Insight.Syntax, Insight.Inspections, Insight.Terms, LumiLint, Insight.Outline,
   Vcl.Bar, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Labels, Vcl.Inspector.Rtti, Vcl.Themes, Vcl.TextEditor.KeyCommands, Vcl.Direct2D,
-  IdeShell, IdeStrings, IdeMenus, IdeInsightApi, LumiProjectFile, IdeToolPaths;
+  IdeShell, IdeStrings, IdeMenus, IdeInsightApi, LumiProjectFile, IdeToolPaths, IdeTermFix;
 {$ENDREGION}
 
 type
@@ -117,6 +120,7 @@ begin
   inherited Create;
   ShellForm := AShell;
   FSpellMarks := TDictionary<string, TSpellMarks>.Create;
+  FTermFixes := TDictionary<string, TArray<TTermFix>>.Create;
   FPatternMarks := TDictionary<string, TSpellMarks>.Create;
 end;
 
@@ -124,6 +128,7 @@ destructor TIdeDiagnostics.Destroy;
 begin
   FSpell.Free;
   FSpellMarks.Free;
+  FTermFixes.Free;
   FPatternMarks.Free;
   inherited;
 end;
@@ -342,26 +347,11 @@ begin
   ShowDiagnostics;
 end;
 
-procedure IgnoreTerm(const AFileName, AProject, AWord: string; AInProject: Boolean);
-begin
-  if not AInProject then
-  begin
-    ChangeIgnored(PersonalGlossaryFile, AWord, '', False, False);
-    Exit;
-  end;
-  { none above it: one is made in the project, over lumi's }
-  var Folder := ExtractFileDir(AFileName);
-  var Glossary := GlossaryOf(Folder);
-  var Project := IncludeTrailingPathDelimiter(AProject);
-  if (AProject <> '') and SameText(Copy(AFileName, 1, Length(Project)), Project) then
-    Folder := Project;
-  ChangeIgnored(if Assigned(Glossary) then Glossary.FileName else IncludeTrailingPathDelimiter(Folder) + 'terms.ko.json', AWord, '',
-    False, True);
-end;
-
-function TermDiagnostics(const AFileName, AText: string): TArray<TDiagnostic>;
+function TIdeDiagnostics.TermDiagnostics(const AFileName, AText: string): TArray<TDiagnostic>;
 begin
   Result := nil;
+  var TermFixesFound: TArray<TTermFix> := nil;
+  FTermFixes.Remove(LowerCase(AFileName));
   var Glossary: TGlossary := nil;
   try
     Glossary := GlossaryFor(ExtractFileDir(AFileName));
@@ -379,21 +369,22 @@ begin
     { not to be read: nothing of it }
     on Exception do ;
   end;
-  for var Text in TermTexts(AFileName, AText) do
+  TermFixesFound := TermFixes(AFileName, AText, Glossary, Personal);
+  FTermFixes.Add(LowerCase(AFileName), TermFixesFound);
+  for var I := 0 to High(TermFixesFound) do
   begin
-    if Text.Ignored then
+    var Fix := TermFixesFound[I];
+    { one word, several to choose from }
+    if (I > 0) and (TermFixesFound[I - 1].Line = Fix.Line) and (TermFixesFound[I - 1].Column = Fix.Column) then
       Continue;
-    for var Finding in Glossary.Check(Text.Text, Text.English, Personal) do
-    begin
-      var Diagnostic := Default(TDiagnostic);
-      Diagnostic.FileName := AFileName;
-      Diagnostic.Line := Text.Line;
-      Diagnostic.Column := Text.Column + Finding.Column - 1;
-      Diagnostic.Severity := if Finding.Sure then 'warning' else 'hint';
-      Diagnostic.Message := Finding.Message + ' (LUMI4100)';
-      Diagnostic.Code := 'terms';
-      Result := Result + [Diagnostic];
-    end;
+    var Diagnostic := Default(TDiagnostic);
+    Diagnostic.FileName := AFileName;
+    Diagnostic.Line := Fix.Line;
+    Diagnostic.Column := Fix.Column;
+    Diagnostic.Severity := if Fix.Sure then 'warning' else 'hint';
+    Diagnostic.Message := Fix.Message + ' (LUMI4100)';
+    Diagnostic.Code := 'terms';
+    Result := Result + [Diagnostic];
   end;
 end;
 
@@ -448,6 +439,7 @@ end;
 
 procedure TIdeDiagnostics.FileClosed(const AFileName: string);
 begin
+  FTermFixes.Remove(LowerCase(AFileName));
   var Kept: TArray<TDiagnostic> := nil;
   for var Diagnostic in QuickDiagnostics do
     if not SameText(Diagnostic.FileName, AFileName) then
@@ -639,24 +631,29 @@ begin
       IdeFix(PlainCaption(SRes(@SCmdRefactorDeclareField)), 'field:' + Place)];
     Exit;
   end;
-  { a word to avoid: not checked in this project, by this user, here }
+  { a word to avoid: what to write, here or in the file; not checked in this project, by this user, here }
   if ADiagnostic.Code = 'terms' then
   begin
     var Word := Copy(Message_, 2, Pos('": ', Message_) - 2);
     if Word = '' then
       Exit;
-    Result := [IdeFix(Format(SRes(@STermIgnoreProject), [Word]), 'terms.project:' + Word),
+    var Fixes: TArray<TTermFix>;
+    if FTermFixes.TryGetValue(LowerCase(ADiagnostic.FileName), Fixes) then
+      for var Fix in Fixes do
+      begin
+        if (Fix.Line <> ALine0 + 1) or (Fix.Column <> AColumn0 + 1) or (Fix.LineText <> LineText) then
+          Continue;
+        Result := Result + [TextFix(JosaFormat(SRes(@STermReplace), [Fix.Use]), ALine0, Fix.Column, Fix.Column + Length(Fix.OldText),
+          Fix.NewText)];
+        var Same := Length(SameTermFixes(Fixes, Fix));
+        if Same > 1 then
+          Result := Result + [IdeFix(Format(SRes(@STermReplaceAll), [Fix.Use, Same]), Format('terms.all:%d:%d:%s',
+            [Fix.Line, Fix.Column, Fix.Use]))];
+      end;
+    Result := Result + [IdeFix(Format(SRes(@STermIgnoreProject), [Word]), 'terms.project:' + Word),
       IdeFix(Format(SRes(@STermIgnoreUser), [Word]), 'terms.user:' + Word)];
-    { a comment after the line, or above one that has a comment; not inside a string of several lines }
     if LineText.Contains(#39) and not LineText.Contains(#39#39#39) and not SameText(ExtractFileExt(ADiagnostic.FileName), '.lang') then
-    begin
-      var Mark := '// lumi:ignore LUMI4100';
-      if LineText.Contains('//') then
-        Result := Result + [TextFix(SRes(@STermIgnoreHere), ALine0, 1, 1,
-          StringOfChar(' ', Length(LineText) - Length(TrimLeft(LineText))) + Mark + sLineBreak)]
-      else
-        Result := Result + [TextFix(SRes(@STermIgnoreHere), ALine0, Length(LineText) + 1, Length(LineText) + 1, ' ' + Mark)];
-    end;
+      Result := Result + [IdeFix(SRes(@STermIgnoreHere), 'terms.here:' + IntToStr(ALine0 + 1))];
     Exit;
   end;
   { a class behind its interfaces: implement what they ask (and their properties); an interface: its classes }
@@ -778,7 +775,23 @@ begin
     for var Index := 0 to Shell.Tabs.PageCount - 1 do
       if (Shell.Tabs.Pages[Index].ControlCount > 0) and (Shell.Tabs.Pages[Index].Controls[0] = AEditor) then
         FileName := Shell.Tabs.Pages[Index].Hint;
-    IgnoreTerm(FileName, Shell.FFolder, Copy(Id, Pos(':', Id) + 1, MaxInt), Id.StartsWith('terms.project:'));
+    var Rest := Copy(Id, Pos(':', Id) + 1, MaxInt);
+    if Id.StartsWith('terms.here:') then
+      IgnoreTermHere(Shell, FileName, StrToIntDef(Rest, 0))
+    else if Id.StartsWith('terms.all:') then
+    begin
+      { line:column:the word to write }
+      var Parts := Rest.Split([':'], 3);
+      var Fixes := TermFixesOf(Shell, [FileName]);
+      for var Fix in Fixes do
+        if (IntToStr(Fix.Line) = Parts[0]) and (IntToStr(Fix.Column) = Parts[1]) and (Fix.Use = Parts[2]) then
+        begin
+          MakeTermFixes(Shell, FileName, SameTermFixes(Fixes, Fix));
+          Break;
+        end;
+    end
+    else
+      IgnoreTerm(Shell, FileName, Rest, Id.StartsWith('terms.project:'));
     QuickCheck(AEditor, FileName);
   end
   else if Id.StartsWith('unuses:') then

@@ -11,6 +11,9 @@ unit LumiTerms;
                                              and the text does not (LUMI4101, a hint)
                                              --unused: also the words of a glossary's "ignore" that kept nothing from
                                              being found (LUMI4102, a hint)
+    lumi terms fix [folder|file] [--changed] [--dry-run]
+                                             the sure ones written as the glossary has them, the particle after each with
+                                             it. What a person has to look at first stays, and is told with the reason
     lumi terms ignore [word] [--in=phrase] [--remove]
                                              a word not to check in this project ("ignore" of its terms.ko.json, made
                                              over lumi's when there is none); without a word: what is ignored
@@ -20,7 +23,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, Insight.Terms;
+  System.SysUtils, Insight.Terms, Insight.TermFix;
 {$ENDREGION}
 
 type
@@ -40,6 +43,11 @@ type
   as changed; AReference (nil: none). AGlossaries: the ones that judged }
 function CheckTerms(const AFiles: TArray<string>; const AFolder, AShipped: string; AChangedOnly: Boolean;
   AReference: TTermReference; out ATexts: Integer; out AGlossaries: TArray<TGlossary>): TArray<TTermHit>;
+
+{ what can be written another way in the files' texts; written into them where nothing speaks against it, unless ADryRun.
+  ADone: the ones made (or that would be). ASkipped: the files that are not UTF-8 }
+function FixTerms(const AFiles: TArray<string>; const AFolder: string; AChangedOnly, ADryRun: Boolean; out ADone: TArray<Boolean>;
+  out ASkipped: TArray<string>): TArray<TTermFix>;
 
 implementation
 
@@ -168,6 +176,93 @@ begin
   finally
     Seen.Free;
     Changed.Free;
+  end;
+end;
+
+function FixTerms(const AFiles: TArray<string>; const AFolder: string; AChangedOnly, ADryRun: Boolean; out ADone: TArray<Boolean>;
+  out ASkipped: TArray<string>): TArray<TTermFix>;
+begin
+  Result := nil;
+  ADone := nil;
+  ASkipped := nil;
+  var HasForms := False;
+  var Changed: TDictionary<string, string> := nil;
+  try
+    if AChangedOnly then
+      Changed := ChangedLines(AFolder);
+    for var Name in AFiles do
+    begin
+      var Lines := '|';
+      if not HasTermTexts(Name) or (Assigned(Changed) and not Changed.TryGetValue(LowerCase(ExpandFileName(Name)), Lines)) then
+        Continue;
+      var Source: string;
+      var HasMark: Boolean;
+      if not LoadSource(Name, Source, HasMark) then
+      begin
+        ASkipped := ASkipped + [Name];
+        Continue;
+      end;
+      for var Fix in TermFixes(Name, Source, GlossaryFor(ExtractFileDir(Name))) do
+      begin
+        if (Lines <> '|') and not Lines.Contains('|' + IntToStr(Fix.Line) + '|') then
+          Continue;
+        Result := Result + [Fix];
+        HasForms := HasForms or (Fix.Kind in [ttForm, ttFormList]);
+      end;
+    end;
+  finally
+    Changed.Free;
+  end;
+
+  { a form's text the code compares: in the sources there are, and the unit beside each form }
+  if HasForms then
+  begin
+    var Sources: TArray<string> := nil;
+    var Units := TStringList.Create;
+    try
+      Units.Sorted := True;
+      Units.Duplicates := dupIgnore;
+      for var Name in AFiles do
+        if HasTermTexts(Name) and not SameText(ExtractFileExt(Name), '.lang') then
+          Units.Add(LowerCase(if SameText(ExtractFileExt(Name), '.form') then ChangeFileExt(Name, '.pas') else Name));
+      for var Name in Units do
+        if FileExists(Name) then
+          Sources := Sources + [TFile.ReadAllText(Name, TEncoding.UTF8)];
+    finally
+      Units.Free;
+    end;
+    DoubtValues(Result, Sources);
+  end;
+
+  { a file's stand together }
+  SetLength(ADone, Length(Result));
+  var First := 0;
+  while First < Length(Result) do
+  begin
+    var Clear: TArray<TTermFix> := nil;
+    var Places: TArray<Integer> := nil;
+    var Next := First;
+    while (Next < Length(Result)) and (Result[Next].FileName = Result[First].FileName) do
+    begin
+      if Result[Next].IsClear then
+      begin
+        Clear := Clear + [Result[Next]];
+        Places := Places + [Next];
+      end;
+      Inc(Next);
+    end;
+    var Source: string;
+    var HasMark: Boolean;
+    if (Clear <> nil) and LoadSource(Result[First].FileName, Source, HasMark) then
+    begin
+      var Made: TArray<Boolean>;
+      var Text := ApplyTermFixes(Source, Clear, Made);
+      for var I := 0 to High(Made) do
+        ADone[Places[I]] := Made[I];
+      if not ADryRun and (Text <> Source) then
+        SaveSource(Result[First].FileName, Text, HasMark);
+    end;
+    First := Next;
   end;
 end;
 

@@ -1054,6 +1054,11 @@ entry without `en` holds whatever the English says.
   `AccessibleName`, `Items`, `Lines` ...), not names, fields, SQL or rows of data. `LUMI4100` is an error when the English beside it (`lang\en.lang`, `data\lang\en`) says which word it is, a
   warning when it only may be. `--changed`: only lines changed since the last commit. `--unused`: also the ignored words
   that kept nothing from being found (`LUMI4102`, a hint); for a whole project.
+- `lumi terms fix [folder|file] [--changed] [--dry-run]`: what is certain written as the glossary has it, the particle after the
+  word fitted to it (형은 becomes 타입은); a file's byte order mark and line ends stay. The others are listed with why they wait for
+  a person: `meaning` (nothing says the word means that), `choice` (several replacements), `literal` (a string that is no
+  `resourcestring`), `value` (compared, in `case`, SQL, `Pos`, a file's name, kept in the data), `both` (the right word is in the
+  text too), `particle`, `again` (it would be found again). `--dry-run` changes nothing.
 - `lumi terms ignore [word] [--in=phrase] [--remove]`: a word not to check in this project. It goes into `"ignore"` of the
   project's `terms.ko.json`, which is made over the platform's glossary (`"extends": "lumi"`) when there is none. Without a
   word it lists them. One text alone: `// lumi:ignore LUMI4100 why` on its line, or alone on the line before, in a source or a
@@ -1069,7 +1074,8 @@ entry without `en` holds whatever the English says.
 }
 ```
 
-An entry of the file replaces the platform's with the same English word. The quick fix of a marked word ignores it in the
+An entry of the file replaces the platform's with the same English word. Tools > Correct Terms lists what can be changed in a file,
+a project or a project group (Help > Contents, Correct Terms). The quick fix of a marked word ignores it in the
 project, on that line, or for this user in every project (`%LOCALAPPDATA%\Lumi\terms\ignore.ko.json`; the IDE only, so that
 `lumi terms check` finds the same on every computer).
 

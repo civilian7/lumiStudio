@@ -31,7 +31,7 @@ uses
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
   Vcl.Events, IdePackageEditor, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
-  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, IdeNewProject;
+  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, IdeTermFix, Insight.TermFix, IdeNewProject;
 {$ENDREGION}
 
 type
@@ -1671,8 +1671,9 @@ begin
     begin
       var TermsFixes := TermsEditor.LineMarkerFixes(2 + Round);
       TermsSeen := TermsSeen + IntToStr(Length(TermsFixes)) + ',';
-      if Length(TermsFixes) = 3 then
-        Shell.Diagnostics.ApplyEditorFix(TermsEditor, TermsFixes[if Round = 1 then 2 else 0]);
+      { the last three: the project, the user, this line }
+      if Length(TermsFixes) >= 4 then
+        Shell.Diagnostics.ApplyEditorFix(TermsEditor, TermsFixes[High(TermsFixes) - (if Round = 1 then 0 else 2)]);
       Shell.Diagnostics.QuickCheck(TermsEditor, TermsFile);
       TermsSeen := TermsSeen + IntToStr(Length(TermsEditor.LineMarkerFixes(2 + Round))) + ';';
     end;
@@ -1681,7 +1682,7 @@ begin
     TermsEditor.SaveToFile(TermsFile);
     ExecuteCommand('file.close');
     TDirectory.Delete(TermsFolder, True);
-    Check('terms: words not to check', (TermsSeen = '3,0;3,0;') and TermsLine.EndsWith('// lumi:ignore LUMI4100') and
+    Check('terms: words not to check', (TermsSeen = '5,0;4,0;') and TermsLine.EndsWith('// lumi:ignore LUMI4100') and
       TermsKept.Contains('"ignore"') and TermsKept.Contains('"단어"'), TermsSeen + ' ' + TermsLine + ' ' + TermsKept);
 
     { the phrases: asked for, and one put in a source from the window }
@@ -7303,6 +7304,111 @@ begin
   MarkEditor.DeleteBookmark(1, 3);
 end;
 
+{ Correct Terms: the list, what is checked in it, made in an open unit, an open form and closed files; the editor's quick
+  fixes (LUMI_SELFTEST_ONLY=terms) }
+procedure TestTerms;
+const
+  Word = '낱말'; // lumi:ignore LUMI4100
+  Either = '판'; // lumi:ignore LUMI4100
+
+  function Checked: string;
+  begin
+    Result := '';
+    var Boxes := Shell.CheckedEdits;
+    for var I := 0 to High(Boxes) do
+      Result := Result + ExtractFileName(Shell.PendingEdits[I].FileName)[1] + IntToStr(Shell.PendingEdits[I].Line0 + 1) +
+        (if Boxes[I] then '+ ' else '- ');
+  end;
+
+  function Node(AIndex: Integer): TTreeNode;
+  begin
+    Result := nil;
+    for var Root := 0 to Shell.PendingTree.RootNodes.Count - 1 do
+      for var Child := 0 to TTreeNode(Shell.PendingTree.RootNodes[Root]).Children.Count - 1 do
+        if TTreeNode(Shell.PendingTree.RootNodes[Root]).Children[Child].Tag = AIndex then
+          Exit(TTreeNode(Shell.PendingTree.RootNodes[Root]).Children[Child]);
+  end;
+
+begin
+  var Folder := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'terms-list');
+  ForceDirectories(Folder);
+  var UnitFile := TPath.Combine(Folder, 'Texts.pas');
+  var FormFile := TPath.Combine(Folder, 'Main.form');
+  var ClosedFile := TPath.Combine(Folder, 'Closed.pas');
+  var LateFile := TPath.Combine(Folder, 'Late.pas');
+  TFile.WriteAllText(TPath.Combine(Folder, 'terms.ko.json'), '{"terms": [{"use": "단어", "avoid": ["' + Word +
+    '"]}, {"en": ["version"], "use": "버전", "avoid": ["' + Either + '"]}, {"en": ["panel"], "use": "패널", "avoid": ["' + Either +
+    '"]}]}', TEncoding.UTF8);
+  var UnitBefore := string.Join(#13#10, ['unit Texts;', 'interface', 'resourcestring', '  SOne = ''' + Word + '을 ' + Word + '로'';',
+    '  STwo = ''' + Either + '을'';', 'implementation', 'const', '  Kept = ''' + Word + ''';', 'end.', '']);
+  SaveSource(UnitFile, UnitBefore, True);
+  SaveSource(FormFile, 'format 1'#10#10'form Main: TForm {'#10'  Caption = "' + Word + '은"'#10'  Bounds = (0, 0, 300, 200)'#10 +
+    '  First: TLabel {'#10'    Bounds = (8, 8, 100, 20)'#10'    Caption = "' + Word + '"'#10'  }'#10'}'#10, False);
+  SaveSource(ClosedFile, 'unit Closed;'#10'resourcestring'#10'  S = ''' + Word + '이'';'#10'end.', True);
+  SaveSource(LateFile, 'unit Late;'#10'resourcestring'#10'  S = ''' + Word + ''';'#10'end.', False);
+
+  var Editor := Shell.OpenFile(UnitFile);
+  UnitBefore := Editor.Text;
+  var Design := Shell.FormDesigner.OpenDesign(FormFile);
+  var FormBefore := Shell.FormDesigner.FormText(Design);
+  ListTermFixes(Shell, [UnitFile, FormFile, ClosedFile, LateFile]);
+  var First := Checked;
+  Check('terms: only the sure ones are checked', (First = 'T4+ T4+ T5- T5- T8- M6+ M9+ C3+ L3+ ') and
+    (Shell.PendingTree.RootNodes.Count = 3) and (Shell.PendingEdits[4].Note <> ''), First);
+
+  { a box cleared stays so when the list is made again }
+  Node(5).Checked := False;
+  IgnoreTermHere(Shell, UnitFile, 8);
+  First := Checked;
+  Check('terms: the list again after one is ignored', (First = 'T4+ T4+ T5- T5- M6- M9+ C3+ L3+ ') and
+    Editor.Lines[7].EndsWith('// lumi:ignore LUMI4100'), First);
+  Editor.DoUndo;
+
+  { both of either: neither; a file changed meanwhile: left }
+  Node(2).Checked := True;
+  Node(3).Checked := True;
+  SaveSource(LateFile, 'unit Late;'#10'resourcestring'#10'  S = ''' + Word + ' '';'#10'end.', False);
+  var Made := Shell.ApplyPendingEdits;
+  Design := Shell.FormDesigner.Designs[High(Shell.FormDesigner.Designs)];
+  var FormAfter := Shell.FormDesigner.FormText(Design);
+  var ClosedText: string;
+  var HasMark: Boolean;
+  LoadSource(ClosedFile, ClosedText, HasMark);
+  Check('terms: made in open and closed files', (Made = 4) and Editor.Lines[3].EndsWith('''단어를 단어로'';') and
+    Editor.Lines[4].Contains(Either + '을') and Editor.Lines[7].Contains(Word) and FormAfter.Contains('Caption = "단어"') and
+    FormAfter.Contains('Caption = "' + Word + '은"') and HasMark and
+    (ClosedText = 'unit Closed;'#10'resourcestring'#10'  S = ''단어가'';'#10'end.') and
+    TFile.ReadAllText(LateFile, TEncoding.UTF8).Contains(Word), IntToStr(Made) + ' ' + Editor.Lines[3] + ' ' + FormAfter + ' ' + ClosedText);
+
+  Shell.FormDesigner.UndoDesign(Design);
+  Design := Shell.FormDesigner.Designs[High(Shell.FormDesigner.Designs)];
+  Editor.DoUndo;
+  Check('terms: one step to undo', (Shell.FormDesigner.FormText(Design) = FormBefore) and (Editor.Text = UnitBefore), Editor.Text);
+
+  { the editor's: this one, then all of the same (not the source's own string) }
+  Shell.OpenFile(UnitFile);
+  Shell.Diagnostics.QuickCheck(Editor, UnitFile);
+  var Fixes := Editor.LineMarkerFixes(3);
+  var Titles := '';
+  for var Fix in Fixes do
+    Titles := Titles + Fix.Title + '|';
+  if Length(Fixes) > 1 then
+    Shell.Diagnostics.ApplyEditorFix(Editor, Fixes[0]);
+  var One := Editor.Lines[3];
+  Editor.DoUndo;
+  Shell.Diagnostics.QuickCheck(Editor, UnitFile);
+  if Length(Fixes) > 1 then
+    Shell.Diagnostics.ApplyEditorFix(Editor, Fixes[1]);
+  Check('terms: quick fixes', Titles.StartsWith('"단어"로 바꾸기|') and One.Contains('''단어를 ' + Word + '로''') and
+    Editor.Lines[3].Contains('''단어를 단어로''') and Editor.Lines[7].Contains(Word), Titles + ' ' + One + ' ' + Editor.Lines[3]);
+  Editor.SaveToFile(UnitFile);
+  ExecuteCommand('file.close');
+  Design.Modified := False;
+  Shell.Tabs.ActivePage := Design.Page;
+  ExecuteCommand('file.close');
+  TDirectory.Delete(Folder, True);
+end;
+
 procedure TestReplaceInFiles;
 begin
   var RunDir := ExtractFilePath(ExpandFileName(ParamStr(1)));
@@ -9151,6 +9257,8 @@ begin
     TestRefactoring(AEditor)
   else if SameText(AName, 'find') then
     TestFind
+  else if SameText(AName, 'terms') then
+    TestTerms
   else if SameText(AName, 'docking') then
     TestDocking
   else if SameText(AName, 'git') then
@@ -12057,6 +12165,7 @@ begin
     TestFindInFiles;
     TestBookmarks;
     TestReplaceInFiles;
+    TestTerms;
     TestComponentEditors;
     NewDesign := NewFormDesign;
     TestMoveDockPanel;

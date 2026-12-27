@@ -823,6 +823,20 @@ resourcestring
   STermIgnoreProject = '이 프로젝트에서 "%s" 검사 안 함';
   STermIgnoreUser = '모든 프로젝트에서 "%s" 검사 안 함';
   STermIgnoreHere = '이 줄만 용어 검사 안 함';
+  STermReplace = '"%s"으로 바꾸기';
+  STermReplaceAll = '이 파일의 같은 것 모두 "%s": %d개';
+  STermChanged = '내용이 바뀌어 건너뜀: %s(%d)';
+  STermTwice = '바꿀 말을 둘 이상 선택해 건너뜀: %s(%d)';
+  STermNotUtf8 = 'UTF-8이 아니라 건너뜀: %s';
+  STermNone = '교정할 용어 없음';
+  STermHereFailed = '주석을 넣을 수 없는 줄: %s(%d)';
+  STermDoubtMeaning = '뜻 확인 필요';
+  STermDoubtChoice = '후보가 둘 이상';
+  STermDoubtLiteral = '소스의 문자열';
+  STermDoubtValue = '값으로 쓰임: %s';
+  STermDoubtBoth = '두 용어가 함께 있음';
+  STermDoubtParticle = '조사 확인 필요';
+  STermDoubtAgain = '바꾼 뒤에도 용어 검사에 걸림';
   SPhraseText = '문구';
   SPhraseUsage = '쓰는 때';
   SPhraseDomain = '분야';
@@ -1252,7 +1266,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1216] of TResStringItem = (
+  IdeStringItems: array[0..1230] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2088,6 +2102,20 @@ const
     (Res: @STermIgnoreProject; Name: 'STermIgnoreProject'),
     (Res: @STermIgnoreUser; Name: 'STermIgnoreUser'),
     (Res: @STermIgnoreHere; Name: 'STermIgnoreHere'),
+    (Res: @STermReplace; Name: 'STermReplace'),
+    (Res: @STermReplaceAll; Name: 'STermReplaceAll'),
+    (Res: @STermChanged; Name: 'STermChanged'),
+    (Res: @STermTwice; Name: 'STermTwice'),
+    (Res: @STermNotUtf8; Name: 'STermNotUtf8'),
+    (Res: @STermNone; Name: 'STermNone'),
+    (Res: @STermHereFailed; Name: 'STermHereFailed'),
+    (Res: @STermDoubtMeaning; Name: 'STermDoubtMeaning'),
+    (Res: @STermDoubtChoice; Name: 'STermDoubtChoice'),
+    (Res: @STermDoubtLiteral; Name: 'STermDoubtLiteral'),
+    (Res: @STermDoubtValue; Name: 'STermDoubtValue'),
+    (Res: @STermDoubtBoth; Name: 'STermDoubtBoth'),
+    (Res: @STermDoubtParticle; Name: 'STermDoubtParticle'),
+    (Res: @STermDoubtAgain; Name: 'STermDoubtAgain'),
     (Res: @SPhraseText; Name: 'SPhraseText'),
     (Res: @SPhraseUsage; Name: 'SPhraseUsage'),
     (Res: @SPhraseDomain; Name: 'SPhraseDomain'),

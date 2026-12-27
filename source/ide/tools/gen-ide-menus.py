@@ -339,6 +339,10 @@ tools|도구(&T)|&Tools|
   tools.themeEditor|테마 편집기(&H)...|T&heme Editor...|
   tools.languageEditor|언어 편집기(&L)...|&Language Editor...|
   tools.phrases|문구 사전(&P)...|&Phrase Dictionary...|
+  tools.terms|용어 교정(&M)|Correct Ter&ms|
+    tools.terms.file|이 파일(&F)|This &File||file
+    tools.terms.project|프로젝트(&P)|&Project||project
+    tools.terms.group|프로젝트 그룹(&G)|Project &Group||group
   -
   tools.compareFiles|파일 비교(&F)|Compare &Files|
     file.compare|디스크 파일과 비교(&K)|Compare with Dis&k||code
@@ -520,7 +524,7 @@ MENU_ICONS = {
     'component.installPackages': 'plugin', 'component.packageEditor': 'plugin',
     'tools.options': 'settings', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template', 'tools.themeEditor': 'theme-dark',
     'tools.importDelphiSettings': 'file-open', 'options.export': 'export', 'options.import': 'file-open',
-    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.phrases': 'list-bullet',
+    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.phrases': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
     'view.newEditWindow': 'file-new', 'window.next': 'tab-next', 'window.list': 'list-bullet', 'window.saveFileSet': 'file-save',
     'window.openFileSet': 'folder-open', 'window.deleteFileSet': 'trash',
     'help.contents': 'help', 'help.gettingStarted': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',

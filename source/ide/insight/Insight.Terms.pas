@@ -209,7 +209,7 @@ function GlossaryFor(const AFolder: string): TGlossary;
 function ValueStrings(const ASource: string; AAll: Boolean): TArray<string>;
 { the Korean texts of a Pascal source, a form file (what a screen shows of its components) or a Korean .lang file (ASource:
   what it holds now), with their English from the .lang files beside it. A text is as wide as it is in the file: an escape in
-  a form's (\n) is that many blanks }
+  a form's is that many blanks (\n), or quotes (\") }
 function TermTexts(const AFileName, ASource: string): TArray<TTermText>;
 { a file TermTexts reads }
 function HasTermTexts(const AFileName: string): Boolean;
@@ -1431,8 +1431,9 @@ begin
         var Stop := Place + 1;
         if Copy(Raw, Place, 3) = '\u{' then
           Stop := Max(Stop, Pos('}', Raw, Place));
+        { (a quote still closes the word before it: "형"은) }
         for var I := Place to Stop do
-          Raw[I] := ' ';
+          Raw[I] := if FSource[First + Place] = '"' then '"' else ' ';
         Place := Stop;
       end;
       Inc(Place);
