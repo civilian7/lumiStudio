@@ -22,7 +22,8 @@ uses
   Data.DB,
   Vcl.DBCtrls,
   System.DataBinding,
-  System.Decimals;
+  System.Decimals,
+  System.Math;
 {$ENDREGION}
 
 type
@@ -180,10 +181,16 @@ type
     function  IsDecimalField(AField: Integer): Boolean;
     /// <summary>실수 필드면 True.</summary>
     function  IsRealField(AField: Integer): Boolean;
+    /// <summary>날짜 필드면 True. 시각만 든 필드는 False.</summary>
+    function  IsDateField(AField: Integer): Boolean;
     /// <summary>지정한 0-based 행의 값을 십진수로 읽는다. Null 이거나 이동할 수 없으면 False.</summary>
     function  TryGetDecimalAt(ARecNo, AField: Integer; out AValue: TDecimal): Boolean;
     /// <summary>현재 행의 값을 십진수로 읽는다. Null 이면 False.</summary>
     function  TryGetDecimal(AField: Integer; out AValue: TDecimal): Boolean;
+    /// <summary>지정한 0-based 행의 실수나 날짜 값을 읽는다. Null 이거나 이동할 수 없으면 False.</summary>
+    function  TryGetRealAt(ARecNo, AField: Integer; out AValue: Double): Boolean;
+    /// <summary>현재 행의 실수나 날짜 값을 읽는다. Null 이면 False.</summary>
+    function  TryGetReal(AField: Integer; out AValue: Double): Boolean;
     /// <summary>지정한 0-based 행으로 이동해 필드가 Null 인지 확인한다. 이동할 수 없거나 필드가 없으면 True.</summary>
     function  IsNullAt(ARecNo, AField: Integer): Boolean;
     /// <summary>데이터셋 상태를 비활성·탐색·편집·삽입으로 구분해 돌려준다.</summary>
@@ -873,6 +880,45 @@ begin
   if Result then
   begin
     AValue := LField.AsDecimal;
+  end;
+end;
+
+function TDataSetCursor.IsDateField(AField: Integer): Boolean;
+begin
+  var LField := FieldAt(AField);
+  Result := (LField <> nil) and (LField.DataType in [ftDate, ftDateTime, ftTimeStamp]);
+end;
+
+function TDataSetCursor.TryGetRealAt(ARecNo, AField: Integer; out AValue: Double): Boolean;
+begin
+  AValue := 0;
+  Result := EnsureRow(ARecNo) and TryGetReal(AField, AValue);
+end;
+
+function TDataSetCursor.TryGetReal(AField: Integer; out AValue: Double): Boolean;
+begin
+  AValue := 0;
+  var LField := FieldAt(AField);
+  Result := (LField <> nil) and not LField.IsNull;
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  if IsDateField(AField) then
+  begin
+    AValue := LField.AsDateTime;
+  end
+  else
+  if LField.DataType = ftSingle then
+  begin
+    // Single 의 0.1 은 Double 로 0.100000001490116 이다 — 적힌 7자리로 읽는다.
+    var LSingle: Single := LField.AsFloat;
+    AValue := if IsNan(LSingle) or IsInfinite(LSingle) then LSingle else LSingle.ToDecimal.ToDouble;
+  end
+  else
+  begin
+    AValue := LField.AsFloat;
   end;
 end;
 

@@ -19,6 +19,7 @@ uses
   TreeCellTests,
   NumberFormatTests,
   DecimalTotalTests,
+  CellValueTests,
   UnknownDecimalsTests;
 {$ENDREGION}
 
