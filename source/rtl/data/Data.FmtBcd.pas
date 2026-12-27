@@ -365,7 +365,7 @@ INTERFACE
                              Digits : Integer ) : FmtBCDStringtype;
 
   function FormatBCD ( const Format : string;
-                             BCD : tBCD ) : FmtBCDStringtype;
+                             BCD : tBCD ) : string;
 
 { returns -1 if BCD1 < BCD2, 0 if BCD1 = BCD2, 1 if BCD1 > BCD2 }
   function BCDCompare ( const BCD1,
@@ -2839,31 +2839,31 @@ writeln ( '> ', i4, ' ', bh.Singles[i4], ' ', Add );
 
 
   function FormatBCD ( const Format : string;
-                             BCD : tBCD ) : FmtBCDStringtype;
+                             BCD : tBCD ) : string;
     // Tests: tests/test/units/fmtbcd/
     type
       TSection=record
         FmtStart, FmtEnd,      // positions in Format string,
         Fmt1Dig,               // position of 1st digit placeholder,
-        FmtDS: PAnsiChar;          // position of decimal point
+        FmtDS: PChar;          // position of decimal point
         Digits: integer;       // number of all digit placeholders
         DigDS: integer;        // number of digit placeholders after decimal separator
         HasTS, HasDS: boolean; // has thousand or decimal separator?
       end;
 
     var
-      PFmt: PAnsiChar;
+      PFmt: PChar;
       i, j, j1, je, ReqSec, Sec, Scale: integer;
       Section: TSection;
       FF: TFloatFormat;
       BCDStr: string;                   // BCDToStrF of given BCD parameter
-      Buf: array [0..85] of AnsiChar;       // output buffer
+      Buf: array [0..85] of Char;       // output buffer
 
     // Parses Format parameter, their sections (positive;negative;zero) and
     //  builds Section information for requested section
     procedure ParseFormat;
-    var C,Q: AnsiChar;
-        PFmtEnd: PAnsiChar;
+    var C,Q: Char;
+        PFmtEnd: PChar;
         Section1: TSection;
     begin
       PFmt:=@Format[1];
@@ -2935,8 +2935,8 @@ writeln ( '> ', i4, ' ', bh.Singles[i4], ' ', Add );
       end;
     end;
 
-    procedure PutFmtDigit(var AFmt: PAnsiChar; var iBCDStr, iBuf: integer; MoveBy: integer);
-    var ADig, Q: AnsiChar;
+    procedure PutFmtDigit(var AFmt: PChar; var iBCDStr, iBuf: integer; MoveBy: integer);
+    var ADig, Q: Char;
     begin
       if (iBuf < low(Buf)) or (iBuf > high(Buf)) then
         raise eBCDOverflowException.Create ( 'in FormatBCD' );
@@ -3086,7 +3086,7 @@ writeln ( '> ', i4, ' ', bh.Singles[i4], ' ', Add );
     if j > high(Buf) then
       Result := ''
     else
-      SetString(Result, @Buf[j], je-j);
+      SetString(Result, PChar(@Buf[j]), je-j);
   end;
 
 {$ifdef additional_routines}

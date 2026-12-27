@@ -54,6 +54,10 @@ type
   TUpdateStatus = (usUnmodified, usModified, usInserted, usDeleted);
   TUpdateStatusSet = SET OF TUpdateStatus;
 
+  { where a record stands in its group (TCustomMemoryDataSet.GetGroupState): both gbFirst and gbLast when it is alone }
+  TGroupPosInd = (gbFirst, gbMiddle, gbLast);
+  TGroupPosInds = set of TGroupPosInd;
+
   TUpdateMode = (upWhereAll, upWhereChanged, upWhereKeyOnly);
   TResolverResponse = (rrSkip, rrAbort, rrMerge, rrApply, rrIgnore);
 
@@ -70,6 +74,7 @@ type
   TDataSource = Class;
   TDataLink = Class;
   TObjectField = class;
+  TDataSetField = class;
 
 { Exception classes }
 
@@ -247,7 +252,7 @@ type
 
 { TField }
 
-  TFieldKind = (fkData, fkCalculated, fkLookup, fkInternalCalc);
+  TFieldKind = (fkData, fkCalculated, fkLookup, fkInternalCalc, fkAggregate);
   TFieldKinds = Set of TFieldKind;
   { Delphi's: how the fields of a dataset came to be (FPC knows it as
     TDataSet.DefaultFields) }
@@ -1295,20 +1300,81 @@ type
 
 { TDataSetField }
 
-  { Delphi: a field whose value is a dataset (ftDataSet). The dataset that holds the nested rows
-    hands it over with AssignNestedDataSet. }
+  { Delphi: a field whose value is a dataset (ftDataSet). The dataset that shows the nested rows of the current record
+    names the field in its DataSetField; NestedDataSet is that one, or one the owner of the field makes. It opens and
+    closes with the dataset of the field. }
   TDataSetField = class(TObjectField)
   private
     FNestedDataSet: TDataSet;
     FIncludeObjectField: Boolean;
   protected
     procedure AssignNestedDataSet(ADataSet: TDataSet);
+    procedure DataSetHasNested;
+    procedure Bind(Binding: Boolean); override;
     function GetNestedDataSet: TDataSet; virtual;
   public
     constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
     property NestedDataSet: TDataSet read GetNestedDataSet;
   published
     property IncludeObjectField: Boolean read FIncludeObjectField write FIncludeObjectField default False;
+  end;
+
+{ TAggregateField }
+
+  { Delphi: a total of the dataset shown as a field: SUM(Price * Quantity), COUNT(*). The dataset keeps the value (a
+    memory dataset does while its AggregatesActive is on). It is not one of Fields but of AggFields; FieldByName finds
+    both. Read only. }
+  TAggregateField = class(TField)
+  private
+    FActive: Boolean;
+    FCurrency: Boolean;
+    FDisplayFormat: string;
+    FExpression: string;
+    FGroupingLevel: Integer;
+    FIndexName: string;
+    FPrecision: Integer;
+    FResultType: TFieldType;
+    procedure Reset;
+    procedure SetActive(AValue: Boolean);
+    procedure SetCurrency(AValue: Boolean);
+    procedure SetDisplayFormat(const AValue: string);
+    procedure SetExpression(const AValue: string);
+    procedure SetGroupingLevel(AValue: Integer);
+    procedure SetIndexName(const AValue: string);
+    procedure SetPrecision(AValue: Integer);
+  protected
+    function GetAsBCD: TBCD; override;
+    function GetAsBoolean: Boolean; override;
+    function GetAsCurrency: Currency; override;
+    function GetAsDateTime: TDateTime; override;
+    function GetAsDecimal: TDecimal; override;
+    function GetAsFloat: Double; override;
+    function GetAsInteger: Longint; override;
+    function GetAsLargeInt: Largeint; override;
+    function GetAsString: string; override;
+    function GetAsVariant: Variant; override;
+    function GetCanModify: Boolean; override;
+    function GetDefaultWidth: Longint; override;
+    function GetIsNull: Boolean; override;
+    procedure GetText(var AText: string; ADisplayText: Boolean); override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    { the type of the value; ftUnknown while the dataset has not read the expression }
+    property ResultType: TFieldType read FResultType write FResultType;
+  published
+    property Active: Boolean read FActive write SetActive default False;
+    property Currency: Boolean read FCurrency write SetCurrency default False;
+    { as TNumericField.DisplayFormat, or as FormatDateTime for a date }
+    property DisplayFormat: string read FDisplayFormat write SetDisplayFormat;
+    { totals and what is counted with them: SUM(Price * Quantity) - SUM(Discount) }
+    property Expression: string read FExpression write SetExpression;
+    { how many leading fields of the index make a group; 0: all rows }
+    property GroupingLevel: Integer read FGroupingLevel write SetGroupingLevel default 0;
+    { the index the groups are of: with another index in use there is no value. Empty: whichever is in use }
+    property IndexName: string read FIndexName write SetIndexName;
+    property Precision: Integer read FPrecision write SetPrecision default 15;
+    property Visible default False;
   end;
 
 { TIndexDef }
@@ -1325,6 +1391,7 @@ type
     FDescFields: string;
     FExpression : String;
     FFields : String;
+    FGroupingLevel : Integer;
     FOptions : TIndexOptions;
     FSource : String;
   protected
@@ -1341,6 +1408,8 @@ type
     property Fields: string read FFields write FFields;
     property CaseInsFields: string read FCaseinsFields write SetCaseInsFields;
     property DescFields: string read FDescFields write SetDescFields;
+    { how many leading fields totals are grouped by, at most (TClientDataSet); 0: not said }
+    property GroupingLevel: Integer read FGroupingLevel write FGroupingLevel default 0;
     property Options: TIndexOptions read FOptions write FOptions;
     property Source: string read FSource write FSource;
   end;
@@ -1746,6 +1815,9 @@ type
   Private
     FOpenAfterRead : boolean;
     FActiveRecord: Longint;
+    FAggFields: TFields;
+    FDataSetField: TDataSetField;
+    FHasNestedDataSets: Boolean;
     FAfterCancel: TDataSetNotifyEvent;
     FAfterClose: TDataSetNotifyEvent;
     FAfterDelete: TDataSetNotifyEvent;
@@ -1801,6 +1873,7 @@ type
     FSparseArrays: Boolean;
     FState : TDataSetState;
     FInternalOpenComplete: Boolean;
+    procedure OpenNestedDataSets;
     Procedure DoInsertAppend(DoAppend : Boolean);
     Procedure DoInternalOpen;
     Function  GetBuffer (Index : longint) : TRecordBuffer;
@@ -1865,6 +1938,8 @@ type
     function OnLastRecord: Boolean;
     procedure DoBeforeRefresh; virtual;
     procedure DoOnCalcFields; virtual;
+    { the values of the lookup fields, into the buffer calculated now }
+    procedure CalculateLookupFields;
     procedure DoOnNewRecord; virtual;
     function  FieldByNumber(FieldNo: Longint): TField;
     function  FindRecord(Restart, GoForward: Boolean): Boolean; virtual;
@@ -1925,6 +2000,17 @@ type
     property CalcFieldsSize: Longint read FCalcFieldsSize;
     property InternalCalcFields: Boolean read FInternalCalcFields;
     property Constraints: TCheckConstraints read FConstraints write SetConstraints;
+    { the value of a TAggregateField; Null when the dataset keeps no totals }
+    function GetAggregateValue(Field: TField): Variant; virtual;
+    { a TAggregateField came, went or changed }
+    procedure ResetAggField(Field: TField); virtual;
+    { a dataset that shows the rows of AField, for TDataSetField.NestedDataSet; nil: this kind of dataset has none }
+    function CreateNestedDataSet(AField: TDataSetField): TDataSet; virtual;
+    procedure SetDataSetField(const Value: TDataSetField); virtual;
+    { the dataset of DataSetField moved to another record or changed: the nested rows are others }
+    procedure ParentRecordChanged; virtual;
+    { the field of another dataset whose nested rows this one shows }
+    property DataSetField: TDataSetField read FDataSetField write SetDataSetField;
     function AllocRecordBuffer: TRecordBuffer; virtual;
     procedure FreeRecordBuffer(var Buffer: TRecordBuffer); virtual;
     procedure GetBookmarkData(Buffer: TRecordBuffer; Data: Pointer); overload; virtual;
@@ -2055,6 +2141,8 @@ type
     procedure UpdateCursorPos;
     procedure UpdateRecord;
     function UpdateStatus: TUpdateStatus; virtual;
+    { the totals shown as fields (TAggregateField): kept apart from Fields }
+    property AggFields: TFields read FAggFields;
     property BlockReadSize: Integer read FBlockReadSize write SetBlockReadSize;
     property BOF: Boolean read FBOF;
     { True: a number with more decimals than its column keeps raises an EDecimalLoss when it is written to the field, instead
@@ -2785,6 +2873,7 @@ begin
      FOptions := idef.Options;
      FCaseinsFields := idef.CaseInsFields;
      FDescFields := idef.DescFields;
+     FGroupingLevel := idef.GroupingLevel;
      FSource := idef.Source;
      FExpression := idef.Expression;
      end
@@ -3097,6 +3186,8 @@ begin
   Inherited Create(AOwner);
   FFieldDefs:=FieldDefsClass.Create(Self);
   FFieldList:=FieldsClass.Create(Self);
+  FAggFields:=TFields.Create(Self);
+  FAggFields.FValidFieldKinds:=[fkAggregate];
   FDataSources:=TFPList.Create;
   FConstraints:=TCheckConstraints.Create(Self);
 
@@ -3121,7 +3212,9 @@ var
 
 begin
   Active:=False;
+  DataSetField:=nil;
   FFieldDefs.Free;
+  FreeAndNil(FAggFields);
   FFieldList.Free;
   While MyDatasourceCount>0 do
     MyDataSources[MyDatasourceCount - 1].DataSet:=Nil;
@@ -3181,7 +3274,7 @@ begin
         FieldDef := FieldDefs[FieldIndex];
         Field.FFieldDef := FieldDef;
         Field.FFieldNo := FieldDef.FieldNo;
-        if FieldDef.InternalCalcField then
+        if FieldDef.InternalCalcField or (Field.FieldKind = fkInternalCalc) then
           FInternalCalcFields := True;
         if Field.IsBlob then
           begin
@@ -3192,9 +3285,18 @@ begin
         // synchronize CodePage between TFieldDef and TField
         // character data in record buffer and field buffer should have same CodePage
         if Field is TStringField then
-          TStringField(Field).FCodePage := FieldDef.FCodePage
+          begin
+          TStringField(Field).FCodePage := FieldDef.FCodePage;
+          // a byte string field (of a form that came from Delphi) over a wide string: UTF-8 loses no letter of it
+          if (FieldDef.FCodePage = CP_UTF16) and not (Field is TWideStringField) then
+            TStringField(Field).FCodePage := CP_UTF8;
+          end
         else if Field is TMemoField then
+          begin
           TMemoField(Field).FCodePage := FieldDef.FCodePage;
+          if FieldDef.DataType = ftWideMemo then
+            TMemoField(Field).FCodePage := CP_UTF8;
+          end;
         end;
       end;
     Field.Bind(Binding);
@@ -3210,9 +3312,15 @@ begin
           and (getBookMarkFlag(ActiveBuffer)=bfCurrent);
 end;
 
+procedure TDataSet.CalculateLookupFields;
+begin
+  for var I := 0 to FFieldList.Count - 1 do
+    if FFieldList[I].FieldKind = fkLookup then
+      FFieldList[I].CalcLookupValue;
+end;
+
 procedure TDataSet.CalculateFields(Buffer: TRecordBuffer);
 var
-  i: Integer;
   OldState: TDatasetState;
 begin
   FCalcBuffer := Buffer;
@@ -3223,9 +3331,7 @@ begin
     try
       ClearCalcFields(FCalcBuffer);
       if not IsUniDirectional then
-        for i := 0 to FFieldList.Count - 1 do
-          if FFieldList[i].FieldKind = fkLookup then
-            FFieldList[i].CalcLookupValue;
+        CalculateLookupFields;
     finally
       DoOnCalcFields;
       FState := OldState;
@@ -3340,6 +3446,12 @@ begin
     deDataSetScroll : HandleScrollOrChange;
     deLayoutChange  : FEnableControlsEvent:=deLayoutChange;
   end;
+
+  { whether controls are disabled or not: code that goes through the records reads the nested rows of each }
+  if FHasNestedDataSets and (Event in [deDataSetChange, deDataSetScroll]) and (FState in [dsBrowse, dsEdit, dsInsert]) then
+    for i := 0 to FFieldList.Count - 1 do
+      if (FFieldList[i] is TDataSetField) and Assigned(TDataSetField(FFieldList[i]).FNestedDataSet) then
+        TDataSetField(FFieldList[i]).FNestedDataSet.ParentRecordChanged;
 
   if not ControlsDisabled and (FState <> dsBlockRead) then begin
     for i := 0 to MyDataSourceCount - 1 do
@@ -3598,6 +3710,58 @@ begin
    if (Field.Owner = Root) then
      Proc(Field);
  end;
+ for I := 0 to AggFields.Count - 1 do
+   if AggFields[I].Owner = Root then
+     Proc(AggFields[I]);
+end;
+
+function TDataSet.GetAggregateValue(Field: TField): Variant;
+begin
+  Result := Null;
+end;
+
+procedure TDataSet.ResetAggField(Field: TField);
+begin
+  // the datasets that keep totals
+end;
+
+function TDataSet.CreateNestedDataSet(AField: TDataSetField): TDataSet;
+begin
+  Result := nil;
+end;
+
+procedure TDataSet.SetDataSetField(const Value: TDataSetField);
+begin
+  if FDataSetField = Value then
+    Exit;
+
+  { not to rows inside its own }
+  var Parent := Value;
+  while Assigned(Parent) and Assigned(Parent.DataSet) do
+    begin
+    if Parent.DataSet = Self then
+      DatabaseErrorFmt(SFieldError + SCircularDataSetField, [Value.DisplayName], Self);
+    Parent := Parent.DataSet.FDataSetField;
+    end;
+
+  Active := False;
+  var Before := FDataSetField;
+  FDataSetField := Value;
+  if Assigned(Before) then
+    begin
+    if Before.FNestedDataSet = Self then
+      Before.FNestedDataSet := nil;
+    end;
+  if Assigned(Value) then
+    begin
+    Value.DataSetHasNested;
+    Value.AssignNestedDataSet(Self);
+    end;
+end;
+
+procedure TDataSet.ParentRecordChanged;
+begin
+  // the datasets that show nested rows
 end;
 
 function TDataSet.GetDataSource: TDataSource;
@@ -4122,6 +4286,8 @@ begin
     if FInternalOpenComplete then
       begin
       SetState(dsBrowse);
+      if FHasNestedDataSets then
+        OpenNestedDataSets;
       DoAfterOpen;
       if not IsEmpty then
         DoAfterScroll;
@@ -4132,6 +4298,13 @@ begin
       CloseCursor;
       end;
   end;
+end;
+
+procedure TDataSet.OpenNestedDataSets;
+begin
+  for var I := 0 to FFieldList.Count - 1 do
+    if (FFieldList[I] is TDataSetField) and Assigned(TDataSetField(FFieldList[I]).FNestedDataSet) then
+      TDataSetField(FFieldList[I]).FNestedDataSet.Open;
 end;
 
 procedure TDataSet.RefreshInternalCalcFields(Buffer: TRecordBuffer);
@@ -4979,6 +5152,8 @@ function TDataSet.FindField(const FieldName: string): TField;
 
 begin
   Result:=FFieldList.FindField(FieldName);
+  If (Result=Nil) and Assigned(FAggFields) then
+    Result:=FAggFields.FindField(FieldName);
 end;
 
 function TDataSet.FindFirst: Boolean;
@@ -6193,9 +6368,12 @@ destructor TField.Destroy;
 begin
   IF Assigned(FDataSet) then
     begin
-    FDataSet.Active:=False;
+    if FFieldKind<>fkAggregate then
+      FDataSet.Active:=False;
     if Assigned(FFields) then
       FFields.Remove(Self);
+    if FFieldKind=fkAggregate then
+      FDataSet.ResetAggField(Self);
     end;
   FLookupList.Free;
   Inherited Destroy;
@@ -6616,8 +6794,8 @@ end;
 function TField.GetIndex: longint;
 
 begin
-  If Assigned(FDataset) then
-    Result:=FDataset.FFieldList.IndexOf(Self)
+  If Assigned(FDataset) and Assigned(FFields) then
+    Result:=FFields.IndexOf(Self)
   else
     Result:=-1;
 end;
@@ -6857,15 +7035,35 @@ begin
   If AValue=FDataset then exit;
   If Assigned(FDataset) Then
     begin
-    FDataset.CheckInactive;
-    FDataset.FFieldList.Remove(Self);
+    { a total changes nothing in the records, so it may come and go while the dataset is open }
+    if FFieldKind=fkAggregate then
+      FDataset.FAggFields.Remove(Self)
+    else
+      begin
+      FDataset.CheckInactive;
+      FDataset.FFieldList.Remove(Self);
+      end;
     end;
   If Assigned(AValue) then
-    begin
-    AValue.CheckInactive;
-    AValue.FFieldList.Add(Self);
-    end;
+    if FFieldKind=fkAggregate then
+      begin
+      AValue.FFieldList.CheckFieldName(FieldName);
+      AValue.FAggFields.Add(Self);
+      end
+    else
+      begin
+      AValue.CheckInactive;
+      AValue.FFieldList.Add(Self);
+      end;
+  var Before:=FDataset;
   FDataset:=AValue;
+  if FFieldKind=fkAggregate then
+    begin
+    if Assigned(Before) then
+      Before.ResetAggField(Self);
+    if Assigned(AValue) then
+      AValue.ResetAggField(Self);
+    end;
 end;
 
 procedure TField.SetDataType(AValue: TFieldType);
@@ -10368,14 +10566,244 @@ begin
   SetDataType(ftDataSet);
 end;
 
+destructor TDataSetField.Destroy;
+begin
+  if Assigned(FNestedDataSet) then
+    FNestedDataSet.DataSetField := nil;
+  inherited Destroy;
+end;
+
 procedure TDataSetField.AssignNestedDataSet(ADataSet: TDataSet);
 begin
+  if FNestedDataSet = ADataSet then
+    Exit;
+
+  var Before := FNestedDataSet;
   FNestedDataSet := ADataSet;
+  { one dataset shows the rows: the one before lets go of the field }
+  if Assigned(Before) and (Before.FDataSetField = Self) then
+    Before.DataSetField := nil;
+end;
+
+procedure TDataSetField.DataSetHasNested;
+begin
+  if Assigned(DataSet) then
+    DataSet.FHasNestedDataSets := True;
+end;
+
+procedure TDataSetField.Bind(Binding: Boolean);
+begin
+  inherited Bind(Binding);
+  if not Assigned(FNestedDataSet) or (csDestroying in FNestedDataSet.ComponentState) then
+    Exit;
+
+  if Binding then
+    DataSetHasNested   { opened by OpenCursorComplete: there is no record yet }
+  else
+    FNestedDataSet.Close;
 end;
 
 function TDataSetField.GetNestedDataSet: TDataSet;
 begin
+  if not Assigned(FNestedDataSet) and Assigned(DataSet) and
+     ([csDesigning, csLoading, csDestroying] * (ComponentState + DataSet.ComponentState) = []) then
+  begin
+    var Made := DataSet.CreateNestedDataSet(Self);
+    if Assigned(Made) then
+    begin
+      Made.DataSetField := Self;
+      if DataSet.Active then
+        Made.Open;
+    end;
+  end;
   Result := FNestedDataSet;
+end;
+
+{ TAggregateField }
+
+constructor TAggregateField.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FieldKind := fkAggregate;
+  FPrecision := 15;
+  SetVisible(False);
+end;
+
+procedure TAggregateField.Reset;
+begin
+  if Assigned(DataSet) then
+    DataSet.ResetAggField(Self);
+end;
+
+procedure TAggregateField.SetActive(AValue: Boolean);
+begin
+  if FActive <> AValue then
+    begin
+    FActive := AValue;
+    Reset;
+    end;
+end;
+
+procedure TAggregateField.SetExpression(const AValue: string);
+begin
+  if FExpression <> AValue then
+    begin
+    FExpression := AValue;
+    Reset;
+    end;
+end;
+
+procedure TAggregateField.SetGroupingLevel(AValue: Integer);
+begin
+  if FGroupingLevel <> AValue then
+    begin
+    FGroupingLevel := AValue;
+    Reset;
+    end;
+end;
+
+procedure TAggregateField.SetIndexName(const AValue: string);
+begin
+  if FIndexName <> AValue then
+    begin
+    FIndexName := AValue;
+    Reset;
+    end;
+end;
+
+procedure TAggregateField.SetCurrency(AValue: Boolean);
+begin
+  if FCurrency <> AValue then
+    begin
+    FCurrency := AValue;
+    PropertyChanged(False);
+    end;
+end;
+
+procedure TAggregateField.SetDisplayFormat(const AValue: string);
+begin
+  if FDisplayFormat <> AValue then
+    begin
+    FDisplayFormat := AValue;
+    PropertyChanged(False);
+    end;
+end;
+
+procedure TAggregateField.SetPrecision(AValue: Integer);
+begin
+  if FPrecision <> AValue then
+    begin
+    FPrecision := AValue;
+    PropertyChanged(False);
+    end;
+end;
+
+function TAggregateField.GetAsVariant: Variant;
+begin
+  Result := Null;
+  if Assigned(DataSet) then
+    Result := DataSet.GetAggregateValue(Self);
+end;
+
+function TAggregateField.GetIsNull: Boolean;
+begin
+  Result := VarIsNull(GetAsVariant);
+end;
+
+function TAggregateField.GetCanModify: Boolean;
+begin
+  Result := False;
+end;
+
+function TAggregateField.GetDefaultWidth: Longint;
+begin
+  Result := 10;
+end;
+
+function TAggregateField.GetAsString: string;
+begin
+  GetText(Result, True);
+end;
+
+function TAggregateField.GetAsDecimal: TDecimal;
+begin
+  var Value := GetAsVariant;
+  Result := if VarIsNull(Value) then TDecimal.Zero else VarToDecimal(Value);
+end;
+
+function TAggregateField.GetAsBCD: TBCD;
+begin
+  Result := DecimalToBcd(GetAsDecimal);
+end;
+
+function TAggregateField.GetAsCurrency: Currency;
+begin
+  Result := GetAsDecimal.Round(4).ToCurrency;
+end;
+
+function TAggregateField.GetAsFloat: Double;
+begin
+  var Value := GetAsVariant;
+  if VarIsNull(Value) then
+    Exit(0);
+  Result := Value;
+end;
+
+function TAggregateField.GetAsLargeInt: Largeint;
+begin
+  { as a TFloatField read as a whole number: rounded }
+  Result := GetAsDecimal.Round(0).ToInt64;
+end;
+
+function TAggregateField.GetAsInteger: Longint;
+begin
+  var Whole := GetAsLargeInt;
+  if (Whole > High(Longint)) or (Whole < Low(Longint)) then
+    raise AccessError(SInteger);
+  Result := Whole;
+end;
+
+function TAggregateField.GetAsDateTime: TDateTime;
+begin
+  var Value := GetAsVariant;
+  if VarIsNull(Value) then
+    Exit(0);
+  Result := VarToDateTime(Value);
+end;
+
+function TAggregateField.GetAsBoolean: Boolean;
+begin
+  var Value := GetAsVariant;
+  Result := not VarIsNull(Value) and Boolean(Value);
+end;
+
+procedure TAggregateField.GetText(var AText: string; ADisplayText: Boolean);
+begin
+  AText := '';
+  var Value := GetAsVariant;
+  if VarIsNull(Value) then
+    Exit;
+
+  if VarType(Value) = varDate then
+    begin
+    AText := if FDisplayFormat <> '' then FormatDateTime(FDisplayFormat, VarToDateTime(Value)) else VarToStr(Value);
+    Exit;
+    end;
+
+  if not VarIsNumeric(Value) and not VarIsFmtBCD(Value) or (VarType(Value) = varBoolean) then
+    begin
+    AText := VarToStr(Value);
+    Exit;
+    end;
+
+  if FDisplayFormat <> '' then
+    AText := FormatBCD(FDisplayFormat, VarToBCD(Value))
+  else if FCurrency then
+    AText := BcdToStrF(VarToBCD(Value), ffCurrency, FPrecision, FormatSettings.CurrencyDecimals)
+  else if VarType(Value) = varDouble then
+    AText := FloatToStrF(Double(Value), ffGeneral, FPrecision, 0)
+  else
+    AText := BcdToStr(VarToBCD(Value));
 end;
 
 { TFieldsEnumerator }

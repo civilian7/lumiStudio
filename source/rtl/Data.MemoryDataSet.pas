@@ -62,6 +62,10 @@ resourcestring
   SFilterExprCompareNestedDataSet = '중첩 데이터셋 필드는 비교 연산자에 사용할 수 없습니다(IS [NOT] NULL 은 허용)';
   SStringStorageChangeBlockedByRows = 'StringStorage: 행이 있는 상태에서는 변경할 수 없습니다 — Clear 후 변경하세요';
   SFilterExpressionError = '필터 식 오류(위치 %d): %s';
+  SAggregateExpressionError = '집계 식 "%s" 오류(위치 %d): %s';
+  SFilterExprFieldOutsideTotal = '필드 "%s" 은(는) SUM, AVG, MIN, MAX, COUNT 안에 있어야 합니다';
+  SFilterExprTotalInTotal = '집계 함수 안에 집계 함수를 넣을 수 없습니다';
+  SFilterExprTotalExpected = 'SUM, AVG, MIN, MAX, COUNT 가운데 하나는 있어야 합니다';
   SUnsupportedFieldType = '지원하지 않는 필드 타입: %s (%s)';
   SAppendRowValueCountMismatch = 'AppendRow: %d 개 값 기대, %d 개 받음';
   SCloneStructureChangeNotAllowedClear = '클론에서는 구조 변경(Clear)이 불가합니다 — 원본에서 수행하세요';
@@ -149,14 +153,29 @@ resourcestring
   SKeyFieldNotInIndex = '필드 "%s"은(는) 지금 인덱스에 없어 찾을 값을 넣을 수 없습니다';
   SKeyValueCount = '찾을 값은 1개에서 %d개까지입니다(받은 수: %d)';
   SSchemaEmpty = 'Schema 가 비어 있습니다';
+  SDataNotPacket = '메모리 데이터셋의 Data 가 아닙니다';
+  SDataDamaged = '메모리 데이터셋 자료가 깨졌습니다(%s)';
+  SCloneSourceNotMemory = '메모리 데이터셋만 CloneCursor 로 함께 볼 수 있습니다';
+  SCloneHasClones = '이 데이터셋을 보는 다른 커서가 있어 CloneCursor 를 부를 수 없습니다';
+  SGroupLevel = '그룹 단계 %d 이(가) 인덱스 필드 수(%d)에 맞지 않습니다';
+  SGotoCurrentOther = 'GotoCurrent 는 같은 데이터를 보는 커서끼리만 됩니다';
+  SGotoCurrentHidden = '그 행은 여기서 보이지 않습니다(필터, 범위, 마스터 연결)';
 
 type
   /// <summary>
   ///   행별 변경 상태 (TClientDataSet 의 TUpdateStatus 와 동등).
   /// </summary>
-  TRowUpdateStatus = (susUnmodified, susModified, susInserted, susDeleted);
+  TRowUpdateStatus = TUpdateStatus;
   /// <summary><see cref="TRowUpdateStatus"/> 의 집합. 델타를 뽑을 때 대상 상태를 고르는 데 씁니다.</summary>
-  TRowUpdateStatusSet = set of TRowUpdateStatus;
+  TRowUpdateStatusSet = TUpdateStatusSet;
+
+const
+  susUnmodified = usUnmodified;
+  susModified = usModified;
+  susInserted = usInserted;
+  susDeleted = usDeleted;
+
+type
 
   /// <summary>
   ///   <see cref="TCustomMemoryDataSet.Aggregate"/> 가 지원하는 스칼라 집계 종류.
@@ -494,6 +513,9 @@ type
   { 전방 선언 — TAggregates.DataSet 프로퍼티(소유 데이터셋 역참조)용 }
   TCustomMemoryDataSet = class;
 
+  TAggregateItem = class;
+  TAggUpdateEvent = procedure(Agg: TAggregateItem) of object;
+
   /// <summary>
   ///   <see cref="TCustomMemoryDataSet.Aggregates"/> 컬렉션의 항목 1개 — 유지형(자동 재계산) 집계
   ///   1건을 정의한다. <c>GroupingLevel=0</c> 이면 표시 행 전체 대상 스칼라 값(<see cref="Aggregate"/>
@@ -507,47 +529,75 @@ type
     FName: string;
     FKind: TAggregateKind;
     FFieldName: string;
+    FExpression: string;
     FGroupingLevel: Integer;
+    FIndexName: string;
     FActive: Boolean;
-    FScalarValue: Variant;                      // GroupingLevel=0 캐시
-    FGroupValues: TDictionary<string, Variant>;  // GroupingLevel>0 캐시(그룹키→값) — RecalcAggregates 전용
-    function GetValue: Variant;
+    FVisible: Boolean;
+    FOnUpdate: TAggUpdateEvent;
+    FTotals: TObject;                           // TAggregateTotals — 그룹마다의 합
+    FField: TAggregateField;                    // 이 항목을 보이는 필드(TAggregateField 를 위한 항목)
+    function  GetDataSize: Integer;
+    function  GetDataType: TFieldType;
+    function  GetInUse: Boolean;
+    function  GetValue: Variant;
+    procedure SetExpression(const AValue: string);
+    procedure SetFieldName(const AValue: string);
+    procedure SetGroupingLevel(AValue: Integer);
+    procedure SetIndexName(const AValue: string);
+    procedure SetKind(AValue: TAggregateKind);
+    procedure SetActive(AValue: Boolean);
+    procedure Redefine;
   protected
     function GetDisplayName: string; override;
+    { 무엇을 셀지 정해졌는가 — 식이나 필드가 있다 }
+    function IsDefined: Boolean;
+    property Totals: TObject read FTotals write FTotals;
+    property Field: TAggregateField read FField write FField;
   public
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
     procedure Assign(ASource: TPersistent); override;
-
-    /// <summary>
-    ///   캐시된 집계 값을 비웁니다. 재계산 시작 시와 <c>AggregatesActive</c> 를 끌 때 쓰입니다.
-    /// </summary>
-    /// <remarks>주의: 내부 재계산 경로 전용입니다 — 앱에서 직접 부를 일이 없습니다.</remarks>
+    /// <summary>센 것을 버린다. 다음에 다시 셀 때까지 Value 는 Null 이다.</summary>
     procedure ClearCache;
-    /// <summary>재계산 결과 한 건을 캐시에 넣습니다.</summary>
-    /// <param name="AGroupKey">그룹 키. <c>GroupingLevel=0</c> 이면 빈 문자열.</param>
-    /// <param name="AValue">계산된 값.</param>
-    /// <remarks>주의: 내부 재계산 경로 전용입니다.</remarks>
-    procedure SetCacheValue(const AGroupKey: string; const AValue: Variant);
-
+    function  GetDisplayText: string;
     /// <summary>
-    ///   현재 캐시된 집계 값. <c>AggregatesActive=False</c> 이거나 <c>Active=False</c> 이면 <c>Null</c>.
-    ///   <c>GroupingLevel=0</c> 이면 전체 캐시값, <c>GroupingLevel&gt;0</c> 이면 데이터셋의 <b>현재
-    ///   레코드</b>가 속한 그룹의 캐시값(레코드 없음/그룹 미매치면 <c>Null</c>).
+    ///   지금 값. 셀 것이 없거나(모두 NULL) 쓰이지 않는 동안에는 Null 이다. 그룹 집계는 현재 행이 든 그룹의 값이다.
     /// </summary>
     property Value: Variant read GetValue;
+    /// <summary>지금 세고 있는가 — Active 이고, 데이터셋의 AggregatesActive 가 켜져 있고, 인덱스가 맞는다.</summary>
+    property InUse: Boolean read GetInUse;
+    /// <summary>값의 타입. 식을 읽을 수 없으면 ftUnknown.</summary>
+    property DataType: TFieldType read GetDataType;
+    property DataSize: Integer read GetDataSize;
   published
-    /// <summary>항목 식별 이름 — <see cref="TAggregates.FindItem"/>/<see cref="TCustomMemoryDataSet.AggregateValue"/> 키.</summary>
+    /// <summary>항목 이름 — TAggregates.Find 와 AggregateValue 의 조회 키.</summary>
     property Name: string read FName write FName;
-    /// <summary>집계 종류(SUM/COUNT/COUNTALL/AVG/MIN/MAX).</summary>
-    property Kind: TAggregateKind read FKind write FKind;
-    /// <summary>집계 대상 필드명.</summary>
-    property FieldName: string read FFieldName write FFieldName;
-    /// <summary>0=전체, N&gt;0=활성 정렬 선두 N개 키로 그룹화.</summary>
-    property GroupingLevel: Integer read FGroupingLevel write FGroupingLevel default 0;
-    /// <summary>False 면 재계산에서 건너뛰고 <see cref="Value"/> 는 항상 <c>Null</c>.</summary>
-    property Active: Boolean read FActive write FActive default True;
+    /// <summary>델파이의 이름. Name 과 같은 값이다.</summary>
+    property AggregateName: string read FName write FName stored False;
+    /// <summary>
+    ///   셀 것 — <c>SUM(Price * Quantity)</c>, <c>COUNT(*)</c>, <c>SUM(Amount) - SUM(Discount)</c>. 있으면 Kind 와
+    ///   FieldName 은 보지 않는다. SUM·AVG·MIN·MAX·COUNT 안에는 필터 식의 계산과 함수를 쓸 수 있다. 금액은 정확히
+    ///   더하고, NULL 은 셈에서 빠진다.
+    /// </summary>
+    property Expression: string read FExpression write SetExpression;
+    /// <summary>집계 종류. Expression 이 비었을 때 쓴다.</summary>
+    property Kind: TAggregateKind read FKind write SetKind;
+    /// <summary>집계 대상 필드명. Expression 이 비었을 때 쓴다.</summary>
+    property FieldName: string read FFieldName write SetFieldName;
+    /// <summary>0=전체 행, N=인덱스의 앞쪽 필드 N 개가 같은 행끼리.</summary>
+    property GroupingLevel: Integer read FGroupingLevel write SetGroupingLevel default 0;
+    /// <summary>그룹을 나누는 인덱스. 다른 인덱스를 쓰는 동안에는 값이 없다. 비었으면 지금 인덱스를 따른다.</summary>
+    property IndexName: string read FIndexName write SetIndexName;
+    /// <summary>False 면 세지 않고 Value 는 Null 이다.</summary>
+    property Active: Boolean read FActive write SetActive default True;
+    /// <summary>화면에 보일지 — 데이터셋은 쓰지 않고, 읽는 쪽을 위해 갖고만 있는다.</summary>
+    property Visible: Boolean read FVisible write FVisible default True;
+    /// <summary>값을 다시 센 뒤. 데이터셋을 고치지 않는다.</summary>
+    property OnUpdate: TAggUpdateEvent read FOnUpdate write FOnUpdate;
   end;
+
+  TAggregate = TAggregateItem;
 
   /// <summary>
   ///   <see cref="TAggregateItem"/> 컬렉션. <see cref="TCustomMemoryDataSet.Aggregates"/> 프로퍼티 타입.
@@ -570,6 +620,10 @@ type
     function Add: TAggregateItem;
     /// <summary>이름으로 항목을 찾아 반환(대소문자 무시). 없으면 nil.</summary>
     function FindItem(const AName: string): TAggregateItem;
+    /// <summary>이름으로 찾는다. 없으면 nil.</summary>
+    function Find(const DisplayName: string): TAggregateItem;
+    /// <summary>이름의 순번. 없으면 -1.</summary>
+    function IndexOf(const DisplayName: string): Integer;
     /// <summary>이 컬렉션을 소유한 데이터셋(Owner) — TAggregateItem.Value 계산이 참조.</summary>
     function DataSet: TCustomMemoryDataSet;
 
@@ -580,6 +634,15 @@ type
   // 전방 선언(Phase 3 T2) — NestedDataSet 의 반환 타입이 TMemoryDataSet(아래에서 완전 선언)을
   //   TCustomMemoryDataSet 선언보다 먼저 참조해야 한다.
   TMemoryDataSet = class;
+
+  { SetKey 와 SetRangeStart·SetRangeEnd 가 받는 값 }
+  TKeyBufferKind = (kbFind, kbRangeStart, kbRangeEnd);
+  TKeyBuffer = record
+    Row: TMemoryRow;                           // 스키마 순서
+    Given: TArray<Boolean>;                    // 그 가운데 실제로 준 것
+    FieldCount: Integer;
+    Exclusive: Boolean;
+  end;
 
   /// <summary>
   ///   메모리에 데이터를 담는 <c>TDataSet</c>. 서버 없이도 정렬·필터·집계·변경 추적이 됩니다.
@@ -608,13 +671,11 @@ type
     FCursorOpen: Boolean;
     FCanModify: Boolean;
     FEditRow: TMemoryRow;                          // dsEdit/dsInsert 중 활성 편집 버퍼
-    FKeyRow: TMemoryRow;                       // SetKey 로 받는 찾을 값(스키마 순서)
-    FKeyGiven: TArray<Boolean>;                // 그 가운데 실제로 준 것
-    FKeyBefore: TMemoryRow;                    // Cancel 로 되돌릴 값
-    FKeyGivenBefore: TArray<Boolean>;
-    FKeyFieldCount: Integer;
-    FKeyExclusive: Boolean;
+    FKeys: array[TKeyBufferKind] of TKeyBuffer;
+    FKeyBefore: TKeyBuffer;                    // Cancel 로 되돌릴 값
+    FKeyNow: TKeyBufferKind;                   // dsSetKey 에서 받고 있는 것
     FEditActive: Boolean;                      // FEditRow 가 활성인가
+    FEditNew: Boolean;                         // FEditRow 가 넣는 행인가
     FIndexFieldNames: string;
     FSortKeys: TArray<TDataSetSortKey>;
     FIndexDefs: TIndexDefs;                    // 명명 인덱스 정의 컬렉션(뷰 소유, CDS 표준 — AddIndex/DeleteIndex 로 관리)
@@ -627,11 +688,19 @@ type
     FIndexName: string;                        // 현재 활성 명명 인덱스 이름('' = IndexFieldNames 경로 또는 미설정, 뷰 상태)
     FAggregates: TAggregates;                // 유지형 집계 항목 컬렉션(뷰 소유 — IndexDefs 와 동일 방침, CloneCursor 참조)
     FAggregatesActive: Boolean;                // True 면 RebuildView/편집 커밋마다 RecalcAggregates 자동 실행
+    FFieldTotals: TAggregates;                 // TAggregateField 마다 하나 — Aggregates 에는 나타나지 않는다
+    FFieldTotalsStale: Boolean;                // TAggregateField 가 붙거나 바뀌었다
+    FTotalsStale: Boolean;                     // 세던 중에 예외가 났다 — 읽을 때 다시 센다
+    FRowChanging: Boolean;                     // BeginRowChange 와 EndRowChange 사이
+    FTotalsCounted: Int64;                     // 처음부터 다시 센 횟수
+    FActiveAggs: TObjectList<TList>;           // ActiveAggs 가 돌려주는 목록
     FAppendBatchDepth: Integer;                // BeginAppendBatch 중첩 깊이 — 0 보다 크면 AppendRow 가 뷰를 갱신하지 않는다
     FAppendBatchDirty: Boolean;                // 묶음 중에 행이 붙었는가 — EndAppendBatch 가 뷰를 한 번 다시 짓는다
     FRangeActive: Boolean;                     // Range(SetRange/ApplyRange) 활성 여부 — 뷰 상태(커서별)
     FRangeStart: TArray<Variant>;              // FSortKeys 와 같은 순서의 시작 경계(비었거나 Null=무제한)
     FRangeEnd: TArray<Variant>;                 // FSortKeys 와 같은 순서의 끝 경계(비었거나 Null=무제한)
+    FRangeStartExclusive: Boolean;             // 시작 경계와 같은 행은 빼는가(KeyExclusive)
+    FRangeEndExclusive: Boolean;
     FFilterRowIdx: Integer;                    // 필터 평가 중인 raw 행 인덱스 (-1 = 평가 아님)
     FFilterBuffer: TRecordBuffer;              // 필터 평가 중인 행의 계산 필드 — OnFilterRecord 가 처음 읽을 때 만든다
     FFilterBufferRow: Integer;                 // FFilterBuffer 에 든 행(-1 = 없음)
@@ -746,6 +815,11 @@ type
     procedure ApplySort;
     procedure SortRows(ARows: TList<Integer>);
     procedure WriteSnapshot(AStream: TStream; AIncludeDelta: Boolean; ARows: TSaveRows);
+    procedure WriteHeader(AStream: TStream; AFlags: Byte);
+    procedure WriteDelta(AStream: TStream);
+    { 나쁜 크기에 메모리를 다 쓰지 않게 — 스트림에 남은 것보다 크면 예외 }
+    function  ReadBytes(AStream: TStream): TBytes;
+    class function BytesLeft(AStream: TStream): Int64; static;
     procedure PostponeIndex(const AIndexName, AFieldNames: string);
     procedure ResolvePostponedIndex;
     procedure SetIndexDefs(const AValue: TIndexDefs);
@@ -753,8 +827,28 @@ type
     procedure SetDetailFields(const AValue: string);
     // 키로 찾기
     procedure ScrollToVisible(AVisibleIdx: Integer);
-    procedure StartKey(AClear: Boolean);
-    procedure ClearKey;
+    procedure StartKey(AKind: TKeyBufferKind; AClear: Boolean);
+    procedure ClearKey(AKind: TKeyBufferKind);
+    procedure ForgetKeys;
+    { 준 값 — 인덱스 차례로, 마지막에 준 데까지. AllowEmpty 가 아니면 하나는 있어야 한다 }
+    function  KeyValuesOf(AKind: TKeyBufferKind; AAllowEmpty: Boolean): TArray<Variant>;
+    { 경계 값을 받는 버퍼에도 둔다 — EditRangeStart·EditRangeEnd 가 거기서 시작한다 }
+    procedure KeepBoundary(AKind: TKeyBufferKind; const AValues: TArray<Variant>);
+    procedure EndKeyState;
+    function  GetKeyFieldCount: Integer;
+    procedure SetKeyFieldCount(AValue: Integer);
+    function  GetKeyExclusive: Boolean;
+    procedure SetKeyExclusive(AValue: Boolean);
+    procedure CutToRange;
+    { 저장소의 행을 그대로 읽어도 되는 때인가 — 편집 버퍼·찾을 값·원래 값을 읽는 때가 아니다 }
+    function  ReadsStoredRow: Boolean;
+    { 필드가 바뀌기 전의 값 — 변경 기록을 시작한 때의 행 }
+    function  OriginalCell(AFieldIdx: Integer): Variant;
+    function  GetIndexFieldCount: Integer;
+    function  GetIndexField(AIndex: Integer): TField;
+    function  GetGroupingLevel: Integer;
+    { 필드 이름이 줄 앞쪽 키들이 같은가 }
+    function  SameGroup(ALeftRow, ARightRow, ALevel: Integer): Boolean;
     procedure CheckKeyIndex;
     procedure StoreKeyValue(AFieldIdx: Integer; const AValue: Variant);
     procedure TakeKey(const AValues: TArray<Variant>);
@@ -769,6 +863,8 @@ type
     // MasterFields(세미콜론 구분) 각 이름을 디테일 스키마(FSchema)에서 찾아 인덱스 배열로 변환한다.
     //   이름이 디테일 스키마에 없으면 즉시 예외(미존재 필드는 조용히 무시하지 않는다).
     function  ResolveMasterFieldIdx(const AFieldNames: string): TArray<Integer>;
+    { DetailFields 가 비었을 때 — 마스터의 필드와 같은 이름들, 없으면 인덱스의 앞쪽 필드들(델파이) }
+    function  LinkedDetailFields(const AMasterFields: string): string;
     // 마스터필터가 활성일 때 raw 행 1개가 FMasterValues 와 매칭되는지 판정(AND, NULL 은 비매칭).
     function  RowMatchesMaster(ARawRowIdx: Integer): Boolean;
     // RebuildView 파이프라인의 마스터필터 단계 — ApplyFilter 와 동일 패턴(FVisible 을 매칭 행으로 절단).
@@ -826,7 +922,19 @@ type
     // 지정한 raw 행 집합(ARawIndices) 1건에 대한 스칼라 집계 계산 — Aggregate()(전체 FVisible)와
     //   RecalcAggregates(그룹 분할된 부분집합)가 공유하는 단일 원천(로직 중복 금지). tcBcd 규칙은
     //   Aggregate() 와 동형(BcdCompare/Invariant).
-    function  ComputeAggregateOverRows(AKind: TAggregateKind; AFieldIdx: Integer; ARawIndices: TList<Integer>): Variant;
+    { 집계 — 한 행이 고쳐지기 앞뒤로 그 행만 빼고 더한다 }
+    function  CreateTotals(AItem: TAggregateItem): TObject;
+    procedure CountRow(ARawRowIdx, ADirection: Integer);
+    { 행을 고치기 앞에 부른다. EndRowChange 에 돌려줄 표시 }
+    function  BeginRowChange(ARawRowIdx: Integer): Int64;
+    { 고친 뒤에 — 그 사이에 처음부터 다시 셌으면(보기를 다시 지었으면) 할 일이 없다 }
+    procedure EndRowChange(ARawRowIdx: Integer; AMark: Int64);
+    procedure CountAll(AItems: TAggregates; ARaiseOnLevelExceeded: Boolean);
+    procedure SyncFieldTotals;
+    procedure DoAggregatesUpdated;
+    function  GetActiveAggs(AIndex: Integer): TList;
+    { 화면이나 처리기가 보고 있는 행 — 계산 중이면 계산 중인 행, 거르는 중이면 그 행. -1 = 없음 }
+    function  ShownRow: Integer;
     // AggregatesActive 세터 — True 전환 시 즉시 RecalcAggregates(필드/GroupingLevel 오류 조기 발견),
     //   False 전환 시 모든 항목 캐시를 비워 Value 가 Null 이 되게 한다.
     procedure SetAggregatesActive(AValue: Boolean);
@@ -993,6 +1101,14 @@ type
     // 현재 활성 정렬 키(FSortKeys) 개수 — FSortKeys 는 strict private 라 TAggregateItem.GetValue
     //   가 직접 접근할 수 없다. GroupingLevel 레벨가드(BuildGroupKey 호출 전 범위 확인) 전용 노출.
     function ActiveSortKeyCount: Integer;
+    { 집계 항목이 읽는 것 }
+    function AggregateIsUsed(AItem: TAggregateItem): Boolean;
+    function IsFieldTotals(AItems: TAggregates): Boolean;
+    function AggregateValueOf(AItem: TAggregateItem): Variant;
+    function AggregateTypeOf(AItem: TAggregateItem): TFieldType;
+    procedure AggregateRedefined(AItem: TAggregateItem);
+    function GetAggregateValue(Field: TField): Variant; override;
+    procedure ResetAggField(Field: TField); override;
 
     // Aggregates(TAggregates)/AggregatesActive 배선 지점 — RebuildView 말미와 편집 커밋 3곳
     //   (AppendRow/InternalPost/InternalDelete, NotifyClones 훅과 같은 위치)에서 FAggregatesActive=True
@@ -1038,7 +1154,19 @@ type
     //   같은 객체, FSchema 는 같은 동적배열 참조)한다. 뷰(FVisible 등)는 Self 의 것을 그대로 유지한다
     //   (Create 가 이미 독립적으로 만들어 둠). AReset=False 면 AOrigin 의 정렬/필터/Range 도 값으로
     //   복사한다. 끝에서 RebuildView 로 새 뷰를 최초 구성한다(Open 여부와 무관하게 안전).
-    procedure AttachSharedData(AOrigin: TCustomMemoryDataSet; AReset: Boolean);
+    procedure AttachSharedData(AOrigin, AView: TCustomMemoryDataSet; AReset: Boolean);
+    { 필드 구성이 정해진 뒤 — 정의를 따로 갖는 데이터셋(TMemTable)이 제 정의를 맞춘다. 구성이 비워질 때는 부르지 않는다 }
+    procedure SchemaChanged; virtual;
+    { 데이터를 제가 갖는가 — 다른 데이터셋의 것을 함께 보는 커서면 False }
+    property OwnsData: Boolean read FOwnsData;
+    function  GetData: OleVariant;
+    procedure SetData(const AValue: OleVariant);
+    function  GetDelta: OleVariant;
+    { 영속 필드(TField)들로 필드 구성을 짓는다 — 계산·찾기 필드는 빼고 }
+    function  SchemaOfFields: TArray<TMemoryFieldDef>;
+    { 새 필드 구성으로 바뀌어도 고른 인덱스를 놓치지 않게 — ALoad 앞뒤로 적어 두었다 되살린다 }
+    procedure KeepingIndex(const ALoad: TProc);
+    function  HasAllFields(const AIndexFields: string): Boolean;
 
     // 원본(AOrigin) 소멸 시 각 클론에 대해 호출된다. 공유 참조를 끊고 자체 빈 소유 데이터코어로
     //   전환해(FOwnsData:=True, FMaster:=nil) 이후 모든 접근(RecordCount 등)이 예외/AV 없이
@@ -1204,7 +1332,8 @@ type
     /// <param name="ACaseInsFields">대소문자 무시를 적용할 개별 필드 목록(<c>;</c> 구분). 기본값 없음(빈 문자열).</param>
     /// <exception cref="EDatabaseError"><c>AName</c> 이 이미 등록되어 있거나 <c>AFields</c> 에 존재하지 않는 필드가 있으면 발생.</exception>
     /// <exception cref="EDuplicateKey">유일 인덱스인데 지금 있는 행들이 이미 겹치면 난다. 등록하지 않는다.</exception>
-    procedure AddIndex(const AName, AFields: string; AOptions: TIndexOptions; const ADescFields: string = ''; const ACaseInsFields: string = '');
+    procedure AddIndex(const AName, AFields: string; AOptions: TIndexOptions; const ADescFields: string = ''; const ACaseInsFields: string = '';
+      AGroupingLevel: Integer = 0);
 
     /// <summary>
     ///   <see cref="IndexDefs"/> 에서 명명 인덱스 정의를 삭제한다. 삭제 대상이 현재 활성
@@ -1213,6 +1342,21 @@ type
     /// <param name="AName">삭제할 인덱스 이름.</param>
     /// <exception cref="EDatabaseError"><c>AName</c> 이 등록되어 있지 않으면 발생.</exception>
     procedure DeleteIndex(const AName: string);
+    /// <summary>이름 있는 인덱스의 이름들을 AList 에 담는다(앞의 것은 지운다).</summary>
+    procedure GetIndexNames(AList: TStrings);
+    /// <summary>지금 인덱스의 필드 수. 정렬하지 않으면 0.</summary>
+    property IndexFieldCount: Integer read GetIndexFieldCount;
+    /// <summary>지금 인덱스의 필드. 그 필드가 Fields 에 없으면 nil.</summary>
+    property IndexFields[AIndex: Integer]: TField read GetIndexField;
+    /// <summary>
+    ///   그룹을 나눌 수 있는 단계 수 — 인덱스 정의에 GroupingLevel 이 있으면 그 값, 없으면 인덱스 필드 수.
+    /// </summary>
+    property GroupingLevel: Integer read GetGroupingLevel;
+    /// <summary>
+    ///   현재 행이 그룹(인덱스의 앞쪽 필드 ALevel 개가 같은 행들)의 처음인지 끝인지. 혼자면 [gbFirst, gbLast],
+    ///   가운데면 [gbMiddle]. ALevel 0 은 보이는 행 전체. 행이 없으면 빈 집합.
+    /// </summary>
+    function GetGroupState(ALevel: Integer): TGroupPosInds;
 
     /// <summary>
     ///   시작 경계를 초기화한다(호환용 자리표시자). SC 구현은 TDataSet 표준의 필드별 순차 편집
@@ -1233,7 +1377,11 @@ type
     /// </summary>
     /// <param name="AValues">시작 경계 값(정렬 키 순서대로).</param>
     /// <exception cref="EDatabaseError"><see cref="IndexFieldNames"/> 가 비어 있으면 발생.</exception>
-    procedure EditRangeStart(const AValues: array of const);
+    procedure EditRangeStart(const AValues: array of const); overload;
+    /// <summary>
+    ///   지금 시작 경계를 고친다 — SetRangeStart 와 같지만 앞서 준 값에서 시작한다. ApplyRange 로 적용한다.
+    /// </summary>
+    procedure EditRangeStart; overload;
 
     /// <summary>
     ///   끝 경계 값을 지정하고 즉시 Range 를 활성화해 적용한다(시작 경계는 기존 값 유지).
@@ -1241,7 +1389,11 @@ type
     /// </summary>
     /// <param name="AValues">끝 경계 값(정렬 키 순서대로).</param>
     /// <exception cref="EDatabaseError"><see cref="IndexFieldNames"/> 가 비어 있으면 발생.</exception>
-    procedure EditRangeEnd(const AValues: array of const);
+    procedure EditRangeEnd(const AValues: array of const); overload;
+    /// <summary>
+    ///   지금 끝 경계를 고친다 — SetRangeEnd 와 같지만 앞서 준 값에서 시작한다. ApplyRange 로 적용한다.
+    /// </summary>
+    procedure EditRangeEnd; overload;
 
     /// <summary>
     ///   <see cref="IndexFieldNames"/>(정렬 키)를 인덱스로 삼아 [<c>AStartValues</c>..
@@ -1276,6 +1428,8 @@ type
     ///   적용 후 첫 행으로 이동한다.
     /// </summary>
     procedure CancelRange;
+    /// <summary>범위로 보고 있는가.</summary>
+    property Ranged: Boolean read FRangeActive;
 
     /// <summary>
     ///   지금 인덱스(<see cref="IndexFieldNames"/> 또는 <see cref="IndexName"/>)의 차례로 키가 같은 첫 행을 찾아 간다.
@@ -1308,9 +1462,9 @@ type
     /// <summary>적고 있던 찾을 값도 되돌린다.</summary>
     procedure Cancel; override;
     /// <summary>견줄 앞쪽 인덱스 필드의 수. 0 이면 값을 준 데까지. <see cref="SetKey"/> 가 0 으로 돌린다.</summary>
-    property KeyFieldCount: Integer read FKeyFieldCount write FKeyFieldCount;
+    property KeyFieldCount: Integer read GetKeyFieldCount write SetKeyFieldCount;
     /// <summary>True 면 <see cref="GotoNearest"/> 가 키와 같은 행을 건너뛴다. <see cref="SetKey"/> 가 False 로 돌린다.</summary>
-    property KeyExclusive: Boolean read FKeyExclusive write FKeyExclusive;
+    property KeyExclusive: Boolean read GetKeyExclusive write SetKeyExclusive;
 
     /// <summary>
     ///   현재 스키마와 데이터를 SCMD2 v4 이진 포맷으로 스트림에 직렬화한다(variant 행 기반).
@@ -1590,6 +1744,8 @@ type
     /// <returns>항목의 현재 캐시 값(<see cref="TAggregateItem.Value"/> 와 동일 규칙).</returns>
     /// <exception cref="EDatabaseError"><c>AName</c> 의 항목이 <see cref="Aggregates"/> 에 없으면 발생.</exception>
     function AggregateValue(const AName: string): Variant;
+    /// <summary>GroupingLevel 이 AIndex 인 집계 가운데 지금 쓰이는 것(TAggregate 의 목록). 데이터셋의 것이라 해제하지 않는다.</summary>
+    property ActiveAggs[AIndex: Integer]: TList read GetActiveAggs;
 
     /// <summary>
     ///   편집 허용 여부. True 면 Edit/Post/Insert/Delete 가능.
@@ -1599,6 +1755,8 @@ type
     function ChangeCount: Integer;
     /// <summary>현재 레코드의 변경 상태.</summary>
     function CurrentRowStatus: TRowUpdateStatus;
+    /// <summary>현재 행의 변경 상태. 넣는 중인 행은 usInserted, 거르는 중에는 거르는 행의 상태다.</summary>
+    function UpdateStatus: TUpdateStatus; override;
     /// <summary>지정한 행의 변경 상태.</summary>
     /// <param name="ARawRowIdx">원본 저장소 기준 행 인덱스(정렬·필터와 무관).</param>
     function GetRowStatus(ARawRowIdx: Integer): TRowUpdateStatus;
@@ -1608,6 +1766,8 @@ type
     procedure CancelUpdates; virtual;
     /// <summary>현재 레코드 하나만 편집 전 값으로 되돌립니다.</summary>
     procedure RevertCurrentRecord;
+    /// <summary>현재 행을 원래대로 — 델파이의 이름. RevertCurrentRecord 와 같다.</summary>
+    procedure RevertRecord;
     /// <summary>
     ///   지금 상태를 <b>새 기준선</b>으로 삼습니다 — 변경 이력이 비워지고
     ///   <see cref="ChangeCount"/> 가 0 이 됩니다.
@@ -1634,7 +1794,7 @@ type
     ///   이동하고, 없으면(필터로 가려졌거나 물리 제거됐으면) First 로 이동한다. False 면 항상
     ///   First 로 이동한다.
     /// </param>
-    procedure UndoLastChange(AFollowChange: Boolean = True);
+    function UndoLastChange(AFollowChange: Boolean = True): Boolean;
 
     /// <summary>
     ///   미적용 변경(추가/수정/삭제)이 하나라도 있는지 여부 — <c>ChangeCount &gt; 0</c> 의 단축
@@ -1822,7 +1982,34 @@ type
     /// </param>
     /// <returns>데이터 코어를 공유하는 새 커서(Open 상태). 사용이 끝나면 호출측이 <c>Free</c> 한다.</returns>
     /// <exception cref="EDatabaseError">Self 가 이미 클론(원본이 아님)이면 발생.</exception>
-    function CloneCursor(AReset: Boolean = True): TCustomMemoryDataSet;
+    function CloneCursor(AReset: Boolean = True): TCustomMemoryDataSet; overload;
+    /// <summary>
+    ///   이 데이터셋을 ASource 의 데이터를 함께 보는 커서로 만든다(델파이의 CloneCursor). 갖고 있던 데이터는 버린다.
+    /// </summary>
+    /// <param name="AReset">True 면 인덱스·필터·범위·마스터 연결을 비운다.</param>
+    /// <param name="AKeepSettings">True 면 이 데이터셋의 설정을 그대로 둔다. 둘 다 False 면 ASource 의 설정을 따른다.</param>
+    /// <remarks>
+    ///   한쪽에서 고치면 다른 쪽에도 보인다. 데이터는 처음의 원본(<see cref="CloneSource"/>)이 갖는다: 원본을 해제하면
+    ///   커서는 닫히고 비므로, 원본을 더 오래 두거나 <see cref="Data"/> 로 복사한다.
+    /// </remarks>
+    procedure CloneCursor(ASource: TCustomMemoryDataSet; AReset: Boolean; AKeepSettings: Boolean = False); overload;
+    /// <summary>함께 보는 데이터의 원본. 제 데이터를 가졌으면 nil.</summary>
+    property CloneSource: TCustomMemoryDataSet read FMaster;
+    /// <summary>같은 데이터를 보는 ADataSet 의 현재 행으로 간다. 여기서 보이지 않는 행이면 예외.</summary>
+    procedure GotoCurrent(ADataSet: TCustomMemoryDataSet);
+    /// <summary>
+    ///   데이터 전부 — 필드 구성과 행, 변경 기록까지. 다른 데이터셋의 Data 에 넣으면 복사본이 된다. 넣으면 갖고 있던
+    ///   행을 버리고 열린다. Null 을 넣으면 닫고 비운다. 이 데이터셋의 인덱스는 필드가 있으면 그대로다.
+    /// </summary>
+    property Data: OleVariant read GetData write SetData;
+    /// <summary>
+    ///   바뀐 행만. 없으면 Null. 다른 데이터셋의 Data 에 넣으면 UpdateStatus 로 무엇이 바뀌었는지, OldValue 로 원래 값을
+    ///   볼 수 있다 — 고친 행은 원래 행(usUnmodified)과 고친 행(usModified) 두 줄이고, 지운 행도 보인다.
+    /// </summary>
+    property Delta: OleVariant read GetDelta;
+    /// <summary>다른 데이터셋의 Data 를 지금 행 뒤에 붙인다. 필드는 이름으로 맞춘다. 변경으로 기록하지 않는다.</summary>
+    /// <param name="AHitEOF">받기만 한다 — 나누어 받는 데이터가 끝났는지를 델파이가 적던 것.</param>
+    procedure AppendData(const AData: OleVariant; AHitEOF: Boolean = True);
 
     /// <summary>
     ///   현재 표시 행(<c>FVisible</c> 기준 — 필터/정렬/Range 반영, XML/JSON 스냅샷과 동일 계약) 개수.
@@ -1921,6 +2108,7 @@ type
     // (읽기 전용 프로퍼티는 통째로 스킵 — System.Classes.TWriter.WriteProperty 의 GetProc/SetProc
     //   게이트 참조). Assign 은 TCollection.Assign(클리어 후 항목별 재생성)에 위임한다.
     procedure SetSchemaCollection(const AValue: TSchemaCollection);
+    function  SchemaOfDefs: TArray<TMemoryFieldDef>;
   protected
     // .dfm 스트리밍 완료 직후(TComponent 표준 훅) — Active 를 실제로 여는 inherited(TDataSet.Loaded)
     //   보다 반드시 먼저 실행되어야 한다(Active=True 가 저장돼 있으면 TDataSet.Loaded 내부에서
@@ -1985,6 +2173,12 @@ type
     /// </summary>
     /// <exception cref="EDatabaseError"><see cref="Schema"/> 컬렉션이 비어 있으면 발생.</exception>
     procedure CreateTable;
+    /// <summary>
+    ///   빈 데이터셋을 만들어 연다(델파이의 이름). 필드는 FieldDefs, 없으면 폼에 둔 필드(TField), 없으면 Schema 로 정한다.
+    /// </summary>
+    procedure CreateDataSet;
+    /// <summary>모든 행을 비운다(델파이의 이름). EmptyTable 과 같다.</summary>
+    procedure EmptyDataSet;
     /// <summary>모든 행을 비운다 — 필터·범위·마스터 연결로 가려진 행도. 열린 채로 남고 필드·인덱스·정렬·필터는 그대로다.</summary>
     /// <remarks>변경 기록도 비운다: 지운 행이 변경으로 남지 않고 되돌릴 수 없다. 되돌리거나 지운 것으로 기록하려면
     ///   행마다 <c>Delete</c> 한다. 자동 증가 번호는 이어진다.</remarks>
@@ -2041,6 +2235,7 @@ uses
   System.CompactStore,
   System.NetEncoding,
   System.TypInfo,
+  System.Decimals,
   System.DateUtils,
   System.Threading,   // TParallel.&For/TTask — ApplySort 병렬 정렬(키 추출+청크 정렬+k-way 머지) 전용
   Data.SqlTimSt,
@@ -2096,8 +2291,9 @@ type
     FFieldIdx: Integer;
     FMode: TBlobStreamMode;
     FModified: Boolean;
+    FNarrow: Boolean;             // TMemoField(델파이에서 온 폼) — 저장은 넓은 글자, 스트림은 UTF-8
   public
-    constructor Create(ADataSet: TCustomMemoryDataSet; AFieldIdx: Integer; AMode: TBlobStreamMode);
+    constructor Create(ADataSet: TCustomMemoryDataSet; AFieldIdx: Integer; AMode: TBlobStreamMode; ANarrow: Boolean);
     destructor Destroy; override;
     // 플랫폼의 TStream 은 Write 가 하나다(TNativeCount = Longint) — 델파이 Win64 의 두 슬롯 중 하나만.
     function Write(const Buffer; Count: TNativeCount): TNativeCount; override;
@@ -2175,7 +2371,8 @@ type
     fnSubtract,
     fnMultiply,
     fnDivide,
-    fnCall
+    fnCall,
+    fnTotal            // SUM(...) 따위 — 집계 식에만 있다
   );
 
   { 식을 읽을 때 정해지는 값의 갈래 — 맞지 않는 계산과 비교를 행을 읽기 전에 막는다 }
@@ -2248,7 +2445,12 @@ type
     Value: TFilterValue;             // fnLiteral
     Func: TFilterFunction;
     Args: TArray<TDataSetFilterNode>;
+    Total: TAggregateKind;           // fnTotal — 셀 값은 Left(COUNT(*) 는 nil)
+    TotalPlace: Integer;             // fnTotal — TFilterExpr.Totals 에서의 자리
   end;
+
+  { 집계 식의 값이 갖는 타입 }
+  TTotalType = (ttWhole, ttExact, ttFloat, ttText, ttTime, ttBool);
 
   /// <summary>
   ///   TDataSet.Filter 문자열 평가기 (Data.MemoryDataSet 전용).
@@ -2279,6 +2481,10 @@ type
     // 파스 완료 직후 CompileEval(FRoot) 로 1회 생성되는 컴파일된 평가 클로저 — Evaluate 는
     //   행마다 이 클로저 하나만 호출한다(AST 재귀 재진입·타입 case·행당 try/except 제거).
     FEvalFn: TFilterEvalFn;
+    FTotaling: Boolean;                // 집계 식을 읽는다
+    FInTotal: Boolean;                 // SUM( ... ) 안
+    FTotals: TArray<TDataSetFilterNode>;
+    FTotalValues: TArray<TFilterValue>;
 
     // ANode 이하 서브트리를 클로저로 1회 컴파일한다(파스 완료 직후 재귀 호출). AND/OR/NOT 은
     //   자식 클로저를 합성, fnCompare/fnLike/fnIsNull 은 타입클래스·연산자·리터럴이 이 시점에
@@ -2298,6 +2504,10 @@ type
     function  ParseUnary: TDataSetFilterNode;
     function  ParsePrimary: TDataSetFilterNode;
     function  ParseCall(const AName: string): TDataSetFilterNode;
+    function  ParseTotal(AKind: TAggregateKind): TDataSetFilterNode;
+    function  MakeTotal(AKind: TAggregateKind; AValue: TDataSetFilterNode): TDataSetFilterNode;
+    function  MakeField(AFieldIdx: Integer): TDataSetFilterNode;
+    function  TypeOfNode(ANode: TDataSetFilterNode): TTotalType;
     function  ParseInList(AValue: TDataSetFilterNode; ANegate: Boolean): TDataSetFilterNode;
     function  IsWord(const AWord: string): Boolean;
     function  NumberLiteral(const AText: string): TDataSetFilterNode;
@@ -2316,7 +2526,19 @@ type
     constructor Create(const AText: string; AOptions: TFilterOptions;
       const AResolveField: TFunc<string, Integer>;
       const AFieldTypeOf: TFunc<Integer, TFieldType>);
+    { 집계 식 — SUM(Price * Quantity) - SUM(Discount) }
+    constructor CreateTotal(const AText: string; const AResolveField: TFunc<string, Integer>;
+      const AFieldTypeOf: TFunc<Integer, TFieldType>);
+    { 필드 하나를 세는 집계 }
+    constructor CreateFieldTotal(AKind: TAggregateKind; AFieldIdx: Integer; const AFieldTypeOf: TFunc<Integer, TFieldType>);
     destructor Destroy; override;
+    { 한 행에서 셀 값. 셀 것이 아니면 fvNull }
+    function  TotalArgument(APlace: Integer; AStore: TColumnStore; ARowIdx: Integer): TFilterValue;
+    { 행들을 다 센 값으로 식을 마저 계산한다 }
+    function  EvaluateTotal(const ATotals: TArray<TFilterValue>): TFilterValue;
+    function  TotalType: TTotalType;
+    function  Divide(const ALeft, ARight: TFilterValue): TFilterValue;
+    property  Totals: TArray<TDataSetFilterNode> read FTotals;
 
     // AGetValue 콜백(행당 반복 간접호출)·ExtractRow(전체 행 박싱) 대신 (Store, RawRowIdx) 로 후보
     //   행을 직접 가리켜 typed 게터로 필드값을 읽는다 — ApplyFilter 가 FStore 와 raw 인덱스를 그대로
@@ -2347,6 +2569,8 @@ const
   CMinVersion = 2;
   // 헤더 flags 비트: bit0 = 델타(원본 스냅샷 포함) 직렬화 여부
   CFlagDelta = $01;
+  { bit1 = 바뀐 행만(Delta) — 고친 행은 원래 행과 고친 행 두 줄 }
+  CFlagChangesOnly = $02;
 
 // 필드 타입 → 내부 분류. GetFieldData/SetFieldData/비교/필터/직렬화 전 분기가 모두 이 함수를 경유한다.
 function SchemaTypeClass(AType: TFieldType): TTypeClass;
@@ -3290,9 +3514,10 @@ end;
 {$ENDREGION}
 
 {$REGION 'TMemoryBlobStream'}
-constructor TMemoryBlobStream.Create(ADataSet: TCustomMemoryDataSet; AFieldIdx: Integer; AMode: TBlobStreamMode);
+constructor TMemoryBlobStream.Create(ADataSet: TCustomMemoryDataSet; AFieldIdx: Integer; AMode: TBlobStreamMode; ANarrow: Boolean);
 begin
   inherited Create;
+  FNarrow := ANarrow;
 
   FDataSet := ADataSet;
   FFieldIdx := AFieldIdx;
@@ -3301,6 +3526,11 @@ begin
   if AMode in [bmRead, bmReadWrite] then
   begin
     var LBytes := ADataSet.GetBlobFieldBytes(AFieldIdx);
+    if FNarrow then
+    begin
+      LBytes := TEncoding.Convert(TEncoding.Unicode, TEncoding.UTF8, LBytes);
+    end;
+
     if Length(LBytes) > 0 then
     begin
       WriteBuffer(LBytes[0], Length(LBytes));
@@ -3321,6 +3551,11 @@ begin
     if Size > 0 then
     begin
       Move(Memory^, LBytes[0], Size);
+    end;
+
+    if FNarrow then
+    begin
+      LBytes := TEncoding.Convert(TEncoding.UTF8, TEncoding.Unicode, LBytes);
     end;
 
     FDataSet.SetBlobFieldBytes(FFieldIdx, LBytes);
@@ -3660,6 +3895,42 @@ begin
 
   // 파스 완료 직후 AST 전체를 클로저로 1회 컴파일 — Evaluate 는 이후 행마다 FEvalFn 만 호출한다.
   FEvalFn := CompileEval(FRoot);
+end;
+
+constructor TFilterExpr.CreateTotal(const AText: string; const AResolveField: TFunc<string, Integer>;
+  const AFieldTypeOf: TFunc<Integer, TFieldType>);
+begin
+  inherited Create;
+  FText := AText;
+  FPos := 1;
+  FResolveField := AResolveField;
+  FFieldTypeOf := AFieldTypeOf;
+  FNodes := TObjectList<TDataSetFilterNode>.Create(True);
+  FNow := Now;
+  FTotaling := True;
+
+  NextToken;
+  FRoot := RequireValue(ParseSum);
+  if FTokKind <> ftkEnd then
+  begin
+    Fail(SRes(@SFilterExprSurplusToken));
+  end;
+
+  if Length(FTotals) = 0 then
+  begin
+    FTokPos := 1;
+    Fail(SRes(@SFilterExprTotalExpected));
+  end;
+end;
+
+constructor TFilterExpr.CreateFieldTotal(AKind: TAggregateKind; AFieldIdx: Integer;
+  const AFieldTypeOf: TFunc<Integer, TFieldType>);
+begin
+  inherited Create;
+  FFieldTypeOf := AFieldTypeOf;
+  FNodes := TObjectList<TDataSetFilterNode>.Create(True);
+  FTotaling := True;
+  FRoot := MakeTotal(AKind, if AKind = akCountAll then nil else MakeField(AFieldIdx));
 end;
 
 destructor TFilterExpr.Destroy;
@@ -4411,6 +4682,11 @@ end;
 
 procedure TFilterExpr.Fail(const AMsg: string);
 begin
+  if FTotaling then
+  begin
+    raise EDatabaseError.Create(SRes(@SAggregateExpressionError, [FText, FTokPos, AMsg]));
+  end;
+
   raise EDatabaseError.Create(SRes(@SFilterExpressionError, [FTokPos, AMsg]));
 end;
 
@@ -5048,24 +5324,13 @@ begin
           Fail(SRes(@SFilterExprFieldNotFound, [LName]));
         end;
 
-        Result := NewNode(fnField);
-        Result.FieldIdx := LFieldIdx;
-        Result.FieldType := FFieldTypeOf(LFieldIdx);
-        Result.HasField := True;
-        case SchemaTypeClass(Result.FieldType) of
-          tcInteger, tcFloat, tcCurrency, tcBcd:
-            Result.ValueClass := vcNumber;
-          tcString, tcMemo:
-            Result.ValueClass := vcText;
-          tcDateTime:
-            Result.ValueClass := vcTime;
-          tcBoolean:
-            Result.ValueClass := vcBool;
-        else
-          Result.ValueClass := vcOther;
+        if FTotaling and not FInTotal then
+        begin
+          FTokPos := LNamePos;
+          Fail(SRes(@SFilterExprFieldOutsideTotal, [LName]));
         end;
 
-        Exit;
+        Exit(MakeField(LFieldIdx));
       end;
     ftkNumber:
       Result := NumberLiteral(FTokText);
@@ -5093,6 +5358,168 @@ begin
   end;
 
   NextToken;
+end;
+
+function TFilterExpr.MakeField(AFieldIdx: Integer): TDataSetFilterNode;
+begin
+  Result := NewNode(fnField);
+  Result.FieldIdx := AFieldIdx;
+  Result.FieldType := FFieldTypeOf(AFieldIdx);
+  Result.HasField := True;
+  case SchemaTypeClass(Result.FieldType) of
+    tcInteger, tcFloat, tcCurrency, tcBcd:
+      Result.ValueClass := vcNumber;
+    tcString, tcMemo:
+      Result.ValueClass := vcText;
+    tcDateTime:
+      Result.ValueClass := vcTime;
+    tcBoolean:
+      Result.ValueClass := vcBool;
+  else
+    Result.ValueClass := vcOther;
+  end;
+end;
+
+function TFilterExpr.ParseTotal(AKind: TAggregateKind): TDataSetFilterNode;
+begin
+  if FInTotal then
+  begin
+    Fail(SRes(@SFilterExprTotalInTotal));
+  end;
+
+  NextToken;   // "("
+  var LValue: TDataSetFilterNode := nil;
+  if (AKind = akCount) and (FTokKind = ftkStar) then
+  begin
+    AKind := akCountAll;
+    NextToken;
+  end
+  else
+  begin
+    FInTotal := True;
+    LValue := RequireValue(ParseSum);
+    FInTotal := False;
+    if AKind in [akSum, akAvg] then
+    begin
+      MatchClass(LValue, vcNumber);
+    end
+    else
+    if (AKind in [akMin, akMax]) and (LValue.ValueClass in [vcOther, vcNull]) then
+    begin
+      Fail(SRes(@SFilterExprTypeMismatch));
+    end;
+  end;
+
+  if FTokKind <> ftkRParen then
+  begin
+    Fail(SRes(@SFilterExprCloseParenExpected));
+  end;
+
+  NextToken;
+  Result := MakeTotal(AKind, LValue);
+end;
+
+function TFilterExpr.MakeTotal(AKind: TAggregateKind; AValue: TDataSetFilterNode): TDataSetFilterNode;
+begin
+  Result := NewNode(fnTotal);
+  Result.Total := AKind;
+  Result.Left := AValue;
+  Result.TotalPlace := Length(FTotals);
+  Result.HasField := True;
+  Result.ValueClass := if AKind in [akMin, akMax] then AValue.ValueClass else vcNumber;
+  FTotals := FTotals + [Result];
+end;
+
+function TFilterExpr.TotalArgument(APlace: Integer; AStore: TColumnStore; ARowIdx: Integer): TFilterValue;
+begin
+  var LValue := FTotals[APlace].Left;
+  if FTotals[APlace].Total = akCount then
+  begin
+    // 비었는지만 본다 — BLOB 처럼 값으로 읽지 않는 필드도 센다
+    if LValue.Kind = fnField then
+    begin
+      Exit(if AStore.IsNull(ARowIdx, LValue.FieldIdx) then TFilterValue.Empty else TFilterValue.OfWhole(1));
+    end;
+  end;
+
+  Result := EvalValue(LValue, AStore, ARowIdx);
+end;
+
+function TFilterExpr.EvaluateTotal(const ATotals: TArray<TFilterValue>): TFilterValue;
+begin
+  FTotalValues := ATotals;
+  Result := EvalValue(FRoot, nil, -1);
+end;
+
+function TFilterExpr.Divide(const ALeft, ARight: TFilterValue): TFilterValue;
+begin
+  Result := EvalArithmetic(fnDivide, ALeft, ARight);
+end;
+
+function TFilterExpr.TotalType: TTotalType;
+begin
+  Result := TypeOfNode(FRoot);
+end;
+
+{ 실수 필드가 하나라도 들면 실수, 나눗셈이나 금액이 들면 십진수, 그 밖에는 정수 }
+function TFilterExpr.TypeOfNode(ANode: TDataSetFilterNode): TTotalType;
+begin
+  case ANode.ValueClass of
+    vcText:
+      Exit(ttText);
+    vcTime:
+      Exit(ttTime);
+    vcBool:
+      Exit(ttBool);
+  end;
+
+  Result := ttWhole;
+  case ANode.Kind of
+    fnField:
+      case SchemaTypeClass(ANode.FieldType) of
+        tcInteger:
+          Result := ttWhole;
+        tcCurrency, tcBcd:
+          Result := ttExact;
+      else
+        Result := ttFloat;
+      end;
+    fnLiteral:
+      case ANode.Value.Kind of
+        fvFloat:
+          Result := ttFloat;
+        fvExact:
+          Result := ttExact;
+      end;
+    fnTotal:
+      if ANode.Left <> nil then
+      begin
+        if not (ANode.Total in [akCount, akCountAll]) then
+        begin
+          Result := TypeOfNode(ANode.Left);
+        end;
+
+        if (ANode.Total = akAvg) and (Result = ttWhole) then
+        begin
+          Result := ttExact;
+        end;
+      end;
+    fnNegate:
+      Result := TypeOfNode(ANode.Left);
+    fnAdd, fnSubtract, fnMultiply, fnDivide:
+      begin
+        if ANode.Left.ValueClass = vcTime then
+        begin
+          Exit(ttFloat);   // 날짜 - 날짜 = 일수
+        end;
+
+        Result := TTotalType(Max(Ord(TypeOfNode(ANode.Left)), Ord(TypeOfNode(ANode.Right))));
+        if (ANode.Kind = fnDivide) and (Result = ttWhole) then
+        begin
+          Result := ttExact;
+        end;
+      end;
+  end;
 end;
 
 function TFilterExpr.NumberLiteral(const AText: string): TDataSetFilterNode;
@@ -5131,7 +5558,20 @@ begin
 end;
 
 function TFilterExpr.ParseCall(const AName: string): TDataSetFilterNode;
+const
+  CTotals: array[akSum..akMax] of string = ('SUM', 'COUNT', '', 'AVG', 'MIN', 'MAX');
 begin
+  if FTotaling and (FTokKind = ftkLParen) then
+  begin
+    for var LKind := Low(CTotals) to High(CTotals) do
+    begin
+      if SameText(CTotals[LKind], AName) then
+      begin
+        Exit(ParseTotal(LKind));
+      end;
+    end;
+  end;
+
   var LFound := -1;
   for var I := 0 to High(CFilterFunctions) do
   begin
@@ -5427,6 +5867,8 @@ begin
       Result := EvalArithmetic(ANode.Kind, EvalValue(ANode.Left, AStore, ARowIdx), EvalValue(ANode.Right, AStore, ARowIdx));
     fnCall:
       Result := EvalCall(ANode, AStore, ARowIdx);
+    fnTotal:
+      Result := FTotalValues[ANode.TotalPlace];
   else
     Result := TFilterValue.Empty;
   end;
@@ -5616,31 +6058,489 @@ end;
 
 {$REGION 'TAggregateItem'}
 
+type
+  { Int64 의 합 — 위아래 32비트를 따로 더해 넘치지 않고, 더한 것을 빼면 그대로 돌아온다 }
+  TWideSum = record
+    High: Int64;
+    Low: Int64;
+    procedure Add(AValue: Int64; ADirection: Integer); inline;
+    function  IsZero: Boolean;
+    function  ToDecimal: TDecimal;
+  end;
+
+  { SUM·COUNT·AVG·MIN·MAX 하나가 한 그룹에서 센 것 }
+  TRunningTotal = record
+    Rows: Integer;           // 센 값의 수(NULL 은 빠진다)
+    Whole: TWideSum;         // 정수의 합
+    Amount: TWideSum;        // 소수 넷째 자리까지인 수의 합(1/10000)
+    Big: TDecimal;           // 위 둘에 담기지 않는 수의 합
+    BigCount: Integer;
+    Rough: Double;           // 십진수로도 담기지 않는 실수의 합 — 빼면 틀어지므로 빠질 때 다시 센다
+    RoughCount: Integer;
+    Extreme: TFilterValue;   // 가장 작거나 큰 값
+    ExtremeCount: Integer;   // 그 값을 가진 행 수
+    procedure Accumulate(const AValue: TFilterValue; ADirection: Integer);
+    function  Sum: TFilterValue;
+  end;
+
+  TGroupTotal = class
+    Rows: Integer;                        // NULL 까지 센 행 수
+    Totals: TArray<TRunningTotal>;
+    Stale: Boolean;                       // 다시 세야 한다 — 가장 큰 값이 빠졌거나, 정확히 뺄 수 없는 실수가 빠졌다
+  end;
+
+  { 집계 항목 하나 — 그룹마다의 합을 갖고, 행 하나가 바뀌면 그 행만 빼고 더한다 }
+  TAggregateTotals = class
+  strict private
+    FExpr: TFilterExpr;
+    FGroups: TObjectDictionary<string, TGroupTotal>;
+    FLastGroup: TGroupTotal;              // 앞 행의 그룹 — 정렬된 행은 대개 같은 그룹이다
+    FLastKey: string;
+    FFieldClass: TTypeClass;              // 필드 하나를 셀 때 그 필드의 갈래
+    FFieldKind: TAggregateKind;
+    FOfField: Boolean;
+    function  FindGroup(const AKey: string): TGroupTotal;
+    function  ToVariant(const AValue: TFilterValue): Variant;
+  public
+    Level: Integer;
+    constructor Create(AExpr: TFilterExpr);
+    constructor CreateForField(AExpr: TFilterExpr; AKind: TAggregateKind; AFieldClass: TTypeClass);
+    destructor Destroy; override;
+    { ADirection — 1 더하기, -1 빼기 }
+    procedure Count(AStore: TColumnStore; ARow: Integer; const AKey: string; ADirection: Integer);
+    procedure ForgetGroup(const AKey: string);
+    function  IsStale(const AKey: string): Boolean;
+    function  ValueOf(const AKey: string): Variant;
+    function  DataType: TFieldType;
+  end;
+
+procedure TWideSum.Add(AValue: Int64; ADirection: Integer);
+begin
+  var LLow := AValue and Int64($FFFFFFFF);
+  Inc(Low, LLow * ADirection);
+  Inc(High, ((AValue - LLow) div Int64($100000000)) * ADirection);
+end;
+
+function TWideSum.IsZero: Boolean;
+begin
+  Result := (High = 0) and (Low = 0);
+end;
+
+function TWideSum.ToDecimal: TDecimal;
+begin
+  if (Abs(High) < Int64(1) shl 29) and (Low < Int64(1) shl 61) then
+  begin
+    Result := High * Int64($100000000) + Low;
+  end
+  else
+  begin
+    Result := TDecimal(High) * TDecimal(Int64($100000000)) + TDecimal(Low);
+  end;
+end;
+
+procedure TRunningTotal.Accumulate(const AValue: TFilterValue; ADirection: Integer);
+
+  procedure AddBig(const ATerm: TDecimal);
+  begin
+    Big := if ADirection > 0 then Big + ATerm else Big - ATerm;
+    Inc(BigCount, ADirection);
+    if BigCount = 0 then
+    begin
+      Big := TDecimal.Zero;
+    end;
+  end;
+
+  procedure AddRough(const ATerm: Double);
+  begin
+    if ADirection > 0 then
+    begin
+      Rough := Rough + ATerm;
+    end;
+
+    Inc(RoughCount, ADirection);
+  end;
+
+begin
+  case AValue.Kind of
+    fvWhole, fvBool:
+      Whole.Add(AValue.Whole, ADirection);
+    fvExact:
+      begin
+        var LAmount: Currency;
+        if BcdToCurr(AValue.Exact, LAmount) and (BcdCompare(CurrToBcd(LAmount), AValue.Exact) = 0) then
+        begin
+          Amount.Add(PInt64(@LAmount)^, ADirection);
+        end
+        else
+        begin
+          AddBig(BcdToDecimal(AValue.Exact));
+        end;
+      end;
+    fvFloat, fvTime:
+      if IsNan(AValue.Float) or IsInfinite(AValue.Float) or (Abs(AValue.Float) > 1E30) or
+         (Abs(AValue.Float) < 1E-30) and (AValue.Float <> 0) then
+      begin
+        AddRough(AValue.Float);
+      end
+      else
+      begin
+        // 15자리 십진수 — 0.1 을 열 번 더하면 1 이고, 뺀 뒤에도 정확하다
+        AddBig(TDecimal.FromDouble(AValue.Float));
+      end;
+  end;
+end;
+
+function TRunningTotal.Sum: TFilterValue;
+begin
+  var LSum := Whole.ToDecimal;
+  var LWhole: Int64;
+  if (BigCount = 0) and (RoughCount = 0) and Amount.IsZero and LSum.TryToInt64(LWhole) then
+  begin
+    Exit(TFilterValue.OfWhole(LWhole));
+  end;
+
+  LSum := LSum + Big + Amount.ToDecimal * TDecimal(Currency(0.0001));
+  if RoughCount > 0 then
+  begin
+    Result := Default(TFilterValue);
+    Result.Kind := fvFloat;
+    Result.Float := Rough + LSum.ToDouble;
+    Exit;
+  end;
+
+  try
+    Result := TFilterValue.OfExact(DecimalToBcd(LSum));
+  except
+    on EBcdException do   // 64자리를 넘는다
+      Result := TFilterValue.OfFloat(LSum.ToDouble);
+  end;
+end;
+
+constructor TAggregateTotals.Create(AExpr: TFilterExpr);
+begin
+  inherited Create;
+  FExpr := AExpr;
+  FGroups := TObjectDictionary<string, TGroupTotal>.Create([doOwnsValues]);
+end;
+
+constructor TAggregateTotals.CreateForField(AExpr: TFilterExpr; AKind: TAggregateKind; AFieldClass: TTypeClass);
+begin
+  Create(AExpr);
+  FOfField := True;
+  FFieldKind := AKind;
+  FFieldClass := AFieldClass;
+end;
+
+destructor TAggregateTotals.Destroy;
+begin
+  FGroups.Free;
+  FExpr.Free;
+  inherited;
+end;
+
+function TAggregateTotals.FindGroup(const AKey: string): TGroupTotal;
+begin
+  if (FLastGroup <> nil) and (FLastKey = AKey) then
+  begin
+    Exit(FLastGroup);
+  end;
+
+  if not FGroups.TryGetValue(AKey, Result) then
+  begin
+    Exit(nil);
+  end;
+
+  FLastGroup := Result;
+  FLastKey := AKey;
+end;
+
+procedure TAggregateTotals.ForgetGroup(const AKey: string);
+begin
+  FLastGroup := nil;
+  FGroups.Remove(AKey);
+end;
+
+procedure TAggregateTotals.Count(AStore: TColumnStore; ARow: Integer; const AKey: string; ADirection: Integer);
+begin
+  var LGroup := FindGroup(AKey);
+  if LGroup = nil then
+  begin
+    if ADirection < 0 then
+    begin
+      Exit;
+    end;
+
+    LGroup := TGroupTotal.Create;
+    SetLength(LGroup.Totals, Length(FExpr.Totals));
+    FGroups.Add(AKey, LGroup);
+    FLastGroup := LGroup;
+    FLastKey := AKey;
+  end;
+
+  Inc(LGroup.Rows, ADirection);
+  if LGroup.Rows <= 0 then
+  begin
+    ForgetGroup(AKey);
+    Exit;
+  end;
+
+  if LGroup.Stale then
+  begin
+    Exit;   // 읽을 때 처음부터 센다
+  end;
+
+  for var I := 0 to High(LGroup.Totals) do
+  begin
+    var LKind := FExpr.Totals[I].Total;
+    if LKind = akCountAll then
+    begin
+      Continue;
+    end;
+
+    // 정수나 금액 필드 하나의 합 — 값을 만들지 않고 저장된 수를 그대로 더한다
+    if LKind in [akSum, akAvg] then
+    begin
+      var LArgument := FExpr.Totals[I].Left;
+      if LArgument.Kind = fnField then
+      begin
+        var LClass := SchemaTypeClass(LArgument.FieldType);
+        if LClass in [tcInteger, tcCurrency] then
+        begin
+          if not AStore.IsNull(ARow, LArgument.FieldIdx) then
+          begin
+            Inc(LGroup.Totals[I].Rows, ADirection);
+            if LClass = tcInteger then
+            begin
+              LGroup.Totals[I].Whole.Add(AStore.GetInt(ARow, LArgument.FieldIdx), ADirection);
+            end
+            else
+            begin
+              var LAmount := AStore.GetCurrency(ARow, LArgument.FieldIdx);
+              LGroup.Totals[I].Amount.Add(PInt64(@LAmount)^, ADirection);
+            end;
+          end;
+
+          Continue;
+        end;
+      end;
+    end;
+
+    var LValue := FExpr.TotalArgument(I, AStore, ARow);
+    if LValue.Kind = fvNull then
+    begin
+      Continue;
+    end;
+
+    Inc(LGroup.Totals[I].Rows, ADirection);
+    case LKind of
+      akSum, akAvg:
+        begin
+          var LRoughBefore := LGroup.Totals[I].RoughCount;
+          LGroup.Totals[I].Accumulate(LValue, ADirection);
+          if (ADirection < 0) and (LRoughBefore <> LGroup.Totals[I].RoughCount) then
+          begin
+            LGroup.Stale := True;
+          end;
+        end;
+      akMin, akMax:
+        begin
+          var LOrder := if (LGroup.Totals[I].ExtremeCount = 0) then -1
+            else CompareFilterValues(LValue, LGroup.Totals[I].Extreme, False);
+          if (LKind = akMax) and (LGroup.Totals[I].ExtremeCount > 0) then
+          begin
+            LOrder := -LOrder;
+          end;
+
+          if LOrder = 0 then
+          begin
+            Inc(LGroup.Totals[I].ExtremeCount, ADirection);
+            if (LGroup.Totals[I].ExtremeCount = 0) and (LGroup.Totals[I].Rows > 0) then
+            begin
+              LGroup.Stale := True;
+            end;
+          end
+          else
+          if (LOrder < 0) and (ADirection > 0) then
+          begin
+            LGroup.Totals[I].Extreme := LValue;
+            LGroup.Totals[I].ExtremeCount := 1;
+          end;
+        end;
+    end;
+  end;
+end;
+
+function TAggregateTotals.IsStale(const AKey: string): Boolean;
+begin
+  var LGroup := FindGroup(AKey);
+  Result := (LGroup <> nil) and LGroup.Stale;
+end;
+
+function TAggregateTotals.ValueOf(const AKey: string): Variant;
+begin
+  var LGroup := FindGroup(AKey);
+  if LGroup = nil then
+  begin
+    // 셀 행이 없다 — 개수는 0, 나머지는 값이 없다. 그룹은 행이 있어야 있다
+    if (Level > 0) or (FOfField and not (FFieldKind in [akCount, akCountAll])) then
+    begin
+      Exit(Null);
+    end;
+  end
+  else
+  if FOfField and (FFieldKind in [akSum, akAvg]) and (FFieldClass in [tcString, tcMemo, tcBlob]) then
+  begin
+    Exit(Null);   // 글자는 더할 수 없다
+  end;
+
+  var LValues: TArray<TFilterValue> := nil;
+  SetLength(LValues, Length(FExpr.Totals));
+  for var I := 0 to High(LValues) do
+  begin
+    LValues[I] := TFilterValue.Empty;
+    var LKind := FExpr.Totals[I].Total;
+    if LKind in [akCount, akCountAll] then
+    begin
+      LValues[I] := TFilterValue.OfWhole(if LGroup = nil then 0 else if LKind = akCount then LGroup.Totals[I].Rows else LGroup.Rows);
+      Continue;
+    end;
+
+    if (LGroup = nil) or (LGroup.Totals[I].Rows = 0) then
+    begin
+      Continue;
+    end;
+
+    case LKind of
+      akSum:
+        LValues[I] := LGroup.Totals[I].Sum;
+      akAvg:
+        LValues[I] := FExpr.Divide(LGroup.Totals[I].Sum, TFilterValue.OfWhole(LGroup.Totals[I].Rows));
+    else
+      LValues[I] := LGroup.Totals[I].Extreme;
+    end;
+  end;
+
+  Result := ToVariant(FExpr.EvaluateTotal(LValues));
+end;
+
+function TAggregateTotals.DataType: TFieldType;
+begin
+  case FExpr.TotalType of
+    ttWhole:
+      Result := ftLargeint;
+    ttExact:
+      Result := ftFMTBcd;
+    ttFloat:
+      Result := ftFloat;
+    ttText:
+      Result := ftWideString;
+    ttTime:
+      Result := ftDateTime;
+  else
+    Result := ftBoolean;
+  end;
+
+  if FOfField then
+  begin
+    if (FFieldKind = akAvg) or ((FFieldKind = akSum) and not (FFieldClass in [tcInteger, tcCurrency, tcBcd])) then
+    begin
+      Result := ftFloat;
+    end
+    else
+    if (FFieldClass = tcCurrency) and (Result = ftFMTBcd) then
+    begin
+      Result := ftCurrency;
+    end;
+  end;
+end;
+
+{ 정수는 Int64, 금액에 담기는 십진수는 Currency, 담기지 않으면 십진수(FMTBcd), 실수 필드가 든 것은 Double }
+function TAggregateTotals.ToVariant(const AValue: TFilterValue): Variant;
+begin
+  case AValue.Kind of
+    fvNull:
+      Exit(Null);
+    fvText:
+      Exit(AValue.Text);
+    fvBool:
+      Exit(AValue.Whole <> 0);
+    fvTime:
+      Exit(TDateTime(AValue.Float));
+  end;
+
+  if DataType = ftFloat then
+  begin
+    Exit(AValue.ToFloat);
+  end;
+
+  if AValue.Kind = fvWhole then
+  begin
+    if FExpr.TotalType = ttWhole then
+    begin
+      Exit(AValue.Whole);
+    end;
+  end;
+
+  if AValue.Kind = fvFloat then
+  begin
+    Exit(AValue.Float);
+  end;
+
+  var LExact := AValue.ToExact;
+  // 십진수 필드의 MIN·MAX 는 저장된 글자 그대로
+  if FOfField and (FFieldClass = tcBcd) and (FFieldKind in [akMin, akMax]) then
+  begin
+    Exit(BcdToStr(LExact, TFormatSettings.Invariant));
+  end;
+
+  var LWhole: Int64;
+  if (FExpr.TotalType = ttWhole) and TryStrToInt64(BcdToStr(LExact, TFormatSettings.Invariant), LWhole) then
+  begin
+    Exit(LWhole);
+  end;
+
+  var LAmount: Currency;
+  if BcdToCurr(LExact, LAmount) and (BcdCompare(CurrToBcd(LAmount), LExact) = 0) then
+  begin
+    Result := LAmount;
+  end
+  else
+  begin
+    Result := VarFMTBcdCreate(LExact);
+  end;
+end;
+
 constructor TAggregateItem.Create(ACollection: TCollection);
 begin
-  // 컬렉션에 붙는 순간 재계산이 돌아 ClearCache 가 불린다 — 캐시가 먼저 있어야 한다.
+  // 컬렉션에 붙는 순간 재계산이 돈다 — 그 앞에 정한다
   FActive := True;
-  FScalarValue := Null;
-  FGroupValues := TDictionary<string, Variant>.Create;
+  FVisible := True;
   inherited;
 end;
 
 destructor TAggregateItem.Destroy;
 begin
-  FreeAndNil(FGroupValues);
+  FreeAndNil(FTotals);
   inherited;
 end;
 
 function TAggregateItem.GetDisplayName: string;
 begin
-  if FName <> '' then
-  begin
-    Result := FName;
-  end
-  else
+  Result := GetDisplayText;
+  if Result = '' then
   begin
     Result := inherited GetDisplayName;
   end;
+end;
+
+function TAggregateItem.GetDisplayText: string;
+begin
+  Result := if FName <> '' then FName else FExpression;
+end;
+
+function TAggregateItem.IsDefined: Boolean;
+begin
+  Result := (Trim(FExpression) <> '') or (FFieldName <> '');
 end;
 
 procedure TAggregateItem.Assign(ASource: TPersistent);
@@ -5651,8 +6551,12 @@ begin
     FName := LSrc.FName;
     FKind := LSrc.FKind;
     FFieldName := LSrc.FFieldName;
+    FExpression := LSrc.FExpression;
     FGroupingLevel := LSrc.FGroupingLevel;
+    FIndexName := LSrc.FIndexName;
+    FVisible := LSrc.FVisible;
     FActive := LSrc.FActive;
+    Redefine;
   end
   else
   begin
@@ -5662,61 +6566,105 @@ end;
 
 procedure TAggregateItem.ClearCache;
 begin
-  FScalarValue := Null;
-  FGroupValues.Clear;
+  FreeAndNil(FTotals);
 end;
 
-procedure TAggregateItem.SetCacheValue(const AGroupKey: string; const AValue: Variant);
+{ 센 것을 버린다. 읽을 때 새 정의로 다시 센다 — 여러 속성을 차례로 바꾸는 동안 어중간한 식으로 세지 않게 }
+procedure TAggregateItem.Redefine;
 begin
-  if FGroupingLevel = 0 then
+  ClearCache;
+  if Assigned(Collection) and Assigned(TAggregates(Collection).DataSet) then
   begin
-    FScalarValue := AValue;
-  end
-  else
-  begin
-    FGroupValues.AddOrSetValue(AGroupKey, AValue);
+    TAggregates(Collection).DataSet.AggregateRedefined(Self);
   end;
+end;
+
+procedure TAggregateItem.SetActive(AValue: Boolean);
+begin
+  if FActive <> AValue then
+  begin
+    FActive := AValue;
+    Redefine;
+  end;
+end;
+
+procedure TAggregateItem.SetExpression(const AValue: string);
+begin
+  if FExpression <> AValue then
+  begin
+    FExpression := AValue;
+    Redefine;
+  end;
+end;
+
+procedure TAggregateItem.SetFieldName(const AValue: string);
+begin
+  if FFieldName <> AValue then
+  begin
+    FFieldName := AValue;
+    Redefine;
+  end;
+end;
+
+procedure TAggregateItem.SetGroupingLevel(AValue: Integer);
+begin
+  if FGroupingLevel <> AValue then
+  begin
+    FGroupingLevel := AValue;
+    Redefine;
+  end;
+end;
+
+procedure TAggregateItem.SetIndexName(const AValue: string);
+begin
+  if FIndexName <> AValue then
+  begin
+    FIndexName := AValue;
+    Redefine;
+  end;
+end;
+
+procedure TAggregateItem.SetKind(AValue: TAggregateKind);
+begin
+  if FKind <> AValue then
+  begin
+    FKind := AValue;
+    Redefine;
+  end;
+end;
+
+function TAggregateItem.GetInUse: Boolean;
+begin
+  Result := Assigned(Collection) and Assigned(TAggregates(Collection).DataSet) and
+    TAggregates(Collection).DataSet.AggregateIsUsed(Self);
 end;
 
 function TAggregateItem.GetValue: Variant;
 begin
-  Result := Null;
-  if not FActive then
-  begin
-    Exit;
-  end;
+  Result := if GetInUse then TAggregates(Collection).DataSet.AggregateValueOf(Self) else Null;
+end;
 
-  var LDs := TAggregates(Collection).DataSet;
-  if (not Assigned(LDs)) or (not LDs.AggregatesActive) then
-  begin
-    Exit;
-  end;
+function TAggregateItem.GetDataType: TFieldType;
+begin
+  Result := if Assigned(Collection) and Assigned(TAggregates(Collection).DataSet) then
+      TAggregates(Collection).DataSet.AggregateTypeOf(Self)
+    else
+      ftUnknown;
+end;
 
-  if FGroupingLevel = 0 then
-  begin
-    Result := FScalarValue;
-    Exit;
-  end;
-
-  // GroupingLevel 이 현재 활성 정렬 키 수를 넘는 경우 — 프로퍼티가 Update(RecalcAggregates)
-  //   미발화 경로로 직접 바뀌면(예: 코드에서 Item.GroupingLevel := 5 대입) 캐시가 스테일 상태로
-  //   남을 수 있다. 쓰기/재계산 경로(RecalcAggregates)는 예외로 알리지만, 읽기 경로(Value)는
-  //   FSortKeys 범위를 벗어난 BuildGroupKey 호출(범위초과 액세스)을 피해 Null 로 우아하게 처리한다.
-  if FGroupingLevel > LDs.ActiveSortKeyCount then
-  begin
-    Exit;
-  end;
-
-  var LRawIdx := LDs.CurrentRawRowIdx;
-  if LRawIdx < 0 then
-  begin
-    Exit;
-  end;
-
-  var LValue: Variant;
-  if FGroupValues.TryGetValue(LDs.BuildGroupKey(LRawIdx, FGroupingLevel), LValue) then
-  begin
-    Result := LValue;
+function TAggregateItem.GetDataSize: Integer;
+begin
+  case GetDataType of
+    ftLargeint:
+      Result := SizeOf(Int64);
+    ftFMTBcd:
+      Result := SizeOf(TBcd);
+    ftFloat, ftDateTime, ftCurrency:
+      Result := SizeOf(Double);
+    ftBoolean:
+      Result := SizeOf(WordBool);
+  else
+    Result := 0;
   end;
 end;
 {$ENDREGION}
@@ -5746,6 +6694,17 @@ begin
   Result := nil;
 end;
 
+function TAggregates.Find(const DisplayName: string): TAggregateItem;
+begin
+  Result := FindItem(DisplayName);
+end;
+
+function TAggregates.IndexOf(const DisplayName: string): Integer;
+begin
+  var LItem := FindItem(DisplayName);
+  Result := if LItem = nil then -1 else LItem.Index;
+end;
+
 function TAggregates.DataSet: TCustomMemoryDataSet;
 begin
   Result := TCustomMemoryDataSet(GetOwner);
@@ -5764,7 +6723,7 @@ end;
 procedure TAggregates.Update(AItem: TCollectionItem);
 begin
   var LDs := DataSet;
-  if Assigned(LDs) and LDs.AggregatesActive and (not (csDestroying in LDs.ComponentState)) then
+  if Assigned(LDs) and not LDs.IsFieldTotals(Self) and LDs.AggregatesActive and (not (csDestroying in LDs.ComponentState)) then
   begin
     LDs.RecalcAggregates;
   end;
@@ -5803,6 +6762,7 @@ begin
   FIndexDefs := TIndexDefs.Create(Self);   // 뷰 소유 — 클론도 각자 자신의(빈) 컬렉션을 가진다(AttachSharedData 참조)
   FUniqueGuards := TObjectList<TObject>.Create(True);
   FAggregates := TAggregates.Create(Self);   // 뷰 소유 — IndexDefs 와 동일 방침(클론은 자신의 빈 컬렉션)
+  FFieldTotals := TAggregates.Create(Self);
   FOwnsData := True;   // 기본=데이터 코어 소유(일반 인스턴스/원본). CloneCursor→AttachSharedData 가 False 로 전환.
   FClones := TList<TCustomMemoryDataSet>.Create;
   FDataLock := TCriticalSection.Create;   // 모든 인스턴스가 자기 소유로 생성 — 클론이 되면 AttachSharedData 가 원본 것으로 교체.
@@ -5839,6 +6799,8 @@ begin
   FreeAndNil(FIndexDefs);
   FreeAndNil(FUniqueGuards);
   FreeAndNil(FAggregates);
+  FreeAndNil(FFieldTotals);
+  FreeAndNil(FActiveAggs);
 
   if FOwnsData then
   begin
@@ -5909,6 +6871,73 @@ begin
   finally
     UnlockData;
   end;
+
+  if Length(FSchema) > 0 then
+  begin
+    SchemaChanged;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.SchemaChanged;
+begin
+  // 정의를 따로 갖는 데이터셋의 몫
+end;
+
+function TCustomMemoryDataSet.SchemaOfFields: TArray<TMemoryFieldDef>;
+begin
+  Result := nil;
+  for var I := 0 to Fields.Count - 1 do
+  begin
+    var LField := Fields[I];
+    if not (LField.FieldKind in [fkData, fkInternalCalc]) or (LField.FieldName = '') then
+    begin
+      Continue;
+    end;
+
+    var LSize := if (LField is TStringField) or (LField is TBinaryField) or (LField is TBCDField) or (LField is TFMTBCDField) then LField.Size else 0;
+    Result := Result + [TMemoryFieldDef.Make(LField.FieldName, LField.DataType, LSize)];
+  end;
+end;
+
+procedure TCustomMemoryDataSet.KeepingIndex(const ALoad: TProc);
+begin
+  var LName := FIndexName;
+  var LFieldNames := FIndexFieldNames;
+  ALoad();
+
+  if LName <> '' then
+  begin
+    var LPlace := FIndexDefs.IndexOf(LName);
+    if (LPlace >= 0) and HasAllFields(FIndexDefs[LPlace].Fields) then
+    begin
+      IndexName := LName;
+    end;
+  end
+  else
+  if (LFieldNames <> '') and HasAllFields(LFieldNames) then
+  begin
+    IndexFieldNames := LFieldNames;
+  end;
+end;
+
+{ 인덱스 식("Dept;Amount DESC")의 필드가 모두 있는가 }
+function TCustomMemoryDataSet.HasAllFields(const AIndexFields: string): Boolean;
+begin
+  for var LPart in AIndexFields.Split([';', ','], TStringSplitOptions.ExcludeEmpty) do
+  begin
+    var LName := LPart.Trim;
+    if FindFieldIndex(LName) < 0 then
+    begin
+      // 뒤에 붙는 말(ASC, DESC, CIS)을 떼고
+      var LSpace := LName.IndexOf(' ');
+      if (LSpace < 0) or (FindFieldIndex(LName.Substring(0, LSpace)) < 0) then
+      begin
+        Exit(False);
+      end;
+    end;
+  end;
+
+  Result := True;
 end;
 
 function TCustomMemoryDataSet.MakeDefaultRow: TMemoryRow;
@@ -5946,17 +6975,15 @@ begin
       Exit;
     end;
 
+    var LMark := BeginRowChange(-1);
     RebuildVisibleAfterAppend(FStore.RowCount - 1);
+    EndRowChange(FStore.RowCount - 1, LMark);
     if Active then
     begin
       DataEvent(deDataSetChange, 0);
       Resync([]);
     end;
     NotifyClones;   // 공유 데이터 코어 편집 전파 — 원본/클론이 없으면 no-op
-    if FAggregatesActive then
-    begin
-      RecalcAggregates;   // fast-path(RebuildVisibleAfterAppend)는 RebuildView 를 안 탈 수 있어 직접 배선
-    end;
   finally
     UnlockData;
   end;
@@ -6027,6 +7054,7 @@ begin
     FRangeActive := False;
     FRangeStart := [];
     FRangeEnd := [];
+    ForgetKeys;
     FAutoIncNext := 0;
     FStatusFilter := [];   // 재사용 시 이전 필터 잔존 방지(뷰 왜곡 차단)
     // 마스터필터 캐시(뷰 상태)만 리셋 — FMasterLink.DataSource/FieldNames(연결 설정) 자체는 유지한다.
@@ -6462,6 +7490,11 @@ function TCustomMemoryDataSet.GetActiveFieldValue(AFieldIdx: Integer): Variant;
 var
   LRawIdx: Int64;
 begin
+  if State = dsOldValue then
+  begin
+    Exit(OriginalCell(AFieldIdx));
+  end;
+
   // 필터 평가 중 — ApplyFilter 가 지정한 후보 행을 직접 읽는다.
   //   (dsFilter 임시 상태에서 ActiveBuffer 는 유효하지 않을 수 있으므로 최우선 분기)
   if FFilterRowIdx >= 0 then
@@ -6477,20 +7510,25 @@ begin
 
   if State = dsSetKey then
   begin
-    if (AFieldIdx >= 0) and (AFieldIdx < Length(FKeyRow)) then
+    if (AFieldIdx >= 0) and (AFieldIdx < Length(FKeys[FKeyNow].Row)) then
     begin
-      Exit(FKeyRow[AFieldIdx]);
+      Exit(FKeys[FKeyNow].Row[AFieldIdx]);
     end;
 
     Exit(Null);
   end;
 
   // 편집 중이면 FEditRow 우선
-  if FEditActive and (State in [dsEdit, dsInsert]) then
+  if FEditActive and (State in [dsEdit, dsInsert, dsNewValue]) then
   begin
     if (AFieldIdx >= 0) and (AFieldIdx < Length(FEditRow)) then
       Exit(FEditRow[AFieldIdx]);
     Exit(Null);
+  end;
+
+  if FEditActive and FEditNew and (State = dsCurValue) then
+  begin
+    Exit(Null);   // 넣는 행은 아직 저장된 값이 없다
   end;
 
   // calc(Calculated/Lookup) 계산 중(GetCalcFields/CalculateFields) — 이 시점의 "현재 행"은
@@ -6540,6 +7578,40 @@ begin
   Result := FStore.GetCellVariant(LRawIdx, AFieldIdx);
 end;
 
+function TCustomMemoryDataSet.ReadsStoredRow: Boolean;
+begin
+  if (FFilterRowIdx >= 0) or (State in [dsCalcFields, dsInternalCalc, dsSetKey, dsOldValue]) then
+  begin
+    Exit(False);
+  end;
+
+  Result := not FEditActive or not (State in [dsEdit, dsInsert, dsNewValue]) and not (FEditNew and (State = dsCurValue));
+end;
+
+function TCustomMemoryDataSet.OriginalCell(AFieldIdx: Integer): Variant;
+begin
+  Result := Null;
+  if FEditActive and FEditNew then
+  begin
+    Exit;   // 넣는 행에는 원래 값이 없다
+  end;
+
+  var LRawIdx := if FFilterRowIdx >= 0 then Int64(FFilterRowIdx) else ActiveRawRow;
+  if (LRawIdx < 0) or (LRawIdx >= FStore.RowCount) or (AFieldIdx < 0) or (AFieldIdx >= FStore.ColumnCount) or
+     (FRowStatus[LRawIdx] = usInserted) then
+  begin
+    Exit;
+  end;
+
+  var LRow: TMemoryRow;
+  if FOriginal.TryGetValue(LRawIdx, LRow) and (AFieldIdx < Length(LRow)) then
+  begin
+    Exit(LRow[AFieldIdx]);
+  end;
+
+  Result := FStore.GetCellVariant(LRawIdx, AFieldIdx);
+end;
+
 function TCustomMemoryDataSet.ActiveRawRow: Int64;
 begin
   if FVisible.Count = 0 then
@@ -6575,6 +7647,33 @@ begin
   end;
 
   Result := TRecBuf(FFilterBuffer);
+end;
+
+{ 코드 페이지의 바이트로 — ALimit 를 넘으면 글자 단위로 줄인다 }
+function NarrowText(const AText: string; ACodePage: TSystemCodePage; ALimit: Integer): RawByteString;
+
+  function Encode(const APart: string): RawByteString;
+  begin
+    Result := UTF8Encode(APart);
+    if ACodePage <> CP_UTF8 then
+    begin
+      SetCodePage(Result, ACodePage, True);
+    end;
+  end;
+
+begin
+  Result := Encode(AText);
+  var LCount := Length(AText);
+  while (Length(Result) > ALimit) and (LCount > 0) do
+  begin
+    Dec(LCount);
+    if (LCount > 0) and (Ord(AText[LCount]) and $FC00 = $D800) then
+    begin
+      Dec(LCount);
+    end;
+
+    Result := Encode(Copy(AText, 1, LCount));
+  end;
 end;
 
 function TCustomMemoryDataSet.GetFieldData(Field: TField;
@@ -6614,13 +7713,31 @@ begin
     Exit(False);
   end;
 
+  { TStringField — 델파이에서 온 폼의 영속 필드. 저장은 넓은 글자지만 이 필드의 버퍼는 제 코드 페이지의 바이트다 }
+  if (Field is TStringField) and not (Field is TWideStringField) and (FSchema[LIdx].DataType <> ftGuid) and
+     (SchemaTypeClass(FSchema[LIdx].DataType) = tcString) then
+  begin
+    var LText := GetActiveFieldValue(LIdx);
+    Result := not (VarIsNull(LText) or VarIsEmpty(LText));
+    if Result and (Buffer <> nil) then
+    begin
+      var LNarrow := NarrowText(VarToStr(LText), TStringField(Field).CodePage, Length(Buffer) - 1);
+      FillChar(Buffer[0], Length(Buffer), 0);
+      if Length(LNarrow) > 0 then
+      begin
+        Move(LNarrow[1], Buffer[0], Length(LNarrow));
+      end;
+    end;
+
+    Exit;
+  end;
+
   // 핫패스 — 편집/필터콜백/calc 중이 아닌 "평범한 커밋 행 읽기"(그리드 스캔·Aggregate 의
   //   FieldByName.AsXxx 등 가장 흔한 경로)는 FStore typed 게터에서 TValueBuffer 로 직접 기록해
   //   GetActiveFieldValue 의 Variant 박싱(GetCellVariant)과 이 함수의 재해석(VarAsType/VarToStr)
   //   왕복을 없앤다. 편집 중(FEditRow)·필터 콜백 중(FFilterRowIdx)·calc 중은 원본이 이미 typed
   //   저장소가 아닌 Variant 버퍼를 참조하므로 대상이 아니다 — 기존 Variant 경로로 폴백한다.
-  if (FFilterRowIdx < 0) and not (FEditActive and (State in [dsEdit, dsInsert]))
-    and not (State in [dsCalcFields, dsSetKey]) then
+  if ReadsStoredRow then
   begin
     var LRawIdx := ActiveRawRow;
     if (LRawIdx >= 0) and (LRawIdx < FStore.RowCount) then
@@ -6734,7 +7851,7 @@ begin
           tcFloat:
             begin
               var LD2 := FStore.GetFloat(LRawIdx, LIdx);
-              if FSchema[LIdx].DataType = Data.DB.ftSingle then
+              if FSchema[LIdx].DataType = TFieldType.ftSingle then
               begin
                 if (LD2 >= -3.4028234663852886E+38) and (LD2 <= 3.4028234663852886E+38) then
                   PSingle(@Buffer[0])^ := LD2
@@ -6886,7 +8003,7 @@ begin
           PInteger(@Buffer[0])^ := VarAsType(V, varInteger);
         end;
       tcFloat:
-        if FSchema[LIdx].DataType = Data.DB.ftSingle then
+        if FSchema[LIdx].DataType = TFieldType.ftSingle then
           PSingle(@Buffer[0])^ := VarAsType(V, varSingle)
         else
           PDouble(@Buffer[0])^ := VarAsType(V, varDouble);
@@ -6962,6 +8079,14 @@ begin
   if Buffer = nil then
     V := Null
   else
+  if (Field is TStringField) and not (Field is TWideStringField) and (FSchema[LIdx].DataType <> ftGuid) and
+     (SchemaTypeClass(FSchema[LIdx].DataType) = tcString) then
+  begin
+    var LNarrow := RawByteString(PAnsiChar(@Buffer[0]));
+    SetCodePage(LNarrow, TStringField(Field).CodePage, False);
+    V := UnicodeString(LNarrow);
+  end
+  else
     case SchemaTypeClass(FSchema[LIdx].DataType) of
       tcString:
         // TGuidField(TStringField 파생)는 AnsiString 기반 1바이트 IO 버퍼를 사용한다
@@ -7023,7 +8148,7 @@ begin
           V := PInteger(@Buffer[0])^;
         end;
       tcFloat:
-        if FSchema[LIdx].DataType = Data.DB.ftSingle then
+        if FSchema[LIdx].DataType = TFieldType.ftSingle then
           V := PSingle(@Buffer[0])^
         else
           V := PDouble(@Buffer[0])^;
@@ -7067,7 +8192,7 @@ begin
   end;
 
   // 편집 중이면 FEditRow 갱신
-  if FEditActive and (State in [dsEdit, dsInsert]) then
+  if FEditActive and (State in [dsEdit, dsInsert, dsNewValue]) then
   begin
     if Length(FEditRow) <> Length(FSchema) then
       SetLength(FEditRow, Length(FSchema));
@@ -7104,8 +8229,7 @@ begin
   end;
 
   // GetFieldData 의 핫패스와 같은 조건
-  if (FFilterRowIdx < 0) and not (FEditActive and (State in [dsEdit, dsInsert]))
-    and not (State in [dsCalcFields, dsSetKey]) then
+  if ReadsStoredRow then
   begin
     var LRawIdx := ActiveRawRow;
     if (LRawIdx >= 0) and (LRawIdx < FStore.RowCount) then
@@ -7192,7 +8316,9 @@ end;
 
 function TCustomMemoryDataSet.CreateBlobStream(Field: TField; Mode: TBlobStreamMode): TStream;
 begin
-  Result := TMemoryBlobStream.Create(Self, SchemaFieldIndex(Field), Mode);
+  var LIdx := SchemaFieldIndex(Field);
+  Result := TMemoryBlobStream.Create(Self, LIdx, Mode, (Field is TMemoField) and (LIdx >= 0) and
+    (SchemaTypeClass(FSchema[LIdx].DataType) = tcMemo));
 end;
 
 {$ENDREGION}
@@ -7280,6 +8406,7 @@ begin
   // FEditRow 초기화 — 현재 값으로
   FEditRow := FStore.ExtractRow(LRawIdx);
   FEditActive := True;
+  FEditNew := False;
 end;
 
 procedure TCustomMemoryDataSet.InternalInsert;
@@ -7302,6 +8429,7 @@ begin
   end;
 
   FEditActive := True;
+  FEditNew := True;
 end;
 
 procedure TCustomMemoryDataSet.DoOnNewRecord;
@@ -7321,6 +8449,7 @@ begin
     end;
 
     FEditActive := True;
+    FEditNew := True;
 
     // 디테일의 새 행은 마스터 키를 갖고 시작한다 — 델파이처럼 OnNewRecord 앞이라, 처리기가 준 값이 남는다.
     if FMasterFilterActive then
@@ -7347,8 +8476,11 @@ procedure TCustomMemoryDataSet.InternalPost;
 var
   LRawIdx: Integer;
   LCopy: TMemoryRow;
+  LMark: Int64;
 begin
   inherited;   // Required 필드가 비었으면 여기서 멈춘다
+  var LChangedRow := -1;
+  LMark := 0;
 
   LockData;
   try
@@ -7373,7 +8505,9 @@ begin
             FRowStatus.Add(susUnmodified);
           end;
           NoteUnique(LCopy, nil);
+          LMark := BeginRowChange(-1);
           RebuildVisibleAfterAppend(FStore.RowCount - 1);
+          LChangedRow := FStore.RowCount - 1;
 
           // 넣은 행에 선다 — 필터 등으로 보이지 않으면 있던 자리에 둔다.
           var LNewPlace := FindVisible(FStore.RowCount - 1);
@@ -7400,6 +8534,8 @@ begin
           CheckUnique(LCopy, LOldRow);
           DoImmediateFlush(ckModify, LRawIdx, LOldRow, LCopy);
           AdvanceAutoIncPast(LCopy);
+          LMark := BeginRowChange(LRawIdx);
+          LChangedRow := LRawIdx;
 
           if FLogChanges then
           begin
@@ -7439,9 +8575,9 @@ begin
     // 주의: FEditRow 는 더 이상 여기서 nil 로 비우지 않는다 — 다음 InternalInsert 가 버퍼 인스턴스를
     //   재사용한다(FEditActive=False 인 동안은 어디서도 FEditRow 를 읽지 않음, 전 소비처 확인됨).
     FEditActive := False;
-    if FAggregatesActive then
+    if LChangedRow >= 0 then
     begin
-      RecalcAggregates;   // dsInsert fast-path(RebuildVisibleAfterAppend)는 RebuildView 를 안 탈 수 있어 직접 배선
+      EndRowChange(LChangedRow, LMark);
     end;
   finally
     UnlockData;
@@ -7499,6 +8635,7 @@ begin
     if not FLogChanges then
     begin
       // 추적 없음 — 물리 제거. 뒤 행들의 raw index 가 하나씩 당겨진다.
+      var LPlainMark := BeginRowChange(LRawIdx);
       FStore.DeleteRow(LRawIdx);
       FRowStatus.Delete(LRawIdx);
       FVisible.Delete(FCurrentRecord);
@@ -7519,13 +8656,11 @@ begin
       end;
 
       NotifyClones;   // 공유 데이터 코어 편집 전파(물리 삭제) — 원본/클론이 없으면 no-op
-      if FAggregatesActive then
-      begin
-        RecalcAggregates;
-      end;
+      EndRowChange(-1, LPlainMark);
       Exit;
     end;
 
+    var LMark := BeginRowChange(LRawIdx);
     MarkRowDeleted(LRawIdx);
 
     if susDeleted in FStatusFilter then
@@ -7541,10 +8676,7 @@ begin
       FCurrentRecord := FVisible.Count - 1;
 
     NotifyClones;   // 공유 데이터 코어 편집 전파(논리 삭제) — 원본/클론이 없으면 no-op
-    if FAggregatesActive then
-    begin
-      RecalcAggregates;   // susDeleted 유지 표시가 아니면 FVisible.Delete 만 일어나 RebuildView 를 안 탐
-    end;
+    EndRowChange(-1, LMark);
   finally
     UnlockData;
   end;
@@ -7592,257 +8724,23 @@ begin
     raise EDatabaseError.Create(SRes(@SAggregateFieldNotFound, [AFieldName]));
   end;
 
-  Result := ComputeAggregateOverRows(AKind, LIdx, FVisible);
-end;
+  var LItem := TAggregateItem.Create(nil);
+  try
+    LItem.Kind := AKind;
+    LItem.FieldName := AFieldName;
+    var LTotals := TAggregateTotals(CreateTotals(LItem));
+    try
+      for var LRawIdx in FVisible do
+      begin
+        LTotals.Count(FStore, LRawIdx, '', 1);
+      end;
 
-// Aggregate()(전체 FVisible)와 RecalcAggregates(그룹 분할된 부분집합, ARawIndices=그룹 raw 행 목록)
-//   가 공유하는 단일 계산 원천 — 지정한 raw 행 집합 1건에 대한 스칼라 집계를 계산한다.
-function TCustomMemoryDataSet.ComputeAggregateOverRows(AKind: TAggregateKind; AFieldIdx: Integer;
-  ARawIndices: TList<Integer>): Variant;
-begin
-  var LTypeClass := SchemaTypeClass(FSchema[AFieldIdx].DataType);
-
-  // 중첩 데이터셋 필드는 집계 대상이 될 수 없다(비교/수치 변환 불가) — Aggregate()/RecalcAggregates
-  //   공용 단일 계산 지점이므로 여기 한 곳에서만 막으면 두 호출 경로 모두 보호된다.
-  if LTypeClass = tcDataSet then
-  begin
-    raise EDatabaseError.Create(SRes(@SNestedDataSetFieldNotAggregatable, [FSchema[AFieldIdx].Name]));
-  end;
-
-  var LCount := 0;                  // non-null 개수
-  var LAll := ARawIndices.Count;    // 대상 행 수(NULL 포함)
-  var LSum: Double := 0;
-  var LRawSum: Int64 := 0;             // tcInteger 의 합, tcCurrency 의 합(내부 표현)
-  var LBcdSum := NullBcd;              // tcBcd 의 합
-  var LRawSumOverflow := False;
-  var LMin: Variant := Null;
-  var LMax: Variant := Null;
-  // 수치 타입클래스(tcInteger/tcFloat/tcCurrency/tcDateTime/tcBoolean)의 Min/Max 갱신 판정은 typed
-  //   Double 비교로 한다(LMin/LMax 와 평행 캐시) — 매 행 Variant 박싱 없이 판정하고, 실제 갱신될
-  //   때만 typed 게터 결과를 Variant 화해 LMin/LMax 에 담는다(GetCellVariant 와 동일한 서브타입 —
-  //   varInt64/varDouble/varCurrency/varDate/varBoolean — 를 보존).
-  var LMinNum: Double := 0;
-  var LMaxNum: Double := 0;
-
-  for var I := 0 to ARawIndices.Count - 1 do
-  begin
-    var LRawIdx := ARawIndices[I];
-    if FStore.IsNull(LRawIdx, AFieldIdx) then
-    begin
-      Continue;
+      Result := LTotals.ValueOf('');
+    finally
+      LTotals.Free;
     end;
-
-    Inc(LCount);
-
-    case LTypeClass of
-      tcBcd:
-        begin
-          // tcBcd(ftFmtBcd) — 문자열 사전식 비교('9.5' > '10.25' 오값) 방지: BcdCompare 수치 비교.
-          //   원본 로직 그대로(typed 소스만 GetStr 로 교체) — 파싱 실패 시 Min/Max 갱신 스킵(원본과 동형).
-          var LStr := FStore.GetStr(LRawIdx, AFieldIdx);
-          var LBcdVal: TBcd;
-          var LBcdOk := TryStrToBcd(LStr, LBcdVal, TFormatSettings.Invariant);
-          if (AKind in [akSum, akAvg]) and LBcdOk then
-          begin
-            BcdAdd(LBcdSum, LBcdVal, LBcdSum);
-          end;
-
-          if VarIsNull(LMin) then
-          begin
-            LMin := LStr;
-          end
-          else
-          begin
-            var LBcdMin: TBcd;
-            if LBcdOk and TryStrToBcd(VarToStr(LMin), LBcdMin, TFormatSettings.Invariant) and
-               (BcdCompare(LBcdVal, LBcdMin) < 0) then
-            begin
-              LMin := LStr;
-            end;
-          end;
-
-          if VarIsNull(LMax) then
-          begin
-            LMax := LStr;
-          end
-          else
-          begin
-            var LBcdMax: TBcd;
-            if LBcdOk and TryStrToBcd(VarToStr(LMax), LBcdMax, TFormatSettings.Invariant) and
-               (BcdCompare(LBcdVal, LBcdMax) > 0) then
-            begin
-              LMax := LStr;
-            end;
-          end;
-        end;
-      tcString, tcMemo:
-        begin
-          // Sort(CompareSortCells)/Range(CompareCellToValue) 와 동일한 AnsiCompareStr 규칙으로
-          //   통일한다(원본은 Variant `<`/`>` — 단순 사전순 비교는 결과 동치, 나머지는 3개 비교
-          //   경로가 동일 함수를 쓰도록 일관성을 맞춘다).
-          var LStr := FStore.GetStr(LRawIdx, AFieldIdx);
-          if VarIsNull(LMin) or (AnsiCompareStr(LStr, VarToStr(LMin)) < 0) then
-          begin
-            LMin := LStr;
-          end;
-
-          if VarIsNull(LMax) or (AnsiCompareStr(LStr, VarToStr(LMax)) > 0) then
-          begin
-            LMax := LStr;
-          end;
-        end;
-      tcCurrency:
-        begin
-          // 금액은 금액으로 더하고 비교한다 — Double 을 거치면 합과 비교가 틀어진다.
-          var LAmount := FStore.GetCurrency(LRawIdx, AFieldIdx);
-          var LRaw := PInt64(@LAmount)^;
-          LSum := LSum + CurrToFloat(LAmount);
-          if (LRaw > 0) and (LRawSum > High(Int64) - LRaw) or (LRaw < 0) and (LRawSum < Low(Int64) - LRaw) then
-            LRawSumOverflow := True;
-          if not LRawSumOverflow then
-            LRawSum := LRawSum + LRaw;
-
-          if VarIsNull(LMin) or (LAmount < TVarData(LMin).VCurrency) then
-            LMin := LAmount;
-          if VarIsNull(LMax) or (LAmount > TVarData(LMax).VCurrency) then
-            LMax := LAmount;
-        end;
-      tcInteger:
-        begin
-          var LWhole := FStore.GetInt(LRawIdx, AFieldIdx);
-          LSum := LSum + LWhole;
-          if (LWhole > 0) and (LRawSum > High(Int64) - LWhole) or (LWhole < 0) and (LRawSum < Low(Int64) - LWhole) then
-            LRawSumOverflow := True;
-          if not LRawSumOverflow then
-            LRawSum := LRawSum + LWhole;
-
-          if VarIsNull(LMin) or (LWhole < Int64(LMin)) then
-            LMin := LWhole;
-          if VarIsNull(LMax) or (LWhole > Int64(LMax)) then
-            LMax := LWhole;
-        end;
-      tcFloat, tcDateTime, tcBoolean:
-        begin
-          var LNum: Double;
-          case LTypeClass of
-            tcFloat, tcDateTime:
-              LNum := FStore.GetFloat(LRawIdx, AFieldIdx);
-          else
-            LNum := Ord(FStore.GetBool(LRawIdx, AFieldIdx));   // tcBoolean
-          end;
-
-          if AKind in [akSum, akAvg] then
-          begin
-            LSum := LSum + LNum;
-          end;
-
-          if VarIsNull(LMin) or (LNum < LMinNum) then
-          begin
-            LMinNum := LNum;
-            case LTypeClass of
-              tcFloat:
-                LMin := FStore.GetFloat(LRawIdx, AFieldIdx);
-              tcDateTime:
-                LMin := TDateTime(FStore.GetFloat(LRawIdx, AFieldIdx));
-            else
-              LMin := FStore.GetBool(LRawIdx, AFieldIdx);
-            end;
-          end;
-
-          if VarIsNull(LMax) or (LNum > LMaxNum) then
-          begin
-            LMaxNum := LNum;
-            case LTypeClass of
-              tcFloat:
-                LMax := FStore.GetFloat(LRawIdx, AFieldIdx);
-              tcDateTime:
-                LMax := TDateTime(FStore.GetFloat(LRawIdx, AFieldIdx));
-            else
-              LMax := FStore.GetBool(LRawIdx, AFieldIdx);
-            end;
-          end;
-        end;
-    else
-      ;   // tcBlob/tcUnsupported — 원본도 실질적으로 미지원(Sum/Min/Max 대상 아님), 스킵
-    end;
-  end;
-
-  case AKind of
-    akSum:
-      begin
-        if LCount = 0 then
-        begin
-          Result := Null;
-        end
-        else
-        begin
-          // 필드 타입에 맞춰 반환 타입을 보존한다 — 정수 필드는 Int64(반올림 오차 없음),
-          //   Currency 필드는 Currency, 십진수(ftFmtBcd) 필드는 합이 금액에 담기면 Currency 아니면 십진수,
-          //   그 외는 Double.
-          case LTypeClass of
-            tcInteger:
-              if LRawSumOverflow then
-                Result := Round(LSum)   // Int64 범위를 넘은 합 — 변환 예외
-              else
-                Result := LRawSum;
-            tcBcd:
-              begin
-                var LAmount: Currency;
-                if BcdToCurr(LBcdSum, LAmount) and (BcdCompare(CurrToBcd(LAmount), LBcdSum) = 0) then
-                  Result := LAmount
-                else
-                  Result := VarFMTBcdCreate(LBcdSum);
-              end;
-            tcCurrency:
-              begin
-                var LTotal: Currency;
-                PInt64(@LTotal)^ := LRawSum;
-                if LRawSumOverflow then
-                  LTotal := FloatToCurr(LSum);   // Currency 범위를 넘은 합 — 변환 예외
-                Result := LTotal;
-              end;
-          else
-            Result := LSum;
-          end;
-        end;
-      end;
-    akCount:
-      begin
-        Result := LCount;
-      end;
-    akCountAll:
-      begin
-        Result := LAll;
-      end;
-    akAvg:
-      begin
-        if LCount = 0 then
-        begin
-          Result := Null;
-        end
-        else
-        begin
-          // 합은 정확히, 나눌 때만 Double
-          case LTypeClass of
-            tcBcd:
-              Result := Double(BcdToDouble(LBcdSum)) / LCount;
-            tcInteger:
-              Result := (if LRawSumOverflow then LSum else Double(LRawSum)) / LCount;
-            tcCurrency:
-              Result := (if LRawSumOverflow then LSum else LRawSum / 10000) / LCount;
-          else
-            Result := LSum / LCount;
-          end;
-        end;
-      end;
-    akMin:
-      begin
-        Result := LMin;
-      end;
-    akMax:
-      begin
-        Result := LMax;
-      end;
+  finally
+    LItem.Free;
   end;
 end;
 
@@ -7880,7 +8778,9 @@ begin
       end
       else
       begin
-        LSb.Append(CellToText(FSortKeys[K].FieldIdx, LVal));
+        // 대소문자를 가리지 않는 인덱스에서는 'a' 와 'A' 가 한 그룹이다
+        var LText := CellToText(FSortKeys[K].FieldIdx, LVal);
+        LSb.Append(if FSortKeys[K].CaseInsensitive then AnsiUpperCase(LText) else LText);
       end;
     end;
     Result := LSb.ToString;
@@ -7889,8 +8789,102 @@ begin
   end;
 end;
 
-// AggregatesActive/RebuildView/편집 커밋 배선의 실계산 지점 — 항목별로 캐시를 비운 뒤
-//   GroupingLevel=0(전체)/N>0(그룹 분할)에 따라 재계산해 각 항목 캐시에 채운다.
+function TCustomMemoryDataSet.AggregateIsUsed(AItem: TAggregateItem): Boolean;
+begin
+  Result := FAggregatesActive and AItem.Active and AItem.IsDefined and (FCursorOpen or (Length(FSchema) > 0)) and
+    (AItem.GroupingLevel >= 0) and (AItem.GroupingLevel <= Length(FSortKeys)) and
+    ((AItem.IndexName = '') or SameText(AItem.IndexName, FIndexName));
+end;
+
+function TCustomMemoryDataSet.IsFieldTotals(AItems: TAggregates): Boolean;
+begin
+  Result := AItems = FFieldTotals;
+end;
+
+{ 항목의 식을 읽는다. 읽을 수 없으면 예외 }
+function TCustomMemoryDataSet.CreateTotals(AItem: TAggregateItem): TObject;
+
+  function TypeOfField: TFunc<Integer, TFieldType>;
+  begin
+    Result :=
+      function(AIdx: Integer): TFieldType
+      begin
+        Result := FSchema[AIdx].DataType;
+      end;
+  end;
+
+begin
+  if Trim(AItem.Expression) <> '' then
+  begin
+    Result := TAggregateTotals.Create(TFilterExpr.CreateTotal(AItem.Expression,
+      function(AName: string): Integer
+      begin
+        Result := FindFieldIndex(AName);
+      end, TypeOfField));
+    TAggregateTotals(Result).Level := AItem.GroupingLevel;
+    Exit;
+  end;
+
+  var LFieldIdx := FindFieldIndex(AItem.FieldName);
+  if LFieldIdx < 0 then
+  begin
+    raise EDatabaseError.Create(SRes(@SAggregatesFieldNotFound, [AItem.FieldName, AItem.Name]));
+  end;
+
+  var LClass := SchemaTypeClass(FSchema[LFieldIdx].DataType);
+  if LClass = tcDataSet then
+  begin
+    raise EDatabaseError.Create(SRes(@SNestedDataSetFieldNotAggregatable, [FSchema[LFieldIdx].Name]));
+  end;
+
+  Result := TAggregateTotals.CreateForField(TFilterExpr.CreateFieldTotal(AItem.Kind, LFieldIdx, TypeOfField), AItem.Kind, LClass);
+  TAggregateTotals(Result).Level := AItem.GroupingLevel;
+end;
+
+{ 보이는 모든 행을 처음부터 센다 }
+procedure TCustomMemoryDataSet.CountAll(AItems: TAggregates; ARaiseOnLevelExceeded: Boolean);
+begin
+  for var I := 0 to AItems.Count - 1 do
+  begin
+    AItems.Items[I].ClearCache;
+  end;
+
+  for var I := 0 to AItems.Count - 1 do
+  begin
+    var LItem := AItems.Items[I];
+
+    // 무엇을 셀지 아직 정하지 않은 항목(컬렉션 편집기에서 막 추가한 것)은 값이 없을 뿐이다.
+    if not LItem.Active or (not LItem.IsDefined and not ARaiseOnLevelExceeded) then
+    begin
+      Continue;
+    end;
+
+    var LTotals := TAggregateTotals(CreateTotals(LItem));
+    LItem.Totals := LTotals;
+    if (LItem.IndexName <> '') and not SameText(LItem.IndexName, FIndexName) then
+    begin
+      Continue;   // 그 인덱스를 쓸 때 센다
+    end;
+
+    if LItem.GroupingLevel > Length(FSortKeys) then
+    begin
+      if ARaiseOnLevelExceeded then
+      begin
+        raise EDatabaseError.Create(SRes(@SAggregatesGroupingLevelExceedsSortKeys,
+          [LItem.GroupingLevel, Length(FSortKeys), LItem.Name]));
+      end;
+
+      Continue;   // 정렬이 바뀌어 그룹을 나눌 수 없다 — Value 는 Null
+    end;
+
+    for var LRawIdx in FVisible do
+    begin
+      LTotals.Count(FStore, LRawIdx, if LItem.GroupingLevel = 0 then '' else BuildGroupKey(LRawIdx, LItem.GroupingLevel), 1);
+    end;
+  end;
+end;
+
+{ 처음부터 다시 센다 — 보기를 다시 지었을 때. 한 행의 편집은 BeginRowChange·EndRowChange 가 그 행만 센다 }
 procedure TCustomMemoryDataSet.RecalcAggregates(ARaiseOnLevelExceeded: Boolean);
 begin
   if not FCursorOpen and (Length(FSchema) = 0) then
@@ -7900,68 +8894,300 @@ begin
 
   LockData;
   try
-    for var I := 0 to FAggregates.Count - 1 do
-    begin
-      var LItem := FAggregates.Items[I];
-      LItem.ClearCache;
-
-      // 필드를 아직 고르지 않은 항목(컬렉션 편집기에서 막 추가한 것)은 값이 없을 뿐이다.
-      if not LItem.Active or ((LItem.FieldName = '') and not ARaiseOnLevelExceeded) then
-      begin
-        Continue;
-      end;
-
-      var LFieldIdx := FindFieldIndex(LItem.FieldName);
-      if LFieldIdx < 0 then
-      begin
-        raise EDatabaseError.Create(SRes(@SAggregatesFieldNotFound, [LItem.FieldName, LItem.Name]));
-      end;
-
-      if LItem.GroupingLevel = 0 then
-      begin
-        LItem.SetCacheValue('', ComputeAggregateOverRows(LItem.Kind, LFieldIdx, FVisible));
-        Continue;
-      end;
-
-      if LItem.GroupingLevel > Length(FSortKeys) then
-      begin
-        if ARaiseOnLevelExceeded then
-        begin
-          raise EDatabaseError.Create(SRes(@SAggregatesGroupingLevelExceedsSortKeys,
-            [LItem.GroupingLevel, Length(FSortKeys), LItem.Name]));
-        end;
-
-        // 암묵 재계산(RebuildView/편집 커밋 등) 경로 — 캐시는 이미 위에서 ClearCache 됐으므로
-        //   그대로 스킵해 Value=Null 로 수렴시킨다(예외로 호출자를 끊지 않는다).
-        Continue;
-      end;
-
-      var LGroups := TObjectDictionary<string, TList<Integer>>.Create([doOwnsValues]);
-      try
-        for var LRawIdx in FVisible do
-        begin
-          var LKey := BuildGroupKey(LRawIdx, LItem.GroupingLevel);
-          var LList: TList<Integer>;
-          if not LGroups.TryGetValue(LKey, LList) then
-          begin
-            LList := TList<Integer>.Create;
-            LGroups.Add(LKey, LList);
-          end;
-
-          LList.Add(LRawIdx);
-        end;
-
-        for var LPair in LGroups do
-        begin
-          LItem.SetCacheValue(LPair.Key, ComputeAggregateOverRows(LItem.Kind, LFieldIdx, LPair.Value));
-        end;
-      finally
-        LGroups.Free;
-      end;
-    end;
+    Inc(FTotalsCounted);
+    FRowChanging := False;
+    FTotalsStale := True;
+    SyncFieldTotals;
+    CountAll(FAggregates, ARaiseOnLevelExceeded);
+    CountAll(FFieldTotals, False);
+    FTotalsStale := False;
   finally
     UnlockData;
   end;
+
+  DoAggregatesUpdated;
+end;
+
+procedure TCustomMemoryDataSet.DoAggregatesUpdated;
+begin
+  for var I := FAggregates.Count - 1 downto 0 do
+  begin
+    if I < FAggregates.Count then
+    begin
+      var LItem := FAggregates.Items[I];
+      if Assigned(LItem.OnUpdate) and LItem.InUse then
+      begin
+        LItem.OnUpdate(LItem);
+      end;
+    end;
+  end;
+end;
+
+{ 한 행을 모든 집계에 더하거나(1) 뺀다(-1) }
+procedure TCustomMemoryDataSet.CountRow(ARawRowIdx, ADirection: Integer);
+
+  procedure CountIn(AItems: TAggregates);
+  begin
+    for var I := 0 to AItems.Count - 1 do
+    begin
+      var LItem := AItems.Items[I];
+      if (LItem.Totals = nil) or not AggregateIsUsed(LItem) then
+      begin
+        Continue;
+      end;
+
+      TAggregateTotals(LItem.Totals).Count(FStore, ARawRowIdx,
+        if LItem.GroupingLevel = 0 then '' else BuildGroupKey(ARawRowIdx, LItem.GroupingLevel), ADirection);
+    end;
+  end;
+
+begin
+  CountIn(FAggregates);
+  CountIn(FFieldTotals);
+end;
+
+function TCustomMemoryDataSet.BeginRowChange(ARawRowIdx: Integer): Int64;
+begin
+  Result := FTotalsCounted;
+  if not FAggregatesActive or FTotalsStale then
+  begin
+    Exit;
+  end;
+
+  // EndRowChange 까지 가지 못하면(쓰다가 예외) 읽을 때 처음부터 센다
+  FTotalsStale := True;
+  FRowChanging := True;
+  if (ARawRowIdx >= 0) and (FindVisible(ARawRowIdx) >= 0) then
+  begin
+    CountRow(ARawRowIdx, -1);
+  end;
+end;
+
+procedure TCustomMemoryDataSet.EndRowChange(ARawRowIdx: Integer; AMark: Int64);
+begin
+  if not FAggregatesActive or (FTotalsCounted <> AMark) then
+  begin
+    Exit;
+  end;
+
+  FRowChanging := False;
+  if (FAggregates.Count = 0) and (AggFields.Count = 0) then
+  begin
+    FTotalsStale := False;
+    Exit;
+  end;
+
+  // 그 사이에 정의가 바뀐 항목이 있으면 모두 다시 센다 — 식이 틀렸으면 여기서 알린다
+  for var LItems in [FAggregates, FFieldTotals] do
+  begin
+    for var I := 0 to LItems.Count - 1 do
+    begin
+      if (LItems.Items[I].Totals = nil) and AggregateIsUsed(LItems.Items[I]) then
+      begin
+        RecalcAggregates;
+        Exit;
+      end;
+    end;
+  end;
+
+  if (ARawRowIdx >= 0) and (FindVisible(ARawRowIdx) >= 0) then
+  begin
+    CountRow(ARawRowIdx, 1);
+  end;
+
+  FTotalsStale := False;
+  DoAggregatesUpdated;
+end;
+
+function TCustomMemoryDataSet.ShownRow: Integer;
+begin
+  Result := -1;
+  if FFilterRowIdx >= 0 then
+  begin
+    Result := FFilterRowIdx;
+  end
+  else
+  if State in [dsCalcFields, dsInternalCalc] then
+  begin
+    if not (FEditActive and FEditNew and (Pointer(CalcBuffer) = Pointer(ActiveBuffer))) then
+    begin
+      Result := PRecBufLayout(Pointer(CalcBuffer)).RawRowIdx;
+    end;
+  end
+  else
+  if FEditActive and FEditNew then
+  begin
+    Exit(-1);
+  end
+  else
+  if FCursorOpen and (State <> dsInactive) and (State <> dsOpening) and (BufferCount > 0) then
+  begin
+    Result := ActiveRawRow;
+  end
+  else
+  begin
+    Result := CurrentRawRowIdx;
+  end;
+
+  if Result >= FStore.RowCount then
+  begin
+    Result := -1;
+  end;
+end;
+
+function TCustomMemoryDataSet.AggregateValueOf(AItem: TAggregateItem): Variant;
+begin
+  if FTotalsStale then
+  begin
+    // 행을 고치는 중에 읽었으면(필터 처리기 따위) 이번 값만 세고, 다 고친 뒤 다시 센다
+    var LChanging := FRowChanging;
+    RecalcAggregates;
+    FRowChanging := LChanging;
+    FTotalsStale := LChanging;
+  end;
+
+  LockData;
+  try
+    if AItem.Totals = nil then
+    begin
+      var LTotals := TAggregateTotals(CreateTotals(AItem));
+      AItem.Totals := LTotals;
+      for var LRawIdx in FVisible do
+      begin
+        LTotals.Count(FStore, LRawIdx, if AItem.GroupingLevel = 0 then '' else BuildGroupKey(LRawIdx, AItem.GroupingLevel), 1);
+      end;
+    end;
+
+    var LKey := '';
+    if AItem.GroupingLevel > 0 then
+    begin
+      var LRawRow := ShownRow;
+      if LRawRow < 0 then
+      begin
+        Exit(Null);
+      end;
+
+      LKey := BuildGroupKey(LRawRow, AItem.GroupingLevel);
+    end;
+
+    var LTotals := TAggregateTotals(AItem.Totals);
+    if LTotals.IsStale(LKey) then
+    begin
+      // 가장 큰 값이 빠진 그룹 하나만 다시 센다
+      LTotals.ForgetGroup(LKey);
+      for var LRawIdx in FVisible do
+      begin
+        if (AItem.GroupingLevel = 0) or (BuildGroupKey(LRawIdx, AItem.GroupingLevel) = LKey) then
+        begin
+          LTotals.Count(FStore, LRawIdx, LKey, 1);
+        end;
+      end;
+    end;
+
+    Result := LTotals.ValueOf(LKey);
+  finally
+    UnlockData;
+  end;
+end;
+
+function TCustomMemoryDataSet.AggregateTypeOf(AItem: TAggregateItem): TFieldType;
+begin
+  if not AItem.IsDefined or (Length(FSchema) = 0) then
+  begin
+    Exit(ftUnknown);
+  end;
+
+  try
+    var LTotals := CreateTotals(AItem);
+    try
+      Result := TAggregateTotals(LTotals).DataType;
+    finally
+      LTotals.Free;
+    end;
+  except
+    on EDatabaseError do
+      Result := ftUnknown;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.AggregateRedefined(AItem: TAggregateItem);
+begin
+  // 센 것은 항목이 이미 버렸다. 새 정의로는 Value 를 읽을 때 센다
+end;
+
+function TCustomMemoryDataSet.GetActiveAggs(AIndex: Integer): TList;
+begin
+  if FActiveAggs = nil then
+  begin
+    FActiveAggs := TObjectList<TList>.Create(True);
+  end;
+
+  if (AIndex < 0) or (AIndex > 255) then
+  begin
+    raise EDatabaseError.Create(SRes(@SAggregatesGroupingLevelExceedsSortKeys, [AIndex, Length(FSortKeys), '']));
+  end;
+
+  while FActiveAggs.Count <= AIndex do
+  begin
+    FActiveAggs.Add(TList.Create);
+  end;
+
+  Result := FActiveAggs[AIndex];
+  Result.Clear;
+  for var I := 0 to FAggregates.Count - 1 do
+  begin
+    if (FAggregates.Items[I].GroupingLevel = AIndex) and FAggregates.Items[I].InUse then
+    begin
+      Result.Add(FAggregates.Items[I]);
+    end;
+  end;
+end;
+
+{ TAggregateField 마다 항목 하나. 필드가 바뀌었을 때만 다시 짓는다 }
+procedure TCustomMemoryDataSet.SyncFieldTotals;
+begin
+  if not FFieldTotalsStale then
+  begin
+    Exit;
+  end;
+
+  FFieldTotals.Clear;
+  for var I := 0 to AggFields.Count - 1 do
+  begin
+    if AggFields[I] is TAggregateField then
+    begin
+      var LField := TAggregateField(AggFields[I]);
+      var LItem := FFieldTotals.Add;
+      LItem.Field := LField;
+      LItem.Name := LField.FieldName;
+      LItem.Expression := LField.Expression;
+      LItem.IndexName := LField.IndexName;
+      LItem.GroupingLevel := LField.GroupingLevel;
+      LItem.Active := LField.Active;
+      LField.ResultType := LItem.DataType;
+    end;
+  end;
+
+  FFieldTotalsStale := False;
+end;
+
+procedure TCustomMemoryDataSet.ResetAggField(Field: TField);
+begin
+  FFieldTotalsStale := True;
+end;
+
+function TCustomMemoryDataSet.GetAggregateValue(Field: TField): Variant;
+begin
+  SyncFieldTotals;
+  for var I := 0 to FFieldTotals.Count - 1 do
+  begin
+    if FFieldTotals.Items[I].Field = Field then
+    begin
+      Exit(FFieldTotals.Items[I].Value);
+    end;
+  end;
+
+  Result := Null;
 end;
 
 procedure TCustomMemoryDataSet.SetAggregatesActive(AValue: Boolean);
@@ -7986,6 +9212,11 @@ begin
     for var I := 0 to FAggregates.Count - 1 do
     begin
       FAggregates.Items[I].ClearCache;
+    end;
+
+    for var I := 0 to FFieldTotals.Count - 1 do
+    begin
+      FFieldTotals.Items[I].ClearCache;
     end;
   end;
 end;
@@ -8088,9 +9319,17 @@ end;
 
 function TCustomMemoryDataSet.CurrentRowStatus: TRowUpdateStatus;
 begin
-  if (FCurrentRecord < 0) or (FCurrentRecord >= FVisible.Count) then
-    Exit(susUnmodified);
-  Result := GetRowStatus(FVisible[FCurrentRecord]);
+  Result := UpdateStatus;
+end;
+
+function TCustomMemoryDataSet.UpdateStatus: TUpdateStatus;
+begin
+  if FEditActive and FEditNew and (FFilterRowIdx < 0) then
+  begin
+    Exit(usInserted);
+  end;
+
+  Result := GetRowStatus(ShownRow);
 end;
 
 function TCustomMemoryDataSet.GetRowStatus(ARawRowIdx: Integer): TRowUpdateStatus;
@@ -8189,6 +9428,7 @@ begin
   end;
 
   var LPlace := FindVisible(ARawRowIdx);
+  var LMark := BeginRowChange(ARawRowIdx);
   FStore.SetRow(ARawRowIdx, AValues);
 
   // 정렬 키나 필터에 걸리는 값이 바뀌었으면 자리도 바뀐다. 서 있던 행에는 그대로 선다.
@@ -8208,6 +9448,7 @@ begin
     end;
   end;
 
+  EndRowChange(ARawRowIdx, LMark);
   if Active then
   begin
     Resync([]);
@@ -8277,6 +9518,8 @@ begin
       Resync([]);
       First;
     end;
+
+    NotifyClones;
   finally
     UnlockData;
   end;
@@ -8354,9 +9597,16 @@ begin
       DataEvent(deDataSetChange, 0);
       Resync([]);
     end;
+
+    NotifyClones;
   finally
     UnlockData;
   end;
+end;
+
+procedure TCustomMemoryDataSet.RevertRecord;
+begin
+  RevertCurrentRecord;
 end;
 
 procedure TCustomMemoryDataSet.MergeChangeLog;
@@ -8387,6 +9637,8 @@ begin
       DataEvent(deDataSetChange, 0);
       Resync([]);
     end;
+
+    NotifyClones;
   finally
     UnlockData;
   end;
@@ -8575,15 +9827,18 @@ begin
       Resync([]);
       First;
     end;
+
+    NotifyClones;
   finally
     UnlockData;
   end;
 end;
 
-procedure TCustomMemoryDataSet.UndoLastChange(AFollowChange: Boolean);
+function TCustomMemoryDataSet.UndoLastChange(AFollowChange: Boolean): Boolean;
 var
   LRawIdx: Integer;
 begin
+  Result := False;
   if Active and (State in [dsEdit, dsInsert]) then
   begin
     Cancel;
@@ -8622,6 +9877,9 @@ begin
         First;
       end;
     end;
+
+    NotifyClones;
+    Result := True;
   finally
     UnlockData;
   end;
@@ -8848,7 +10106,7 @@ begin
   end;
 end;
 
-procedure TCustomMemoryDataSet.AttachSharedData(AOrigin: TCustomMemoryDataSet; AReset: Boolean);
+procedure TCustomMemoryDataSet.AttachSharedData(AOrigin, AView: TCustomMemoryDataSet; AReset: Boolean);
 begin
   if Active then
   begin
@@ -8886,19 +10144,22 @@ begin
     //   경유로 만들어진 정렬이었어도 결과 순서는 그대로 승계된다(단, 클론에서는 명명 인덱스로
     //   식별되지 않고 "이름 없는 FSortKeys" 로 나타난다 — IndexDefs 를 다시 쓰려면 클론에서 AddIndex
     //   를 재호출해야 한다).
-    FSortKeys := Copy(AOrigin.FSortKeys);
-    FIndexFieldNames := AOrigin.FIndexFieldNames;
-    Filtered := AOrigin.Filtered;
-    Filter := AOrigin.Filter;
-    FilterOptions := AOrigin.FilterOptions;
-    FRangeActive := AOrigin.FRangeActive;
-    FRangeStart := Copy(AOrigin.FRangeStart);
-    FRangeEnd := Copy(AOrigin.FRangeEnd);
-    FStatusFilter := AOrigin.FStatusFilter;
+    FSortKeys := Copy(AView.FSortKeys);
+    FIndexFieldNames := AView.FIndexFieldNames;
+    Filtered := AView.Filtered;
+    Filter := AView.Filter;
+    FilterOptions := AView.FilterOptions;
+    FRangeActive := AView.FRangeActive;
+    FRangeStart := Copy(AView.FRangeStart);
+    FRangeEnd := Copy(AView.FRangeEnd);
+    FRangeStartExclusive := AView.FRangeStartExclusive;
+    FRangeEndExclusive := AView.FRangeEndExclusive;
+    FStatusFilter := AView.FStatusFilter;
   end;
 
   FOwnsData := False;
   FMaster := AOrigin;
+  SchemaChanged;
 
   RebuildView;   // 새 뷰(FVisible) 최초 구성 — Open 이전에도 안전(FCursorOpen 필요한 단계는 Open 시 재적용)
 end;
@@ -9021,7 +10282,7 @@ begin
 
   Result := TCustomDataSetClass(ClassType).Create(nil);
   try
-    Result.AttachSharedData(Self, AReset);
+    Result.AttachSharedData(Self, Self, AReset);
     Result.Open;
   except
     // Open 이 실패해도 Result 는 아직 FClones 에 등록되지 않았으므로 여기서 안전하게 해제한다
@@ -9031,6 +10292,237 @@ begin
   end;
 
   FClones.Add(Result);
+end;
+
+procedure TCustomMemoryDataSet.CloneCursor(ASource: TCustomMemoryDataSet; AReset: Boolean; AKeepSettings: Boolean);
+begin
+  if ASource = nil then
+  begin
+    raise EDatabaseError.Create(SRes(@SCloneSourceNotMemory));
+  end;
+
+  // 커서의 커서도 처음의 원본을 함께 본다
+  var LRoot := if ASource.FOwnsData or (ASource.FMaster = nil) then ASource else ASource.FMaster;
+  if (LRoot = Self) or FOwnsData and (FClones.Count > 0) then
+  begin
+    raise EDatabaseError.Create(SRes(@SCloneHasClones));
+  end;
+
+  for var LDef in LRoot.FSchema do
+  begin
+    if SchemaTypeClass(LDef.DataType) = tcDataSet then
+    begin
+      raise EDatabaseError.Create(SRes(@SCloneCursorNotSupportedWithNestedFields));
+    end;
+  end;
+
+  CheckNoUnsentChanges;
+  Close;
+  var LIndexName := FIndexName;
+  var LIndexFields := FIndexFieldNames;
+  var LStatusFilter := FStatusFilter;
+  if not FOwnsData then
+  begin
+    if Assigned(FMaster) then
+    begin
+      FMaster.FClones.Remove(Self);
+    end;
+
+    DetachSharedData;
+  end;
+
+  // 앞 데이터에 딸린 것은 남기지 않는다
+  ForgetKeys;
+  FSortKeys := nil;
+  FIndexName := '';
+  FIndexFieldNames := '';
+  FIndexPending := False;
+  FRangeActive := False;
+  FRangeStart := nil;
+  FRangeEnd := nil;
+  FStatusFilter := [];
+  FMasterFilterActive := False;
+  FMasterFieldIdx := nil;
+
+  if AReset then
+  begin
+    Filtered := False;
+    Filter := '';
+    FilterOptions := [];
+    OnFilterRecord := nil;
+    MasterSource := nil;
+    MasterFields := '';
+    DetailFields := '';
+  end
+  else
+  if not AKeepSettings then
+  begin
+    FIndexDefs.Assign(ASource.FIndexDefs);
+    OnFilterRecord := ASource.OnFilterRecord;
+    CanModify := ASource.CanModify;
+  end;
+
+  AttachSharedData(LRoot, ASource, AReset or AKeepSettings);
+  LRoot.FClones.Add(Self);
+  try
+    if not AReset and AKeepSettings then
+    begin
+      FStatusFilter := LStatusFilter;
+      if (LIndexName <> '') or (LIndexFields <> '') then
+      begin
+        PostponeIndex(LIndexName, LIndexFields);
+      end;
+    end
+    else
+    if not AReset then
+    begin
+      FIndexName := ASource.FIndexName;
+      MasterFields := '';
+      MasterSource := ASource.MasterSource;
+      DetailFields := ASource.DetailFields;
+      MasterFields := ASource.MasterFields;
+    end;
+
+    Open;
+  except
+    LRoot.FClones.Remove(Self);
+    DetachSharedData;
+    raise;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.GotoCurrent(ADataSet: TCustomMemoryDataSet);
+begin
+  if (ADataSet = nil) or (ADataSet.FStore <> FStore) then
+  begin
+    raise EDatabaseError.Create(SRes(@SGotoCurrentOther));
+  end;
+
+  CheckBrowseMode;
+  ADataSet.CheckBrowseMode;
+  var LRawRow := ADataSet.ShownRow;
+  if (LRawRow < 0) or not GotoRawRow(LRawRow) then
+  begin
+    raise EDatabaseError.Create(SRes(@SGotoCurrentHidden));
+  end;
+end;
+
+function TCustomMemoryDataSet.GetData: OleVariant;
+begin
+  if Length(FSchema) = 0 then
+  begin
+    Exit(Null);
+  end;
+
+  var LStream := TBytesStream.Create;
+  try
+    WriteSnapshot(LStream, True, srAll);
+    Result := BytesToVariant(Copy(LStream.Bytes, 0, LStream.Size));
+  finally
+    LStream.Free;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.SetData(const AValue: OleVariant);
+begin
+  if VarIsNull(AValue) or VarIsEmpty(AValue) then
+  begin
+    CheckNoUnsentChanges;
+    if not CanClearStore then
+    begin
+      raise EDatabaseError.Create(SRes(@SCloneHasClones));
+    end;
+
+    Close;
+    ClearDataKeepFields;
+    Exit;
+  end;
+
+  if VarType(AValue) <> (varArray or varByte) then
+  begin
+    raise EDatabaseError.Create(SRes(@SDataNotPacket));
+  end;
+
+  var LStream := TBytesStream.Create(VariantToBytes(AValue));
+  try
+    KeepingIndex(
+      procedure
+      begin
+        LoadFromStream(LStream);
+      end);
+  finally
+    LStream.Free;
+  end;
+
+  Open;
+end;
+
+function TCustomMemoryDataSet.GetDelta: OleVariant;
+begin
+  if ChangeCount = 0 then
+  begin
+    Exit(Null);
+  end;
+
+  var LStream := TBytesStream.Create;
+  try
+    WriteDelta(LStream);
+    Result := BytesToVariant(Copy(LStream.Bytes, 0, LStream.Size));
+  finally
+    LStream.Free;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.AppendData(const AData: OleVariant; AHitEOF: Boolean);
+begin
+  if VarIsNull(AData) or VarIsEmpty(AData) then
+  begin
+    Exit;
+  end;
+
+  if Length(FSchema) = 0 then
+  begin
+    SetData(AData);
+    Exit;
+  end;
+
+  if Active then
+  begin
+    CheckBrowseMode;
+  end;
+
+  var LMore := TMemoryDataSet.Create(nil);
+  try
+    LMore.SetData(AData);
+    var LFrom: TArray<Integer> := nil;
+    SetLength(LFrom, Length(FSchema));
+    for var F := 0 to High(FSchema) do
+    begin
+      LFrom[F] := LMore.FindFieldIndex(FSchema[F].Name);
+    end;
+
+    var LFirst := FStore.RowCount;
+    BeginAppendBatch;
+    try
+      for var LRaw in LMore.RowsToSave(srAll) do
+      begin
+        var LRow := MakeDefaultRow;
+        for var F := 0 to High(FSchema) do
+        begin
+          if LFrom[F] >= 0 then
+          begin
+            LRow[F] := LMore.FStore.GetCellVariant(LRaw, LFrom[F]);
+          end;
+        end;
+
+        AppendLoadedRow(LRow, LFirst);
+      end;
+    finally
+      EndAppendBatch;
+    end;
+  finally
+    LMore.Free;
+  end;
 end;
 
 function TCustomMemoryDataSet.VisibleRowCount: Integer;
@@ -9858,7 +11350,7 @@ begin
     ApplyFilter;
     ApplyMasterFilter;   // 마스터-디테일 마스터필터(뷰 상태) — 기존 필터와 AND 결합
     ApplySort;
-    ApplyRange;   // 정렬 확정 후 경계로 FVisible 절단
+    CutToRange;   // 정렬 확정 후 경계로 FVisible 절단
 
     if FAggregatesActive then
     begin
@@ -9879,7 +11371,7 @@ begin
     Cancel;
   end;
 
-  FKeyRow := nil;   // 찾을 값은 인덱스에 딸린 것이다
+  ForgetKeys;   // 찾을 값은 인덱스에 딸린 것이다
   FSortKeys := ASortKeys;
   FRangeActive := False;
   FRangeStart := [];
@@ -9904,7 +11396,7 @@ begin
   FIndexName := AIndexName;
   FIndexFieldNames := AFieldNames;
   FSortKeys := nil;
-  FKeyRow := nil;
+  ForgetKeys;
   FIndexPending := True;
 end;
 
@@ -10760,7 +12252,8 @@ begin
   ApplySortKeysChange(LSortKeys);
 end;
 
-procedure TCustomMemoryDataSet.AddIndex(const AName, AFields: string; AOptions: TIndexOptions; const ADescFields, ACaseInsFields: string);
+procedure TCustomMemoryDataSet.AddIndex(const AName, AFields: string; AOptions: TIndexOptions;
+  const ADescFields, ACaseInsFields: string; AGroupingLevel: Integer);
 begin
   if FIndexDefs.IndexOf(AName) >= 0 then
   begin
@@ -10781,6 +12274,7 @@ begin
   LDef.Options := AOptions;
   LDef.DescFields := ADescFields;
   LDef.CaseInsFields := ACaseInsFields;
+  LDef.GroupingLevel := AGroupingLevel;
 
   if [ixUnique, ixPrimary] * AOptions <> [] then
   begin
@@ -10790,6 +12284,100 @@ begin
       LDef.Free;
       raise;
     end;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.GetIndexNames(AList: TStrings);
+begin
+  AList.BeginUpdate;
+  try
+    AList.Clear;
+    for var I := 0 to FIndexDefs.Count - 1 do
+    begin
+      AList.Add(FIndexDefs[I].Name);
+    end;
+  finally
+    AList.EndUpdate;
+  end;
+end;
+
+function TCustomMemoryDataSet.GetIndexFieldCount: Integer;
+begin
+  Result := Length(FSortKeys);
+end;
+
+function TCustomMemoryDataSet.GetIndexField(AIndex: Integer): TField;
+begin
+  if (AIndex < 0) or (AIndex > High(FSortKeys)) then
+  begin
+    raise EDatabaseError.Create(SRes(@SGroupLevel, [AIndex, Length(FSortKeys)]));
+  end;
+
+  Result := FindField(FSchema[FSortKeys[AIndex].FieldIdx].Name);
+end;
+
+function TCustomMemoryDataSet.GetGroupingLevel: Integer;
+begin
+  Result := Length(FSortKeys);
+  if FIndexName <> '' then
+  begin
+    var LPlace := FIndexDefs.IndexOf(FIndexName);
+    if (LPlace >= 0) and (FIndexDefs[LPlace].GroupingLevel > 0) then
+    begin
+      Result := Min(Result, FIndexDefs[LPlace].GroupingLevel);
+    end;
+  end;
+end;
+
+function TCustomMemoryDataSet.SameGroup(ALeftRow, ARightRow, ALevel: Integer): Boolean;
+begin
+  for var K := 0 to ALevel - 1 do
+  begin
+    var LFieldIdx := FSortKeys[K].FieldIdx;
+    var LClass := SchemaTypeClass(FSchema[LFieldIdx].DataType);
+    if CompareSortCells(ExtractSortCell(FStore, ALeftRow, LClass, LFieldIdx),
+      ExtractSortCell(FStore, ARightRow, LClass, LFieldIdx), LClass, FSortKeys[K].CaseInsensitive) <> 0 then
+    begin
+      Exit(False);
+    end;
+  end;
+
+  Result := True;
+end;
+
+function TCustomMemoryDataSet.GetGroupState(ALevel: Integer): TGroupPosInds;
+begin
+  if (ALevel < 0) or (ALevel > Length(FSortKeys)) then
+  begin
+    raise EDatabaseError.Create(SRes(@SGroupLevel, [ALevel, Length(FSortKeys)]));
+  end;
+
+  Result := [];
+  var LRawRow := ShownRow;
+  if LRawRow < 0 then
+  begin
+    Exit;
+  end;
+
+  var LPlace := FindVisible(LRawRow);
+  if LPlace < 0 then
+  begin
+    Exit;
+  end;
+
+  if (LPlace = 0) or not SameGroup(FVisible[LPlace - 1], LRawRow, ALevel) then
+  begin
+    Include(Result, gbFirst);
+  end;
+
+  if (LPlace = FVisible.Count - 1) or not SameGroup(FVisible[LPlace + 1], LRawRow, ALevel) then
+  begin
+    Include(Result, gbLast);
+  end;
+
+  if Result = [] then
+  begin
+    Result := [gbMiddle];
   end;
 end;
 
@@ -10833,18 +12421,46 @@ end;
 function TCustomMemoryDataSet.RowInRange(ARawRowIdx: Integer): Boolean;
 begin
   Result := True;
-  if (Length(FRangeStart) > 0) and (CompareTupleToBoundary(ARawRowIdx, FRangeStart) < 0) then
+  if Length(FRangeStart) > 0 then
   begin
-    Exit(False);
+    var LOrder := CompareTupleToBoundary(ARawRowIdx, FRangeStart);
+    if (LOrder < 0) or (LOrder = 0) and FRangeStartExclusive then
+    begin
+      Exit(False);
+    end;
   end;
 
-  if (Length(FRangeEnd) > 0) and (CompareTupleToBoundary(ARawRowIdx, FRangeEnd) > 0) then
+  if Length(FRangeEnd) > 0 then
   begin
-    Exit(False);
+    var LOrder := CompareTupleToBoundary(ARawRowIdx, FRangeEnd);
+    if (LOrder > 0) or (LOrder = 0) and FRangeEndExclusive then
+    begin
+      Exit(False);
+    end;
   end;
 end;
 
 procedure TCustomMemoryDataSet.ApplyRange;
+begin
+  if not Active then
+  begin
+    Exit;   // 열 때 지금 경계로 자른다
+  end;
+
+  CheckBrowseMode;   // 받던 경계를 마친다
+  if not FRangeActive and (Length(KeyValuesOf(kbRangeStart, True)) = 0) and (Length(KeyValuesOf(kbRangeEnd, True)) = 0) then
+  begin
+    Exit;
+  end;
+
+  FRangeStart := KeyValuesOf(kbRangeStart, True);
+  FRangeStartExclusive := FKeys[kbRangeStart].Exclusive;
+  FRangeEnd := KeyValuesOf(kbRangeEnd, True);
+  FRangeEndExclusive := FKeys[kbRangeEnd].Exclusive;
+  ApplyRangeAndRefresh;
+end;
+
+procedure TCustomMemoryDataSet.CutToRange;
 begin
   if not FRangeActive or FShowAllRows then
   begin
@@ -10899,31 +12515,87 @@ end;
 
 procedure TCustomMemoryDataSet.SetRangeStart;
 begin
-  FRangeStart := [];
+  if not Active then
+  begin
+    FRangeStart := [];
+    ClearKey(kbRangeStart);
+    Exit;
+  end;
+
+  StartKey(kbRangeStart, True);
 end;
 
 procedure TCustomMemoryDataSet.SetRangeEnd;
 begin
-  FRangeEnd := [];
+  if not Active then
+  begin
+    FRangeEnd := [];
+    ClearKey(kbRangeEnd);
+    Exit;
+  end;
+
+  StartKey(kbRangeEnd, True);
+end;
+
+procedure TCustomMemoryDataSet.EditRangeStart;
+begin
+  CheckActive;
+  StartKey(kbRangeStart, False);
+end;
+
+procedure TCustomMemoryDataSet.EditRangeEnd;
+begin
+  CheckActive;
+  StartKey(kbRangeEnd, False);
 end;
 
 procedure TCustomMemoryDataSet.EditRangeStart(const AValues: array of const);
 begin
+  EndKeyState;
   FRangeStart := ConstArrayToVariants(AValues);
+  FRangeStartExclusive := False;
+  KeepBoundary(kbRangeStart, FRangeStart);
   ApplyRangeAndRefresh;
 end;
 
 procedure TCustomMemoryDataSet.EditRangeEnd(const AValues: array of const);
 begin
+  EndKeyState;
   FRangeEnd := ConstArrayToVariants(AValues);
+  FRangeEndExclusive := False;
+  KeepBoundary(kbRangeEnd, FRangeEnd);
   ApplyRangeAndRefresh;
 end;
 
 procedure TCustomMemoryDataSet.SetRange(const AStartValues, AEndValues: array of const);
 begin
+  EndKeyState;
   FRangeStart := ConstArrayToVariants(AStartValues);
+  FRangeStartExclusive := False;
   FRangeEnd := ConstArrayToVariants(AEndValues);
+  FRangeEndExclusive := False;
+  KeepBoundary(kbRangeStart, FRangeStart);
+  KeepBoundary(kbRangeEnd, FRangeEnd);
   ApplyRangeAndRefresh;
+end;
+
+{ 경계를 받던 중이면 마친다 — 값을 바로 주는 길로 갈아탔다 }
+procedure TCustomMemoryDataSet.EndKeyState;
+begin
+  if State = dsSetKey then
+  begin
+    Post;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.KeepBoundary(AKind: TKeyBufferKind; const AValues: TArray<Variant>);
+begin
+  ClearKey(AKind);
+  for var K := 0 to Min(High(AValues), High(FSortKeys)) do
+  begin
+    FKeys[AKind].Row[FSortKeys[K].FieldIdx] := AValues[K];
+    FKeys[AKind].Given[FSortKeys[K].FieldIdx] := not (VarIsNull(AValues[K]) or VarIsEmpty(AValues[K]));
+  end;
 end;
 
 procedure TCustomMemoryDataSet.CancelRange;
@@ -10933,9 +12605,12 @@ begin
     CheckLeaveRecord;
   end;
 
+  EndKeyState;
   FRangeActive := False;
   FRangeStart := [];
   FRangeEnd := [];
+  ClearKey(kbRangeStart);
+  ClearKey(kbRangeEnd);
   RebuildView;
   if Active then
   begin
@@ -10966,6 +12641,36 @@ begin
     Result := LIdxList.ToArray;
   finally
     LIdxList.Free;
+  end;
+end;
+
+function TCustomMemoryDataSet.LinkedDetailFields(const AMasterFields: string): string;
+begin
+  if FDetailFields <> '' then
+  begin
+    Exit(FDetailFields);
+  end;
+
+  Result := AMasterFields;
+  var LNames := AMasterFields.Split([';'], TStringSplitOptions.ExcludeEmpty);
+  var LAllHere := True;
+  for var LName in LNames do
+  begin
+    if FindFieldIndex(LName.Trim) < 0 then
+    begin
+      LAllHere := False;
+    end;
+  end;
+
+  if LAllHere or (Length(LNames) > Length(FSortKeys)) then
+  begin
+    Exit;
+  end;
+
+  Result := '';
+  for var K := 0 to High(LNames) do
+  begin
+    Result := Result + (if K > 0 then ';' else '') + FSchema[FSortKeys[K].FieldIdx].Name;
   end;
 end;
 
@@ -11025,7 +12730,7 @@ end;
 procedure TCustomMemoryDataSet.MasterChanged(Sender: TObject);
 begin
   // 현재 스키마 기준으로 항상 재해석 — SetSchema(Clear) 이후에도 스테일 인덱스가 남지 않는다.
-  FMasterFieldIdx := ResolveMasterFieldIdx(if FDetailFields <> '' then FDetailFields else FMasterLink.FieldNames);
+  FMasterFieldIdx := ResolveMasterFieldIdx(LinkedDetailFields(FMasterLink.FieldNames));
   if (FDetailFields <> '') and (Length(FMasterFieldIdx) <> FMasterLink.Fields.Count) then
   begin
     raise EDatabaseError.Create(SRes(@SDetailFieldsCount, [FDetailFields, FMasterLink.FieldNames]));
@@ -11093,7 +12798,7 @@ begin
   //   필드 구성이 아직 없으면 열 때 한다.
   if CanResolveIndex and (FDetailFields = '') then
   begin
-    ResolveMasterFieldIdx(AValue);
+    ResolveMasterFieldIdx(LinkedDetailFields(AValue));
   end;
 
   // 마스터측 해석(필드 존재 검증·값 캡처)은 TMasterDataLink 가 담당 — 마스터가 활성 상태면
@@ -11390,28 +13095,58 @@ begin
   DoAfterScroll;
 end;
 
-procedure TCustomMemoryDataSet.StartKey(AClear: Boolean);
+procedure TCustomMemoryDataSet.StartKey(AKind: TKeyBufferKind; AClear: Boolean);
 begin
   CheckBrowseMode;
   CheckKeyIndex;
-  if AClear or (Length(FKeyRow) <> Length(FSchema)) then
+  if AClear or (Length(FKeys[AKind].Row) <> Length(FSchema)) then
   begin
-    ClearKey;
+    ClearKey(AKind);
   end;
 
-  FKeyBefore := Copy(FKeyRow);
-  FKeyGivenBefore := Copy(FKeyGiven);
+  FKeyNow := AKind;
+  FKeyBefore := FKeys[AKind];
+  FKeyBefore.Row := Copy(FKeyBefore.Row);
+  FKeyBefore.Given := Copy(FKeyBefore.Given);
   SetState(dsSetKey);
   DataEvent(deDataSetChange, 0);
 end;
 
-procedure TCustomMemoryDataSet.ClearKey;
+procedure TCustomMemoryDataSet.ClearKey(AKind: TKeyBufferKind);
 begin
-  FKeyRow := MakeDefaultRow;
-  FKeyGiven := nil;
-  SetLength(FKeyGiven, Length(FSchema));
-  FKeyFieldCount := 0;
-  FKeyExclusive := False;
+  FKeys[AKind] := Default(TKeyBuffer);
+  FKeys[AKind].Row := MakeDefaultRow;
+  SetLength(FKeys[AKind].Given, Length(FSchema));
+end;
+
+procedure TCustomMemoryDataSet.ForgetKeys;
+begin
+  for var LKind := Low(FKeys) to High(FKeys) do
+  begin
+    FKeys[LKind] := Default(TKeyBuffer);
+  end;
+
+  FKeyNow := kbFind;
+end;
+
+function TCustomMemoryDataSet.GetKeyFieldCount: Integer;
+begin
+  Result := FKeys[if State = dsSetKey then FKeyNow else kbFind].FieldCount;
+end;
+
+procedure TCustomMemoryDataSet.SetKeyFieldCount(AValue: Integer);
+begin
+  FKeys[if State = dsSetKey then FKeyNow else kbFind].FieldCount := AValue;
+end;
+
+function TCustomMemoryDataSet.GetKeyExclusive: Boolean;
+begin
+  Result := FKeys[if State = dsSetKey then FKeyNow else kbFind].Exclusive;
+end;
+
+procedure TCustomMemoryDataSet.SetKeyExclusive(AValue: Boolean);
+begin
+  FKeys[if State = dsSetKey then FKeyNow else kbFind].Exclusive := AValue;
 end;
 
 procedure TCustomMemoryDataSet.CheckKeyIndex;
@@ -11428,8 +13163,8 @@ begin
   begin
     if FSortKeys[K].FieldIdx = AFieldIdx then
     begin
-      FKeyRow[AFieldIdx] := AValue;
-      FKeyGiven[AFieldIdx] := True;
+      FKeys[FKeyNow].Row[AFieldIdx] := AValue;
+      FKeys[FKeyNow].Given[AFieldIdx] := True;
       Exit;
     end;
   end;
@@ -11458,42 +13193,51 @@ begin
     Exit;
   end;
 
-  FKeyRow := FKeyBefore;
-  FKeyGiven := FKeyGivenBefore;
+  FKeys[FKeyNow] := FKeyBefore;
   SetState(dsBrowse);
   Resync([]);
 end;
 
 procedure TCustomMemoryDataSet.SetKey;
 begin
-  StartKey(True);
+  StartKey(kbFind, True);
 end;
 
 procedure TCustomMemoryDataSet.EditKey;
 begin
-  StartKey(False);
+  StartKey(kbFind, False);
 end;
 
 function TCustomMemoryDataSet.CurrentKey: TArray<Variant>;
 begin
+  Result := KeyValuesOf(kbFind, False);
+end;
+
+function TCustomMemoryDataSet.KeyValuesOf(AKind: TKeyBufferKind; AAllowEmpty: Boolean): TArray<Variant>;
+begin
   CheckKeyIndex;
-  if Length(FKeyRow) <> Length(FSchema) then
+  if Length(FKeys[AKind].Row) <> Length(FSchema) then
   begin
-    ClearKey;
+    ClearKey(AKind);
   end;
 
   // KeyFieldCount 를 정하지 않았으면 값을 준 데까지만 견준다. 델파이는 주지 않은 필드를 NULL 로 찾아
   //   앞부분만 준 GotoKey 가 늘 실패한다.
-  var LCount := FKeyFieldCount;
+  var LCount := FKeys[AKind].FieldCount;
   if LCount = 0 then
   begin
     for var K := 0 to High(FSortKeys) do
     begin
-      if FKeyGiven[FSortKeys[K].FieldIdx] then
+      if FKeys[AKind].Given[FSortKeys[K].FieldIdx] then
       begin
         LCount := K + 1;
       end;
     end;
+  end;
+
+  if (LCount = 0) and AAllowEmpty then
+  begin
+    Exit(nil);
   end;
 
   if (LCount < 1) or (LCount > Length(FSortKeys)) then
@@ -11505,7 +13249,7 @@ begin
   SetLength(Result, LCount);
   for var K := 0 to LCount - 1 do
   begin
-    Result[K] := FKeyRow[FSortKeys[K].FieldIdx];
+    Result[K] := FKeys[AKind].Row[FSortKeys[K].FieldIdx];
   end;
 end;
 
@@ -11518,7 +13262,8 @@ begin
     raise EDatabaseError.Create(SRes(@SKeyValueCount, [Length(FSortKeys), Length(AValues)]));
   end;
 
-  ClearKey;
+  FKeyNow := kbFind;
+  ClearKey(kbFind);
   for var K := 0 to High(AValues) do
   begin
     var LFieldIdx := FSortKeys[K].FieldIdx;
@@ -11590,7 +13335,7 @@ end;
 procedure TCustomMemoryDataSet.GotoNearest;
 begin
   CheckBrowseMode;
-  var LPlace := KeyPlace(CurrentKey, FKeyExclusive);
+  var LPlace := KeyPlace(CurrentKey, FKeys[kbFind].Exclusive);
   if FVisible.Count > 0 then
   begin
     ScrollToVisible(System.Math.Min(LPlace, FVisible.Count - 1));
@@ -11925,7 +13670,6 @@ end;
 procedure TCustomMemoryDataSet.ReadCell(AStream: TStream; AFieldIdx: Integer; AVer: Integer; out AValue: Variant);
 var
   LPresent: Byte;
-  LSize: Integer;
   LBytes: TBytes;
   LI: Int64;
   LD: Double;
@@ -11941,12 +13685,7 @@ begin
   case SchemaTypeClass(FSchema[AFieldIdx].DataType) of
     tcString, tcMemo:
       begin
-        AStream.ReadBuffer(LSize, SizeOf(LSize));
-        SetLength(LBytes, LSize);
-        if LSize > 0 then
-        begin
-          AStream.ReadBuffer(LBytes[0], LSize);
-        end;
+        LBytes := ReadBytes(AStream);
 
         AValue := TEncoding.UTF8.GetString(LBytes);
       end;
@@ -11992,12 +13731,7 @@ begin
       begin
         if AVer >= 3 then
         begin
-          AStream.ReadBuffer(LSize, SizeOf(LSize));
-          SetLength(LBytes, LSize);
-          if LSize > 0 then
-          begin
-            AStream.ReadBuffer(LBytes[0], LSize);
-          end;
+          LBytes := ReadBytes(AStream);
 
           AValue := BytesToVariant(LBytes);
         end
@@ -12010,12 +13744,7 @@ begin
     tcBcd:
       begin
         // v5 신규 — tcString 과 동일한 UTF8 판독(버전 게이트 불필요, v5 파일에만 존재 가능)
-        AStream.ReadBuffer(LSize, SizeOf(LSize));
-        SetLength(LBytes, LSize);
-        if LSize > 0 then
-        begin
-          AStream.ReadBuffer(LBytes[0], LSize);
-        end;
+        LBytes := ReadBytes(AStream);
 
         AValue := TEncoding.UTF8.GetString(LBytes);
       end;
@@ -12129,7 +13858,6 @@ end;
 procedure TCustomMemoryDataSet.ReadCell(AStream: TStream; AStore: TColumnStore; ARowIdx, AFieldIdx: Integer; AVer: Integer);
 var
   LPresent: Byte;
-  LSize: Integer;
   LBytes: TBytes;
   LI: Int64;
   LD: Double;
@@ -12145,12 +13873,7 @@ begin
   case SchemaTypeClass(FSchema[AFieldIdx].DataType) of
     tcString, tcMemo:
       begin
-        AStream.ReadBuffer(LSize, SizeOf(LSize));
-        SetLength(LBytes, LSize);
-        if LSize > 0 then
-        begin
-          AStream.ReadBuffer(LBytes[0], LSize);
-        end;
+        LBytes := ReadBytes(AStream);
 
         AStore.SetStr(ARowIdx, AFieldIdx, TEncoding.UTF8.GetString(LBytes));
       end;
@@ -12196,12 +13919,7 @@ begin
       begin
         if AVer >= 3 then
         begin
-          AStream.ReadBuffer(LSize, SizeOf(LSize));
-          SetLength(LBytes, LSize);
-          if LSize > 0 then
-          begin
-            AStream.ReadBuffer(LBytes[0], LSize);
-          end;
+          LBytes := ReadBytes(AStream);
 
           AStore.SetBytes(ARowIdx, AFieldIdx, LBytes);
         end
@@ -12214,12 +13932,7 @@ begin
     tcBcd:
       begin
         // v5 신규 — tcString 과 동일한 UTF8 판독(버전 게이트 불필요, v5 파일에만 존재 가능)
-        AStream.ReadBuffer(LSize, SizeOf(LSize));
-        SetLength(LBytes, LSize);
-        if LSize > 0 then
-        begin
-          AStream.ReadBuffer(LBytes[0], LSize);
-        end;
+        LBytes := ReadBytes(AStream);
 
         AStore.SetStr(ARowIdx, AFieldIdx, TEncoding.UTF8.GetString(LBytes));
       end;
@@ -13182,46 +14895,148 @@ begin
   WriteSnapshot(AStream, AIncludeDelta, srAll);
 end;
 
+procedure TCustomMemoryDataSet.WriteHeader(AStream: TStream; AFlags: Byte);
+begin
+  AStream.WriteBuffer(CMagic, SizeOf(CMagic));
+
+  var LVer: Integer := CVersion;
+  AStream.WriteBuffer(LVer, SizeOf(LVer));
+  AStream.WriteBuffer(AFlags, 1);
+
+  // autoinc 채번 카운터 — 클론이면 원본의 것
+  var LAutoInc: Int64 := if FOwnsData or (FMaster = nil) then FAutoIncNext else FMaster.FAutoIncNext;
+  AStream.WriteBuffer(LAutoInc, SizeOf(LAutoInc));
+
+  var LFieldCnt: Integer := Length(FSchema);
+  AStream.WriteBuffer(LFieldCnt, SizeOf(LFieldCnt));
+  for var I := 0 to High(FSchema) do
+  begin
+    var LBytes := TEncoding.UTF8.GetBytes(FSchema[I].Name);
+    var LSize: Integer := Length(LBytes);
+    AStream.WriteBuffer(LSize, SizeOf(LSize));
+    if LSize > 0 then
+    begin
+      AStream.WriteBuffer(LBytes[0], LSize);
+    end;
+
+    var LType: Byte := Byte(FSchema[I].DataType);
+    AStream.WriteBuffer(LType, 1);
+
+    var LFieldSize: Integer := FSchema[I].Size;
+    AStream.WriteBuffer(LFieldSize, SizeOf(LFieldSize));
+  end;
+end;
+
+{ 바뀐 행만 — 고친 행은 원래 행과 고친 행 두 줄. 스냅숏의 델타 형식 그대로라 읽는 쪽은 하나다 }
+procedure TCustomMemoryDataSet.WriteDelta(AStream: TStream);
+begin
+  LockData;
+  try
+    WriteHeader(AStream, CFlagDelta or CFlagChangesOnly);
+
+    var LRows := 0;
+    for var I := 0 to FRowStatus.Count - 1 do
+    begin
+      if IsCountedChange(I) then
+      begin
+        Inc(LRows, if FRowStatus[I] = usModified then 2 else 1);
+      end;
+    end;
+    AStream.WriteBuffer(LRows, SizeOf(LRows));
+
+    var LOriginals := TList<TPair<Integer, Integer>>.Create;   // 쓴 자리, 원래 행
+    try
+      var LPlace := 0;
+      for var I := 0 to FRowStatus.Count - 1 do
+      begin
+        if not IsCountedChange(I) then
+        begin
+          Continue;
+        end;
+
+        var LBefore: TMemoryRow := nil;
+        var LHasBefore := FOriginal.TryGetValue(I, LBefore);
+        if (FRowStatus[I] in [usModified, usDeleted]) and LHasBefore then
+        begin
+          // 지운 행은 원래 모습으로 — 지우기 전에 고친 값은 서버가 모르는 값이다
+          var LStatus: Byte := Ord(if FRowStatus[I] = usModified then usUnmodified else usDeleted);
+          AStream.WriteBuffer(LStatus, 1);
+          for var F := 0 to High(FSchema) do
+          begin
+            WriteCell(AStream, F, LBefore[F]);
+          end;
+
+          if FRowStatus[I] = usModified then
+          begin
+            Inc(LPlace);
+          end;
+          LOriginals.Add(TPair<Integer, Integer>.Create(LPlace, I));
+        end;
+
+        if FRowStatus[I] <> usDeleted then
+        begin
+          var LStatus: Byte := Ord(FRowStatus[I]);
+          AStream.WriteBuffer(LStatus, 1);
+          for var F := 0 to High(FSchema) do
+          begin
+            WriteCell(AStream, FStore, I, F);
+          end;
+        end;
+
+        Inc(LPlace);
+      end;
+
+      var LCount: Integer := LOriginals.Count;
+      AStream.WriteBuffer(LCount, SizeOf(LCount));
+      for var LPair in LOriginals do
+      begin
+        var LRow: Integer := LPair.Key;
+        AStream.WriteBuffer(LRow, SizeOf(LRow));
+        var LBefore := FOriginal[LPair.Value];
+        for var F := 0 to High(FSchema) do
+        begin
+          WriteCell(AStream, F, LBefore[F]);
+        end;
+      end;
+    finally
+      LOriginals.Free;
+    end;
+  finally
+    UnlockData;
+  end;
+end;
+
+class function TCustomMemoryDataSet.BytesLeft(AStream: TStream): Int64;
+begin
+  try
+    Result := AStream.Size - AStream.Position;
+  except
+    on EStreamError do   // 크기를 모르는 스트림(압축을 푸는 중 따위)
+      Result := High(Int64);
+  end;
+end;
+
+function TCustomMemoryDataSet.ReadBytes(AStream: TStream): TBytes;
+begin
+  var LSize: Integer;
+  AStream.ReadBuffer(LSize, SizeOf(LSize));
+  if (LSize < 0) or (LSize > BytesLeft(AStream)) then
+  begin
+    raise EDatabaseError.Create(SRes(@SDataDamaged, [LSize.ToString]));
+  end;
+
+  SetLength(Result, LSize);
+  if LSize > 0 then
+  begin
+    AStream.ReadBuffer(Result[0], LSize);
+  end;
+end;
+
 procedure TCustomMemoryDataSet.WriteSnapshot(AStream: TStream; AIncludeDelta: Boolean; ARows: TSaveRows);
 begin
   LockData;
   try
-    AStream.WriteBuffer(CMagic, SizeOf(CMagic));
-
-    var LVer: Integer := CVersion;
-    AStream.WriteBuffer(LVer, SizeOf(LVer));
-
-    // 플래그: bit0 = 델타(브리프케이스) 포함
-    var LFlags: Byte := 0;
-    if AIncludeDelta then
-    begin
-      LFlags := LFlags or CFlagDelta;
-    end;
-    AStream.WriteBuffer(LFlags, 1);
-
-    // autoinc 채번 카운터
-    var LAutoInc: Int64 := FAutoIncNext;
-    AStream.WriteBuffer(LAutoInc, SizeOf(LAutoInc));
-
-    // 스키마(기존 형식 유지)
-    var LFieldCnt: Integer := Length(FSchema);
-    AStream.WriteBuffer(LFieldCnt, SizeOf(LFieldCnt));
-    for var I := 0 to High(FSchema) do
-    begin
-      var LBytes := TEncoding.UTF8.GetBytes(FSchema[I].Name);
-      var LSize: Integer := Length(LBytes);
-      AStream.WriteBuffer(LSize, SizeOf(LSize));
-      if LSize > 0 then
-      begin
-        AStream.WriteBuffer(LBytes[0], LSize);
-      end;
-
-      var LType: Byte := Byte(FSchema[I].DataType);
-      AStream.WriteBuffer(LType, 1);
-
-      var LFieldSize: Integer := FSchema[I].Size;
-      AStream.WriteBuffer(LFieldSize, SizeOf(LFieldSize));
-    end;
+    WriteHeader(AStream, if AIncludeDelta then CFlagDelta else 0);
 
     if AIncludeDelta then
     begin
@@ -13298,6 +15113,8 @@ begin
   LockData;
   try
     Clear;
+    var LDone := False;
+    try
 
     AStream.ReadBuffer(LMagic, SizeOf(LMagic));
     if LMagic <> CMagic then
@@ -13313,6 +15130,7 @@ begin
 
     // v4 부터 헤더에 flags·autoIncNext 존재(v2/v3 은 없음 — 델타 없음, autoinc=0 유지)
     LHasDelta := False;
+    LFlags := 0;
     LAutoInc := 0;
     if LVer >= 4 then
     begin
@@ -13322,25 +15140,41 @@ begin
     end;
 
     AStream.ReadBuffer(LFieldCnt, SizeOf(LFieldCnt));
+    // 필드 하나는 적어도 9바이트다(이름 길이 4, 타입 1, 크기 4)
+    if (LFieldCnt < 0) or (LFieldCnt > BytesLeft(AStream) div 9) then
+    begin
+      raise EDatabaseError.Create(SRes(@SDataDamaged, [LFieldCnt.ToString]));
+    end;
+
     SetLength(LSchema, LFieldCnt);
     for var I := 0 to LFieldCnt - 1 do
     begin
-      AStream.ReadBuffer(LSize, SizeOf(LSize));
-      SetLength(LBytes, LSize);
-      if LSize > 0 then
-      begin
-        AStream.ReadBuffer(LBytes[0], LSize);
-      end;
-
+      LBytes := ReadBytes(AStream);
       LSchema[I].Name := TEncoding.UTF8.GetString(LBytes);
       AStream.ReadBuffer(LType, 1);
+      if LType > Ord(High(TFieldType)) then
+      begin
+        raise EDatabaseError.Create(SRes(@SDataDamaged, [LSchema[I].Name]));
+      end;
+
       LSchema[I].DataType := TFieldType(LType);
       AStream.ReadBuffer(LSize, SizeOf(LSize));
+      if LSize < 0 then
+      begin
+        raise EDatabaseError.Create(SRes(@SDataDamaged, [LSchema[I].Name]));
+      end;
+
       LSchema[I].Size := LSize;
     end;
     SetSchema(LSchema);
 
     AStream.ReadBuffer(LRowCnt, SizeOf(LRowCnt));
+    // 셀 하나는 적어도 1바이트다
+    if (LRowCnt < 0) or (LRowCnt > 0) and ((LFieldCnt = 0) or (LRowCnt > BytesLeft(AStream) div LFieldCnt)) then
+    begin
+      raise EDatabaseError.Create(SRes(@SDataDamaged, [LRowCnt.ToString]));
+    end;
+
     if LHasDelta then
     begin
       // 브리프케이스 로드: AppendRow 우회 — 상태·스냅샷을 직접 재구성. 셀은 typed 직결(Store
@@ -13350,6 +15184,11 @@ begin
       begin
         var LStatusByte: Byte;
         AStream.ReadBuffer(LStatusByte, 1);
+        if LStatusByte > Ord(High(TUpdateStatus)) then
+        begin
+          raise EDatabaseError.Create(SRes(@SDataDamaged, [LStatusByte.ToString]));
+        end;
+
         var LNewRowIdx := FStore.AppendBlankRow;
         for var F := 0 to LFieldCnt - 1 do
         begin
@@ -13366,6 +15205,11 @@ begin
       begin
         var LRowIdx: Integer;
         AStream.ReadBuffer(LRowIdx, SizeOf(LRowIdx));
+        if (LRowIdx < 0) or (LRowIdx >= LRowCnt) then
+        begin
+          raise EDatabaseError.Create(SRes(@SDataDamaged, [LRowIdx.ToString]));
+        end;
+
         var LOrig: TMemoryRow;
         SetLength(LOrig, LFieldCnt);
         for var F := 0 to LFieldCnt - 1 do
@@ -13374,6 +15218,11 @@ begin
         end;
 
         FOriginal.AddOrSetValue(LRowIdx, LOrig);
+      end;
+
+      if (LFlags and CFlagChangesOnly) <> 0 then
+      begin
+        FStatusFilter := [usUnmodified, usModified, usInserted, usDeleted];   // 지운 행도 보인다
       end;
 
       RebuildView;
@@ -13406,7 +15255,10 @@ begin
     end;
 
     try
-      CheckUniqueRows;
+      if FStatusFilter = [] then
+      begin
+        CheckUniqueRows;   // 바뀐 행만 든 자료에는 같은 행이 두 번(고치기 전과 뒤) 있다
+      end;
     except
       ClearDataKeepFields;
       raise;
@@ -13419,6 +15271,14 @@ begin
     // 저널은 직렬화하지 않는다 — SavePoint 기준점 리셋
     FJournal.Clear;
     FNextSeq := 1;
+
+      LDone := True;
+    finally
+      if not LDone then
+      begin
+        Clear;   // 읽다 만 행을 남기지 않는다
+      end;
+    end;
 
     FStore.TrimExcess;   // 적재 완료 — 기하 성장 초과 용량 회수
   finally
@@ -13745,9 +15605,51 @@ begin
   if not (csDesigning in ComponentState) and (Length(SchemaDefs) = 0) and (FSchemaCollection.Count > 0) then
   begin
     CreateTable;
+  end
+  else
+  if (Length(SchemaDefs) = 0) and (lcPersistent in Fields.LifeCycles) then
+  begin
+    SetSchema(if FieldDefs.Count > 0 then SchemaOfDefs else SchemaOfFields);
   end;
 
   inherited;
+end;
+
+{ 코드가 FieldDefs 에 더한 정의 }
+function TMemoryDataSet.SchemaOfDefs: TArray<TMemoryFieldDef>;
+begin
+  Result := nil;
+  for var I := 0 to FieldDefs.Count - 1 do
+  begin
+    var LMade := TMemoryFieldDef.Make(FieldDefs[I].Name, FieldDefs[I].DataType, FieldDefs[I].Size);
+    LMade.Description := FieldDefs[I].Description;
+    Result := Result + [LMade];
+  end;
+end;
+
+procedure TMemoryDataSet.CreateDataSet;
+begin
+  CheckInactive;
+  if FieldDefs.Count > 0 then
+  begin
+    SetSchema(SchemaOfDefs);
+  end
+  else
+  if lcPersistent in Fields.LifeCycles then
+  begin
+    SetSchema(SchemaOfFields);
+  end
+  else
+  begin
+    CreateTable;
+  end;
+
+  Open;
+end;
+
+procedure TMemoryDataSet.EmptyDataSet;
+begin
+  InternalEmptyTable;
 end;
 
 procedure TMemoryDataSet.EmptyTable;
@@ -14054,7 +15956,7 @@ initialization
   //   TField 자손 클래스를 여기서 한 번에 등록해 Schema 컬렉션의 .dfm Active=True 왕복이 항상
   //   동작하게 한다(Data.DB.DefaultFieldClasses 매핑과 동일 — 미지원 타입은 제외).
   RegisterClasses([
-    TStringField, TWideStringField, TGuidField,
+    TAggregateField, TStringField, TWideStringField, TGuidField,
     TMemoField, TWideMemoField,
     TSmallintField, TIntegerField, TWordField, TByteField, TShortintField, TLongWordField, TAutoIncField, TLargeIntField,
     TFloatField, TSingleField,

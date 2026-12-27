@@ -130,6 +130,7 @@ Resourcestring
   SErrFailedToFetchReturningResult = 'Failed to fetch returning result';
   SLogParamValue              = 'Parameter "%s" value : "%s"';
   SFieldError                 = 'Field "%s" error: ';
+  SCircularDataSetField       = 'the dataset would show rows nested in its own';
   SInvalidVariant             = 'Invalid variant value';
   SNumberTooLong              = '%s has too many digits for a BCD value';
   SNotANumber                 = '"%s" is not a number';

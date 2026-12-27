@@ -26,6 +26,7 @@ type
   private
     FRows: TStrings;
     FFilling: Boolean;
+    FMaking: Boolean;
     procedure SetRows(AValue: TStrings);
     procedure RowsChanged(ASender: TObject);
     procedure FillFromRows;
@@ -44,11 +45,18 @@ type
       the schema while they have any; the table opens on them, made again when they changed (Delphi's and FPC's
       memory tables: Active makes the table from the definitions) }
     procedure InternalInitFieldDefs; override;
+    { rows came with fields of their own (a file, Data, another table's cursor): FieldDefs follow, or opening would
+      make an empty table from the old ones }
+    procedure SchemaChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     /// <summary>FieldDefs 로 테이블을 만든다(빈 행). 열 때 정의가 바뀌었으면 저절로 다시 만들므로 부르지 않아도 된다.</summary>
     procedure CreateTable;
+    /// <summary>빈 테이블을 만들어 연다(델파이의 이름). FieldDefs 가 비었으면 폼에 둔 필드(TField)로 만든다.</summary>
+    procedure CreateDataSet;
+    /// <summary>모든 행을 비운다(델파이의 이름). <see cref="EmptyTable"/> 과 같다.</summary>
+    procedure EmptyDataSet;
     /// <summary>모든 행을 비운다 — 필터·범위·마스터 연결로 가려진 행도. 열린 채로 남고 필드·인덱스·정렬·필터는 그대로다.</summary>
     /// <remarks>변경 기록도 비운다: 지운 행이 변경으로 남지 않고 되돌릴 수 없다. 되돌리거나 지운 것으로 기록하려면
     ///   행마다 <c>Delete</c> 한다. 자동 증가 번호는 이어진다. <see cref="Rows"/> 는 남아, 빈 채로 닫았다 열면 다시 찬다.</remarks>
@@ -105,6 +113,8 @@ type
     property AfterCancel;
     property BeforeDelete;
     property AfterDelete;
+    property BeforeRefresh;
+    property AfterRefresh;
     property BeforeScroll;
     property AfterScroll;
     property OnDeleteError;
@@ -156,7 +166,7 @@ end;
 procedure TMemTable.DoAfterOpen;
 begin
   { 처음 열 때 비어 있으면 Rows 로 채운다(폼 파일에서 읽은 행). 이미 데이터가 있으면(코드로 넣은 것) 그대로. }
-  if (StoredRowCount = 0) and (FRows.Count > 0) then
+  if OwnsData and (StoredRowCount = 0) and (FRows.Count > 0) then
   begin
     FillFromRows;
     First;
@@ -207,7 +217,13 @@ procedure TMemTable.MakeTable(const ADefs: TArray<TMemoryFieldDef>);
 begin
   var KeptIndex := IndexName;
   var KeptFields := IndexFieldNames;
-  SetSchema(ADefs);
+  FMaking := True;
+  try
+    SetSchema(ADefs);
+  finally
+    FMaking := False;
+  end;
+
   if KeptIndex <> '' then
     IndexName := KeptIndex
   else
@@ -269,8 +285,34 @@ begin
     var Defs := SchemaOfFieldDefs;
     if not SchemaIsCurrent(Defs) then
       MakeTable(Defs);
-  end;
+  end
+  else if Length(SchemaDefs) = 0 then
+    { no definitions: the fields on the form say what the table is }
+    MakeTable(SchemaOfFields);
   inherited;
+end;
+
+procedure TMemTable.SchemaChanged;
+begin
+  if not FMaking then
+  begin
+    inherited InternalInitFieldDefs;
+  end;
+end;
+
+procedure TMemTable.CreateDataSet;
+begin
+  CheckInactive;
+  if FieldDefs.Count > 0 then
+    CreateTable
+  else
+    MakeTable(SchemaOfFields);
+  Open;
+end;
+
+procedure TMemTable.EmptyDataSet;
+begin
+  InternalEmptyTable;
 end;
 
 procedure TMemTable.FillFromRows;
