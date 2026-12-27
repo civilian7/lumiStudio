@@ -559,6 +559,8 @@ type
     FState: TButtonState;
     /// <summary>지금 모습을 델파이의 <see cref="TButtonState"/> 로 준다.</summary>
     function  CurrentState: TButtonState;
+    { what PreferredWidth adds on each side of a caption beside its picture: DrawTextRect keeps it free }
+    function  CaptionPadding: Integer; virtual;
     function  AcceptsActionPicture: Boolean; override;
     /// <summary>그림 하나를 (AX, AY)에 그린다 — AKind: 1 Images, 2 IconName(AIcon), 3 Glyph.</summary>
     procedure DrawSpeedImage(AKind: Integer; AIcon: TSvgIcon; AX, AY, AIconPx: Integer; AFg: TColor);
@@ -1601,6 +1603,15 @@ begin
   Result := FCaption;
 end;
 
+const
+  { what DrawTextRect keeps free on each side of a caption beside its picture (its own pixels, no zoom) }
+  SPEED_TEXT_PADDING = 4;
+
+function TCustomSpeedButton.CaptionPadding: Integer;
+begin
+  Result := SPEED_TEXT_PADDING;
+end;
+
 function TCustomSpeedButton.PreferredWidth: Integer;
 const
   CPadH = 6;      { Paint 와 같은 값 — 여기서 어긋나면 잰 폭이 그리는 폭과 달라진다 }
@@ -1654,7 +1665,7 @@ begin
       end
       else
       begin
-        Inc(LWidth, LCanvas.TextWidth(LCaption));
+        Inc(LWidth, LCanvas.TextWidth(LCaption) + 2 * CaptionPadding);
       end;
     end;
 
@@ -1793,7 +1804,7 @@ begin
       ipRight:
         begin
           { 캡션 바로 뒤에 그림 — 캡션이 넘치면 그림은 오른쪽 끝에 두고 캡션을 줄인다 }
-          var LImageX := Min(LX + D2D.TextWidth(FCaption) + LGap, Width - Sc(CPadH) - LImageWidth);
+          var LImageX := Min(LX + D2D.TextWidth(FCaption) + 2 * SPEED_TEXT_PADDING + LGap, Width - Sc(CPadH) - LImageWidth);
           LImageX := Max(LImageX, LX);
           LTextRect := Rect(LX, 0, if LImageKind <> 0 then LImageX - LGap else Width - Sc(CPadH), Height);
 
@@ -1832,7 +1843,7 @@ begin
     if LTextDraw then
     begin
       { 옆으로 놓인 캡션은 기본 안쪽 여백(4px) 그대로다. 위아래로 놓일 때만 여백 없이 가운데에 맞춘다 }
-      D2D.DrawTextRect(LTextRect, FCaption, LTextAlign, LTextCol, 1.0, if FIconPosition = ipTop then 0 else 4);
+      D2D.DrawTextRect(LTextRect, FCaption, LTextAlign, LTextCol, 1.0, if FIconPosition = ipTop then 0 else SPEED_TEXT_PADDING);
     end;
   end;
 

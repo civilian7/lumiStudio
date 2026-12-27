@@ -58,6 +58,7 @@ type
     procedure SetToolIcon(const AValue: string);
     procedure ShowDropdown;
   protected
+    function  CaptionPadding: Integer; override;
     procedure DoClick; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     function  ImageSource: TImageList; override;
@@ -106,6 +107,12 @@ begin
   FKind := tbkButton;
   Width := 28;
   Height := 24;
+end;
+
+{ its content is drawn in the middle: the padding is in the margins PreferredWidth counts, and CPictureCaptionRoom }
+function TToolButton.CaptionPadding: Integer;
+begin
+  Result := 0;
 end;
 
 function TToolButton.DropWidth: Integer;
