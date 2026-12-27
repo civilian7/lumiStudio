@@ -2629,7 +2629,7 @@ begin
     Names := Names + [Package.Name];
   end;
   for var Package in AddedPackages do
-    if not string.Join(',', Names).Contains(Package.Name) then
+    if not NameIn(Package.Name, Names) then
       Others := Others + [Package];
   AddedPackages := Others + Added.Packages;
 
