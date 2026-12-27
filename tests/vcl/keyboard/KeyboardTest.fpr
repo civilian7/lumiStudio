@@ -12,7 +12,7 @@ uses
   CellEditorKeyTests,
   SearchTagKeyTests,
   FormKeyTests,
-  ComboKeyTests;
+  PopupKeyTests;
 {$ENDREGION}
 
 begin

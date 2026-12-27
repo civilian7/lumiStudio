@@ -28,6 +28,7 @@ uses
   Vcl.Labels,
   Vcl.NumberEdit,
   Vcl.DbNumberEdit,
+  Vcl.PopupControl,
   Vcl.UIAProvider;
 {$ENDREGION}
 
@@ -824,7 +825,7 @@ procedure TNumberEditTests.Calculator_InAWindowOfItsOwn;
 var
   Apart, Left: Boolean;
 
-  { the keys go where the focus is: to the calculator's window }
+  { the keyboard stays in the box: what is typed on goes to the calculator from there }
   function Calculated(const AKeys: string; ALast: Word = 0): string;
   begin
     Apart := False;
@@ -832,8 +833,8 @@ var
     TThread.ForceQueue(nil,
       procedure
       begin
-        var Window := GetFocus;
-        Apart := FEdit.CalculatorOpen and (Window <> FHost.Handle);
+        var Window := FEdit.Handle;
+        Apart := FEdit.CalculatorOpen and not PopupControlsShownInside;
         for var Letter in AKeys do
           SendMessage(Window, WM_CHAR, Ord(Letter), 1);
         if ALast <> 0 then

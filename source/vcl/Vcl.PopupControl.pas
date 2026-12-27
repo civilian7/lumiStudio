@@ -38,6 +38,18 @@ type
     FAnchorHeight: Integer;
     FContent: TWinControl;
     FOpener: TControl;
+    FFocusStays: Boolean;
+    FOnTake: TProc;
+    { 오버레이로 뜬 창과, 뜨기 전에 그 창에서 포커스를 갖고 있던 컨트롤 }
+    FHost: Vcl.Base.Controls.TWinControl;
+    FFocusBefore: Vcl.Base.Controls.TControl;
+    /// <summary>포커스가 이 팝업 안에 있거나 아무 데도 없으면 연 컨트롤에 돌려준다.</summary>
+    procedure GiveFocusBack;
+    /// <summary>연 창의 포커스가 팝업도 연 컨트롤도 아닌 곳으로 갔는가 — 그러면 팝업을 닫고 그대로 둔다.</summary>
+    function  FocusWentOn: Boolean;
+    procedure SetOpener(AValue: TControl);
+    /// <summary>연 창의 포커스 자리를 적어 둔다. 그 컨트롤이 사라지면 놓는다.</summary>
+    procedure KeepFocusBefore(AHost: Vcl.Base.Controls.TWinControl);
     /// <summary>연 컨트롤의 창 안에 오버레이로 띄운다(들어가면). 못 띄우면 False — 제 창으로 띄운다.</summary>
     function ShowInsideOpener(AX, AY: Integer): Boolean;
     /// <summary>오버레이로 뜬 동안의 루프 — 닫힐 때까지. 포커스는 연 창의 것을 쓰고 닫힐 때 돌려준다.</summary>
@@ -45,8 +57,11 @@ type
 
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure WMActivate(var AMsg: TWMActivate); message WM_ACTIVATE;
+    procedure WMMouseActivate(var AMsg: TWMMouseActivate); message WM_MOUSEACTIVATE;
+    procedure WMSysChar(var AMsg: TWMKey); message WM_SYSCHAR;
   protected
     procedure CreateParams(var AParams: TCreateParams); override;
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     /// <summary>팝업을 열기 전 포그라운드였던 창에 활성화를 돌려준다.</summary>
     /// <param name="APrevWnd">돌려줄 창 핸들. 0이거나 이미 사라졌으면 아무것도 하지 않는다.</param>
     procedure RestoreForeground(APrevWnd: HWND);
@@ -90,6 +105,13 @@ type
     ///   팝업을 닫습니다.
     /// </summary>
     procedure ClosePopup;
+    /// <summary>닫고 곧바로 숨긴다. 포커스가 이 안에 있었으면 연 컨트롤로 돌아간다.</summary>
+    procedure CloseAtOnce;
+    /// <summary>안에 칸이 더 있으면 Tab 은 그 사이를 돌고, 끝에서는 팝업을 닫고 연 컨트롤의 다음 칸으로 간다.</summary>
+    function KeepsTab: Boolean; override;
+    function TabPastEnd(ABackwards: Boolean): Boolean; override;
+    /// <summary>골라 둔 것을 넣고(<see cref="OnTake"/>) 닫는다. 연 컨트롤을 모르는 팝업은 그대로 둔다.</summary>
+    function LeaveByKey: Boolean; override;
     /// <summary>
     ///   화면 좌표에 팝업을 표시합니다. 모달 루프로 동작합니다.
     /// </summary>
@@ -100,7 +122,14 @@ type
     ///   연 컨트롤(콤보·날짜 칸·색 단추). 있으면 그 컨트롤의 창 안에 오버레이로 띄운다(GPUI 처럼 창 없이) —
     ///   활성화가 옮겨 가지 않는다. 없으면 포그라운드 폼 안에. 창에 들어가지 않으면 전처럼 제 창으로.
     /// </summary>
-    property Opener: TControl read FOpener write FOpener;
+    property Opener: TControl read FOpener write SetOpener;
+    /// <summary>
+    ///   키보드가 연 컨트롤에 남는 팝업(콤보의 목록, 숫자 칸의 계산기). 제 창으로 떠도 활성화를 가져가지 않는다 —
+    ///   가져가면 이어 친 글자가 칸이 아니라 팝업으로 간다.
+    /// </summary>
+    property FocusStays: Boolean read FFocusStays write FFocusStays;
+    /// <summary>Tab 이나 Alt+글자로 떠날 때 부른다 — 안에서 키로 골라 둔 것이 있으면 Enter 처럼 넣는다.</summary>
+    property OnTake: TProc read FOnTake write FOnTake;
     /// <summary>닫기로 했지만 <c>ShowAt</c> 이 아직 돌아오지 않은 동안 참.</summary>
     property Closing: Boolean read FClosing;
     /// <summary>오버레이로 떠 있을 때 바깥을 누르면 닫는다(그 누름은 아래 컨트롤로 가지 않는다).</summary>
@@ -141,6 +170,12 @@ procedure CloseUnrelatedPopups(AFrom: TControl);
 ///   팝업이 활성 창이 되지 못해도(앞으로 못 나옴) 바깥 누름으로 닫히게 하는 마우스 훅의 판단.
 /// </summary>
 function ClosePopupsOnPress(AHit: HWND): Boolean;
+
+/// <summary>
+///   폼이 활성화를 <paramref name="ATo"/> 창에 넘길 때, 활성화 없이 떠 있던 팝업(<see cref="TPopupControl.FocusStays"/>)을
+///   닫습니다. 닫은 것이 있으면 True.
+/// </summary>
+function ClosePopupsOnDeactivate(ATo: HWND): Boolean;
 
 var
   /// <summary>
@@ -196,19 +231,23 @@ begin
       Continue;
     end;
 
-    LPopup.ClosePopup;
-
-    { 주의: 곧바로 숨긴다 — FClosing 만 세우면 루프가 끝날 때까지(= 새 팝업이 닫힐 때까지) 화면에 남는다.
-      VCL 의 Visible 은 건드리지 않는다: 루프는 FClosing 을 보고 나가고, 정리는 ShowAt 의 finally 가 한다. }
-    if LPopup.ShownInside then
-    begin
-      LPopup.Hide;
-    end
-    else if LPopup.HandleAllocated then
-    begin
-      ShowWindow(LPopup.Handle, SW_HIDE);
-    end;
+    { 주의: 곧바로 숨긴다 — FClosing 만 세우면 루프가 끝날 때까지(= 새 팝업이 닫힐 때까지) 화면에 남는다. }
+    LPopup.CloseAtOnce;
   end;
+end;
+
+function ClosePopupsOnDeactivate(ATo: HWND): Boolean;
+begin
+  Result := False;
+  for var LPopup in GOpenPopups do
+    if LPopup.FocusStays and not LPopup.ShownInside and not LPopup.Closing and
+      not (LPopup.HandleAllocated and (LPopup.Handle = ATo)) then
+    begin
+      LPopup.CloseAtOnce;
+      { 활성화 메시지는 보낸 것이라 기다리는 루프를 깨우지 않을 수 있다 }
+      PostMessage(LPopup.Handle, WM_NULL, 0, 0);
+      Result := True;
+    end;
 end;
 
 function ClosePopupsOnPress(AHit: HWND): Boolean;
@@ -342,11 +381,184 @@ begin
   FClosing := True;
 end;
 
+procedure TPopupControl.CloseAtOnce;
+begin
+  ClosePopup;
+
+  { VCL 의 Visible 은 건드리지 않는다: 루프는 FClosing 을 보고 나가고, 정리는 ShowAt 의 finally 가 한다. }
+  if ShownInside then
+  begin
+    GiveFocusBack;
+    Hide;
+  end
+  else
+  if HandleAllocated then
+  begin
+    ShowWindow(Handle, SW_HIDE);
+  end;
+end;
+
+procedure TPopupControl.KeepFocusBefore(AHost: Vcl.Base.Controls.TWinControl);
+begin
+  FHost := AHost;
+  if Assigned(FHost) then
+  begin
+    FHost.FreeNotification(Self);
+  end;
+
+  FFocusBefore := if Assigned(AHost) then AHost.FocusedControl else nil;
+  if Assigned(FFocusBefore) then
+  begin
+    FFocusBefore.FreeNotification(Self);
+  end;
+end;
+
+procedure TPopupControl.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+
+  if AOperation = opRemove then
+  begin
+    if AComponent = FFocusBefore then
+    begin
+      FFocusBefore := nil;
+    end;
+
+    if AComponent = FHost then
+    begin
+      FHost := nil;
+    end;
+
+    if AComponent = FOpener then
+    begin
+      FOpener := nil;
+    end;
+  end;
+end;
+
+procedure TPopupControl.SetOpener(AValue: TControl);
+begin
+  FOpener := AValue;
+  if Assigned(FOpener) then
+  begin
+    FOpener.FreeNotification(Self);
+  end;
+end;
+
+procedure TPopupControl.GiveFocusBack;
+begin
+  if not Assigned(FHost) or not Assigned(FFocusBefore) then
+  begin
+    Exit;
+  end;
+
+  var LFocused := FHost.FocusedControl;
+  if (not Assigned(LFocused) or HoldsControl(LFocused)) and
+    not (csDestroying in FFocusBefore.ComponentState) and FFocusBefore.CanFocus then
+  begin
+    FFocusBefore.SetFocus;
+  end;
+end;
+
+function TPopupControl.FocusWentOn: Boolean;
+begin
+  Result := False;
+  if not Assigned(FHost) or not Assigned(FFocusBefore) then
+  begin
+    Exit;
+  end;
+
+  var LFocused := FHost.FocusedControl;
+  Result := Assigned(LFocused) and (LFocused <> FFocusBefore) and not HoldsControl(LFocused) and
+    not (Assigned(FOpener) and FOpener.HoldsControl(LFocused));
+
+  { 이 팝업 안의 콤보가 연 목록처럼, 위에 뜬 다른 팝업에 있는 것은 떠난 것이 아니다 }
+  if Result then
+    for var LPopup in GOpenPopups do
+      if (LPopup <> Self) and LPopup.HoldsControl(LFocused) then
+        Exit(False);
+end;
+
+function TPopupControl.KeepsTab: Boolean;
+begin
+  Result := True;
+end;
+
+function TPopupControl.LeaveByKey: Boolean;
+begin
+  Result := True;
+  if FClosing or not Assigned(FOpener) then
+  begin
+    Exit;
+  end;
+
+  if Assigned(FOnTake) then
+  begin
+    FOnTake();
+  end;
+
+  CloseAtOnce;
+end;
+
+function TPopupControl.TabPastEnd(ABackwards: Boolean): Boolean;
+begin
+  Result := False;
+  if not Assigned(FOpener) then
+  begin
+    Exit;
+  end;
+
+  { 연 컨트롤에게 그 Tab 을 다시 준다 — 다음 칸이 어디인지는 그것이 안다(그리드의 편집기는 옆 셀로 간다).
+    주의: 보내지 않고 부친다. 이 팝업의 루프가 끝난 뒤에 와야 연 컨트롤이 닫힌 상태에서 받는다. }
+  var LWindow := FOpener.WindowControl;
+  LeaveByKey;
+  if Assigned(LWindow) and (LWindow.Handle <> 0) then
+  begin
+    PostMessage(LWindow.Handle, WM_KEYDOWN, VK_TAB, 1);
+  end;
+  Result := True;
+end;
+
+procedure TPopupControl.WMSysChar(var AMsg: TWMKey);
+begin
+  { 제 창으로 뜬 팝업의 Alt+글자는 연 폼의 라벨·단추 글쇠다 }
+  if not ShownInside and Assigned(FOpener) and (AMsg.CharCode > Ord(' ')) then
+  begin
+    var LWindow := FOpener.WindowControl;
+    if Assigned(LWindow) and (LWindow <> Self) and (LWindow.Handle <> 0) then
+    begin
+      LeaveByKey;
+      PostMessage(LWindow.Handle, WM_SYSCHAR, AMsg.CharCode, AMsg.KeyData);
+      AMsg.Result := 0;
+
+      Exit;
+    end;
+  end;
+
+  inherited;
+end;
+
+procedure TPopupControl.WMMouseActivate(var AMsg: TWMMouseActivate);
+begin
+  if FFocusStays then
+  begin
+    AMsg.Result := MA_NOACTIVATE;
+
+    Exit;
+  end;
+
+  inherited;
+end;
+
 procedure TPopupControl.CreateParams(var AParams: TCreateParams);
 begin
   inherited;
   AParams.Style := WS_POPUP;
   AParams.ExStyle := WS_EX_TOOLWINDOW or WS_EX_TOPMOST;
+  if FFocusStays then
+  begin
+    AParams.ExStyle := AParams.ExStyle or WS_EX_NOACTIVATE;
+  end;
 end;
 
 procedure TPopupControl.ShowAt(AX, AY: Integer);
@@ -411,6 +623,8 @@ begin
     창일 수 있다. 돌려주지 않으면 드롭다운을 고른 뒤 메뉴가 죽은 채로 남는다. }
   var LPrevForeground := GetForegroundWindow;
   AttachPopupOwner(Self, LPrevForeground);
+  KeepFocusBefore(if Assigned(FOpener) then FOpener.WindowControl else nil);
+  ShowActivated := not FFocusStays;
 
   { 등장 페이드 — 툭 튀어나오지 않게. 보이기 전에 투명하게 만들어 두어야 첫 프레임이
     번쩍이지 않는다. }
@@ -418,9 +632,15 @@ begin
   Show;
   FadeInPopupRun(Self);
 
-  SetForegroundWindow(Handle);
+  if not FFocusStays then
+  begin
+    SetForegroundWindow(Handle);
+  end;
 
   { 콘텐츠 컨트롤에 키보드 포커스 전달 }
+  if FFocusStays then
+    { 키보드는 연 컨트롤에 남는다 }
+  else
   if (FContent <> nil) and FContent.TabStop and FContent.CanFocus then
     FContent.SetFocus
   else
@@ -439,7 +659,7 @@ begin
     while Visible and not FClosing do
     begin
       Application.HandleMessage;
-      if Application.Terminated then
+      if Application.Terminated or FocusWentOn then
         Break;
     end;
   finally
@@ -450,7 +670,9 @@ begin
     if not (csDestroying in ComponentState) then
       Hide;
 
-    RestoreForeground(LPrevForeground);
+    { 활성화를 가져온 적이 없으면 돌려줄 것도 없다 }
+    if not FFocusStays then
+      RestoreForeground(LPrevForeground);
   end;
 end;
 
@@ -494,8 +716,7 @@ end;
 
 procedure TPopupControl.RunInside;
 begin
-  var LHost := WindowControl;
-  var LFocusBefore := if Assigned(LHost) then LHost.FocusedControl else nil;
+  KeepFocusBefore(WindowControl);
   Inc(GPopupControlCount);
   RegisterOpenPopup(Self, False);
   try
@@ -505,17 +726,16 @@ begin
     while ShownInside and not FClosing do
     begin
       Application.HandleMessage;
-      if Application.Terminated then
+      if Application.Terminated or FocusWentOn then
         Break;
     end;
   finally
     Dec(GPopupControlCount);
     UnregisterOpenPopup(Self);
+    { 포커스가 아직 여기 있으면 연 컨트롤에 돌려준다. 이미 다른 칸으로 갔으면(Tab) 그대로 둔다 }
+    GiveFocusBack;
     if not (csDestroying in ComponentState) then
       Hide;
-    { 포커스를 연 컨트롤에 돌려준다 }
-    if Assigned(LFocusBefore) and not (csDestroying in LFocusBefore.ComponentState) and LFocusBefore.CanFocus then
-      LFocusBefore.SetFocus;
   end;
 end;
 

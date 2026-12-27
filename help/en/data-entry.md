@@ -96,6 +96,8 @@ The field gets Enter and Esc first. When it has no use for them, they go to the 
 
 When Enter or Alt+letter presses the default button, the field being typed into is finished before `OnClick`: blanks are trimmed, `raClamp` brings a number into its range, and a data control writes to its field. The focus stays, so there is no `OnExit`. A Save on a toolbar or a shortcut calls `FinishFocusedEdit` itself and does not save when it returns False.
 
+Tab, Shift+Tab or Alt+letter while a combo box's list, a calendar or a calculator is open takes what was chosen, as Enter does, closes it and goes on to that field. A calendar that was not moved and a calculator in which nothing was pressed do not change the value. When the result does not fit the box, the calculator stays open.
+
 On a form with `EnterMovesFocus`, Enter moves on from check boxes and radio buttons too, and a radio group counts as one field. Holding Enter down does not press a button again and again.
 
 ## A grid combo that commits when you pick

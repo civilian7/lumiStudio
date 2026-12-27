@@ -10795,6 +10795,15 @@ end;
 
 procedure TCustomGrid.EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
+  { 열린 목록을 둔 채 Tab: 목록부터 Enter 처럼 마치고, 칸을 확정하고 옮긴다. }
+  if (Key = VK_TAB) and EditorHasPopup and (Sender is Vcl.Base.Controls.TControl) and
+    not Vcl.Base.Controls.TControl(Sender).LeaveByKey then
+  begin
+    Key := 0;
+
+    Exit;
+  end;
+
   { 주의: 팝업이 열려 있으면 Enter·Esc 는 그 목록의 것이다. Key 를 건드리지 않고 넘겨
     편집기가 처리하게 둔다 — 여기서 삼키면 목록에서 아무것도 고를 수 없다. }
   if EditorHasPopup then

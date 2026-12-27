@@ -16,11 +16,19 @@ uses
   Vcl.WinControls,
   Vcl.Controls,
   Vcl.Buttons,
+  Vcl.Timers,
+  Vcl.PopupControl,
   Vcl.Forms;
 {$ENDREGION}
 
 type
   TKeyTestCase = class(TTestCase)
+  private
+    FTimer: TTimer;
+    FSteps: TArray<string>;
+    FStep: Integer;
+    procedure NextStep(Sender: TObject);
+    procedure HoldShift(ADown: Boolean);
   protected
     Form: TCustomForm;
     { made before the fields: they are asked for Enter and Esc first, as in many forms }
@@ -28,6 +36,7 @@ type
     Oks, Cancels, Changes: Integer;
     { what OK found, when a test asks }
     WhenOk: TProc;
+    WhenLast: TProc;
     procedure CountOk(Sender: TObject);
     procedure CountCancel(Sender: TObject);
     procedure CountChange(Sender: TObject);
@@ -40,6 +49,9 @@ type
     { characters, each with its key where it is a digit }
     procedure Say(const AText: string);
     procedure Pump;
+    // keys one at a time from a timer, for what runs a loop of its own while it is open (a list, a calendar):
+    // 'le{DOWN}{TAB}', '{SHIFT+TAB}', '{ALT+N}'. ABeforeLast is called before the last one
+    procedure Drive(const AKeys: string; const ABeforeLast: TProc = nil);
     procedure SetUp; override;
     procedure TearDown; override;
     procedure RunBare; override;
@@ -118,6 +130,90 @@ end;
 procedure TKeyTestCase.Pump;
 begin
   Application.ProcessMessages;
+end;
+
+procedure TKeyTestCase.Drive(const AKeys: string; const ABeforeLast: TProc);
+begin
+  FSteps := nil;
+  var I := 1;
+  while I <= Length(AKeys) do
+  begin
+    var Ends := I;
+    if AKeys[I] = '{' then
+      Ends := Pos('}', AKeys, I);
+    FSteps := FSteps + [Copy(AKeys, I, Ends - I + 1)];
+    I := Ends + 1;
+  end;
+  FStep := 0;
+  WhenLast := ABeforeLast;
+  FTimer := TTimer.Create(nil);
+  try
+    FTimer.Interval := 30;
+    FTimer.OnTimer := NextStep;
+    FTimer.Enabled := True;
+    while FTimer.Enabled do
+    begin
+      Pump;
+      Sleep(5);
+    end;
+  finally
+    FreeAndNil(FTimer);
+    WhenLast := nil;
+    HoldShift(False);
+  end;
+  AssertFalse('what was open is closed by the keys', FStep >= 100);
+end;
+
+procedure TKeyTestCase.HoldShift(ADown: Boolean);
+begin
+  { this thread's own key state: nothing is typed anywhere }
+  var State: TKeyboardState;
+  GetKeyboardState(State);
+  State[VK_SHIFT] := if ADown then $80 else 0;
+  SetKeyboardState(State);
+end;
+
+procedure TKeyTestCase.NextStep(Sender: TObject);
+const
+  NAMES: array[0..9] of string = ('TAB', 'SHIFT+TAB', 'ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'F4', 'CTRL+ENTER');
+  CODES: array[0..9] of Word = (VK_TAB, VK_TAB, VK_RETURN, VK_ESCAPE, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_F4, VK_RETURN);
+begin
+  Inc(FStep);
+  if FStep > Length(FSteps) then
+  begin
+    { a few beats for what was posted, then until everything is closed }
+    if (FStep > Length(FSteps) + 3) and (not HasActivePopupControl or (FStep >= 100)) then
+    begin
+      FTimer.Enabled := False;
+      CloseUnrelatedPopups(nil);
+    end;
+    Exit;
+  end;
+  if (FStep = Length(FSteps)) and Assigned(WhenLast) then
+    WhenLast();
+  var Target := GetFocus;
+  if Target = 0 then
+    Target := Form.Handle;
+  var Step := FSteps[FStep - 1];
+  if Step[1] <> '{' then
+  begin
+    PostMessage(Target, WM_CHAR, Ord(Step[1]), FIRST_DOWN);
+    Exit;
+  end;
+  Step := Copy(Step, 2, Length(Step) - 2);
+  if Pos('ALT+', Step) = 1 then
+  begin
+    PostMessage(Target, WM_SYSCHAR, Ord(Step[5]), FIRST_DOWN);
+    Exit;
+  end;
+  HoldShift(Pos('SHIFT+', Step) = 1);
+  for var I := 0 to High(NAMES) do
+    if NAMES[I] = Step then
+    begin
+      PostMessage(Target, WM_KEYDOWN, CODES[I], FIRST_DOWN);
+      if CODES[I] = VK_RETURN then
+        PostMessage(Target, WM_CHAR, 13, FIRST_DOWN);
+    end;
 end;
 
 procedure TKeyTestCase.Hold(AKey: Word; ARepeats: Integer);

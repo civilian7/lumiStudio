@@ -85,6 +85,7 @@ type
     procedure Deactivate;
     /// <summary>드롭다운 목록이 열려 있으면 <c>True</c>를 반환한다.</summary>
     function  IsModalActive: Boolean;
+    function LeaveByKey: Boolean; override;
 
     /// <summary>목록에 있는 값만 받을지 여부.</summary>
     /// <remarks>
@@ -426,6 +427,17 @@ begin
 
   Key := 0;
   QueueCommit(True);
+end;
+
+function TGridComboInplaceEdit.LeaveByKey: Boolean;
+begin
+  { 그 키가 확정까지 한다 — 「골랐다」 쪽이 한 번 더 확정하지 않는다 }
+  FEnterPicking := True;
+  try
+    Result := inherited LeaveByKey;
+  finally
+    FEnterPicking := False;
+  end;
 end;
 
 procedure TGridComboInplaceEdit.QueueCommit(AByEnter: Boolean);

@@ -587,6 +587,9 @@ type
     ///   소멸 도중 클로저가 해제된 Self 를 참조하지 않도록 콜백을 먼저 nil 로 설정합니다.
     /// </summary>
     procedure CloseDropdown; override;
+    function LeaveByKey: Boolean; override;
+    /// <summary>목록이 열려 있으면 Enter 처럼 마친다(Alt+글자로 누른 단추). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
 
     /// <summary>
     ///   타이핑 시 목록 자동 필터링
@@ -1473,7 +1476,7 @@ end;
 
 function TCustomComboBox.ListOpen: Boolean;
 begin
-  Result := Assigned(FListBox) and Assigned(FListBox.Parent);
+  Result := Assigned(FListBox) and IsDropdownOpen;
 end;
 
 procedure TCustomComboBox.CMWantSpecialKey(var AMsg: TWMKey);
@@ -2345,6 +2348,26 @@ begin
   begin
     ListCancel(FListBox);
   end;
+end;
+
+function TCustomComboBox.LeaveByKey: Boolean;
+begin
+  if ListOpen then
+  begin
+    TakeListByKey;
+  end;
+
+  Result := inherited LeaveByKey;
+end;
+
+function TCustomComboBox.FinishEdit: Boolean;
+begin
+  if ListOpen then
+  begin
+    LeaveByKey;
+  end;
+
+  Result := inherited FinishEdit;
 end;
 
 procedure TCustomComboBox.ListCancel(ASender: TObject);

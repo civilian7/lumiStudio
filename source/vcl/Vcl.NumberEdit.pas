@@ -133,6 +133,8 @@ type
     FRounding: TDecimalRounding;
     FRuleError: string;         { 우리가 ErrorText 에 적은 것 }
     FShowCalculator: Boolean;
+    { 이번에 연 계산기에서 무엇이든 눌렀는가 — 아니면 떠날 때 넣을 것이 없다(빈 칸이 0 이 되지 않는다) }
+    FCalculatorUsed: Boolean;
     FShowSpinButtons: Boolean;
     FStandingText: string;      { 마지막으로 받아들인 글 }
     FSuffix: string;
@@ -159,6 +161,7 @@ type
     procedure ApplyTyped(AChar: Char);
     procedure ClearRuleError;
     procedure CloseCalculator;
+    procedure CalculatorChanged(ASender: TObject);
     procedure Reformat;
     { 값은 그대로 두고 글의 꼴만 바꾼다 — 알리지 않고 실행 취소에도 남기지 않는다 }
     procedure Relabel(const AText: string);
@@ -352,6 +355,8 @@ type
   public
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
+    /// <summary>열린 계산기에서 친 것은 Enter 처럼 셈해 넣고 닫는다. 이 칸에 담기지 않는 값이면 머문다.</summary>
+    function LeaveByKey: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -1792,8 +1797,37 @@ end;
 
 function TCustomNumberEdit.FinishEdit: Boolean;
 begin
-  FinishInput;
-  Result := inherited FinishEdit;
+  Result := LeaveByKey;
+  if Result then
+  begin
+    FinishInput;
+    Result := inherited FinishEdit;
+  end;
+end;
+
+function TCustomNumberEdit.LeaveByKey: Boolean;
+begin
+  if CalculatorOpen then
+  begin
+    var LPopup := FCalculator.Parent as TPopupControl;
+    if FCalculatorUsed then
+    begin
+      FCalculator.TypeKey(#13);
+      if not LPopup.Closing then
+      begin
+        Exit(False);
+      end;
+    end;
+
+    LPopup.CloseAtOnce;
+  end;
+
+  Result := inherited LeaveByKey;
+end;
+
+procedure TCustomNumberEdit.CalculatorChanged(ASender: TObject);
+begin
+  FCalculatorUsed := True;
 end;
 
 procedure TCustomNumberEdit.DoExit;
@@ -2404,6 +2438,8 @@ begin
 
   var LContent: IDropdownContent := FCalculator;
   LContent.SetDropdownHost(Self);
+  FCalculatorUsed := False;
+  FCalculator.OnValueChanged := CalculatorChanged;
 
   { ShowAt 은 닫힐 때까지 메시지를 돌린다. 그동안 폼이 닫혀 이 컨트롤이 사라질 수 있다. }
   var LAlive := FAlive;
@@ -2418,6 +2454,7 @@ begin
 
     LPopup.AnchorHeight := Height;
     LPopup.Opener := Self;
+    LPopup.FocusStays := True;
 
     var LPoint := ClientToScreen(Point(0, Height));
     LPopup.ShowAt(LPoint.X, LPoint.Y);

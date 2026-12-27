@@ -4059,7 +4059,7 @@ begin
   end;
 
   { 라벨·단추의 글쇠(&S) }
-  if (AMessage.CharCode > Ord(' ')) and TellAccelerator(AMessage.CharCode) then
+  if (AMessage.CharCode > Ord(' ')) and (not LeaveFocusByKey or TellAccelerator(AMessage.CharCode)) then
   begin
     AMessage.Result := 0;
     Exit;
@@ -4519,16 +4519,19 @@ end;
 procedure TFramelessForm.WMActivate(var AMessage: TWMActivate);
 begin
   inherited;
+  var LPopupOpen := HasActivePopup or HasActivePopupControl or HasActiveModalDialog;
+  { 포커스를 이 창에 둔 채 뜬 목록은 활성화가 다른 창으로 가면 닫는다 }
+  if (AMessage.Active = WA_INACTIVE) and ClosePopupsOnDeactivate(AMessage.ActiveWindow) then
+    LPopupOpen := False;
   if FCaptionBar <> nil then
   begin
-    if (AMessage.Active = WA_INACTIVE) and (HasActivePopup or HasActivePopupControl or HasActiveModalDialog) then
+    if (AMessage.Active = WA_INACTIVE) and LPopupOpen then
       Exit;
     FCaptionBar.Active := AMessage.Active <> WA_INACTIVE;
   end;
 
   { 테두리도 따라간다 — 캡션만 바뀌면 캡션이 가려진 창은 어느 쪽이 활성인지 알 수 없다 }
-  var LInactive := (AMessage.Active = WA_INACTIVE)
-    and not (HasActivePopup or HasActivePopupControl or HasActiveModalDialog);
+  var LInactive := (AMessage.Active = WA_INACTIVE) and not LPopupOpen;
   if LInactive <> FWindowInactive then
   begin
     FWindowInactive := LInactive;

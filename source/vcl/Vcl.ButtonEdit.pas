@@ -381,12 +381,16 @@ type
     ///   쓰던 것과 동일한 판별 기준을 재사용한다(중복 로직 방지).
     /// </summary>
     function  IsDropdownOpen: Boolean;
+    /// <summary>열린 드롭다운을 닫고 곧바로 숨긴다. 포커스는 건드리지 않는다.</summary>
+    procedure HideDropdown;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure PaintButton(AIndex: Integer; const ARect: TRect;
       AD2D: TD2DCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    /// <summary>열린 드롭다운은 Tab 이나 Alt+글자로 떠날 때 닫힌다.</summary>
+    function LeaveByKey: Boolean; override;
 
     /// <summary>열려 있는 드롭다운을 닫습니다. 닫혀 있으면 아무 일도 하지 않습니다.</summary>
     procedure CloseDropdown; virtual;
@@ -1636,6 +1640,7 @@ begin
     LPopup.AnchorHeight := Height;
 
     LPopup.Opener := Self;   { 이 컨트롤의 창 안에 띄운다 }
+    LPopup.FocusStays := True;
     LPopup.ShowAt(LPt.X, LPt.Y);
   finally
     LAlive := EndAliveGuard(LNode);
@@ -1703,7 +1708,21 @@ end;
 function TDropdownEdit.IsDropdownOpen: Boolean;
 begin
   Result := (FDropdownControl <> nil) and (FDropdownControl.Parent <> nil)
-    and (FDropdownControl.Parent is TPopupControl);
+    and (FDropdownControl.Parent is TPopupControl) and not TPopupControl(FDropdownControl.Parent).Closing;
+end;
+
+procedure TDropdownEdit.HideDropdown;
+begin
+  if (FDropdownControl <> nil) and (FDropdownControl.Parent is TPopupControl) then
+  begin
+    TPopupControl(FDropdownControl.Parent).CloseAtOnce;
+  end;
+end;
+
+function TDropdownEdit.LeaveByKey: Boolean;
+begin
+  HideDropdown;
+  Result := inherited LeaveByKey;
 end;
 
 { TFileEdit }

@@ -88,6 +88,8 @@ type
   TDateTimePicker = class(TCustomControl, IAccessibleControl, IErrorState, IValidatable)
   private
     FAliveFlag:   PBoolean;          // ToggleDropdown 모달 루프 중 본체 파괴 감지용 스택 생존 플래그(nil=루프 밖)
+    { 달력에서 누른 Tab 이 곧 온다. 달력은 날짜 전체를 고르므로 그 Tab 은 칸 사이를 돌지 않고 이 컨트롤을 떠난다 }
+    FLeavingCalendar: Boolean;
     FCalPopup:    TPopupControl;   // 달력 드롭다운 팝업 (ShowAt 블록 중에만 유효)
     FDateTime:    TDateTime;
     { 값을 누가 대입했는가 — 아니면 생성자가 넣은 「지금」이라 .dfm 에 쓰지 않는다. }
@@ -304,6 +306,8 @@ type
     property DroppedDown: Boolean read IsDropdownOpen write SetDroppedDown;
     /// <summary>치던 숫자를 값으로 확정한다. False 면 값이 되지 않아 앞의 값으로 되돌렸다.</summary>
     function FinishEdit: Boolean; override;
+    /// <summary>열린 달력에서 날을 옮겨 두었으면 그 날을 넣고 달력을 닫는다.</summary>
+    function LeaveByKey: Boolean; override;
     /// <summary>값을 비운다(OnChange 없음). 날짜를 다시 넣으면 채워진다.</summary>
     procedure Clear;
     /// <summary>값이 비어 있는지. 비어 있는 동안 <c>DateTime</c> 은 마지막 값을 그대로 돌려준다.</summary>
@@ -1329,6 +1333,18 @@ begin
       var LPt := ClientToScreen(Point(0, Height));
       LPopup.AnchorHeight := Height;
       LPopup.Opener := Self;   { 이 컨트롤의 창 안에 띄운다 }
+      { 달력에서 날을 옮겨 두고 Tab 으로 떠나면 그 날이다 — Enter 와 같게 }
+      var LShown := LCal.Date;
+      LPopup.OnTake :=
+        procedure
+        begin
+          if not SameDate(LCal.Date, LShown) then
+          begin
+            DoCalendarSelect(LCal);
+          end;
+
+          FLeavingCalendar := True;
+        end;
       LPopup.ShowAt(LPt.X, LPt.Y);   // ESC/외부클릭/날짜선택 때까지 블록
     finally
       // 팝업 해제 전 콘텐츠를 분리 — D2D 핸들 해제 순서 안전 보장(Vcl.ColorButton 패턴)
@@ -1412,6 +1428,16 @@ begin
     SetSegValue(LSeg, Word(LTyped));
     Result := SegValue(LSeg) = LTyped;
   end;
+end;
+
+function TDateTimePicker.LeaveByKey: Boolean;
+begin
+  if Assigned(FCalPopup) then
+  begin
+    FCalPopup.LeaveByKey;
+  end;
+
+  Result := inherited LeaveByKey;
 end;
 
 function TDateTimePicker.FinishEdit: Boolean;
@@ -1599,6 +1625,16 @@ procedure TDateTimePicker.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   inherited;
 
+  var LLeaving := FLeavingCalendar;
+  FLeavingCalendar := False;
+
+  { 달력이 제 창으로 떴는데 활성화를 받지 못하면(다른 앱이 앞에 있음) 키가 여기로 온다 }
+  if (Key = VK_TAB) and IsDropdownOpen then
+  begin
+    LeaveByKey;
+    LLeaving := True;
+  end;
+
   { 숫자 말고 이 컨트롤이 쓰는 키는 치던 숫자부터 확정한다. 값이 되지 않으면(두 자리 연도, 0월) 그 칸에 머문다 —
     되돌아온 앞의 값을 보고 다시 치거나, 한 번 더 눌러 지나간다. }
   if (Key in [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT, VK_HOME, VK_END, VK_F4, VK_RETURN]) or
@@ -1628,7 +1664,7 @@ begin
       LTarget := NextEditableSeg(FFocusedSeg);
     end;
 
-    if LTarget <> FFocusedSeg then
+    if (LTarget <> FFocusedSeg) and not LLeaving then
     begin
       FFocusedSeg := LTarget;
       Invalidate;
