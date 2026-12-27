@@ -242,6 +242,9 @@ type
       window's default composition window shows it }
     function ImeMessage(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AResult: LRESULT): Boolean; virtual;
     function WantKeys: TWantKeys; virtual;
+    { Enter or Esc a control inside this one does not want itself, before the form's buttons: a grid ends the editing of
+      its cell, whichever control edits it. True: taken. The base takes none }
+    function TakesChildKey(AFrom: TControl; AKey: Word; AShift: TShiftState): Boolean; virtual;
     { Style or StyleClass was set: a control sized by its text measures it again }
     procedure StyleTextChanged; virtual;
     { The context menu key or a right click (X, Y in the control; -1, -1 from
@@ -367,6 +370,13 @@ type
     function WindowControl: TWinControl;
     { AControl is this control or somewhere inside it }
     function HoldsControl(AControl: TControl): Boolean;
+    { What is being typed made into the value, as when the focus leaves - without OnExit, the focus where it is: digits
+      waiting for the next one, blanks to trim, a number brought into its range, a data control's text put into its
+      field. A default button asks for it before its OnClick (TCustomWinForm.FinishFocusedEdit).
+      False: what was typed is no value, or was refused; the person has to see that before anything is done with it. A
+      field that refuses the text raises.
+      A control that holds typed text back overrides it (and calls the inherited one); so does one that edits inside. }
+    function FinishEdit: Boolean; virtual;
     { A step of a drag at X, Y (this control's units). AOther: what is dragged, to the control under the pointer
       (dsStart may put another object there); where it was dropped, to the one it began on (nil: nowhere). True
       from dsEnter and dsMove: it can be dropped here. }
@@ -490,6 +500,8 @@ type
     { the windowless designed form (its designer set) C is in, or nil }
     { AKey offered to the windows AFrom is in, the innermost first (DialogKey); True: one took it }
     function DialogKeyFrom(AFrom: TControl; AKey: Word): Boolean;
+    { AKey offered to the controls around the focused one, the innermost first (TakesChildKey) }
+    function KeyTakenAround(AKey: Word): Boolean;
     function DesignSurfaceOf(C: TControl): TWinControl;
     function DesignSurfaceMessage(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; var AResult: LRESULT): Boolean;
     function ShiftState: TShiftState;
@@ -597,6 +609,9 @@ var
 { LUMI_INPUT_TRACE=<file>: the mouse presses and releases windows get, and where they go, appended to the file }
 procedure InputTrace(const ALine: string);
 function InputTracing: Boolean;
+
+{ the WM_KEYDOWN being handled is a repeat of a key held down: a button is not pressed by those }
+function KeyIsRepeated: Boolean;
 
 { a message from the queue is the user at work: a key down (not a held one repeating: the key that opened a dialog is
   not pressed in it), a button down, the wheel - not the pointer passing }
@@ -1558,6 +1573,8 @@ end;
 procedure TControl.KeyUp(var AKey: Word; AShift: TShiftState); begin end;
 procedure TControl.MouseEnter; begin end;
 function TControl.WantKeys: TWantKeys; begin Result := []; end;
+function TControl.TakesChildKey(AFrom: TControl; AKey: Word; AShift: TShiftState): Boolean; begin Result := False; end;
+function TControl.FinishEdit: Boolean; begin Result := True; end;
 procedure TControl.StyleTextChanged; begin end;
 function TControl.EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; begin Result := False; end;
 procedure TControl.ContextPopup(X, Y: Single; var AHandled: Boolean); begin end;
@@ -1876,6 +1893,21 @@ begin
     Around := Around.FParent;
   if Assigned(Around) then
     Result := TWinControl(Around).DialogKey(AKey);
+end;
+
+function TWinControl.KeyTakenAround(AKey: Word): Boolean;
+begin
+  Result := False;
+  if not Assigned(FFocused) then
+    Exit;
+  var From := FFocused;
+  var Around := From.FParent;
+  while Assigned(Around) and not Result do
+  begin
+    var Next := Around.FParent;
+    Result := Around.TakesChildKey(From, AKey, ShiftState);
+    Around := Next;
+  end;
 end;
 
 function TWinControl.OwnsWindow: Boolean;
@@ -2758,6 +2790,14 @@ begin
   end;
 end;
 
+threadvar
+  GKeyRepeated: Boolean;
+
+function KeyIsRepeated: Boolean;
+begin
+  Result := GKeyRepeated;
+end;
+
 function InputTracing: Boolean;
 begin
   if not GInputTraceRead then
@@ -3110,28 +3150,35 @@ begin
       end;
     WM_KEYDOWN:
     begin
-      if InputTracing then
-        InputTrace('key ' + IntToStr(AWParam) + ' at ' + ClassName + '(' + Name + ') focused ' +
-          (if Assigned(FFocused) then FFocused.ClassName + '(' + FFocused.Name + ')' else 'none'));
-      if (AWParam = VK_TAB) and not (Assigned(FFocused) and (wkTab in FFocused.WantKeys)) then
-        FocusNext(GetKeyState(VK_SHIFT) < 0)
-      { Enter or Esc the focused control does not want itself: a dialog's default or cancel button first (VCL's
-        CM_DIALOGKEY), from the innermost window out }
-      else if (((AWParam = VK_RETURN) and not (Assigned(FFocused) and (wkEnter in FFocused.WantKeys))) or
-        ((AWParam = VK_ESCAPE) and not (Assigned(FFocused) and (wkEscape in FFocused.WantKeys)))) and
-        DialogKeyFrom(if Assigned(FFocused) then FFocused else FModalScope, Word(AWParam)) then
-      else if Assigned(FFocused) and not FFocused.KeyMessage(AMsg, AWParam, ALParam) then
-      begin
-        { a control that handles the key sets it to 0 }
-        { the key belongs to the control that had the focus when it came: a handler that moves the focus on (Enter to
-          the next field) or frees the control (an editor closing itself) ends it there - the next control got the same
-          key, or nil was called }
-        var Key := Word(AWParam);
-        var KeyTarget := FFocused;
-        if Assigned(KeyTarget.FOnKeyDown) then
-          KeyTarget.FOnKeyDown(KeyTarget, Key, ShiftState);
-        if (Key <> 0) and (FFocused = KeyTarget) then
-          KeyTarget.KeyDown(Key, ShiftState);
+      var RepeatedBefore := GKeyRepeated;
+      GKeyRepeated := ALParam and (1 shl 30) <> 0;
+      try
+        if InputTracing then
+          InputTrace('key ' + IntToStr(AWParam) + ' at ' + ClassName + '(' + Name + ') focused ' +
+            (if Assigned(FFocused) then FFocused.ClassName + '(' + FFocused.Name + ')' else 'none'));
+        if (AWParam = VK_TAB) and not (Assigned(FFocused) and (wkTab in FFocused.WantKeys)) then
+          FocusNext(GetKeyState(VK_SHIFT) < 0)
+        { Enter or Esc the focused control does not want itself: a dialog's default or cancel button first (VCL's
+          CM_DIALOGKEY), from the innermost window out }
+        else if (((AWParam = VK_RETURN) and not (Assigned(FFocused) and (wkEnter in FFocused.WantKeys))) or
+          ((AWParam = VK_ESCAPE) and not (Assigned(FFocused) and (wkEscape in FFocused.WantKeys)))) and
+          (KeyTakenAround(Word(AWParam)) or
+          DialogKeyFrom(if Assigned(FFocused) then FFocused else FModalScope, Word(AWParam))) then
+        else if Assigned(FFocused) and not FFocused.KeyMessage(AMsg, AWParam, ALParam) then
+        begin
+          { a control that handles the key sets it to 0 }
+          { the key belongs to the control that had the focus when it came: a handler that moves the focus on (Enter to
+            the next field) or frees the control (an editor closing itself) ends it there - the next control got the same
+            key, or nil was called }
+          var Key := Word(AWParam);
+          var KeyTarget := FFocused;
+          if Assigned(KeyTarget.FOnKeyDown) then
+            KeyTarget.FOnKeyDown(KeyTarget, Key, ShiftState);
+          if (Key <> 0) and (FFocused = KeyTarget) then
+            KeyTarget.KeyDown(Key, ShiftState);
+        end;
+      finally
+        GKeyRepeated := RepeatedBefore;
       end;
     end;
     WM_SYSKEYDOWN:

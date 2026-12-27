@@ -52,6 +52,11 @@ type
     /// <summary>호스트 컨트롤의 Notification 오버라이드에서 그대로 위임 호출합니다.
     ///   DataSource 컴포넌트가 제거될 때 바인딩을 정리합니다.</summary>
     procedure Notify(AComponent: TComponent; AOperation: TOperation);
+    /// <summary>
+    ///   컨트롤의 <c>FinishEdit</c> 가 부른다 — 고치던 값을 필드에 넣는다. 포커스를 잃을 때와 같고,
+    ///   레코드를 저장(<c>Post</c>)하지는 않는다. 필드가 받지 않으면 예외가 그대로 나간다.
+    /// </summary>
+    procedure FinishEdit;
 
     /// <summary>바인딩할 필드명.</summary>
     property DataField: string read GetDataField write SetDataField;
@@ -200,6 +205,15 @@ begin
   if FDataLink <> nil then
   begin
     FDataLink.ReadOnly := AValue;
+  end;
+end;
+
+procedure TDbFieldLink.FinishEdit;
+begin
+  var LBinding := Binding;
+  if (LBinding <> nil) and LBinding.IsEditing then
+  begin
+    LBinding.CommitRecord;
   end;
 end;
 

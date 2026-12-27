@@ -1,0 +1,16 @@
+program KeyboardTest;
+
+{ Filling in a form without the mouse: what is typed is not lost on the way out of a field, and Enter and Esc do what
+  belongs to the field first. The keys come through the queue and the form, as a person's do. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  DatePickerKeyTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

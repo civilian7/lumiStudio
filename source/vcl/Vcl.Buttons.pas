@@ -301,6 +301,12 @@ type
     procedure CMDialogChar(var AMsg: TCMDialogChar); message CM_DIALOGCHAR;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     function AcceptsDialogKey: Boolean;
+    /// <summary>폼에서 치던 것을 값으로 확정한다. 단추를 눌러도 되면 True.</summary>
+    /// <remarks>
+    ///   키로 누르는 기본 단추·Alt+글자는 포커스를 옮기지 않아, 칸이 떠날 때 하는 확정이 빠진 채 OnClick 이 돌았다.
+    ///   취소 단추는 묻지 않는다. False 면 친 것이 값이 되지 않은 것이라 이번에는 누르지 않는다.
+    /// </remarks>
+    function  FinishFormEdit: Boolean;
     /// <summary>캡션이 바뀌면 캐시를 다시 뜨고 폭·그림을 되맞춥니다.</summary>
     /// <remarks>
     ///   주의: 캡션을 누가 바꾸든 — 코드·<c>.dfm</c>·액션·<c>AddControl</c> — 결국 여기로
@@ -5619,11 +5625,27 @@ begin
     AMsg.Result := AMsg.Result or DLGC_DEFPUSHBUTTON;
 end;
 
+function TCustomButton.FinishFormEdit: Boolean;
+begin
+  if FCancel or (FModalResult = mrCancel) then
+  begin
+    Exit(True);
+  end;
+
+  var LForm := Vcl.WinForms.GetParentForm(Self);
+  Result := not Assigned(LForm) or LForm.FinishFocusedEdit;
+end;
+
 procedure TCustomButton.CMDialogChar(var AMsg: TCMDialogChar);
 begin
   if IsAccel(AMsg.CharCode, FCaption) and Enabled and Visible then
   begin
-    DoClick;
+    { 확정하며 부른 OnChange 가 단추를 껐을 수 있다 }
+    if FinishFormEdit and Enabled then
+    begin
+      DoClick;
+    end;
+
     AMsg.Result := 1;
   end
   else
@@ -5684,7 +5706,12 @@ begin
   { Enter → 포커스된 버튼 또는 Default 버튼, Escape → Cancel 버튼 }
   if (AMsg.CharCode = VK_RETURN) and (Focused or FDefault) then
   begin
-    DoClick;
+    { 확정하며 부른 OnChange 가 단추를 껐을 수 있다 }
+    if FinishFormEdit and AcceptsDialogKey then
+    begin
+      DoClick;
+    end;
+
     AMsg.Result := 1;
   end
   else

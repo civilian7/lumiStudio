@@ -186,8 +186,18 @@ type
     procedure StepSegment(ADelta: Integer);
     procedure ToggleDropdown;
     procedure TypeDigit(ACh: Char);
+    { 친 숫자가 지금 칸에 설 수 있는 값인가. 연도는 자리를 다 채워야 한다 — 「20」 은 20년이 아니라 치다 만 것이다. }
+    function  IsTypedValue(AValue, ADigits: Integer): Boolean;
     procedure CMSCUIAExpand(var AMessage: TMessage); message CM_SCUIA_EXPAND;
   protected
+    /// <summary>다음 숫자를 기다리던 숫자를 값으로 확정한다. 칸을 떠나는 길은 모두 이것을 먼저 부른다.</summary>
+    /// <returns>
+    ///   False 면 친 대로 되지 않았다 — 없는 값(0월, 두 자리 연도)이라 앞의 값으로 되돌렸거나, 범위 때문에 다른 날짜가
+    ///   되었다. 없는 값이면 소리를 낸다.
+    /// </returns>
+    function  FinishTyping: Boolean;
+    /// <summary>다음 숫자를 기다리던 숫자를 버린다.</summary>
+    procedure DropTyped;
     /// <summary><see cref="DateTime"/> 을 <c>.dfm</c> 에 쓸지 — 누가 대입한 값일 때만.</summary>
     /// <returns>쓸 것이면 True.</returns>
     function  IsDateTimeStored: Boolean; virtual;
@@ -292,6 +302,8 @@ type
     /// <summary>달력이 열려 있는가. False 를 넣으면 닫고, True 를 넣으면 연다(DTM_CLOSEMONTHCAL).</summary>
     /// <remarks>주의: 여는 것은 <b>지금 하던 일이 끝난 뒤</b>다 — 넣은 직후에 읽으면 아직 False 다.</remarks>
     property DroppedDown: Boolean read IsDropdownOpen write SetDroppedDown;
+    /// <summary>치던 숫자를 값으로 확정한다. False 면 값이 되지 않아 앞의 값으로 되돌렸다.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>값을 비운다(OnChange 없음). 날짜를 다시 넣으면 채워진다.</summary>
     procedure Clear;
     /// <summary>값이 비어 있는지. 비어 있는 동안 <c>DateTime</c> 은 마지막 값을 그대로 돌려준다.</summary>
@@ -757,11 +769,13 @@ end;
 
 procedure TDateTimePicker.Clear;
 begin
+  DropTyped;
   ClearValue(False);
 end;
 
 procedure TDateTimePicker.ClearTo(AStart: TDateTime);
 begin
+  DropTyped;
   FDateTime := ClampDateTime(AStart);
   ClearValue(False);
 end;
@@ -1269,6 +1283,8 @@ begin
     Exit;
   end;
 
+  FinishTyping;
+
   { 재진입 가드: 팝업이 이미 열려(ShowAt 모달 루프 진행 중) 있으면 중첩 오픈을 막는다.
     중첩되면 단독 생존 플래그(FAliveFlag)가 최심 프레임만 커버해 바깥 finally 가 파괴된 Self 를
     만지는 UAF 가 생긴다. 닫기는 ESC/외부클릭/날짜선택의 팝업 비활성화 경로로 처리되므로
@@ -1339,6 +1355,70 @@ end;
 
 // ── 숫자 직접 입력 ────────────────────────────────────────────────────────
 
+function TDateTimePicker.IsTypedValue(AValue, ADigits: Integer): Boolean;
+begin
+  var LSeg := FSegments[FFocusedSeg];
+  if (LSeg.Kind = skYear) and (ADigits < LSeg.Width) then
+  begin
+    Exit(False);
+  end;
+
+  var LMax := LSeg.Max;
+  if LSeg.Kind = skDay then
+  begin
+    LMax := System.DateUtils.DaysInAMonth(System.DateUtils.YearOf(FDateTime), System.DateUtils.MonthOf(FDateTime));
+  end;
+
+  Result := (AValue >= LSeg.Min) and (AValue <= LMax);
+end;
+
+procedure TDateTimePicker.DropTyped;
+begin
+  if FTypeBuf <> '' then
+  begin
+    FTypeBuf := '';
+    Invalidate;
+  end;
+end;
+
+function TDateTimePicker.FinishTyping: Boolean;
+begin
+  Result := True;
+  if FTypeBuf = '' then
+  begin
+    Exit;
+  end;
+
+  var LDigits := Length(FTypeBuf);
+  var LTyped := System.SysUtils.StrToInt(FTypeBuf);
+  DropTyped;
+
+  if (csDestroying in ComponentState) or not CanEditFields or (FFocusedSeg < 0) or
+    (FFocusedSeg >= FSegments.Count) or (FSegments[FFocusedSeg].Kind = skLiteral) then
+  begin
+    Exit;
+  end;
+
+  if not IsTypedValue(LTyped, LDigits) then
+  begin
+    MessageBeep(MB_ICONWARNING);
+    Exit(False);
+  end;
+
+  { 이미 그 값이면 바뀐 것이 없다 — 알리지 않는다 }
+  var LSeg := FFocusedSeg;
+  if FIsEmpty or (SegValue(LSeg) <> LTyped) then
+  begin
+    SetSegValue(LSeg, Word(LTyped));
+    Result := SegValue(LSeg) = LTyped;
+  end;
+end;
+
+function TDateTimePicker.FinishEdit: Boolean;
+begin
+  Result := FinishTyping and inherited FinishEdit;
+end;
+
 procedure TDateTimePicker.TypeDigit(ACh: Char);
 begin
   if FFocusedSeg < 0 then
@@ -1360,9 +1440,18 @@ begin
 
   if LNeedCommit then
   begin
-    // 범위 클램프 후 적용
-    var LClamped := System.Math.EnsureRange(LN, LSeg.Min, LSeg.Max);
-    SetSegValue(FFocusedSeg, Word(LClamped));
+    { 주의: 없는 값(13월, 2월 30일)을 가까운 값으로 바꾸지 않는다 — 잘못 친 날짜가 멀쩡한 다른 날짜로 남는다.
+      그 칸에 머물러 다시 치게 한다. }
+    if not IsTypedValue(LN, Length(FTypeBuf)) then
+    begin
+      DropTyped;
+      MessageBeep(MB_ICONWARNING);
+
+      Exit;
+    end;
+
+    FTypeBuf := '';
+    SetSegValue(FFocusedSeg, Word(LN));
 
     // 다음 편집 가능 세그먼트로 이동
     var LNext := NextEditableSeg(FFocusedSeg);
@@ -1371,8 +1460,6 @@ begin
       FFocusedSeg := LNext;
       Invalidate;
     end;
-
-    FTypeBuf := '';
   end
   else
   begin
@@ -1396,18 +1483,26 @@ end;
 procedure TDateTimePicker.SetDate(AValue: TDate);
 begin
   FDateTimeAssigned := True;
+  DropTyped;
   ApplyDateTime(System.DateUtils.DateOf(AValue) + System.DateUtils.TimeOf(FDateTime), False);
 end;
 
 procedure TDateTimePicker.SetTime(AValue: TTime);
 begin
   FDateTimeAssigned := True;
+  DropTyped;
   ApplyDateTime(System.DateUtils.DateOf(FDateTime) + System.DateUtils.TimeOf(AValue), False);
 end;
 
 procedure TDateTimePicker.SetDateTime(AValue: TDateTime);
 begin
   FDateTimeAssigned := True;
+  { 치던 숫자는 앞 날짜에 대고 친 것이다 }
+  if AValue <> FDateTime then
+  begin
+    DropTyped;
+  end;
+
   ApplyDateTime(AValue, False);
 end;
 
@@ -1489,10 +1584,12 @@ end;
 
 procedure TDateTimePicker.DoExit;
 begin
+  { OnExit 가 읽는 날짜에 친 숫자가 들어 있도록 먼저 }
+  FinishTyping;
+
   inherited;
 
-  // 포커스 해제 시 하이라이트 제거 + 입력 버퍼 초기화
-  FTypeBuf := '';
+  // 포커스 해제 시 하이라이트 제거
   Invalidate;
 end;
 
@@ -1502,13 +1599,24 @@ procedure TDateTimePicker.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   inherited;
 
+  { 숫자 말고 이 컨트롤이 쓰는 키는 치던 숫자부터 확정한다. 값이 되지 않으면(두 자리 연도, 0월) 그 칸에 머문다 —
+    되돌아온 앞의 값을 보고 다시 치거나, 한 번 더 눌러 지나간다. }
+  if (Key in [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT, VK_HOME, VK_END, VK_F4, VK_RETURN]) or
+    ((Key = VK_TAB) and FTabMovesSegments) or ((Key = VK_SPACE) and FShowCheckbox) then
+  begin
+    if not FinishTyping then
+    begin
+      Key := 0;
+
+      Exit;
+    end;
+  end;
+
   { Tab 은 칸 사이 이동으로도 쓴다 — 날짜를 이어서 칠 때 손이 왼쪽 화살표까지 가지 않아도
     된다. 주의: 단 <b>끝 칸에서는 반드시 폼으로 내보내야</b> 한다. DLGC_WANTTAB 을 켜는 순간
     VCL 의 기본 Tab 처리가 오지 않으므로, 여기서 삼키면 이 컨트롤에 영영 갇힌다. }
   if (Key = VK_TAB) and FTabMovesSegments then
   begin
-    FTypeBuf := '';
-
     { 아래 if/else 가 <b>두 갈래 모두에서</b> 대입한다 — 초기값은 죽은 값이다(H2077). }
     var LTarget: Integer;
     if ssShift in Shift then
@@ -1558,20 +1666,17 @@ begin
     VK_LEFT:
     begin
       FFocusedSeg := PrevEditableSeg(FFocusedSeg);
-      FTypeBuf    := '';
       Invalidate;
       Key := 0;
     end;
     VK_RIGHT:
     begin
       FFocusedSeg := NextEditableSeg(FFocusedSeg);
-      FTypeBuf    := '';
       Invalidate;
       Key := 0;
     end;
     VK_UP:
     begin
-      FTypeBuf := '';
       StepSegment(+1);
       Key := 0;
     end;
@@ -1585,7 +1690,6 @@ begin
       end
       else
       begin
-        FTypeBuf := '';
         StepSegment(-1);
         Key := 0;
       end;
@@ -1600,13 +1704,11 @@ begin
     begin
       { 큰 폭 증가 — 화살표가 1 이면 이쪽은 PageStep(기본 10). 스핀·슬라이더·스테퍼가
         모두 화살표=작게 / PgUp·PgDn=크게 규칙을 쓰므로 여기도 맞춘다. }
-      FTypeBuf := '';
       StepSegment(FPageStep);
       Key := 0;
     end;
     VK_NEXT:
     begin
-      FTypeBuf := '';
       StepSegment(-FPageStep);
       Key := 0;
     end;
@@ -1614,7 +1716,6 @@ begin
     begin
       { 주의: 한계가 지정돼 있으면 <b>그 값으로</b> 간다(스핀의 Home/End 와 같은 뜻).
         지정되지 않았으면 갈 곳이 없으므로 첫 칸으로 포커스를 옮긴다. }
-      FTypeBuf := '';
       if (FMinDate > 0) and CanEditFields then
       begin
         ApplyDateTime(FMinDate + System.DateUtils.TimeOf(FDateTime), True);
@@ -1629,7 +1730,6 @@ begin
     end;
     VK_END:
     begin
-      FTypeBuf := '';
       if (FMaxDate > 0) and CanEditFields then
       begin
         ApplyDateTime(FMaxDate + System.DateUtils.TimeOf(FDateTime), True);
@@ -1652,7 +1752,7 @@ begin
     Exit(inherited DoMouseWheel(AShift, AWheelDelta, AMousePos));
   end;
 
-  FTypeBuf := '';
+  FinishTyping;
   if AWheelDelta > 0 then
   begin
     StepSegment(1);
@@ -1831,7 +1931,7 @@ begin
 
   if LPart = PART_CHECKBOX then
   begin
-    FTypeBuf := '';
+    FinishTyping;
     FFocusedSeg := CHECKBOX_STOP;
     ToggleChecked;
     Invalidate;
@@ -1849,7 +1949,7 @@ begin
 
     { 상반부 = +1(↑), 하반부 = -1(↓). 누른 즉시 1회 반영하고 누르고 있는 동안 반복한다.
       주의: 스크롤바 화살표·Vcl.Samples.Spin 과 같은 TScrollRepeater 를 재사용해 조작감을 맞춘다. }
-    FTypeBuf := '';
+    FinishTyping;
     if LPart = 1 then
     begin
       FRepeatDir := +1;
@@ -1902,8 +2002,8 @@ begin
     begin
       if FFocusedSeg <> I then
       begin
+        FinishTyping;
         FFocusedSeg := I;
-        FTypeBuf    := '';
         Invalidate;
       end;
 
@@ -2466,8 +2566,8 @@ begin
 
   if FFocusedSeg <> AId then
   begin
+    FinishTyping;
     FFocusedSeg := AId;
-    FTypeBuf := '';
     Invalidate;
   end;
 end;

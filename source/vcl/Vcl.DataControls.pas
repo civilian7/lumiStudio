@@ -308,6 +308,9 @@ type
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDbDateTimePicker = class(TDateTimePicker)
+  public
+    /// <summary>친 것을 값으로 확정하고 필드에 넣는다(<c>Post</c> 하지 않는다).</summary>
+    function  FinishEdit: Boolean; override;
   strict private
     FLink: TDbFieldLink;
     FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
@@ -1666,6 +1669,12 @@ end;
 
 procedure TDbDateTimePicker.DataChange(ASender: TObject);
 begin
+  { 다른 레코드로 옮겼을 수 있다 — 치던 숫자가 거기 들어가지 않게 한다. }
+  if FLink.Binding.IsBound and not FLink.Binding.IsEditing then
+  begin
+    DropTyped;
+  end;
+
   { 주의: NULL 은 「값 없음」으로 보인다. 날짜로 읽으면 1899-12-30 이 나오고, 그대로 저장하면 그 날짜가 들어간다.
     채우기 시작하면 오늘에서 출발한다 — 앞 레코드의 날짜가 이 레코드로 옮겨 오지 않게. }
   if FLink.Binding.IsBound then
@@ -1707,8 +1716,17 @@ begin
   end;
 end;
 
+function TDbDateTimePicker.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
+end;
+
 procedure TDbDateTimePicker.DoExit;
 begin
+  { 치던 숫자까지 필드에 들어가도록 먼저 }
+  FinishTyping;
+
   if FLink.Binding.IsEditing then
   begin
     try

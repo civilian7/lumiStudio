@@ -170,6 +170,10 @@ type
     destructor Destroy; override;
     function ShowModal: Integer; override;
     function DialogKey(AKey: Word): Boolean; override;
+    { FinishEdit of the focused control and of those around it, up to this form: what is being typed is the value then,
+      though the focus stays. A default button asks for it before its OnClick; a Save on a toolbar or a shortcut may ask
+      too. False: something typed is not a value - do nothing with the form yet }
+    function FinishFocusedEdit: Boolean;
     procedure Release;
     { what Release queued }
     procedure ReleaseNow;
@@ -993,6 +997,20 @@ begin
     Focused := nil;
   Result := (Perform(CM_DIALOGKEY, AKey, 0) <> 0) or (Assigned(Focused) and (Focused.Perform(CM_DIALOGKEY, AKey, 0) <> 0)) or
     Broadcast(Self) or inherited DialogKey(AKey);
+end;
+
+function TCustomWinForm.FinishFocusedEdit: Boolean;
+begin
+  var Around := GetActiveControl;
+  while Assigned(Around) and (Around <> Self) do
+  begin
+    { a change it tells of may take the control away }
+    var Next := Around.Parent;
+    if not Around.FinishEdit then
+      Exit(False);
+    Around := Next;
+  end;
+  Result := True;
 end;
 
 { free after the messages being handled now (Delphi's Release) }
