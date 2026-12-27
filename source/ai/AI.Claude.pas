@@ -12,7 +12,7 @@ interface
 uses
   System.SysUtils,
 
-  Net.HttpClient,
+  Net.Http.Client,
   AI.Client;
 {$ENDREGION}
 
@@ -23,7 +23,7 @@ type
   TClaudeProvider = class(TInterfacedObject, IAiProvider)
   strict private
     FKey: TAiKeyFunc;
-    FHttp: IHttpClient;
+    FHttp: THttpClient;
     FBaseUrl: string;
     FUsesFallback: Boolean;
     function GetIdleTimeoutMs: Integer;
@@ -36,6 +36,7 @@ type
       StandardModel = 'claude-opus-5-6';
 
     constructor Create(const AKey: TAiKeyFunc);
+    destructor Destroy; override;
     function Send(const AQuestion: TAiQuestion; const AOnText: TAiTextProc; const AOnDone: TAiAttemptProc): IAiSending;
     function CheckKey(const AOnDone: TAiAttemptProc): IAiSending;
     function DefaultModel: string;
@@ -266,6 +267,14 @@ begin
   FHttp := NewAiHttpClient(120000);
 end;
 
+destructor TClaudeProvider.Destroy;
+begin
+  { the last question may let go of us in its own callback; what still runs is cancelled }
+  if FHttp <> nil then
+    FHttp.FreeLater;
+  inherited;
+end;
+
 function TClaudeProvider.DefaultModel: string;
 begin
   Result := StandardModel;
@@ -273,12 +282,12 @@ end;
 
 function TClaudeProvider.GetIdleTimeoutMs: Integer;
 begin
-  Result := FHttp.TimeoutMs;
+  Result := FHttp.QuietMs;
 end;
 
 procedure TClaudeProvider.SetIdleTimeoutMs(AValue: Integer);
 begin
-  FHttp.TimeoutMs := AValue;
+  SetIdleTimeout(FHttp, AValue);
 end;
 
 procedure TClaudeProvider.SetBaseUrl(const AValue: string);

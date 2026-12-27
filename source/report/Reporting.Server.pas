@@ -107,7 +107,6 @@ uses
   System.Variants,
   System.DateUtils,
   System.NetEncoding,
-  Net.HttpClient,
   Net.HttpRequest,
   Reporting.PageFile;
 {$ENDREGION}
@@ -182,9 +181,7 @@ end;
 
 function TReportServer.Send(const AMethod, APath, AContentType: string; const ABody: TBytes): TBytes;
 begin
-  var Client: IHttpClient := THttpClient.Create(1);
-  Client.Timeout := FTimeout;
-  var Request := THttpRequest.New(AMethod, FAddress + APath, Client).Bearer(FApiKey);
+  var Request := THttpRequest.New(AMethod, FAddress + APath).TimeoutMs(FTimeout).Bearer(FApiKey);
   if AContentType <> '' then
     Request.ContentType(AContentType).BodyBytes(ABody);
 

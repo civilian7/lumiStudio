@@ -8,6 +8,10 @@ package netapiclient;
 requires
   rtlwin,
   rtl,
+  netbase,
+  tlsbase,
+  httpbase,
+  httptls,
   nethttp;
 
 contains

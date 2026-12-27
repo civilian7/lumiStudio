@@ -68,7 +68,6 @@ uses
   System.Classes,
   System.Hash,
   System.IOUtils,
-  Net.HttpClient,
   Net.HttpRequest;
 {$ENDREGION}
 
@@ -88,27 +87,6 @@ uses
 const
   { 유휴 기준 — 이만큼 아무것도 오지 않으면 끊는다. }
   DOWNLOAD_TIMEOUT_MS = 60000;
-
-var
-  GClient: IHttpClient;
-  GClientLock: TObject;
-
-/// <summary>다운로드 전용 클라이언트. 처음 받을 때 만든다(IO 스레드를 미리 띄우지 않으려고).</summary>
-function DownloadClient: IHttpClient;
-begin
-  TMonitor.Enter(GClientLock);
-  try
-    if GClient = nil then
-    begin
-      GClient := THttpClient.Create(2);
-      GClient.TimeoutMs := DOWNLOAD_TIMEOUT_MS;
-    end;
-
-    Result := GClient;
-  finally
-    TMonitor.Exit(GClientLock);
-  end;
-end;
 
 {$REGION 'TDownloader'}
 class function TDownloader.FileSha256(const AFilePath: string): string;
@@ -165,8 +143,9 @@ begin
 
   var LReply: IHttpReply;
   try
-    LReply := THttpRequest.New('GET', AUrl, DownloadClient)
+    LReply := THttpRequest.New('GET', AUrl)
       .UserAgent('Vcl.Downloader')
+      .TimeoutMs(DOWNLOAD_TIMEOUT_MS)
       .DownloadResumable(LStage,
         procedure (AReceived, ATotal: Int64)
         begin
@@ -261,11 +240,8 @@ initialization
   DownloaderResStrings[2].Res := @SDownloadSha256Mismatch; DownloaderResStrings[2].Name := 'SDownloadSha256Mismatch';
   DownloaderResStrings[3].Res := @SDownloadReplaceFailed; DownloaderResStrings[3].Name := 'SDownloadReplaceFailed';
   RegisterLangStrings('Vcl.Downloader', DownloaderResStrings);
-  GClientLock := TObject.Create;
 
 finalization
-  GClient := nil;
-  GClientLock.Free;
   UnregisterLangStrings(DownloaderResStrings);
 
 end.

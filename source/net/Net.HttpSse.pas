@@ -5,8 +5,8 @@
 ///   <list type="bullet">
 ///     <item><c>TLineSplitter</c> — 바이트 조각을 줄로 가른다(LF·CRLF·CR, 조각 경계에 걸친 줄과 CRLF 포함).</item>
 ///     <item><c>TSseParser</c> — WHATWG HTML 「Server-sent events」의 이벤트 스트림 해석.</item>
-///     <item><c>THttpLineSink</c>·<c>THttpSseSink</c> — <c>IHttpClient.DoRequest</c> 의 응답 스트림으로
-///       넘기면 받는 대로 줄·이벤트를 넘긴다. 2xx 가 아닌 본문은 넘기지 않고 모아 둔다.</item>
+///     <item><c>THttpLinesSink</c>·<c>THttpSseSink</c> — <c>TClientRequest</c> 에 <c>Connect</c> 로 이으면 받는 대로
+///       줄·이벤트를 넘긴다. 2xx 가 아닌 본문은 넘기지 않고 모아 둔다.</item>
 ///   </list>
 ///   <para>LLM 공급자의 스트리밍 응답(SSE 의 <c>data:</c> 줄, Ollama 의 NDJSON 줄)과 MCP Streamable HTTP 가 쓴다.</para>
 /// </remarks>
@@ -19,8 +19,8 @@ uses
   System.SysUtils,
   System.Classes,
 
-  Net.HttpParams,
-  Net.HttpClient;
+  Net.Http.Headers,
+  Net.Http.Client;
 {$ENDREGION}
 
 const
@@ -133,16 +133,37 @@ type
   end;
 
   /// <summary>
-  ///   응답 본문을 받는 대로 줄 단위로 넘기는 응답 스트림.
+  ///   최종 응답의 머리와 본문 조각을 받는 것. 리다이렉트를 따라간 중간 응답은 오지 않는다.
+  /// </summary>
+  /// <remarks>
+  ///   요청이 끝날 때까지 살아 있어야 한다. 본문이 없는 응답은 <c>ResponseStarted</c> 없이 끝나므로,
+  ///   끝에서 <see cref="ReplyEnded"/> 를 부르면 그때 한 번 불린다.
+  /// </remarks>
+  THttpBodySink = class abstract
+  strict private
+    FStarted: Boolean;
+  public
+    /// <summary>요청의 응답이 여기로 오게 한다(<c>OnHead</c>·<c>OnData</c> 를 차지한다). 본문 크기의 상한은 없다.</summary>
+    procedure Connect(var ARequest: TClientRequest);
+    /// <summary>응답이 끝났다. 본문이 없어 머리를 받지 못했으면 여기서 받는다.</summary>
+    procedure ReplyEnded(const AReply: TClientReply);
+    /// <summary>응답의 머리. 본문보다 먼저 한 번.</summary>
+    procedure ResponseStarted(AStatusCode: Integer; const AHeaders: THttpHeaders); virtual; abstract;
+    /// <summary>본문 조각(압축을 푼 것). 바이트는 이 호출 동안만 있다.</summary>
+    procedure Receive(AData: PByte; ACount: Integer); virtual; abstract;
+  end;
+
+  /// <summary>
+  ///   응답 본문을 받는 대로 줄 단위로 넘긴다.
   /// </summary>
   /// <remarks>
   ///   <para>2xx 응답만 줄로 넘긴다(<see cref="RequireContentType"/> 를 주면 그 미디어 형식일 때만).
   ///   넘기지 않은 응답의 본문은 <see cref="Body"/> 에 모은다(상한 <see cref="MaxBufferedBody"/>) — 오류 응답의 JSON 을 읽을 수 있다.</para>
-  ///   <para>주의: <b>콜백은 IO 스레드에서 불린다.</b> 화면을 만지려면 <c>TThread.Queue</c> 로 넘긴다.
-  ///   콜백의 예외는 삼킨다(IO 스레드로 올리면 연결 정리가 끊긴다).</para>
+  ///   <para>주의: <b>콜백은 네트워크 스레드에서 불린다.</b> 화면을 만지려면 <c>TThread.Queue</c> 로 넘긴다.
+  ///   콜백의 예외는 삼키고 그 뒤의 조각은 버린다.</para>
   ///   <para>주의: 응답이 끝나면 <see cref="Finish"/> 를 불러야 줄바꿈 없이 끝난 마지막 줄이 넘어간다.</para>
   /// </remarks>
-  THttpLineSink = class(THttpResponseSink)
+  THttpLineSink = class(THttpBodySink)
   strict private
     FBody: TBytesStream;
     FCancelled: Integer;
@@ -156,20 +177,15 @@ type
   protected
     /// <summary>스트리밍으로 받은 조각 하나. 파생이 줄·이벤트로 나눈다.</summary>
     procedure FeedBytes(const AData; ACount: Integer); virtual; abstract;
-    /// <summary>응답 끝(또는 리디렉션 전 초기화)에 파생 상태를 정리한다.</summary>
+    /// <summary>응답 끝에 파생 상태를 정리한다.</summary>
     procedure FinishStream; virtual; abstract;
     /// <summary>파생 상태를 처음으로 돌린다.</summary>
     procedure ResetStream; virtual; abstract;
-    procedure SetSize(const NewSize: Int64); override;
   public
     constructor Create;
     destructor Destroy; override;
-    procedure ResponseStarted(const AStatusCode: Integer; const AHeader: THttpHeader); override;
-    /// <summary>상한이 없다(0) — 오래 열린 스트림이 총량 상한에 끊기지 않게. 한 줄·한 이벤트의 상한과 <see cref="MaxBufferedBody"/> 가 메모리를 막는다.</summary>
-    function MaxBodySize: Int64; override;
-    function Read(var Buffer; Count: Longint): Longint; override;
-    function Seek(const Offset: Int64; Origin: TSeekOrigin): Int64; override;
-    function Write(const Buffer; Count: Longint): Longint; override;
+    procedure ResponseStarted(AStatusCode: Integer; const AHeaders: THttpHeaders); override;
+    procedure Receive(AData: PByte; ACount: Integer); override;
     /// <summary>더 받지 않는다. 이후 조각은 버린다(연결을 끊는 것은 부른 쪽의 몫).</summary>
     procedure Cancel;
     /// <summary>응답이 끝났다 — 남은 줄을 넘긴다.</summary>
@@ -553,6 +569,38 @@ end;
 
 {$ENDREGION}
 
+{$REGION 'THttpBodySink'}
+
+procedure THttpBodySink.Connect(var ARequest: TClientRequest);
+begin
+  FStarted := False;
+  ARequest.OnHead :=
+    procedure(const AHead: TClientReply; var AUse: TBodyUse; var AMaxBytes: Int64)
+    begin
+      // 한 줄·한 이벤트의 상한이나 디스크가 받는 쪽이라 총량의 상한은 두지 않는다 — 오래 열린 스트림이 끊기지 않게.
+      AMaxBytes := 0;
+      AUse := buDeliver;
+      FStarted := True;
+      ResponseStarted(AHead.StatusCode, AHead.Headers);
+    end;
+  ARequest.OnData :=
+    procedure(AData: PByte; ACount: Integer; var AStop: Boolean)
+    begin
+      Receive(AData, ACount);
+    end;
+end;
+
+procedure THttpBodySink.ReplyEnded(const AReply: TClientReply);
+begin
+  if not FStarted and AReply.Failure.Ok then
+  begin
+    FStarted := True;
+    ResponseStarted(AReply.StatusCode, AReply.Headers);
+  end;
+end;
+
+{$ENDREGION}
+
 {$REGION 'THttpLineSink'}
 
 constructor THttpLineSink.Create;
@@ -590,20 +638,10 @@ begin
   Result := Copy(FBody.Bytes, 0, FBody.Size);
 end;
 
-function THttpLineSink.MaxBodySize: Int64;
-begin
-  Result := 0;
-end;
-
-function THttpLineSink.Read(var Buffer; Count: Longint): Longint;
-begin
-  Result := 0;
-end;
-
-procedure THttpLineSink.ResponseStarted(const AStatusCode: Integer; const AHeader: THttpHeader);
+procedure THttpLineSink.ResponseStarted(AStatusCode: Integer; const AHeaders: THttpHeaders);
 begin
   FStatusCode := AStatusCode;
-  FContentType := AHeader['Content-Type'];
+  FContentType := AHeaders['Content-Type'];
   FReceived := 0;
   FBody.Size := 0;
   ResetStream;
@@ -615,39 +653,20 @@ begin
   end;
 end;
 
-function THttpLineSink.Seek(const Offset: Int64; Origin: TSeekOrigin): Int64;
+procedure THttpLineSink.Receive(AData: PByte; ACount: Integer);
 begin
-  // 주의: 크기를 늘 0 으로 알린다 — 클라이언트는 본문 시작 때 Size > 0 이면 Size := 0 으로 비우려 든다.
-  Result := 0;
-end;
-
-procedure THttpLineSink.SetSize(const NewSize: Int64);
-begin
-  // 리디렉션을 따라갈 때 앞 응답의 본문을 비우라는 뜻이다
-  if (NewSize = 0) then
-  begin
-    FReceived := 0;
-    FBody.Size := 0;
-    FStreaming := False;
-    ResetStream;
-  end;
-end;
-
-function THttpLineSink.Write(const Buffer; Count: Longint): Longint;
-begin
-  Result := Count;
-  if (Count <= 0) or (AtomicCmpExchange(FCancelled, 0, 0) <> 0) then
+  if (ACount <= 0) or (AtomicCmpExchange(FCancelled, 0, 0) <> 0) then
   begin
     Exit;
   end;
 
-  Inc(FReceived, Count);
+  Inc(FReceived, ACount);
   if FStreaming then
   begin
     try
-      FeedBytes(Buffer, Count);
+      FeedBytes(AData^, ACount);
     except
-      // 주의: 줄 상한을 넘은 스트림이나 콜백 예외 — 더 받지 않는다. 연결 정리는 IO 스레드에 맡긴다.
+      // 주의: 줄 상한을 넘은 스트림이나 콜백 예외 — 더 받지 않는다. 응답은 끝까지 가고, 연결을 끊는 것은 부른 쪽의 몫이다.
       Cancel;
     end;
 
@@ -657,12 +676,12 @@ begin
   var LRoom := Int64(FMaxBufferedBody) - FBody.Size;
   if (LRoom > 0) then
   begin
-    if (Count < LRoom) then
+    if (ACount < LRoom) then
     begin
-      LRoom := Count;
+      LRoom := ACount;
     end;
 
-    FBody.WriteBuffer(Buffer, LRoom);
+    FBody.WriteBuffer(AData^, LRoom);
   end;
 end;
 

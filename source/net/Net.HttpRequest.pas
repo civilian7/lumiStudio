@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   <c>Net.HttpClient</c> 위의 요청 빌더 — 헤더·본문을 이어 쓰고 동기·비동기·줄 스트리밍·파일 다운로드로 보낸다.
+///   <c>Net.Http.Client</c> 위의 요청 빌더 — 헤더·본문을 이어 쓰고 동기·비동기·줄 스트리밍·파일 다운로드로 보낸다.
 /// </summary>
 /// <remarks>
 ///   <list type="bullet">
@@ -8,9 +8,11 @@
 ///       <c>Download</c>/<c>DownloadResumable</c> 파일로(진행률·취소·이어받기).</item>
 ///     <item><c>IHttpReply</c> — 상태·헤더·본문(문자열/바이트/JSON). 연결 자체가 실패하면 <c>StatusCode = 0</c>, 사유는 <c>Error</c>.</item>
 ///   </list>
-///   <para>클라이언트를 주지 않으면 <c>THttpClient.Default</c>(프로세스 공용)를 쓴다. 시간 제한·프록시·인증서 검증은
-///   클라이언트 단위 설정이라, 다른 값이 필요하면 그 값으로 만든 <c>IHttpClient</c> 를 오래 들고 쓰며 넘긴다.</para>
-///   <para>주의: 클라이언트를 요청마다 새로 만들지 않는다 — 클라이언트 하나가 IO 스레드를 띄운다.</para>
+///   <para>클라이언트를 주지 않으면 <c>THttpRequest.SharedClient</c>(프로세스 공용)를 쓴다. 시간 제한은 요청마다 <c>TimeoutMs</c> 로
+///   정한다. 프록시·인증서 검증·쿠키는 클라이언트 단위 설정이라, 다른 값이 필요하면 그 값으로 만든 <c>THttpClient</c> 를 넘긴다.</para>
+///   <para>주의: 넘긴 클라이언트는 만든 쪽의 것이다 — 그것을 쓰는 빌더보다 오래 두고 만든 쪽이 <c>Free</c> 한다.
+///   <c>Free</c> 는 진행 중인 요청을 취소하고 그 콜백이 끝난 뒤에 돌아온다(콜백 안에서는 <c>FreeLater</c>).</para>
+///   <para>이 유닛을 쓰는 프로그램은 https 를 쓸 수 있다: <c>THttpClient.DefaultTlsFactory</c> 가 비어 있으면 OpenSSL 로 채운다.</para>
 /// </remarks>
 unit Net.HttpRequest;
 
@@ -23,8 +25,9 @@ uses
   System.SyncObjs,
 
   System.Json,
-  Net.HttpParams,
-  Net.HttpClient,
+  Net.Types,
+  Net.Http.Headers,
+  Net.Http.Client,
   Net.HttpSse;
 {$ENDREGION}
 
@@ -44,7 +47,8 @@ type
     function GetBodyBytes: TBytes;
     function GetContentType: string;
     function GetError: string;
-    function GetHeaders: THttpHeader;
+    function GetFailure: TNetError;
+    function GetHeaders: THttpHeaders;
     function GetIsSuccess: Boolean;
     function GetStatusCode: Integer;
     function GetStatusText: string;
@@ -71,11 +75,13 @@ type
     /// <summary>Content-Type 헤더.</summary>
     property ContentType: string read GetContentType;
     /// <summary>
-    ///   연결 자체가 실패했을 때의 사유(<c>StatusCode = 0</c>). 취소면 <c>Cancelled</c>. 응답을 받았으면 빈 문자열.
+    ///   연결 자체가 실패했을 때의 사유(<c>StatusCode = 0</c>). 취소면 <c>Cancelled</c>, 시간 초과면 <c>408</c> 로 시작한다. 응답을 받았으면 빈 문자열.
     /// </summary>
     property Error: string read GetError;
-    /// <summary>응답 헤더 전체. 응답 객체가 가진다(Free 하지 않는다).</summary>
-    property Headers: THttpHeader read GetHeaders;
+    /// <summary>실패의 종류와 원래 번호(<c>nfTimeout</c>·<c>nfTls</c>…). 응답을 받았으면 <c>nfNone</c>.</summary>
+    property Failure: TNetError read GetFailure;
+    /// <summary>응답 헤더 전체(값). 하나씩 보려면 <c>for … in Headers.ToArray</c>.</summary>
+    property Headers: THttpHeaders read GetHeaders;
     /// <summary>상태 코드가 2xx 면 True.</summary>
     property IsSuccess: Boolean read GetIsSuccess;
     /// <summary>HTTP 상태 코드. 연결·전송이 실패했거나 취소됐으면 0.</summary>
@@ -98,7 +104,7 @@ type
     /// <summary>
     ///   요청을 끊는다. 이후 줄·이벤트는 넘어오지 않고 완료 콜백이 <c>Error = 'Cancelled'</c> 로 한 번 온다.
     /// </summary>
-    /// <remarks>줄 콜백 안(IO 스레드)에서 불러도 된다. 이미 끝났으면 아무 일도 하지 않는다.</remarks>
+    /// <remarks>줄 콜백 안(네트워크 스레드)에서 불러도 된다. 이미 끝났으면 아무 일도 하지 않는다.</remarks>
     procedure Cancel;
     /// <summary>끝날 때까지 기다린다. 끝났으면 True, 시간이 다 됐으면 False.</summary>
     function WaitFor(ATimeoutMs: Cardinal = INFINITE): Boolean;
@@ -139,8 +145,13 @@ type
     function Bearer(const AToken: string): IHttpRequestBuilder;
     /// <summary><c>Authorization: Basic</c>(RFC 7617, UTF-8).</summary>
     function BasicAuth(const AUser, APassword: string): IHttpRequestBuilder;
-    /// <summary>User-Agent. 주지 않으면 <c>HTTP_CLIENT_NAME</c>.</summary>
+    /// <summary>User-Agent. 주지 않으면 클라이언트의 <c>UserAgent</c>.</summary>
     function UserAgent(const AValue: string): IHttpRequestBuilder;
+    /// <summary>
+    ///   시간 제한(ms): 마지막 송수신 뒤 이만큼 조용하면 끝낸다. 접속도 이보다 오래 기다리지 않는다. 주지 않으면 클라이언트의
+    ///   <c>QuietMs</c>·<c>ConnectMs</c>, 0 이면 조용한 시간을 재지 않는다.
+    /// </summary>
+    function TimeoutMs(AValue: Integer): IHttpRequestBuilder;
     /// <summary>문자열 본문(UTF-8).</summary>
     function Body(const AValue: string): IHttpRequestBuilder;
     /// <summary>바이트 본문.</summary>
@@ -151,20 +162,20 @@ type
     function JsonObject(const AObj: TJsonObject): IHttpRequestBuilder;
 
     /// <summary>
-    ///   동기 전송. 응답이 다 올 때까지(또는 클라이언트 <c>TimeoutMs</c>·<c>DeadlineMs</c>) 기다린다.
+    ///   동기 전송. 응답이 다 올 때까지(또는 <c>TimeoutMs</c>·클라이언트의 <c>TotalMs</c>) 기다린다.
     /// </summary>
-    /// <remarks>주의: IO 스레드(다른 요청의 콜백) 안에서 부르면 교착한다.</remarks>
+    /// <remarks>다른 요청의 완료 콜백 안에서 불러도 된다. 줄·이벤트 콜백 안에서는 그 연결이 콜백을 기다리므로 다른 연결이 있어야 한다.</remarks>
     function Send: IHttpReply;
     /// <summary>비동기 전송.</summary>
     /// <param name="ACallback">완료 콜백. 한 번 온다.</param>
-    /// <param name="AOnMainThread">True(기본)면 <c>TThread.Queue</c> 로 메인 스레드에서, False 면 IO 스레드에서 부른다.</param>
+    /// <param name="AOnMainThread">True(기본)면 <c>TThread.Queue</c> 로 메인 스레드에서, False 면 네트워크 스레드에서 부른다.</param>
     procedure SendAsync(const ACallback: THttpReplyProc; AOnMainThread: Boolean = True);
     /// <summary>
     ///   응답 본문을 받는 대로 줄 단위로 넘긴다(NDJSON, SSE 를 줄 그대로 다룰 때).
     /// </summary>
     /// <param name="AOnLine">2xx 응답의 줄마다. 줄바꿈(LF·CRLF·CR)은 빠져 있다.</param>
     /// <param name="AOnDone">끝(성공·실패·취소)에 한 번. 2xx 가 아니면 <c>Body</c> 에 오류 본문이 있다.</param>
-    /// <param name="AOnMainThread">True 면 두 콜백 모두 메인 스레드로 넘긴다. 기본 False(IO 스레드).</param>
+    /// <param name="AOnMainThread">True 면 두 콜백 모두 메인 스레드로 넘긴다. 기본 False(네트워크 스레드).</param>
     function SendLines(const AOnLine: THttpLineProc; const AOnDone: THttpReplyProc = nil;
       AOnMainThread: Boolean = False): IHttpCall;
     /// <summary>
@@ -172,7 +183,7 @@ type
     /// </summary>
     /// <param name="AOnEvent">2xx 응답의 이벤트마다.</param>
     /// <param name="AOnDone">끝에 한 번.</param>
-    /// <param name="AOnMainThread">True 면 두 콜백 모두 메인 스레드로 넘긴다. 기본 False(IO 스레드).</param>
+    /// <param name="AOnMainThread">True 면 두 콜백 모두 메인 스레드로 넘긴다. 기본 False(네트워크 스레드).</param>
     function SendEvents(const AOnEvent: TSseEventProc; const AOnDone: THttpReplyProc = nil;
       AOnMainThread: Boolean = False): IHttpCall;
     /// <summary>
@@ -215,10 +226,15 @@ type
   /// <summary>요청 빌더를 만든다.</summary>
   THttpRequest = class
   public
-    /// <summary>빈 요청(GET). AClient 가 nil 이면 <c>THttpClient.Default</c>.</summary>
-    class function New(const AClient: IHttpClient = nil): IHttpRequestBuilder; overload; static;
+    /// <summary>빈 요청(GET). AClient 가 nil 이면 <see cref="SharedClient"/>.</summary>
+    class function New(AClient: THttpClient = nil): IHttpRequestBuilder; overload; static;
     /// <summary>메서드·URL 을 채운 요청.</summary>
-    class function New(const AMethod, AUrl: string; const AClient: IHttpClient = nil): IHttpRequestBuilder; overload; static;
+    class function New(const AMethod, AUrl: string; AClient: THttpClient = nil): IHttpRequestBuilder; overload; static;
+    /// <summary>
+    ///   프로세스가 나눠 쓰는 클라이언트. 처음 부를 때 만들고 프로그램이 끝날 때 없앤다(<c>Free</c> 하지 않는다). 프록시는 그때의
+    ///   <c>THttpClient.DefaultProxy</c> 다. 설정을 바꾸면 모두에게 먹는다.
+    /// </summary>
+    class function SharedClient: THttpClient; static;
   end;
 
 implementation
@@ -228,8 +244,9 @@ uses
   {$IFDEF MSWINDOWS}
   Winapi.Windows,
   {$ENDIF}
-  System.NetEncoding,
-  System.IOUtils;
+  System.IOUtils,
+  Net.Http.Proxy,
+  Net.Http.Client.Tls;
 {$ENDREGION}
 
 const
@@ -242,21 +259,19 @@ type
   strict private
     FBody: TBytes;
     FError: string;
-    FHeaders: THttpHeader;
+    FFailure: TNetError;
+    FHeaders: THttpHeaders;
     FStatusCode: Integer;
     FStatusText: string;
   public
-    constructor Create;
-    destructor Destroy; override;
-    class function From(const AResp: IHttpClientResponse; const ABody: TBytes; ABodyFromResponse: Boolean;
-      ACancelled: Boolean): IHttpReply; static;
-    class function Failed(const AError: string): IHttpReply; static;
+    class function From(const AReply: TClientReply; const ABody: TBytes; const AErrorText: string = ''): IHttpReply; static;
 
     function GetBody: string;
     function GetBodyBytes: TBytes;
     function GetContentType: string;
     function GetError: string;
-    function GetHeaders: THttpHeader;
+    function GetFailure: TNetError;
+    function GetHeaders: THttpHeaders;
     function GetIsSuccess: Boolean;
     function GetStatusCode: Integer;
     function GetStatusText: string;
@@ -268,102 +283,91 @@ type
     procedure SaveToStream(AStream: TStream);
   end;
 
-  /// <summary>요청 하나의 상태 — 연결(취소용)·완료 신호·응답. 스트리밍 응답 스트림을 가진다.</summary>
-  THttpCall = class(TInterfacedObject, IHttpCall)
+  /// <summary>스트리밍 요청 하나의 상태 — 취소할 손잡이·완료 신호·응답. 본문을 받는 것을 가진다.</summary>
+  TStreamCall = class(TInterfacedObject, IHttpCall)
   strict private
-    FCancelled: Integer;
-    FConnection: IHttpClientConnection;
+    FCall: THttpCall;
+    FCancelled: Boolean;
     FDone: TEvent;
     FLock: TCriticalSection;
     FReply: IHttpReply;
-    FSink: TStream;
+    FSink: THttpLineSink;
   public
-    constructor Create(ASink: TStream);
+    constructor Create(ASink: THttpLineSink);
     destructor Destroy; override;
-    procedure Attach(const AConnection: IHttpClientConnection);
+    procedure Attach(const ACall: THttpCall);
     procedure Complete(const AReply: IHttpReply);
-    function IsCancelled: Boolean;
     procedure Cancel;
     function GetIsDone: Boolean;
     function GetReply: IHttpReply;
     function WaitFor(ATimeoutMs: Cardinal = INFINITE): Boolean;
-    property Sink: TStream read FSink;
+    property Sink: THttpLineSink read FSink;
   end;
 
-  /// <summary>2xx 본문을 남의 스트림으로 흘리고, 그 밖의 본문은 모아 둔다.</summary>
-  THttpPassSink = class(THttpResponseSink)
+  /// <summary>2xx 본문을 어딘가로 옮기고, 그 밖의 본문은 (1MB 까지) 모아 두는 것.</summary>
+  TTransferSink = class abstract(THttpBodySink)
   strict private
     FBody: TBytesStream;
-    FCall: THttpCall;
-    FPass: Boolean;
-    FStartPos: Int64;
-    FTarget: TStream;
-  protected
-    procedure SetSize(const NewSize: Int64); override;
+    function GetBody: TBytes;
+  strict protected
+    procedure Keep(AData: PByte; ACount: Integer);
   public
     Received: Int64;
     Total: Int64;
-    StatusCode: Integer;
-    constructor Create(ATarget: TStream);
+    /// <summary>받는 쪽이 쓰지 못한 까닭. 비면 문제없다.</summary>
+    WriteError: string;
+    constructor Create;
     destructor Destroy; override;
-    procedure ResponseStarted(const AStatusCode: Integer; const AHeader: THttpHeader); override;
-    function MaxBodySize: Int64; override;
-    function Read(var Buffer; Count: Longint): Longint; override;
-    function Seek(const Offset: Int64; Origin: TSeekOrigin): Int64; override;
-    function Write(const Buffer; Count: Longint): Longint; override;
-    function Body: TBytes;
-    property Call: THttpCall read FCall write FCall;
+    property Body: TBytes read GetBody;
   end;
 
-  /// <summary>2xx 본문을 파일로 쓴다(206 이면 이어 쓴다). 그 밖의 본문은 모아 둔다.</summary>
-  THttpFileSink = class(THttpResponseSink)
+  /// <summary>2xx 본문을 남의 스트림으로 흘린다.</summary>
+  TPassSink = class(TTransferSink)
   strict private
-    FBody: TBytesStream;
+    FPasses: Boolean;
+    FTarget: TStream;
+  public
+    constructor Create(ATarget: TStream);
+    procedure ResponseStarted(AStatusCode: Integer; const AHeaders: THttpHeaders); override;
+    procedure Receive(AData: PByte; ACount: Integer); override;
+  end;
+
+  /// <summary>2xx 본문을 파일로 쓴다(206 이면 이어 쓴다).</summary>
+  TFileSink = class(TTransferSink)
+  strict private
     FFile: TFileStream;
+    FKeeps: Boolean;
     FMetaPath: string;
     FPath: string;
     FResumeFrom: Int64;
     FUrl: string;
-    procedure CloseFile;
-  protected
-    procedure SetSize(const NewSize: Int64); override;
   public
-    Appended: Boolean;
-    FileError: string;
     RangeMismatch: Boolean;
-    Received: Int64;
-    StatusCode: Integer;
-    Total: Int64;
-    Wrote: Boolean;
     constructor Create(const APath: string; AResumeFrom: Int64; const AMetaPath, AUrl: string);
     destructor Destroy; override;
-    procedure ResponseStarted(const AStatusCode: Integer; const AHeader: THttpHeader); override;
-    function MaxBodySize: Int64; override;
-    function Read(var Buffer; Count: Longint): Longint; override;
-    function Seek(const Offset: Int64; Origin: TSeekOrigin): Int64; override;
-    function Write(const Buffer; Count: Longint): Longint; override;
-    procedure Finish;
-    function Body: TBytes;
+    procedure ResponseStarted(AStatusCode: Integer; const AHeaders: THttpHeaders); override;
+    procedure Receive(AData: PByte; ACount: Integer); override;
+    procedure CloseFile;
   end;
 
   THttpRequestBuilder = class(TInterfacedObject, IHttpRequestBuilder)
   strict private
     FBody: TBytes;
-    FClient: IHttpClient;
-    FHeaders: THttpHeader;
+    FClient: THttpClient;
+    FHeaders: THttpHeaders;
     FMethod: string;
+    FTimeoutMs: Integer;
     FUrl: string;
-    function CopyHeaders(const AExtra: array of string): THttpHeader;
+    function MakeRequest: TClientRequest;
+    function ReceiveInto(ASink: TTransferSink; const AExtra: array of string; const AProgress: THttpProgress;
+      ACancel: PInteger): IHttpReply;
+    function ReceivePart(const ADestPath: string; const AProgress: THttpProgress; ACancel: PInteger;
+      AResumable: Boolean; out AStartOver: Boolean): IHttpReply;
     function DoDownload(const ADestPath: string; const AProgress: THttpProgress; ACancel: PInteger;
       AResumable: Boolean): IHttpReply;
-    procedure Start(const ACall: THttpCall; const AExtra: array of string; const AOnDone: THttpResponseProc);
-    function RunSync(const ACall: THttpCall; const AExtra: array of string; const APoll: TProc;
-      ACancel: PInteger): IHttpClientResponse;
-    function StartStream(const ASink: THttpLineSink; const AOnDone: THttpReplyProc;
-      AOnMainThread: Boolean): IHttpCall;
+    function StartStream(ASink: THttpLineSink; const AOnDone: THttpReplyProc; AOnMainThread: Boolean): IHttpCall;
   public
-    constructor Create(const AClient: IHttpClient);
-    destructor Destroy; override;
+    constructor Create(AClient: THttpClient);
 
     function GetMethod: string;
     function GetUrl: string;
@@ -376,6 +380,7 @@ type
     function Bearer(const AToken: string): IHttpRequestBuilder;
     function BasicAuth(const AUser, APassword: string): IHttpRequestBuilder;
     function UserAgent(const AValue: string): IHttpRequestBuilder;
+    function TimeoutMs(AValue: Integer): IHttpRequestBuilder;
     function Body(const AValue: string): IHttpRequestBuilder;
     function BodyBytes(const AValue: TBytes): IHttpRequestBuilder;
     function Json(const AValue: string): IHttpRequestBuilder;
@@ -395,23 +400,19 @@ type
 
 {$REGION 'helpers'}
 
-function StreamBytes(const AStream: TStream): TBytes;
+/// <summary>실패를 읽을 글로. 시간 초과는 앞머리 408 로 가리는 코드가 있어 그 모양을 지킨다.</summary>
+function ErrorTextOf(const AFailure: TNetError): string;
 begin
-  Result := nil;
-  if (AStream = nil) or (AStream.Size <= 0) then
-  begin
-    Exit;
+  case AFailure.Kind of
+    nfNone:
+      Result := '';
+    nfCancelled:
+      Result := CANCELLED_TEXT;
+    nfTimeout:
+      Result := '408 Timeout: ' + AFailure.Text;
+  else
+    Result := AFailure.Text;
   end;
-
-  SetLength(Result, AStream.Size);
-  AStream.Position := 0;
-  AStream.ReadBuffer(Result[0], Length(Result));
-end;
-
-function IsTransportFailure(const AResp: IHttpClientResponse): Boolean;
-begin
-  // 주의: 클라이언트는 연결·전송 실패도 상태 코드(400·408)를 단 응답으로 알린다. 연결이 없는 응답이 그것이다.
-  Result := (AResp = nil) or (AResp.Connection = nil);
 end;
 
 /// <summary>Content-Range 의 시작과 전체 크기(모르면 -1). 형식이 틀리면 False.</summary>
@@ -510,62 +511,22 @@ end;
 
 {$REGION 'THttpReply'}
 
-constructor THttpReply.Create;
+class function THttpReply.From(const AReply: TClientReply; const ABody: TBytes; const AErrorText: string): IHttpReply;
 begin
-  inherited Create;
-  FHeaders := THttpHeader.Create;
-end;
-
-destructor THttpReply.Destroy;
-begin
-  FHeaders.Free;
-  inherited;
-end;
-
-class function THttpReply.Failed(const AError: string): IHttpReply;
-begin
-  var LReply := THttpReply.Create;
-  LReply.FError := AError;
-  Result := LReply;
-end;
-
-class function THttpReply.From(const AResp: IHttpClientResponse; const ABody: TBytes;
-  ABodyFromResponse: Boolean; ACancelled: Boolean): IHttpReply;
-begin
-  var LReply := THttpReply.Create;
-  Result := LReply;
-
-  if ACancelled then
+  var Reply := THttpReply.Create;
+  Result := Reply;
+  Reply.FFailure := AReply.Failure;
+  // 머리를 받은 뒤에 끊긴 응답도 실패다 — 상태 0 으로 알려 반쪽 본문을 온전한 것으로 읽지 않게 한다.
+  if not AReply.Failure.Ok then
   begin
-    LReply.FError := CANCELLED_TEXT;
+    Reply.FError := if AErrorText <> '' then AErrorText else ErrorTextOf(AReply.Failure);
     Exit;
   end;
 
-  if IsTransportFailure(AResp) then
-  begin
-    if (AResp = nil) then
-    begin
-      LReply.FError := 'No response';
-    end
-    else
-    begin
-      LReply.FError := Format('%d %s', [AResp.StatusCode, AResp.StatusText]).Trim;
-    end;
-
-    Exit;
-  end;
-
-  LReply.FStatusCode := AResp.StatusCode;
-  LReply.FStatusText := AResp.StatusText;
-  LReply.FHeaders.Assign(AResp.Header);
-  if ABodyFromResponse then
-  begin
-    LReply.FBody := StreamBytes(AResp.Content);
-  end
-  else
-  begin
-    LReply.FBody := ABody;
-  end;
+  Reply.FStatusCode := AReply.StatusCode;
+  Reply.FStatusText := AReply.Reason;
+  Reply.FHeaders := AReply.Headers;
+  Reply.FBody := ABody;
 end;
 
 function THttpReply.AsJson: TJsonBaseObject;
@@ -665,7 +626,12 @@ begin
   Result := FHeaders[AName];
 end;
 
-function THttpReply.GetHeaders: THttpHeader;
+function THttpReply.GetFailure: TNetError;
+begin
+  Result := FFailure;
+end;
+
+function THttpReply.GetHeaders: THttpHeaders;
 begin
   Result := FHeaders;
 end;
@@ -700,9 +666,9 @@ end;
 
 {$ENDREGION}
 
-{$REGION 'THttpCall'}
+{$REGION 'TStreamCall'}
 
-constructor THttpCall.Create(ASink: TStream);
+constructor TStreamCall.Create(ASink: THttpLineSink);
 begin
   inherited Create;
   FSink := ASink;
@@ -710,65 +676,57 @@ begin
   FDone := TEvent.Create(nil, True, False, '');
 end;
 
-destructor THttpCall.Destroy;
+destructor TStreamCall.Destroy;
 begin
-  FConnection := nil;
   FSink.Free;
   FDone.Free;
   FLock.Free;
   inherited;
 end;
 
-procedure THttpCall.Attach(const AConnection: IHttpClientConnection);
+procedure TStreamCall.Attach(const ACall: THttpCall);
 begin
-  var LClose: Boolean;
+  var IsLate: Boolean;
   FLock.Enter;
   try
-    FConnection := AConnection;
-    LClose := (FCancelled <> 0);
+    FCall := ACall;
+    IsLate := FCancelled;
   finally
     FLock.Leave;
   end;
 
-  if LClose and (AConnection <> nil) then
+  // 손잡이를 받기 전에 줄 콜백이 끊었다
+  if IsLate then
   begin
-    AConnection.Close;
+    ACall.Cancel;
   end;
 end;
 
-procedure THttpCall.Cancel;
+procedure TStreamCall.Cancel;
 begin
-  var LConnection: IHttpClientConnection := nil;
+  var Call: THttpCall;
   FLock.Enter;
   try
-    if (FCancelled <> 0) or (FReply <> nil) then
+    if FCancelled or (FReply <> nil) then
     begin
       Exit;
     end;
 
-    FCancelled := 1;
-    LConnection := FConnection;
+    FCancelled := True;
+    Call := FCall;
   finally
     FLock.Leave;
   end;
 
-  if (FSink is THttpLineSink) then
-  begin
-    THttpLineSink(FSink).Cancel;
-  end;
-
-  if (LConnection <> nil) then
-  begin
-    LConnection.Close;
-  end;
+  FSink.Cancel;
+  Call.Cancel;
 end;
 
-procedure THttpCall.Complete(const AReply: IHttpReply);
+procedure TStreamCall.Complete(const AReply: IHttpReply);
 begin
   FLock.Enter;
   try
     FReply := AReply;
-    FConnection := nil;
   finally
     FLock.Leave;
   end;
@@ -776,12 +734,12 @@ begin
   FDone.SetEvent;
 end;
 
-function THttpCall.GetIsDone: Boolean;
+function TStreamCall.GetIsDone: Boolean;
 begin
   Result := (FDone.WaitFor(0) = wrSignaled);
 end;
 
-function THttpCall.GetReply: IHttpReply;
+function TStreamCall.GetReply: IHttpReply;
 begin
   FLock.Enter;
   try
@@ -791,165 +749,107 @@ begin
   end;
 end;
 
-function THttpCall.IsCancelled: Boolean;
-begin
-  FLock.Enter;
-  try
-    Result := (FCancelled <> 0);
-  finally
-    FLock.Leave;
-  end;
-end;
-
-function THttpCall.WaitFor(ATimeoutMs: Cardinal): Boolean;
+function TStreamCall.WaitFor(ATimeoutMs: Cardinal): Boolean;
 begin
   Result := (FDone.WaitFor(ATimeoutMs) = wrSignaled);
 end;
 
 {$ENDREGION}
 
-{$REGION 'THttpPassSink'}
+{$REGION 'TTransferSink'}
 
-constructor THttpPassSink.Create(ATarget: TStream);
+constructor TTransferSink.Create;
 begin
   inherited Create;
-  FTarget := ATarget;
-  FStartPos := ATarget.Position;
   FBody := TBytesStream.Create;
   Total := -1;
 end;
 
-destructor THttpPassSink.Destroy;
+destructor TTransferSink.Destroy;
 begin
   FBody.Free;
   inherited;
 end;
 
-function THttpPassSink.Body: TBytes;
+function TTransferSink.GetBody: TBytes;
 begin
   Result := Copy(FBody.Bytes, 0, FBody.Size);
 end;
 
-function THttpPassSink.MaxBodySize: Int64;
+procedure TTransferSink.Keep(AData: PByte; ACount: Integer);
 begin
-  Result := 0;
-end;
-
-function THttpPassSink.Read(var Buffer; Count: Longint): Longint;
-begin
-  Result := 0;
-end;
-
-procedure THttpPassSink.ResponseStarted(const AStatusCode: Integer; const AHeader: THttpHeader);
-begin
-  StatusCode := AStatusCode;
-  Received := 0;
-  FBody.Size := 0;
-  FPass := (AStatusCode >= 200) and (AStatusCode < 300);
-  Total := StrToInt64Def(AHeader['Content-Length'], -1);
-end;
-
-function THttpPassSink.Seek(const Offset: Int64; Origin: TSeekOrigin): Int64;
-begin
-  Result := 0;
-end;
-
-procedure THttpPassSink.SetSize(const NewSize: Int64);
-begin
-  if (NewSize = 0) then
+  var Room := Int64(ERROR_BODY_CAP) - FBody.Size;
+  if (Room > 0) then
   begin
-    Received := 0;
-    FBody.Size := 0;
-    FPass := False;
-    FTarget.Position := FStartPos;
-  end;
-end;
-
-function THttpPassSink.Write(const Buffer; Count: Longint): Longint;
-begin
-  Result := Count;
-  if (Count <= 0) or ((FCall <> nil) and FCall.IsCancelled) then
-  begin
-    Exit;
-  end;
-
-  if FPass then
-  begin
-    FTarget.WriteBuffer(Buffer, Count);
-    Inc(Received, Count);
-    Exit;
-  end;
-
-  var LRoom := Int64(ERROR_BODY_CAP) - FBody.Size;
-  if (LRoom > 0) then
-  begin
-    if (Count < LRoom) then
-    begin
-      LRoom := Count;
-    end;
-
-    FBody.WriteBuffer(Buffer, LRoom);
+    FBody.WriteBuffer(AData^, if ACount < Room then ACount else Integer(Room));
   end;
 end;
 
 {$ENDREGION}
 
-{$REGION 'THttpFileSink'}
+{$REGION 'TPassSink'}
 
-constructor THttpFileSink.Create(const APath: string; AResumeFrom: Int64; const AMetaPath, AUrl: string);
+constructor TPassSink.Create(ATarget: TStream);
+begin
+  inherited Create;
+  FTarget := ATarget;
+end;
+
+procedure TPassSink.ResponseStarted(AStatusCode: Integer; const AHeaders: THttpHeaders);
+begin
+  FPasses := (AStatusCode >= 200) and (AStatusCode < 300);
+  Total := StrToInt64Def(AHeaders['Content-Length'], -1);
+end;
+
+procedure TPassSink.Receive(AData: PByte; ACount: Integer);
+begin
+  if not FPasses then
+  begin
+    Keep(AData, ACount);
+    Exit;
+  end;
+
+  try
+    FTarget.WriteBuffer(AData^, ACount);
+  except
+    // 더 받아도 쓸 곳이 없다 — 요청을 여기서 끝낸다
+    on E: Exception do
+    begin
+      WriteError := E.Message;
+      raise;
+    end;
+  end;
+  Inc(Received, ACount);
+end;
+
+{$ENDREGION}
+
+{$REGION 'TFileSink'}
+
+constructor TFileSink.Create(const APath: string; AResumeFrom: Int64; const AMetaPath, AUrl: string);
 begin
   inherited Create;
   FPath := APath;
   FResumeFrom := AResumeFrom;
   FMetaPath := AMetaPath;
   FUrl := AUrl;
-  FBody := TBytesStream.Create;
-  Total := -1;
 end;
 
-destructor THttpFileSink.Destroy;
+destructor TFileSink.Destroy;
 begin
   CloseFile;
-  FBody.Free;
   inherited;
 end;
 
-function THttpFileSink.Body: TBytes;
-begin
-  Result := Copy(FBody.Bytes, 0, FBody.Size);
-end;
-
-procedure THttpFileSink.CloseFile;
+procedure TFileSink.CloseFile;
 begin
   FreeAndNil(FFile);
 end;
 
-procedure THttpFileSink.Finish;
+procedure TFileSink.ResponseStarted(AStatusCode: Integer; const AHeaders: THttpHeaders);
 begin
-  CloseFile;
-end;
-
-function THttpFileSink.MaxBodySize: Int64;
-begin
-  // 디스크로 흘리므로 메모리 상한이 필요 없다
-  Result := 0;
-end;
-
-function THttpFileSink.Read(var Buffer; Count: Longint): Longint;
-begin
-  Result := 0;
-end;
-
-procedure THttpFileSink.ResponseStarted(const AStatusCode: Integer; const AHeader: THttpHeader);
-begin
-  CloseFile;
-  StatusCode := AStatusCode;
-  Received := 0;
-  FBody.Size := 0;
-  Appended := False;
-  RangeMismatch := False;
-
-  if (AStatusCode < 200) or (AStatusCode >= 300) then
+  FKeeps := (AStatusCode < 200) or (AStatusCode >= 300);
+  if FKeeps then
   begin
     Exit;
   end;
@@ -957,9 +857,9 @@ begin
   try
     if (AStatusCode = 206) then
     begin
-      var LStart, LTotal: Int64;
-      if (FResumeFrom <= 0) or not ParseContentRange(AHeader['Content-Range'], LStart, LTotal)
-        or (LStart <> FResumeFrom) then
+      var RangeStart, RangeTotal: Int64;
+      if (FResumeFrom <= 0) or not ParseContentRange(AHeaders['Content-Range'], RangeStart, RangeTotal)
+        or (RangeStart <> FResumeFrom) then
       begin
         // 주의: 요청한 자리에서 시작하지 않는 조각을 이어 붙이면 파일이 조용히 깨진다 — 받지 않고 처음부터 다시 받게 한다.
         RangeMismatch := True;
@@ -970,82 +870,51 @@ begin
       FFile.Size := FResumeFrom;
       FFile.Seek(0, soEnd);
       Received := FResumeFrom;
-      Total := LTotal;
-      Appended := True;
+      Total := RangeTotal;
     end
     else
     begin
       FFile := TFileStream.Create(FPath, fmCreate or fmShareDenyWrite);
-      Total := StrToInt64Def(AHeader['Content-Length'], -1);
+      Total := StrToInt64Def(AHeaders['Content-Length'], -1);
     end;
 
-    Wrote := True;
     if (FMetaPath <> '') then
     begin
-      WriteMeta(FMetaPath, FUrl, AHeader['ETag'], AHeader['Last-Modified'], Total);
+      WriteMeta(FMetaPath, FUrl, AHeaders['ETag'], AHeaders['Last-Modified'], Total);
     end;
   except
     on E: Exception do
     begin
-      FileError := E.Message;
+      WriteError := E.Message;
       CloseFile;
+      raise;
     end;
   end;
 end;
 
-function THttpFileSink.Seek(const Offset: Int64; Origin: TSeekOrigin): Int64;
+procedure TFileSink.Receive(AData: PByte; ACount: Integer);
 begin
-  Result := 0;
-end;
-
-procedure THttpFileSink.SetSize(const NewSize: Int64);
-begin
-  if (NewSize = 0) then
+  if FKeeps then
   begin
-    CloseFile;
-    Received := 0;
-    FBody.Size := 0;
+    Keep(AData, ACount);
   end;
-end;
 
-function THttpFileSink.Write(const Buffer; Count: Longint): Longint;
-begin
-  Result := Count;
-  if (Count <= 0) then
+  if (FFile = nil) then
   begin
     Exit;
   end;
 
-  if (FFile <> nil) then
-  begin
-    try
-      FFile.WriteBuffer(Buffer, Count);
-      Inc(Received, Count);
-    except
-      on E: Exception do
-      begin
-        FileError := E.Message;
-        CloseFile;
-      end;
-    end;
-
-    Exit;
-  end;
-
-  if (StatusCode >= 200) and (StatusCode < 300) then
-  begin
-    Exit;
-  end;
-
-  var LRoom := Int64(ERROR_BODY_CAP) - FBody.Size;
-  if (LRoom > 0) then
-  begin
-    if (Count < LRoom) then
+  try
+    FFile.WriteBuffer(AData^, ACount);
+    Inc(Received, ACount);
+  except
+    // 더 받아도 쓸 곳이 없다 — 요청을 여기서 끝낸다
+    on E: Exception do
     begin
-      LRoom := Count;
+      WriteError := E.Message;
+      CloseFile;
+      raise;
     end;
-
-    FBody.WriteBuffer(Buffer, LRoom);
   end;
 end;
 
@@ -1053,23 +922,12 @@ end;
 
 {$REGION 'THttpRequestBuilder'}
 
-constructor THttpRequestBuilder.Create(const AClient: IHttpClient);
+constructor THttpRequestBuilder.Create(AClient: THttpClient);
 begin
   inherited Create;
-  FClient := AClient;
-  if (FClient = nil) then
-  begin
-    FClient := THttpClient.Default;
-  end;
-
-  FHeaders := THttpHeader.Create;
+  FClient := if AClient <> nil then AClient else THttpRequest.SharedClient;
   FMethod := 'GET';
-end;
-
-destructor THttpRequestBuilder.Destroy;
-begin
-  FHeaders.Free;
-  inherited;
+  FTimeoutMs := -1;
 end;
 
 function THttpRequestBuilder.Accept(const AValue: string): IHttpRequestBuilder;
@@ -1079,8 +937,7 @@ end;
 
 function THttpRequestBuilder.BasicAuth(const AUser, APassword: string): IHttpRequestBuilder;
 begin
-  var LToken := TNetEncoding.Base64String.EncodeBytesToString(TEncoding.UTF8.GetBytes(AUser + ':' + APassword));
-  Result := Header('Authorization', 'Basic ' + LToken);
+  Result := Header('Authorization', BasicAuthorization(AUser, APassword));
 end;
 
 function THttpRequestBuilder.Bearer(const AToken: string): IHttpRequestBuilder;
@@ -1103,23 +960,6 @@ end;
 function THttpRequestBuilder.ContentType(const AValue: string): IHttpRequestBuilder;
 begin
   Result := Header('Content-Type', AValue);
-end;
-
-function THttpRequestBuilder.CopyHeaders(const AExtra: array of string): THttpHeader;
-begin
-  Result := THttpHeader.Create;
-  Result.Assign(FHeaders);
-  if (Result['User-Agent'] = '') then
-  begin
-    Result['User-Agent'] := HTTP_CLIENT_NAME;
-  end;
-
-  var I := 0;
-  while (I + 1 <= High(AExtra)) do
-  begin
-    Result[AExtra[I]] := AExtra[I + 1];
-    Inc(I, 2);
-  end;
 end;
 
 function THttpRequestBuilder.GetMethod: string;
@@ -1201,131 +1041,89 @@ begin
   Result := Self;
 end;
 
+function THttpRequestBuilder.TimeoutMs(AValue: Integer): IHttpRequestBuilder;
+begin
+  FTimeoutMs := AValue;
+  Result := Self;
+end;
+
 function THttpRequestBuilder.UserAgent(const AValue: string): IHttpRequestBuilder;
 begin
   Result := Header('User-Agent', AValue);
 end;
 
-procedure THttpRequestBuilder.Start(const ACall: THttpCall; const AExtra: array of string;
-  const AOnDone: THttpResponseProc);
+function THttpRequestBuilder.MakeRequest: TClientRequest;
 begin
   if (FUrl = '') then
   begin
     raise EHttpRequest.Create('URL is empty');
   end;
 
-  var LHeaders := CopyHeaders(AExtra);
-  var LCallRef: IHttpCall := ACall;   // 완료까지 상태 객체를 살려 둔다
-  try
-    FClient.DoRequest(FMethod, FUrl, LHeaders, FBody, ACall.Sink,
-      procedure(const ARequest: IHttpClientRequest)
-      begin
-        ACall.Attach(ARequest.Connection);
-      end,
-      procedure(const AResp: IHttpClientResponse)
-      begin
-        LHeaders.Free;
-        try
-          AOnDone(AResp);
-        finally
-          LCallRef := nil;
-        end;
-      end);
-  except
-    // 주의: 요청을 띄우지도 못했으면 콜백이 오지 않는다 — 헤더를 여기서 놓고 실패를 그대로 알린다.
-    LHeaders.Free;
-    raise;
+  Result := TClientRequest.Make(FMethod, FUrl);
+  Result.Headers := FHeaders;
+  if (Length(FBody) > 0) then
+  begin
+    Result.SetBytes(FBody);
   end;
-end;
 
-function THttpRequestBuilder.RunSync(const ACall: THttpCall; const AExtra: array of string;
-  const APoll: TProc; ACancel: PInteger): IHttpClientResponse;
-var
-  LResp: IHttpClientResponse;
-begin
-  var LEvent := TEvent.Create(nil, True, False, '');
-  try
-    Start(ACall, AExtra,
-      procedure(const AResp: IHttpClientResponse)
-      begin
-        LResp := AResp;
-        LEvent.SetEvent;
-      end);
-
-    // 클라이언트 DeadlineMs — 리다이렉트까지 합친 전체 시간. 지나면 취소와 같이 끊는다.
-    var LDeadlineMs := FClient.DeadlineMs;
-    var LStartTick := TThread.GetTickCount64;
-    while (LEvent.WaitFor(POLL_MS) <> wrSignaled) do
+  if (FTimeoutMs >= 0) then
+  begin
+    Result.QuietMs := FTimeoutMs;
+    if (FTimeoutMs > 0) and ((FClient.ConnectMs = 0) or (FTimeoutMs < FClient.ConnectMs)) then
     begin
-      if (ACancel <> nil) and (ACancel^ <> 0) then
-      begin
-        ACall.Cancel;
-      end;
-
-      if (LDeadlineMs > 0) and (TThread.GetTickCount64 - LStartTick >= UInt64(LDeadlineMs)) then
-      begin
-        ACall.Cancel;
-      end;
-
-      if Assigned(APoll) then
-      begin
-        APoll();
-      end;
+      Result.ConnectMs := FTimeoutMs;
     end;
-
-    Result := LResp;
-  finally
-    LEvent.Free;
   end;
 end;
 
 function THttpRequestBuilder.Send: IHttpReply;
 begin
-  var LCall := THttpCall.Create(nil);
-  var LRef: IHttpCall := LCall;
-  var LResp := RunSync(LCall, [], nil, nil);
-  Result := THttpReply.From(LResp, nil, True, False);
+  var Reply := FClient.Send(MakeRequest);
+  Result := THttpReply.From(Reply, Reply.Body);
 end;
 
 procedure THttpRequestBuilder.SendAsync(const ACallback: THttpReplyProc; AOnMainThread: Boolean);
 begin
-  var LCall := THttpCall.Create(nil);
-  Start(LCall, [],
-    procedure(const AResp: IHttpClientResponse)
+  FClient.Start(MakeRequest,
+    procedure(const AReply: TClientReply)
     begin
-      var LReply := THttpReply.From(AResp, nil, True, False);
-      LCall.Complete(LReply);
       if not Assigned(ACallback) then
       begin
         Exit;
       end;
 
+      var Reply := THttpReply.From(AReply, AReply.Body);
       if AOnMainThread then
       begin
         TThread.Queue(nil,
           procedure
           begin
-            ACallback(LReply);
+            ACallback(Reply);
           end);
       end
       else
       begin
-        ACallback(LReply);
+        ACallback(Reply);
       end;
     end);
 end;
 
-function THttpRequestBuilder.StartStream(const ASink: THttpLineSink; const AOnDone: THttpReplyProc;
+function THttpRequestBuilder.StartStream(ASink: THttpLineSink; const AOnDone: THttpReplyProc;
   AOnMainThread: Boolean): IHttpCall;
 begin
-  var LCall := THttpCall.Create(ASink);
-  Result := LCall;
-  Start(LCall, [],
-    procedure(const AResp: IHttpClientResponse)
+  var Call := TStreamCall.Create(ASink);
+  Result := Call;
+  var Kept: IHttpCall := Call;   // 완료까지 상태 객체를 살려 둔다
+  var Request := MakeRequest;
+  ASink.Connect(Request);
+  Call.Attach(FClient.Start(Request,
+    procedure(const AReply: TClientReply)
     begin
-      ASink.Finish;
-      var LReply := THttpReply.From(AResp, ASink.Body, False, LCall.IsCancelled);
-      LCall.Complete(LReply);
+      Call.Sink.ReplyEnded(AReply);
+      Call.Sink.Finish;
+      var Reply := THttpReply.From(AReply, Call.Sink.Body);
+      Call.Complete(Reply);
+      Kept := nil;
       if not Assigned(AOnDone) then
       begin
         Exit;
@@ -1336,18 +1134,14 @@ begin
         TThread.Queue(nil,
           procedure
           begin
-            AOnDone(LReply);
+            AOnDone(Reply);
           end);
       end
       else
       begin
-        try
-          AOnDone(LReply);
-        except
-          // 주의: IO 스레드로 예외를 올리지 않는다
-        end;
+        AOnDone(Reply);
       end;
-    end);
+    end));
 end;
 
 function THttpRequestBuilder.SendEvents(const AOnEvent: TSseEventProc; const AOnDone: THttpReplyProc;
@@ -1397,6 +1191,72 @@ begin
   Result := StartStream(THttpLinesSink.Create(LOnLine), AOnDone, AOnMainThread);
 end;
 
+function THttpRequestBuilder.ReceiveInto(ASink: TTransferSink; const AExtra: array of string;
+  const AProgress: THttpProgress; ACancel: PInteger): IHttpReply;
+var
+  Reply: TClientReply;
+begin
+  var Request := MakeRequest;
+  var I := 0;
+  while (I + 1 <= High(AExtra)) do
+  begin
+    Request.Headers[AExtra[I]] := AExtra[I + 1];
+    Inc(I, 2);
+  end;
+
+  ASink.Connect(Request);
+  if not Assigned(AProgress) and (ACancel = nil) then
+  begin
+    Reply := FClient.Send(Request);
+  end
+  else
+  begin
+    var Done := TEvent.Create(nil, True, False, '');
+    try
+      var Call := FClient.Start(Request,
+        procedure(const AReply: TClientReply)
+        begin
+          Reply := AReply;
+          Done.SetEvent;
+        end);
+
+      // 진행률은 부른 스레드에서 알린다. 콜백이 예외를 던져도 요청이 끝나기 전에 받는 쪽을 놓으면 안 된다.
+      try
+        while (Done.WaitFor(POLL_MS) <> wrSignaled) do
+        begin
+          if (ACancel <> nil) and (ACancel^ <> 0) then
+          begin
+            Call.Cancel;
+          end;
+
+          if Assigned(AProgress) then
+          begin
+            AProgress(ASink.Received, ASink.Total);
+          end;
+        end;
+      except
+        Call.Cancel;
+        Done.WaitFor(INFINITE);
+        raise;
+      end;
+    finally
+      Done.Free;
+    end;
+  end;
+
+  try
+    ASink.ReplyEnded(Reply);
+  except
+    // 본문이 없는 응답의 파일을 만들지 못했다 — 부른 쪽이 WriteError 로 알린다
+    if (ASink.WriteError = '') then
+    begin
+      raise;
+    end;
+  end;
+
+  Result := THttpReply.From(Reply, ASink.Body, ASink.WriteError);
+end;
+
 function THttpRequestBuilder.SendTo(AStream: TStream; const AProgress: THttpProgress;
   ACancel: PInteger): IHttpReply;
 begin
@@ -1405,26 +1265,101 @@ begin
     raise EHttpRequest.Create('SendTo: stream is nil');
   end;
 
-  var LSink := THttpPassSink.Create(AStream);
-  var LCall := THttpCall.Create(LSink);
-  var LRef: IHttpCall := LCall;
-  LSink.Call := LCall;
+  var Sink := TPassSink.Create(AStream);
+  try
+    Result := ReceiveInto(Sink, [], AProgress, ACancel);
+    if Assigned(AProgress) and Result.IsSuccess then
+    begin
+      AProgress(Sink.Received, Sink.Total);
+    end;
+  finally
+    Sink.Free;
+  end;
+end;
 
-  var LPoll: TProc := nil;
-  if Assigned(AProgress) then
+/// <summary>한 번 받아 본다. AStartOver 면 남은 조각이 쓸모없어 지웠다 — 처음부터 다시 받아야 한다.</summary>
+function THttpRequestBuilder.ReceivePart(const ADestPath: string; const AProgress: THttpProgress; ACancel: PInteger;
+  AResumable: Boolean; out AStartOver: Boolean): IHttpReply;
+begin
+  AStartOver := False;
+  var PartPath := ADestPath + '.part';
+  var MetaPath := PartPath + '.meta';
+  var Offset: Int64 := 0;
+  var Validator := '';
+  if AResumable and FileExists(PartPath) then
   begin
-    LPoll :=
-      procedure
+    var Etag, LastModified: string;
+    var PartTotal: Int64;
+    if ReadMeta(MetaPath, FUrl, Etag, LastModified, PartTotal) then
+    begin
+      // RFC 9110 §13.1.5: If-Range 에는 강한 ETag 나 Last-Modified 만 쓸 수 있다
+      Validator := if (Etag <> '') and not Etag.StartsWith('W/') then Etag else LastModified;
+      if (Validator <> '') then
       begin
-        AProgress(LSink.Received, LSink.Total);
+        Offset := TFile.GetSize(PartPath);
       end;
+    end;
   end;
 
-  var LResp := RunSync(LCall, [], LPoll, ACancel);
-  Result := THttpReply.From(LResp, LSink.Body, False, LCall.IsCancelled);
-  if Assigned(AProgress) and Result.IsSuccess then
+  var Extra: TArray<string> := ['Accept-Encoding', 'identity'];
+  if (Offset > 0) then
   begin
-    AProgress(LSink.Received, LSink.Total);
+    Extra := Extra + ['Range', Format('bytes=%d-', [Offset]), 'If-Range', Validator];
+  end;
+
+  var Sink := TFileSink.Create(PartPath, Offset, if AResumable then MetaPath else '', FUrl);
+  try
+    Result := ReceiveInto(Sink, Extra, AProgress, ACancel);
+    Sink.CloseFile;
+
+    if (Sink.WriteError <> '') or (Result.StatusCode = 0) then
+    begin
+      // 끊겼으면 이어받기 조각을 남긴다(다음 호출이 이어 받는다)
+      if not AResumable then
+      begin
+        DeleteIfExists(PartPath);
+      end;
+
+      if (Sink.WriteError <> '') then
+      begin
+        raise EHttpRequest.CreateFmt('Download: cannot write %s (%s)', [PartPath, Sink.WriteError]);
+      end;
+
+      Exit;
+    end;
+
+    if Sink.RangeMismatch or ((Result.StatusCode = 416) and (Offset > 0)) then
+    begin
+      DeleteIfExists(PartPath);
+      DeleteIfExists(MetaPath);
+      AStartOver := True;
+      Exit;
+    end;
+
+    if not Result.IsSuccess then
+    begin
+      if not AResumable then
+      begin
+        DeleteIfExists(PartPath);
+      end;
+
+      Exit;
+    end;
+
+    if Assigned(AProgress) then
+    begin
+      AProgress(Sink.Received, Sink.Total);
+    end;
+  finally
+    Sink.Free;
+  end;
+
+  DeleteIfExists(MetaPath);
+  DeleteIfExists(ADestPath);
+  if not RenameFile(PartPath, ADestPath) then
+  begin
+    raise EHttpRequest.CreateFmt('Download: cannot move %s to %s (%s)',
+      [PartPath, ADestPath, SysErrorMessage(GetLastError)]);
   end;
 end;
 
@@ -1436,126 +1371,17 @@ begin
     raise EHttpRequest.Create('Download: destination path is empty');
   end;
 
-  var LDir := ExtractFileDir(ADestPath);
-  if (LDir <> '') then
+  var DestFolder := ExtractFileDir(ADestPath);
+  if (DestFolder <> '') then
   begin
-    ForceDirectories(LDir);
+    ForceDirectories(DestFolder);
   end;
 
-  var LPart := ADestPath + '.part';
-  var LMeta := LPart + '.meta';
-  var LMetaArg := '';
-  if AResumable then
+  var StartOver: Boolean;
+  Result := ReceivePart(ADestPath, AProgress, ACancel, AResumable, StartOver);
+  if StartOver then
   begin
-    LMetaArg := LMeta;
-  end;
-
-  Result := nil;
-  for var LAttempt := 0 to 1 do
-  begin
-    var LOffset: Int64 := 0;
-    var LValidator := '';
-    if AResumable and FileExists(LPart) then
-    begin
-      var LEtag, LLastModified: string;
-      var LTotal: Int64;
-      if ReadMeta(LMeta, FUrl, LEtag, LLastModified, LTotal) then
-      begin
-        // RFC 9110 §13.1.5: If-Range 에는 강한 ETag 나 Last-Modified 만 쓸 수 있다
-        if (LEtag <> '') and not LEtag.StartsWith('W/') then
-        begin
-          LValidator := LEtag;
-        end
-        else
-        begin
-          LValidator := LLastModified;
-        end;
-
-        if (LValidator <> '') then
-        begin
-          LOffset := TFile.GetSize(LPart);
-        end;
-      end;
-    end;
-
-    var LExtra: TArray<string> := ['Accept-Encoding', 'identity'];
-    if (LOffset > 0) then
-    begin
-      LExtra := LExtra + ['Range', Format('bytes=%d-', [LOffset]), 'If-Range', LValidator];
-    end;
-
-    var LSink := THttpFileSink.Create(LPart, LOffset, LMetaArg, FUrl);
-    var LCall := THttpCall.Create(LSink);
-    var LRef: IHttpCall := LCall;
-
-    var LPoll: TProc := nil;
-    if Assigned(AProgress) then
-    begin
-      LPoll :=
-        procedure
-        begin
-          AProgress(LSink.Received, LSink.Total);
-        end;
-    end;
-
-    var LResp := RunSync(LCall, LExtra, LPoll, ACancel);
-    LSink.Finish;
-    var LCancelled := LCall.IsCancelled;
-    Result := THttpReply.From(LResp, LSink.Body, False, LCancelled);
-
-    if LCancelled or (Result.StatusCode = 0) or (LSink.FileError <> '') then
-    begin
-      // 끊겼으면 이어받기 조각을 남긴다(다음 호출이 이어 받는다)
-      if not AResumable then
-      begin
-        DeleteIfExists(LPart);
-      end;
-
-      if (LSink.FileError <> '') and not LCancelled and (Result.StatusCode <> 0) then
-      begin
-        raise EHttpRequest.CreateFmt('Download: cannot write %s (%s)', [LPart, LSink.FileError]);
-      end;
-
-      Exit;
-    end;
-
-    if LSink.RangeMismatch or ((Result.StatusCode = 416) and (LOffset > 0)) then
-    begin
-      DeleteIfExists(LPart);
-      DeleteIfExists(LMeta);
-      Continue;
-    end;
-
-    if not Result.IsSuccess then
-    begin
-      if not AResumable then
-      begin
-        DeleteIfExists(LPart);
-      end;
-
-      Exit;
-    end;
-
-    // 본문 없는 2xx(204 등)도 빈 파일로 남긴다
-    if not FileExists(LPart) then
-    begin
-      TFile.WriteAllBytes(LPart, nil);
-    end;
-
-    if Assigned(AProgress) then
-    begin
-      AProgress(LSink.Received, LSink.Total);
-    end;
-
-    DeleteIfExists(LMeta);
-    DeleteIfExists(ADestPath);
-    if not RenameFile(LPart, ADestPath) then
-    begin
-      raise EHttpRequest.CreateFmt('Download: cannot move %s to %s (%s)',
-        [LPart, ADestPath, SysErrorMessage(GetLastError)]);
-    end;
-
-    Exit;
+    Result := ReceivePart(ADestPath, AProgress, ACancel, AResumable, StartOver);
   end;
 end;
 
@@ -1575,16 +1401,50 @@ end;
 
 {$REGION 'THttpRequest'}
 
-class function THttpRequest.New(const AClient: IHttpClient): IHttpRequestBuilder;
+var
+  Shared: THttpClient;
+
+class function THttpRequest.SharedClient: THttpClient;
+begin
+  Result := Shared;
+  if (Result <> nil) then
+  begin
+    Exit;
+  end;
+
+  Result := THttpClient.Create;
+  if (AtomicCmpExchange(Pointer(Shared), Pointer(Result), nil) <> nil) then
+  begin
+    // 다른 스레드가 먼저 만들었다
+    Result.Free;
+    Result := Shared;
+  end;
+end;
+
+class function THttpRequest.New(AClient: THttpClient): IHttpRequestBuilder;
 begin
   Result := THttpRequestBuilder.Create(AClient);
 end;
 
-class function THttpRequest.New(const AMethod, AUrl: string; const AClient: IHttpClient): IHttpRequestBuilder;
+class function THttpRequest.New(const AMethod, AUrl: string; AClient: THttpClient): IHttpRequestBuilder;
 begin
   Result := THttpRequestBuilder.Create(AClient).Method(AMethod).Url(AUrl);
 end;
 
 {$ENDREGION}
+
+initialization
+  if not Assigned(THttpClient.DefaultTlsFactory) then
+  begin
+    THttpClient.DefaultTlsFactory := OpenSslTls;
+  end;
+
+finalization
+  // 도는 콜백이 끝나지 않아도 프로그램은 끝나야 한다: FreeLater 는 기다리지 않는다
+  if (Shared <> nil) then
+  begin
+    Shared.FreeLater;
+    Shared := nil;
+  end;
 
 end.

@@ -15,7 +15,7 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Generics.Collections,
-  Net.HttpClient,
+  Net.Http.Client,
   Net.ApiClient.Model,
   Net.ApiClient.Env;
 
@@ -79,7 +79,7 @@ type
     /// </summary>
     /// <param name="AAuth">변수가 풀린 인증 설정.</param>
     /// <param name="AClient">토큰 요청에 쓸 HTTP 클라이언트.</param>
-    function AuthorizationOf(const AAuth: TApiAuth; const AClient: IHttpClient): string;
+    function AuthorizationOf(const AAuth: TApiAuth; AClient: THttpClient): string;
     /// <summary>받아 둔 토큰을 모두 버린다.</summary>
     procedure Clear;
   end;
@@ -90,7 +90,7 @@ type
   /// <summary>요청 실행기.</summary>
   TApiRunner = class
   strict private
-    FClient: IHttpClient;
+    FClient: THttpClient;
     FTokens: TApiTokenCache;
     function GetTimeoutSec: Integer;
     procedure SetTimeoutSec(AValue: Integer);
@@ -136,7 +136,7 @@ uses
   System.DateUtils,
   System.NetEncoding,
   System.Diagnostics,
-  Net.HttpParams,
+  Net.Http.Client.Tls,
   System.Json;
 
 resourcestring
@@ -321,54 +321,39 @@ begin
   end;
 end;
 
-function TApiTokenCache.AuthorizationOf(const AAuth: TApiAuth; const AClient: IHttpClient): string;
+function TApiTokenCache.AuthorizationOf(const AAuth: TApiAuth; AClient: THttpClient): string;
 
   function Grant(const AForm: string): TEntry;
   begin
-    var LHeaders := THttpHeader.Create;
+    var LRequest := TClientRequest.Make('POST', AAuth.TokenUrl);
+    LRequest.Headers['Accept'] := 'application/json';
+    LRequest.SetBytes(TEncoding.UTF8.GetBytes(AForm), 'application/x-www-form-urlencoded');
+    var LReply := AClient.Send(LRequest);
+    var LText := if LReply.Failure.Ok then LReply.Text else LReply.Failure.Text;
+    if (LReply.StatusCode <> 200) then
+    begin
+      raise EApiAuth.CreateFmt(SApiTokenFailed, [LReply.StatusCode, LText]);
+    end;
+
+    var LValue := TJsonBaseObject.Parse(LText);
     try
-      LHeaders.Add('Content-Type', 'application/x-www-form-urlencoded');
-      LHeaders.Add('Accept', 'application/json');
-      var LStream := TBytesStream.Create;
-      try
-        var LResp := AClient.Request('POST', AAuth.TokenUrl, LHeaders, TEncoding.UTF8.GetBytes(AForm), LStream);
-        var LText := TEncoding.UTF8.GetString(LStream.Bytes, 0, LStream.Size);
-        if (LResp = nil) or (LResp.StatusCode <> 200) then
-        begin
-          var LCode := 0;
-          if LResp <> nil then
-          begin
-            LCode := LResp.StatusCode;
-          end;
-
-          raise EApiAuth.CreateFmt(SApiTokenFailed, [LCode, LText]);
-        end;
-
-        var LValue := TJsonBaseObject.Parse(LText);
-        try
-          if not (LValue is TJsonObject) or (TJsonObject(LValue).S['access_token'] = '') then
-          begin
-            raise EApiAuth.CreateFmt(SApiTokenNoAccess, [LText]);
-          end;
-
-          var LObj := TJsonObject(LValue);
-          Result.Access := LObj.S['access_token'];
-          Result.Refresh := LObj.S['refresh_token'];
-          var LExpires := LObj.I['expires_in'];
-          if LExpires <= 0 then
-          begin
-            LExpires := 300;
-          end;
-
-          Result.ExpiresAt := IncSecond(Now, LExpires);
-        finally
-          LValue.Free;
-        end;
-      finally
-        LStream.Free;
+      if not (LValue is TJsonObject) or (TJsonObject(LValue).S['access_token'] = '') then
+      begin
+        raise EApiAuth.CreateFmt(SApiTokenNoAccess, [LText]);
       end;
+
+      var LObj := TJsonObject(LValue);
+      Result.Access := LObj.S['access_token'];
+      Result.Refresh := LObj.S['refresh_token'];
+      var LExpires := LObj.I['expires_in'];
+      if LExpires <= 0 then
+      begin
+        LExpires := 300;
+      end;
+
+      Result.ExpiresAt := IncSecond(Now, LExpires);
     finally
-      LHeaders.Free;
+      LValue.Free;
     end;
   end;
 
@@ -474,37 +459,41 @@ end;
 constructor TApiRunner.Create;
 begin
   inherited Create;
-  // 주의: 서버당 연결 상한을 올린다 — 인자 하나짜리 생성자는 2 라 동시 요청이 그 뒤에서 몇 초씩 기다린다.
-  FClient := THttpClient.Create(2, 16);
-  FClient.Timeout := 30;
+  FClient := THttpClient.Create;
+  FClient.TlsFactory := OpenSslTls;
+  FClient.MaxPerHost := 16;
+  SetTimeoutSec(30);
   FTokens := TApiTokenCache.Create;
 end;
 
 destructor TApiRunner.Destroy;
 begin
   FTokens.Free;
-  FClient := nil;
+  FClient.Free;
   inherited;
 end;
 
 function TApiRunner.GetTimeoutSec: Integer;
 begin
-  Result := FClient.Timeout;
+  Result := FClient.QuietMs div 1000;
 end;
 
 procedure TApiRunner.SetTimeoutSec(AValue: Integer);
 begin
-  FClient.Timeout := AValue;
+  FClient.QuietMs := AValue * 1000;
+  FClient.ConnectMs := AValue * 1000;
 end;
 
 function TApiRunner.GetVerifyCert: Boolean;
 begin
-  Result := FClient.VerifyCert;
+  Result := (FClient.Tls.AcceptAnyPeerReason = '');
 end;
 
 procedure TApiRunner.SetVerifyCert(AValue: Boolean);
 begin
-  FClient.VerifyCert := AValue;
+  var LTls := FClient.Tls;
+  LTls.AcceptAnyPeerReason := if AValue then '' else 'API client: certificate check turned off by the user';
+  FClient.Tls := LTls;
 end;
 
 function TApiRunner.GetFollowRedirects: Boolean;
@@ -676,55 +665,35 @@ begin
   Result.Method := APrepared.Method;
   Result.Url := APrepared.Url;
   Result.TraceId := APrepared.TraceId;
-  var LHeaders := THttpHeader.Create;
-  var LStream := TBytesStream.Create;
-  var LWatch := TStopwatch.StartNew;
-  try
-    for var LPair in APrepared.Headers do
-    begin
-      LHeaders.Add(LPair.Name, LPair.Value, True);
-    end;
-
-    try
-      var LResp := FClient.Request(APrepared.Method, APrepared.Url, LHeaders, APrepared.Body, LStream);
-      Result.ElapsedMs := LWatch.ElapsedMilliseconds;
-      if LResp = nil then
-      begin
-        Result.Error := SApiNoResponse;
-        Exit;
-      end;
-
-      Result.StatusCode := LResp.StatusCode;
-      Result.StatusText := LResp.StatusText;
-      Result.ContentType := LResp.ContentType;
-      for var LPair in LResp.Header do
-      begin
-        Result.Headers := Result.Headers + [TApiKeyValue.Create(LPair.Name, LPair.Value)];
-      end;
-
-      Result.Body := Copy(LStream.Bytes, 0, LStream.Size);
-      // 주의: 연결이 없는 응답은 서버가 보낸 것이 아니다 — 클라이언트가 연결 실패(400 «Connect failed»)·시간 초과(408)·
-      //   잘못된 URL 을 그렇게 지어 알린다. 서버의 400 과 섞으면 «서버가 요청을 거절했다»로 잘못 읽힌다.
-      if (LResp.Connection = nil) or (Result.StatusCode = 0) then
-      begin
-        Result.StatusCode := 0;
-        Result.Error := LResp.StatusText;
-        if Result.Error = '' then
-        begin
-          Result.Error := SApiNoResponse;
-        end;
-      end;
-    except
-      on E: Exception do
-      begin
-        Result.ElapsedMs := LWatch.ElapsedMilliseconds;
-        Result.Error := E.Message;
-      end;
-    end;
-  finally
-    LStream.Free;
-    LHeaders.Free;
+  var LRequest := TClientRequest.Make(APrepared.Method, APrepared.Url);
+  for var LPair in APrepared.Headers do
+  begin
+    LRequest.Headers.Add(LPair.Name, LPair.Value);
   end;
+
+  if (Length(APrepared.Body) > 0) then
+  begin
+    LRequest.SetBytes(APrepared.Body);
+  end;
+
+  var LWatch := TStopwatch.StartNew;
+  var LReply := FClient.Send(LRequest);
+  Result.ElapsedMs := LWatch.ElapsedMilliseconds;
+  if not LReply.Failure.Ok then
+  begin
+    Result.Error := if (LReply.Failure.Text <> '') then LReply.Failure.Text else SApiNoResponse;
+    Exit;
+  end;
+
+  Result.StatusCode := LReply.StatusCode;
+  Result.StatusText := LReply.Reason;
+  Result.ContentType := LReply.Header('Content-Type');
+  for var LPair in LReply.Headers.ToArray do
+  begin
+    Result.Headers := Result.Headers + [TApiKeyValue.Create(LPair.Name, LPair.Value)];
+  end;
+
+  Result.Body := LReply.Body;
 end;
 
 function TApiRunner.Send(const AItem: TApiItem; const ACollection: TApiCollection;

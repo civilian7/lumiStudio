@@ -11,6 +11,10 @@ requires
   rtl,
   rtlwinx,
   compress,
+  netbase,
+  tlsbase,
+  httpbase,
+  httptls,
   net,
   nettls;
 

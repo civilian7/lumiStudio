@@ -1405,7 +1405,7 @@ uses
   Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
-  System.Async, System.Hash, Net.HttpClient, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
+  System.Async, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
   IdeDesignArea, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix;
 {$ENDREGION}
 
@@ -1697,8 +1697,8 @@ begin
   OnCloseQuery := ShellCloseQuery;
   { the proxy git and curl take (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY, NO_PROXY), else the one written in Windows'
     settings: update checks, downloads }
-  var StartProxy: THttpProxy;
-  if THttpProxy.FromEnvironment(StartProxy) or THttpProxy.FromWindows(StartProxy) then
+  var StartProxy: TProxySettings;
+  if TProxySettings.FromEnvironment(StartProxy) or TProxySettings.FromSystem(StartProxy) then
     THttpClient.DefaultProxy := StartProxy;
   { Keep design event support on collection dialogs that use an embedded inspector. }
   TInspectorCollectionDialog.OnConfigure :=

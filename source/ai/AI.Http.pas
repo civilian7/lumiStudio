@@ -12,7 +12,7 @@ uses
   System.SyncObjs,
 
   Net.HttpSse,
-  Net.HttpClient,
+  Net.Http.Client,
   Net.HttpRequest,
   AI.Client;
 {$ENDREGION}
@@ -64,8 +64,10 @@ type
   end;
 
 { a client of the provider's own: a key must not follow a redirection to another host. How many questions go together
-  is TAiClient's to say }
-function NewAiHttpClient(AIdleTimeoutMs: Integer): IHttpClient;
+  is TAiClient's to say. The caller frees it }
+function NewAiHttpClient(AIdleTimeoutMs: Integer): THttpClient;
+{ how long nothing may come, the connecting too }
+procedure SetIdleTimeout(AClient: THttpClient; AIdleTimeoutMs: Integer);
 
 { may AText stand in a header line? }
 function FitsHeader(const AText: string): Boolean;
@@ -74,15 +76,23 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Base64;
+  System.Base64,
+  Net.Http.Client.Tls;
 {$ENDREGION}
 
-function NewAiHttpClient(AIdleTimeoutMs: Integer): IHttpClient;
+function NewAiHttpClient(AIdleTimeoutMs: Integer): THttpClient;
 begin
-  Result := THttpClient.Create(1, 64);
+  Result := THttpClient.Create;
+  Result.TlsFactory := OpenSslTls;
+  Result.MaxPerHost := 64;
   Result.FollowRedirects := False;
-  Result.UseCookies := False;
-  Result.TimeoutMs := AIdleTimeoutMs;
+  SetIdleTimeout(Result, AIdleTimeoutMs);
+end;
+
+procedure SetIdleTimeout(AClient: THttpClient; AIdleTimeoutMs: Integer);
+begin
+  AClient.QuietMs := AIdleTimeoutMs;
+  AClient.ConnectMs := AIdleTimeoutMs;
 end;
 
 function FitsHeader(const AText: string): Boolean;
