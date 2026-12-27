@@ -91,6 +91,24 @@ end;
 
 A drive is reported once it has its letter; `Paths` holds it, such as `E:\`. Network drives are not reported.
 
+## Processes
+
+`TProcessMonitor` measures processes every `IntervalMs` for `OnSample` and tells their start and end with `OnStart` and `OnExit`.
+
+```pascal
+ProcessMonitor1.Names := 'OrderServer.exe';
+
+procedure TMainForm.ProcessMonitor1Exit(Sender: TObject; const AProcess: TProcessExit);
+begin
+  if AProcess.CodeKnown and (AProcess.ExitCode <> 0) then
+    ShowWarning(Format('%s: %d', [AProcess.Process.Name, AProcess.ExitCode]));
+end;
+```
+
+`CpuPercent` is the share of the whole PC, as in Task Manager. For leaks look at `PrivateBytes` and `HandleCount`. When `AccessError` is not 0 the values could not be read for want of permission, and a 0 there is no value.
+
+A process that starts and ends between two measurements is not reported. To measure without the component use `TProcessSampler`.
+
 ## The thread of the events
 
 The monitors' events come on the main thread. A console program or a service without a message loop sets `EventThread := etWorker`. After `Active := False` or `Free` returns no event comes; both may be called inside an event. Turning a monitor on raises an exception when it fails; what goes wrong later comes as `OnError`.

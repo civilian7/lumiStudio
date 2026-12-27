@@ -21,7 +21,8 @@ uses
   System.Services,
   System.Speech,
   System.NetworkMonitor,
-  System.DeviceMonitor;
+  System.DeviceMonitor,
+  System.ProcessMonitor;
 {$ENDREGION}
 
 resourcestring
@@ -30,31 +31,35 @@ resourcestring
   SSpeechDescription = 'Windows 에 들어 있는 음성으로 글을 읽습니다.';
   SNetworkMonitorDescription = '네트워크가 끊기거나 이어지고, 이 PC 의 주소가 바뀐 것을 알립니다.';
   SDeviceMonitorDescription = 'USB 장치, 직렬 포트, 드라이브를 꽂고 뽑은 것을 알립니다.';
+  SProcessMonitorDescription = '프로세스의 CPU, 메모리, 입출력을 재고 시작과 끝을 알립니다.';
 
 var
-  Descriptions: array[0..4] of TResStringItem;
+  Descriptions: array[0..5] of TResStringItem;
 
 {$embedstr FolderMonitorIcon 'icons\FolderMonitor.svg'}
 {$embedstr ServiceMonitorIcon 'icons\ServiceMonitor.svg'}
 {$embedstr SpeechIcon 'icons\Speech.svg'}
 {$embedstr NetworkMonitorIcon 'icons\NetworkMonitor.svg'}
 {$embedstr DeviceMonitorIcon 'icons\DeviceMonitor.svg'}
+{$embedstr ProcessMonitorIcon 'icons\ProcessMonitor.svg'}
 
 procedure Register;
 begin
-  RegisterComponents('System', [System.FolderMonitor.TFolderMonitor, System.Services.TServiceMonitor, System.Speech.TSpeech, System.NetworkMonitor.TNetworkMonitor, System.DeviceMonitor.TDeviceMonitor]);
+  RegisterComponents('System', [System.FolderMonitor.TFolderMonitor, System.Services.TServiceMonitor, System.Speech.TSpeech, System.NetworkMonitor.TNetworkMonitor, System.DeviceMonitor.TDeviceMonitor, System.ProcessMonitor.TProcessMonitor]);
 
   RegisterFormClassIcon(System.FolderMonitor.TFolderMonitor, DecodeEmbedded(FolderMonitorIcon));
   RegisterFormClassIcon(System.Services.TServiceMonitor, DecodeEmbedded(ServiceMonitorIcon));
   RegisterFormClassIcon(System.Speech.TSpeech, DecodeEmbedded(SpeechIcon));
   RegisterFormClassIcon(System.NetworkMonitor.TNetworkMonitor, DecodeEmbedded(NetworkMonitorIcon));
   RegisterFormClassIcon(System.DeviceMonitor.TDeviceMonitor, DecodeEmbedded(DeviceMonitorIcon));
+  RegisterFormClassIcon(System.ProcessMonitor.TProcessMonitor, DecodeEmbedded(ProcessMonitorIcon));
 
   RegisterComponentDescription(System.FolderMonitor.TFolderMonitor, @SFolderMonitorDescription);
   RegisterComponentDescription(System.Services.TServiceMonitor, @SServiceMonitorDescription);
   RegisterComponentDescription(System.Speech.TSpeech, @SSpeechDescription);
   RegisterComponentDescription(System.NetworkMonitor.TNetworkMonitor, @SNetworkMonitorDescription);
   RegisterComponentDescription(System.DeviceMonitor.TDeviceMonitor, @SDeviceMonitorDescription);
+  RegisterComponentDescription(System.ProcessMonitor.TProcessMonitor, @SProcessMonitorDescription);
 end;
 
 initialization
@@ -63,6 +68,7 @@ initialization
   Descriptions[2].Res := @SSpeechDescription; Descriptions[2].Name := 'SSpeechDescription';
   Descriptions[3].Res := @SNetworkMonitorDescription; Descriptions[3].Name := 'SNetworkMonitorDescription';
   Descriptions[4].Res := @SDeviceMonitorDescription; Descriptions[4].Name := 'SDeviceMonitorDescription';
+  Descriptions[5].Res := @SProcessMonitorDescription; Descriptions[5].Name := 'SProcessMonitorDescription';
   RegisterLangStrings('System.MonitorsReg', Descriptions);
 
 finalization
@@ -72,6 +78,7 @@ finalization
   UnregisterComponentDescription(System.Speech.TSpeech);
   UnregisterComponentDescription(System.NetworkMonitor.TNetworkMonitor);
   UnregisterComponentDescription(System.DeviceMonitor.TDeviceMonitor);
+  UnregisterComponentDescription(System.ProcessMonitor.TProcessMonitor);
   UnregisterLangStrings(Descriptions);
 
 end.

@@ -4709,6 +4709,7 @@ System.ScheduledTasks.STasksServiceFailed=작업 스케줄러에 연결하지 �
 System.ScheduledTasks.STasksServiceUser=작업 "%s": 서비스 계정을 정하지 않았습니다(SYSTEM, LOCAL SERVICE, NETWORK SERVICE).
 System.ScheduledTasks.STasksTriggerIncomplete=작업 "%s": 실행 조건 %d에 요일, 날짜, 달 또는 이벤트 조건이 없습니다.
 System.ScheduledTasks.STasksTriggerOther=작업 "%s": 실행 조건 %d은(는) 여기서 저장할 수 없는 종류입니다.
+System.ProcessMonitor.SProcessesListFailed=프로세스 목록을 읽지 못했습니다.
 
 # ---- the design packages' component descriptions (tools\dcl\gen_dcl.py writes this block) ----
 Vcl.Reg.SLabelDescription=글자를 보여 줍니다. 입력은 받지 않습니다.
@@ -4723,6 +4724,7 @@ System.MonitorsReg.SServiceMonitorDescription=Windows 서비스의 상태가 바
 System.MonitorsReg.SSpeechDescription=Windows 에 들어 있는 음성으로 글을 읽습니다.
 System.MonitorsReg.SNetworkMonitorDescription=네트워크가 끊기거나 이어지고, 이 PC 의 주소가 바뀐 것을 알립니다.
 System.MonitorsReg.SDeviceMonitorDescription=USB 장치, 직렬 포트, 드라이브를 꽂고 뽑은 것을 알립니다.
+System.MonitorsReg.SProcessMonitorDescription=프로세스의 CPU, 메모리, 입출력을 재고 시작과 끝을 알립니다.
 Data.DBReg.SDataSourceDescription=데이터셋과 데이터 컨트롤을 잇습니다.
 Data.SqlReg.STableDescription=테이블 하나를 통째로 엽니다. 편집하면 그 테이블에 반영됩니다.
 Data.SqlReg.SQueryDescription=SQL 로 조회하거나 실행합니다.

@@ -4889,6 +4889,7 @@ System.ScheduledTasks.STasksServiceFailed=Cannot connect to the Task Scheduler: 
 System.ScheduledTasks.STasksServiceUser=Task "%s": there is no service account (SYSTEM, LOCAL SERVICE, NETWORK SERVICE).
 System.ScheduledTasks.STasksTriggerIncomplete=Task "%s": trigger %d has no weekday, day, month or event condition.
 System.ScheduledTasks.STasksTriggerOther=Task "%s": trigger %d is of a kind that cannot be saved here.
+System.ProcessMonitor.SProcessesListFailed=Cannot read the list of processes.
 
 # ---- the design packages' component descriptions (tools\dcl\gen_dcl.py writes this block) ----
 Vcl.Reg.SLabelDescription=Shows text; takes no input.
@@ -4903,6 +4904,7 @@ System.MonitorsReg.SServiceMonitorDescription=Reports when the state of a Window
 System.MonitorsReg.SSpeechDescription=Reads text aloud with the voices built into Windows.
 System.MonitorsReg.SNetworkMonitorDescription=Reports when the network is lost or back and when the addresses of this PC change.
 System.MonitorsReg.SDeviceMonitorDescription=Reports USB devices, serial ports and drives plugged in and out.
+System.MonitorsReg.SProcessMonitorDescription=Measures the CPU, memory and I/O of processes and reports their start and end.
 Data.DBReg.SDataSourceDescription=Connects a dataset to data-aware controls.
 Data.SqlReg.STableDescription=Opens a whole table; edits are written back to it.
 Data.SqlReg.SQueryDescription=Runs SQL: a query to open or a statement to execute.

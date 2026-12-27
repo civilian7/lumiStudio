@@ -91,6 +91,24 @@ end;
 
 드라이브는 글자가 붙은 뒤에 알리고 `Paths`에 `E:\`처럼 들어 있습니다. 네트워크 드라이브는 오지 않습니다.
 
+## 프로세스
+
+`TProcessMonitor`는 `IntervalMs`마다 프로세스를 재서 `OnSample`로, 시작한 것과 끝난 것을 `OnStart`와 `OnExit`로 알립니다.
+
+```pascal
+ProcessMonitor1.Names := 'OrderServer.exe';
+
+procedure TMainForm.ProcessMonitor1Exit(Sender: TObject; const AProcess: TProcessExit);
+begin
+  if AProcess.CodeKnown and (AProcess.ExitCode <> 0) then
+    ShowWarning(Format('%s: %d', [AProcess.Process.Name, AProcess.ExitCode]));
+end;
+```
+
+`CpuPercent`는 작업 관리자처럼 PC 전체에 대한 몫입니다. 메모리가 새는지는 `PrivateBytes`와 `HandleCount`로 봅니다. `AccessError`가 0이 아니면 권한이 없어 읽지 못한 것이고, 그때의 0은 값이 아닙니다.
+
+간격 사이에 시작했다가 끝난 프로세스는 알리지 않습니다. 화면 없이 한 번씩 재려면 `TProcessSampler`를 직접 씁니다.
+
 ## 이벤트가 오는 스레드
 
 감시 컴포넌트의 이벤트는 메인 스레드에서 옵니다. 메시지 루프가 없는 콘솔 프로그램과 서비스에서는 `EventThread := etWorker`로 둡니다. `Active := False`나 해제가 끝난 뒤에는 이벤트가 오지 않고, 이벤트 안에서 끄거나 해제해도 됩니다. 켤 때 실패하면 예외가 나고, 켜진 뒤의 문제는 `OnError`로 옵니다.
