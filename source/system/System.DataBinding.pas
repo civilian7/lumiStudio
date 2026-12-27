@@ -203,6 +203,30 @@ type
   end;
 
   /// <summary>
+  ///   필드의 값을 보이는 글이 아니라 수로 주는 <see cref="IDataCursor"/> 가 함께 구현하는 것. 없으면 그리드가 보이는 글을
+  ///   수로 읽는다.
+  /// </summary>
+  IDecimalCursor = interface
+    ['{5C1E8D94-7B23-4F6A-9A0D-61D2C7E3B805}']
+    /// <summary>필드의 값이 십진수인지: 정수, 금액, 십진 필드. 실수 필드는 False.</summary>
+    /// <param name="AField">0-based 필드 인덱스.</param>
+    function IsDecimalField(AField: Integer): Boolean;
+    /// <summary>필드의 값이 실수(<c>Double</c>, <c>Single</c>)인지.</summary>
+    /// <param name="AField">0-based 필드 인덱스.</param>
+    function IsRealField(AField: Integer): Boolean;
+    /// <summary>지정 행의 값. Null 이거나 읽을 수 없으면 False.</summary>
+    /// <remarks>주의: <c>GetAsStringAt</c> 처럼 현재 레코드 위치를 바꿀 수 있다.</remarks>
+    /// <param name="ARecNo">0-based 레코드 번호.</param>
+    /// <param name="AField">0-based 필드 인덱스.</param>
+    /// <param name="AValue">읽은 값.</param>
+    function TryGetDecimalAt(ARecNo, AField: Integer; out AValue: TDecimal): Boolean;
+    /// <summary>현재 레코드의 값. 편집 중인 값도 읽는다.</summary>
+    /// <param name="AField">0-based 필드 인덱스.</param>
+    /// <param name="AValue">읽은 값.</param>
+    function TryGetDecimal(AField: Integer; out AValue: TDecimal): Boolean;
+  end;
+
+  /// <summary>
   ///   <b>레코드 집합</b>에 대한 커서 — 그리드처럼 여러 레코드를 다루는 컨트롤이 쓴다.
   /// </summary>
   /// <remarks>

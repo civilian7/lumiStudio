@@ -124,7 +124,7 @@ type
   ///   이, "편집 중에는 다른 행으로 옮기지 않는다"는 <c>EnsureRow</c> 가 맡는다. 셋 다 실제
   ///   버그를 고친 흔적이라 어느 하나라도 빠지면 회귀한다.</para>
   /// </remarks>
-  TDataSetCursor = class(TInterfacedObject, IDataCursor)
+  TDataSetCursor = class(TInterfacedObject, IDataCursor, IDecimalCursor)
   private
     FDataSet: TDataSet;
     /// <summary>스캔 중첩 깊이. 안쪽 <c>EndScan</c> 이 바깥 스캔을 끝내지 않게 한다.</summary>
@@ -176,6 +176,14 @@ type
     function  GetValue(AField: Integer): Variant;
     /// <summary>지정한 0-based 행으로 이동해 필드의 표시 문자열을 읽는다. 이동할 수 없거나 필드가 없으면 빈 문자열.</summary>
     function  GetAsStringAt(ARecNo, AField: Integer): string;
+    /// <summary>정수, 금액, 십진 필드면 True.</summary>
+    function  IsDecimalField(AField: Integer): Boolean;
+    /// <summary>실수 필드면 True.</summary>
+    function  IsRealField(AField: Integer): Boolean;
+    /// <summary>지정한 0-based 행의 값을 십진수로 읽는다. Null 이거나 이동할 수 없으면 False.</summary>
+    function  TryGetDecimalAt(ARecNo, AField: Integer; out AValue: TDecimal): Boolean;
+    /// <summary>현재 행의 값을 십진수로 읽는다. Null 이면 False.</summary>
+    function  TryGetDecimal(AField: Integer; out AValue: TDecimal): Boolean;
     /// <summary>지정한 0-based 행으로 이동해 필드가 Null 인지 확인한다. 이동할 수 없거나 필드가 없으면 True.</summary>
     function  IsNullAt(ARecNo, AField: Integer): Boolean;
     /// <summary>데이터셋 상태를 비활성·탐색·편집·삽입으로 구분해 돌려준다.</summary>
@@ -836,6 +844,36 @@ begin
   end;
 
   Result := GetAsString(AField);
+end;
+
+function TDataSetCursor.IsDecimalField(AField: Integer): Boolean;
+begin
+  var LField := FieldAt(AField);
+  Result := (LField <> nil) and (LField.DataType in [ftShortint, ftByte, ftSmallint, ftWord, ftInteger, ftLongWord,
+    ftLargeint, ftAutoInc, ftCurrency, ftBCD, ftFMTBcd]);
+end;
+
+function TDataSetCursor.IsRealField(AField: Integer): Boolean;
+begin
+  var LField := FieldAt(AField);
+  Result := (LField <> nil) and (LField.DataType in [ftFloat, ftSingle, ftExtended]);
+end;
+
+function TDataSetCursor.TryGetDecimalAt(ARecNo, AField: Integer; out AValue: TDecimal): Boolean;
+begin
+  AValue := TDecimal.Zero;
+  Result := EnsureRow(ARecNo) and TryGetDecimal(AField, AValue);
+end;
+
+function TDataSetCursor.TryGetDecimal(AField: Integer; out AValue: TDecimal): Boolean;
+begin
+  AValue := TDecimal.Zero;
+  var LField := FieldAt(AField);
+  Result := (LField <> nil) and not LField.IsNull;
+  if Result then
+  begin
+    AValue := LField.AsDecimal;
+  end;
 end;
 
 function TDataSetCursor.IsNullAt(ARecNo, AField: Integer): Boolean;

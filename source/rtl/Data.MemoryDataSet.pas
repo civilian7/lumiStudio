@@ -1765,7 +1765,8 @@ type
     ///   <c>Aggregate</c> 계열 상당). <c>akSum</c>/<c>akAvg</c>/<c>akMin</c>/<c>akMax</c> 는 NULL 셀을
     ///   제외한 값만 대상으로 하고, <c>akCount</c> 는 non-null 개수, <c>akCountAll</c> 은 NULL 여부와
     ///   무관하게 표시 행 수를 반환한다. <c>akSum</c> 은 정수 계열 필드면 <c>Int64</c>, Currency 필드면
-    ///   <c>Currency</c>, 그 외 숫자 필드면 <c>Double</c> 로 반환한다(테스트가 정수 필드의 정확한
+    ///   <c>Currency</c>(담기지 않으면 십진수), 그 외 숫자 필드면 <c>Double</c> 로 반환한다. 금액·십진 필드의
+    ///   <c>akAvg</c> 도 십진수다(테스트가 정수 필드의 정확한
     ///   합계를 기대하므로 부동소수 반올림 오차를 피한다). <c>akMin</c>/<c>akMax</c> 는 원본 Variant
     ///   타입을 그대로 보존한다.
     /// </summary>
@@ -6651,6 +6652,8 @@ type
     Extreme: TFilterValue;   // 가장 작거나 큰 값
     ExtremeCount: Integer;   // 그 값을 가진 행 수
     procedure Accumulate(const AValue: TFilterValue; ADirection: Integer);
+    { 금액·십진 필드의 평균. 나눗셈은 끝없이 이어지므로 유효 숫자 15자리까지, 합의 소수가 더 길면 그 자리까지 }
+    function  ExactAverage: TFilterValue;
     function  Sum: TFilterValue;
   end;
 
@@ -6759,6 +6762,19 @@ begin
         AddBig(TDecimal.FromDouble(AValue.Float));
       end;
   end;
+end;
+
+function TRunningTotal.ExactAverage: TFilterValue;
+begin
+  var LTotal := Sum;
+  if LTotal.Kind = fvFloat then
+  begin
+    Exit(TFilterValue.OfFloat(LTotal.Float / Rows));
+  end;
+
+  var LSum := BcdToDecimal(LTotal.ToExact);
+  var LAverage := LSum / TDecimal(Rows);
+  Result := TFilterValue.OfExact(DecimalToBcd(LAverage.Round(Max(LSum.Decimals, 15 - LAverage.IntegerDigits))));
 end;
 
 function TRunningTotal.Sum: TFilterValue;
@@ -6985,7 +7001,10 @@ begin
       akSum:
         LValues[I] := LGroup.Totals[I].Sum;
       akAvg:
-        LValues[I] := FExpr.Divide(LGroup.Totals[I].Sum, TFilterValue.OfWhole(LGroup.Totals[I].Rows));
+        LValues[I] := if FOfField and (FFieldClass in [tcCurrency, tcBcd]) then
+            LGroup.Totals[I].ExactAverage
+          else
+            FExpr.Divide(LGroup.Totals[I].Sum, TFilterValue.OfWhole(LGroup.Totals[I].Rows));
     else
       LValues[I] := LGroup.Totals[I].Extreme;
     end;
@@ -7013,6 +7032,11 @@ begin
 
   if FOfField then
   begin
+    if (FFieldKind = akAvg) and (FFieldClass in [tcCurrency, tcBcd]) then
+    begin
+      Result := ftFMTBcd;
+    end
+    else
     if (FFieldKind = akAvg) or ((FFieldKind = akSum) and not (FFieldClass in [tcInteger, tcCurrency, tcBcd])) then
     begin
       Result := ftFloat;

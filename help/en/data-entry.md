@@ -618,6 +618,18 @@ Text := Total.Format('#,##0.00;(#,##0.00);-');   // above zero;below;zero
 - Without a section for it a negative number that rounds to nothing has no sign: -0.004 is 0.00, with `FormatFloat` too.
 - An empty section is as none, and the first is used. An empty format writes every digit and never an exponent.
 
+### Totals and formats in a grid
+
+The footers of a grid and of its groups add decimal numbers, to the last digit. For whole number, currency and decimal fields
+`TDBGrid` adds the values of the field, not the texts shown: two of 1.40 with the format `#,##0` show 1 and 1, and the total is
+2.8. A grid whose `OnGetCellText` gives texts of its own adds those.
+
+A column of a floating point field (`TFloatField`) adds the texts shown as `Double`, and formats with `FormatFloat`. Use a
+decimal field for amounts.
+
+In a memory dataset the average (`akAvg`) of a currency or decimal field is a decimal number, not a `Double`. It keeps 15
+digits, or the decimals of the sum when those are more.
+
 ### Digits in Excel and in a pivot
 
 A number cell of Excel is a `Double` and shows 15 digits. Of a number of 20 digits typed into it the last five become 0. So
