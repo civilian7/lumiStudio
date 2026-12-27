@@ -126,6 +126,7 @@ type
     FChoiceIndex: Integer;
     FChoices: TStrings;
     FCommandName: string;
+    FFinishesEdit: Boolean;
     FControl: TControl;
     FControlWidth: Integer;
     FCellWidth: Integer;
@@ -228,6 +229,9 @@ type
     ///   (자세한 계약은 <see cref="TRibbon.ExecuteItem"/> 참조).
     /// </remarks>
     property CommandName: string read FCommandName write SetCommandName;
+    /// <summary>실행하기 전에 치던 칸을 값으로 확정하는지. 값이 될 수 없으면 실행하지 않는다.</summary>
+    /// <remarks>치던 글을 다루거나 버리는 항목에서 끈다. 명령은 제 <c>FinishesEdit</c> 도 본다.</remarks>
+    property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
     /// <summary><c>rikControl</c> 일 때 얹을 컨트롤.</summary>
     property Control: TControl read FControl write SetControl;
     /// <summary><c>rikControl</c> 의 폭(96DPI 논리값). 0 이면 컨트롤의 현재 폭.</summary>
@@ -1318,6 +1322,7 @@ begin
 
   FChoiceIndex := -1;
   FEnabled := True;
+  FFinishesEdit := True;
   FImageIndex := -1;
   FKind := rikButton;
   FSize := risMedium;
@@ -1386,6 +1391,7 @@ begin
   FChecked := LSrc.FChecked;
   FChoiceIndex := LSrc.FChoiceIndex;
   FCommandName := LSrc.FCommandName;
+  FFinishesEdit := LSrc.FFinishesEdit;
   FControlWidth := LSrc.FControlWidth;
   FCellWidth := LSrc.FCellWidth;
   FDescription := LSrc.FDescription;
@@ -4897,7 +4903,7 @@ begin
   { 한 번만 찾아 두고 아래에서 함께 쓴다. }
   var LCmd := FindCommand(AItem.CommandName);
 
-  if not Vcl.Base.Controls.FinishEditBefore(LCmd) then
+  if AItem.FinishesEdit and not Vcl.Base.Controls.FinishEditBefore(LCmd) then
   begin
     Exit;
   end;

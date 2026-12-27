@@ -1888,6 +1888,11 @@ begin
     if ChosenTextColor(LState, LOwnText) then
     begin
       LStyle.Fg := LOwnText;
+    end
+    else
+    if Enabled then
+    begin
+      KeepTextReadable(LStyle, LParams.BgColor);
     end;
 
     { 제목에만 준 색 — 상자의 Font.Color 와 앱의 CSS 보다 먼저, 자신의 Style 보다는 나중이다 }

@@ -268,8 +268,8 @@ type
     /// <summary>명령을 실행할 수 있는지 나타낸다. <see cref="EnabledPredicate"/> 가 있으면 갱신할 때 그 결과로 바뀐다.</summary>
     property Enabled: Boolean read FEnabled write FEnabled;
     /// <summary>
-    ///   <c>KeyEntry</c> 를 켠 폼에서 단축키·툴바·메뉴·리본으로 실행하기 전에 치던 칸을 확정하는가. 기본 True.
-    ///   값과 상관없는 명령(닫기, 도움말)은 끈다.
+    ///   단축키·툴바·메뉴·리본으로 실행하기 전에 치던 칸을 확정하는가. 기본 True. 값이 될 수 없으면 실행하지 않는다.
+    ///   값과 상관없는 명령(닫기, 도움말)과 치던 글을 다루거나 버리는 명령(굵게, 취소)은 끈다.
     /// </summary>
     property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit;
     /// <summary>

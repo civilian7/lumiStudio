@@ -75,6 +75,8 @@ procedure AddEditCmd(AMenu: TPopupMenu; const AClick: TMenuClickEvent;
 begin
   var LItem := AMenu.AddItem(ACaption, AClick, AShortcut, AIcon);
   LItem.Tag := Ord(ACommand);
+  { 치던 글을 다룬다 — 값이 되지 못하는 글도 복사하고 되돌릴 수 있어야 한다 }
+  LItem.FinishesEdit := False;
   LItem.Enabled := ACommand in AEnabled;
 end;
 

@@ -435,6 +435,8 @@ type
     procedure DefaultHandler(var AMessage); override;
     /// <summary>이 칸에 온 뒤 고친 것을 고치기 전으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
     function  UndoEdit: Boolean; override;
+    /// <summary>조합 중이던 글자를 넣고 값으로 확정한다. <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function  FinishEdit: Boolean; override;
     procedure KeepEdit; override;
     function  EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; override;
     constructor Create(AOwner: TComponent); override;
@@ -2614,6 +2616,17 @@ begin
   FCaretOn := True;
   SetTimer(Handle, CARET_TIMER_ID, GetCaretBlinkTime, nil);
   Invalidate;
+end;
+
+function TCustomMemo.FinishEdit: Boolean;
+begin
+  { 조합 중인 글자는 아직 본문에 없다 }
+  if HandleAllocated and (FImeComp <> '') then
+  begin
+    ImeComplete(Handle);
+  end;
+
+  Result := inherited FinishEdit;
 end;
 
 procedure TCustomMemo.DoExit;

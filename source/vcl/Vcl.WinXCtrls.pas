@@ -1409,8 +1409,9 @@ end;
 
 function TSearchBox.TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean;
 begin
-  { 켜진 폼에서는 Esc 가 취소 단추보다 먼저 제안 목록을 닫거나 글자를 지운다 }
-  if (AKey = VK_ESCAPE) and (AFrom = FEdit) and Vcl.Forms.UsesKeyEntry(Self) then
+  { 켜진 폼에서는 Esc 가 취소 단추보다 먼저 제안 목록을 닫거나 글자를 지운다. 명령을 막은 글은 지우지 않고 되돌린다(폼) }
+  if (AKey = VK_ESCAPE) and (AFrom = FEdit) and (AFrom <> Vcl.Base.Controls.RefusedField) and
+    Vcl.Forms.UsesKeyEntry(Self) then
   begin
     Result := (Assigned(FSuggestView) and FSuggestView.Visible) or (FEscClears and (FEdit.TextWithComposition <> ''));
     if Result then

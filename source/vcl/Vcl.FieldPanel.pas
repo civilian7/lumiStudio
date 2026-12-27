@@ -885,6 +885,8 @@ begin
 
   var LStyle := ResolvedStyle(if Enabled then ssNormal else ssDisabled);
   var LColor: TColor;
+  if Enabled then
+    KeepTextReadable(LStyle, ParentBgColor);
   ResolveStyleColor(LStyle.Fg, Theme(if Enabled then 'text' else 'text.secondary'), LColor);
   D2D.SetFont(PickStr(LStyle.FontName, Font.Name), PickInt(LStyle.FontSize, Font.Size), True, False);
   var LWidth := D2D.TextWidth(Caption);
