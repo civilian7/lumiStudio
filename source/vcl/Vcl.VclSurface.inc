@@ -86,7 +86,6 @@
     FOnEndDrag: TEndDragEvent;
     FOnStartDrag: TStartDragEvent;
     FPaintTarget: ID2D1RenderTarget;
-    FMouseDownInside: Boolean;
     { the place of the double-click DblClick answers, while it runs }
     FDblClickAt: TPoint;
     FDblClickKnown: Boolean;
@@ -299,7 +298,6 @@
     { the render target while Paint runs (nil otherwise); its transform puts
       the control's top left at 0, 0 }
     property PaintTarget: ID2D1RenderTarget read FPaintTarget;
-    property ControlState: TControlState read FControlState write FControlState;
     property ParentFont: Boolean read FParentFont write SetParentFont default True;
     property ParentColor: Boolean read FParentColor write SetParentColor default True;
     property ParentShowHint: Boolean read FParentShowHint write FParentShowHint default True;
@@ -358,6 +356,10 @@
     { VCL's GDI canvas, on a screen-compatible memory DC: SC measures text with it }
     property Canvas: Vcl.Graphics.TCanvas read GetCanvas;
     { integer geometry as the class's own properties, so a descendant that
+    { Delphi's. What changes here: csLButtonDown and csClicked (the left button went down on it; csClicked with
+      csClickEvents - taken out before the button comes up there is no Click), csAligning (its children are being laid
+      out) and csPaintCopy (PaintTo draws it, with csReplicatable). The others are never set }
+    property ControlState: TControlState read FControlState write FControlState;
       republishes them (property Width;) keeps VCL's Integer (the helper's
       cannot be republished); published, as VCL's TControl has them: the
       inspector and the form file see them }
@@ -520,8 +522,7 @@ begin
     dsStart:
       begin
         { the press is a drag now: no click, and what the control does with a moving mouse ends }
-        FMouseDownInside := False;
-        Exclude(FControlState, csLButtonDown);
+        FControlState := FControlState - [csLButtonDown, csClicked];
         Perform(CM_CANCELMODE, 0, 0);
         var DragObject: TDragObject := nil;
         if Assigned(FOnStartDrag) then
@@ -689,7 +690,35 @@ begin
   var Window := WindowControl;
   if (Window = nil) or (Window.Handle = 0) then
     raise EInvalidOperation.CreateFmt('%s: PaintTo needs a control on a form that has its window', [Name]);
-  Window.PaintControlTo(Self, ADC, X, Y);
+  var Before := FControlState;
+  if csReplicatable in FControlStyle then
+    Include(FControlState, csPaintCopy);
+  try
+    Window.PaintControlTo(Self, ADC, X, Y);
+  finally
+    if not (csPaintCopy in Before) then
+      Exclude(FControlState, csPaintCopy);
+  end;
+end;
+
+procedure CONTROL_SURFACE_CLASS.PaintControls(DC: HDC; First: Vcl.Base.Controls.TControl);
+begin
+  if Assigned(FPaintTarget) then
+    Exit;
+  var Window := WindowControl;
+  if (Window = nil) or (Window.Handle = 0) then
+    Exit;
+  var Starting := 0;
+  if Assigned(First) then
+    for var I := 0 to Vcl.Base.Controls.TControl(Self).ControlCount - 1 do
+      if Vcl.Base.Controls.TControl(Self).Controls[I] = First then
+        Starting := I;
+  for var I := Starting to Vcl.Base.Controls.TControl(Self).ControlCount - 1 do
+  begin
+    var Child := Vcl.Base.Controls.TControl(Self).Controls[I];
+    if Child.Visible then
+      Window.PaintControlTo(Child, DC, Child.Left, Child.Top);
+  end;
 end;
 
 procedure CONTROL_SURFACE_CLASS.PaintTo(ACanvas: Vcl.Graphics.TCanvas; X, Y: Integer);
@@ -760,7 +789,6 @@ procedure CONTROL_SURFACE_CLASS.MouseButtonDown(AButton: TMouseButton; X, Y: Sin
 begin
   if AButton = mbLeft then
   begin
-    FMouseDownInside := True;
     Include(FControlState, csLButtonDown);
   end;
   MouseDown(AButton, AShift, Round(X), Round(Y));
@@ -770,12 +798,11 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
 begin
-  var WasDown := FMouseDownInside and (AButton = mbLeft);
+    if csClickEvents in FControlStyle then
+      Include(FControlState, csClicked);
+  var WasDown := (AButton = mbLeft) and (csClicked in FControlState);
   if AButton = mbLeft then
-  begin
-    FMouseDownInside := False;
-    Exclude(FControlState, csLButtonDown);
-  end;
+    FControlState := FControlState - [csLButtonDown, csClicked];
   MouseUp(AButton, AShift, Round(X), Round(Y));
   if WasDown and (csClickEvents in FControlStyle) and (X >= 0) and (Y >= 0) and
     (X < inherited Width) and (Y < inherited Height) then
@@ -1211,11 +1238,13 @@ end;
 
 {$IFNDEF CONTROL_SURFACE_FORM}
 procedure CONTROL_SURFACE_CLASS.SetConstraints(AValue: TSizeConstraints);
+  Include(FControlState, csAligning);
 begin
   FConstraints.Assign(AValue);
 end;
 
 {$ENDIF}
+    Exclude(FControlState, csAligning);
 procedure CONTROL_SURFACE_CLASS.SetAlignWithMargins(AValue: Boolean);
 begin
   if FAlignWithMargins <> AValue then

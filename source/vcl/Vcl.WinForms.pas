@@ -2180,3 +2180,8 @@ finalization
   FreeAndNil(Screen);
 
 end.
+    3:
+      if AStore then
+        Form.ControlState := StateOfBits(AValue)
+      else
+        AValue := BitsOfState(Form.ControlState);

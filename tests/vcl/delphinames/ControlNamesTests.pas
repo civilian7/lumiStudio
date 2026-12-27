@@ -68,6 +68,8 @@ type
     procedure PageChange_IsTheUsers;
     procedure PageChanging_Refuses;
     procedure PageTabs_HaveDelphisSizes;
+    procedure ControlState_FollowsTheButton;
+    procedure ControlState_WhileItIsCopied;
   end;
 
 implementation
@@ -191,6 +193,42 @@ begin
   Chk.AreEqual(150, Pages.TabRect(1).Width, 'of each');
   Pages.TabWidth := 0;
   Chk.AreEqual(Fitting, Pages.TabRect(0).Width, '0 fits the text');
+end;
+
+procedure TControlNamesTests.ControlState_FollowsTheButton;
+begin
+  var Host := TChildPainter.Create(FForm);
+  Host.Parent := FForm;
+  Host.SetBounds(0, 0, 100, 100);
+  Host.OnClick := Clicked;
+  FForm.Show;
+  SendMessage(FForm.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(20, 20));
+  Chk.IsTrue([csLButtonDown, csClicked] <= Host.FState, 'down');
+  var Plain: TControl := Host;
+  Chk.IsTrue(csLButtonDown in Plain.ControlState, 'of a TControl');
+  SendMessage(FForm.Handle, WM_LBUTTONUP, 0, MakeLParam(20, 20));
+  Chk.IsTrue(Host.ControlState * [csLButtonDown, csClicked] = [], 'up');
+  Chk.AreEqual('click ', FTold, 'a click');
+
+  FTold := '';
+  SendMessage(FForm.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(20, 20));
+  Host.ControlState := Host.ControlState - [csClicked];
+  SendMessage(FForm.Handle, WM_LBUTTONUP, 0, MakeLParam(20, 20));
+  Chk.AreEqual('', FTold, 'csClicked taken out: none');
+end;
+
+procedure TControlNamesTests.ControlState_WhileItIsCopied;
+begin
+  var Host := TChildPainter.Create(FForm);
+  Host.Parent := FForm;
+  Host.SetBounds(0, 0, 100, 100);
+  Host.ControlStyle := Host.ControlStyle + [csReplicatable];
+  Shot(Host).Free;
+  Chk.IsTrue(csPaintCopy in Host.FState, 'while it is drawn');
+  Chk.IsFalse(csPaintCopy in Host.ControlState, 'not after');
+  Host.ControlStyle := Host.ControlStyle - [csReplicatable];
+  Shot(Host).Free;
+  Chk.IsFalse(csPaintCopy in Host.FState, 'only one that says so');
 end;
 
 initialization

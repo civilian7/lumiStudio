@@ -420,6 +420,10 @@ type
     function GetBiDiMode: TBiDiMode;
     procedure SetBiDiMode(AValue: TBiDiMode);
     property BiDiMode: TBiDiMode read GetBiDiMode write SetBiDiMode;
+    { Delphi's: see the VCL surface's ControlState }
+    function GetControlState: TControlState;
+    procedure SetControlState(AValue: TControlState);
+    property ControlState: TControlState read GetControlState write SetControlState;
     { Delphi's: DrawText's flags for the reading direction }
     function DrawTextBiDiModeFlags(AFlags: Longint): Longint;
     function DrawTextBiDiModeFlagsReadingOnly: Longint;
@@ -911,12 +915,16 @@ var
   NewStyleControls: Boolean = True;
   { DoKeyPress for the controls that are not a TCustomWinControl (Vcl.WinForms' forms) }
   SurfaceKeyPressHook: function(AControl: Vcl.Base.Controls.TControl; var Message: TWMKey): Boolean = nil;
-  { a form's HelpContext (AKind 0), DoubleBuffered (1) and BiDiMode (2) for the helper, which cannot see
-    Vcl.WinForms: False when AControl is not such a form }
+  { a form's HelpContext (AKind 0), DoubleBuffered (1), BiDiMode (2) and ControlState (3) for the helper, which cannot
+    see Vcl.WinForms: False when AControl is not such a form }
   FormSurfaceValueHook: function(AControl: Vcl.Base.Controls.TControl; AKind: Integer; AStore: Boolean;
     var AValue: Integer): Boolean = nil;
   { the class Application shows hints with }
   HintWindowClass: THintWindowClass = TCustomHintWindow;
+
+{ a control's state as the number FormSurfaceValueHook carries, a bit for each flag }
+function BitsOfState(const AState: TControlState): Integer;
+function StateOfBits(ABits: Integer): TControlState;
 
 { the controls with csActionClient, whatever form they are on. AIndex from ActionClientCount - 1 down: nil when they became
   fewer meanwhile (an action's update may free controls) }
@@ -1442,6 +1450,21 @@ begin
   Result := Value;
 end;
 
+function BitsOfState(const AState: TControlState): Integer;
+begin
+  Result := 0;
+  for var Flag in AState do
+    Result := Result or (1 shl Ord(Flag));
+end;
+
+function StateOfBits(ABits: Integer): TControlState;
+begin
+  Result := [];
+  for var Flag := Low(TControlStateFlag) to High(TControlStateFlag) do
+    if ABits and (1 shl Ord(Flag)) <> 0 then
+      Include(Result, Flag);
+end;
+
 function TControlHelper.GetDoubleBuffered: Boolean;
 begin
   if Self is TCustomWinControl then
@@ -1496,6 +1519,27 @@ begin
   begin
     var Value: Integer := Ord(AValue);
     FormSurfaceValueHook(Self, 2, True, Value);
+  end;
+end;
+
+function TControlHelper.GetControlState: TControlState;
+begin
+  if Self is TCustomWinControl then
+    Exit(TCustomWinControl(Self).ControlState);
+  var Value: Integer := 0;
+  if Assigned(FormSurfaceValueHook) then
+    FormSurfaceValueHook(Self, 3, False, Value);
+  Result := StateOfBits(Value);
+end;
+
+procedure TControlHelper.SetControlState(AValue: TControlState);
+begin
+  if Self is TCustomWinControl then
+    TCustomWinControl(Self).ControlState := AValue
+  else if Assigned(FormSurfaceValueHook) then
+  begin
+    var Value := BitsOfState(AValue);
+    FormSurfaceValueHook(Self, 3, True, Value);
   end;
 end;
 
