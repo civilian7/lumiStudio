@@ -671,6 +671,26 @@ type
     Result: LRESULT;
   end;
 
+{ Delphi's: SendMessage with a text, a record to read, or a record to fill as the long parameter }
+function SendTextMessage(Handle: HWND; Msg: UINT; WParam: WPARAM; const AText: string): LRESULT;
+function SendStructMessage(Handle: HWND; Msg: UINT; WParam: WPARAM; const AStruct): LRESULT;
+function SendGetStructMessage(Handle: HWND; Msg: UINT; WParam: WPARAM; var AStruct; Unused: Boolean = False): LRESULT;
+
 implementation
+
+function SendTextMessage(Handle: HWND; Msg: UINT; WParam: WPARAM; const AText: string): LRESULT;
+begin
+  Result := SendMessage(Handle, Msg, WParam, LPARAM(PChar(AText)));
+end;
+
+function SendStructMessage(Handle: HWND; Msg: UINT; WParam: WPARAM; const AStruct): LRESULT;
+begin
+  Result := SendMessage(Handle, Msg, WParam, LPARAM(@AStruct));
+end;
+
+function SendGetStructMessage(Handle: HWND; Msg: UINT; WParam: WPARAM; var AStruct; Unused: Boolean): LRESULT;
+begin
+  Result := SendMessage(Handle, Msg, WParam, LPARAM(@AStruct));
+end;
 
 end.

@@ -213,6 +213,10 @@ type
 
   TTableRun = class;
 
+  TBandSpan = record
+    First, Last: Double;
+  end;
+
   TBandSection = record
     { of the HeaderHeight, PageRows are those of a page's own header }
     Top, HeaderHeight, PageRows, Bottom: Double;
@@ -221,6 +225,8 @@ type
     Breaks: TArray<Double>;
     { of the groups that are kept together }
     GroupEnds: TArray<Double>;
+    { No break within one, if a page can hold it: a part of the merged cell there would be too low for its text }
+    Held: TArray<TBandSpan>;
     { nil: the rest says nothing }
     Run: TTableRun;
     { the record its first break ends }
@@ -537,7 +543,8 @@ type
       const ALayout: TReportTextLayout; const AText, AFormat: string; const AValue: Variant;
       AHorzAlign: TReportHorzAlign; AVertAlign: TReportVertAlign; APadding, AAngle: Double; AWrap: Boolean;
       ADrawn: Boolean = False);
-    function BuildBand(ABand: TReportBand; AWidth: Double): TBandImage;
+    { AIsInCell: what stands in a table's cell, no band of the report }
+    function BuildBand(ABand: TReportBand; AWidth: Double; AIsInCell: Boolean = False): TBandImage;
     function BandHeight(ABand: TReportBand): Double;
 
     { pages }
@@ -3589,7 +3596,7 @@ end;
 {$REGION 'the table'}
 function HasPlaces(ACell: TReportTableCell): Boolean;
 begin
-  Result := (ACell.Digits > 1) and not ACell.Html and (ACell.Item = nil);
+  Result := (ACell.Digits > 1) and not ACell.Html and not ACell.HasItems;
 end;
 
 procedure IndentLines(var ALayout: TReportTextLayout; AIndent: Double);
@@ -3603,7 +3610,7 @@ end;
 
 function MergesSame(ACell: TReportTableCell): Boolean;
 begin
-  Result := ACell.MergeSame and not HasPlaces(ACell) and (ACell.Item = nil);
+  Result := ACell.MergeSame and not HasPlaces(ACell) and not ACell.HasItems;
 end;
 
 const
@@ -3732,6 +3739,69 @@ begin
   end;
   if not FDesigning then
     HideMarks(AImage, CellMark + 1, Length(AImage.Sections), [roPreview, roPrint, roExport] - Item.ShowOn);
+end;
+
+procedure MoveMarks(AFrom, AInto: TBandImage; ALeft, ATop: Double); forward;
+
+{ What a cell has wherever it was put, moved to the cell. A file of cells has the pictures over the cell, and what the
+  texts and the check boxes say after the cell's own text; it has no lines and boxes inside a cell }
+procedure AddContent(AImage: TBandImage; ATable: TReportTableItem; ACellMark: Integer; AContent: TBandImage; ALeft, ATop: Double);
+begin
+  var Lines := TList<TReportMark>.Create;
+  try
+    var TextSources := TDictionary<NativeUInt, Boolean>.Create;
+    try
+      var First := AImage.Marks.Count;
+      MoveMarks(AContent, AImage, ALeft, ATop);
+      for var I := First to AImage.Marks.Count - 1 do
+      begin
+        var Mark := AImage.Marks[I].Mark;
+        if (Mark.Kind = rmCell) and (Mark.Cell[0].Text <> '') and not (roExport in Mark.HiddenOn) then
+          Lines.Add(Mark);
+        if (Mark.Kind = rmCell) and (TObject(Mark.Source) is TReportTextItem) then
+          TextSources.AddOrSetValue(Mark.Source, True);
+      end;
+      for var I := First to AImage.Marks.Count - 1 do
+      begin
+        var Placed := AImage.Marks[I];
+        if Placed.Mark.Kind = rmCell then
+          Include(Placed.Mark.HiddenOn, roExport);
+        if not (Placed.Mark.Kind in [rmImage, rmBars]) and not TextSources.ContainsKey(Placed.Mark.Source) then
+          Placed.Mark.Source := NativeUInt(ATable);
+        AImage.Marks[I] := Placed;
+      end;
+    finally
+      TextSources.Free;
+    end;
+    if Lines.Count = 0 then
+      Exit;
+
+    { as they are read }
+    Lines.Sort(TComparer<TReportMark>.Construct(
+      function(const AOne, AOther: TReportMark): Integer
+      begin
+        Result := CompareValue(AOne.Bounds.Top, AOther.Bounds.Top, Tolerance);
+        if Result = 0 then
+          Result := CompareValue(AOne.Bounds.Left, AOther.Bounds.Left);
+      end));
+    var Whole := AImage.Marks[ACellMark];
+    Whole.Mark.Cell := Copy(Whole.Mark.Cell);
+    var Text := Whole.Mark.Cell[0].Text;
+    var RowMiddle := -MaxDouble;
+    for var Line in Lines do
+    begin
+      if Text <> '' then
+        Text := Text + (if Line.Bounds.Top < RowMiddle then ' ' else #10);
+      Text := Text + Line.Cell[0].Text;
+      RowMiddle := Max(RowMiddle, Line.Bounds.Top + Line.Bounds.Height / 2);
+    end;
+    Whole.Mark.Cell[0].Text := Text;
+    Whole.Mark.Cell[0].Value := Null;
+    Whole.Mark.Cell[0].Parts := nil;
+    AImage.Marks[ACellMark] := Whole;
+  finally
+    Lines.Free;
+  end;
 end;
 
 function CellPlaceText(ATable: TReportTableItem; const APlace: TReportCellPlace): string;
@@ -4050,6 +4120,8 @@ begin
   until IsLast;
 end;
 
+procedure LowerMark(var AMark: TBandMark; ABy: Double); forward;
+
 { the table once with these columns, under what AInto has }
 procedure TReportEngine.BuildGrid(AInto: TBandImage; AItem: TReportTableItem; const AGrid: TTableGrid);
 type
@@ -4058,6 +4130,13 @@ type
     { its mark; -1: none }
     Mark: Integer;
     Text: string;
+    { where it began, what its text needs, the lowest of its rows }
+    Top, Needed, Least: Double;
+  end;
+  { the marks of an item in a cell of the last row, and how much of a growth is over them }
+  TRowItem = record
+    First, Last: Integer;
+    Share: Double;
   end;
 begin
   var Grid := AGrid;
@@ -4085,6 +4164,74 @@ begin
   var Context: TRowContext := nil;
   { the band it stands in, for a script's error }
   var Owner := FPrinting;
+  var Ends := TList<Double>.Create;
+  var GroupEnds := TList<Double>.Create;
+  var Held: TArray<TBandSpan>;
+  { of the last record }
+  var RowMark := FirstMark;
+  var RowItems: TArray<TRowItem>;
+  { a number of rows on a page is what was asked for: there each of them is high enough for the text }
+  var GrowsAtEnd := AItem.RowsPerPage = 0;
+
+  { The cells that went on over the rows end, but for the columns that are True. The last row has what their texts need
+    beyond the rows they are over }
+  var EndRuns: TProc<TArray<Boolean>> :=
+    procedure(AGoesOn: TArray<Boolean>)
+    begin
+      var Missing: Double := 0;
+      for var I := 0 to High(Running) do
+        if (Running[I].Mark >= 0) and not ((I <= High(AGoesOn)) and AGoesOn[I]) then
+          Missing := Max(Missing, Running[I].Needed - (Bottom - Running[I].Top));
+
+      if Missing > Tolerance then
+      begin
+        var Before := Bottom;
+        var Extend: TProc<Integer> :=
+          procedure(AMark: Integer)
+          begin
+            var Placed := Image.Marks[AMark];
+            if (Placed.Box = nil) or (Abs(Placed.Bottom - Before) > Tolerance) then
+              Exit;
+            Placed.Bottom := Placed.Bottom + Missing;
+            Placed.Mark.Bounds.Height := Placed.Mark.Bounds.Height + Missing;
+            Image.Marks[AMark] := Placed;
+          end;
+        for var One in Running do
+          if (One.Mark >= 0) and (One.Mark < RowMark) then
+            Extend(One.Mark);
+        for var I := RowMark to Image.Marks.Count - 1 do
+          Extend(I);
+        for var One in RowItems do
+          for var I := One.First to One.Last do
+          begin
+            var Placed := Image.Marks[I];
+            LowerMark(Placed, Missing * One.Share);
+            Image.Marks[I] := Placed;
+          end;
+        Bottom := Bottom + Missing;
+        if (Ends.Count > 0) and (Abs(Ends.Last - Before) <= Tolerance) then
+          Ends[Ends.Count - 1] := Bottom;
+        if (GroupEnds.Count > 0) and (Abs(GroupEnds.Last - Before) <= Tolerance) then
+          GroupEnds[GroupEnds.Count - 1] := Bottom;
+      end;
+
+      for var I := 0 to High(Running) do
+        if (Running[I].Mark >= 0) and not ((I <= High(AGoesOn)) and AGoesOn[I]) then
+        begin
+          if Running[I].Needed > Running[I].Least + Tolerance then
+          begin
+            var Span: TBandSpan;
+            Span.First := Running[I].Top;
+            Span.Last := Min(Running[I].Top + Running[I].Needed, Bottom);
+            Held := Held + [Span];
+            Span.First := Max(Bottom - Running[I].Needed, Running[I].Top);
+            Span.Last := Bottom;
+            Held := Held + [Span];
+          end;
+          Running[I].Mark := -1;
+        end;
+    end;
+
   var WriteRows: TProc<Integer, Integer, Integer> :=
     procedure(AFirst, ALast, ANumber: Integer)
     begin
@@ -4097,8 +4244,7 @@ begin
       Heights[High(Heights)] := Heights[High(Heights)] + Stretch;
       { a group's row ends the cells that went on over it }
       if AItem.Rows[AFirst].Kind <> rkData then
-        for var I := 0 to High(Running) do
-          Running[I].Mark := -1;
+        EndRuns(nil);
 
       var Current := if Context = nil then 0 else Context.Current;
       var IsBlankRow := (Context <> nil) and Context.Blank;
@@ -4157,6 +4303,10 @@ begin
       var HasItem: TArray<Boolean>;
       var Changes: TArray<TItemChange>;
       var Indents: TArray<Double>;
+      var Contents: TArray<TBandImage>;
+      SetLength(Contents, Length(Places));
+      { they go with the rows }
+      var Built := autofree TObjectList<TBandImage>.Create;
       SetLength(HasItem, Length(Places));
       SetLength(Changes, Length(Places));
       SetLength(Indents, Length(Places));
@@ -4226,6 +4376,12 @@ begin
               raise;
             end;
           end;
+        if (Length(Cell.EveryItem) > Ord(Cell.Item <> nil)) and not IsBlank and not Hidden[I] and
+          (Heights[Place.Row - AFirst] > 0) then
+        begin
+          Contents[I] := BuildBand(Cell.Content, Across[Place.Column + Place.ColumnSpan] - Across[Place.Column], True);
+          Built.Add(Contents[I]);
+        end;
         { the letters under one another: there is nothing to turn }
         Angles[I] := if Cell.Vertical and not Cell.Html then 0 else Cell.Angle;
         var OnSide := (Angles[I] = 90) or (Angles[I] = 270);
@@ -4254,14 +4410,52 @@ begin
         end;
       end;
 
+      { the cells that are one with the row above }
+      var IsRun, Continues, GoesOn: TArray<Boolean>;
+      var Keys: TArray<string>;
+      var RunNeeds: TArray<Double>;
+      SetLength(IsRun, Length(Places));
+      SetLength(Continues, Length(Places));
+      SetLength(Keys, Length(Places));
+      SetLength(RunNeeds, Length(Places));
+      SetLength(GoesOn, Length(Running));
+      if (AItem.Rows[AFirst].Kind = rkData) and not FDesigning then
+      begin
+        var StillSame := True;
+        for var I := 0 to High(Places) do
+        begin
+          var Place := Places[I];
+          if (Place.Row < AFirst) or (Place.Row > ALast) or not MergesSame(Place.Cell) then
+            Continue;
+          if Hidden[I] then
+            StillSame := False
+          { over the rows of the data only when it is as high as they are }
+          else if Place.RowSpan = ALast - AFirst + 1 then
+          begin
+            PickColumn(Context, Which[I], Current, IsBlankRow);
+            var IsBlank := (FContexts <> nil) and FContexts[High(FContexts)].Blank;
+            Keys[I] := Texts[I];
+            if (Trim(Place.Cell.MergeBy) <> '') and not IsBlank then
+              Keys[I] := Keys[I] + #0 + FormatReportValue(ExpressionOf(Place.Cell.MergeBy).Evaluate(Self), '');
+            StillSame := StillSame and (Running[Place.Column].Mark >= 0) and (Running[Place.Column].Text = Keys[I]) and
+              not IsBlank;
+            IsRun[I] := True;
+            Continues[I] := StillSame;
+            GoesOn[Place.Column] := StillSame;
+          end;
+        end;
+        EndRuns(GoesOn);
+      end;
+
       { the rows grow for the cells of one row first, then the last row of a merged one }
       if not FDesigning and not IsFixed then
         for var Merged := False to True do
           for var I := 0 to High(Places) do
           begin
             var Place := Places[I];
+            var OnSide := (Angles[I] = 90) or (Angles[I] = 270);
             if (Place.Row < AFirst) or (Place.Row > ALast) or ((Place.RowSpan > 1) <> Merged) or Hidden[I] or
-              (Angles[I] = 90) or (Angles[I] = 270) then
+              OnSide and (Contents[I] = nil) then
               Continue;
             var Last := Place.Row + Place.RowSpan - 1;
             while (Last > Place.Row) and (Heights[Last - AFirst] = 0) do
@@ -4271,10 +4465,15 @@ begin
             var Room: Double := 0;
             for var K := Place.Row to Last do
               Room := Room + Heights[K - AFirst];
-            var Needed := Layouts[I].Height + 2 * Place.Cell.Padding;
+            var Needed := if OnSide then 0 else Layouts[I].Height + 2 * Place.Cell.Padding;
+            if Contents[I] <> nil then
+              Needed := Max(Needed, Contents[I].Height);
             if HasItem[I] and not (Place.Cell.Item is TReportStampItem) then
               Needed := Max(Needed, Place.Cell.Item.Height + 2 * Place.Cell.Padding);
-            if Needed > Room + Tolerance then
+            { one that may go on over the next rows has its room when it ends }
+            if IsRun[I] and GrowsAtEnd then
+              RunNeeds[I] := Needed
+            else if Needed > Room + Tolerance then
               Heights[Last - AFirst] := Heights[Last - AFirst] + Needed - Room;
           end;
 
@@ -4284,7 +4483,8 @@ begin
       for var I := 0 to High(Heights) do
         Tops[I + 1] := Tops[I] + Heights[I];
 
-      var StillSame := True;
+      RowMark := Image.Marks.Count;
+      RowItems := nil;
       for var I := 0 to High(Places) do
       begin
         var Place := Places[I];
@@ -4297,36 +4497,26 @@ begin
 
         { the script left it out: a hole, and the end of what went on above it }
         if Hidden[I] then
-        begin
-          if MergesSame(Cell) then
-          begin
-            StillSame := False;
-            Running[Place.Column].Mark := -1;
-          end;
           Continue;
-        end;
 
-        { over the rows of the data only when it is as high as they are }
-        if MergesSame(Cell) and (AItem.Rows[Place.Row].Kind = rkData) and
-          (Place.RowSpan = ALast - AFirst + 1) and
-          not FDesigning then
+        if IsRun[I] then
         begin
-          var Key := Texts[I];
-          if (Trim(Cell.MergeBy) <> '') and not FContexts[High(FContexts)].Blank then
-            Key := Key + #0 + FormatReportValue(ExpressionOf(Cell.MergeBy).Evaluate(Self), '');
-          StillSame := StillSame and (Running[Place.Column].Mark >= 0) and
-            (Running[Place.Column].Text = Key) and not FContexts[High(FContexts)].Blank;
-          if StillSame then
+          var Column := Place.Column;
+          if Continues[I] then
           begin
-            var Above := Image.Marks[Running[Place.Column].Mark];
+            var Above := Image.Marks[Running[Column].Mark];
             Above.Mark.Bounds.Height := CellBottom - Above.Mark.Bounds.Top;
             Above.Bottom := CellBottom;
             Above.Box[0].Merged := True;
-            Image.Marks[Running[Place.Column].Mark] := Above;
+            Image.Marks[Running[Column].Mark] := Above;
+            Running[Column].Least := Min(Running[Column].Least, CellBottom - CellTop);
             Continue;
           end;
-          Running[Place.Column].Mark := if FContexts[High(FContexts)].Blank then -1 else Image.Marks.Count;
-          Running[Place.Column].Text := Key;
+          Running[Column].Mark := if FContexts[High(FContexts)].Blank then -1 else Image.Marks.Count;
+          Running[Column].Text := Keys[I];
+          Running[Column].Top := CellTop;
+          Running[Column].Needed := RunNeeds[I];
+          Running[Column].Least := CellBottom - CellTop;
         end;
         if CellBottom - CellTop < Tolerance then
         begin
@@ -4370,12 +4560,24 @@ begin
         MarkSigned(Image, ReportSignedName(Cell, AItem.Rows[Place.Row]));
         if IsLink then
           MarkTarget(Image, TemplateOf(Cell.Target).Evaluate(Self, ''));
+        var CellMark := Image.Marks.Count - 1;
         if HasPlaces(Cell) and FDesigning and (Looks[I].Frame <> []) then
           for var K := 1 to Cell.Digits - 1 do
             AddLine(Image, AItem, Area.Left + Area.Width * K / Cell.Digits, Area.Top, Area.Left + Area.Width * K / Cell.Digits,
               Area.Bottom, Looks[I]);
         if HasItem[I] then
           AddCellItem(Image, AItem, Cell, Area, Looks[I], Layouts[I], Aligns[I], Texts[I], Indents[I], Changes[I]);
+        if (Image.Marks.Count > CellMark + 1) and (Cell.VertAlign <> vaTop) and
+          (Abs(CellBottom - Tops[High(Tops)]) <= Tolerance) then
+        begin
+          var Within: TRowItem;
+          Within.First := CellMark + 1;
+          Within.Last := Image.Marks.Count - 1;
+          Within.Share := if Cell.VertAlign = vaMiddle then 0.5 else 1;
+          RowItems := RowItems + [Within];
+        end;
+        if Contents[I] <> nil then
+          AddContent(Image, AItem, CellMark, Contents[I], Area.Left, Area.Top);
       end;
       PickColumn(Context, -1, Current, IsBlankRow);
       Bottom := Tops[High(Tops)];
@@ -4408,8 +4610,6 @@ begin
 
   var Section := Default(TBandSection);
   var Run: TTableRun := nil;
-  var Ends := TList<Double>.Create;
-  var GroupEnds := TList<Double>.Create;
   var Before := FContexts;
   var PrintingBefore := FPrinting;
   try
@@ -4438,6 +4638,7 @@ begin
         Ends.Add(Bottom);
         First := Last + 1;
       end;
+      EndRuns(nil);
     end
     else
     begin
@@ -4509,6 +4710,7 @@ begin
         if I < RowTotal - 1 then
           Ends.Add(Bottom);
       end;
+      EndRuns(nil);
       Context.OpenGroups := 0;
       Context.Blank := (Before <> nil) and Before[High(Before)].Blank;
       Context.Current := Max(High(Context.Rows), 0);
@@ -4555,6 +4757,7 @@ begin
       end;
     end;
     Section.Breaks := Ends.ToArray;
+    Section.Held := Held;
     Section.Top := Top;
     Section.Bottom := Bottom;
     AInto.Height := Bottom;
@@ -4568,6 +4771,7 @@ begin
     begin
       WriteRows := nil;
       WriteKind := nil;
+      EndRuns := nil;
       Context.Free;
     end;
   end;
@@ -4596,6 +4800,7 @@ begin
     begin
       WriteRows := nil;
       WriteKind := nil;
+      EndRuns := nil;
     end;
 end;
 {$ENDREGION}
@@ -4874,7 +5079,7 @@ begin
   end;
 end;
 
-function TReportEngine.BuildBand(ABand: TReportBand; AWidth: Double): TBandImage;
+function TReportEngine.BuildBand(ABand: TReportBand; AWidth: Double; AIsInCell: Boolean): TBandImage;
 type
   TItemPlace = record
     Shown: Boolean;
@@ -4895,8 +5100,10 @@ begin
   Result := TBandImage.Create;
   var PrintingBefore := FPrinting;
   { a form's band is no band of this report: its totals are those of the band it is drawn in }
-  if FForms = nil then
+  if (FForms = nil) and not AIsInCell then
     FPrinting := ABand;
+  { whose name an error says }
+  var Named := if AIsInCell and (FPrinting <> nil) then FPrinting else ABand;
   var Places: TArray<TItemPlace>;
   SetLength(Places, ABand.Items.Count);
   try
@@ -4997,19 +5204,19 @@ begin
       except
         on Error: EReportScript do
         begin
-          Locate(Error, ABand, Item);
+          Locate(Error, Named, Item);
           raise;
         end;
         on EReportCancelled do
           raise;
         on Error: Exception do
           raise EReportEngine.CreateFmt(SRes(@SReportItemError), [if Item.Name <> '' then Item.Name else
-            BandKindName(ABand.Kind), Error.Message]);
+            BandKindName(Named.Kind), Error.Message]);
       end;
 
       if not Places[ItemIndex].Shown and ABand.CanShrink then
         Places[ItemIndex].Height := 0;
-      if not Item.Stretch then
+      if not Item.Stretch or AIsInCell then
       begin
         DesignBottom := Max(DesignBottom, Item.Top + Item.Height);
         ActualBottom := Max(ActualBottom, Places[ItemIndex].Top + Places[ItemIndex].Height);
@@ -5017,7 +5224,7 @@ begin
     end;
 
     { the space under the lowest item stays }
-    Result.Height := ActualBottom + (ABand.Height - DesignBottom);
+    Result.Height := if AIsInCell then ActualBottom else ActualBottom + (ABand.Height - DesignBottom);
     if not ABand.CanShrink then
       Result.Height := Max(Result.Height, ABand.Height);
 
@@ -5038,7 +5245,7 @@ begin
         Continue;
       var Item := ABand.Items[I];
       var Bounds := TReportRect.Make(Item.Left, Places[I].Top, Item.Width, Places[I].Height);
-      if Item.Stretch then
+      if Item.Stretch and not AIsInCell then
         Bounds.Height := Max(Result.Height - Bounds.Top - Max(ABand.Height - Item.Top - Item.Height, 0), 0);
       var FirstMark := Result.Marks.Count;
       var FirstSection := Length(Result.Sections);
@@ -5159,6 +5366,12 @@ begin
           Moved.GroupEnds := Copy(Moved.GroupEnds);
           for var K := 0 to High(Moved.GroupEnds) do
             Moved.GroupEnds[K] := Moved.GroupEnds[K] + Bounds.Top;
+          Moved.Held := Copy(Moved.Held);
+          for var K := 0 to High(Moved.Held) do
+          begin
+            Moved.Held[K].First := Moved.Held[K].First + Bounds.Top;
+            Moved.Held[K].Last := Moved.Held[K].Last + Bounds.Top;
+          end;
           Moved.Left := Moved.Left + Bounds.Left;
           if Moved.Slot >= 0 then
             Moved.Slot := Moved.Slot + Bounds.Top;
@@ -6020,6 +6233,14 @@ begin
 end;
 
 { AImage keeps what is above the cut; the rest is given back, from 0 }
+function IsHeld(const ASection: TBandSection; APlace: Double): Boolean;
+begin
+  Result := False;
+  for var Span in ASection.Held do
+    if (APlace > Span.First + Tolerance) and (APlace < Span.Last - Tolerance) then
+      Exit(True);
+end;
+
 function TReportEngine.Cut(AImage: TBandImage; ARoom: Double): TBandImage;
 type
   PBandMark = ^TBandMark;
@@ -6090,11 +6311,18 @@ begin
       if (Place > Section.Top + Section.HeaderHeight + Tolerance) and (Place < Section.Bottom - Tolerance) then
       begin
         var RowEnd := -1.0;
+        { of those a merged cell's text does not allow; taken where the page has nothing else }
+        var HeldEnd := -1.0;
         for var Candidate in Section.Breaks do
           if (Candidate <= Place + Tolerance) and (Candidate > Section.Top + Section.HeaderHeight + Tolerance) then
-            RowEnd := Candidate
+            if IsHeld(Section, Candidate) then
+              HeldEnd := Candidate
+            else
+              RowEnd := Candidate
           else if Candidate > Place + Tolerance then
             Break;
+        if (RowEnd < 0) and (HeldEnd >= 0) then
+          RowEnd := if AtTop and (Section.Top <= 1) then HeldEnd else Section.Top;
         { between two groups, if one of them has room }
         if Section.GroupEnds <> nil then
         begin
@@ -6251,6 +6479,15 @@ begin
     for var GroupEnd in Section.GroupEnds do
       if GroupEnd > Place + Tolerance then
         Rest.GroupEnds := Rest.GroupEnds + [GroupEnd + Shift + Extra];
+    Rest.Held := nil;
+    for var Span in Section.Held do
+      if Span.Last > Place + Tolerance then
+      begin
+        var SpanBelow := Span;
+        SpanBelow.First := Max(Span.First, Place) + Shift + Extra;
+        SpanBelow.Last := Span.Last + Shift + Extra;
+        Rest.Held := Rest.Held + [SpanBelow];
+      end;
     if Section.Run <> nil then
     begin
       Rest.Slot := if (Section.Slot < 0) or (Rest.FirstRecord >= Section.Run.Records) and (RecordsAbove > 0) then -1 else

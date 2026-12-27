@@ -721,6 +721,8 @@ type
   { in the order they stand in a table }
   TReportRowKind = (rkHeader, rkPageHeader, rkGroupHeader, rkData, rkGroupFooter, rkPageFooter, rkFooter);
 
+  TReportBand = class;
+
   { A table's cell. It stands in the first free column of its row, as in HTML: what a merged cell covers is left out }
   TReportTableCell = class(TReportStyle)
   private
@@ -751,9 +753,13 @@ type
     FVertical: Boolean;
     FDigits: Integer;
     FItem: TReportItem;
+    FContent: TReportBand;
     procedure SetConditions(AValue: TStrings);
     procedure SetBorders(AValue: TStrings);
     procedure SetItem(AValue: TReportItem);
+    function GetContent: TReportBand;
+    { the text of AFrom, which is going, after its own }
+    procedure TakeText(AFrom: TReportTableCell);
   public
     constructor Create; override;
     destructor Destroy; override;
@@ -767,6 +773,16 @@ type
       usually are); it stands where HorzAlign and VertAlign put it, Left and Top further. A check box stands before
       the text, a seal is on the end of it }
     property Item: TReportItem read FItem write SetItem;
+    { What stands in the cell wherever it was put, as on a band: Left and Top are from the cell's corner. Of the
+      classes of ReportCellContentClasses, any number of them, over the text and Item. The row grows for what does
+      not fit under the others }
+    property Content: TReportBand read GetContent;
+    { Item, then those of Content }
+    function EveryItem: TArray<TReportItem>;
+    function HasItems: Boolean;
+    { the item, which the cell has, is no longer in it and is freed }
+    procedure RemoveItem(AItem: TReportItem);
+    procedure ClearItems;
   published
     { sides unlike the frame, a line each: "top:double 0.4 #000", "left,right:none" (ParseReportBorder). Where two cells
       that touch differ the thicker line is drawn; of two as thick the lower or the right cell's }
@@ -914,9 +930,13 @@ type
     { edits; the grid stays whole }
     { a table of these fields: their names over them; the numbers to the right }
     procedure SetFields(const ATable: string; const AFields: TArray<string>; ANumbers: TArray<Boolean> = nil);
-    { the cells of the rectangle that two of them span, into its first; nil: not within rows of one kind }
+    { The cells of the rectangle that two of them span, as one: their texts under one another, the item one of them has,
+      the look of the first that has something. Two items stand where they stood. nil, and nothing changed: not within
+      rows of one kind }
     function MergeCells(AOne, AOther: TReportTableCell): TReportTableCell;
     procedure SplitCell(ACell: TReportTableCell);
+    { the cell's Item goes to its Content, where it is printed now: to put more beside it }
+    procedure FreeItem(ACell: TReportTableCell);
     procedure InsertRow(APosition: Integer);
     procedure DeleteRow(APosition: Integer);
     procedure InsertColumn(APosition: Integer);
@@ -1267,6 +1287,8 @@ const
   { what a table's cell may have in it }
   ReportCellItemClasses: array[0..3] of TReportItemClass = (TReportImageItem, TReportBarcodeItem, TReportCheckItem,
     TReportStampItem);
+  ReportCellContentClasses: array[0..8] of TReportItemClass = (TReportImageItem, TReportBarcodeItem, TReportCheckItem,
+    TReportStampItem, TReportTextItem, TReportHtmlItem, TReportLineItem, TReportShapeItem, TReportChartItem);
   ReportPaperNames: array[0..6] of string = ('A3', 'A4', 'A5', 'B4', 'B5', 'Letter', 'Legal');
   { names every expression knows }
   ReportSystemNames: array[0..10] of string = ('Page', 'TotalPages', 'Row', 'GroupRow', 'RowCount', 'Now', 'Today',
@@ -1368,7 +1390,7 @@ resourcestring
   SReportMargins = '여백이 용지보다 큽니다';
   SReportTableEmpty = '표에 columns 와 rows 가 있어야 합니다';
   SReportTableCells = '열보다 셀이 많습니다';
-  SReportCellItem = '셀에는 image, barcode, check, stamp 만 넣습니다: %s';
+  SReportCellItem = '셀에 넣을 수 없는 항목입니다: %s';
   SReportRowsWanted = '표에 되풀이할 데이터(table)가 있어야 합니다';
   SReportRowByWanted = '값마다 생기는 열(repeatBy)이 있는 표에는 한 행으로 묶을 식(rowBy)이 있어야 합니다';
   SReportRepeatApart = 'repeatBy 가 있는 열은 이웃해 있고 식이 같아야 합니다';
@@ -2448,6 +2470,7 @@ end;
 destructor TReportTableCell.Destroy;
 begin
   FItem.Free;
+  FContent.Free;
   FBorders.Free;
   FConditions.Free;
   inherited;
@@ -2479,9 +2502,66 @@ begin
   Item := Result;
 end;
 
+function TReportTableCell.GetContent: TReportBand;
+begin
+  if FContent = nil then
+  begin
+    FContent := TReportBand.Create;
+    FContent.Height := 0;
+  end;
+  Result := FContent;
+end;
+
+function TReportTableCell.EveryItem: TArray<TReportItem>;
+begin
+  Result := if FItem = nil then nil else [FItem];
+  if FContent <> nil then
+    Result := Result + FContent.Items.ToArray;
+end;
+
+function TReportTableCell.HasItems: Boolean;
+begin
+  Result := (FItem <> nil) or (FContent <> nil) and (FContent.Items.Count > 0);
+end;
+
+procedure TReportTableCell.RemoveItem(AItem: TReportItem);
+begin
+  if AItem = FItem then
+    Item := nil
+  else if FContent <> nil then
+    FContent.Items.Remove(AItem);
+end;
+
+procedure TReportTableCell.ClearItems;
+begin
+  Item := nil;
+  FreeAndNil(FContent);
+end;
+
 procedure TReportTableCell.LoadFromJson(AObject: TJsonObject; const APlace: string; AIssues: TReportIssues);
 begin
   inherited;
+  if AObject.Contains('items') then
+  begin
+    var Sources := AObject.A['items'];
+    for var I := 0 to Sources.Count - 1 do
+    begin
+      var ItemPlace := SysUtils.Format('%s.items[%d]', [APlace, I]);
+      if Sources.Types[I] <> jdtObject then
+      begin
+        AIssues.Report(ItemPlace, SRes(@SReportBadValue, ['items']));
+        Continue;
+      end;
+      var ItemClass: TReportItemClass := nil;
+      for var Candidate in ReportCellContentClasses do
+        if SameText(Candidate.TypeName, Sources.O[I].S['type']) then
+          ItemClass := Candidate;
+      if ItemClass = nil then
+        AIssues.Report(ItemPlace + '.type', SRes(@SReportCellItem, [Sources.O[I].S['type']]))
+      else
+        Content.AddItem(ItemClass).LoadFromJson(Sources.O[I], ItemPlace, AIssues);
+    end;
+  end;
   if not AObject.Contains('item') then
     Exit;
   if AObject.Types['item'] <> jdtObject then
@@ -2503,6 +2583,12 @@ end;
 procedure TReportTableCell.SaveToJson(AObject: TJsonObject);
 begin
   inherited;
+  if (FContent <> nil) and (FContent.Items.Count > 0) then
+  begin
+    var Placed := AObject.A['items'];
+    for var One in FContent.Items do
+      One.SaveToJson(Placed.AddObject);
+  end;
   if FItem = nil then
     Exit;
   var Target := AObject.O['item'];
@@ -2516,10 +2602,24 @@ begin
     Target.F['height'] := RoundTo(FItem.Height, -4);
 end;
 
+procedure TReportTableCell.TakeText(AFrom: TReportTableCell);
+begin
+  if AFrom.Text = '' then
+    Exit;
+
+  if FFormat = '' then
+    FFormat := AFrom.Format;
+  FHtml := FHtml or AFrom.Html;
+  FTagsInData := FTagsInData or AFrom.TagsInData;
+  if FText <> '' then
+    FText := FText + (if FHtml then '<br>' else #10);
+  FText := FText + AFrom.Text;
+end;
+
 procedure TReportTableCell.Assign(ASource: TPersistent);
 begin
   if ASource is TReportTableCell then
-    Item := nil;
+    ClearItems;
   inherited;
 end;
 
@@ -2945,27 +3045,95 @@ begin
     if FRows[I].Kind <> FRows[Top].Kind then
       Exit;
 
-  var Kept: TArray<TReportCellPlace>;
+  var Kept, Inside: TArray<TReportCellPlace>;
   for var Place in All do
   begin
-    var Inside := (Place.Row >= Top) and (Place.Row < Bottom) and (Place.Column >= Left) and (Place.Column < Right);
-    if not Inside then
+    if (Place.Row < Top) or (Place.Row >= Bottom) or (Place.Column < Left) or (Place.Column >= Right) then
       Kept := Kept + [Place]
-    else if Result = nil then
-    begin
-      Result := Place.Cell;
-      var Whole := Place;
-      Whole.Row := Top;
-      Whole.Column := Left;
-      Whole.RowSpan := Bottom - Top;
-      Whole.ColumnSpan := Right - Left;
-      Kept := Kept + [Whole];
-    end
-    else if Result.Text = '' then
-      { the first one that says something }
-      Result.Text := Place.Cell.Text;
+    else
+      Inside := Inside + [Place];
   end;
-  Rebuild(Kept);
+
+  { the first one that has something, with its look; what the others have goes into it }
+  var Whole := Inside[0];
+  var ItemCount := 0;
+  for var I := High(Inside) downto 0 do
+  begin
+    Inc(ItemCount, Length(Inside[I].Cell.EveryItem));
+    if Inside[I].Cell.HasItems or (Inside[I].Cell.Text <> '') then
+      Whole := Inside[I];
+  end;
+
+  Result := Whole.Cell;
+  var Across := ColumnEdges;
+  var Down := RowEdges;
+  for var Place in Inside do
+  begin
+    { one alone is the whole cell's as it was the one's; more stay where they are }
+    if (ItemCount = 1) and (Place.Cell.Item <> nil) then
+    begin
+      if Place.Cell <> Result then
+      begin
+        Result.Item := Place.Cell.Item;
+        Place.Cell.FItem := nil;
+      end;
+    end
+    else if Place.Cell.HasItems then
+    begin
+      FreeItem(Place.Cell);
+      for var Moved in Place.Cell.Content.Items do
+      begin
+        Moved.Left := RoundTo(Moved.Left + Across[Place.Column] - Across[Left], -2);
+        Moved.Top := RoundTo(Moved.Top + Down[Place.Row] - Down[Top], -2);
+      end;
+      if Place.Cell <> Result then
+        while Place.Cell.Content.Items.Count > 0 do
+          Result.Content.Items.Add(Place.Cell.Content.Items.ExtractAt(0));
+    end;
+    if Place.Cell <> Result then
+      Result.TakeText(Place.Cell);
+  end;
+  Whole.Row := Top;
+  Whole.Column := Left;
+  Whole.RowSpan := Bottom - Top;
+  Whole.ColumnSpan := Right - Left;
+  Rebuild(Kept + [Whole]);
+end;
+
+procedure TReportTableItem.FreeItem(ACell: TReportTableCell);
+const
+  UsualCheck = 5;
+  UsualSeal = 16;
+begin
+  var Place: TReportCellPlace;
+  if (ACell.Item = nil) or not PlaceOf(ACell, Place) then
+    Exit;
+
+  var Across := ColumnEdges;
+  var Down := RowEdges;
+  var RoomWidth := Max(Across[Place.Column + Place.ColumnSpan] - Across[Place.Column] - 2 * ACell.Padding, 1);
+  var RoomHeight := Max(Down[Place.Row + Place.RowSpan] - Down[Place.Row] - 2 * ACell.Padding, 1);
+  var Moved := ACell.FItem;
+  ACell.FItem := nil;
+  if (Moved is TReportCheckItem) or (Moved is TReportStampItem) then
+  begin
+    var Side: Double := if Moved is TReportCheckItem then UsualCheck else UsualSeal;
+    Side := Min(Side, Min(RoomWidth, RoomHeight));
+    if Moved.Width <= 0 then
+      Moved.Width := if Moved.Height > 0 then Moved.Height else Side;
+    if Moved.Height <= 0 then
+      Moved.Height := Moved.Width;
+  end;
+  Moved.Width := RoundTo(if Moved.Width > 0 then Min(Moved.Width, RoomWidth) else RoomWidth, -2);
+  Moved.Height := RoundTo(if Moved.Height > 0 then Min(Moved.Height, RoomHeight) else RoomHeight, -2);
+
+  var Free := RoomWidth - Moved.Width;
+  Moved.Left := RoundTo(Moved.Left + ACell.Padding + (if ACell.HorzAlign in [haCenter, haDistribute] then Free / 2 else
+    if ACell.HorzAlign = haRight then Free else 0), -2);
+  Free := RoomHeight - Moved.Height;
+  Moved.Top := RoundTo(Moved.Top + ACell.Padding + (if ACell.VertAlign = vaMiddle then Free / 2 else
+    if ACell.VertAlign = vaBottom then Free else 0), -2);
+  ACell.Content.Items.Insert(0, Moved);
 end;
 
 procedure TReportTableItem.SetGroups(AValue: TStrings);
@@ -3164,8 +3332,7 @@ begin
     if Item is TReportTableItem then
       for var Row in TReportTableItem(Item).Rows do
         for var Cell in Row.Cells do
-          if Cell.Item <> nil then
-            Result := Result + [Cell.Item];
+          Result := Result + Cell.EveryItem;
 end;
 
 function TReportBand.ChildOf(AKind: TReportBandKind): TReportBand;
@@ -3735,6 +3902,9 @@ begin
               var SignedName := ReportSignedName(Cell, Row);
               if SignedName <> '' then
                 AVisit(SignedName, Cell.Text);
+              for var Inside in Cell.EveryItem do
+                if (Inside is TReportTextItem) and (ReportSignedName(TReportTextItem(Inside)) <> '') then
+                  AVisit(ReportSignedName(TReportTextItem(Inside)), TReportTextItem(Inside).Text);
             end;
     end);
 end;
@@ -4301,6 +4471,9 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       CheckExpression(TReportCheckItem(AItem).Value, APlaceOf + '.value');
   end;
 
+  { ARoom: how wide it is; 0: a background, which may stick out }
+  procedure CheckItems(ABand: TReportBand; const APlaceOf: string; ARoom: Double); forward;
+
   procedure CheckTable(ATable: TReportTableItem; const APlaceOf: string);
   begin
     if (ATable.Columns.Count = 0) or (ATable.Rows.Count = 0) then
@@ -4385,8 +4558,86 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
           CheckHandler(Cell.Item.OnBeforePrint, CellPlace + '.item.onBeforePrint', AIssues);
           CheckSmallItem(Cell.Item, CellPlace + '.item');
         end;
+        var Spot: TReportCellPlace;
+        if (Length(Cell.EveryItem) > Ord(Cell.Item <> nil)) and ATable.PlaceOf(Cell, Spot) then
+        begin
+          var Edges := ATable.ColumnEdges;
+          CheckItems(Cell.Content, CellPlace, Edges[Spot.Column + Spot.ColumnSpan] - Edges[Spot.Column]);
+        end;
       end;
     end;
+  end;
+
+  procedure CheckItems(ABand: TReportBand; const APlaceOf: string; ARoom: Double);
+  begin
+  for var J := 0 to ABand.Items.Count - 1 do
+  begin
+    var Item := ABand.Items[J];
+    var ItemPlace := SysUtils.Format('%s.items[%d]', [APlaceOf, J]);
+    CheckExpression(Item.VisibleIf, ItemPlace + '.visibleIf');
+    CheckHandler(Item.OnBeforePrint, ItemPlace + '.onBeforePrint', AIssues);
+    CheckText(Item.Target, ItemPlace + '.target');
+    CheckColors(Item, ItemPlace);
+    if (ARoom > 0) and ((Item.Left < -0.01) or (Item.Left + Item.Width > ARoom + 0.01)) then
+      AIssues.Report(ItemPlace, SRes(@SReportOutside), True);
+
+    if Item is TReportTextItem then
+    begin
+      var TextItem := TReportTextItem(Item);
+      CheckText(TextItem.Text, ItemPlace + '.text');
+      CheckStyleName(TextItem.Style, ItemPlace);
+      CheckConditions(TextItem.Conditions, ItemPlace);
+      if Item is TReportHtmlItem then
+        for var Tag in ReportHtmlUnknownTags(TextItem.Text) do
+          AIssues.Report(ItemPlace + '.text', SysUtils.Format(SRes(@SReportUnknownTag), [Tag]), True);
+    end
+    else if Item is TReportStampItem then
+    begin
+      var Stamp := TReportStampItem(Item);
+      CheckSmallItem(Stamp, ItemPlace);
+      var Found := Stamp.Over = '';
+      for var Other in ABand.Items do
+        Found := Found or (Other is TReportTextItem) and SameText(Other.Name, Stamp.Over);
+      if not Found then
+        AIssues.Report(ItemPlace + '.over', SRes(@SReportNoOver, [Stamp.Over]));
+    end
+    else if (Item is TReportBarcodeItem) or (Item is TReportImageItem) or (Item is TReportCheckItem) then
+      CheckSmallItem(Item, ItemPlace)
+    else if Item is TReportCrossTabItem then
+    begin
+      var CrossTab := TReportCrossTabItem(Item);
+      if (AData <> nil) and (AData.FindTable(CrossTab.Table) = nil) then
+        AIssues.Report(ItemPlace + '.table', SRes(@SReportUnknownTable, [CrossTab.Table]));
+      for var Field in CrossTab.RowFields do
+        CheckExpression(Field, ItemPlace + '.rowFields');
+      for var Field in CrossTab.ColumnFields do
+        CheckExpression(Field, ItemPlace + '.columnFields');
+      CheckExpression(CrossTab.Value, ItemPlace + '.value');
+      CheckHandler(CrossTab.OnCellPrint, ItemPlace + '.onCellPrint', AIssues);
+      CheckExpression(CrossTab.Filter, ItemPlace + '.filter');
+      CheckLink(CrossTab.Link, CrossTab.Table, ItemPlace);
+    end
+    else if Item is TReportTableItem then
+      CheckTable(TReportTableItem(Item), ItemPlace)
+    else if Item is TReportChartItem then
+      CheckChart(TReportChartItem(Item), ItemPlace)
+    else if Item is TReportFormItem then
+    begin
+      var FormItem := TReportFormItem(Item);
+      var Form: TReportDocument;
+      var Problem: string;
+      if FormBand(FormItem, Form, Problem) = nil then
+        AIssues.Report(ItemPlace + (if Form = nil then '.source' else '.band'), Problem);
+      for var Line in FormItem.Values do
+      begin
+        var ValueName, ValueExpression: string;
+        if TReportFormItem.SplitValue(Line, ValueName, ValueExpression) then
+          CheckExpression(ValueExpression, ItemPlace + '.values')
+        else
+          AIssues.Report(ItemPlace + '.values', SRes(@SReportFormBadValue, [Line]));
+      end;
+    end;
+  end;
   end;
 
 begin
@@ -4449,74 +4700,7 @@ begin
 
     var BandRoom := if Band.ColumnCount > 1 then (Room - (Band.ColumnCount - 1) * Band.ColumnGap) / Band.ColumnCount
       else Room;
-    for var J := 0 to Band.Items.Count - 1 do
-    begin
-      var Item := Band.Items[J];
-      var ItemPlace := SysUtils.Format('%s.items[%d]', [Place, J]);
-      CheckExpression(Item.VisibleIf, ItemPlace + '.visibleIf');
-      CheckHandler(Item.OnBeforePrint, ItemPlace + '.onBeforePrint', AIssues);
-      CheckText(Item.Target, ItemPlace + '.target');
-      CheckColors(Item, ItemPlace);
-      if (Band.Kind <> rbBackground) and ((Item.Left < -0.01) or (Item.Left + Item.Width > BandRoom + 0.01)) then
-        AIssues.Report(ItemPlace, SRes(@SReportOutside), True);
-
-      if Item is TReportTextItem then
-      begin
-        var TextItem := TReportTextItem(Item);
-        CheckText(TextItem.Text, ItemPlace + '.text');
-        CheckStyleName(TextItem.Style, ItemPlace);
-        CheckConditions(TextItem.Conditions, ItemPlace);
-        if Item is TReportHtmlItem then
-          for var Tag in ReportHtmlUnknownTags(TextItem.Text) do
-            AIssues.Report(ItemPlace + '.text', SysUtils.Format(SRes(@SReportUnknownTag), [Tag]), True);
-      end
-      else if Item is TReportStampItem then
-      begin
-        var Stamp := TReportStampItem(Item);
-        CheckSmallItem(Stamp, ItemPlace);
-        var Found := Stamp.Over = '';
-        for var Other in Band.Items do
-          Found := Found or (Other is TReportTextItem) and SameText(Other.Name, Stamp.Over);
-        if not Found then
-          AIssues.Report(ItemPlace + '.over', SRes(@SReportNoOver, [Stamp.Over]));
-      end
-      else if (Item is TReportBarcodeItem) or (Item is TReportImageItem) or (Item is TReportCheckItem) then
-        CheckSmallItem(Item, ItemPlace)
-      else if Item is TReportCrossTabItem then
-      begin
-        var CrossTab := TReportCrossTabItem(Item);
-        if (AData <> nil) and (AData.FindTable(CrossTab.Table) = nil) then
-          AIssues.Report(ItemPlace + '.table', SRes(@SReportUnknownTable, [CrossTab.Table]));
-        for var Field in CrossTab.RowFields do
-          CheckExpression(Field, ItemPlace + '.rowFields');
-        for var Field in CrossTab.ColumnFields do
-          CheckExpression(Field, ItemPlace + '.columnFields');
-        CheckExpression(CrossTab.Value, ItemPlace + '.value');
-        CheckHandler(CrossTab.OnCellPrint, ItemPlace + '.onCellPrint', AIssues);
-        CheckExpression(CrossTab.Filter, ItemPlace + '.filter');
-        CheckLink(CrossTab.Link, CrossTab.Table, ItemPlace);
-      end
-      else if Item is TReportTableItem then
-        CheckTable(TReportTableItem(Item), ItemPlace)
-      else if Item is TReportChartItem then
-        CheckChart(TReportChartItem(Item), ItemPlace)
-      else if Item is TReportFormItem then
-      begin
-        var FormItem := TReportFormItem(Item);
-        var Form: TReportDocument;
-        var Problem: string;
-        if FormBand(FormItem, Form, Problem) = nil then
-          AIssues.Report(ItemPlace + (if Form = nil then '.source' else '.band'), Problem);
-        for var Line in FormItem.Values do
-        begin
-          var ValueName, ValueExpression: string;
-          if TReportFormItem.SplitValue(Line, ValueName, ValueExpression) then
-            CheckExpression(ValueExpression, ItemPlace + '.values')
-          else
-            AIssues.Report(ItemPlace + '.values', SRes(@SReportFormBadValue, [Line]));
-        end;
-      end;
-    end;
+    CheckItems(Band, Place, if Band.Kind = rbBackground then 0 else BandRoom);
 
     CheckBands(Band.Bands, Place, AData, AIssues);
   end;

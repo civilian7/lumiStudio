@@ -1129,9 +1129,12 @@ begin
       「닫기」. 물음창에서 Enter·스페이스는 창이 뜬 줄도 모르고 눌리는 일이 흔한데,
       그 한 번이 지우기를 실행해서는 안 된다. 긍정을 기본으로 두려면 만든 뒤에
       <c>BtnOK.Default := True</c> 로 <b>명시</b>한다.
+    주의: 라이브러리가 만들어 둔 대화상자(<c>TReadyDialog</c>)는 물음창이 아니라 고르거나 적는 창이다 — 거기서는
+      <b>확인이 기본 단추다</b>. 창마다 켜게 두었더니 색·인쇄 같은 창에서 빠져, 다 고르고 누른 Enter 가 취소였다.
     주의: <b>「아니오」가 있을 때만 포커스까지 옮긴다.</b> 저장/취소짜리 편집 창에서 포커스를
       취소로 끌어오면 첫 입력칸에 바로 타이핑할 수가 없다 — 그쪽은 폼이 정할 일이다.
   }
+  var LForm := Vcl.WinForms.GetParentForm(Self);
   if Assigned(FBtnNo) then
   begin
     FBtnNo.Default := True;
@@ -1141,11 +1144,15 @@ begin
        포커스가 있는 단추를 누른다. 첫 포커스가 「예」면 「기본은 아니오」라고 정해 두고도
        스페이스 한 번에 예가 눌린다.
     }
-    var LForm := Vcl.WinForms.GetParentForm(Self);
     if Assigned(LForm) then
     begin
       LForm.ActiveControl := FBtnNo;
     end;
+  end
+  else
+  if Assigned(FBtnOK) and (LForm is TReadyDialog) then
+  begin
+    FBtnOK.Default := True;
   end
   else
   if Assigned(FBtnCancel) then

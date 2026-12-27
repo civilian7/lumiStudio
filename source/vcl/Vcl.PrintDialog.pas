@@ -436,6 +436,10 @@ begin
 
   FFooter := TDialogFooter.Create(Self, [dbOK, dbCancel]);
   FFooter.OnClick := DoFooterClick;
+
+  { 먼저 만든 「속성」이 아니라 프린터 칸에서 시작한다 — 뜨자마자 누른 Enter 가 인쇄여야 한다. }
+  FBtnProps.TabOrder := FCmbPrinter.TabOrder;
+  ActiveControl := FCmbPrinter;
 end;
 
 procedure TPrintDialog.LoadPrinters;

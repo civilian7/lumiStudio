@@ -92,7 +92,7 @@ begin
   BorderStyle := bsSizeable;
 
   { the footer: OK and Cancel, their ModalResult, placed and scaled by it }
-  TDialogFooter.Create(Self, [dbOK, dbCancel]);
+  TDialogFooter.Create(Self, [dbOK, dbCancel]).BtnOK.Default := True;
 
   var PreviewPanel := TPanel.Create(Self);
   PreviewPanel.Parent := Self;

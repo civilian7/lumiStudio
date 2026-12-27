@@ -333,6 +333,7 @@ type
     procedure UpdateEffectiveReadOnly;
   protected
     procedure DoChange; override;
+    procedure TypingDigit; override;
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
@@ -1758,7 +1759,19 @@ end;
 function TDBDateTimePicker.FinishEdit: Boolean;
 begin
   Result := inherited FinishEdit;
-  FLink.FinishEdit;
+  if Result then
+  begin
+    FLink.FinishEdit;
+  end;
+end;
+
+procedure TDBDateTimePicker.TypingDigit;
+begin
+  { 치던 숫자가 남아 있는 채로 Post 하면 UpdateData 가 마저 넣도록 }
+  if FLink.Binding.IsBound and FLink.Binding.BeginEdit then
+  begin
+    FLink.Binding.MarkModified;
+  end;
 end;
 
 procedure TDBDateTimePicker.DoExit;
@@ -1825,6 +1838,12 @@ end;
 
 procedure TDBDateTimePicker.UpdateData(ASender: TObject);
 begin
+  var LReason: string;
+  if InputUnread(LReason) then
+  begin
+    DatabaseError(LReason);
+  end;
+
   if IsEmpty then
   begin
     FLink.Binding.Clear;
@@ -3037,6 +3056,13 @@ end;
 
 procedure TDBMaskEdit.UpdateData(ASender: TObject);
 begin
+  { 치다 만 것을 저장하지 않는다(델파이의 ValidateEdit 와 같다) }
+  var LReason: string;
+  if InputUnread(LReason) then
+  begin
+    DatabaseError(LReason);
+  end;
+
   FLink.Binding.SetText(Text);
 end;
 

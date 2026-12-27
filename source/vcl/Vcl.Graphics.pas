@@ -308,6 +308,17 @@ type
     procedure Ellipse(X1, Y1, X2, Y2: Integer); overload;
     procedure Ellipse(const ARect: TRect); overload;
     procedure RoundRect(X1, Y1, X2, Y2, X3, Y3: Integer);
+    { parts of the ellipse in X1, Y1, X2, Y2: from where the line from its middle through X3, Y3 cuts it, against the
+      clock, to the one through X4, Y4; the whole ellipse when those are the same. Arc is the line alone, Chord closed
+      straight and Pie through the middle, both filled with the brush }
+    procedure Arc(X1, Y1, X2, Y2, X3, Y3, X4, Y4: Integer);
+    procedure Chord(X1, Y1, X2, Y2, X3, Y3, X4, Y4: Integer);
+    procedure Pie(X1, Y1, X2, Y2, X3, Y3, X4, Y4: Integer);
+    { a line from PenPos to the arc's start and the arc; PenPos is its end then }
+    procedure ArcTo(X1, Y1, X2, Y2, X3, Y3, X4, Y4: Integer);
+    { a line from PenPos to the arc and the arc, on the circle around X, Y: from StartAngle on, SweepAngle further, in
+      degrees against the clock from the right }
+    procedure AngleArc(X, Y: Integer; Radius: Cardinal; StartAngle, SweepAngle: Single);
     { the closed shape through the points, drawn with the pen and filled with the brush }
     procedure Polygon(const Points: array of TPoint);
     { the line through the points, with the pen }
@@ -1596,6 +1607,43 @@ procedure TCanvas.RoundRect(X1, Y1, X2, Y2, X3, Y3: Integer);
 begin
   RequiredState;
   Winapi.Windows.RoundRect(FHandle, X1, Y1, X2, Y2, X3, Y3);
+  Changed;
+end;
+
+procedure TCanvas.Arc(X1, Y1, X2, Y2, X3, Y3, X4, Y4: Integer);
+begin
+  RequiredState;
+  Winapi.Windows.Arc(FHandle, X1, Y1, X2, Y2, X3, Y3, X4, Y4);
+  Changed;
+end;
+
+procedure TCanvas.Chord(X1, Y1, X2, Y2, X3, Y3, X4, Y4: Integer);
+begin
+  RequiredState;
+  Winapi.Windows.Chord(FHandle, X1, Y1, X2, Y2, X3, Y3, X4, Y4);
+  Changed;
+end;
+
+procedure TCanvas.Pie(X1, Y1, X2, Y2, X3, Y3, X4, Y4: Integer);
+begin
+  RequiredState;
+  Winapi.Windows.Pie(FHandle, X1, Y1, X2, Y2, X3, Y3, X4, Y4);
+  Changed;
+end;
+
+procedure TCanvas.ArcTo(X1, Y1, X2, Y2, X3, Y3, X4, Y4: Integer);
+begin
+  RequiredState;
+  if Winapi.Windows.ArcTo(FHandle, X1, Y1, X2, Y2, X3, Y3, X4, Y4) then
+    GetCurrentPositionEx(FHandle, @FPenPos);
+  Changed;
+end;
+
+procedure TCanvas.AngleArc(X, Y: Integer; Radius: Cardinal; StartAngle, SweepAngle: Single);
+begin
+  RequiredState;
+  if Winapi.Windows.AngleArc(FHandle, X, Y, Radius, StartAngle, SweepAngle) then
+    GetCurrentPositionEx(FHandle, @FPenPos);
   Changed;
 end;
 

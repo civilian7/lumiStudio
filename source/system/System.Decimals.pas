@@ -1142,18 +1142,93 @@ begin
     TDecimal.TryParse(LText, AValue, TFormatSettings.Invariant);
 end;
 
+{ "1,234.5" 처럼 쉼표로 세 자리씩 나누고 점이 소수점인 글에서 쉼표를 걷는다. 다른 꼴(지수, 잘못 나눈 글)은 False }
+function WithoutGroups(const AText: string; out APlain: string): Boolean;
+begin
+  APlain := '';
+  var LLength := Length(AText);
+  var LFirst := 1;
+  if (LLength > 0) and ((AText[1] = '-') or (AText[1] = '+')) then
+  begin
+    LFirst := 2;
+  end;
+
+  var LPlain := '';
+  SetLength(LPlain, LLength);
+  var LCount := 0;
+  var LGroup := 0;
+  var LGrouped := False;
+  var LWhole := True;
+  for var I := 1 to LLength do
+  begin
+    var LChar := AText[I];
+    if (LChar >= '0') and (LChar <= '9') then
+    begin
+      Inc(LGroup);
+    end
+    else
+    if LWhole and (LChar = ',') then
+    begin
+      if (LGroup = 0) or (LGroup > 3) or (LGrouped and (LGroup <> 3)) then
+      begin
+        Exit(False);
+      end;
+
+      LGrouped := True;
+      LGroup := 0;
+
+      Continue;
+    end
+    else
+    if LWhole and (LChar = '.') then
+    begin
+      if not LGrouped or (LGroup <> 3) then
+      begin
+        Exit(False);
+      end;
+
+      LWhole := False;
+    end
+    else
+    if I >= LFirst then
+    begin
+      Exit(False);
+    end;
+
+    Inc(LCount);
+    LPlain[LCount] := LChar;
+  end;
+
+  Result := LGrouped and (not LWhole or (LGroup = 3));
+  if Result then
+  begin
+    SetLength(LPlain, LCount);
+    APlain := LPlain;
+  end;
+end;
+
 function TryReadNumber(const AText: string; out AValue: Double): Boolean;
 begin
   { 대부분의 글은 여기서 끝난다 — 그리드가 줄마다 부른다 }
   var LText := AText.Trim;
-  if TryStrToFloat(LText, AValue, TFormatSettings.Invariant) then
+  { 주의: TFormatSettings.Invariant 는 부를 때마다 글이 여럿 든 레코드를 만든다 — 변환보다 그것이 몇 배 비싸다. 소수점이
+    점인 로캘에서는 로캘의 것이 같은 뜻이다. }
+  var LPointIsDecimal := FormatSettings.DecimalSeparator = '.';
+  if (if LPointIsDecimal then TryStrToFloat(LText, AValue) else TryStrToFloat(LText, AValue, TFormatSettings.Invariant)) then
   begin
     Exit(True);
   end;
 
+  { 쉼표가 소수점인 로캘에서는 "1,234" 의 뜻이 다르다 — 그때는 아래로 }
+  var LPlain: string;
+  if LPointIsDecimal and (FormatSettings.ThousandSeparator = ',') and WithoutGroups(LText, LPlain) then
+  begin
+    Exit(TryStrToFloat(LPlain, AValue));
+  end;
+
   var LNumber: TDecimal;
-  Result := TryReadNumber(LText, LNumber);
-  AValue := if Result then LNumber.ToDouble else 0;
+  AValue := 0;
+  Result := TryReadNumber(LText, LNumber) and LNumber.TryToDouble(AValue);
 end;
 
 class function TDecimal.Min(const ALeft, ARight: TDecimal): TDecimal;

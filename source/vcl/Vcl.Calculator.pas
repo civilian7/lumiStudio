@@ -183,6 +183,8 @@ type
     procedure AcceptDropdownValue(const AValue: string); override;
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
+    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    function InputUnread(out AReason: string): Boolean; override;
     function LeaveByKey: Boolean; override;
     function ValidateInput(out AError: string): Boolean; override;
     constructor Create(AOwner: TComponent); override;
@@ -721,6 +723,12 @@ end;
 function TCalcEdit.KeysGoToDropdown: Boolean;
 begin
   Result := True;
+end;
+
+function TCalcEdit.InputUnread(out AReason: string): Boolean;
+begin
+  Result := not IsReadOnly and not CheckTyped(False);
+  AReason := if Result then RuleError else '';
 end;
 
 procedure TCalcEdit.DoExit;

@@ -259,6 +259,7 @@ begin
   FBtnOK.TabStop := True;
   FBtnOK.TabOrder := LTabIdx;
   Inc(LTabIdx);
+  FBtnOK.Default := True;
   FBtnOK.OnClick := DoOK;
 
   FBtnCancel := TButton.Create(Self);

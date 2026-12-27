@@ -327,6 +327,8 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   `--`). Options are an object's published properties: `[Option('o',
   'output', 'help', 'FILE')]`, `[Required]`, `[Arguments('FILE', 'help')]`
   on a `TStrings`, `[Description]` on the class; `--help` is made from them.
+  The decimal point of a number is a point on every PC; one with a comma
+  (`1,234`, `1,5`) is an error.
 - **Window state**: `RememberState = true` on a form keeps its place, size,
   maximized state and DPI in `state.json` (`Paths.StateFile`); a monitor that is gone is
   ignored.

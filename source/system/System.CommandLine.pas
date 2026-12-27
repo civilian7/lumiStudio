@@ -1218,10 +1218,12 @@ begin
         else
           AError := 'an integer was expected';
       tkFloat:
-        if TryStrToFloat(AText.Replace(',', '.'), Real, Invariant) then
+        { a point is the decimal point on every PC, and there are no separators: "1,234" is refused, not read as 1.234 }
+        if TryStrToFloat(AText, Real, Invariant) then
           SetFloatProp(Owner, Prop, Real)
         else
-          AError := 'a number was expected';
+          AError := if AText.Contains(',') then 'a number without commas was expected (the decimal point is a point)' else
+            'a number was expected';
       tkEnumeration:
         begin
           var Ordinal := GetEnumValue(Prop^.PropType, AText);

@@ -357,6 +357,10 @@ type
     /// </summary>
     function  TakesEnter: Boolean;
     function  ValidateBeforeClick: Boolean;
+    { 확인하는 단추인데 읽지 못한 입력이 남았으면 그 칸으로 보내고 False }
+    function  InputsRead: Boolean;
+    { 이 단추가 보는 범위: 폼 안 대화상자, 없으면 폼 }
+    function  InputRoot(AForm: TCustomWinForm): TWinControl;
     procedure Loaded; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure KeyPress(var AKey: Char); override;
@@ -5426,6 +5430,32 @@ begin
   Invalidate;
 end;
 
+function TCustomButton.InputRoot(AForm: TCustomWinForm): TWinControl;
+begin
+  Result := AForm;
+  var LScope := FindModalScope(Self);
+  if Assigned(LScope) and ((LScope as TObject) is TWinControl) then
+  begin
+    Result := TWinControl(LScope as TObject);
+  end;
+end;
+
+function TCustomButton.InputsRead: Boolean;
+begin
+  Result := True;
+  if FCancel or (csDesigning in ComponentState) or RefusesInput(FModalResult) or
+    not (FDefault or AcceptsInput(FModalResult)) then
+  begin
+    Exit;
+  end;
+
+  var LForm := Vcl.WinForms.GetParentForm(Self);
+  if Assigned(LForm) and not ((LForm is TCustomForm) and TCustomForm(LForm).AllowsUnreadInput) then
+  begin
+    Result := CheckInputsRead(InputRoot(LForm));
+  end;
+end;
+
 function TCustomButton.ValidateBeforeClick: Boolean;
 begin
   var LForm := Vcl.WinForms.GetParentForm(Self);
@@ -5434,13 +5464,7 @@ begin
     Exit(True);
   end;
 
-  var LRoot: TWinControl := LForm;
-  var LScope := FindModalScope(Self);
-  if Assigned(LScope) and ((LScope as TObject) is TWinControl) then
-  begin
-    LRoot := TWinControl(LScope as TObject);
-  end;
-
+  var LRoot := InputRoot(LForm);
   if LForm is TCustomForm then
   begin
     Exit(ValidateInputsIn(LRoot, TCustomForm(LForm).Validator));
@@ -5458,6 +5482,12 @@ procedure TCustomButton.DoClick;
 var
   LForm: TCustomWinForm;
 begin
+  { 화면에 보이는 것과 다른 값이 저장되지 않게. Enter·단축 글쇠·마우스·코드의 Click 이 모두 여기로 온다 }
+  if not InputsRead then
+  begin
+    Exit;
+  end;
+
   { 한 번 더 눌러야 하는 단추: 첫 누름은 기다리기만 시작한다 }
   if FConfirm and not (csDesigning in ComponentState) then
   begin

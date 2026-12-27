@@ -120,6 +120,27 @@ if ($Packages) {
   # every platform package whose units the IDE uses: a unit linked into the program instead has its registry twice - a
   # design package registers in the .fpl's copy, the IDE reads its own (vclx's property editors)
   $steps += @{ What = 'program'; Args = @(if ($Hints) { '-vh' }) + @('-gw', '-Xg', '-gl', '-FPrtlwin', '-FPrtl', '-FPrtlwinx', '-FPdbrtl', '-FPripgrep', '-FPnet', '-FPnettls', '-FPnethttp', '-FPnetserver', '-FPnetapiclient', '-FPvcl', '-FPvclctrls', '-FPvclgrid', '-FPvcldb', '-FPvcleditor', '-FPvcleditorcode', '-FPvcleditordiff', '-FPvcleditorsql', '-FPvcleditormd', '-FPvcleditordb', '-FPvclwebview', '-FPvclterminal', '-FPvclmermaid', '-FPvclboards', '-FPvcldock', '-FPvclx', '-FPvclinspector', '-FPvclapp', '-FPdesignide') + ($studioPackages | ForEach-Object { "-FP$($_.Name)" }) + @($Program) }
+  # The platform's units come from lib\win64. One whose source changed after lumi lib is compiled again here, into $Out,
+  # with the units built on it: other interfaces than the ones in the packages, and the compiler finds them first -
+  # internal error 2026032615 at the first package, also after a lumi lib that put the library right. Such a copy is
+  # deleted, and one this build makes says that the library is old.
+  function Get-LibraryCopies {
+    foreach ($copy in Get-ChildItem $Out -Filter *.ppu) {
+      $original = @($lib, (Join-Path $lib 'rtl')) | ForEach-Object { Join-Path $_ $copy.Name } | Where-Object { Test-Path $_ } | Select-Object -First 1
+      if (-not $original) { continue }
+      # the checksums of a .ppu's header: its own, its interface's and its classes' and records'
+      $marks = foreach ($file in $copy.FullName, $original) {
+        $stream = [IO.File]::OpenRead($file)
+        try { $header = [byte[]]::new(40); [void]$stream.Read($header, 0, 40) } finally { $stream.Dispose() }
+        [Convert]::ToHexString($header, 20, 8) + [Convert]::ToHexString($header, 36, 4)
+      }
+      if ($marks[0] -ne $marks[1]) { $copy }
+    }
+  }
+  function Remove-LibraryCopies($copies) {
+    foreach ($copy in $copies) { Remove-Item $copy.FullName, ([IO.Path]::ChangeExtension($copy.FullName, '.o')) -Force -ErrorAction SilentlyContinue }
+  }
+  Remove-LibraryCopies (Get-LibraryCopies)
   $log = @()
   foreach ($step in $steps) {
     $stepStarted = Get-Date
@@ -139,6 +160,14 @@ if ($Packages) {
     $log = & $Ppc @common @($step.Args) 2>&1 | ForEach-Object { "$_" }
     # LUMI_BUILD_TIMES=1: each step's time
     if ($env:LUMI_BUILD_TIMES) { Write-Host ("  [{0}] {1:N1} s" -f $step.What, ((Get-Date) - $stepStarted).TotalSeconds) }
+    $copies = @(Get-LibraryCopies)
+    if ($copies) {
+      Remove-LibraryCopies $copies
+      $newer = @($copies | ForEach-Object { $unit = $_; $pkgPaths | ForEach-Object { Get-Item (Join-Path $_ "$($unit.BaseName).pas") -ErrorAction SilentlyContinue } |
+        Where-Object { $_.LastWriteTimeUtc -gt (Get-Item (Join-Path $lib $unit.Name) -ErrorAction SilentlyContinue).LastWriteTimeUtc } } | ForEach-Object BaseName | Sort-Object -Unique)
+      if (-not $newer) { $newer = @($copies.BaseName) }
+      throw "lib\win64 is older than the platform's sources ($(($newer | Select-Object -First 5) -join ', ')$(if ($newer.Count -gt 5) { ' ...' })): run bin\lumi.exe lib first"
+    }
     if ($log | Select-String -Pattern '(Error|Fatal):') { $log = @("[$($step.What)] did not build") + $log; break }
   }
   if ($Hints) { $log | Select-String -Pattern 'Hint:' | ForEach-Object { $_.Line } }

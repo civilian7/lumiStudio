@@ -456,6 +456,7 @@ type
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     { the list open: Enter picks its line, Esc closes it (not the dialog's default or cancel button) }
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
+    function EnterIsForOpenList: Boolean; override;
     { the list shown (its popup open) }
     function ListOpen: Boolean;
     /// <summary>
@@ -1839,6 +1840,11 @@ end;
 function TCustomComboBox.ListOpen: Boolean;
 begin
   Result := Assigned(FListBox) and IsDropdownOpen;
+end;
+
+function TCustomComboBox.EnterIsForOpenList: Boolean;
+begin
+  Result := ListOpen;
 end;
 
 procedure TCustomComboBox.CMWantSpecialKey(var AMsg: TWMKey);

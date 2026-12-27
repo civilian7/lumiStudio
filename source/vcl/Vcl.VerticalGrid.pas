@@ -214,6 +214,8 @@ type
     procedure CreateInplaceEditors;
     procedure EditorExit(ASender: TObject);
     function  FinishEditor: Boolean;
+    { 넣고 닫는다. 넣을 수 없으면 버리고 닫는다 }
+    procedure CloseEdit;
     procedure EditorKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
     function  GetCells(ARow, ARecord: Integer): string;
     procedure SetCells(ARow, ARecord: Integer; const AValue: string);
@@ -364,6 +366,8 @@ type
   public
     /// <summary>고치던 칸을 확정한다. False 면 치던 것이 값이 되지 않아 편집기가 남았다.</summary>
     function  FinishEdit: Boolean; override;
+    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    function InputUnread(out AReason: string): Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -536,6 +540,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   Vcl.Clipbrd,          { CopyToClipboard }
   Data.Export.Types,       { IExportSource }
   Data.Export.Manager,     { TDataExport — 형식 이름으로 내보내기 }
@@ -1125,6 +1130,12 @@ begin
   Result := not (LEditor is Vcl.Base.Controls.TControl) or Vcl.Base.Controls.TControl(LEditor).FinishEdit;
 end;
 
+function TCustomVerticalGrid.InputUnread(out AReason: string): Boolean;
+begin
+  Result := IsEditing and not FActiveEditor.IsModalActive and not FinishEdit;
+  AReason := if Result then SLangDef('grid.edit.invalid', '값이 올바르지 않습니다') else '';
+end;
+
 function TCustomVerticalGrid.FinishEdit: Boolean;
 begin
   if IsEditing and not FActiveEditor.IsModalActive then
@@ -1182,6 +1193,10 @@ begin
   if IsEditing then
   begin
     EndEdit(True);
+    if IsEditing then
+    begin
+      Exit;
+    end;
   end;
 
   var LRow := RowAt(ARow);
@@ -1530,6 +1545,16 @@ begin
   end;
 end;
 
+procedure TCustomVerticalGrid.CloseEdit;
+begin
+  { 셀이 자리를 옮긴다: 넣을 수 없는 것이 남았어도 닫는다 }
+  if IsEditing then
+  begin
+    EndEdit(True);
+    EndEdit(False);
+  end;
+end;
+
 procedure TCustomVerticalGrid.EndEdit(AAccept: Boolean);
 begin
   if FActiveEditor = nil then
@@ -1546,11 +1571,33 @@ begin
   FEditRow := -1;
   FEditRecord := -1;
 
+  { 편집기가 까닭을 대며 값을 내놓지 않으면 열어 둔다 — 닫으면 친 것이 말없이 사라지고 옛 값이 남는다 }
+  var LAccepted := False;
+  var LText := '';
+  if AAccept then
+  begin
+    LText := LEditor.GetValue(LAccepted);
+    var LState: IErrorState;
+    if not LAccepted and not (csDestroying in ComponentState) and Supports(LEditor, IErrorState, LState) and
+      (LState.GetErrorText <> '') then
+    begin
+      FActiveEditor := LEditor;
+      FEditRow := LRow;
+      FEditRecord := LRecord;
+
+      var LObject := LEditor as TObject;
+      if (LObject is TWinControl) and TWinControl(LObject).CanFocus and not TWinControl(LObject).Focused then
+      begin
+        TWinControl(LObject).SetFocus;
+      end;
+
+      Exit;
+    end;
+  end;
+
   try
     if AAccept then
     begin
-      var LAccepted := False;
-      var LText := LEditor.GetValue(LAccepted);
       if LAccepted then
       begin
         var LRowItem := RowAt(LRow);
@@ -1680,10 +1727,7 @@ begin
 
   { 주의: 접으면 편집 중인 행이 화면에서 사라질 수 있다 — 편집기가 허공에 떠 있다가
     보이지 않는 셀에 쓴다. 스크롤 경로와 같은 규칙으로 확정하고 닫는다. }
-  if IsEditing then
-  begin
-    EndEdit(True);
-  end;
+  CloseEdit;
 
   if AValue then
   begin
@@ -2282,6 +2326,15 @@ end;
 
 procedure TCustomVerticalGrid.KeyDown(var Key: Word; Shift: TShiftState);
 begin
+  { 앱의 OnKeyDown 이 먼저다(TCustomGrid.KeyDown 과 같다). }
+  var LHadFocus := Focused;
+  inherited;
+
+  if (Key = 0) or (LHadFocus and not Focused) then
+  begin
+    Exit;
+  end;
+
   { 편집 중 키는 편집기가 먼저 받는다 — 여기 오는 것은 편집기 밖의 키다. }
   if (Key = Ord('C')) and (ssCtrl in Shift) then
   begin
@@ -2345,12 +2398,8 @@ begin
     begin
       Key := 0;
       BeginEdit(FRow, FRecordIndex);
-
-      Exit;
     end;
   end;
-
-  inherited;
 end;
 
 procedure TCustomVerticalGrid.MouseDown(AButton: TMouseButton; AShift: TShiftState;
@@ -2418,10 +2467,7 @@ begin
 
   { 주의: 스크롤하면 편집기가 셀을 벗어난다. 따라 움직이게 하는 대신 확정하고 닫는다 —
     화면 밖으로 나간 편집기에 계속 타이핑되는 편이 더 나쁘다. }
-  if IsEditing then
-  begin
-    EndEdit(True);
-  end;
+  CloseEdit;
 
   Invalidate;
 end;
@@ -2467,10 +2513,7 @@ begin
   end;
 
   { 주의: 배치가 통째로 달라진다 — 편집기가 가리키던 자리가 남아 있다는 보장이 없다. }
-  if IsEditing then
-  begin
-    EndEdit(True);
-  end;
+  CloseEdit;
 
   FLayoutStyle := AValue;
 
@@ -2550,6 +2593,10 @@ begin
   if IsEditing then
   begin
     EndEdit(True);
+    if IsEditing then
+    begin
+      Exit;
+    end;
   end;
 
   FRecordIndex := AValue;
