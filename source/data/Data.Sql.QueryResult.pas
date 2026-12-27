@@ -32,6 +32,9 @@ type
     Decimals: Integer;
     /// <summary>열이 반올림해 버리는 정수 자리의 수. numeric(5,-2) 는 2 이고 Decimals 는 0 입니다. 보통은 0.</summary>
     RoundedDigits: Integer;
+    /// <summary>DECIMAL·NUMERIC 열이나 식이 가질 수 있는 유효 숫자의 수. 서버가 알리지 않으면 0(모름)입니다.</summary>
+    /// <remarks>이 함수가 없는 옛 드라이버 DLL 에서도 0 입니다. 0 을 「짧다」로 읽지 마십시오.</remarks>
+    Precision: Integer;
   end;
 
 const

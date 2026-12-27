@@ -510,6 +510,16 @@ static bool NumericScale(PGresult* ARes, int ACol, int& AScale)
     return true;
 }
 
+/* The digits of numeric(p,s), of an expression too: cast(x as numeric(10,2)) has no more. 0 for one without p. */
+static int NumericPrecision(PGresult* ARes, int ACol)
+{
+    const Oid LNumeric = 1700;
+    int LModifier = PQfmod(ARes, ACol);
+    if (PQftype(ARes, ACol) != LNumeric || LModifier < 4)
+        return 0;
+    return ((LModifier - 4) >> 16) & 0xFFFF;
+}
+
 static void CacheColumnMetadata(PgStmt* ASt, PGresult* ARes)
 {
     ASt->colCount = PQnfields(ARes);
@@ -518,6 +528,7 @@ static void CacheColumnMetadata(PgStmt* ASt, PGresult* ARes)
     ASt->colTypeOids = new int[ASt->colCount];
     ASt->colDecimals.assign(ASt->colCount, -1);
     ASt->colRounded.assign(ASt->colCount, 0);
+    ASt->colPrecision.assign(ASt->colCount, 0);
     ASt->rowTexts = new std::wstring[ASt->colCount];
     ASt->rowBlobSizes = new int[ASt->colCount];
     ASt->rowBlobs = new char*[ASt->colCount];
@@ -531,6 +542,7 @@ static void CacheColumnMetadata(PgStmt* ASt, PGresult* ARes)
         ASt->colTypeOids[i] = LOid;
         ASt->colDeclTypes[i] = OidToDeclType(LOid);
         int LScale = 0;
+        ASt->colPrecision[i] = NumericPrecision(ARes, i);
         if (NumericScale(ARes, i, LScale))
         {
             ASt->colDecimals[i] = LScale > 0 ? LScale : 0;
@@ -959,6 +971,14 @@ int __stdcall LumiPgsql_ColumnRoundedDigits(HPgStmt AStmt, int ACol)
     auto* LSt = static_cast<PgStmt*>(AStmt);
     if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colRounded.size()) return 0;
     return LSt->colRounded[ACol];
+}
+
+int __stdcall LumiPgsql_ColumnPrecision(HPgStmt AStmt, int ACol)
+{
+    if (!AStmt) return 0;
+    auto* LSt = static_cast<PgStmt*>(AStmt);
+    if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colPrecision.size()) return 0;
+    return LSt->colPrecision[ACol];
 }
 
 int64_t __stdcall LumiPgsql_ColumnInt64(HPgStmt AStmt, int ACol)

@@ -86,6 +86,8 @@ LUMI_API const wchar_t* __stdcall LumiPgsql_ColumnDeclType(HPgStmt AStmt, int AC
 LUMI_API int __stdcall LumiPgsql_ColumnDecimals(HPgStmt AStmt, int ACol);
 /* The digits before the decimal point that the column rounds away: 2 of numeric(5,-2), whose decimals are 0. 0: none. */
 LUMI_API int __stdcall LumiPgsql_ColumnRoundedDigits(HPgStmt AStmt, int ACol);
+/* The digits a decimal column or expression can have, 0 when the server does not say. */
+LUMI_API int __stdcall LumiPgsql_ColumnPrecision(HPgStmt AStmt, int ACol);
 LUMI_API int64_t __stdcall LumiPgsql_ColumnInt64(HPgStmt AStmt, int ACol);
 LUMI_API double __stdcall LumiPgsql_ColumnDouble(HPgStmt AStmt, int ACol);
 LUMI_API const wchar_t* __stdcall LumiPgsql_ColumnText(HPgStmt AStmt, int ACol);

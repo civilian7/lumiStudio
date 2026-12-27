@@ -97,6 +97,8 @@ LUMI_API const wchar_t* __stdcall LumiOdbc_ColumnDeclType(HOdbcStmt AStmt, int A
 LUMI_API int __stdcall LumiOdbc_ColumnDecimals(HOdbcStmt AStmt, int ACol);
 /* The digits before the decimal point that the column rounds away: 2 of numeric(5,-2), whose decimals are 0. 0: none. */
 LUMI_API int __stdcall LumiOdbc_ColumnRoundedDigits(HOdbcStmt AStmt, int ACol);
+/* The digits a decimal column or expression can have, 0 when the server does not say. */
+LUMI_API int __stdcall LumiOdbc_ColumnPrecision(HOdbcStmt AStmt, int ACol);
 LUMI_API int64_t __stdcall LumiOdbc_ColumnInt64(HOdbcStmt AStmt, int ACol);
 LUMI_API double __stdcall LumiOdbc_ColumnDouble(HOdbcStmt AStmt, int ACol);
 LUMI_API const wchar_t* __stdcall LumiOdbc_ColumnText(HOdbcStmt AStmt, int ACol);
