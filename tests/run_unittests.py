@@ -177,6 +177,21 @@ project(one_class(GOOD_MEMBER, {'procedure Good': "Write('no line end'); Check.F
 code, found, result = lumi()
 check(code == 3 and says(found, 'told'), 'a test that writes without ending its line', result)
 
+# --- edited again right after a run: what is there now runs (times in steps of two seconds took the old unit) ---
+wrong = []
+project(one_class(GOOD_MEMBER, {'procedure Good': '{$I Value.inc}'}), extra={'Value.inc': 'Check.Equal(1, 1);'})
+for turn in range(8):
+    value = 1 + turn % 2
+    if turn < 4:
+        (WORK / 'Value.inc').write_text(f'Check.Equal(1, {value});', 'utf-8')
+    else:
+        source = one_class(GOOD_MEMBER, {'procedure Good': f'Check.Equal(1, {value});'})
+        (WORK / 'SomeTests.pas').write_text(f'unit SomeTests;\ninterface\nuses\n  LumiTests;\n{source}\nend.\n', 'utf-8')
+    code, found, result = lumi()
+    if code != (0 if value == 1 else 3):
+        wrong.append((turn, value, code))
+check(not wrong, 'a unit edited right after a run is compiled again', wrong)
+
 # --- an exception out of a window's message ---
 project(one_class('    procedure Tick(ASender: TObject);\n    [Test] procedure Modal;\n' + GOOD_MEMBER,
                   {**GOOD, 'procedure Tick(ASender: TObject)': "raise Exception.Create('from a timer'); // tick",

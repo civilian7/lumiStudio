@@ -2945,7 +2945,19 @@ begin
       L.SaveToFile(StampFile);
     end;
     { A unit embeds files ($embedstr) and links them ($R *.form), which the compiler does not track as its
-      dependencies: drop the unit when one of them is newer. }
+      dependencies: drop the unit when one of them is newer.
+      Its own text and the include files too: the compiler compares their times in steps of two seconds, and a unit
+      edited again right after a build (a test put right) was taken for the one compiled. }
+    var NewestInclude: Int64 := 0;
+    for D in ASourceDirs do
+      if FindFirst(IncludeTrailingPathDelimiter(D) + '*.inc', faAnyFile, SR) = 0 then
+      try
+        repeat
+          NewestInclude := Max(NewestInclude, FileTime(IncludeTrailingPathDelimiter(D) + SR.Name));
+        until FindNext(SR) <> 0;
+      finally
+        FindClose(SR);
+      end;
     for D in ASourceDirs do
       if FindFirst(IncludeTrailingPathDelimiter(D) + '*.pas', faAnyFile, SR) = 0 then
       try
@@ -2954,6 +2966,11 @@ begin
           Ppu := DcuDir + ChangeFileExt(SR.Name, '.ppu');
           if not FileExists(Ppu) then
             Continue;
+          if Max(FileTime(F), NewestInclude) > FileTime(Ppu) then
+          begin
+            DeleteFile(Ppu);
+            Continue;
+          end;
           L.LoadFromFile(F, TEncoding.UTF8);
           for Embedded in UnitFiles(F, L) do
             if FileExists(Embedded) and (FileTime(Embedded) > FileTime(Ppu)) then
