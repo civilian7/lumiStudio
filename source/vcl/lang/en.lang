@@ -902,6 +902,8 @@ Data.Sql.Components.SMapperStatementNotSelectUseExecSql=Mapper statement is not 
 Data.Sql.Components.SNoActiveTransaction=No active transaction
 Data.Sql.Components.SParamNotFound=Parameter "%s" not found
 Data.Sql.Components.SParamValueNotSet=Parameter "%s" value not set
+Data.Sql.Components.SValueBeyondField=%s: the value %s is beyond the range of a %s. Use a %s
+Data.Sql.Components.SFractionInIntegerField=%s: the value %s has a fraction and does not fit an integer field (%s). Use a TFMTBCDField
 Data.Sql.Components.SDigitsLostInSqlite=%s: the number %s has more digits than SQLite keeps in a number. Round it first, or store it as a string in a TEXT column
 Data.Sql.Components.SQueryExecuteFailed=TQuery: query execution failed: %s
 Data.Sql.Components.SQueryFetchAllFalseParamBindingNotSupported=TQuery: FetchAll=False does not support parameter-bound SQL (Params/Macros) — provider QueryResultPaged does not accept parameter binding

@@ -192,7 +192,8 @@ begin
     RunSql(Database, 'create table t (n bigint)');
     Check(AskSqlite(Database, '12') = 'Largeint 12', 'an integer in an integer field', AskSqlite(Database, '12'));
     Check(AskSqlite(Database, 'null') = 'Largeint (null)', 'a null in an integer field');
-    Check(AskSqlite(Database, '1235.5678').StartsWith('error The value 1235.5678 has a fraction'),
+    Check(AskSqlite(Database, '1235.5678').StartsWith('error n: ') and AskSqlite(Database, '1235.5678').Contains(' 1235.5678 ') and
+      AskSqlite(Database, '1235.5678').Contains('TFMTBCDField'),
       'a fraction in an integer field is an error, not a null', AskSqlite(Database, '1235.5678'));
     Check(AskSqlite(Database, '''abc''') = 'Largeint (null)', 'a text in an integer field stays a null');
   finally

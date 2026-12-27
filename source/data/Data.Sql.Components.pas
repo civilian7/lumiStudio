@@ -49,6 +49,8 @@ resourcestring
   SMacroValueNotSet = '매크로 "%s" 값 미설정';
   SParamNotFound = '파라미터 "%s" 없음';
   SParamValueNotSet = '파라미터 "%s" 값 미설정';
+  SValueBeyondField = '%s: 값 %s 의 크기가 %s 의 범위를 넘습니다. %s 를 쓰십시오';
+  SFractionInIntegerField = '%s: 값 %s 에 소수가 있어 정수 필드(%s)에 담을 수 없습니다. TFMTBCDField 를 쓰십시오';
   SDigitsLostInSqlite = '%s: 숫자 %s 의 자리가 너무 많아 SQLite 의 숫자로는 그대로 저장되지 않습니다. 먼저 반올림하거나 TEXT 열에 문자열로 저장하십시오';
   SSetParamListMapperModeOnly = 'SetParamList 는 매퍼 모드 전용입니다(Mapper.Active=True 필요)';
   SQueryBlobNotRead = 'TQuery: %s 컬럼의 BLOB 바이트를 읽지 못했습니다 %s';
@@ -1544,9 +1546,6 @@ begin
   Result := AType;
   if (AField = nil) or (AField.FieldKind <> fkData) or not (AField.DataType in Stored) or not (AType in Whole + Stored) then
     Exit;
-  // 짧은 정수 필드는 긴 정수의 버퍼에서도 제 값을 읽는다
-  if (AType in Whole) and (AField.DataType in [ftSmallint, ftInteger]) then
-    Exit;
   Result := AField.DataType;
 end;
 
@@ -2692,11 +2691,21 @@ begin
   Result := TParamValue.FromFloat(AName, LFloat);
 end;
 
-// 서버가 준 숫자 글자 → 셀 값. 금액이면 Double 을 거치지 않는다. 숫자가 아니면 Null.
-procedure ReadNumberCell(const ACell: string; AType: TFieldType; const ASettings: TFormatSettings; var AValue: Variant);
+// 셀을 담을 필드 클래스의 이름. 필드가 없으면(AField nil) 그 타입으로 만들어질 클래스.
+function CellFieldClassName(AField: TField; AType: TFieldType): string;
+begin
+  if Assigned(AField) then
+    Result := AField.ClassName
+  else
+    Result := DefaultFieldClasses[AType].ClassName;
+end;
+
+// 서버가 준 숫자 글자 → 셀 값. 금액이면 Double 을 거치지 않는다. 숫자가 아니면 Null. Currency 를 넘는 금액은 알린다.
+procedure ReadNumberCell(const ACell: string; const ADef: TMemoryFieldDef; AField: TField; const ASettings: TFormatSettings;
+  var AValue: Variant);
 begin
   var LAmount: Currency;
-  if (AType in [ftCurrency, ftBCD]) and TryStrToCurr(ACell, LAmount, ASettings) then
+  if (ADef.DataType in [ftCurrency, ftBCD]) and TryStrToCurr(ACell, LAmount, ASettings) then
   begin
     AValue := LAmount;
     Exit;
@@ -2705,6 +2714,10 @@ begin
   var LFloat: Double;
   if not TryStrToFloat(ACell, LFloat, ASettings) then
     AValue := Null
+  else
+  if (ADef.DataType in [ftCurrency, ftBCD]) and not TryFloatToCurr(LFloat, LAmount) then
+    raise EDatabaseError.Create(SRes(@SValueBeyondField, [ADef.Name, ACell, CellFieldClassName(AField, ADef.DataType),
+      TFMTBCDField.ClassName]))
   else
   if TryCurrBeyondFloat(ACell, LFloat, LAmount, ASettings) then
     AValue := LAmount
@@ -2777,13 +2790,31 @@ begin
   end;
 end;
 
-// 서버가 준 글자 → 정수 필드의 값. 숫자인데 정수 필드에 담을 수 없으면(소수가 있거나 Int64 를 넘으면) 알린다 —
-//   조용히 빈 값이 되면 틀린 합계가 그대로 쓰인다. 숫자가 아닌 글(SQLite 의 느슨한 열)은 빈 값으로 둔다.
-procedure ReadIntegerCell(const ACell: string; var AValue: Variant);
+// 정수가 필드의 범위에 드는지. 짧은 정수 필드는 긴 정수의 버퍼를 앞에서부터 읽어, 넘는 값이 다른 수로 보인다.
+function FitsIntegerField(AValue: Int64; AType: TFieldType): Boolean;
 begin
+  case AType of
+    ftSmallint:
+      Result := (AValue >= Low(Smallint)) and (AValue <= High(Smallint));
+    ftInteger:
+      Result := (AValue >= Low(Integer)) and (AValue <= High(Integer));
+  else
+    Result := True;
+  end;
+end;
+
+// 서버가 준 글자 → 정수 필드의 값. 숫자인데 정수 필드에 담을 수 없으면(소수가 있거나 필드의 범위를 넘으면) 알린다 —
+//   조용히 빈 값이 되면 틀린 합계가 그대로 쓰인다. 숫자가 아닌 글(SQLite 의 느슨한 열)은 빈 값으로 둔다.
+procedure ReadIntegerCell(const ACell: string; const ADef: TMemoryFieldDef; AField: TField; var AValue: Variant);
+begin
+  var LType := if Assigned(AField) then AField.DataType else ADef.DataType;
   var LInteger: Int64;
   if TryStrToInt64(ACell, LInteger) then
   begin
+    if not FitsIntegerField(LInteger, LType) then
+      raise EDatabaseError.Create(SRes(@SValueBeyondField, [ADef.Name, ACell, CellFieldClassName(AField, ADef.DataType),
+        TLargeintField.ClassName]));
+
     AValue := LInteger;
     Exit;
   end;
@@ -2798,12 +2829,15 @@ begin
   // 5.000 은 정수 5 다
   var LPoint := Pos('.', LNumber.Text);
   if (LPoint > 0) and (Copy(LNumber.Text, LPoint + 1, MaxInt).Trim(['0']) <> '') then
-    raise EDatabaseError.CreateFmt('The value %s has a fraction: it does not fit an integer field', [ACell]);
+    raise EDatabaseError.Create(SRes(@SFractionInIntegerField, [ADef.Name, ACell, CellFieldClassName(AField, ADef.DataType)]));
 
   if LPoint > 0 then
     SetLength(LNumber.Text, LPoint - 1);
-  if not TryStrToInt64(LNumber.Text, LInteger) then
-    raise EDatabaseError.CreateFmt('The value %s does not fit an integer field (Int64)', [ACell]);
+  var LInInt64 := TryStrToInt64(LNumber.Text, LInteger);
+  if not LInInt64 or not FitsIntegerField(LInteger, LType) then
+    raise EDatabaseError.Create(SRes(@SValueBeyondField, [ADef.Name, ACell, CellFieldClassName(AField, ADef.DataType),
+      if LInInt64 then TLargeintField.ClassName else TFMTBCDField.ClassName]));
+
   AValue := LInteger;
 end;
 
@@ -3649,6 +3683,11 @@ begin
   LFS.DecimalSeparator := '.';
 
   SetLength(LValues, Length(SchemaDefs));
+  var LFields: TArray<TField> := nil;
+  SetLength(LFields, Length(SchemaDefs));
+  for var I := 0 to High(LFields) do
+    LFields[I] := FindField(SchemaDefs[I].Name);
+
   // 주의: 묶는다 — 정렬·필터가 켜진 채 새로 고침하면 행마다 뷰 전체를 다시 정렬했다(n² log n).
   BeginAppendBatch;
   try
@@ -3674,11 +3713,11 @@ begin
           case SchemaDefs[LSchemaIdx].DataType of
             ftInteger, ftSmallint, ftLargeint:
               begin
-                ReadIntegerCell(LCell, LValues[LSchemaIdx]);
+                ReadIntegerCell(LCell, SchemaDefs[LSchemaIdx], LFields[LSchemaIdx], LValues[LSchemaIdx]);
               end;
             ftFloat, ftCurrency, ftBCD, ftSingle:
               begin
-                ReadNumberCell(LCell, SchemaDefs[LSchemaIdx].DataType, LFS, LValues[LSchemaIdx]);
+                ReadNumberCell(LCell, SchemaDefs[LSchemaIdx], LFields[LSchemaIdx], LFS, LValues[LSchemaIdx]);
               end;
             ftBoolean:
               begin
@@ -5483,11 +5522,11 @@ begin
       case SchemaDefs[LSchemaIdx].DataType of
         ftInteger, ftSmallint, ftLargeint:
           begin
-            ReadIntegerCell(LCell, LRow[LSchemaIdx]);
+            ReadIntegerCell(LCell, SchemaDefs[LSchemaIdx], FindField(SchemaDefs[LSchemaIdx].Name), LRow[LSchemaIdx]);
           end;
         ftFloat, ftCurrency, ftBCD, ftSingle:
           begin
-            ReadNumberCell(LCell, SchemaDefs[LSchemaIdx].DataType, LFS, LRow[LSchemaIdx]);
+            ReadNumberCell(LCell, SchemaDefs[LSchemaIdx], FindField(SchemaDefs[LSchemaIdx].Name), LFS, LRow[LSchemaIdx]);
           end;
         ftBoolean:
           begin
@@ -5875,7 +5914,7 @@ end;
 {$ENDREGION}
 
 var
-  ComponentsTexts: array[0..48] of TResStringItem;
+  ComponentsTexts: array[0..50] of TResStringItem;
 
 initialization
   ComponentsTexts[0].Res := @SDbConnectionProviderFactoryNotRegistered; ComponentsTexts[0].Name := 'SDbConnectionProviderFactoryNotRegistered';
@@ -5927,6 +5966,8 @@ initialization
   ComponentsTexts[46].Res := @STableNameEmpty; ComponentsTexts[46].Name := 'STableNameEmpty';
   ComponentsTexts[47].Res := @SMasterMoveOverUnsentChanges; ComponentsTexts[47].Name := 'SMasterMoveOverUnsentChanges';
   ComponentsTexts[48].Res := @SDigitsLostInSqlite; ComponentsTexts[48].Name := 'SDigitsLostInSqlite';
+  ComponentsTexts[49].Res := @SValueBeyondField; ComponentsTexts[49].Name := 'SValueBeyondField';
+  ComponentsTexts[50].Res := @SFractionInIntegerField; ComponentsTexts[50].Name := 'SFractionInIntegerField';
   RegisterLangStrings('Data.Sql.Components', ComponentsTexts);
   RegisterObjectPropertyCheck(TMapper, CheckMapperValues);
 

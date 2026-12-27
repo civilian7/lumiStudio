@@ -27,6 +27,9 @@ type
     procedure WholeNumbers;
     procedure Single_Real;
     procedure Null_StaysNull;
+    /// <summary>A value the field cannot hold: which one, and the field class to use instead.</summary>
+    procedure TooLarge_NamesTheFieldAndTheWay;
+    procedure TheClassAdvised_ReadsIt;
   end;
 
 implementation
@@ -66,6 +69,8 @@ begin
     Query.Close;
     Query.Open;
     Chk.AreEqual(ANew, Field.AsDecimal.ToString, Name + ' saved');
+    { what the database has, not what the field makes of it }
+    Chk.AreEqual(1, Database.Connection.QueryInt('select count(*) from t where x = ' + ANew), Name + ' in the database');
   finally
     Query.Free;
     Database.Free;
@@ -134,6 +139,65 @@ begin
       Database.Free;
     end;
   end;
+end;
+
+{ the message of opening a query with an AClass on a column x that holds AValue }
+function OpenFailure(AClass: TFieldClass; const AType, AValue: string): string;
+begin
+  Result := '';
+  var Database := TDatabase.Create(nil);
+  var Query := TQuery.Create(nil);
+  try
+    Database.DatabaseName := ':memory:';
+    Database.Pooling.Enabled := False;
+    Database.Connected := True;
+    Database.Connection.Execute('create table t (x ' + AType + ')');
+    Database.Connection.Execute('insert into t values (' + AValue + ')');
+    Query.Database := Database;
+    Query.SQL.Text := 'select x from t';
+    var Field := AClass.Create(Query);
+    Field.FieldName := 'x';
+    Field.DataSet := Query;
+    try
+      Query.Open;
+      Result := 'opened: ' + Field.AsString;
+    except
+      on E: EDatabaseError do
+        Result := E.Message;
+    end;
+  finally
+    Query.Free;
+    Database.Free;
+  end;
+end;
+
+procedure TPersistentFieldTests.TooLarge_NamesTheFieldAndTheWay;
+
+  procedure Tells(AClass: TFieldClass; const AType, AValue, AShown, AAdvised: string);
+  begin
+    var Message := OpenFailure(AClass, AType, AValue);
+    Chk.IsTrue(Message.StartsWith('x: ') and Message.Contains(' ' + AShown + ' ') and Message.Contains(AClass.ClassName) and
+      Message.Contains(AAdvised), AClass.ClassName + ': ' + Message);
+  end;
+
+begin
+  Tells(TBCDField, 'NUMERIC(20,2)', '9999999999999999', '9999999999999999', 'TFMTBCDField');
+  Tells(TBCDField, 'NUMERIC(20,2)', '-9999999999999999', '-9999999999999999', 'TFMTBCDField');
+  Tells(TCurrencyField, 'NUMERIC(20,2)', '9999999999999999', '9999999999999999', 'TFMTBCDField');
+  Tells(TIntegerField, 'NUMERIC(12,2)', '1.5', '1.5', 'TFMTBCDField');
+  { these two read as another number, without a word }
+  Tells(TIntegerField, 'BIGINT', '6000000000', '6000000000', 'TLargeintField');
+  Tells(TSmallintField, 'INTEGER', '70000', '70000', 'TLargeintField');
+  Tells(TIntegerField, 'NUMERIC(20,0)', '6000000000', '6000000000', 'TLargeintField');
+end;
+
+procedure TPersistentFieldTests.TheClassAdvised_ReadsIt;
+begin
+  Chk.AreEqual('opened: 9999999999999999', OpenFailure(TFMTBCDField, 'NUMERIC(20,2)', '9999999999999999'));
+  Chk.AreEqual('opened: 1.5', OpenFailure(TFMTBCDField, 'BIGINT', '1.5'));
+  Chk.AreEqual('opened: 6000000000', OpenFailure(TLargeintField, 'BIGINT', '6000000000'));
+  Chk.AreEqual('opened: 2147483647', OpenFailure(TIntegerField, 'BIGINT', '2147483647'));
+  Chk.AreEqual('opened: -2147483648', OpenFailure(TIntegerField, 'BIGINT', '-2147483648'));
 end;
 
 initialization
