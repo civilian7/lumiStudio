@@ -268,7 +268,7 @@ type
     /// </summary>
     /// <param name="AForward">True 면 다음, False 면 이전.</param>
     procedure NavigateFocus(AForward: Boolean);
-    function  ArrowKey(AKey: Word): Boolean; override;
+    function  UnusedKey(AKey: Word): Boolean; override;
     procedure ApplyDwmTheme; virtual;
     /// <summary>
     ///   DWM 창 테두리(DWMWA_BORDER_COLOR)에 쓸 기본 색. StyleClass 의 border-color 가
@@ -5221,13 +5221,21 @@ function TCustomForm.FindDefaultButton: TWinControl;
 
 begin
   Result := Find(Self);
-  if not Assigned(Result) then
+  if Assigned(Result) then
   begin
-    var LOuter := InnermostForm(Parent);
-    if Assigned(LOuter) then
+    Exit;
+  end;
+
+  { 폼 안에 앉힌 폼은 바깥 폼의 단추를 쓴다. MDI 자식은 아니다 — Tab 처럼 Enter 도 자식 밖으로 나가지 않는다 }
+  var LAround := Parent;
+  while Assigned(LAround) and not LAround.KeepsTab do
+  begin
+    if LAround is TCustomForm then
     begin
-      Result := LOuter.FindDefaultButton;
+      Exit(TCustomForm(LAround).FindDefaultButton);
     end;
+
+    LAround := LAround.Parent;
   end;
 end;
 
@@ -5323,7 +5331,7 @@ begin
   Result := EnterFromField(ActiveControl);
 end;
 
-function TCustomForm.ArrowKey(AKey: Word): Boolean;
+function TCustomForm.UnusedKey(AKey: Word): Boolean;
 begin
   Result := False;
   if not UsesKeyEntry or not OwnsFocusedKeys or (InnermostForm(ActiveControl) <> Self) then
@@ -5342,6 +5350,12 @@ begin
     end;
 
     LAround := LAround.Parent;
+  end;
+
+  { OnKeyDown 이 먼저 보고 쓰지 않은 Enter·Esc — 여느 칸에서 친 것과 같다 }
+  if (AKey = VK_RETURN) or (AKey = VK_ESCAPE) then
+  begin
+    Exit(DialogKey(AKey));
   end;
 
   if FinishFocusedEdit and (ActiveControl = LFrom) then

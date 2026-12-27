@@ -339,6 +339,8 @@ type
     function UndoEdit: Boolean; override;
     procedure KeepEdit; override;
     function ArrowsLeave: Boolean; override;
+    /// <summary><see cref="SpecialKeys"/> 로 받은 Enter·Esc 를 아무도 쓰지 않았으면 폼에 돌려준다.</summary>
+    function GivesKeyBack(AKey: Word): Boolean; override;
     function  EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; override;
     /// <summary>
     ///   선언 규칙(<c>Required</c> → <c>MinLength</c> → <c>Pattern</c>)과 <c>OnValidate</c> 를 차례로
@@ -836,6 +838,8 @@ type
     ///   <c>OnKeyDown</c> 으로 온다. 목록·자동완성을 띄우는 입력칸처럼 Enter 를 <b>자기가</b>
     ///   써야 하는 자리에 쓴다. 팝업이 떠 있는 동안만 Esc 를 가져가려면 열고 닫을 때
     ///   <c>eskEscape</c> 를 넣고 뺀다 — 늘 넣어 두면 대화상자를 Esc 로 닫지 못한다.
+    ///   폼의 <c>KeyEntry</c> 가 켜져 있으면, <c>OnKeyDown</c> 이 키를 쓰지 않았을 때(<c>Key</c> 를 0 으로 두지
+    ///   않았고 포커스도 옮기지 않았을 때) 폼이 여느 칸의 Enter·Esc 로 처리한다. 꺼져 있으면 거기서 끝난다.
     /// </remarks>
     property SpecialKeys: TEditSpecialKeys read FSpecialKeys write FSpecialKeys default [];
     /// <summary>포커스를 잃을 때 앞뒤 공백을 어디까지 뗄지. 기본 <c>etrNone</c>(떼지 않음).</summary>
@@ -1202,6 +1206,12 @@ end;
 function TCustomEdit.ArrowsLeave: Boolean;
 begin
   Result := not IsMultiLine;
+end;
+
+function TCustomEdit.GivesKeyBack(AKey: Word): Boolean;
+begin
+  Result := not IsMultiLine and (((AKey = VK_RETURN) and (eskReturn in FSpecialKeys)) or
+    ((AKey = VK_ESCAPE) and (eskEscape in FSpecialKeys)));
 end;
 
 procedure TCustomEdit.TrimText;

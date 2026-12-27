@@ -114,6 +114,10 @@ Enter를 누르고 있어도 단추는 거듭 눌리지 않습니다.
 | Esc | 이 칸에서 고친 것을 되돌립니다. 고친 것이 없으면 취소 단추로 갑니다. 검색 칸은 `EscClears`이면 글자를 먼저 지웁니다. |
 
 - 칸 하나만 달리 하려면 `EnterAction`을 씁니다. `eaButton`은 Enter로 바로 기본 단추를 누르고(코드를 치고 조회하는 칸), `eaNext`는 `KeyEntry`를 끈 폼에서도 다음 칸으로 갑니다.
+- `SpecialKeys`에 `eskReturn`을 넣은 칸은 `OnKeyDown`이 Enter를 먼저 받습니다. 처리기가 `Key := 0`으로 끝내거나 포커스를 옮기면 거기서 끝나고, 둘 다 하지 않으면 여느 칸처럼 다음 칸으로 갑니다. 틀린 코드에서 머물게 하려면 `Key := 0`을 씁니다. `eskEscape`도 같습니다.
+- 기준 폼의 `.form`에 `KeyEntry = keOn`을 적으면 상속한 폼에도 이어지고, 상속한 폼에서 `keOff`로 바꿀 수 있습니다.
+- 숨은 칸, 비활성 칸, 그런 `TFieldBox` 안의 칸, `TabStop`을 끈 칸은 Tab처럼 Enter도 지나칩니다.
+- 데이터 칸에서 고친 값은 칸을 떠날 때 필드에 들어갑니다. 레코드 저장(`Post`)은 따로입니다.
 - 단축키, 툴바, 메뉴, 리본의 명령은 치던 칸을 확정한 뒤에 돕니다. 값이 될 수 없으면 돌지 않습니다. 닫기나 도움말처럼 값과 상관없는 액션은 `FinishesEdit`를 끄고, 앱 전체에서 끄려면 `Application.FinishBeforeCommands := False`로 둡니다.
 - 끝에 Enter를 보내는 바코드 스캐너가 마지막 칸이나 기본 단추에 대고 읽어도 단추는 눌리지 않습니다. 글자가 이어진 뒤 1초 안의 Enter와, Enter로 단추에 온 뒤 0.1초 안의 Enter는 버립니다.
 - `TReadyDialog`에서 나온 대화상자(글 묻기, 글꼴, 인쇄)는 `KeyEntry`를 따르지 않고 Enter로 확인합니다.

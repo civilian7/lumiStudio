@@ -1,0 +1,13 @@
+format 1
+
+form KeyBaseForm: TKeyBaseForm {
+  Width = 400
+  Height = 200
+  KeyEntry = keOn
+  CodeEdit: TEdit {
+    Left = 10
+    Top = 10
+    Width = 200
+    Height = 28
+  }
+}

@@ -1461,6 +1461,7 @@ function TDateTimePicker.UndoEdit: Boolean;
 begin
   Result := FTypeBuf <> '';
   DropTyped;
+  var LMoved := FFocusedSeg <> CHECKBOX_STOP;
 
   if (FDateTime = FBeforeDateTime) and (FIsEmpty = FBeforeEmpty) and (FShowsLastValue = FBeforeShowsLastValue) then
   begin
@@ -1476,6 +1477,13 @@ begin
   else
   begin
     ApplyDateTime(FBeforeDateTime, True);
+  end;
+
+  { 되돌린 칸은 처음부터 다시 친다 — 마지막 조각에 서 있으면 연도가 날짜로 들어간다 }
+  if LMoved then
+  begin
+    FFocusedSeg := FirstEditableSeg;
+    Invalidate;
   end;
 end;
 

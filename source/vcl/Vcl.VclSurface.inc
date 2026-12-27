@@ -1353,6 +1353,7 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.DoExit;
 begin
+  WriteValue;
   if Assigned(FOnExit) then
     FOnExit(Self);
 end;

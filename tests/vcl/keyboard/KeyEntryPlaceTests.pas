@@ -1,0 +1,930 @@
+{ KeyEntry where the fields are not plain ones: data controls, the cells of a grid, an MDI child, and commands from a
+  ribbon and a menu on the screen while something is being typed. }
+unit KeyEntryPlaceTests;
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.TypInfo,
+  Winapi.Windows,
+  fpcunit,
+  testregistry,
+  TestChk,
+  KeyTestCase,
+  Data.DB,
+  Data.MemoryDataSet,
+  Vcl.WinControls,
+  Vcl.Controls,
+  Vcl.PopupControl,
+  Vcl.ShortCuts,
+  Vcl.ActionList,
+  Vcl.Edit,
+  Vcl.NumberEdit,
+  Vcl.DataControls,
+  Vcl.DbNumberEdit,
+  Vcl.Grid,
+  Vcl.GridEditorAdapters,
+  Vcl.NavView,
+  Vcl.Accordion,
+  Vcl.FieldPanel,
+  Vcl.Buttons,
+  KeyBaseForm,
+  KeyOnForm,
+  KeyOffForm,
+  KeyAppForm,
+  Vcl.Ribbon,
+  Vcl.BarBase,
+  Vcl.Bar,
+  Vcl.Timers,
+  Vcl.Forms;
+{$ENDREGION}
+
+type
+  TKeyEntryPlaceTests = class(TKeyTestCase)
+  private
+    FData: TMemoryDataSet;
+    FSource: TDataSource;
+    FBefore, FAfter: TEdit;
+    FGrid: TGrid;
+    FMenu: TPopupMenu;
+    FMenuTimer: TTimer;
+    FMenuStep: Integer;
+    FRuns: Integer;
+    FSeen: string;
+    { what a command reads when it runs }
+    FRead: TFunc<string>;
+    { what LookAtKey does with Enter and Esc }
+    FTakesKey: Boolean;
+    FMovesTo: TEdit;
+    function  Special(ARow: Integer; AKeys: TEditSpecialKeys = [eskReturn]): TEdit;
+    procedure Start(AControl: TCustomControl);
+    procedure Another(ARow: Integer);
+    procedure UseData;
+    function  Bound(AClass: TComponentClass; ARow: Integer; const AField: string): TCustomControl;
+    function  Value(const AField: string): string;
+    procedure CheckField(AClass: TComponentClass; const AField, ATyped, AWas, AIs: string);
+    procedure OpenGrid(AKind: TEditorKind);
+    procedure Ran(Sender: TObject);
+    procedure LookAtKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure Failed(Sender: TObject; E: Exception);
+    procedure MenuStep(Sender: TObject);
+    procedure PopupAndPick;
+    procedure PressSave;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    { data controls }
+    procedure Data_Edit;
+    procedure Data_Number;
+    procedure Data_Spin;
+    procedure Data_Date;
+    procedure Data_Combo;
+    procedure Data_ComboEdit;
+    procedure Data_Mask;
+    procedure Data_CheckBox;
+    procedure Data_LeavingWrites;
+    procedure Data_Memo;
+    procedure Data_EscIsOnlyThisField;
+    procedure Data_RefusedStays;
+    procedure Data_SavePosts;
+    procedure Data_NextRecordHasItsOwn;
+    procedure Data_NewRecordHasItsOwn;
+    { the cells of a grid }
+    procedure Grid_EnterTakesTheCell;
+    procedure Grid_EscDropsTheCell;
+    procedure Grid_ArrowsStayInside;
+    procedure Grid_SaveFindsTheCell;
+    procedure Grid_NumberCell;
+    procedure Grid_EnterComesIn;
+    { an MDI child }
+    procedure Mdi_ChildFollowsTheMainForm;
+    procedure Mdi_CommandOfTheMainFormFinishesTheChild;
+    { commands on the screen }
+    procedure Ribbon_FindsTheValue;
+    procedure Ribbon_KeyTipFindsTheValue;
+    procedure Popup_FindsTheValue;
+    procedure Popup_NoValueDoesNotRun;
+    { what is not filled in }
+    procedure Enter_PassesNavigation;
+    { a field whose OnKeyDown looks at Enter first }
+    procedure Special_HandledStays;
+    procedure Special_HandledAndMoved;
+    procedure Special_LeftAloneGoesOn;
+    procedure Special_LastFieldGoesToOk;
+    procedure Special_ButtonFromThisField;
+    procedure Special_OffAsBefore;
+    procedure Special_EscLeftAlone;
+    procedure Special_InAGridIsTheGrids;
+    { from the form file }
+    procedure FormFile_BaseSaysOn;
+    procedure FormFile_InheritedSaysOff;
+    procedure FormFile_InheritedFollowsTheApp;
+    { a panel of fields }
+    procedure Panel_HiddenAndDisabledArePassed;
+  end;
+
+implementation
+
+procedure TKeyEntryPlaceTests.SetUp;
+begin
+  inherited;
+  FRuns := 0;
+  FSeen := '';
+  FRead := nil;
+  Form.KeyEntry := keOn;
+  { an unattended form is never the active one, which commands go by; the desktop is the test's own }
+  Application.Unattended := False;
+end;
+
+procedure TKeyEntryPlaceTests.TearDown;
+begin
+  HoldKey(VK_CONTROL, False);
+  Application.OnException := nil;
+  Application.SetMainForm(nil);
+  inherited;
+end;
+
+procedure TKeyEntryPlaceTests.Start(AControl: TCustomControl);
+begin
+  Ok.TabOrder := 100;
+  Cancel.TabOrder := 101;
+  Form.Show;
+  AControl.SetFocus;
+  Pump;
+end;
+
+procedure TKeyEntryPlaceTests.Another(ARow: Integer);
+begin
+  Place(TEdit.Create(Form), ARow);
+end;
+
+procedure TKeyEntryPlaceTests.UseData;
+begin
+  FData := TMemoryDataSet.Create(Form);
+  FData.AddField('Name', ftString, 20);
+  FData.AddField('Amount', ftInteger);
+  FData.AddField('Day', ftDate);
+  FData.Open;
+  FData.AppendRecord(['a', 1, EncodeDate(2026, 3, 10)]);
+  FData.AppendRecord(['b', 2, EncodeDate(2026, 4, 11)]);
+  FData.First;
+  FSource := TDataSource.Create(Form);
+  FSource.DataSet := FData;
+end;
+
+function TKeyEntryPlaceTests.Bound(AClass: TComponentClass; ARow: Integer; const AField: string): TCustomControl;
+begin
+  Result := AClass.Create(Form) as TCustomControl;
+  Place(Result, ARow);
+  SetObjectProp(Result, 'DataSource', FSource);
+  SetStrProp(Result, 'DataField', AField);
+end;
+
+function TKeyEntryPlaceTests.Value(const AField: string): string;
+begin
+  var Field := FData.FieldByName(AField);
+  Result := if Field.DataType = ftDate then FormatDateTime('yyyy-mm-dd', Field.AsDateTime) else Field.AsString;
+end;
+
+{ Esc puts back what the field had, Enter puts what was typed in it and goes on; the record is not posted by either }
+procedure TKeyEntryPlaceTests.CheckField(AClass: TComponentClass; const AField, ATyped, AWas, AIs: string);
+begin
+  UseData;
+  var Tested := Bound(AClass, 0, AField);
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 3);
+  if Tested is TDbComboBox then
+    TDbComboBox(Tested).Items.CommaText := 'a,b';
+  Start(Tested);
+  if Tested is TDbMemo then
+    TDbMemo(Tested).SelectAll;
+  Say(ATyped);
+  Press(VK_ESCAPE);
+  Chk.AreEqual(0, Cancels, 'Esc is the field''s first');
+  Chk.IsTrue(Tested.Focused);
+  Chk.AreEqual(AWas, Value(AField), 'nothing in the field');
+  if Tested is TDbMemo then
+    TDbMemo(Tested).SelectAll;
+  Say(ATyped);
+  Press(VK_RETURN);
+  Chk.IsTrue(FAfter.Focused, 'on to the next');
+  Chk.AreEqual(AIs, Value(AField));
+  Chk.IsTrue(FData.State = dsEdit, 'not posted');
+  Chk.AreEqual(0, Oks);
+end;
+
+procedure TKeyEntryPlaceTests.Data_Edit;
+begin
+  CheckField(TDbEdit, 'Name', 'xy', 'a', 'xy');
+end;
+
+procedure TKeyEntryPlaceTests.Data_Number;
+begin
+  CheckField(TDbNumberEdit, 'Amount', '25', '1', '25');
+end;
+
+procedure TKeyEntryPlaceTests.Data_Spin;
+begin
+  CheckField(TDbSpinEdit, 'Amount', '25', '1', '25');
+end;
+
+procedure TKeyEntryPlaceTests.Data_Date;
+begin
+  CheckField(TDbDateTimePicker, 'Day', '20270811', '2026-03-10', '2027-08-11');
+end;
+
+procedure TKeyEntryPlaceTests.Data_Combo;
+begin
+  { a list to choose from: the letter finds the line }
+  CheckField(TDbComboBox, 'Name', 'b', 'a', 'b');
+end;
+
+procedure TKeyEntryPlaceTests.Data_ComboEdit;
+begin
+  CheckField(TDbComboEdit, 'Name', 'xy', 'a', 'xy');
+end;
+
+procedure TKeyEntryPlaceTests.Data_Mask;
+begin
+  CheckField(TDbMaskEdit, 'Name', 'xy', 'a', 'xy');
+end;
+
+procedure TKeyEntryPlaceTests.Data_CheckBox;
+begin
+  UseData;
+  var Check := Bound(TDbCheckBox, 0, 'Name') as TDbCheckBox;
+  Check.ValueChecked := 'y';
+  Check.ValueUnchecked := 'a';
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 3);
+  Start(Check);
+  Press(VK_SPACE);
+  Chk.IsTrue(Check.Checked);
+  Press(VK_RETURN);
+  Chk.IsTrue(FAfter.Focused);
+  Chk.AreEqual('y', Value('Name'));
+end;
+
+{ no KeyEntry in it: what is chosen in a list, too, is in the field for whoever looks after it is left }
+procedure TKeyEntryPlaceTests.Data_LeavingWrites;
+begin
+  Form.KeyEntry := keOff;
+  UseData;
+  var Combo := Bound(TDbComboBox, 0, 'Name') as TDbComboBox;
+  Combo.Items.CommaText := 'a,b';
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 3);
+  Start(Combo);
+  Combo.OnExit := Ran;
+  FRead := function: string
+    begin
+      Result := Value('Name');
+    end;
+  Say('b');
+  Press(VK_TAB);
+  Chk.IsTrue(FAfter.Focused);
+  Chk.AreEqual('b', FSeen, 'OnExit finds it');
+  Chk.IsTrue(FData.State = dsEdit, 'not posted');
+end;
+
+procedure TKeyEntryPlaceTests.Data_Memo;
+begin
+  { Enter is a line there }
+  UseData;
+  var Memo := Bound(TDbMemo, 0, 'Name') as TDbMemo;
+  Start(Memo);
+  Memo.SelectAll;
+  Say('xy');
+  Press(VK_ESCAPE);
+  Chk.AreEqual(0, Cancels);
+  Chk.AreEqual('a', Memo.Text);
+  Memo.SelectAll;
+  Say('xy');
+  FBefore := TEdit.Create(Form);
+  Place(FBefore, 5);
+  FBefore.SetFocus;
+  Pump;
+  Chk.AreEqual('xy', Value('Name'));
+end;
+
+procedure TKeyEntryPlaceTests.Data_EscIsOnlyThisField;
+begin
+  UseData;
+  var Name := Bound(TDbEdit, 0, 'Name');
+  var Amount := Bound(TDbNumberEdit, 1, 'Amount') as TDbNumberEdit;
+  Start(Name);
+  Say('xy');
+  Press(VK_RETURN);
+  Chk.IsTrue(Amount.Focused);
+  Say('77');
+  Press(VK_ESCAPE);
+  Chk.AreEqual('1', Amount.ValueText);
+  Chk.AreEqual('xy', Value('Name'), 'the field before keeps its value');
+  Chk.IsTrue(FData.State = dsEdit, 'the record is still being edited');
+  Chk.AreEqual(0, Cancels);
+  Press(VK_ESCAPE);
+  Chk.AreEqual(1, Cancels, 'nothing to put back: the form''s');
+end;
+
+procedure TKeyEntryPlaceTests.Failed(Sender: TObject; E: Exception);
+begin
+  FSeen := FSeen + E.ClassName + ';';
+end;
+
+procedure TKeyEntryPlaceTests.Data_RefusedStays;
+begin
+  UseData;
+  Application.OnException := Failed;
+  var Amount := Bound(TDbEdit, 0, 'Amount') as TDbEdit;
+  Bound(TDbEdit, 1, 'Name');
+  Start(Amount);
+  Say('no');
+  Press(VK_RETURN);
+  Chk.IsTrue(Amount.Focused, 'with what is wrong');
+  Chk.AreEqual('1', Value('Amount'));
+  Chk.IsTrue(FSeen <> '', 'and it is told');
+  FSeen := '';
+  Press(VK_ESCAPE);
+  Chk.AreEqual('1', Amount.Text);
+  Press(VK_RETURN);
+  Chk.AreEqual('', FSeen);
+  Chk.IsFalse(Amount.Focused);
+end;
+
+procedure TKeyEntryPlaceTests.Ran(Sender: TObject);
+begin
+  Inc(FRuns);
+  if Assigned(FRead) then
+    FSeen := FRead();
+end;
+
+procedure TKeyEntryPlaceTests.PressSave;
+begin
+  var List := TActionList.Create(Form);
+  var Save := TAction.Create(Form);
+  Save.ActionList := List;
+  Save.ShortCut := ShortCut(Ord('S'), [ssCtrl]);
+  Save.OnExecute := Ran;
+  HoldKey(VK_CONTROL, True);
+  Press(Ord('S'));
+  HoldKey(VK_CONTROL, False);
+end;
+
+procedure TKeyEntryPlaceTests.Data_SavePosts;
+begin
+  UseData;
+  var Name := Bound(TDbEdit, 0, 'Name') as TDbEdit;
+  FRead := function: string
+    begin
+      FData.Post;
+      Result := Value('Name');
+    end;
+  Start(Name);
+  Say('xy');
+  PressSave;
+  Chk.AreEqual(1, FRuns);
+  Chk.AreEqual('xy', FSeen);
+  Say('z');
+  Press(VK_ESCAPE);
+  Chk.AreEqual('xy', Name.Text, 'back to what was saved');
+end;
+
+procedure TKeyEntryPlaceTests.Data_NextRecordHasItsOwn;
+begin
+  UseData;
+  var Name := Bound(TDbEdit, 0, 'Name') as TDbEdit;
+  Start(Name);
+  { the same text as the next record's: nothing changes on the screen when it comes }
+  Say('b');
+  FData.Post;
+  FData.Next;
+  Pump;
+  Chk.AreEqual('b', Name.Text);
+  Press(VK_ESCAPE);
+  Chk.AreEqual('b', Name.Text, 'not the record before''s');
+  Chk.IsTrue(FData.State = dsBrowse, 'and nothing is edited');
+  Chk.AreEqual(1, Cancels);
+end;
+
+procedure TKeyEntryPlaceTests.Data_NewRecordHasItsOwn;
+begin
+  UseData;
+  var Name := Bound(TDbEdit, 0, 'Name') as TDbEdit;
+  Start(Name);
+  Name.SelectAll;
+  Press(VK_DELETE);
+  Chk.AreEqual('', Name.Text);
+  FData.Append;
+  Pump;
+  Press(VK_ESCAPE);
+  Chk.AreEqual('', Name.Text, 'not the record before''s');
+end;
+
+procedure TKeyEntryPlaceTests.OpenGrid(AKind: TEditorKind);
+begin
+  FBefore := TEdit.Create(Form);
+  Place(FBefore, 0);
+  FGrid := TGrid.Create(Form);
+  FGrid.Parent := Form;
+  FGrid.SetBounds(10, 50, 400, 150);
+  for var I := 0 to 1 do
+  begin
+    FGrid.Columns.Add.Width := 150;
+    FGrid.Columns[I].EditorKind := AKind;
+  end;
+  FGrid.Options := FGrid.Options - [goReadOnly];
+  FGrid.RowCount := 3;
+  FGrid.Cells[0, 0] := '1';
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 7);
+  Start(FBefore);
+  FGrid.Col := 0;
+  FGrid.Row := 0;
+end;
+
+procedure TKeyEntryPlaceTests.Grid_EnterTakesTheCell;
+begin
+  OpenGrid(ekText);
+  FGrid.SetFocus;
+  FGrid.EditorMode := True;
+  Pump;
+  Say('22');
+  Press(VK_RETURN);
+  Chk.AreEqual('22', FGrid.Cells[0, 0]);
+  Chk.AreEqual(1, FGrid.Row, 'the next row, not the next field');
+  Chk.IsFalse(FAfter.Focused);
+  Chk.AreEqual(0, Oks);
+end;
+
+procedure TKeyEntryPlaceTests.Grid_EscDropsTheCell;
+begin
+  OpenGrid(ekText);
+  FGrid.SetFocus;
+  FGrid.EditorMode := True;
+  Pump;
+  Say('22');
+  { one key, one step: the cell is as it was and still in the grid }
+  Press(VK_ESCAPE);
+  Chk.AreEqual('1', FGrid.Cells[0, 0]);
+  Chk.AreEqual(0, Cancels);
+  if FGrid.EditorMode then
+    Press(VK_ESCAPE);
+  Chk.IsFalse(FGrid.EditorMode);
+  Chk.AreEqual('1', FGrid.Cells[0, 0]);
+  Press(VK_ESCAPE);
+  Chk.AreEqual(1, Cancels, 'then the form''s');
+end;
+
+procedure TKeyEntryPlaceTests.Grid_ArrowsStayInside;
+begin
+  OpenGrid(ekText);
+  FGrid.SetFocus;
+  Press(VK_DOWN);
+  Chk.AreEqual(1, FGrid.Row);
+  Press(VK_DOWN);
+  Press(VK_DOWN);
+  Chk.IsFalse(FAfter.Focused, 'the last row holds it');
+  FGrid.EditorMode := True;
+  Pump;
+  Say('5');
+  Press(VK_DOWN);
+  Chk.IsFalse(FAfter.Focused, 'nor from its editor');
+  Chk.IsFalse(FBefore.Focused);
+end;
+
+procedure TKeyEntryPlaceTests.Grid_SaveFindsTheCell;
+begin
+  OpenGrid(ekText);
+  FRead := function: string
+    begin
+      Result := FGrid.Cells[0, 0];
+    end;
+  FGrid.SetFocus;
+  FGrid.EditorMode := True;
+  Pump;
+  Say('22');
+  PressSave;
+  Chk.AreEqual(1, FRuns);
+  Chk.AreEqual('22', FSeen);
+end;
+
+procedure TKeyEntryPlaceTests.Grid_NumberCell;
+begin
+  OpenGrid(ekSpin);
+  FGrid.SetFocus;
+  FGrid.EditorMode := True;
+  Pump;
+  Say('45');
+  Press(VK_RETURN);
+  Chk.AreEqual('45', FGrid.Cells[0, 0]);
+  Chk.AreEqual(1, FGrid.Row);
+  Chk.AreEqual(0, Oks);
+end;
+
+procedure TKeyEntryPlaceTests.Grid_EnterComesIn;
+begin
+  OpenGrid(ekText);
+  Press(VK_RETURN);
+  Chk.IsTrue(FGrid.Focused, 'a grid is filled in');
+end;
+
+procedure TKeyEntryPlaceTests.Mdi_ChildFollowsTheMainForm;
+begin
+  Form.FormStyle := fsMDIForm;
+  Application.SetMainForm(Form);
+  Form.Show;
+  Pump;
+  var Child := TForm.CreateNew(Form);
+  Child.SetBounds(0, 0, 300, 200);
+  var First := TEdit.Create(Child);
+  Place(First, 0, Child);
+  var Second := TEdit.Create(Child);
+  Place(Second, 1, Child);
+  Child.FormStyle := fsMDIChild;
+  Pump;
+  Chk.IsTrue(Child.UsesKeyEntry);
+  First.SetFocus;
+  Pump;
+  Say('x');
+  Press(VK_ESCAPE);
+  Chk.AreEqual('', First.Text);
+  Press(VK_RETURN);
+  Chk.IsTrue(Second.Focused);
+  Press(VK_RETURN);
+  Chk.IsTrue(Second.Focused, 'not out of the child, nor to the main form''s button');
+  Chk.AreEqual(0, Oks);
+  Press(VK_UP);
+  Chk.IsTrue(First.Focused);
+  Press(VK_UP);
+  Chk.IsTrue(First.Focused, 'the arrow stays in the child too');
+  Child.KeyEntry := keOff;
+  Press(VK_RETURN);
+  Chk.IsTrue(First.Focused, 'a child has its own say');
+end;
+
+procedure TKeyEntryPlaceTests.Mdi_CommandOfTheMainFormFinishesTheChild;
+begin
+  Form.FormStyle := fsMDIForm;
+  Application.SetMainForm(Form);
+  Form.Show;
+  Pump;
+  var Child := TForm.CreateNew(Form);
+  Child.SetBounds(0, 0, 300, 200);
+  var Number := TNumberEdit.Create(Child);
+  Number.MaxValue := '50';
+  Number.RangeAction := raClamp;
+  Place(Number, 0, Child);
+  Child.FormStyle := fsMDIChild;
+  Pump;
+  Number.SetFocus;
+  Pump;
+  Say('99');
+  FRead := function: string
+    begin
+      Result := Number.ValueText;
+    end;
+  PressSave;
+  Chk.AreEqual(1, FRuns);
+  Chk.AreEqual('50', FSeen);
+end;
+
+procedure TKeyEntryPlaceTests.Ribbon_FindsTheValue;
+begin
+  UseData;
+  var Ribbon := TRibbon.Create(Form);
+  Ribbon.Parent := Form;
+  var Item := Ribbon.Tabs.Add('Home').Groups.Add('File').Items.AddButton('Save it', 'save', risLarge);
+  Item.OnClick := Ran;
+  var Name := Bound(TDbEdit, 6, 'Name');
+  FRead := function: string
+    begin
+      Result := Value('Name');
+    end;
+  Start(Name);
+  Say('xy');
+  Chk.AreEqual('a', Value('Name'), 'not in the field yet');
+  for var Element in Ribbon.UIAElements do
+    if Element.Name = 'Save it' then
+    begin
+      Ribbon.UIAElementInvoke(Element.Id);
+      Break;
+    end;
+  Pump;
+  Chk.AreEqual(1, FRuns);
+  Chk.AreEqual('xy', FSeen);
+  Chk.IsTrue(Name.Focused, 'the focus did not move');
+end;
+
+procedure TKeyEntryPlaceTests.Ribbon_KeyTipFindsTheValue;
+begin
+  UseData;
+  var Ribbon := TRibbon.Create(Form);
+  Ribbon.Parent := Form;
+  var Tab := Ribbon.Tabs.Add('Home');
+  Tab.KeyTip := 'H';
+  var Item := Tab.Groups.Add('File').Items.AddButton('Save it', 'save', risLarge);
+  Item.KeyTip := 'S';
+  Item.OnClick := Ran;
+  var Name := Bound(TDbEdit, 6, 'Name');
+  FRead := function: string
+    begin
+      Result := Value('Name');
+    end;
+  Start(Name);
+  Say('xy');
+  Ribbon.BeginKeyTips;
+  Ribbon.ProcessKeyTip('H');
+  Ribbon.ProcessKeyTip('S');
+  Pump;
+  Chk.AreEqual(1, FRuns);
+  Chk.AreEqual('xy', FSeen);
+end;
+
+{ the keys for the menu, from inside its own loop }
+procedure TKeyEntryPlaceTests.MenuStep(Sender: TObject);
+begin
+  Inc(FMenuStep);
+  case FMenuStep of
+    2: PostMessage(GetFocus, WM_KEYDOWN, VK_DOWN, 1);
+    4: PostMessage(GetFocus, WM_KEYDOWN, VK_RETURN, 1);
+    { it should have closed }
+    40: CloseUnrelatedPopups(nil);
+  end;
+end;
+
+procedure TKeyEntryPlaceTests.PopupAndPick;
+begin
+  FMenu := TPopupMenu.Create(Form);
+  var Item := FMenu.Items.Add as TMenuItem;
+  Item.Caption := 'Save it';
+  Item.OnClick := Ran;
+  FMenuStep := 0;
+  FMenuTimer := TTimer.Create(Form);
+  FMenuTimer.Interval := 30;
+  FMenuTimer.OnTimer := MenuStep;
+  FMenuTimer.Enabled := True;
+  FMenu.Popup(60, 60);
+  for var I := 1 to 20 do
+  begin
+    Pump;
+    Sleep(10);
+  end;
+  FMenuTimer.Enabled := False;
+  Chk.IsTrue(FMenuStep >= 4, 'the keys were sent');
+end;
+
+procedure TKeyEntryPlaceTests.Popup_FindsTheValue;
+begin
+  UseData;
+  var Name := Bound(TDbEdit, 0, 'Name');
+  FRead := function: string
+    begin
+      Result := Value('Name');
+    end;
+  Start(Name);
+  Say('xy');
+  PopupAndPick;
+  Chk.AreEqual(1, FRuns);
+  Chk.AreEqual('xy', FSeen);
+end;
+
+procedure TKeyEntryPlaceTests.Popup_NoValueDoesNotRun;
+begin
+  UseData;
+  var Day := Bound(TDbDateTimePicker, 0, 'Day');
+  Start(Day);
+  Say('202');
+  PopupAndPick;
+  Chk.AreEqual(0, FRuns, 'the date is to be seen first');
+  Chk.IsTrue(Day.Focused);
+end;
+
+procedure TKeyEntryPlaceTests.Enter_PassesNavigation;
+begin
+  FBefore := TEdit.Create(Form);
+  Place(FBefore, 0);
+  var Navigation := TNavView.Create(Form);
+  Place(Navigation, 1);
+  var Accordion := TAccordion.Create(Form);
+  Place(Accordion, 3);
+  Accordion.AddPanel('One');
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 6);
+  Start(FBefore);
+  Press(VK_RETURN);
+  Chk.IsTrue(FAfter.Focused);
+end;
+
+procedure TKeyEntryPlaceTests.LookAtKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if (Key <> VK_RETURN) and (Key <> VK_ESCAPE) then
+    Exit;
+  Inc(FRuns);
+  if FTakesKey then
+    Key := 0;
+  if Assigned(FMovesTo) then
+    FMovesTo.SetFocus;
+end;
+
+function TKeyEntryPlaceTests.Special(ARow: Integer; AKeys: TEditSpecialKeys): TEdit;
+begin
+  FTakesKey := False;
+  FMovesTo := nil;
+  Result := TEdit.Create(Form);
+  Result.SpecialKeys := AKeys;
+  Result.OnKeyDown := LookAtKey;
+  Place(Result, ARow);
+end;
+
+procedure TKeyEntryPlaceTests.Special_HandledStays;
+begin
+  var Code := Special(0);
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 1);
+  Start(Code);
+  FTakesKey := True;
+  Say('123');
+  Press(VK_RETURN);
+  Chk.AreEqual(1, FRuns, 'the field''s first');
+  Chk.IsTrue(Code.Focused, 'used up');
+  Chk.AreEqual(0, Oks);
+end;
+
+procedure TKeyEntryPlaceTests.Special_HandledAndMoved;
+begin
+  var Code := Special(0);
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 1);
+  FBefore := TEdit.Create(Form);
+  Place(FBefore, 2);
+  Start(Code);
+  { with the key left as it is: the focus went where the program wanted, and no further }
+  FMovesTo := FAfter;
+  Press(VK_RETURN);
+  Chk.AreEqual(1, FRuns);
+  Chk.IsTrue(FAfter.Focused);
+end;
+
+procedure TKeyEntryPlaceTests.Special_LeftAloneGoesOn;
+begin
+  var Code := Special(0);
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 1);
+  Another(2);
+  Start(Code);
+  Press(VK_RETURN, 3);
+  Chk.IsTrue(FRuns > 0);
+  Chk.IsTrue(FAfter.Focused, 'one field on');
+  HoldKey(VK_SHIFT, True);
+  FAfter.OnKeyDown := nil;
+  Press(VK_RETURN);
+  Chk.IsTrue(Code.Focused);
+  HoldKey(VK_SHIFT, False);
+end;
+
+procedure TKeyEntryPlaceTests.Special_LastFieldGoesToOk;
+begin
+  var Code := Special(0);
+  Start(Code);
+  Press(VK_RETURN);
+  Chk.IsTrue(Ok.Focused);
+  Chk.AreEqual(0, Oks);
+end;
+
+procedure TKeyEntryPlaceTests.Special_ButtonFromThisField;
+begin
+  var Code := Special(0);
+  Code.EnterAction := eaButton;
+  Another(1);
+  Start(Code);
+  Press(VK_RETURN);
+  Chk.AreEqual(1, FRuns);
+  Chk.AreEqual(1, Oks);
+end;
+
+procedure TKeyEntryPlaceTests.Special_OffAsBefore;
+begin
+  Form.KeyEntry := keOff;
+  var Code := Special(0, [eskReturn, eskEscape]);
+  Another(1);
+  Start(Code);
+  Press(VK_RETURN);
+  Press(VK_ESCAPE);
+  Chk.AreEqual(2, FRuns);
+  Chk.IsTrue(Code.Focused);
+  Chk.AreEqual(0, Oks);
+  Chk.AreEqual(0, Cancels);
+end;
+
+procedure TKeyEntryPlaceTests.Special_EscLeftAlone;
+begin
+  var Code := Special(0, [eskEscape]);
+  Start(Code);
+  Say('12');
+  Press(VK_ESCAPE);
+  Chk.AreEqual('', Code.Text);
+  Chk.AreEqual(0, Cancels);
+  Press(VK_ESCAPE);
+  Chk.AreEqual(1, Cancels);
+end;
+
+{ the editor of a cell uses SpecialKeys as well }
+procedure TKeyEntryPlaceTests.Special_InAGridIsTheGrids;
+begin
+  OpenGrid(ekText);
+  FGrid.SetFocus;
+  FGrid.Row := 2;
+  FGrid.EditorMode := True;
+  Pump;
+  Say('9');
+  Press(VK_RETURN);
+  Chk.AreEqual('9', FGrid.Cells[0, 2]);
+  Chk.IsFalse(FAfter.Focused, 'the last row: still the grid''s');
+  Chk.IsFalse(Ok.Focused);
+end;
+
+procedure TKeyEntryPlaceTests.FormFile_BaseSaysOn;
+begin
+  var Base := autofree TKeyBaseForm.Create(nil);
+  Chk.IsTrue(Base.KeyEntry = keOn);
+  var Extended := autofree TKeyOnForm.Create(nil);
+  Chk.IsTrue(Extended.KeyEntry = keOn, 'from the form it extends');
+  Extended.Show;
+  Pump;
+  Extended.CodeEdit.SetFocus;
+  SendMessage(Extended.Handle, WM_KEYDOWN, VK_RETURN, 1);
+  Chk.IsTrue(Extended.NameEdit.Focused);
+end;
+
+procedure TKeyEntryPlaceTests.FormFile_InheritedSaysOff;
+begin
+  Application.KeyEntry := True;
+  try
+    var Quiet := autofree TKeyOffForm.Create(nil);
+    Chk.IsTrue(Quiet.KeyEntry = keOff);
+    Chk.IsFalse(Quiet.UsesKeyEntry);
+  finally
+    Application.KeyEntry := False;
+  end;
+end;
+
+procedure TKeyEntryPlaceTests.FormFile_InheritedFollowsTheApp;
+begin
+  var Follower := autofree TKeyAppForm.Create(nil);
+  Chk.IsTrue(Follower.KeyEntry = keApplication, 'the default value, written over another');
+  Chk.IsFalse(Follower.UsesKeyEntry);
+end;
+
+procedure TKeyEntryPlaceTests.Panel_HiddenAndDisabledArePassed;
+const
+  COUNT = 8;
+begin
+  var Panel := TFieldPanel.Create(Form);
+  Panel.Parent := Form;
+  Panel.SetBounds(0, 0, 480, 280);
+  var Fields: array[0..COUNT - 1] of TEdit;
+  var Boxes: array[0..COUNT - 1] of TFieldBox;
+  for var I := 0 to COUNT - 1 do
+  begin
+    Boxes[I] := TFieldBox.Create(Form);
+    Boxes[I].Caption := IntToStr(I);
+    Boxes[I].Parent := Panel;
+    Fields[I] := TEdit.Create(Form);
+    Fields[I].Parent := Boxes[I];
+  end;
+  { a button beside a field, in the same box }
+  var Find := TButton.Create(Form);
+  Find.Parent := Boxes[0];
+  Fields[1].Visible := False;
+  Fields[2].Enabled := False;
+  Boxes[3].Visible := False;
+  Boxes[4].Enabled := False;
+  Fields[6].TabStop := False;
+  Start(Fields[0]);
+  Press(VK_RETURN);
+  Chk.IsTrue(Fields[5].Focused, 'past the button, the hidden, the disabled and what is in such a box');
+  Press(VK_RETURN);
+  Chk.IsTrue(Fields[7].Focused, 'past what Tab passes');
+  HoldKey(VK_SHIFT, True);
+  Press(VK_RETURN);
+  Press(VK_RETURN);
+  HoldKey(VK_SHIFT, False);
+  Chk.IsTrue(Fields[0].Focused, 'the same way back');
+  { one that comes into sight while the form is filled in }
+  Boxes[3].Visible := True;
+  Press(VK_RETURN);
+  Chk.IsTrue(Fields[3].Focused);
+  Fields[7].SetFocus;
+  Press(VK_RETURN);
+  Chk.IsTrue(Ok.Focused);
+  Chk.AreEqual(0, Oks);
+end;
+
+initialization
+  RegisterTest(TKeyEntryPlaceTests);
+
+end.

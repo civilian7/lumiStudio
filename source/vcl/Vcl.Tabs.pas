@@ -162,6 +162,8 @@ type
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure Resize; override;
   public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -296,6 +298,11 @@ const
 function TTabSet.IsItemsStored: Boolean;
 begin
   Result := Items.Count > 0;
+end;
+
+function TTabSet.TakesEntry: Boolean;
+begin
+  Result := False;
 end;
 
 constructor TTabSet.Create(AOwner: TComponent);

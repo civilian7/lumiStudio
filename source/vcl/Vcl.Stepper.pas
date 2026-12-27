@@ -139,6 +139,8 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -225,6 +227,11 @@ end;
 function TStepper.IsIncrementStored: Boolean;
 begin
   Result := Abs(FIncrement - 1) > 1E-9;
+end;
+
+function TStepper.TakesEntry: Boolean;
+begin
+  Result := False;
 end;
 
 constructor TStepper.Create(AOwner: TComponent);

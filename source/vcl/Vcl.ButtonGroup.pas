@@ -174,6 +174,8 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -357,6 +359,11 @@ end;
 {$ENDREGION}
 
 {$REGION 'TButtonGroup'}
+
+function TButtonGroup.TakesEntry: Boolean;
+begin
+  Result := False;
+end;
 
 constructor TButtonGroup.Create(AOwner: TComponent);
 begin

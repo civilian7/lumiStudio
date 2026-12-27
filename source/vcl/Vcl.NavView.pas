@@ -853,6 +853,8 @@ type
     procedure UpdateScrollArrows; virtual;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
     /// <summary>상단/하단 항목 목록을 생성하고 프로퍼티 기본값(CompactWidth=50, DisplayMode=nvmExpanded 등)을 설정한다.</summary>
     /// <param name="AOwner">소유 컴포넌트.</param>
     constructor Create(AOwner: TComponent); override;
@@ -1952,6 +1954,11 @@ begin
     FImagesLink.HandleNotification(AComponent, AOperation);
   end;
 
+end;
+
+function TNavView.TakesEntry: Boolean;
+begin
+  Result := False;
 end;
 
 constructor TNavView.Create(AOwner: TComponent);

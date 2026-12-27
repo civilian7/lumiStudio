@@ -32,6 +32,7 @@ type
     FObserver: IDataObserver;
     FOnDataChange: TNotifyEvent;
     FControl: TComponent;
+    FWriter: TObject;   // 컨트롤의 ValueWriter 를 받는 것(TValueWriter)
     function  GetBinding: IFieldBinding;
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -107,6 +108,32 @@ type
 
 implementation
 
+{$REGION 'uses'}
+uses
+  Vcl.Base.Controls;
+{$ENDREGION}
+
+{$REGION 'TValueWriter'}
+
+type
+  PDbFieldLink = ^TDbFieldLink;
+
+  { 컨트롤을 확정하거나 떠날 때 고친 값을 필드에 넣는다. 레코드의 메서드는 이벤트가 될 수 없어 따로 둔다 — 레코드는
+    컨트롤의 필드라 자리가 바뀌지 않는다. }
+  TValueWriter = class
+  private
+    FLink: PDbFieldLink;
+  public
+    procedure Write(ASender: TObject);
+  end;
+
+procedure TValueWriter.Write(ASender: TObject);
+begin
+  FLink^.FinishEdit;
+end;
+
+{$ENDREGION}
+
 {$REGION 'TDbFieldLink'}
 
 class operator TDbFieldLink.Initialize(out ADest: TDbFieldLink);
@@ -117,6 +144,7 @@ begin
   ADest.FObserver := nil;
   ADest.FOnDataChange := nil;
   ADest.FControl := nil;
+  ADest.FWriter := nil;
 end;
 
 class operator TDbFieldLink.Finalize(var ADest: TDbFieldLink);
@@ -134,6 +162,7 @@ begin
   ADest.FObserver := nil;
   ADest.FExternal := nil;
   FreeAndNil(ADest.FDataLink);
+  FreeAndNil(ADest.FWriter);
 end;
 
 procedure TDbFieldLink.SetExternalBinding(const ABinding: IFieldBinding);
@@ -252,6 +281,16 @@ begin
   FDataLink.OnDataChange := AOnDataChange;
   FDataLink.OnUpdateData := AOnUpdateData;
   FDataLink.OnActiveChange := AOnActiveChange;
+
+  { 체크·콤보·라디오처럼 스스로 확정하지 않던 것도 델파이처럼 떠날 때 필드에 들어간다. 그러지 않으면 Post 할 때까지
+    필드에는 앞의 값이 있다. }
+  if AControl is Vcl.Base.Controls.TControl then
+  begin
+    var LWriter := TValueWriter.Create;
+    LWriter.FLink := @Self;
+    FWriter := LWriter;
+    Vcl.Base.Controls.TControl(AControl).ValueWriter := LWriter.Write;
+  end;
 end;
 
 {$ENDREGION}

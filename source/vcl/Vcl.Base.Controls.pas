@@ -152,6 +152,7 @@ type
     { the application's events: run by the window's input dispatch before the control's own handling (a key
       set to 0, a wheel or menu marked handled, goes no further), Click and Resize after it }
     FOnClick, FOnDblClick, FOnMouseEnter, FOnMouseLeave, FOnEnter, FOnExit, FOnResize: TNotifyEvent;
+    FValueWriter: TNotifyEvent;
     FOnMouseDown, FOnMouseUp: TMouseEvent;
     FOnMouseMove: TMouseMoveEvent;
     FOnMouseWheel: TMouseWheelEvent;
@@ -392,11 +393,18 @@ type
     { On such a form Up and Down go to the field above and below when this control has no use for them. True for one
       line of text and a check box; False where they are its own, a list or a number with its spin buttons }
     function ArrowsLeave: Boolean; virtual;
+    { It took Enter or Esc (AKey) before the form's buttons only so that the program could look at it (an edit's
+      SpecialKeys). When nobody used it, such a form has it back }
+    function GivesKeyBack(AKey: Word): Boolean; virtual;
     { What the user changed since the focus came is put back, as one more change of theirs (OnChange; Ctrl+Z brings
       the typed text again). False: there was nothing to put back. }
     function UndoEdit: Boolean; virtual;
     { What is in it now counts as the value UndoEdit puts back: it was just saved }
     procedure KeepEdit; virtual;
+    { Puts the control's value where it is kept - a data control's into its field. Set by what binds the control;
+      called by FinishEdit and when the focus leaves, before OnExit }
+    property ValueWriter: TNotifyEvent read FValueWriter write FValueWriter;
+    procedure WriteValue;
     { A step of a drag at X, Y (this control's units). AOther: what is dragged, to the control under the pointer
       (dsStart may put another object there); where it was dropped, to the one it began on (nil: nowhere). True
       from dsEnter and dsMove: it can be dropped here. }
@@ -531,8 +539,8 @@ type
     { AList: only what Enter stops at, and the focused control }
     procedure KeepEntryStops(AList: TList);
     function MoveFocus(ABackwards, AEntry: Boolean): Boolean;
-    { Up or Down the focused control left, to the form it is in }
-    function ArrowFrom(AFrom: TControl; AKey: Word): Boolean;
+    { a key the focused control left, to the form it is in }
+    function UnusedKeyFrom(AFrom: TControl; AKey: Word): Boolean;
   protected
     FHandle: HWND;
     FDpi: Cardinal;
@@ -594,9 +602,10 @@ type
     { Enter or Esc the focused control left (its KeyDown kept the key): offered to the windows it is in, the
       innermost first - a dialog's default or cancel button takes it (VCL's CM_DIALOGKEY). True: taken. }
     function DialogKey(AKey: Word): Boolean; virtual;
-    { Up or Down (AKey) the focused control left (ArrowsLeave), asked of what it is in from the inside out: a form with
-      KeyEntry goes to the field above or below. True: the focus moved }
-    function ArrowKey(AKey: Word): Boolean; virtual;
+    { A key (AKey) neither the program nor the focused control used, asked of what it is in from the inside out: Up or
+      Down (ArrowsLeave), Enter or Esc (GivesKeyBack). A form with KeyEntry goes on with it as from any other field.
+      True: it did }
+    function UnusedKey(AKey: Word): Boolean; virtual;
   end;
 
 const
@@ -1628,13 +1637,20 @@ procedure TControl.KeyUp(var AKey: Word; AShift: TShiftState); begin end;
 procedure TControl.MouseEnter; begin end;
 function TControl.WantKeys: TWantKeys; begin Result := []; end;
 function TControl.TakesChildKey(AFrom: TControl; AKey: Word; AShift: TShiftState): Boolean; begin Result := False; end;
-function TControl.FinishEdit: Boolean; begin Result := True; end;
+function TControl.FinishEdit: Boolean; begin WriteValue; Result := True; end;
 function TControl.LeaveByKey: Boolean; begin Result := True; end;
 function TControl.TakesEntry: Boolean; begin Result := True; end;
 function TControl.SharesStop(AOther: TControl): Boolean; begin Result := False; end;
 function TControl.ArrowsLeave: Boolean; begin Result := False; end;
+function TControl.GivesKeyBack(AKey: Word): Boolean; begin Result := False; end;
 function TControl.UndoEdit: Boolean; begin Result := False; end;
 procedure TControl.KeepEdit; begin end;
+
+procedure TControl.WriteValue;
+begin
+  if Assigned(FValueWriter) and not (csDestroying in ComponentState) then
+    FValueWriter(Self);
+end;
 function TControl.TabPastEnd(ABackwards: Boolean): Boolean; begin Result := False; end;
 procedure TControl.StyleTextChanged; begin end;
 function TControl.EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; begin Result := False; end;
@@ -1944,19 +1960,19 @@ begin
   Result := False;
 end;
 
-function TWinControl.ArrowKey(AKey: Word): Boolean;
+function TWinControl.UnusedKey(AKey: Word): Boolean;
 begin
   Result := False;
 end;
 
-function TWinControl.ArrowFrom(AFrom: TControl; AKey: Word): Boolean;
+function TWinControl.UnusedKeyFrom(AFrom: TControl; AKey: Word): Boolean;
 begin
   Result := False;
   var Around := AFrom;
   while Assigned(Around) and not Result do
   begin
     var Next := Around.FParent;
-    Result := (Around is TWinControl) and TWinControl(Around).ArrowKey(AKey);
+    Result := (Around is TWinControl) and TWinControl(Around).UnusedKey(AKey);
     Around := Next;
   end;
 end;
@@ -3369,10 +3385,11 @@ begin
             if (Key <> 0) and (FFocused = KeyTarget) then
               KeyTarget.KeyDown(Key, ShiftState);
           end;
-          { neither the program nor the control used the arrow }
-          if ((Key = VK_UP) or (Key = VK_DOWN)) and (FFocused = KeyTarget) and (ShiftState = []) and
-            KeyTarget.ArrowsLeave then
-            ArrowFrom(KeyTarget, Key);
+          { neither the program nor the control used it }
+          if (Key <> 0) and (FFocused = KeyTarget) and
+            ((((Key = VK_UP) or (Key = VK_DOWN)) and (ShiftState = []) and KeyTarget.ArrowsLeave) or
+            (((Key = VK_RETURN) or (Key = VK_ESCAPE)) and KeyTarget.GivesKeyBack(Key))) then
+            UnusedKeyFrom(KeyTarget, Key);
         end;
       finally
         GKeyRepeated := RepeatedBefore;

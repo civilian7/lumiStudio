@@ -57,6 +57,7 @@ type
 implementation
 
 uses
+  Vcl.Base.Controls,
   Vcl.DataSetBinding;
 
 procedure TFieldDataLink.DataSetChanged;
@@ -64,6 +65,10 @@ begin
   if IsScanEcho(DataSet) then
     Exit;
   inherited;
+  { posted, another record, a new one: Esc in the field must not bring back what the record before had. The control
+    does not notice by itself when both have the same text }
+  if FControl is Vcl.Base.Controls.TControl then
+    Vcl.Base.Controls.TControl(FControl).KeepEdit;
 end;
 
 procedure TFieldDataLink.SetFieldName(const AValue: string);

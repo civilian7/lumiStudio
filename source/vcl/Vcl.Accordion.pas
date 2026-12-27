@@ -320,6 +320,8 @@ type
     /// 삼켜 탭 이동이 막힌다.</summary>
     function  WantKeyDlgCode: Word; override;
   public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -593,6 +595,11 @@ begin
     { 값만 바꾸고 끝내지 않는다 — 코드로 바꿔도 화면이 그대로이던 자리. }
     UpdateLayout;
   end;
+end;
+
+function TAccordion.TakesEntry: Boolean;
+begin
+  Result := False;
 end;
 
 constructor TAccordion.Create(AOwner: TComponent);

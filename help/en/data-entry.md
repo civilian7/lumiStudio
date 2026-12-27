@@ -114,6 +114,10 @@ With `KeyEntry` a form is filled in without the mouse. Turn it on for the whole 
 | Esc | Puts back what was changed in this field. With nothing changed it goes to the cancel button. A search box with `EscClears` clears its text first. |
 
 - `EnterAction` makes one field different. `eaButton` presses the default button at once (a code typed to look something up); `eaNext` goes to the next field even on a form without `KeyEntry`.
+- In a field with `eskReturn` in `SpecialKeys`, `OnKeyDown` gets Enter first. If the handler sets `Key := 0` or moves the focus, that is the end of it; if it does neither, Enter goes to the next field as usual. Set `Key := 0` to stay on a wrong code. `eskEscape` works the same way.
+- `KeyEntry = keOn` in the `.form` of a base form also holds for the forms that extend it. One of them can set it back with `keOff`.
+- Enter passes hidden and disabled fields, fields in such a `TFieldBox`, and fields with `TabStop` off, as Tab does.
+- A changed value in a data control is put into its field when the control is left. Saving the record (`Post`) is separate.
 - Commands of shortcuts, toolbars, menus and the ribbon run after the field being typed into is finished, and do not run when it holds no value. Turn `FinishesEdit` off for an action that has nothing to do with the values, such as Close or Help. `Application.FinishBeforeCommands := False` turns this off for the whole program.
 - A barcode scanner that ends with Enter presses no button when it reads into the last field or onto the default button. An Enter within one second after a run of characters, and one within a tenth of a second after Enter arrived at the button, are dropped.
 - Dialogs made from `TReadyDialog` (asking for a text, fonts, printing) do not follow `KeyEntry`: Enter confirms them.

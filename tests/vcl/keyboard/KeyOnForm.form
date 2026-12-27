@@ -1,0 +1,11 @@
+format 1
+
+form KeyOnForm: TKeyOnForm extends TKeyBaseForm {
+  NameEdit: TEdit {
+    Left = 10
+    Top = 50
+    Width = 200
+    Height = 28
+    TabOrder = 1
+  }
+}
