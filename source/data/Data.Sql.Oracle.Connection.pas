@@ -189,6 +189,16 @@ uses
   System.Lang;
 {$ENDREGION}
 
+{ 열의 선언 타입. 드라이버는 자릿수 없는 NUMBER 를 FLOAT 로 알린다(서버가 둘 다 소수 자리 -127 로 준다). Oracle 의 FLOAT 는
+  NUMBER 의 한 갈래라 십진수 38자리를 담는다 — 실수로 읽으면 합계의 끝자리가 말없이 달라진다. }
+function DeclTypeOf(AStatement: HOracleStmt; AIndex: Integer): string;
+begin
+  var LText := LumiOracle_ColumnDeclType(AStatement, AIndex);
+  Result := if LText <> nil then string(LText) else '';
+  if Result = 'FLOAT' then
+    Result := 'NUMBER';
+end;
+
 {$REGION 'TOracleConnection'}
 
 constructor TOracleConnection.Create(ADatabase: TOracleDatabase; AOwnsDatabase: Boolean);
@@ -756,11 +766,7 @@ begin
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        LText := LumiOracle_ColumnDeclType(LStmt, I);
-        if LText <> nil then
-          LCols[I].DeclType := LText
-        else
-          LCols[I].DeclType := '';
+        LCols[I].DeclType := DeclTypeOf(LStmt, I);
 
         TConnectionCommon.ReadRoundedDigits(OracleDll, 'LumiOracle_ColumnRoundedDigits', LStmt, I, LCols[I]);
       end;
@@ -897,11 +903,7 @@ begin
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        LText := LumiOracle_ColumnDeclType(LStmt, I);
-        if LText <> nil then
-          LCols[I].DeclType := LText
-        else
-          LCols[I].DeclType := '';
+        LCols[I].DeclType := DeclTypeOf(LStmt, I);
 
         TConnectionCommon.ReadRoundedDigits(OracleDll, 'LumiOracle_ColumnRoundedDigits', LStmt, I, LCols[I]);
       end;
@@ -1233,11 +1235,7 @@ begin
         else
           FCursorCols[I].Name := Format('col%d', [I]);
 
-        LText := LumiOracle_ColumnDeclType(FCursorStmt, I);
-        if LText <> nil then
-          FCursorCols[I].DeclType := LText
-        else
-          FCursorCols[I].DeclType := '';
+        FCursorCols[I].DeclType := DeclTypeOf(FCursorStmt, I);
 
         TConnectionCommon.ReadRoundedDigits(OracleDll, 'LumiOracle_ColumnRoundedDigits', FCursorStmt, I, FCursorCols[I]);
       end;

@@ -1916,10 +1916,12 @@ end;
 {$ENDREGION}
 
 {$REGION 'TDatabaseSetupEditor'}
-{ off in the class, for the programs there are; a program begun now starts with it, in sight in the form file }
+{ off in the class, for the programs there are; a program begun now starts with them, in sight in the form file }
 procedure TDatabaseSetupEditor.InitNewComponent;
 begin
-  (Component as TDatabase).RaiseOnDecimalLoss := True;
+  var Database := Component as TDatabase;
+  Database.EnableBCD := True;
+  Database.RaiseOnDecimalLoss := True;
 end;
 {$ENDREGION}
 

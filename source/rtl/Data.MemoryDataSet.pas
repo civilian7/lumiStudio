@@ -268,6 +268,8 @@ type
     Size: Integer;
     /// <summary>필드 설명 — <c>FieldDefs</c> 의 <c>Description</c> 으로 갑니다(비어도 됩니다).</summary>
     Description: string;
+    /// <summary>십진수 필드(<c>ftBCD</c>, <c>ftFMTBcd</c>)의 유효 숫자 수. 모르면 0.</summary>
+    Precision: Integer;
     /// <summary>필드 정의 하나를 만듭니다.</summary>
     /// <param name="AName">필드명.</param>
     /// <param name="ADataType">필드 타입.</param>
@@ -6333,6 +6335,7 @@ class function TMemoryFieldDef.Make(const AName: string;
 begin
   Result.Name := AName;
   Result.Description := '';
+  Result.Precision := 0;
   Result.DataType := ADataType;
   Result.Size := ASize;
 end;
@@ -7526,6 +7529,8 @@ begin
     NormalizeFieldDefType(LType, LSize);
     FieldDefs.Add(FSchema[I].Name, LType, LSize);
     FieldDefs[FieldDefs.Count - 1].Description := FSchema[I].Description;
+    if FSchema[I].Precision > 0 then
+      FieldDefs[FieldDefs.Count - 1].Precision := FSchema[I].Precision;
   end;
 end;
 
