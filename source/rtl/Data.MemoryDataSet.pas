@@ -100,6 +100,12 @@ resourcestring
   SIndexNameFieldNotFound = 'IndexName "%s": 필드 "%s" 없음';
   SIndexNameNestedFieldNotSortable = 'IndexName "%s": 중첩 데이터셋 필드는 정렬 키로 사용할 수 없습니다: %s';
   SAddIndexNameAlreadyRegistered = 'AddIndex: 인덱스 이름 "%s" 이미 등록됨';
+  SCopyRowsSourceInvalid = '행을 가져올 데이터셋이 없거나 자기 자신(또는 그 클론)입니다';
+  SCopyRowsFieldNotFound = '행 옮기기: 데이터셋 "%s" 에 필드 "%s" 이(가) 없습니다';
+  SCopyRowsNoFields = '행 옮기기: 두 데이터셋에 이름이 같은 필드가 없습니다';
+  SCopyRowsKeyNeeded = '행 옮기기: 키 필드를 주십시오';
+  SCopyRowsKeyAmbiguous = '행 옮기기: 데이터셋 "%s" 에 키가 같은 행이 둘 이상입니다 (%s)';
+  SCopyRowsValueLost = '행 옮기기: 필드 "%s" 에 "%s" 을(를) 그대로 담을 수 없습니다';
   SUniqueIndexDuplicate = '인덱스 "%s": 같은 값의 행이 이미 있습니다 (%s)';
   SAddIndexFieldNotFound = 'AddIndex "%s": 필드 "%s" 없음';
   SDeleteIndexNameNotFound = 'DeleteIndex: 인덱스 이름 "%s" 없음';
@@ -612,6 +618,7 @@ type
     FIndexFieldNames: string;
     FSortKeys: TArray<TDataSetSortKey>;
     FIndexDefs: TIndexDefs;                    // 명명 인덱스 정의 컬렉션(뷰 소유, CDS 표준 — AddIndex/DeleteIndex 로 관리)
+    FShowAllRows: Boolean;                     // 행을 옮기는 동안 — 필터·범위·마스터 연결·상태 필터를 잠시 보지 않는다
     FUniqueGuards: TList<TObject>;             // 유일 인덱스마다 하나(TUniqueGuard) — 원본만 쓴다
     FUniqueSignature: string;                  // FUniqueGuards 를 지은 정의
     FUniqueVersion: Int64;                     // FUniqueGuards 가 아는 FStore.Version
@@ -680,6 +687,9 @@ type
     procedure ReleaseUnique(ARawRowIdx: Integer);
     { 불러오는 행 하나를 붙인다. 겹치면 AFirstRow 부터 붙인 것을 거두고 예외 }
     procedure AppendLoadedRow(const ARow: TMemoryRow; AFirstRow: Integer);
+    procedure CheckCopySource(ASource: TDataSet);
+    { 모든 행을 보이고 컨트롤을 끈 채로 AWork 를 하고, 보던 자리로 돌아온다. 소스의 자리도 그대로 둔다 }
+    procedure CopyRowsWork(ASource: TDataSet; const AWork: TProc);
     // 추적 상태에 맞게 행을 지운 것으로 표시한다 — InternalDelete 와 RevertCurrentRecord 공용
     procedure MarkRowDeleted(ARawRowIdx: Integer);
     // 행에 든 자동 증가 값보다 다음 번호가 커지게 한다 — 준 번호를 다시 주지 않도록
@@ -1496,6 +1506,36 @@ type
     ///   필드 타입을 만나면 발생.
     /// </exception>
     procedure LoadFromDataSet(ASource: TDataSet; AOptions: TLoadOptions = [loStructure, loData]);
+
+    /// <summary><c>ASource</c> 의 행을 모두 새 행으로 넣는다. 사용자가 입력한 것과 같다.</summary>
+    /// <remarks>
+    ///   <c>LoadFromDataSet</c> 과 달리 <c>Append</c>·<c>Post</c> 를 거친다 — 이벤트가 나고, 기본값과 자동 증가 번호가
+    ///   채워지고, 유일 인덱스가 막고, 변경 기록에 넣은 행으로 남는다. <c>TQuery</c> 면 서버에도 들어간다.
+    ///   소스에서 보이는 행만 가져온다(필터·범위를 따른다). 소스와 이 데이터셋 모두 서 있던 레코드로 돌아온다.
+    ///   도중에 예외가 나면 그때까지 넣은 행은 남는다.
+    ///   값이 그대로 담기지 않으면(긴 글자, 넘치거나 잘리는 수) 예외가 난다.
+    /// </remarks>
+    /// <param name="ASource">행을 읽을 데이터셋. 닫혀 있으면 연다.</param>
+    /// <param name="AFieldNames">
+    ///   옮길 필드(<c>;</c> 구분). 이름이 다르면 <c>'받는필드=소스필드'</c>. 비우면 양쪽에 다 있는 데이터 필드
+    ///   — 받는 쪽의 읽기 전용·자동 증가 필드와 중첩 데이터셋은 뺀다.
+    /// </param>
+    /// <returns>넣은 행 수.</returns>
+    function AppendRowsFrom(ASource: TDataSet; const AFieldNames: string = ''): Integer;
+    /// <summary>키가 같은 행은 <c>ASource</c> 의 값으로 고치고, 없으면 새 행으로 넣는다.</summary>
+    /// <remarks>
+    ///   <c>Edit</c>·<c>Append</c>·<c>Post</c> 를 거친다(<see cref="AppendRowsFrom"/>). 값이 모두 같은 행은 건드리지 않아
+    ///   변경 기록에 남지 않는다. 필터 등으로 보이지 않는 행도 찾아 고친다. 소스에 없는 행은 그대로 둔다.
+    ///   한쪽에라도 키가 같은 행이 둘 이상이면 어느 것인지 알 수 없으므로 아무것도 바꾸기 전에 예외가 난다.
+    ///   키에 NULL 이 든 소스 행은 맞는 행이 없는 것으로 본다.
+    /// </remarks>
+    /// <param name="ASource">행을 읽을 데이터셋. 닫혀 있으면 연다.</param>
+    /// <param name="AKeyFields">행을 맞춰 볼 필드(<c>;</c> 구분, <c>'받는필드=소스필드'</c> 가능).</param>
+    /// <param name="AFieldNames">옮길 필드. <see cref="AppendRowsFrom"/> 과 같다.</param>
+    /// <param name="AAppendMissing">키가 같은 행이 없을 때 새 행으로 넣을지. False 면 지나간다.</param>
+    /// <returns>고치거나 넣은 행 수.</returns>
+    function UpdateRowsFrom(ASource: TDataSet; const AKeyFields: string; const AFieldNames: string = '';
+      AAppendMissing: Boolean = True): Integer;
 
     /// <summary>
     ///   전 컬럼(+NULL 비트맵) 물리 벡터의 할당 길이를 현재 행 수(<c>RecordCount</c> 아닌 물리
@@ -6262,14 +6302,15 @@ end;
 procedure TCustomMemoryDataSet.PlaceRow(ARawRowIdx, AOldPlace: Integer);
 begin
   // 사용자 처리기는 다른 행도 달리 볼 수 있고, 상태·범위는 보기 전체에서 정해진다.
-  if not FCursorOpen or (Filtered and Assigned(OnFilterRecord)) or (FStatusFilter <> []) or FRangeActive then
+  if not FCursorOpen or
+     (not FShowAllRows and ((Filtered and Assigned(OnFilterRecord)) or (FStatusFilter <> []) or FRangeActive)) then
   begin
     RebuildView;
     Exit;
   end;
 
-  var LSeen := not FMasterFilterActive or RowMatchesMaster(ARawRowIdx);
-  if LSeen and Filtered and (Trim(Filter) <> '') then
+  var LSeen := FShowAllRows or not FMasterFilterActive or RowMatchesMaster(ARawRowIdx);
+  if LSeen and not FShowAllRows and Filtered and (Trim(Filter) <> '') then
   begin
     var LFilterExpr := TFilterExpr(CreateFilterExpr(Trim(Filter)));
     try
@@ -9307,7 +9348,7 @@ begin
   FVisible.Capacity := FStore.RowCount;
   for var I := 0 to FStore.RowCount - 1 do
   begin
-    if FStatusFilter = [] then
+    if (FStatusFilter = []) or FShowAllRows then
     begin
       if FRowStatus[I] <> susDeleted then
       begin
@@ -9365,7 +9406,7 @@ begin
     Exit;
   end;
 
-  if not Filtered then
+  if not Filtered or FShowAllRows then
   begin
     Exit;
   end;
@@ -10224,6 +10265,410 @@ begin
   end;
 end;
 
+type
+  TCopyFieldPair = record
+    Target: TField;
+    Source: TField;
+  end;
+
+{ 'A;B=C' → 필드 쌍. 비면 양쪽에 다 있는 데이터 필드 }
+function CopyFieldPairs(ATarget, ASource: TDataSet; const ANames: string): TArray<TCopyFieldPair>;
+
+  function Need(ADataSet: TDataSet; const AName: string): TField;
+  begin
+    Result := ADataSet.FindField(AName);
+    if Result = nil then
+    begin
+      raise EDatabaseError.Create(SRes(@SCopyRowsFieldNotFound, [ADataSet.Name, AName]));
+    end;
+  end;
+
+begin
+  Result := nil;
+  var LPair: TCopyFieldPair;
+  if Trim(ANames) <> '' then
+  begin
+    for var LItem in ANames.Split([';', ','], TStringSplitOptions.ExcludeEmpty) do
+    begin
+      var LEqual := Pos('=', LItem);
+      var LTargetName := if LEqual > 0 then Trim(Copy(LItem, 1, LEqual - 1)) else Trim(LItem);
+      LPair.Target := Need(ATarget, LTargetName);
+      LPair.Source := Need(ASource, if LEqual > 0 then Trim(Copy(LItem, LEqual + 1, MaxInt)) else LTargetName);
+      Result := Result + [LPair];
+    end;
+
+    Exit;
+  end;
+
+  for var I := 0 to ATarget.FieldCount - 1 do
+  begin
+    LPair.Target := ATarget.Fields[I];
+    if (LPair.Target.FieldKind <> fkData) or LPair.Target.ReadOnly or (LPair.Target.DataType in [ftAutoInc, ftDataSet]) then
+    begin
+      Continue;
+    end;
+
+    LPair.Source := ASource.FindField(LPair.Target.FieldName);
+    if LPair.Source <> nil then
+    begin
+      Result := Result + [LPair];
+    end;
+  end;
+
+  if Result = nil then
+  begin
+    raise EDatabaseError.Create(SRes(@SCopyRowsNoFields));
+  end;
+end;
+
+function IsNumberField(AField: TField): Boolean;
+begin
+  Result := SchemaTypeClass(AField.DataType) in [tcInteger, tcFloat, tcCurrency, tcBcd];
+end;
+
+{ 수 필드의 값(NULL 이 아님)을 정확한 쪽으로 — 정수, 금액, 그 밖에는 필드가 주는 대로.
+  주의: 금액과 십진수(BCD) 필드의 Value 는 Double 을 거친다. }
+function ExactNumberOf(AField: TField): Variant;
+begin
+  case SchemaTypeClass(AField.DataType) of
+    tcCurrency:
+      Result := AField.AsCurrency;
+    tcFloat:
+      begin
+        var LFloat := AField.AsFloat;
+        Result := LFloat;
+        if Abs(LFloat) < 922337203685477.0 then
+        begin
+          var LAmount := AField.AsCurrency;
+          if CurrToFloat(LAmount) = LFloat then
+          begin
+            Result := LAmount;
+          end;
+        end;
+      end;
+    tcBcd:
+      begin
+        var LText := BcdToStr(AField.AsBCD, TFormatSettings.Invariant);
+        var LWhole: Int64;
+        var LAmount: Currency;
+        var LDot := Pos('.', LText);
+        if TryStrToInt64(LText, LWhole) then
+        begin
+          Result := LWhole;
+        end
+        else
+        if (LDot > 0) and (Length(LText) - LDot <= 4) and TryStrToCurr(LText, LAmount, TFormatSettings.Invariant) then
+        begin
+          Result := LAmount;
+        end
+        else
+        begin
+          Result := AField.Value;
+        end;
+      end;
+  else
+    Result := AField.Value;
+  end;
+end;
+
+function SameFieldValue(ATarget, ASource: TField): Boolean;
+begin
+  if ATarget.IsNull or ASource.IsNull then
+  begin
+    Exit(ATarget.IsNull and ASource.IsNull);
+  end;
+
+  if IsNumberField(ATarget) and IsNumberField(ASource) then
+  begin
+    Exit(CompareNumbers(ExactNumberOf(ATarget), ExactNumberOf(ASource)) = 0);
+  end;
+
+  case SchemaTypeClass(ATarget.DataType) of
+    tcBlob:
+      begin
+        var LTarget := ATarget.AsBytes;
+        var LSource := ASource.AsBytes;
+        Result := (Length(LTarget) = Length(LSource)) and
+          ((LTarget = nil) or CompareMem(@LTarget[0], @LSource[0], Length(LTarget)));
+      end;
+    tcDateTime:
+      Result := ATarget.AsDateTime = ASource.AsDateTime;
+    tcBoolean:
+      Result := ATarget.AsBoolean = ASource.AsBoolean;
+  else
+    Result := ATarget.AsString = ASource.AsString;
+  end;
+end;
+
+{ 고친 것이 있으면 True. 값이 그대로 담기지 않으면 예외 }
+function CopyFieldValue(ATarget, ASource: TField): Boolean;
+begin
+  Result := not SameFieldValue(ATarget, ASource);
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  if ASource.IsNull then
+  begin
+    ATarget.Clear;
+    Exit;
+  end;
+
+  var LClass := SchemaTypeClass(ATarget.DataType);
+  if (LClass = tcString) and (ATarget.Size > 0) and (Length(ASource.AsString) > ATarget.Size) then
+  begin
+    raise EDatabaseError.Create(SRes(@SCopyRowsValueLost, [ATarget.FieldName, ASource.AsString]));
+  end;
+
+  case LClass of
+    tcBlob:
+      ATarget.AsBytes := ASource.AsBytes;
+    tcBcd:
+      ATarget.AsBCD := ASource.AsBCD;
+    tcString, tcMemo:
+      ATarget.AsString := ASource.AsString;
+  else
+    var LValue: Variant := if IsNumberField(ASource) then ExactNumberOf(ASource) else ASource.Value;
+    if (LClass in [tcFloat, tcCurrency]) and (VarType(LValue) = varCurrency) then
+    begin
+      ATarget.AsCurrency := TVarData(LValue).VCurrency;
+    end
+    else
+    begin
+      ATarget.Value := LValue;
+    end;
+  end;
+
+  if IsNumberField(ATarget) and IsNumberField(ASource) and not SameFieldValue(ATarget, ASource) then
+  begin
+    raise EDatabaseError.Create(SRes(@SCopyRowsValueLost, [ATarget.FieldName, ASource.AsString]));
+  end;
+end;
+
+{ 소스 행의 키를 받는 쪽 타입으로 — NULL 이 있으면 '' }
+function CopyKeyText(const AKeys: TArray<TCopyFieldPair>; AFromSource: Boolean): string;
+begin
+  Result := '';
+  for var LKey in AKeys do
+  begin
+    var LField := if AFromSource then LKey.Source else LKey.Target;
+    if LField.IsNull then
+    begin
+      Exit('');
+    end;
+
+    var LClass := SchemaTypeClass(LKey.Target.DataType);
+    var LValue: Variant := if (LClass = tcBcd) and (SchemaTypeClass(LField.DataType) = tcBcd) then
+        BcdToStr(LField.AsBCD, TFormatSettings.Invariant)
+      else
+      if IsNumberField(LField) then
+        ExactNumberOf(LField)
+      else
+        LField.Value;
+    if (LClass = tcInteger) and (LField = LKey.Source) and (CompareNumbers(VarAsType(LValue, varInt64), LValue) <> 0) then
+    begin
+      LClass := tcBcd;   // 1.5 는 1 도 2 도 아니다
+    end;
+
+    var LText := KeyValueText(LValue, LClass, False);
+    Result := Result + IntToStr(Length(LText)) + ':' + LText;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.CheckCopySource(ASource: TDataSet);
+begin
+  // 클론은 같은 행을 본다 — 넣는 대로 소스가 늘어 끝나지 않는다.
+  if (ASource = nil) or (ASource = Self) or
+     ((ASource is TCustomMemoryDataSet) and (TCustomMemoryDataSet(ASource).UniqueHost = UniqueHost)) then
+  begin
+    raise EDatabaseError.Create(SRes(@SCopyRowsSourceInvalid));
+  end;
+
+  CheckActive;
+  CheckBrowseMode;
+  if not ASource.Active then
+  begin
+    ASource.Open;
+  end;
+
+  ASource.CheckBrowseMode;
+end;
+
+procedure TCustomMemoryDataSet.CopyRowsWork(ASource: TDataSet; const AWork: TProc);
+begin
+  DisableControls;
+  ASource.DisableControls;
+  try
+    var LSourcePlace := ASource.GetBookmark;
+    var LRawIdx := if (RecNo >= 1) and (RecNo <= FVisible.Count) then FVisible[RecNo - 1] else -1;
+    FShowAllRows := True;
+    try
+      RebuildView;
+      AWork();
+    finally
+      if State in dsEditModes then
+      begin
+        Cancel;
+      end;
+
+      FShowAllRows := False;
+      RebuildView;
+      var LPlace := FindVisible(LRawIdx);
+      if LPlace >= 0 then
+      begin
+        FCurrentRecord := LPlace;
+        Resync([]);
+      end
+      else
+      begin
+        First;
+      end;
+
+      if ASource.BookmarkValid(LSourcePlace) then
+      begin
+        ASource.GotoBookmark(LSourcePlace);
+      end;
+
+      ASource.FreeBookmark(LSourcePlace);
+    end;
+  finally
+    ASource.EnableControls;
+    EnableControls;
+  end;
+
+  NotifyClones;
+end;
+
+function TCustomMemoryDataSet.AppendRowsFrom(ASource: TDataSet; const AFieldNames: string): Integer;
+begin
+  CheckCopySource(ASource);
+  var LFields := CopyFieldPairs(Self, ASource, AFieldNames);
+  var LCount := 0;
+  CopyRowsWork(ASource,
+    procedure
+    begin
+      ASource.First;
+      while not ASource.Eof do
+      begin
+        Append;
+        for var LPair in LFields do
+        begin
+          CopyFieldValue(LPair.Target, LPair.Source);
+        end;
+
+        Post;
+        Inc(LCount);
+        ASource.Next;
+      end;
+    end);
+  Result := LCount;
+end;
+
+function TCustomMemoryDataSet.UpdateRowsFrom(ASource: TDataSet; const AKeyFields, AFieldNames: string; AAppendMissing: Boolean): Integer;
+begin
+  CheckCopySource(ASource);
+  if Trim(AKeyFields) = '' then
+  begin
+    raise EDatabaseError.Create(SRes(@SCopyRowsKeyNeeded));
+  end;
+
+  var LKeys := CopyFieldPairs(Self, ASource, AKeyFields);
+  var LFields := CopyFieldPairs(Self, ASource, AFieldNames);
+  var LRows := TDictionary<string, Integer>.Create;    // 키 → raw 행, -1 이면 둘 이상
+  var LSeen := TDictionary<string, Boolean>.Create;    // 소스에서 본 키
+  var LCount := 0;
+  try
+    CopyRowsWork(ASource,
+      procedure
+      begin
+        First;
+        while not Eof do
+        begin
+          var LKeyText := CopyKeyText(LKeys, False);
+          if LKeyText <> '' then
+          begin
+            LRows.AddOrSetValue(LKeyText, if LRows.ContainsKey(LKeyText) then -1 else FVisible[RecNo - 1]);
+          end;
+
+          Next;
+        end;
+
+        // 바꾸기 전에 모두 살핀다.
+        ASource.First;
+        while not ASource.Eof do
+        begin
+          var LKeyText := CopyKeyText(LKeys, True);
+          if LKeyText <> '' then
+          begin
+            var LRow := 0;
+            var LTwice := LRows.TryGetValue(LKeyText, LRow) and (LRow < 0);
+            if LTwice or LSeen.ContainsKey(LKeyText) then
+            begin
+              var LText := '';
+              for var LKey in LKeys do
+              begin
+                LText := LText + (if LText = '' then '' else ', ') + LKey.Target.FieldName + ' = ' + LKey.Source.AsString;
+              end;
+
+              raise EDatabaseError.Create(SRes(@SCopyRowsKeyAmbiguous, [if LTwice then Name else ASource.Name, LText]));
+            end;
+
+            LSeen.Add(LKeyText, True);
+          end;
+
+          ASource.Next;
+        end;
+
+        ASource.First;
+        while not ASource.Eof do
+        begin
+          var LRow := -1;
+          if LRows.TryGetValue(CopyKeyText(LKeys, True), LRow) then
+          begin
+            RecNo := FindVisible(LRow) + 1;
+            var LDiffers := False;
+            for var LPair in LFields do
+            begin
+              LDiffers := LDiffers or not SameFieldValue(LPair.Target, LPair.Source);
+            end;
+
+            if LDiffers then
+            begin
+              Edit;
+              for var LPair in LFields do
+              begin
+                CopyFieldValue(LPair.Target, LPair.Source);
+              end;
+
+              Post;
+              Inc(LCount);
+            end;
+          end
+          else
+          if AAppendMissing then
+          begin
+            Append;
+            for var LPair in LKeys + LFields do
+            begin
+              CopyFieldValue(LPair.Target, LPair.Source);
+            end;
+
+            Post;
+            Inc(LCount);
+          end;
+
+          ASource.Next;
+        end;
+      end);
+  finally
+    LSeen.Free;
+    LRows.Free;
+  end;
+
+  Result := LCount;
+end;
+
 procedure TCustomMemoryDataSet.SetIndexDefs(const AValue: TIndexDefs);
 begin
   var LBefore := TIndexDefs.Create(nil);
@@ -10401,7 +10846,7 @@ end;
 
 procedure TCustomMemoryDataSet.ApplyRange;
 begin
-  if not FRangeActive then
+  if not FRangeActive or FShowAllRows then
   begin
     Exit;
   end;
@@ -10553,7 +10998,7 @@ end;
 
 procedure TCustomMemoryDataSet.ApplyMasterFilter;
 begin
-  if not FMasterFilterActive or (Length(FMasterFieldIdx) = 0) then
+  if not FMasterFilterActive or (Length(FMasterFieldIdx) = 0) or FShowAllRows then
   begin
     Exit;
   end;

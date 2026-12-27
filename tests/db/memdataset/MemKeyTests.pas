@@ -78,6 +78,30 @@ type
     procedure ManyRows_AreFast;
   end;
 
+  TMemCopyTests = class(TMemDataSetTestCase)
+  private
+    FSource: TMemoryDataSet;
+    function Names: string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure Append_IsLikeTyping;
+    procedure Append_OtherNames;
+    procedure Append_SourceFilterAndPlaces;
+    procedure Append_WrongUse;
+    procedure Append_ValueThatDoesNotFit;
+    procedure Append_ExactAmounts;
+    procedure Append_StopsAtTheUniqueIndex;
+    procedure Append_ManyRows;
+    procedure Update_ChangesAndAppends;
+    procedure Update_OnlyExisting;
+    procedure Update_SameValuesAreLeftAlone;
+    procedure Update_HiddenRows;
+    procedure Update_AmbiguousChangesNothing;
+    procedure Update_NullKey;
+  end;
+
   TMemEmptyTests = class(TMemDataSetTestCase)
   published
     procedure Empty_KeepsTheRest;
@@ -849,7 +873,206 @@ begin
   Chk.IsTrue(TThread.GetTickCount64 - Started < 5000, IntToStr(TThread.GetTickCount64 - Started) + ' ms');
 end;
 
+{ TMemCopyTests }
+
+procedure TMemCopyTests.SetUp;
+begin
+  inherited;
+  FSource := TMemoryDataSet.Create(nil);
+  FSource.Name := 'Source';
+  FSource.AddField('Name', ftWideString, 50);
+  FSource.AddField('Id', ftLargeint);
+  FSource.AddField('Price', ftFmtBCD, 8);
+  FSource.Open;
+  FSource.AppendRow(['two', 2, '20.5']);
+  FSource.AppendRow(['five', 5, '50']);
+  FSource.First;
+end;
+
+procedure TMemCopyTests.TearDown;
+begin
+  FreeAndNil(FSource);
+  inherited;
+end;
+
+function TMemCopyTests.Names: string;
+begin
+  Result := '';
+  FTable.First;
+  while not FTable.Eof do
+  begin
+    Result := Result + FTable.FieldByName('Id').AsString + FTable.FieldByName('Name').AsString + ' ';
+    FTable.Next;
+  end;
+end;
+
+procedure TMemCopyTests.Append_IsLikeTyping;
+begin
+  Fill;
+  FTable.AddField('No', ftAutoInc);
+  Chk.AreEqual(2, FTable.AppendRowsFrom(FSource));
+  Chk.AreEqual(2, FTable.ChangeCount);
+  Chk.AreEqual('3cherry 1Apple 2banana 4 2two 5five ', Names);
+  FTable.Last;
+  Chk.IsTrue(FTable.FieldByName('Amount').IsNull);
+  Chk.IsTrue(FTable.FieldByName('No').AsInteger > 0);
+end;
+
+procedure TMemCopyTests.Append_OtherNames;
+begin
+  Chk.AreEqual(2, FTable.AppendRowsFrom(FSource, 'Id; Amount = Price'));
+  FTable.First;
+  Chk.IsTrue(FTable.FieldByName('Name').IsNull);
+  Chk.IsTrue(FTable.FieldByName('Amount').AsCurrency = 20.5);
+end;
+
+procedure TMemCopyTests.Append_SourceFilterAndPlaces;
+begin
+  Fill;
+  FTable.Next;
+  FTable.Filter := 'Id < 5';
+  FTable.Filtered := True;
+  FTable.Locate('Id', 2, []);
+  FSource.Last;
+  FSource.Filter := 'Id = 5';
+  FSource.Filtered := True;
+  Chk.AreEqual(1, FTable.AppendRowsFrom(FSource));
+  Chk.AreEqual(2, FTable.FieldByName('Id').AsInteger);
+  Chk.AreEqual(5, FSource.FieldByName('Id').AsInteger);
+  Chk.AreEqual('3,1,2,4', Ids);
+  FTable.Filtered := False;
+  Chk.AreEqual('3,1,2,4,5', Ids);
+end;
+
+procedure TMemCopyTests.Append_WrongUse;
+begin
+  Fill;
+  Chk.WillRaise(procedure begin FTable.AppendRowsFrom(nil); end, EDatabaseError);
+  Chk.WillRaise(procedure begin FTable.AppendRowsFrom(FTable); end, EDatabaseError);
+  Chk.WillRaise(procedure begin FTable.AppendRowsFrom(FSource, 'Id;Nothing'); end, EDatabaseError);
+  Chk.WillRaise(procedure begin FTable.UpdateRowsFrom(FSource, ''); end, EDatabaseError);
+  var Clone := FTable.CloneCursor;
+  try
+    Chk.WillRaise(procedure begin FTable.AppendRowsFrom(Clone); end, EDatabaseError);
+  finally
+    Clone.Free;
+  end;
+
+  Chk.AreEqual(4, FTable.RecordCount);
+end;
+
+procedure TMemCopyTests.Append_ValueThatDoesNotFit;
+begin
+  FSource.EmptyTable;
+  FSource.AppendRow([StringOfChar('x', 21), 1, Null]);
+  Chk.WillRaise(procedure begin FTable.AppendRowsFrom(FSource); end, EDatabaseError, 'text');
+  Chk.WillRaise(procedure begin FTable.AppendRowsFrom(FSource, 'Name'); end, EDatabaseError, 'text again');
+  Chk.IsTrue(FTable.State = dsBrowse);
+  Chk.AreEqual(0, FTable.RecordCount);
+  FSource.EmptyTable;
+  FSource.AppendRow(['a', 1, '1.5']);
+  Chk.WillRaise(procedure begin FTable.AppendRowsFrom(FSource, 'Big=Price'); end, EDatabaseError, 'decimals');
+  FSource.EmptyTable;
+  FSource.AppendRow(['a', 1, '1.00001']);
+  Chk.WillRaise(procedure begin FTable.AppendRowsFrom(FSource, 'Amount=Price'); end, EDatabaseError, 'fifth decimal');
+end;
+
+procedure TMemCopyTests.Append_ExactAmounts;
+begin
+  FSource.EmptyTable;
+  FSource.AppendRow(['a', 9007199254740993, '900719925474099.2501']);
+  FTable.AppendRowsFrom(FSource, 'Name;Big=Id;Amount=Price');
+  FTable.First;
+  Chk.IsTrue(FTable.FieldByName('Big').AsLargeInt = 9007199254740993);
+  Chk.IsTrue(FTable.FieldByName('Amount').AsCurrency = StrToCurr('900719925474099.2501', TFormatSettings.Invariant));
+end;
+
+procedure TMemCopyTests.Append_StopsAtTheUniqueIndex;
+begin
+  Fill;
+  FTable.AddIndex('ByKey', 'Id', [ixUnique]);
+  Chk.WillRaise(procedure begin FTable.AppendRowsFrom(FSource); end, EDuplicateKey);
+  Chk.IsTrue(FTable.State = dsBrowse);
+  Chk.AreEqual('3,1,2,4', Ids);
+end;
+
+procedure TMemCopyTests.Append_ManyRows;
+begin
+  FSource.EmptyTable;
+  FSource.LogChanges := False;
+  for var I := 1 to 20000 do
+    FSource.AppendRow(['n', I, Null]);
+
+  FTable.Filter := 'Id > 10';
+  FTable.Filtered := True;
+  var Started := TThread.GetTickCount64;
+  Chk.AreEqual(20000, FTable.AppendRowsFrom(FSource));
+  Chk.AreEqual(0, FTable.UpdateRowsFrom(FSource, 'Id'));
+  Chk.AreEqual(19990, FTable.RecordCount);
+  Chk.IsTrue(TThread.GetTickCount64 - Started < 5000, IntToStr(TThread.GetTickCount64 - Started) + ' ms');
+end;
+
+procedure TMemCopyTests.Update_ChangesAndAppends;
+begin
+  Fill;
+  Chk.AreEqual(2, FTable.UpdateRowsFrom(FSource, 'Id', 'Name'));
+  Chk.AreEqual('3cherry 1Apple 2two 4 5five ', Names);
+  Chk.AreEqual(2, FTable.ChangeCount);
+  FTable.Locate('Id', 2, []);
+  Chk.IsTrue(FTable.FieldByName('Amount').AsCurrency = 20, 'what is not copied stays');
+end;
+
+procedure TMemCopyTests.Update_OnlyExisting;
+begin
+  Fill;
+  Chk.AreEqual(1, FTable.UpdateRowsFrom(FSource, 'Id', '', False));
+  Chk.AreEqual('3cherry 1Apple 2two 4 ', Names);
+end;
+
+procedure TMemCopyTests.Update_SameValuesAreLeftAlone;
+begin
+  Fill;
+  FTable.UpdateRowsFrom(FSource, 'Id');
+  FTable.MergeChangeLog;
+  Chk.AreEqual(0, FTable.UpdateRowsFrom(FSource, 'Id'));
+  Chk.AreEqual(0, FTable.ChangeCount);
+end;
+
+procedure TMemCopyTests.Update_HiddenRows;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Name';
+  FTable.Filter := 'Id <> 2';
+  FTable.Filtered := True;
+  Chk.AreEqual(2, FTable.UpdateRowsFrom(FSource, 'Id'));
+  Chk.AreEqual(4, FTable.RecordCount);
+  FTable.Filtered := False;
+  Chk.AreEqual('4 1Apple 3cherry 5five 2two ', Names);
+end;
+
+procedure TMemCopyTests.Update_AmbiguousChangesNothing;
+begin
+  Fill;
+  Add(5, 'one', 0);
+  Add(5, 'another', 0);
+  Chk.WillRaise(procedure begin FTable.UpdateRowsFrom(FSource, 'Id'); end, EDatabaseError, 'target');
+  Chk.AreEqual(0, FTable.ChangeCount);
+  FTable.EmptyTable;
+  FSource.AppendRow(['twice', 2, Null]);
+  Chk.WillRaise(procedure begin FTable.UpdateRowsFrom(FSource, 'Id'); end, EDatabaseError, 'source');
+  Chk.AreEqual(0, FTable.RecordCount);
+end;
+
+procedure TMemCopyTests.Update_NullKey;
+begin
+  Fill;
+  FSource.EmptyTable;
+  FSource.AppendRow([Null, 7, Null]);
+  Chk.AreEqual(1, FTable.UpdateRowsFrom(FSource, 'Name'));
+  Chk.AreEqual('3,1,2,4,7', Ids);
+end;
+
 initialization
-  RegisterTests([TMemUniqueTests, TMemKeyTests, TMemEmptyTests]);
+  RegisterTests([TMemCopyTests, TMemUniqueTests, TMemKeyTests, TMemEmptyTests]);
 
 end.
