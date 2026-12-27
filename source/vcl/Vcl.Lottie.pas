@@ -215,8 +215,6 @@ type
   [ComponentPlatforms(pfidWindows)]
   TLottieButton = class(TLottieControl, IAccessibleControl)
   strict private
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FCaption: string;
     FColor: TColor;
     FFocusedNow: Boolean;
     FHoverColor: TColor;
@@ -1268,7 +1266,7 @@ begin
   InflateRect(LAnimR, -LPad, -LPad);
 
   var LCapH := 0;
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     LCapH := MulDiv(20, CurrentPPI, 96);
     LAnimR.Bottom := LAnimR.Bottom - LCapH;
@@ -1280,10 +1278,10 @@ begin
   end;
 
   { 캡션 }
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     var LCapR := Rect(LBox.Left, LBox.Bottom - LCapH - LPad div 2, LBox.Right, LBox.Bottom - LPad div 2);
-    D2D.DrawTextRect(LCapR, FCaption, taCenter, Font.Color);
+    D2D.DrawTextRect(LCapR, Caption, taCenter, Font.Color);
   end;
 
   { 테두리 — base Border(표시/색/모양/모서리 + 스타일시트·테마 캐스케이드) }
@@ -1306,7 +1304,6 @@ procedure TLottieButton.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -1335,7 +1332,7 @@ end;
 
 function TLottieButton.UIAName: string;
 begin
-  Result := UIACaptionName(FCaption);
+  Result := UIACaptionName(Caption);
   if Result = '' then
   begin
     Result := Hint;

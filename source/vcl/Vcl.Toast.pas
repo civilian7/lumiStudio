@@ -290,6 +290,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
+  System.DialogOwner,
   Winapi.ShellAPI,
   Vcl.Controls,
   Vcl.Style,
@@ -624,7 +625,7 @@ begin
 
   if LOnUrl then
   begin
-    ShellExecute(0, 'open', PChar(LUrl), nil, nil, SW_SHOWNORMAL);
+    ShellExecute(OwnerForDialog, 'open', PChar(LUrl), nil, nil, SW_SHOWNORMAL);
     Exit;
   end;
 

@@ -129,8 +129,6 @@ type
     FRolling: Boolean;
     FSeamColor: TColor;
     FTarget: TArray<Char>;
-    { 주의: <c>Text</c> 의 캐시 — 주인은 <c>TControl.Text</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FText: string;
     FTileGap: Integer;
     FTileHeight: Integer;
     FTileWidth: Integer;
@@ -638,7 +636,7 @@ begin
     Exit;
   end;
 
-  Result := FText;
+  Result := Text;
   if FDigits > 0 then
   begin
     if Length(Result) > FDigits then
@@ -848,7 +846,6 @@ procedure TFlapDisplay.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FText := Text;
   var LUIANew := UIAValue;
   NotifyUIAProperty(UIA_ValueValuePropertyId, FUIAValueLast, LUIANew);
   FUIAValueLast := LUIANew;

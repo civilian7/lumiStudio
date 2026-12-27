@@ -410,6 +410,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.DialogOwner,
   System.IOUtils,
   System.UITypes,
   System.ZLib,
@@ -3925,7 +3926,7 @@ begin
     if LStack <> '' then
       LMsg := LMsg + #13#10#13#10 + 'Call Stack:' + #13#10 + LStack;
 
-    MessageBoxW(0, PWideChar(LMsg), 'Error', MB_OK or MB_ICONERROR or MB_TOPMOST);
+    MessageBoxW(OwnerForDialog, PWideChar(LMsg), 'Error', MB_OK or MB_ICONERROR or MB_TOPMOST);
   end;
 end;
 

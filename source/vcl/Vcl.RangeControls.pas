@@ -336,8 +336,6 @@ type
     FTrackHeight: Integer;    // 96DPI 논리 px
 
     { 장식(제목·현재값·±버튼·눈금) — TRangeSlider 와 같은 어휘. Vcl.SliderDecor 가 렌더한다. }
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FCaption: string;
     FCaptionPos: TSliderCaptionPos;
     FLabelMode: TSliderLabelMode;
     FShowFullTrack: Boolean;
@@ -1767,7 +1765,7 @@ end;
 function TSlider.DecorParams: TSliderDecorParams;
 begin
   Result := Default(TSliderDecorParams);
-  Result.Caption := FCaption;
+  Result.Caption := Caption;
   Result.CaptionPos := FCaptionPos;
   Result.ShowValue := FShowValue;
   Result.ValueText := ValueText;
@@ -1829,7 +1827,6 @@ procedure TSlider.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   RepaintSlider;
 end;
 

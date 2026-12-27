@@ -92,8 +92,6 @@ type
   [ComponentPlatforms(pfidWindows)]
   TDivider = class(TGraphicControl, IAccessibleControl)
   private
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
-    FCaption: string;
     FLine: TDividerLine;
     FCaptionAlign: TDividerCaptionAlign;
     FOrientation: TDividerOrientation;
@@ -435,7 +433,7 @@ begin
 
   var LY := Height div 2;
 
-  if FCaption = '' then
+  if Caption = '' then
   begin
     if LLineDraw then
     begin
@@ -449,7 +447,7 @@ begin
   { 캡션이 있으면 선을 캡션 좌우로 분리해서 그린다. }
   D2D.SetFont(Font.Name, Font.Size);
   StyleApplyFont(LStyle);
-  var LTextW := D2D.TextWidth(FCaption);
+  var LTextW := D2D.TextWidth(Caption);
 
   var LTextX: Integer;
   case FCaptionAlign of
@@ -477,7 +475,7 @@ begin
   var LTextCol := StyleTextColor(LStyle, Theme('text.secondary'), LTextDraw);
   if LTextDraw then
   begin
-    D2D.DrawTextRect(Rect(LTextX, 0, LTextX + LTextW, Height), FCaption,
+    D2D.DrawTextRect(Rect(LTextX, 0, LTextX + LTextW, Height), Caption,
       taLeftJustify, LTextCol, 1.0, 0);
   end;
 
@@ -494,7 +492,6 @@ procedure TDivider.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -519,7 +516,7 @@ end;
 function TDivider.UIARole: TUIARole;
 begin
   // 캡션이 있으면 섹션 제목처럼 읽혀야 하므로 텍스트.
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     Result := urText;
   end
@@ -534,7 +531,7 @@ end;
 
 function TDivider.UIAName: string;
 begin
-  Result := UIACaptionName(FCaption);
+  Result := UIACaptionName(Caption);
 
   if Result = '' then
   begin
@@ -549,7 +546,7 @@ end;
 
 function TDivider.UIAValue: string;
 begin
-  Result := FCaption;
+  Result := Caption;
 end;
 
 function TDivider.UIAPatterns: TUIAPatterns;
