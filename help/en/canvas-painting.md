@@ -25,6 +25,7 @@ A control that does not use `Canvas` is not slower for it. In a new control `D2D
 The two lie over each other in the order they are written: Direct2D, then `Canvas`, then Direct2D again. Two things to keep to:
 
 - Read `Canvas.Handle` each time you use it. What is drawn after Direct2D on a handle kept in a variable goes on the picture at the next use of `Canvas`, or at the end of `Paint`.
+- To measure text, `Canvas.Handle` may be given another device context for a while and then 0. 0 means "none given": the next use of `Canvas` draws on the control. `Paint` always begins drawing on the control.
 - Read `PaintTarget` again too, once `Canvas` has drawn.
 
 To open a `TD2DCanvas` of your own on the same frame, write `BeginDraw(Canvas, ...)` and not `BeginDraw(Canvas.Handle, ...)`. It does not read the handle, so the screen is not read back.

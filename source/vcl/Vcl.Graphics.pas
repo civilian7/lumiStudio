@@ -1,4 +1,4 @@
-unit Vcl.Graphics;
+﻿unit Vcl.Graphics;
 
 { The graphic types SC is written around, for MoonCompiler (FPC). Not a VCL:
   SC's controls draw with Direct2D; these are the data and raster types its
@@ -264,12 +264,21 @@ type
     procedure Prepare(ACanvas: TCanvas); virtual; abstract;
     { before ACanvas puts its font, brush and pen on the device context, which others may share }
     procedure Take(ACanvas: TCanvas); virtual; abstract;
+    { ACanvas comes back to its own device context after another one (Handle := 0): as a new one }
+    procedure Renew(ACanvas: TCanvas); virtual; abstract;
+  end;
+
+  { what a canvas was on before TCanvas.BeginContext }
+  TCanvasContext = record
+    Handle: HDC;
+    OwnContext: HDC;
   end;
 
   { a GDI device context with Delphi's drawing methods }
   TCanvas = class(TPersistent)
   private
     FHandle: HDC;
+    FOwnContext: HDC;
     FGround: TCanvasGround;
     FFont: TFont;
     FBrush: TBrush;
@@ -285,6 +294,9 @@ type
     FOnChange: TNotifyEvent;
     function GetHandle: HDC;
     procedure SetHandle(AValue: HDC);
+    procedure SetOwnContext(AValue: HDC);
+    { CreateHandle, or the canvas's own device context again }
+    procedure NeedContext;
     procedure ObjectChanged(Sender: TObject);
     procedure SetFont(AValue: TFont);
     procedure SetBrush(AValue: TBrush);
@@ -312,6 +324,14 @@ type
     { the same, Ground being ready: to draw on or to read from }
     function DrawnContext: HDC;
     property Ground: TCanvasGround read FGround write FGround;
+    { Handle, for who made the canvas: also what it is on again after a program gave it another device context and then
+      0 ("none given") }
+    property OwnContext: HDC read FOwnContext write SetOwnContext;
+    { the canvas has no device context of its own any more; one a program gave it stays }
+    procedure LoseContext;
+    { the canvas draws on ADC until EndContext, also after a Handle := 0 in between }
+    function BeginContext(ADC: HDC): TCanvasContext;
+    procedure EndContext(const ABefore: TCanvasContext);
     { something was drawn (Delphi): a bitmap tells who holds it, through its own OnChange }
     procedure Changed; virtual;
   public
@@ -1474,17 +1494,53 @@ procedure TCanvas.CreateHandle;
 begin
 end;
 
+procedure TCanvas.SetOwnContext(AValue: HDC);
+begin
+  FOwnContext := AValue;
+  SetHandle(AValue);
+end;
+
+procedure TCanvas.LoseContext;
+begin
+  FOwnContext := 0;
+end;
+
+function TCanvas.BeginContext(ADC: HDC): TCanvasContext;
+begin
+  Result.Handle := FHandle;
+  Result.OwnContext := FOwnContext;
+  OwnContext := ADC;
+end;
+
+procedure TCanvas.EndContext(const ABefore: TCanvasContext);
+begin
+  FOwnContext := ABefore.OwnContext;
+  SetHandle(ABefore.Handle);
+end;
+
+procedure TCanvas.NeedContext;
+begin
+  if FHandle <> 0 then
+    Exit;
+  if FOwnContext = 0 then
+  begin
+    CreateHandle;
+    Exit;
+  end;
+  FHandle := FOwnContext;
+  if Assigned(FGround) then
+    FGround.Renew(Self);
+end;
+
 function TCanvas.DeviceContext: HDC;
 begin
-  if FHandle = 0 then
-    CreateHandle;
+  NeedContext;
   Result := FHandle;
 end;
 
 function TCanvas.DrawnContext: HDC;
 begin
-  if FHandle = 0 then
-    CreateHandle;
+  NeedContext;
   if Assigned(FGround) then
     FGround.Prepare(Self);
   Result := DeviceContext;
@@ -1531,8 +1587,7 @@ end;
 procedure TCanvas.RequiredState;
 begin
   { making the device context may bring a ground }
-  if FHandle = 0 then
-    CreateHandle;
+  NeedContext;
   if Assigned(FGround) then
     FGround.Prepare(Self);
   SelectObjects;
@@ -1547,8 +1602,7 @@ const
 var
   LogFont: TLogFontW;
 begin
-  if FHandle = 0 then
-    CreateHandle;
+  NeedContext;
   if Assigned(FGround) then
     FGround.Take(Self);
   if FHandle = 0 then
@@ -2041,7 +2095,7 @@ begin
   if FDC <> 0 then
   begin
     if Assigned(FCanvas) then
-      FCanvas.Handle := 0;
+      FCanvas.OwnContext := 0;
     SelectObject(FDC, FOldBitmap);
     DeleteDC(FDC);
     FDC := 0;
@@ -2098,7 +2152,7 @@ begin
   if OldDIB <> 0 then
     DeleteObject(OldDIB);
   if Assigned(FCanvas) then
-    FCanvas.Handle := FDC;
+    FCanvas.OwnContext := FDC;
   { not every change of the format tells it with Changed }
   RenewBrushes;
 end;
@@ -2108,7 +2162,7 @@ begin
   if not Assigned(FCanvas) then
   begin
     FCanvas := TCanvas.Create;
-    FCanvas.Handle := FDC;
+    FCanvas.OwnContext := FDC;
     { drawing on it changes the bitmap: a TPicture that holds it, and the control that shows that, hear of it }
     FCanvas.OnChange := Changed;
   end;
@@ -2280,7 +2334,7 @@ begin
   if FDC <> 0 then
   begin
     if Assigned(FCanvas) then
-      FCanvas.Handle := 0;
+      FCanvas.OwnContext := 0;
     SelectObject(FDC, FOldBitmap);
     DeleteDC(FDC);
     FDC := 0;
@@ -2321,7 +2375,7 @@ begin
       FDC := CreateCompatibleDC(0);
       FOldBitmap := SelectObject(FDC, FDIB);
       if Assigned(FCanvas) then
-        FCanvas.Handle := FDC;
+        FCanvas.OwnContext := FDC;
     end
     else
     begin

@@ -687,10 +687,11 @@ begin
   RestoreIme;
   if Assigned(FCanvas) then
   begin
+    { not Handle: a program may have left another one there }
+    var DC := FCanvasGround.Context;
+    TDrawnCanvas(FCanvas).OwnContext := 0;
     FreeAndNil(FCanvasGround);
     TDrawnCanvas(FCanvas).Ground := nil;
-    var DC := TDrawnCanvas(FCanvas).DeviceContext;
-    FCanvas.Handle := 0;
     DeleteDC(DC);
     FreeAndNil(FCanvas);
   end;
@@ -711,7 +712,7 @@ begin
   begin
     FCanvas := Vcl.Graphics.TCanvas.Create;
     var DC := CreateCompatibleDC(0);
-    FCanvas.Handle := DC;
+    TDrawnCanvas(FCanvas).OwnContext := DC;
     FCanvas.Font.Assign(FFont);
     FCanvasGround := TControlGround.Create(Self, DC);
     TDrawnCanvas(FCanvas).Ground := FCanvasGround;
@@ -1413,8 +1414,11 @@ begin
   var OuterFrame := Vcl.Graphics.PaintFrameNow(OuterDC);
   FPaintTarget := Target;
   { the control's Canvas.Handle stands for this frame while it paints }
-  var FrameDC := TDrawnCanvas(GetCanvas).DeviceContext;
+  GetCanvas;
+  var FrameDC := FCanvasGround.Context;
   Vcl.Graphics.SetPaintFrame(FrameDC, Target);
+  { as in Delphi Paint begins on the painting's device context, whatever Handle was set to before, and leaves none }
+  var ContextBefore := TDrawnCanvas(FCanvas).BeginContext(FrameDC);
   { and what is drawn on it goes onto the frame }
   var OuterPainting: TPaintingFrame;
   FCanvasGround.BeginFrame(Target, Moved, inherited Width, inherited Height, CanvasOpacity, OuterPainting);
@@ -1422,6 +1426,9 @@ begin
     PaintWindow(0);
   finally
     FCanvasGround.EndFrame(OuterPainting);
+    TDrawnCanvas(FCanvas).EndContext(ContextBefore);
+    if OuterPaint = nil then
+      FCanvas.Handle := 0;
     Vcl.Graphics.SetPaintFrame(OuterDC, OuterFrame);
     FPaintTarget := OuterPaint;
     Target.PopAxisAlignedClip;
@@ -1734,12 +1741,11 @@ begin
   end;
 
   var PaintCanvas := GetCanvas;
-  var OldDC := TDrawnCanvas(PaintCanvas).DeviceContext;
-  PaintCanvas.Handle := DC;
+  var ContextBefore := TDrawnCanvas(PaintCanvas).BeginContext(DC);
   try
     Paint;
   finally
-    PaintCanvas.Handle := OldDC;
+    TDrawnCanvas(PaintCanvas).EndContext(ContextBefore);
   end;
 end;
 
@@ -1795,8 +1801,7 @@ begin
   var OldBitmap := SelectObject(MemoryDC, Dib);
   try
     var PaintCanvas := GetCanvas;
-    var OldDC := TDrawnCanvas(PaintCanvas).DeviceContext;
-    PaintCanvas.Handle := MemoryDC;
+    var ContextBefore := TDrawnCanvas(PaintCanvas).BeginContext(MemoryDC);
     try
 {$IFNDEF CONTROL_SURFACE_FORM}
       FPaintDC := MemoryDC;
@@ -1811,7 +1816,7 @@ begin
 {$IFNDEF CONTROL_SURFACE_FORM}
       FPaintDC := 0;
 {$ENDIF}
-      PaintCanvas.Handle := OldDC;
+      TDrawnCanvas(PaintCanvas).EndContext(ContextBefore);
     end;
     GdiFlush;
     { GDI leaves the alpha byte 0: the bitmap ignores it }

@@ -3962,7 +3962,6 @@ begin
 
   var Bits: array[Boolean] of PCardinal := [nil, nil];
   var Pictures: array[Boolean] of HBITMAP := [0, 0];
-  var FrameDC := TDrawnCanvas(ACanvas).DeviceContext;
   try
     for var OnWhite := False to ATransparent do
     begin
@@ -3983,11 +3982,11 @@ begin
       Transform.eDy := -ARect.Top * Scale;
       SetWorldTransform(MemoryDC, Transform);
 
-      ACanvas.Handle := MemoryDC;
+      var ContextBefore := TDrawnCanvas(ACanvas).BeginContext(MemoryDC);
       try
         ADraw();
       finally
-        ACanvas.Handle := FrameDC;
+        TDrawnCanvas(ACanvas).EndContext(ContextBefore);
         GdiFlush;
         SelectObject(MemoryDC, Before);
         DeleteDC(MemoryDC);

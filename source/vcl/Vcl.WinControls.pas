@@ -3066,7 +3066,8 @@ begin
     TControlGround(Ground).Leave(Self);
   if FOwnHandle = 0 then
     Exit;
-  if HandleAllocated and (Handle = FOwnHandle) then
+  LoseContext;
+  if HandleAllocated and (DeviceContext = FOwnHandle) then
     Handle := 0;
   DeleteDC(FOwnHandle);
   FOwnHandle := 0;
