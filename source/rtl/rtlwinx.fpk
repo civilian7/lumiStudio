@@ -23,6 +23,7 @@ contains
   System.Win.ComObj,
   System.Win.StdVCL,
   Winapi.ShlObj,
+  Winapi.MSXML,
   System.Win.WinRT,
   Winapi.Security.Credentials,
   System.ThreadPoolExt,

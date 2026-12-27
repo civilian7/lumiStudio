@@ -739,6 +739,10 @@ type
     Getter: string;
     Setter: string;
     SetterType: string;
+    { the library's value member (dispid 0): list[Index] is list.item[Index] }
+    IsDefault: Boolean;
+    { its setter takes the value only }
+    SetsAlone: Boolean;
   end;
 begin
   var Attr: PTYPEATTR := nil;
@@ -788,6 +792,7 @@ begin
           Props := Props + [Default(TProp)];
           At := High(Props);
           Props[At].Name := Name;
+          Props[At].IsDefault := Func^.memid = DISPID_VALUE;
         end;
         { a property only when its getter's result is its value (safecall) }
         if (Func^.invkind = INVOKE_PROPERTYGET) and UseSafecall and (ResultType <> '') then
@@ -796,12 +801,15 @@ begin
           Props[At].TypeName := ResultType;
           Props[At].Index := IndexParams;
         end
-        else if (Func^.invkind = INVOKE_PROPERTYPUT) and UseSafecall and (Func^.cParams > 0) then
+        else if UseSafecall and (Func^.cParams > 0) and
+          ((Func^.invkind = INVOKE_PROPERTYPUT) or
+           (Func^.invkind = INVOKE_PROPERTYPUTREF) and (Props[At].Setter = '')) then
         begin
           { its value: the last parameter, passed by value }
           var Value := PELEMDESC(PByte(Func^.lprgelemdescParam) + (Func^.cParams - 1) * SizeOf(ELEMDESC))^;
           Props[At].Setter := MethodName;
           Props[At].SetterType := TypeText(Resolve(AInfo, Value.tdesc));
+          Props[At].SetsAlone := Func^.cParams = 1;
         end;
       end;
     finally
@@ -812,7 +820,11 @@ begin
   for var Prop in Props do
     if (Prop.Getter <> '') and not Prop.Index.Contains('var ') and not Prop.Index.Contains('out ') then
       AOut.AppendLine('    property ' + Prop.Name + Prop.Index + ': ' + Prop.TypeName + ' read ' + Prop.Getter +
-        (if (Prop.Setter <> '') and SameText(Prop.SetterType, Prop.TypeName) then ' write ' + Prop.Setter else '') + ';');
+        (if (Prop.Setter <> '') and SameText(Prop.SetterType, Prop.TypeName) then ' write ' + Prop.Setter else '') + ';' +
+        (if Prop.IsDefault and (Prop.Index <> '') then ' default;' else ''))
+    { one that is only set (a handler: onreadystatechange) }
+    else if (Prop.Getter = '') and (Prop.Setter <> '') and Prop.SetsAlone then
+      AOut.AppendLine('    property ' + Prop.Name + ': ' + Prop.SetterType + ' write ' + Prop.Setter + ';');
 end;
 
 { the names of a type's members (its methods and properties): a parameter by one of them is renamed }
@@ -1013,7 +1025,7 @@ begin
       if (Prop.TypeName <> '') and not Prop.Index.Contains('var ') then
         FInterfaces.AppendLine('    property ' + Prop.Name + Prop.Index + ': ' + Prop.TypeName +
           (if not Prop.CanWrite then ' readonly' else if not Prop.CanRead then ' writeonly' else '') + ' dispid ' +
-          IntToStr(Prop.Id) + ';');
+          IntToStr(Prop.Id) + ';' + (if (Prop.Id = DISPID_VALUE) and (Prop.Index <> '') then ' default;' else ''));
   finally
     Members.Free;
   end;

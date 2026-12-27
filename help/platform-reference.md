@@ -947,6 +947,9 @@ derive from `TOleServer` (`Vcl.OleServer`, in `vclx.fpl`): `Connect`, `ConnectTo
 An exception in an event's handler goes to the application, not into the server's code. The classes of ActiveX
 controls (derived from `TOleControl`) are another matter: import the control again with Component > Import Component.
 
+`Winapi.MSXML` (old name `msxml`) is Windows' own MSXML 3 and 6 in that form: `CoDOMDocument.Create`,
+`Node.childNodes[0].text`. MSXML 4 is no part of Windows, so there is no `CoDOMDocument40`.
+
 ## Rules the build enforces
 
 | Rule | Diagnostic |
