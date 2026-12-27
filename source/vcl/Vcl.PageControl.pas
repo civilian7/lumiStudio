@@ -1878,7 +1878,7 @@ begin
     창 DC 에 렌더타깃을 직접 붙인다. }
   var LD2D := TD2DCanvas.Create;
   try
-    if not LD2D.BeginDraw(Canvas.Handle, ClientRect) then
+    if not LD2D.BeginDraw(Canvas, ClientRect) then
     begin
       Exit;
     end;

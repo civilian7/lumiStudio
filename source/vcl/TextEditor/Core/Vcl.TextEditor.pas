@@ -20706,12 +20706,7 @@ begin
 
   FPaintHelper.SetBaseFont(FFonts.Text); // GetTokenWidth/CharWidth 측정용 폰트 설정
 
-  // DCRT 의 BindDC 는 DC 클립 영역을 따른다. WM_PAINT 부분 업데이트영역이 클립으로 걸리면
-  // PaintD2D 가 전체를 그려도 클립 밖 픽셀은 갱신 안 됨 → 멀티줄 편집 시 일부 줄 잔상.
-  // PaintD2D 는 항상 가시 영역 전체를 그리므로, 클립을 제거해 전체 클라이언트가 블릿되게 한다.
-  SelectClipRgn(Canvas.Handle, 0);
-
-  // SC 캔버스 D2D 페인트 시작(InitD2D + DCRT BindDC(Canvas.Handle, ClientRect)). 실패 시 GDI 폴백.
+  // SC 캔버스 D2D 페인트 시작(폼의 프레임에 얹힌다). 실패 시 GDI 폴백.
   if not BeginD2DPaint then
     Exit;
 

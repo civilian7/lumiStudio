@@ -185,7 +185,7 @@ begin
   end;
 
   { 열지 못하면 아무것도 그리지 않고 물러난다 — 반쯤 그린 화면을 남기지 않는다. }
-  if not FD2D.BeginDraw(Canvas.Handle, ClientRect) then
+  if not FD2D.BeginDraw(Canvas, ClientRect) then
   begin
     Exit;
   end;

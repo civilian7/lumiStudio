@@ -30,6 +30,8 @@
     FCtl3D: Boolean;
     FParentCtl3D: Boolean;
     FCanvas: Vcl.Graphics.TCanvas;
+    { what FCanvas draws on: the form's frame }
+    FCanvasGround: TControlGround;
     FParentBiDiMode: Boolean;
     FHelpContext: THelpContext;
     FHelpKeyword: string;
@@ -151,6 +153,7 @@
     function GetHeightI: Integer;
     procedure SetHeightI(AValue: Integer);
     function GetCanvas: Vcl.Graphics.TCanvas;
+    function GetPaintTarget: ID2D1RenderTarget;
     function GetTouch: TTouchManager;
     procedure SetTouch(AValue: TTouchManager);
     { VCL: a drag that began here was not dropped (also a press that never became one) }
@@ -299,11 +302,10 @@
     { DoubleBuffered's. A value: the frame shows a control's painting at once, whatever it says }
     FDoubleBuffered: Boolean;
 {$ENDIF}
-    { a control that paints with GDI (VCL's Paint on Canvas): into a memory
-      bitmap, put onto the platform's D2D frame }
+    { the control through a bitmap (PaintsWithGdi) }
     procedure PaintGdiOnTarget;
-    { True: the class paints in VCL's Paint with GDI on Canvas (a port of a VCL
-      control that drew on its own window) - the base paints it through a bitmap }
+    { Paint may draw on Canvas without it. True: the whole control is painted into a bitmap that begins black and
+      hides what is under it, at 96 DPI - and a WM_PAINT handler of the class is asked for the painting }
     function PaintsWithGdi: Boolean; virtual;
     function GetParentColor: Boolean; override;
     function GetParentFont: Boolean; override;
@@ -315,8 +317,11 @@
     { VCL: the control's own area (ClientRect reads it; a ported control overrides it) }
     function GetClientRect: TRect; virtual;
     { the render target while Paint runs (nil otherwise); its transform puts
-      the control's top left at 0, 0 }
-    property PaintTarget: ID2D1RenderTarget read FPaintTarget;
+      the control's top left at 0, 0. What Canvas has drawn so far is on it when this is read: who keeps it and draws
+      with Canvas in between reads it again }
+    property PaintTarget: ID2D1RenderTarget read GetPaintTarget;
+    { what Canvas draws in Paint is put onto the frame with it (1: opaque) }
+    function CanvasOpacity: Single; virtual;
     property ParentFont: Boolean read FParentFont write SetParentFont default True;
     property ParentColor: Boolean read FParentColor write SetParentColor default True;
     { the ShowHint of its parent, whatever that is now. Setting ShowHint ends it }
@@ -356,6 +361,11 @@
     property OnEndDrag: TEndDragEvent read FOnEndDrag write FOnEndDrag;
     property OnStartDrag: TStartDragEvent read FOnStartDrag write FOnStartDrag;
   public
+    procedure Invalidate; override;
+    { what Canvas draws on, for another canvas of the control (TControlCanvas) }
+    function CanvasGround: TControlGround;
+    { the parent was invalidated (Delphi: a control without a window of its own is drawn again with it) }
+    procedure ParentInvalidated; virtual;
     { Delphi's: DrawText's flags for the control's reading direction (BiDiMode) - left and right change places when it
       aligns from the right, DT_RTLREADING when it reads so }
     function DrawTextBiDiModeFlags(AFlags: Longint): Longint;
@@ -654,6 +664,8 @@ begin
   RestoreIme;
   if Assigned(FCanvas) then
   begin
+    FreeAndNil(FCanvasGround);
+    TDrawnCanvas(FCanvas).Ground := nil;
     var DC := TDrawnCanvas(FCanvas).DeviceContext;
     FCanvas.Handle := 0;
     DeleteDC(DC);
@@ -675,10 +687,51 @@ begin
   if not Assigned(FCanvas) then
   begin
     FCanvas := Vcl.Graphics.TCanvas.Create;
-    FCanvas.Handle := CreateCompatibleDC(0);
+    var DC := CreateCompatibleDC(0);
+    FCanvas.Handle := DC;
     FCanvas.Font.Assign(FFont);
+    FCanvasGround := TControlGround.Create(Self, DC);
+    TDrawnCanvas(FCanvas).Ground := FCanvasGround;
   end;
   Result := FCanvas;
+end;
+
+function CONTROL_SURFACE_CLASS.GetPaintTarget: ID2D1RenderTarget;
+begin
+  if CanvasFramesPending <> 0 then
+    SettleCanvasFrames(Pointer(FPaintTarget));
+  Result := FPaintTarget;
+end;
+
+function CONTROL_SURFACE_CLASS.CanvasGround: TControlGround;
+begin
+  GetCanvas;
+  Result := FCanvasGround;
+end;
+
+function CONTROL_SURFACE_CLASS.CanvasOpacity: Single;
+begin
+  Result := 1;
+end;
+
+procedure CONTROL_SURFACE_CLASS.ParentInvalidated;
+begin
+end;
+
+procedure CONTROL_SURFACE_CLASS.Invalidate;
+begin
+  inherited Invalidate;
+  { what was drawn on Canvas outside Paint goes with the next painting }
+  if Assigned(FCanvasGround) then
+    FCanvasGround.Invalidated;
+  if CanvasOverlays = 0 then
+    Exit;
+  for var I := 0 to Vcl.Base.Controls.TControl(Self).ControlCount - 1 do
+  begin
+    var Child := Vcl.Base.Controls.TControl(Self).Controls[I];
+    if Child is TCustomWinControl then
+      TCustomWinControl(Child).ParentInvalidated;
+  end;
 end;
 
 function CONTROL_SURFACE_CLASS.GetCurrentPPI: Integer;
@@ -1295,9 +1348,13 @@ begin
   { the control's Canvas.Handle stands for this frame while it paints }
   var FrameDC := TDrawnCanvas(GetCanvas).DeviceContext;
   Vcl.Graphics.SetPaintFrame(FrameDC, Target);
+  { and what is drawn on it goes onto the frame }
+  var OuterPainting: TPaintingFrame;
+  FCanvasGround.BeginFrame(Target, Moved, inherited Width, inherited Height, CanvasOpacity, OuterPainting);
   try
     PaintWindow(0);
   finally
+    FCanvasGround.EndFrame(OuterPainting);
     Vcl.Graphics.SetPaintFrame(OuterDC, OuterFrame);
     FPaintTarget := OuterPaint;
     Target.PopAxisAlignedClip;
@@ -1595,8 +1652,8 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.PaintWindow(DC: HDC);
 begin
-  { SC controls paint D2D on the frame in Paint itself; only a GDI painter
-    goes through a bitmap }
+  { Direct2D and Canvas in Paint go onto the frame as they come; a class that asks for a bitmap of its own
+    (PaintsWithGdi) paints on that }
   if (DC = 0) and Assigned(FPaintTarget) and PaintsWithGdi then
   begin
     PaintGdiOnTarget;

@@ -91,6 +91,9 @@ type
 
   IDesignerHook = interface;
 
+  /// <summary>폼을 인쇄하는 크기(<c>TCustomForm.PrintScale</c>).</summary>
+  TPrintScale = (poNone, poProportional, poPrintToFit);
+
   /// <summary>
   ///   프레임리스 커스텀 폼 베이스. DWM 통합, 테마를 제공합니다.
   ///   캡션바/frameless 인프라는 TFramelessForm 이 담당합니다.
@@ -133,6 +136,7 @@ type
     FDensity: TDensity;
     FDispatcher: TLinkDispatcher;
     FKeyEntry: TKeyEntry;
+    FPrintScale: TPrintScale;
     FAllowsUnreadInput: Boolean;
     FFieldKeys: TFieldKeys;
     FErrorCode: Integer;
@@ -368,6 +372,16 @@ type
     property Designer: IDesignerHook read GetDesignerHook;
 
     constructor Create(AOwner: TComponent); override;
+
+    /// <summary>클라이언트 영역의 그림(<c>ClientWidth</c> x <c>ClientHeight</c>)을 새 비트맵으로. 부르는 쪽이 해제한다.</summary>
+    /// <remarks>화면에 보이지 않거나 다른 창에 가려 있어도 된다.</remarks>
+    function GetFormImage: Vcl.Graphics.TBitmap;
+    /// <summary><see cref="GetFormImage"/> 를 한 쪽에 인쇄한다. 크기는 <see cref="PrintScale"/>.</summary>
+    /// <remarks>
+    ///   앱이 <c>Vcl.Printers</c> 를 쓰면 <c>Printer</c> 가 고른 프린터로, 아니면 기본 프린터로 간다. 델파이처럼 묻지 않고
+    ///   바로 인쇄한다.
+    /// </remarks>
+    procedure Print;
 
     /// <summary>생성이 끝난 뒤 <see cref="CreateControls"/> 를 한 번 부릅니다.</summary>
     procedure AfterConstruction; override;
@@ -888,6 +902,9 @@ type
     ///   <see cref="TCustomControl.EnterAction"/> 을 쓴다.
     /// </remarks>
     property KeyEntry: TKeyEntry read FKeyEntry write FKeyEntry default keApplication;
+    /// <summary><see cref="Print"/> 의 크기: 화면에서와 같은 크기(<c>poProportional</c>), 종이에 맞춤
+    ///   (<c>poPrintToFit</c>), 픽셀 그대로(<c>poNone</c>).</summary>
+    property PrintScale: TPrintScale read FPrintScale write FPrintScale default poProportional;
     /// <summary>
     ///   읽지 못한 입력(정수 칸의 1234.5)이 남아 있어도 기본 단추와 확인·예 단추를 받는가. 기본 False — 누르면 그 칸으로
     ///   돌아가 까닭을 보입니다.
@@ -1418,10 +1435,18 @@ resourcestring
   SFormAccValueEmpty = '비어 있음';
   SFormCaptionButtonsUnsupportedFormat = 'TForm(%s) 은 OS 캡션이라 CaptionButtons 를 표시할 수 없습니다 — TFramelessForm/TMainForm 을 조상으로 쓰십시오.';
 
+{ 인쇄할 자리(장치 픽셀): 폼 그림의 크기와 그 PPI, 종이의 크기와 PPI 에서 }
+function FormPrintArea(AScale: TPrintScale; AWidth, AHeight, APPI, APageWidth, APageHeight, APagePPIX, APagePPIY: Integer): TRect;
+
+var
+  { TCustomForm.Print 의 인쇄: 문서를 열어 그 장치로 한 쪽을 그리게 한다. Vcl.Printers 가 자기 Printer 로 건다 }
+  FormPrintHook: procedure(const ATitle: string; const APage: TProc<HDC>) = nil;
+
 implementation
 
 {$REGION 'uses'}
 uses
+  Winapi.WinSpool,
   Vcl.ActionList,
   Vcl.Buttons,
   Vcl.Commands,
@@ -2406,6 +2431,108 @@ begin
     inherited FormBuilt;
 end;
 
+function FormPrintArea(AScale: TPrintScale; AWidth, AHeight, APPI, APageWidth, APageHeight, APagePPIX, APagePPIY: Integer): TRect;
+begin
+  case AScale of
+    poPrintToFit:
+      begin
+        Result := Rect(0, 0, APageWidth, MulDiv(AHeight, APageWidth, AWidth));
+        if Result.Bottom > APageHeight then
+          Result := Rect(0, 0, MulDiv(AWidth, APageHeight, AHeight), APageHeight);
+      end;
+    poProportional:
+      Result := Rect(0, 0, MulDiv(AWidth, APagePPIX, APPI), MulDiv(AHeight, APagePPIY, APPI));
+  else
+    Result := Rect(0, 0, AWidth, AHeight);
+  end;
+end;
+
+{ 앱이 Vcl.Printers 를 쓰지 않는다 — 프린터를 고른 적이 없으니 기본 프린터다 }
+procedure PrintOnDefaultPrinter(const ATitle: string; const APage: TProc<HDC>);
+begin
+  var LName: array[0..511] of WideChar;
+  var LLength: Cardinal := Length(LName);
+  if not GetDefaultPrinterW(@LName[0], LLength) then
+    RaiseLastOSError;
+  var LDevice := CreateDCW(nil, @LName[0], nil, nil);
+  if LDevice = 0 then
+    RaiseLastOSError;
+  try
+    var LInfo := Default(TDocInfoW);
+    LInfo.cbSize := SizeOf(LInfo);
+    LInfo.lpszDocName := PWideChar(ATitle);
+    if StartDocW(LDevice, @LInfo) <= 0 then
+      RaiseLastOSError;
+    try
+      StartPage(LDevice);
+      APage(LDevice);
+      EndPage(LDevice);
+      EndDoc(LDevice);
+    except
+      AbortDoc(LDevice);
+      raise;
+    end;
+  finally
+    DeleteDC(LDevice);
+  end;
+end;
+
+function TCustomForm.GetFormImage: Vcl.Graphics.TBitmap;
+begin
+  HandleNeeded;
+  Result := Vcl.Graphics.TBitmap.Create;
+  try
+    Result.PixelFormat := pf32bit;
+    Result.SetSize(ClientWidth, ClientHeight);
+    Result.Canvas.Brush.Color := Color;
+    Result.Canvas.FillRect(Rect(0, 0, Result.Width, Result.Height));
+    if (Result.Width > 0) and (Result.Height > 0) then
+      PaintControlTo(Self, Result.Canvas.Handle, 0, 0);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure TCustomForm.Print;
+begin
+  var LImage := GetFormImage;
+  try
+    if (LImage.Width = 0) or (LImage.Height = 0) then
+      Exit;
+
+    var LTitle := Caption;
+    if LTitle = '' then
+      LTitle := Application.Title;
+    if LTitle = '' then
+      LTitle := Name;
+
+    var LPage: TProc<HDC> := procedure(ADevice: HDC)
+      begin
+        var LArea := FormPrintArea(PrintScale, LImage.Width, LImage.Height, USER_DEFAULT_SCREEN_DPI,
+          GetDeviceCaps(ADevice, HORZRES), GetDeviceCaps(ADevice, VERTRES),
+          GetDeviceCaps(ADevice, LOGPIXELSX), GetDeviceCaps(ADevice, LOGPIXELSY));
+        var LInfo := Default(TBitmapInfo);
+        LInfo.bmiHeader.biSize := SizeOf(LInfo.bmiHeader);
+        LInfo.bmiHeader.biWidth := LImage.Width;
+        LInfo.bmiHeader.biHeight := LImage.Height;
+        LInfo.bmiHeader.biPlanes := 1;
+        LInfo.bmiHeader.biBitCount := 32;
+        SetStretchBltMode(ADevice, HALFTONE);
+        { 비트맵은 아래에서 위로다 — 마지막 줄이 앞이다 }
+        if StretchDIBits(ADevice, 0, 0, LArea.Width, LArea.Height, 0, 0, LImage.Width, LImage.Height,
+          LImage.ScanLine[LImage.Height - 1], LInfo, DIB_RGB_COLORS, SRCCOPY) <= 0 then
+          RaiseLastOSError;
+      end;
+    if Assigned(FormPrintHook) then
+      FormPrintHook(LTitle, LPage)
+    else
+      PrintOnDefaultPrinter(LTitle, LPage);
+  finally
+    LImage.Free;
+  end;
+end;
+
 constructor TCustomForm.Create(AOwner: TComponent);
 begin
   inherited;
@@ -2913,6 +3040,7 @@ begin
     (Create → InitializeNewForm, CreateNew → inherited → InitializeNewForm) }
   RegisterThemeObserver(Self);
 
+  FPrintScale := poProportional;
   Font.Name := SLang('system.font');
   Font.Size := 9;
   Position := poDesigned;

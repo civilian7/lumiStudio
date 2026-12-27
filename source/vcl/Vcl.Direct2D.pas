@@ -42,6 +42,8 @@ uses
 {$ENDREGION}
 
 type
+  PDrawnTarget = ^ID2D1RenderTarget;
+
   /// <summary>글꼴 이름과 굵기를 DirectWrite 의 말로 옮긴 것(<c>ChooseFace</c>).</summary>
   TFaceChoice = record
     Family: string;
@@ -495,6 +497,12 @@ type
       쓸 높이를 돌려준다.
       주의: 재는 쪽(<c>MeasureKbdCap</c>)과 그리는 쪽(<c>DrawKbdCap</c>)이 <b>같은 식</b>을 써야
       잰 너비와 그린 너비가 어긋나지 않는다 — 그래서 식을 여기 한 곳에 둔다. }
+    { FTarget, to draw on: what the controls' Canvas drew with GDI until now is on it first. By address: no counting of
+      references for each figure }
+    function Drawn: PDrawnTarget; inline;
+    function GetRenderTarget: ID2D1RenderTarget;
+    function GetCurrentTarget: ID2D1RenderTarget;
+    procedure SetLayerDepth(AValue: Integer);
     /// <summary>VCL 비트맵을 그 자리에서 D2D 로 옮겨 그린다(등록하지 않는다).</summary>
     /// <remarks>
     ///   주의: <b>슬롯(<see cref="FImages"/>)을 쓰지 않는다.</b> <c>ReleaseImage</c> 는 칸을
@@ -668,6 +676,10 @@ type
     ///   <c>BindDC</c> + <c>BeginDraw</c> 를 합친 편의 오버로드입니다.
     /// </summary>
     function BeginDraw(ADC: HDC; const ARect: TRect): Boolean; overload; virtual;
+    /// <summary>같은 일을 캔버스로. 컨트롤의 <c>Paint</c> 에서 <c>BeginDraw(Canvas, ClientRect)</c> 로 부릅니다.</summary>
+    /// <remarks>주의: <c>Canvas.Handle</c> 을 읽으면 GDI 로 그릴 준비(프레임을 읽어 오는 것)를 한다. D2D 로만 그릴
+    ///   때는 이쪽이 싸다.</remarks>
+    function BeginDraw(ACanvas: Vcl.Graphics.TCanvas; const ARect: TRect): Boolean; overload;
     /// <summary>
     ///   이미 바인딩된 표면에서 프레임을 시작합니다(<c>TCanvasBase</c> 구현).
     ///   <b>먼저 <see cref="BindDC"/> 가 성공해 있어야 합니다</b> — 바인딩 없이 호출하면
@@ -1773,14 +1785,14 @@ type
     /// <summary>기억해 둔 흐림 비트맵의 크기(최대 <c>TBlurCache.MAX_BYTES</c>, 한 장이 넘으면 그 한 장).</summary>
     property BlurCacheBytes: Int64 read GetBlurCacheBytes;
     /// <summary>지금 그리기가 향하는 렌더타깃(화면 또는 오프스크린).</summary>
-    property CurrentTarget: ID2D1RenderTarget read FTarget;
+    property CurrentTarget: ID2D1RenderTarget read GetCurrentTarget;
     /// <summary>이 캔버스의 주 렌더타깃(화면·창·비트맵·인쇄 표면). 아직 없으면 <c>nil</c>.</summary>
     /// <remarks>
     ///   주의: <c>ID2D1DCRenderTarget</c>(DC 캔버스 전용)이 아니다 — 창 렌더타깃(<c>TD2DHwndCanvas</c>)·
     ///   비트맵 캔버스에서도 <c>nil</c> 이 아니다.
     ///   오프스크린이 열려 있어도 이 값은 주 표면이다(지금 그리는 곳은 <see cref="CurrentTarget"/>).
     /// </remarks>
-    property RenderTarget: ID2D1RenderTarget read FPrimaryTarget;
+    property RenderTarget: ID2D1RenderTarget read GetRenderTarget;
   end;
 
   /// <summary>
@@ -2536,6 +2548,7 @@ end;
 
 destructor TD2DCanvas.Destroy;
 begin
+  SetLayerDepth(0);
   { 주의: 그림 슬롯이 ID2D1Bitmap 참조를 쥐고 있다 — 타깃보다 <b>먼저</b> 놓는다. }
   FreeAndNil(FImages);
 
@@ -2646,7 +2659,7 @@ begin
     맞지 않아 혼란을 준다. }
   FTransformStack.Clear;
   FLayerPool.Clear;
-  FLayerDepth := 0;
+  SetLayerDepth(0);
 
   { 주의: 디바이스 로스가 오프스크린이 열린 중간에 발생하면 FTargetStack 에 쌓인 화면
     브러시 캐시는 죽은 타깃 소속이라 그대로 두면 EndOffscreen 이 되살려 다음 화면
@@ -2749,7 +2762,7 @@ begin
       FBitmapBrushCache.Clear;
       FShadowCache.Clear;
       FLayerPool.Clear;
-      FLayerDepth := 0;
+      SetLayerDepth(0);
     end;
 
     AttachTarget(ATarget);
@@ -2898,7 +2911,7 @@ begin
   FClipStack := TStack<TClipKind>.Create;
   FTransformStack := TStack<TD2D1Matrix3x2F>.Create;
   FLayerPool := TList<ID2D1Layer>.Create;
-  FLayerDepth := 0;
+  SetLayerDepth(0);
   FTargetStack.Push(LState);
 
   FBrushCache := TDictionary<TBrushKey, ID2D1SolidColorBrush>.Create;
@@ -2912,7 +2925,7 @@ begin
   ApplyAntialiasModes;
 
   FOffscreenTarget.BeginDraw;
-  FTarget.Clear(D2D1ColorF(0, 0, 0, 0));   // 완전 투명
+  Drawn^.Clear(D2D1ColorF(0, 0, 0, 0));   // 완전 투명
 
   Result := True;
 end;
@@ -3001,7 +3014,7 @@ begin
     FTransformStack := LState.TransformStack;
     FLayerPool.Free;
     FLayerPool := LState.LayerPool;
-    FLayerDepth := LState.LayerDepth;
+    SetLayerDepth(LState.LayerDepth);
     ApplyAntialiasModes;
   end;
 
@@ -3030,6 +3043,36 @@ begin
   end;
 end;
 
+type
+  { DeviceContext is protected }
+  TContextCanvas = class(Vcl.Graphics.TCanvas);
+
+function TD2DCanvas.Drawn: PDrawnTarget;
+begin
+  if CanvasFramesPending <> 0 then
+    SettleCanvasFrames(Pointer(FTarget));
+  Result := @FTarget;
+end;
+
+procedure TD2DCanvas.SetLayerDepth(AValue: Integer);
+begin
+  if AValue <> FLayerDepth then
+    AtomicIncrement(LayersOpen, AValue - FLayerDepth);
+  FLayerDepth := AValue;
+end;
+
+function TD2DCanvas.GetRenderTarget: ID2D1RenderTarget;
+begin
+  if CanvasFramesPending <> 0 then
+    SettleCanvasFrames(Pointer(FPrimaryTarget));
+  Result := FPrimaryTarget;
+end;
+
+function TD2DCanvas.GetCurrentTarget: ID2D1RenderTarget;
+begin
+  Result := Drawn^;
+end;
+
 function TD2DCanvas.DeviceContext: ID2D1DeviceContext;
 begin
   // 주의: <b>지금 그리고 있는 타깃(FTarget)</b>에 묻는다 — FDCTarget 이 아니다.
@@ -3041,7 +3084,7 @@ begin
   //   타깃</b>에 걸리는 쪽이 맞다.
   //   DrawSvgImage 가 같은 방식(FTarget 을 QI)으로 ID2D1DeviceContext5 를 얻고 있다.
   // 실패하면 nil — 호출부가 폴백을 갖는다.
-  if (FTarget = nil) or not Supports(FTarget, ID2D1DeviceContext, Result) then
+  if (FTarget = nil) or not Supports(Drawn^, ID2D1DeviceContext, Result) then
   begin
     Result := nil;
   end;
@@ -3751,7 +3794,7 @@ begin
   { 변환 스택도 클립 스택과 동일하게 새 프레임 시작 시 초기화 — 이전 프레임의 미해제
     변환이 이번 프레임으로 넘어오지 않도록 한다. }
   FTransformStack.Clear;
-  FLayerDepth := 0;
+  SetLayerDepth(0);
   FPathCount := 0;   { 경로 버퍼도 프레임 경계에서 리셋 — 이전 프레임 잔여 경로가 섞이지 않게 }
 
   try
@@ -3783,6 +3826,11 @@ begin
     Exit(BeginDraw);
   end;
   Result := BindDC(ADC, ARect) and BeginDraw;
+end;
+
+function TD2DCanvas.BeginDraw(ACanvas: Vcl.Graphics.TCanvas; const ARect: TRect): Boolean;
+begin
+  Result := BeginDraw(TContextCanvas(ACanvas).DeviceContext, ARect);
 end;
 
 procedure TD2DCanvas.EndDraw;
@@ -3923,13 +3971,13 @@ begin
     FadeBaseColor 를 지정하지 않았으면(clNone) 그대로 칠한다. }
   if (FGlobalAlpha < 1) and (FFadeBaseColor <> clNone) then
   begin
-    FTarget.Clear(D2DColor(LerpColor(FFadeBaseColor, AColor.ToColor, FGlobalAlpha),
+    Drawn^.Clear(D2DColor(LerpColor(FFadeBaseColor, AColor.ToColor, FGlobalAlpha),
       AColor.AlphaF));
 
     Exit;
   end;
 
-  FTarget.Clear(D2DColor(AColor.ToColor, AColor.AlphaF));
+  Drawn^.Clear(D2DColor(AColor.ToColor, AColor.AlphaF));
 end;
 
 procedure TD2DCanvas.FillRect(const ARect: TRectF; const AColor: TColorArgb);
@@ -3939,7 +3987,7 @@ begin
     FTarget 가 nil 이어도 LBrush 가 non-nil 일 수 있어 AV 방어 필요 }
   if (FTarget <> nil) and (LBrush <> nil) then
   begin
-    FTarget.FillRectangle(D2DRectF(ARect), LBrush);
+    Drawn^.FillRectangle(D2DRectF(ARect), LBrush);
   end;
 end;
 
@@ -3948,7 +3996,7 @@ begin
   var LBrush := GetBrushArgb(AColor);
   if (FTarget <> nil) and (LBrush <> nil) then
   begin
-    FTarget.DrawRectangle(D2DRectF(ARect), LBrush, AWidth);
+    Drawn^.DrawRectangle(D2DRectF(ARect), LBrush, AWidth);
   end;
 end;
 
@@ -3959,7 +4007,7 @@ begin
   begin
     { 주의: 정수 오버로드와 달리 0.5px 픽셀 중심 오프셋을 넣지 않는다 — 소수 좌표를 직접
       계산해 넘기는 호출자(차트 축·데이터 좌표)가 반 픽셀 밀리면 안 된다. }
-    FTarget.DrawLine(D2DPointF(AX1, AY1), D2DPointF(AX2, AY2), LBrush, AWidth);
+    Drawn^.DrawLine(D2DPointF(AX1, AY1), D2DPointF(AX2, AY2), LBrush, AWidth);
   end;
 end;
 
@@ -3976,7 +4024,7 @@ begin
   LE.point := D2DPointF(ACX, ACY);
   LE.radiusX := AR;
   LE.radiusY := AR;
-  FTarget.FillEllipse(LE, LBrush);
+  Drawn^.FillEllipse(LE, LBrush);
 end;
 
 procedure TD2DCanvas.DrawRect(const ARect: TRectF; const AColor: TColorArgb; AWidth: Single);
@@ -3999,7 +4047,7 @@ begin
   LRR.rect := D2DRectF(ARect);
   LRR.radiusX := ARadius;
   LRR.radiusY := ARadius;
-  FTarget.FillRoundedRectangle(LRR, LBrush);
+  Drawn^.FillRoundedRectangle(LRR, LBrush);
 end;
 
 procedure TD2DCanvas.DrawRoundRectOutline(const ARect: TRectF; ARadius: Single;
@@ -4019,7 +4067,7 @@ begin
   LRR.rect := D2DRectF(ARect);
   LRR.radiusX := ARadius;
   LRR.radiusY := ARadius;
-  FTarget.DrawRoundedRectangle(LRR, LBrush, AWidth);
+  Drawn^.DrawRoundedRectangle(LRR, LBrush, AWidth);
 end;
 
 procedure TD2DCanvas.FillEllipse(const ARect: TRectF; const AColor: TColorArgb);
@@ -4035,7 +4083,7 @@ begin
   LE.point := D2DPointF((ARect.Left + ARect.Right) * 0.5, (ARect.Top + ARect.Bottom) * 0.5);
   LE.radiusX := ARect.Width * 0.5;
   LE.radiusY := ARect.Height * 0.5;
-  FTarget.FillEllipse(LE, LBrush);
+  Drawn^.FillEllipse(LE, LBrush);
 end;
 
 procedure TD2DCanvas.DrawEllipse(const ARect: TRectF; const AColor: TColorArgb; AWidth: Single);
@@ -4051,7 +4099,7 @@ begin
   LE.point := D2DPointF((ARect.Left + ARect.Right) * 0.5, (ARect.Top + ARect.Bottom) * 0.5);
   LE.radiusX := ARect.Width * 0.5;
   LE.radiusY := ARect.Height * 0.5;
-  FTarget.DrawEllipse(LE, LBrush, AWidth);
+  Drawn^.DrawEllipse(LE, LBrush, AWidth);
 end;
 
 procedure TD2DCanvas.SetGradient2Stops(const AColor1, AColor2: TColorArgb);
@@ -4089,7 +4137,7 @@ begin
     LBrush.SetEndPoint(D2DPointF(ARect.Right, ARect.Top));
   end;
 
-  FTarget.FillRectangle(D2DRectF(ARect), LBrush);
+  Drawn^.FillRectangle(D2DRectF(ARect), LBrush);
 end;
 
 procedure TD2DCanvas.FillPathGradient(const AColor1, AColor2: TColorArgb; const ABounds: TRectF;
@@ -4125,7 +4173,7 @@ begin
     LBrush.SetEndPoint(D2DPointF(ABounds.Right, ABounds.Top));
   end;
 
-  FTarget.FillGeometry(LGeometry, LBrush, nil);
+  Drawn^.FillGeometry(LGeometry, LBrush, nil);
 end;
 
 procedure TD2DCanvas.PushPathCmd(const ACmd: TPathCmd);
@@ -4346,7 +4394,7 @@ begin
   var LGeometry := BuildPathGeometry;   { 지역 — 메서드 종료 시 release }
   if LGeometry <> nil then
   begin
-    FTarget.FillGeometry(LGeometry, LBrush);
+    Drawn^.FillGeometry(LGeometry, LBrush);
   end;
 end;
 
@@ -4361,7 +4409,7 @@ begin
   var LGeometry := BuildPathGeometry;
   if LGeometry <> nil then
   begin
-    FTarget.DrawGeometry(LGeometry, LBrush, AWidth);
+    Drawn^.DrawGeometry(LGeometry, LBrush, AWidth);
   end;
 end;
 
@@ -4398,7 +4446,7 @@ begin
     LBrush.SetEndPoint(D2DPointF(ABounds.Right, ABounds.Top));
   end;
 
-  FTarget.DrawGeometry(LGeometry, LBrush, AWidth);
+  Drawn^.DrawGeometry(LGeometry, LBrush, AWidth);
 end;
 
 procedure TD2DCanvas.StrokePathDashed(const AColor: TColorArgb; AWidth: Single; ADotted: Boolean);
@@ -4427,7 +4475,7 @@ begin
     LStroke := DashStroke([4, 3]);
   end;
 
-  FTarget.DrawGeometry(LGeometry, LBrush, AWidth, GetStrokeStyle(LStroke));
+  Drawn^.DrawGeometry(LGeometry, LBrush, AWidth, GetStrokeStyle(LStroke));
 end;
 
 function TD2DCanvas.PathGeometry: ID2D1PathGeometry;
@@ -4447,7 +4495,7 @@ begin
   var LGeometry := BuildPathGeometry;
   if LGeometry <> nil then
   begin
-    FTarget.DrawGeometry(LGeometry, LBrush, AWidth, GetStrokeStyle(AStroke));
+    Drawn^.DrawGeometry(LGeometry, LBrush, AWidth, GetStrokeStyle(AStroke));
   end;
 end;
 
@@ -4548,7 +4596,7 @@ begin
     RotateAround(Round(AX), Round(AY), AAngle);
   end;
 
-  FTarget.DrawTextLayout(D2DPointF(LX, AY), LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
+  Drawn^.DrawTextLayout(D2DPointF(LX, AY), LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
 
   if AAngle <> 0 then
   begin
@@ -4565,7 +4613,7 @@ begin
     Exit;
   end;
 
-  FTarget.PushAxisAlignedClip(D2DRectF(ARect), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+  Drawn^.PushAxisAlignedClip(D2DRectF(ARect), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
   FClipStack.Push(ckAxisAligned);
 end;
 
@@ -4764,7 +4812,7 @@ begin
   end;
 
   var LDest := D2DRectF(ARect);
-  FTarget.DrawBitmap(LBitmap, @LDest, AOpacity, LMode, nil);
+  Drawn^.DrawBitmap(LBitmap, @LDest, AOpacity, LMode, nil);
 end;
 
 procedure TD2DCanvas.DrawPixels(const ARect: TRectF; const ARgba: TArray<TColorArgb>;
@@ -4797,7 +4845,7 @@ begin
   end;
 
   var LDest := D2DRectF(ARect);
-  FTarget.DrawBitmap(LBitmap, @LDest, 1.0, LMode, nil);
+  Drawn^.DrawBitmap(LBitmap, @LDest, 1.0, LMode, nil);
 end;
 
 { ---- 영역 채우기 ---- }
@@ -4825,7 +4873,7 @@ begin
   LRR.rect := D2DRectF(ARect);
   LRR.radiusX := ARadius;
   LRR.radiusY := ARadius;
-  FTarget.FillRoundedRectangle(LRR, LBrush);
+  Drawn^.FillRoundedRectangle(LRR, LBrush);
 end;
 
 procedure TD2DCanvas.FillCircle(ACX, ACY, AR: Integer; AColor: TColor; AAlpha: Single);
@@ -4849,7 +4897,7 @@ begin
   LE.radiusX := ARect.Width * 0.5;
   LE.radiusY := ARect.Height * 0.5;
 
-  FTarget.FillEllipse(LE, LBrush);
+  Drawn^.FillEllipse(LE, LBrush);
 end;
 
 { ---- 그라디언트 ---- }
@@ -5051,7 +5099,7 @@ begin
   LBrush.SetStartPoint(LStart);
   LBrush.SetEndPoint(LEnd);
 
-  FTarget.FillRectangle(D2DRectF(ARect), LBrush);
+  Drawn^.FillRectangle(D2DRectF(ARect), LBrush);
 end;
 
 procedure TD2DCanvas.FillGradientRectPoints(const ARect: TRect;
@@ -5070,7 +5118,7 @@ begin
   LBrush.SetStartPoint(D2DPointF(AStart.X, AStart.Y));
   LBrush.SetEndPoint(D2DPointF(AEnd.X, AEnd.Y));
 
-  FTarget.FillRectangle(D2DRectF(ARect), LBrush);
+  Drawn^.FillRectangle(D2DRectF(ARect), LBrush);
 end;
 
 procedure TD2DCanvas.FillGradientRect(const ARect: TRect; AFrom, ATo: TColor;
@@ -5133,7 +5181,7 @@ begin
   LRR.rect := D2DRectF(ARect);
   LRR.radiusX := ARadius;
   LRR.radiusY := ARadius;
-  FTarget.FillRoundedRectangle(LRR, LBrush);
+  Drawn^.FillRoundedRectangle(LRR, LBrush);
 end;
 
 procedure TD2DCanvas.FillRadialGradient(const ARect: TRect;
@@ -5149,7 +5197,7 @@ begin
   LBrush.SetRadiusX(ARect.Width / 2);
   LBrush.SetRadiusY(ARect.Height / 2);
 
-  FTarget.FillRectangle(D2DRectF(ARect), LBrush);
+  Drawn^.FillRectangle(D2DRectF(ARect), LBrush);
 end;
 
 function TD2DCanvas.BeginAdditive: Boolean;
@@ -5225,7 +5273,7 @@ begin
   LBrush.SetRadiusX(ARadiusX);
   LBrush.SetRadiusY(ARadiusY);
 
-  FTarget.FillRectangle(D2DRectF(ARect), LBrush);
+  Drawn^.FillRectangle(D2DRectF(ARect), LBrush);
 end;
 
 procedure TD2DCanvas.FillGradientGeometry(AGeometry: ID2D1PathGeometry;
@@ -5255,7 +5303,7 @@ begin
   LBrush.SetStartPoint(LStart);
   LBrush.SetEndPoint(LEnd);
 
-  FTarget.FillGeometry(AGeometry, LBrush, nil);
+  Drawn^.FillGeometry(AGeometry, LBrush, nil);
 end;
 
 { ---- 선 그리기 ---- }
@@ -5308,7 +5356,7 @@ begin
     Exit;
   end;
 
-  FTarget.DrawLine(D2DPointF(AX1 + 0.5, AY1 + 0.5), D2DPointF(AX2 + 0.5, AY2 + 0.5),
+  Drawn^.DrawLine(D2DPointF(AX1 + 0.5, AY1 + 0.5), D2DPointF(AX2 + 0.5, AY2 + 0.5),
     LBrush, AWidth, GetStrokeStyle(AStroke));
 end;
 
@@ -5324,7 +5372,7 @@ begin
     Exit;
   end;
 
-  FTarget.DrawLine(D2DPointF(AX1, AY1), D2DPointF(AX2, AY2), LBrush, AWidth,
+  Drawn^.DrawLine(D2DPointF(AX1, AY1), D2DPointF(AX2, AY2), LBrush, AWidth,
     GetStrokeStyle(AStroke));
 end;
 
@@ -5347,7 +5395,7 @@ begin
     밖으로 잘린다. 폭의 절반만큼 안으로 들여 획 전체가 내부·픽셀 그리드에 떨어지게 한다.
     라운드 쪽만 보정돼 있어서 각진 테두리와 둥근 테두리의 선명도가 달랐다. }
   var LHalf := AWidth / 2;
-  FTarget.DrawRectangle(
+  Drawn^.DrawRectangle(
     D2DRectF(TRectF.Create(ARect.Left + LHalf, ARect.Top + LHalf,
       ARect.Right - LHalf, ARect.Bottom - LHalf)),
     LBrush, AWidth);
@@ -5362,7 +5410,7 @@ begin
     Exit;
   end;
 
-  FTarget.DrawRectangle(D2DRectF(ARect), LBrush, AWidth, GetStrokeStyle(AStroke));
+  Drawn^.DrawRectangle(D2DRectF(ARect), LBrush, AWidth, GetStrokeStyle(AStroke));
 end;
 
 procedure TD2DCanvas.DrawDashedRect(const ARect: TRect; AColor: TColor;
@@ -5468,7 +5516,7 @@ begin
   LRR.rect := Winapi.D2D1.D2D1RectF(ARect.Left + LHalf, ARect.Top + LHalf, ARect.Right - LHalf, ARect.Bottom - LHalf);
   LRR.radiusX := LRad;
   LRR.radiusY := LRad;
-  FTarget.DrawRoundedRectangle(LRR, LBrush, AWidth);
+  Drawn^.DrawRoundedRectangle(LRR, LBrush, AWidth);
 end;
 
 procedure TD2DCanvas.DrawRoundRectOutlineEx(const ARect: TRect; ARadius: Integer;
@@ -5497,7 +5545,7 @@ begin
   LRR.rect := Winapi.D2D1.D2D1RectF(ARect.Left + LHalf, ARect.Top + LHalf, ARect.Right - LHalf, ARect.Bottom - LHalf);
   LRR.radiusX := LRad;
   LRR.radiusY := LRad;
-  FTarget.DrawRoundedRectangle(LRR, LBrush, AWidth, GetStrokeStyle(AStroke));
+  Drawn^.DrawRoundedRectangle(LRR, LBrush, AWidth, GetStrokeStyle(AStroke));
 end;
 
 { 원호 — 진행바 링·스피너가 공유하는 단일 출처. D2D 는 호를 직접 그리는 API 가 없어
@@ -5599,7 +5647,7 @@ begin
     Exit;   { 획이 도형보다 두꺼우면 그릴 것이 없다 }
   end;
 
-  FTarget.DrawEllipse(LE, LBrush, AWidth);
+  Drawn^.DrawEllipse(LE, LBrush, AWidth);
 end;
 
 { ---- 삼각형 ---- }
@@ -5637,7 +5685,7 @@ begin
     LSink.Close;
   end;
 
-  FTarget.FillGeometry(LGeometry, LBrush);
+  Drawn^.FillGeometry(LGeometry, LBrush);
 end;
 
 procedure TD2DCanvas.FillPolygon(const APoints: array of TPoint; AColor: TColor; AAlpha: Single);
@@ -5678,7 +5726,7 @@ begin
     LSink.Close;
   end;
 
-  FTarget.FillGeometry(LGeometry, LBrush);
+  Drawn^.FillGeometry(LGeometry, LBrush);
 end;
 
 procedure TD2DCanvas.DrawPolygon(const APoints: array of TPoint; AColor: TColor;
@@ -5722,7 +5770,7 @@ begin
     LSink.Close;
   end;
 
-  FTarget.DrawGeometry(LGeometry, LBrush, AWidth, nil);
+  Drawn^.DrawGeometry(LGeometry, LBrush, AWidth, nil);
 end;
 
 procedure TD2DCanvas.FillTriangleSoft(const AP1, AP2, AP3: TPoint; AColor: TColor;
@@ -5988,7 +6036,7 @@ begin
     LSink.Close;
   end;
 
-  FTarget.FillGeometry(LGeometry, LBrush);
+  Drawn^.FillGeometry(LGeometry, LBrush);
 end;
 
 procedure TD2DCanvas.DrawTabShapeOutline(const ARect: TRect; ARadius, AFlare: Integer;
@@ -6021,7 +6069,7 @@ begin
     LSink.Close;
   end;
 
-  FTarget.DrawGeometry(LGeometry, LBrush, AWidth);
+  Drawn^.DrawGeometry(LGeometry, LBrush, AWidth);
 end;
 
 procedure TD2DCanvas.FillTrapezoidTab(const ARect: TRect; ABevel: Integer; AOpenTop: Boolean;
@@ -6047,7 +6095,7 @@ begin
     LSink.Close;
   end;
 
-  FTarget.FillGeometry(LGeometry, LBrush);
+  Drawn^.FillGeometry(LGeometry, LBrush);
 end;
 
 procedure TD2DCanvas.DrawTrapezoidTabOutline(const ARect: TRect; ABevel: Integer; AOpenTop: Boolean;
@@ -6079,7 +6127,7 @@ begin
     LSink.Close;
   end;
 
-  FTarget.DrawGeometry(LGeometry, LBrush, AWidth);
+  Drawn^.DrawGeometry(LGeometry, LBrush, AWidth);
 end;
 
 { ---- 아이콘 ---- }
@@ -6876,7 +6924,7 @@ begin
     StoreLayout(LKey, LLayout);
   end;
 
-  FTarget.DrawTextLayout(D2DPointF(AX, AY), LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
+  Drawn^.DrawTextLayout(D2DPointF(AX, AY), LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
 end;
 
 function IsHangulSyllable(AChar: Char): Boolean; inline;
@@ -7072,7 +7120,7 @@ begin
   var LLayout := RectTextLayout(ARect, AText, AAlignment, APadding, ATrimming, AUnderline, AStrikeOut, LOrigin, LKey);
   if LLayout <> nil then
   begin
-    FTarget.DrawTextLayout(LOrigin, LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
+    Drawn^.DrawTextLayout(LOrigin, LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
   end;
 end;
 
@@ -7188,7 +7236,7 @@ begin
         Break;
       end;
 
-      FTarget.FillOpacityMask(LMask, LBrush, D2D1_OPACITY_MASK_CONTENT_GRAPHICS, @LDest, nil);
+      Drawn^.FillOpacityMask(LMask, LBrush, D2D1_OPACITY_MASK_CONTENT_GRAPHICS, @LDest, nil);
       AIntensity := AIntensity - 1;
     end;
   finally
@@ -7348,7 +7396,7 @@ begin
     LPos := Pos(LLowerNeedle, LLowerText, LPos + Length(LLowerNeedle));
   end;
 
-  FTarget.DrawTextLayout(D2DPointF(LRect.left, LRect.top), LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
+  Drawn^.DrawTextLayout(D2DPointF(LRect.left, LRect.top), LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
 end;
 
 function TD2DCanvas.TextWidth(const AText: string): Integer;
@@ -8025,8 +8073,8 @@ begin
   LParams.opacityBrush := nil;
   LParams.layerOptions := D2D1_LAYER_OPTIONS_NONE;
 
-  FTarget.PushLayer(LParams, LLayer);
-  Inc(FLayerDepth);
+  Drawn^.PushLayer(LParams, LLayer);
+  SetLayerDepth(FLayerDepth + 1);
   FClipStack.Push(ckLayer);
 end;
 
@@ -8049,16 +8097,16 @@ begin
       begin
         if FTarget <> nil then
         begin
-          FTarget.PopAxisAlignedClip;
+          Drawn^.PopAxisAlignedClip;
         end;
       end;
     ckLayer:
       begin
         if FTarget <> nil then
         begin
-          FTarget.PopLayer;
+          Drawn^.PopLayer;
         end;
-        Dec(FLayerDepth);
+        SetLayerDepth(FLayerDepth - 1);
       end;
   end;
 end;
@@ -8077,7 +8125,7 @@ begin
     Exit;
   LBrush := GetBrush(AColor, AAlpha);
   if LBrush <> nil then
-    FTarget.FillGeometry(AGeometry, LBrush);
+    Drawn^.FillGeometry(AGeometry, LBrush);
 end;
 
 procedure TD2DCanvas.DrawGeometry(AGeometry: ID2D1PathGeometry;
@@ -8089,7 +8137,7 @@ begin
     Exit;
   LBrush := GetBrush(AColor, AAlpha);
   if LBrush <> nil then
-    FTarget.DrawGeometry(AGeometry, LBrush, AWidth);
+    Drawn^.DrawGeometry(AGeometry, LBrush, AWidth);
 end;
 
 procedure TD2DCanvas.DrawGeometryEx(AGeometry: ID2D1PathGeometry; AColor: TColor;
@@ -8101,7 +8149,7 @@ begin
     Exit;
   end;
 
-  FTarget.DrawGeometry(AGeometry, LBrush, AWidth, GetStrokeStyle(AStroke));
+  Drawn^.DrawGeometry(AGeometry, LBrush, AWidth, GetStrokeStyle(AStroke));
 end;
 
 procedure TD2DCanvas.DrawBezier(AX1, AY1, ACX1, ACY1, ACX2, ACY2,
@@ -8455,7 +8503,7 @@ begin
   LBrush.SetTransform(TD2D1Matrix3x2F.Translation(ARect.Left, ARect.Top));
   LBrush.SetOpacity(AAlpha);
 
-  FTarget.FillRectangle(D2DRectF(ARect), LBrush);
+  Drawn^.FillRectangle(D2DRectF(ARect), LBrush);
 end;
 
 procedure TD2DCanvas.FillRectBitmapTiled(const ARect: TRect; ABitmap: ID2D1Bitmap; const ATile: TRect;
@@ -8525,7 +8573,7 @@ begin
     TD2D1Matrix3x2F.Translation(ATile.Left, ATile.Top));
   LBrush.SetOpacity(AAlpha);
 
-  FTarget.FillRectangle(D2DRectF(ARect), LBrush);
+  Drawn^.FillRectangle(D2DRectF(ARect), LBrush);
 end;
 
 function TD2DCanvas.CreateBitmapFromHIcon(AIcon: HICON): ID2D1Bitmap;
@@ -8640,7 +8688,7 @@ begin
       AQuality := bqHighCubic;
   end;
 
-  if (AQuality > bqLinear) and Supports(FTarget, ID2D1DeviceContext, LDC) then
+  if (AQuality > bqLinear) and Supports(Drawn^, ID2D1DeviceContext, LDC) then
   begin
     LDC.DrawBitmap(ABitmap, LDest, AAlpha, BitmapQualityToD2D(AQuality), nil, nil);
 
@@ -8653,7 +8701,7 @@ begin
     LMode := D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
   end;
 
-  FTarget.DrawBitmap(ABitmap, @LDest, AAlpha, LMode, nil);
+  Drawn^.DrawBitmap(ABitmap, @LDest, AAlpha, LMode, nil);
 end;
 
 function TD2DCanvas.VclBitmapStride(ABitmap: Vcl.Graphics.TBitmap): Integer;
@@ -8853,7 +8901,7 @@ begin
     end;
 
     var LDestF := D2DRectF(LPlace);
-    FTarget.DrawBitmap(LBitmap, @LDestF, 1.0, LMode, nil);
+    Drawn^.DrawBitmap(LBitmap, @LDestF, 1.0, LMode, nil);
   finally
     if LOwned then
     begin
@@ -8900,7 +8948,7 @@ begin
   end;
 
   var LDestF := D2DRectF(TRectF.Create(ADest));
-  FTarget.DrawBitmap(LBitmap, @LDestF, 1.0, LMode, nil);
+  Drawn^.DrawBitmap(LBitmap, @LDestF, 1.0, LMode, nil);
 end;
 
 procedure TD2DCanvas.DrawBitmap(ABitmap: Vcl.Graphics.TBitmap; const ADest: TRect;
@@ -9286,7 +9334,7 @@ begin
   Result := nil;
   if FTarget = nil then
     Exit;
-  if not Supports(FTarget, ID2D1DeviceContext5, LDC5) then
+  if not Supports(Drawn^, ID2D1DeviceContext5, LDC5) then
     Exit;
 
   if SvgIsPlain(ASvgXml) then
@@ -9317,7 +9365,7 @@ begin
     Exit;
   end;
 
-  if not Supports(FTarget, ID2D1DeviceContext5, LDC5) then
+  if not Supports(Drawn^, ID2D1DeviceContext5, LDC5) then
   begin
     Exit;
   end;
@@ -10740,7 +10788,7 @@ begin
     end;
   end;
 
-  ACanvas.FTarget.DrawTextLayout(Winapi.D2D1.D2D1PointF(AX, AY), FLayout, LBrush,
+  ACanvas.Drawn^.DrawTextLayout(Winapi.D2D1.D2D1PointF(AX, AY), FLayout, LBrush,
     D2D_DRAW_TEXT_COLOR_FONT);
 end;
 

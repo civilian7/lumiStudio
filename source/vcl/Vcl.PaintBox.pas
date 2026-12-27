@@ -128,6 +128,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils,
+  Win32.Graphics.Direct2D.Common,
+  Vcl.CanvasFrame,
   Vcl.Clipbrd,
   Vcl.Wic,
   System.Lang,
@@ -184,7 +186,17 @@ begin
   var LBitmap := D2D.SnapshotToBitmap(Width, Height,
     procedure(ACanvas: TD2DCanvas)
     begin
-      DrawContent(ACanvas);
+      { OnPaint 가 Canvas(GDI)로 그린 것도 창이 아니라 이 그림에 얹는다 }
+      var LPlace := Default(D2D_MATRIX_3X2_F);
+      LPlace.m11 := 1;
+      LPlace.m22 := 1;
+      var LOuter: TPaintingFrame;
+      CanvasGround.BeginFrame(ACanvas.CurrentTarget, LPlace, Width, Height, 1, LOuter);
+      try
+        DrawContent(ACanvas);
+      finally
+        CanvasGround.EndFrame(LOuter);
+      end;
     end);
 
   if LBitmap = nil then

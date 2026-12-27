@@ -19862,7 +19862,7 @@ begin
   { D2D 초기화 + BeginDraw — 페인트 핵심 영역 try/finally 로 EndDraw 보장.
     D2D 렌더타겟이 Drawing 상태에 갇히면 다음 BeginDraw 가 실패해 무한 흰 화면 발생. }
   InitD2D;
-  if (D2D = nil) or not D2D.BeginDraw(Canvas.Handle, ClientRect) then
+  if (D2D = nil) or not D2D.BeginDraw(Canvas, ClientRect) then
     Exit;
   try
   { 주의: 배율을 세운다 — BeginD2DPaint 를 거치지 않아 캔버스 PPI 가 만든 순간의 값에 굳는다
