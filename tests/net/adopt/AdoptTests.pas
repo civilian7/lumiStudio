@@ -52,6 +52,7 @@ type
     procedure Compression_StopsAtTheBodyLimit;
     procedure AccessLog_KeepsItsLinesWhenRotationFails;
     procedure Listener_StaysOnThisPcWhileTesting;
+    procedure UdpServer_StaysOnThisPcWhileTesting;
   end;
 
 implementation
@@ -66,6 +67,7 @@ uses
   Net.HttpClient,
   Net.HttpAccessLog,
   System.IOUtils,
+  Net.UdpSocket,
   Net.SslDemoCert;
 {$ENDREGION}
 
@@ -90,6 +92,23 @@ begin
   finally
     TSocketAPI.CloseSocket(Handle);
     TSocketAPI.FreeAddrInfo(Info);
+  end;
+end;
+
+procedure TAdoptTests.UdpServer_StaysOnThisPcWhileTesting;
+begin
+  var Server: IUdpServer := TUdpServer.Create(1);
+  Chk.IsTrue(Server.Start('0.0.0.0', 0, AF_INET), 'started');
+  try
+    var Bound: TRawSockAddrIn;
+    Bound.AddrLen := SizeOf(Bound.Addr6);
+    TSocketAPI.GetSockName(Server.Socket, @Bound.Addr, Bound.AddrLen);
+    var Address: string;
+    var Port: Word;
+    TSocketAPI.ExtractAddrInfo(@Bound.Addr, Bound.AddrLen, Address, Port);
+    Chk.AreEqual('127.0.0.1', Address, 'all addresses of IPv4');
+  finally
+    Server.Close;
   end;
 end;
 
