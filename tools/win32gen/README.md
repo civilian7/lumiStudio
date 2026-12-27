@@ -74,11 +74,12 @@ with them (`DeleteFileA` beside `DeleteFileW`), as Delphi's `Winapi.Windows`,
 same Delphi forms as its W one (`GetTextExtentPoint32A` with `out TSize` and with
 `PSize`). The name without a letter is the W function always.
 
-`delphiParamTypes` in `win32gen.json` adds a form of a function with a parameter
-of another type, where Delphi's `Winapi.Windows` declares one beside the SDK's
+`delphiParamTypes` in `win32gen.json` adds forms of a function with parameters
+of another type, where Delphi's `Winapi.Windows` declares them beside the SDK's
 (`EnumFonts` with a pointer for its data: `EnumFonts(DC, nil, @Proc, Pointer(Self))`);
-a type with `const` before it is taken by reference (`EnumEnhMetaFile` with the
-rectangle itself). What is listed for a W function holds for its A one.
+a type with `const` or `var` before it is taken by reference (`ExtTextOut` and
+`InvalidateRect` with the rectangle itself, where the SDK has a pointer that may be
+`nil`; that form stays). What is listed for a W function holds for its A one.
 
 `delphiTags` lists the C structure tags Delphi's units declare beside the
 structure's name (`tagENHMETARECORD`).

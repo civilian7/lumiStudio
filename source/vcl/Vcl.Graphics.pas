@@ -660,6 +660,7 @@ var
 implementation
 
 uses
+  Vcl.CanvasWalk,
   Vcl.FormFile,
   { a TColor property as JSON ("#RRGGBB"): registered with whatever has one }
   Vcl.ObjectJsonTypes;
@@ -692,6 +693,7 @@ function PaintFrameFor(ADC: HDC; out ATarget: IUnknown): Boolean;
 begin
   Result := (ADC <> 0) and (ADC = PaintFrameDC) and (PaintFrameTarget <> nil);
   ATarget := if Result then IUnknown(PaintFrameTarget) else nil;
+  FrameTouched := True;
 end;
 
 function GdiAlphaBlend(hdcDest: HDC; xoriginDest, yoriginDest, wDest, hDest: Integer; hdcSrc: HDC;

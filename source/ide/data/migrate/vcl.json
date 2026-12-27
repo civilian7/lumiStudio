@@ -443,13 +443,11 @@
       "VerticalAlignment": {"to": "CaptionLayout", "values": {"taAlignTop": "pclTop", "taVerticalCenter": "pclCenter"}}
     },
     "TLabel": {
-      "Transparent": "drop",
       "Layout": {"values": {"tlTop": "svaTop", "tlCenter": "svaCenter", "tlBottom": "svaBottom"}},
       "EllipsisPosition": {"to": "Ellipsis", "values": {"epNone": "leNone", "epEndEllipsis": "leEnd", "epWordEllipsis": "leEnd", "epPathEllipsis": "lePath"}}
     },
     "TStaticText": {
-      "BorderStyle": {"dropIf": ["sbsNone"], "report": "a border in Style"},
-      "Transparent": "drop"
+      "BorderStyle": {"dropIf": ["sbsNone"], "report": "a border in Style"}
     },
     "TEdit": {
       "BorderStyle": {"dropIf": ["bsSingle"]},

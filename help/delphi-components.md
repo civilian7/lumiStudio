@@ -147,6 +147,12 @@ Delphi's parameters. `Menu.Items.Add(NewItem('Open', TextToShortCut('Ctrl+O'), F
 as before. `NewMenu` returns a `TMenuBar`, already on the form it is given. `NewPopupMenu` takes only `paLeft`, and raises an
 `EArgumentException` for anything else. A `TPopupMenu` with `AutoPopup` off opens by `Popup` only, not by the right button.
 
+`MainMenu1.Items` and `PopupMenu1.Items` are lists here (`TMenuItems`). Where code wants the `TMenuItem` they are in Delphi,
+write `MainMenu1.Items.Root`: `Walk(MainMenu1.Items.Root)`, `Item := PopupMenu1.Items.Root`. What is added to the root or
+deleted from it is added to the menu or deleted from it. As in Delphi, it is the `Parent` of the items at the top of the menu
+(`Item.Parent.IndexOf(Item)`) and has no `Parent` itself; `IsRoot` tells it from an item one can see. `Items.Find('Open')`
+finds an item by its caption, without case and `&`; `FindByName` finds it by its name, which a translation does not change.
+
 `Item[0]` is the first item below `Item`. `Break` (`mbBreak`, `mbBarBreak`) starts a new column of an open menu; on
 the items of a menu bar it has no effect. There is no `Handle`: a menu here is no `HMENU`.
 

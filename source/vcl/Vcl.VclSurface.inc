@@ -731,6 +731,7 @@ function CONTROL_SURFACE_CLASS.GetPaintTarget: ID2D1RenderTarget;
 begin
   if CanvasFramesPending <> 0 then
     SettleCanvasFrames(Pointer(FPaintTarget));
+  FrameTouched := True;
   Result := FPaintTarget;
 end;
 
@@ -1413,7 +1414,7 @@ begin
   {$ELSE}
   EnsureWindowCreated;
   {$ENDIF}
-  var Target := ACanvas.Target;
+  var Target := ACanvas.PlacingTarget;
   if not Assigned(Target) then
     Exit;
   Target.GetTransform(Old);
@@ -1863,6 +1864,7 @@ begin
       var Destination := Default(D2D_RECT_F);
       Destination.right := PaintWidth;
       Destination.bottom := PaintHeight;
+      FrameTouched := True;
       FPaintTarget.DrawBitmap(Bitmap, @Destination);
     end;
   finally

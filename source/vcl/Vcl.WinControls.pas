@@ -33,7 +33,7 @@ uses
   Winapi.Windows, Winapi.Messages, SysUtils, Classes, Types, Math, TypInfo,
   Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.Graphics.Dxgi.Common, Vcl.Styles, Vcl.Base.Graphics,
   { after Vcl.Base.Graphics: TColor is Delphi's (BGR, system colors), not the platform's $RRGGBB }
-  System.UITypes, Vcl.Graphics, Vcl.CanvasFrame, Vcl.ActnList,
+  System.UITypes, Vcl.Graphics, Vcl.CanvasWalk, Vcl.CanvasFrame, Vcl.ActnList,
   export Vcl.Base.Controls;
 
 const
@@ -3153,7 +3153,14 @@ begin
 end;
 
 
+{ nil: no Canvas yet }
+function GroundOfControl(AControl: Vcl.Base.Controls.TControl): TControlGround;
+begin
+  Result := if AControl is TCustomWinControl then TCustomWinControl(AControl).FCanvasGround else nil;
+end;
+
 initialization
+  ControlCanvasGround := GroundOfControl;
   Mouse := TMouse.Create;
   UnansweredTold := TStringList.Create;
   UnansweredTold.Sorted := True;

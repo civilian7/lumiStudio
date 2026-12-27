@@ -31,7 +31,8 @@ uses
   ThemeDrawTests,
   OverriddenDrawTests,
   GridEditorTests,
-  GridMovingTests;
+  GridMovingTests,
+  RecordFormsTests;
 {$ENDREGION}
 
 begin

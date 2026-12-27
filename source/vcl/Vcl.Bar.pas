@@ -1088,6 +1088,7 @@ type
     FImageIndex: Integer;
     FBitmap: TBitmap;
     FItems: TMenuItems;
+    FIsRoot: Boolean;
     FAutoHotkeys: TMenuItemAutoFlag;
     FBreak: TMenuBreak;
     FHelpContext: THelpContext;
@@ -1133,6 +1134,8 @@ type
     function GetIconName: string;
     function GetIsSeparator: Boolean;
     function GetParent: TMenuItem;
+    { 뿌리(TMenuItems.Root)로 만든다 — AItems 를 제 하위 항목으로 쓸 뿐 갖지 않는다. }
+    constructor CreateRoot(AItems: TMenuItems);
     { 주의: published 게터가 <b>남의 값</b>(Command·LangKey·자식 집계)을 돌려주는 자리들이다 —
       그대로 두면 그 남의 값이 .dfm 에 저장되고, 다시 읽을 때 이 항목 자신의 값으로
       굳어 버린다. 자기 값일 때만 저장하도록 stored 로 가른다. }
@@ -1263,6 +1266,14 @@ type
     ///   이름으로 자손 아이템을 재귀 검색합니다.
     /// </summary>
     function FindByName(const AName: string): TMenuItem;
+    /// <summary>
+    ///   하위 항목 가운데 캡션이 <paramref name="ACaption"/> 인 첫 항목 — 델파이 <c>Find</c>. 없으면 <c>nil</c>.
+    /// </summary>
+    /// <remarks>
+    ///   양쪽에서 단축 글자 표시(<c>&amp;</c>)를 떼고 대소문자를 가리지 않고 견준다. 더 아래 항목은 찾지 않는다.
+    ///   주의: 캡션은 번역되면 달라진다 — 새 코드는 이름으로 찾는 <see cref="FindByName"/> 을 쓴다.
+    /// </remarks>
+    function Find(const ACaption: string): TMenuItem;
     /// <summary>하위 항목 하나 — 델파이처럼 이름 없이 <c>Item[0]</c> 으로 쓴다(<c>Item.Items[0]</c> 와 같다).</summary>
     property SubItems[AIndex: Integer]: TMenuItem read GetSubItem; default;
     /// <summary>하위 항목 수 — 델파이 <c>TMenuItem.Count</c>(<c>Items.Count</c> 와 같다).</summary>
@@ -1315,8 +1326,13 @@ type
     property Control: TControl read FControl write FControl;
     /// <summary>이 항목이 구분선인지(캡션이 <c>'-'</c> 이면 참).</summary>
     property IsSeparator: Boolean read GetIsSeparator;
-    /// <summary>부모 항목. 최상위 항목이면 nil.</summary>
+    /// <summary>
+    ///   부모 항목. 메뉴의 최상위 항목이면 그 메뉴의 뿌리(<see cref="TMenuItems.Root"/>)이고, 뿌리이거나 아직 메뉴에
+    ///   넣지 않은 항목이면 <c>nil</c> 이다 — 델파이와 같다.
+    /// </summary>
     property Parent: TMenuItem read GetParent;
+    /// <summary>메뉴의 뿌리인지(<see cref="TMenuItems.Root"/>). 화면에 나오는 항목은 모두 False 다.</summary>
+    property IsRoot: Boolean read FIsRoot;
     /// <summary>렌더 상태(호버·눌림 등). 렌더러가 채웁니다(런타임 전용).</summary>
     property State: TBarItemStates read FState write FState;
   published
@@ -1542,10 +1558,13 @@ type
         property Current: TMenuItem read GetCurrent;
       end;
   private
+    FRoot: TMenuItem;
+    function  GetRoot: TMenuItem;
     function  GetItem(AIndex: Integer): TMenuItem;
     procedure SetItem(AIndex: Integer; AValue: TMenuItem);
   public
     constructor Create(AOwner: TPersistent);
+    destructor Destroy; override;
     /// <summary>빈 항목을 추가합니다.</summary>
     function  Add: TMenuItem; overload;
     /// <summary>이미 만든 항목을 끝에 붙인다 — 델파이 <c>Items.Add(Item)</c>. 다른 메뉴에 있던 항목이면 옮긴다.</summary>
@@ -1582,8 +1601,22 @@ type
     ///   <c>.dfm</c> 을 읽은 뒤 이것으로 한 번 묶어 두십시오.
     /// </remarks>
     function  FindByName(const AName: string): TMenuItem;
+    /// <summary>
+    ///   이 목록의 항목 가운데 캡션이 <paramref name="ACaption"/> 인 첫 항목 — 델파이 <c>Items.Find</c>.
+    ///   <see cref="TMenuItem.Find"/> 와 같다.
+    /// </summary>
+    function  Find(const ACaption: string): TMenuItem;
     /// <summary>for-in 순회를 지원합니다.</summary>
     function  GetEnumerator: TEnumerator;
+    /// <summary>
+    ///   이 목록을 하위 항목으로 갖는 <c>TMenuItem</c>. 하위 메뉴의 목록이면 그 항목이고, 메뉴의 목록이면 화면에
+    ///   나오지 않는 뿌리 항목이다 — 델파이의 <c>MainMenu1.Items</c> 에 해당한다.
+    /// </summary>
+    /// <remarks>
+    ///   메뉴를 <c>TMenuItem</c> 하나로 받아 아래로 내려가는 코드에 쓴다: <c>Walk(MainMenu1.Items.Root)</c>.
+    ///   뿌리에 넣고 빼는 것은 이 목록에 하는 것과 같다. 뿌리는 이 목록이 갖는다 — 해제하지 않는다.
+    /// </remarks>
+    property Root: TMenuItem read GetRoot;
     /// <summary>인덱스로 항목에 접근합니다.</summary>
     property Items[AIndex: Integer]: TMenuItem read GetItem write SetItem; default;
   end;
@@ -4090,8 +4123,24 @@ begin
   FItems := TMenuItems.Create(Self);
 end;
 
+constructor TMenuItem.CreateRoot(AItems: TMenuItems);
+begin
+  Create(nil);
+
+  FItems.Free;
+  FItems := AItems;
+  FIsRoot := True;
+end;
+
 destructor TMenuItem.Destroy;
 begin
+  { 뿌리의 목록은 메뉴의 것이다 — 놓기만 한다. }
+  if FIsRoot then
+  begin
+    FItems.FRoot := nil;
+    FItems := nil;
+  end;
+
   // 명령이 이 항목보다 오래 살면 해제할 때 죽은 항목을 부른다 — 먼저 해지한다.
   if Assigned(FCommand) then
   begin
@@ -4324,11 +4373,7 @@ function TMenuItem.GetParent: TMenuItem;
 begin
   { 부모는 이 항목이 담긴 컬렉션의 주인이다 — 별도 필드로 들고 있으면 디자이너가
     만든 항목에서 비어 버린다. }
-  Result := nil;
-  if Assigned(Collection) and (Collection.Owner is TMenuItem) then
-  begin
-    Result := TMenuItem(Collection.Owner);
-  end;
+  Result := if Collection is TMenuItems then TMenuItems(Collection).Root else nil;
 end;
 
 function TMenuItem.IsCaptionStored: Boolean;
@@ -4606,6 +4651,43 @@ begin
   inherited Create(AOwner, TMenuItem);
 end;
 
+destructor TMenuItems.Destroy;
+begin
+  { inherited 가 항목을 해제하는 동안에도 항목의 Parent 는 읽힌다 — 뿌리는 그 뒤에 놓는다. }
+  inherited;
+
+  FRoot.Free;
+end;
+
+function TMenuItems.GetRoot: TMenuItem;
+begin
+  if Owner is TMenuItem then
+  begin
+    Exit(TMenuItem(Owner));
+  end;
+
+  if not Assigned(FRoot) then
+  begin
+    FRoot := TMenuItem.CreateRoot(Self);
+  end;
+
+  Result := FRoot;
+end;
+
+function TMenuItems.Find(const ACaption: string): TMenuItem;
+begin
+  var LCaption := StripHotkey(ACaption);
+  for var I := 0 to Count - 1 do
+  begin
+    if AnsiSameText(StripHotkey(GetItem(I).Caption), LCaption) then
+    begin
+      Exit(GetItem(I));
+    end;
+  end;
+
+  Result := nil;
+end;
+
 function TMenuItems.FindByName(const AName: string): TMenuItem;
 begin
   for var I := 0 to Count - 1 do
@@ -4818,6 +4900,11 @@ begin
   Result := FItems.Add;
   Result.Caption := ACaption;
   Result.LangKey := ALangKey;
+end;
+
+function TMenuItem.Find(const ACaption: string): TMenuItem;
+begin
+  Result := FItems.Find(ACaption);
 end;
 
 function TMenuItem.FindByName(const AName: string): TMenuItem;
