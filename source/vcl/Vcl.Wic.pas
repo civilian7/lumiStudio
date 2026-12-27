@@ -133,11 +133,13 @@ uses
   System.Math,
   { an OleVariant's assignments: without it they call nothing }
   System.Variants,
+  Win32.System.Com,
   Winapi.ActiveX;
 {$ENDREGION}
 
 var
   GFactory: IWICImagingFactory = nil;
+  GMtaKept: Boolean = False;
   GTried: Boolean = False;
   GLock: TRTLCriticalSection;
 
@@ -167,6 +169,15 @@ class function TWic.Factory: IWICImagingFactory;
 begin
   EnterCriticalSection(GLock);
   try
+    { 아파트를 열지 않은 스레드는 이 뒤로 모두 MTA 에 든다. 스레드마다 CoInitializeEx 를 부르면 짝이 되는
+      CoUninitialize 가 없어 새고, 처음 온 스레드만 부르면 다른 워커의 디코더·인코더가 CO_E_NOTINITIALIZED 로 실패한다.
+      이미 STA 를 연 스레드(폼이 있는 주 스레드)와 나중에 여는 스레드는 그대로다. 프로세스가 끝날 때까지 놓지 않는다. }
+    if not GMtaKept then
+    begin
+      var LCookie: CO_MTA_USAGE_COOKIE;
+      GMtaKept := Succeeded(CoIncrementMTAUsage(LCookie));
+    end;
+
     if not GTried then
     begin
       var LFactory: IWICImagingFactory;

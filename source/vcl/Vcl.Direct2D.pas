@@ -2108,13 +2108,11 @@ type
   ///   <para>사용: <c>BeginDraw</c> → 그리기 → <c>EndDraw</c> → <c>SaveToPng</c>/<c>SnapshotPixel</c>.
   ///   DC 바인딩이 필요 없다.</para>
   ///
-  ///   <para>주의: <b>메인(VCL) 스레드 전용</b> — WIC/COM 초기화와 D2D 팩토리가 스레드 단위가 아니라,
-  ///   워커 스레드에서 만들거나 렌더하면 COM 미초기화·팩토리 레이스가 난다. 워커 렌더가
-  ///   필요하면 스레드별 CoInitialize + 별도 팩토리 설계가 선행돼야 한다.</para>
+  ///   <para>워커 스레드에서도 만들고 그릴 수 있다: Direct2D 팩토리는 다중 스레드용이고, COM 은 부르는 쪽이
+  ///   초기화하지 않아도 된다(<see cref="TWic.Factory"/>). 캔버스 하나는 한 번에 한 스레드만 쓴다.</para>
   /// </summary>
   TD2DBitmapCanvas = class(TD2DCanvas)
   strict private
-    class var GComInitialized: Boolean;
     class function WicFactory: IWICImagingFactory;
   private
     FBitmapHeight: Integer;
@@ -11153,21 +11151,8 @@ end;
 
 class function TD2DBitmapCanvas.WicFactory: IWICImagingFactory;
 begin
-  if not GComInitialized then
-  begin
-    { S_FALSE(이미 초기화)·RPC_E_CHANGED_MODE(다른 모델) 모두 진행 가능 — 결과를 보지 않는다. }
-    CoInitializeEx(nil, COINIT_APARTMENTTHREADED);
-    GComInitialized := True;
-  end;
-
-  // 팩토리는 프로세스에 하나(TWic)만 둔다. 주의: TWic 은 실패를 기억하므로, COM 이 초기화되기
-  // 전에 누가 먼저 물어 실패가 굳었을 수 있다 — 방금 초기화했으니 한 번 풀고 다시 묻는다.
+  // 팩토리는 프로세스에 하나(TWic)만 둔다. 스레드의 COM 도 TWic 이 챙긴다.
   Result := TWic.Factory;
-  if Result = nil then
-  begin
-    TWic.Release;
-    Result := TWic.Factory;
-  end;
 end;
 
 procedure TD2DBitmapCanvas.CreateTargetResources;

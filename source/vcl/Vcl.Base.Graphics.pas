@@ -199,28 +199,17 @@ end;
 
 { TPicture }
 
-var
-  GWICFactory: IWICImagingFactory;
-
+{ the process's one factory; TWic sees to the thread's COM and to threads that ask at once }
 function WICFactory: IWICImagingFactory;
 begin
-  if GWICFactory = nil then
-  begin
-    var Status := CoCreateInstance(CLSID_WICImagingFactory, nil, CLSCTX_INPROC_SERVER, IWICImagingFactory, GWICFactory);
-    if Status = HRESULT($800401F0) then { CO_E_NOTINITIALIZED: a program without a form }
-    begin
-      CoInitializeEx(nil, Cardinal(COINIT_APARTMENTTHREADED));
-      Status := CoCreateInstance(CLSID_WICImagingFactory, nil, CLSCTX_INPROC_SERVER, IWICImagingFactory, GWICFactory);
-    end;
-    if Failed(Status) then
-      raise Exception.CreateFmt('the WIC imaging factory could not be created ($%x)', [Cardinal(Status)]);
-  end;
-  Result := GWICFactory;
+  Result := TWic.Factory;
+  if Result = nil then
+    raise Exception.Create('the WIC imaging factory could not be created');
 end;
 
 procedure ReleaseImaging;
 begin
-  GWICFactory := nil;
+  TWic.Release;
 end;
 
 procedure PixelsPerUnit(const ATarget: ID2D1RenderTarget; out AScaleX, AScaleY: Single);

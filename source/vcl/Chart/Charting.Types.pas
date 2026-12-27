@@ -116,12 +116,17 @@ end;
 
 procedure ChartWarnOnce(const AKey, AMessage: string);
 begin
-  if GWarnedKeys.ContainsKey(AKey) then
-  begin
-    Exit;
+  // 차트는 여러 스레드에서 그려진다. 경고는 잠금을 푼 뒤에 낸다: 앱의 훅이 다시 차트를 부를 수 있다.
+  TMonitor.Enter(GWarnedKeys);
+  try
+    if not GWarnedKeys.TryAdd(AKey, True) then
+    begin
+      Exit;
+    end;
+  finally
+    TMonitor.Exit(GWarnedKeys);
   end;
 
-  GWarnedKeys.Add(AKey, True);
   ChartWarn(AMessage);
 end;
 

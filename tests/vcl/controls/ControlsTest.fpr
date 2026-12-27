@@ -9,6 +9,7 @@ program ControlsTest;
 uses
   LumiTests,
   ActionUpdateTests,
+  BitmapThreadTests,
   ControlsTests,
   FocusEnterTests,
   FormNameTests,

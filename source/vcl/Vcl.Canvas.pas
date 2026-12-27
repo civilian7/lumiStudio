@@ -670,7 +670,7 @@ type
   /// <summary>백엔드별 그리기 연산 위에 공통 편의 메서드와 펜·브러시·글꼴 상태를 제공하는 추상 캔버스.</summary>
   TCanvasBase = class abstract
   strict private
-    class var FNextId: Cardinal;
+    class var FNextId: Integer;
   private
     FBrush: TCanvasBrush;
     FBoldWeight: Integer;
@@ -2852,8 +2852,7 @@ constructor TCanvasBase.Create;
 begin
   inherited Create;
 
-  Inc(FNextId);
-  FId := FNextId;
+  FId := Cardinal(AtomicIncrement(FNextId));   // 워커에서도 만든다: 두 캔버스가 같은 번호를 받으면 안 된다
 
   FBoldWeight := 600;
   FPen := TCanvasPen.Create;
