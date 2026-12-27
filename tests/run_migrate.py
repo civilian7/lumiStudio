@@ -656,6 +656,53 @@ def shapes_checks():
         check(len(told) == 7 and told[:3] == ['3', '00', '16'] and all(40 <= int(count) <= 300 for count in told[3:6]) and told[6] == '0', 'small pictures as shapes: they are drawn', told)
 
 
+# what the standard controls have of Delphi's by the same name: bevels, a shape that is not filled, a bar without an end,
+# a status bar of one text, thousands in an up-down; and a grid whose class paints twice
+
+@side_by_side
+def kept_checks():
+    code, result = lumi('migrate', source('kept', {
+        'Kept.dpr': "program Kept; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
+        'Main.dfm': form('MainForm', '  object Ground: TPanel\n    Left = 0\n    Top = 0\n    Width = 100\n    Height = 60\n    BevelInner = bvLowered\n    BevelOuter = bvLowered\n    Caption = \'Hidden\'\n    ShowCaption = False\n  end\n'
+                         '  object Clear: TShape\n    Left = 110\n    Top = 0\n    Width = 60\n    Height = 60\n    Brush.Style = bsClear\n    Pen.Color = clRed\n  end\n'
+                         '  object Emptied: TShape\n    Left = 180\n    Top = 0\n    Width = 60\n    Height = 60\n    Brush.Color = clBlue\n    Brush.Style = bsClear\n    Pen.Color = clRed\n  end\n'
+                         '  object Bar: TProgressBar\n    Left = 0\n    Top = 70\n    Width = 100\n    Height = 16\n    Style = pbstMarquee\n  end\n'
+                         '  object Amount: TEdit\n    Left = 110\n    Top = 70\n    Width = 60\n    Height = 21\n    Text = \'0\'\n  end\n'
+                         '  object Step: TUpDown\n    Left = 170\n    Top = 70\n    Width = 16\n    Height = 21\n    Associate = Amount\n    Max = 9999\n  end\n'
+                         '  object Low: TStatusBar\n    Left = 0\n    Top = 180\n    Width = 400\n    Height = 19\n    Panels = <>\n    SimplePanel = True\n    SimpleText = \'Ready\'\n    SizeGrip = False\n  end\n'),
+        'Main.pas': 'unit Main; interface uses Windows, Classes, SysUtils, Graphics, Controls, StdCtrls, ExtCtrls, ComCtrls, Grids, Forms;\n'
+                    'type TTwice = class(TDrawGrid) private FOver: Boolean; protected procedure Paint; override; procedure DrawCell(ACol, ARow: Longint; ARect: TRect; AState: TGridDrawState); override; end;\n'
+                    'TMainForm = class(TForm) Ground: TPanel; Clear, Emptied: TShape; Bar: TProgressBar; Amount: TEdit; Step: TUpDown; Low: TStatusBar; public procedure Go; end;\n'
+                    'var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                    'procedure TTwice.Paint; begin FOver := False; inherited Paint; FOver := True; inherited Paint; end;\n'
+                    'procedure TTwice.DrawCell(ACol, ARow: Longint; ARect: TRect; AState: TGridDrawState); begin if FOver then begin Canvas.Brush.Color := clBlue; Canvas.FillRect(Rect(ARect.Left + 4, ARect.Top + 4, ARect.Left + 8, ARect.Top + 8)); end\n'
+                    'else begin Canvas.Brush.Color := clRed; Canvas.FillRect(ARect); end; end;\n'
+                    'procedure TMainForm.Go; var Said: TStringList; Shot: TBitmap; Grid: TTwice;\n'
+                    'function Points(Control: TControl; Color: TColor): Integer; var X, Y: Integer; begin Result := 0;\n'
+                    'for Y := 0 to Control.Height - 1 do for X := 0 to Control.Width - 1 do if Shot.Canvas.Pixels[Control.Left + X, Control.Top + Y] = Color then Inc(Result); end;\n'
+                    'begin Grid := TTwice.Create(Self); Grid.Parent := Self; Grid.BorderStyle := bsNone; Grid.DefaultDrawing := False; Grid.Options := []; Grid.FixedCols := 0; Grid.FixedRows := 0; Grid.ColCount := 2; Grid.RowCount := 2; Grid.SetBounds(200, 80, 150, 80);\n'
+                    'Said := TStringList.Create; Show; Update; Shot := TBitmap.Create; Shot.SetSize(450, 200); for var Shown := 0 to ControlCount - 1 do PaintControlTo(Controls[Shown], Shot.Canvas.Handle, Round(Controls[Shown].Left), Round(Controls[Shown].Top));\n'
+                    'Said.Add(IntToStr(Points(Grid, clRed))); Said.Add(IntToStr(Points(Grid, clBlue))); Said.Add(IntToStr(Points(Emptied, clBlue))); Said.Add(IntToStr(Points(Clear, clRed)));\n'
+                    'Step.Position := 1234; Said.Add(Amount.Text); Said.Add(Low.SimpleText); Said.Add(BoolToStr(Ground.ShowCaption, True)); Said.Add(IntToStr(Ord(Ground.BevelOuter)) + IntToStr(Ord(Ground.BevelInner)));\n'
+                    'Shot.SaveToFile(ParamStr(1) + \'.bmp\'); Said.SaveToFile(ParamStr(1)); Said.Free; Shot.Free; end; end.'}), '--adapters', f'--out={WORK / "kept-out"}')
+    written = (WORK / 'kept-out/Main.form').read_text('utf-8-sig') if code == 0 else ''
+    check(code == 0 and not result['migrate'].get('todo') and all(line in written for line in
+          ['BevelInner = bvLowered', 'BevelOuter = bvLowered', 'ShowCaption = false', 'Style = pbstMarquee', 'Thousands = true', 'SimplePanel = true', 'SimpleText = "Ready"', 'SizeGrip = false', 'AutoHint = false']) and
+          written.count('FillColor = ') == written.count('FillColor = 536870911') == 2,
+          'kept by name: bevels, a clear shape, an endless bar, one text in the status bar, thousands', (written, result))
+    code, result = lumi('build', WORK / 'kept-out')
+    check(code == 0, 'kept by name: the project builds', result['diagnostics'])
+    if code == 0:
+        said = WORK / 'kept.txt'
+        subprocess.run([next((WORK / 'kept-out').rglob('Kept.exe')), said], timeout=30)
+        told = said.read_text('utf-8-sig').split() if said.is_file() else []
+        check(len(told) == 8 and int(told[0]) > 4000 and told[1:3] == ['64', '0'] and int(told[3]) > 100 and told[4:] == ['1,234', 'Ready', 'False', '11'],
+              'kept by name: as in Delphi when it runs; a grid that paints twice keeps the first time', told)
+    code, result = lumi('migrate', source('simple', {'Simple.dpr': "program Simple; uses One in 'One.pas'; begin end.",
+        'One.pas': 'unit One; interface uses StdCtrls; procedure Ask(Box: TComboBox); implementation procedure Ask(Box: TComboBox); begin Box.Style := csSimple; end; end.'}), f'--out={WORK / "simple-out"}')
+    check(any('csSimple' in name for name in subjects(result, 'todo')), 'a combo box that is always open is told', result)
+
+
 # Delphi's TBitBtn: one of two pictures, above the caption, clear in its corner; another when it is off; Kind; a class on it
 
 @side_by_side

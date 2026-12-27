@@ -12,6 +12,7 @@ unit LumiMigrate;
     { "style": "css-name" }   a color, in the control's Style
     { "css": { a: "x: y" } }  the declaration for a value, in Style
     { "dropIf": [a, b] }      dropped with these values, else on with the rest of the rule
+    { "unless": { "P": a } }  dropped when the component's property P has that value
     { "items": "P", "as": "V" }  the lines are a value of each item of the collection P
     { "flags": { a: "P.b" } } a set's names: into another set, "P=x" a property's value, "" nothing; "without": the
                               same for a name that is not in it
@@ -1939,6 +1940,13 @@ begin
       if (Item.Value.Kind in [dvText, dvNumber, dvName]) and (Rule.Types['dropIf'] = jdtArray) then
         for var I := 0 to Rule.A['dropIf'].Count - 1 do
           Taken := Taken or SameText(Rule.A['dropIf'].S[I], Plain);
+      { "unless": another property with that value makes this one say nothing }
+      if Rule.Types['unless'] = jdtObject then
+        for var I := 0 to Rule.O['unless'].Count - 1 do
+        begin
+          var Other := AObject.Find(Rule.O['unless'].Names[I]);
+          Taken := Taken or (Assigned(Other) and Other.IsWord(Rule.O['unless'].S[Rule.O['unless'].Names[I]]));
+        end;
       if Taken then
       begin
         Inc(Dropped);
