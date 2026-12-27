@@ -372,6 +372,8 @@ Report1.Print;
 
 PNG, JPEG, GIF, BMP 그림은 그대로 넣습니다. WebP, TIFF, 아이콘처럼 Windows가 읽을 수 있는 다른 형식은 PNG로 바꿔 넣습니다. 읽을 수 없는 그림은 빼고 결과의 `Warnings`에 항목의 이름과 형식을 남깁니다.
 
+SVG는 인쇄할 크기에 맞춰 600 dpi로 그려 넣으므로 크게 찍어도 거칠지 않습니다. `Vcl.Report`를 쓰는 프로그램에서만 나옵니다. SVG의 `text`, `style`(CSS), `symbol`, `filter`, `mask`, `pattern`, `marker`와 `xlink:` 없는 `href`는 그리지 못하며, 그런 SVG는 `Warnings`에 빠진 요소를 남깁니다. 로고는 글자를 윤곽선으로, 색을 속성(`fill="..."`)으로 바꿔 저장해 쓰십시오.
+
 ## 공통 템플릿
 
 `form` 항목은 다른 템플릿의 밴드 하나를 그 자리에 그립니다. 회사 머리글이나 결재란을 파일 하나에 두고 여러 리포트가 함께 씁니다.

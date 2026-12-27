@@ -28,6 +28,7 @@ uses
   Reporting.Model,
   Reporting.Fonts,
   Reporting.Pages,
+  Reporting.Pictures,
   Reporting.Engine,
   Reporting.PdfCrypt,
   Reporting.Pdf,
@@ -902,6 +903,35 @@ begin
       Check('its shape', SameValue(Pages.Pages[0].Marks[0].Bounds.Width, 40, 0.01) and
         SameValue(Pages.Pages[0].Marks[0].Bounds.Height, 20, 0.01), Name);
     Check('one that cannot be read', (Pages.Warnings.Count = 1) and Pages.Warnings[0].Contains('drawing (PSD)'), Name);
+  finally
+    Pages.Free;
+  end;
+
+  { an SVG: as large as it says, in any unit, or as its viewBox }
+  var SizeOfSvg :=
+    function(const AText: string): string
+    begin
+      var Svg: TReportSvg;
+      Result := if ReadReportSvg(TEncoding.UTF8.GetBytes(AText), Svg) then
+        Format('%.1f x %.1f %s', [Svg.Width, Svg.Height, Svg.Missing]).Trim else 'no';
+    end;
+  CheckText('svg in mm', SizeOfSvg('<?xml version="1.0"?><!-- <svg width="1"> --><!DOCTYPE svg><svg width="25.4mm" height="1in"/>'),
+    '96.0 x 96.0');
+  CheckText('svg of a viewBox', SizeOfSvg('<svg viewBox="0,0 30.5 10"><path d="M0 0"/></svg>'), '30.5 x 10.0');
+  CheckText('svg of a width', SizeOfSvg('<svg width=''61'' height="100%" viewBox="0 0 30.5 10"><textPath/></svg>'), '61.0 x 20.0');
+  CheckText('svg with letters', SizeOfSvg('<svg viewBox="0 0 8 8"><style>a{}</style><text x="1">A</text></svg>'),
+    '8.0 x 8.0 text, style');
+  CheckText('svg with plain links', SizeOfSvg('<svg viewBox="0 0 8 8"><a href="b"/><use href="#r"/></svg>'), '8.0 x 8.0 href');
+  CheckText('svg with links', SizeOfSvg('<svg viewBox="0 0 8 8"><a href="b"/><use xlink:href="#r"/></svg>'), '8.0 x 8.0');
+  CheckText('a page is no svg', SizeOfSvg('<html><svg viewBox="0 0 8 8"/></html>'), 'no');
+  CheckText('svg without a size', SizeOfSvg('<svg><path d="M0 0"/></svg>'), 'no');
+
+  { without the screen's library it is left out, and that is said }
+  Pages := Run(Paper(5, '{''type'':''title'',''height'':20,''items'':[{''type'':''image'',''name'':''logo'',''width'':40,''height'':20,' +
+    '''data'':''' + TNetEncoding.Base64.Encode('<svg viewBox="0 0 8 8"/>') + '''}]}'), '{}');
+  try
+    Check('svg without a library', (Pages.Images.Count = 0) and (Pages.Warnings.Count = 1) and
+      Pages.Warnings[0].Contains('logo'), Pages.Warnings.CommaText);
   finally
     Pages.Free;
   end;

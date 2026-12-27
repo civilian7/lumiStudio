@@ -13,6 +13,7 @@ uses
   System.Generics.Collections,
   Reporting.Expressions,
   Reporting.Data,
+  Reporting.Pictures,
   Reporting.Model,
   Reporting.Fonts,
   Reporting.TextLayout,
@@ -117,6 +118,10 @@ type
   end;
   { a PNG }
   TReportChartDrawer = function(const AChart: TReportChartData): TBytes;
+
+  { ASvg: TReportSvg.Text, into the whole of AWidth x AHeight millimetres. A PNG with a clear ground; nil: it cannot be
+    read }
+  TReportSvgDrawer = function(const ASvg: string; AWidth, AHeight: Double; ADpi: Integer): TBytes;
 
   { a seal; Picture: a scanned one, else its letters }
   TReportStampData = record
@@ -404,6 +409,9 @@ type
     FCharts: TDictionary<string, TBytes>;
     { pictures that were of another kind, and the PNG of each; nil: not to be read }
     FConverted: TArray<TPair<TBytes, TBytes>>;
+    { read last: a logo comes with every page or row }
+    FSvgBytes: TBytes;
+    FSvg: TReportSvg;
     { the forms being drawn, the innermost last: where their styles and files are, the names they were given }
     FForms: TArray<TFormFrame>;
 
@@ -469,6 +477,8 @@ type
     procedure AddShape(AImage: TBandImage; AItem: TReportShapeItem; const ABounds: TReportRect;
       const AChange: TItemChange);
     function UsualPictureOf(const ABytes: TBytes): TBytes;
+    function SvgOf(const ABytes: TBytes; out ASvg: TReportSvg): Boolean;
+    function SvgPicture(const ASvg: TReportSvg; const AName: string; AWidth, AHeight: Double): TBytes;
     procedure AddImage(AImage: TBandImage; AItem: TReportImageItem; const ABounds: TReportRect);
     { a cell of Digits places; False: the text has more characters than places, or it is no single line }
     function AddDigits(AImage: TBandImage; AItem: TReportItem; ACell: TReportTableCell; const ABounds: TReportRect;
@@ -622,6 +632,8 @@ var
   ReportChartDrawer: TReportChartDrawer;
   { nil: Vcl.Report.Stamp is not in the program, seals are left out }
   ReportStampDrawer: TReportStampDrawer;
+  { nil: Vcl.Report.Svg is not in the program, SVG pictures are left out }
+  ReportSvgDrawer: TReportSvgDrawer;
   { nil: Reporting.Script is not in the program, and a template with a script does not run }
   { milliseconds the scripts of one report may take together; 0: no limit. For a server that prints templates others
     wrote. One call has a limit of its own (ReportScriptTimeLimit) }
@@ -641,8 +653,7 @@ uses
   System.TypInfo,
   System.IOUtils,
   System.ImageFiles,
-  System.Generics.Defaults,
-  Reporting.Pictures;
+  System.Generics.Defaults;
 {$ENDREGION}
 
 resourcestring
@@ -672,6 +683,8 @@ resourcestring
   SReportFontReplaced = '글꼴 "%s" 이(가) 없거나 TrueType 이 아니어서 "%s" 으로 바꾸었습니다';
   SReportImageBad = '그림을 읽을 수 없습니다: %s';
   SReportNoStamps = '도장을 그리는 라이브러리가 연결되지 않아 도장을 찍지 않았습니다';
+  SReportNoSvg = 'SVG를 그리는 라이브러리가 연결되지 않아 그림을 그리지 않았습니다: %s';
+  SReportSvgMissing = '%s: SVG에 그릴 수 없는 요소가 있습니다: %s';
   SReportNoCharts = '차트 라이브러리가 연결되지 않아 차트를 그리지 않았습니다';
   SReportNoSigningKey = '서명할 키가 없습니다(SigningKey)';
   SReportSmallCode = '%s: 코드의 한 칸이 %.2f mm 여서 읽히지 않을 수 있습니다. %.0f mm 이상으로 키우거나 서명할 값을 줄이십시오';
@@ -2407,6 +2420,43 @@ begin
     FConverted := FConverted + [TPair<TBytes, TBytes>.Create(ABytes, Result)];
 end;
 
+function TReportEngine.SvgOf(const ABytes: TBytes; out ASvg: TReportSvg): Boolean;
+begin
+  if (FSvgBytes = nil) or (Length(FSvgBytes) <> Length(ABytes)) or
+    not CompareMem(@FSvgBytes[0], @ABytes[0], Length(ABytes)) then
+  begin
+    if not ReadReportSvg(ABytes, ASvg) then
+      Exit(False);
+    FSvgBytes := ABytes;
+    FSvg := ASvg;
+  end;
+  ASvg := FSvg;
+  Result := True;
+end;
+
+{ drawn once for each size; nil: a warning says why }
+function TReportEngine.SvgPicture(const ASvg: TReportSvg; const AName: string; AWidth, AHeight: Double): TBytes;
+begin
+  Result := nil;
+  if not Assigned(ReportSvgDrawer) then
+  begin
+    FPages.Warnings.Add(SRes(@SReportNoSvg, [AName]));
+    Exit;
+  end;
+
+  { in the designer its size changes with the mouse }
+  var Dpi := if FDesigning then 150 else 600;
+  var Key := 'svg'#1 + FormatFloat('0.###', AWidth) + #1 + FormatFloat('0.###', AHeight) + #1 + ASvg.Text;
+  if FCharts.TryGetValue(Key, Result) then
+    Exit;
+  Result := ReportSvgDrawer(ASvg.Text, AWidth, AHeight, Dpi);
+  FCharts.Add(Key, Result);
+  if Result = nil then
+    FPages.Warnings.Add(SRes(@SReportImageBad, [AName + ' (SVG)']))
+  else if ASvg.Missing <> '' then
+    FPages.Warnings.Add(SRes(@SReportSvgMissing, [AName, ASvg.Missing]));
+end;
+
 procedure TReportEngine.AddImage(AImage: TBandImage; AItem: TReportImageItem; const ABounds: TReportRect);
 begin
   AddBox(AImage, AItem, ABounds, LookOf(AItem));
@@ -2432,9 +2482,25 @@ begin
   if Bytes = nil then
     Exit;
 
-  var Usual := UsualPictureOf(Bytes);
-  var PixelWidth, PixelHeight: Integer;
-  if not ReportImageSize(Usual, PixelWidth, PixelHeight) then
+  var Usual: TBytes := nil;
+  var PixelWidth, PixelHeight: Double;
+  var Svg: TReportSvg;
+  var IsSvg := SvgOf(Bytes, Svg);
+  var IsRead := IsSvg;
+  if IsSvg then
+  begin
+    PixelWidth := Svg.Width;
+    PixelHeight := Svg.Height;
+  end
+  else
+  begin
+    Usual := UsualPictureOf(Bytes);
+    var DotsAcross, DotsDown: Integer;
+    IsRead := ReportImageSize(Usual, DotsAcross, DotsDown);
+    PixelWidth := DotsAcross;
+    PixelHeight := DotsDown;
+  end;
+  if not IsRead then
   begin
     var Kind := ReportPictureKindName(Bytes);
     FPages.Warnings.Add(SRes(@SReportImageBad, [AItem.Name + (if Kind = '' then '' else ' (' + Kind + ')')]));
@@ -2452,6 +2518,13 @@ begin
     Place.Height := PixelHeight * Scale;
     Place.Left := ABounds.Left + (ABounds.Width - Place.Width) / 2;
     Place.Top := ABounds.Top + (ABounds.Height - Place.Height) / 2;
+  end;
+
+  if IsSvg then
+  begin
+    Usual := SvgPicture(Svg, AItem.Name, Place.Width, Place.Height);
+    if Usual = nil then
+      Exit;
   end;
 
   var Mark := NewMark(rmImage, Place, AItem);
@@ -2893,7 +2966,16 @@ begin
   var Picture: TBytes;
   if not FCharts.TryGetValue(Key, Picture) then
   begin
-    Picture := ReportStampDrawer(AStamp);
+    var Stamp := AStamp;
+    var Svg: TReportSvg;
+    if (Stamp.Picture <> nil) and SvgOf(Stamp.Picture, Svg) then
+    begin
+      var Scale := Min(Stamp.Width / Svg.Width, Stamp.Height / Svg.Height);
+      Stamp.Picture := SvgPicture(Svg, Stamp.Text, Svg.Width * Scale, Svg.Height * Scale);
+      if Stamp.Picture = nil then
+        Exit(-1);
+    end;
+    Picture := ReportStampDrawer(Stamp);
     FCharts.Add(Key, Picture);
     if Picture = nil then
       FPages.Warnings.Add(SRes(@SReportImageBad, [AStamp.Text]));
@@ -6943,7 +7025,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingEngineResStrings: array[0..29] of TResStringItem;
+  ReportingEngineResStrings: array[0..31] of TResStringItem;
 
 initialization
   ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
@@ -6976,6 +7058,8 @@ initialization
   ReportingEngineResStrings[27].Res := @SReportTextCut; ReportingEngineResStrings[27].Name := 'SReportTextCut';
   ReportingEngineResStrings[28].Res := @SReportMoreCut; ReportingEngineResStrings[28].Name := 'SReportMoreCut';
   ReportingEngineResStrings[29].Res := @SReportSeveralMasters; ReportingEngineResStrings[29].Name := 'SReportSeveralMasters';
+  ReportingEngineResStrings[30].Res := @SReportNoSvg; ReportingEngineResStrings[30].Name := 'SReportNoSvg';
+  ReportingEngineResStrings[31].Res := @SReportSvgMissing; ReportingEngineResStrings[31].Name := 'SReportSvgMissing';
   RegisterLangStrings('Reporting.Engine', ReportingEngineResStrings);
 
 finalization

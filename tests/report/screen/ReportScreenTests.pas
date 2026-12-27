@@ -149,6 +149,7 @@ type
     procedure Export_WritesThePages;
     procedure Language_ChangesTheHints;
     procedure Stamp_LooksPressed;
+    procedure Svg_IsDrawn;
     procedure ShowOn_IsKeptByThePainter;
     procedure WithoutTheBar_AllIsPages;
     procedure Stream_KeepsTheProperties;
@@ -1923,6 +1924,23 @@ begin
   Chk.IsTrue((OnPaper shr 16) and $FF > 170, 'red: ' + IntToHex(OnPaper, 8));
   Chk.IsTrue((OnPaper shr 8) and $FF < 90, 'not pink: ' + IntToHex(OnPaper, 8));
   Chk.IsTrue((OnBlack shr 16) and $FF < (OnPaper shr 16) and $FF, 'what is under it shows: ' + IntToHex(OnBlack, 8));
+end;
+
+{ no width or height, and one of its own that is stretched with the frame }
+procedure TReportViewerTests.Svg_IsDrawn;
+const
+  Drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect width="20" height="10" fill="#00f"/>' +
+    '<rect x="8" y="3" width="4" height="4" fill="#0a0"/></svg>';
+  Page = '{''report'':1,''paper'':''custom'',''paperWidth'':40,''paperHeight'':40,''bands'':[{''type'':''background'',''height'':40,' +
+    '''items'':[{''type'':''image'',''left'':%d,''width'':40,''height'':40,''fit'':''%s'',''data'':''%s''}]}]}';
+begin
+  var Data := ReportBytesToText(TEncoding.UTF8.GetBytes(Drawing));
+  Chk.AreEqual(Integer($00AA00), Integer(DrawnPage(Format(Page, [0, 'contain', Data]), '', 96, roPrint) and $FFFFFF), 'its middle');
+  Chk.AreEqual(Integer($0000FF), Integer(DrawnPage(Format(Page, [12, 'contain', Data]), '', 96, roPrint) and $FFFFFF), 'its ground');
+  Chk.AreEqual(Integer($FFFFFF), Integer(DrawnPage(Format(Page.Replace('''left''', '''top'''), [15, 'contain', Data]), '', 96, roPrint) and
+    $FFFFFF), 'nothing over it: it keeps its shape');
+  Chk.AreEqual(Integer($0000FF), Integer(DrawnPage(Format(Page.Replace('''left''', '''top'''), [15, 'stretch', Data]), '', 96, roPrint) and
+    $FFFFFF), 'stretched it fills the frame');
 end;
 
 procedure TReportViewerTests.ShowOn_IsKeptByThePainter;

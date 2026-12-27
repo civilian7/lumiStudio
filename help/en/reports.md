@@ -372,6 +372,8 @@ With the picture of a preprinted form set like this, only the values go on the p
 
 PNG, JPEG, GIF and BMP pictures are used as they are. Others that Windows can read, such as WebP, TIFF and icons, become PNG. One that cannot be read is left out, and the result's `Warnings` names the item and the kind of the picture.
 
+An SVG is drawn for the size it is printed at, 600 dots an inch, so a large one is not coarse. It needs a program that uses `Vcl.Report`. The elements `text`, `style` (CSS), `symbol`, `filter`, `mask`, `pattern` and `marker`, and an `href` without `xlink:`, are not drawn; `Warnings` names those that are missing. Save a logo with its letters as outlines and its colors as attributes (`fill="..."`).
+
 ## Shared forms
 
 A `form` item draws one band of another template in its place. A company heading or an approval box is kept in one file and many reports use it.

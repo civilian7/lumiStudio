@@ -238,6 +238,7 @@ uses
   Vcl.Report.Chart,
   { and the seals }
   Vcl.Report.Stamp,
+  Vcl.Report.Svg,
   Vcl.ReportPdfDialog,
   Reporting.Hwpx;
 {$ENDREGION}

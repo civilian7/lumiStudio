@@ -21,6 +21,7 @@ requires
 contains
   Vcl.Report.Chart,
   Vcl.Report.Stamp,
+  Vcl.Report.Svg,
   Vcl.ReportPrompt,
   Vcl.PrintPdf,
   Vcl.ReportPdfDialog,
