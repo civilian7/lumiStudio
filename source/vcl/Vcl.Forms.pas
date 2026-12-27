@@ -171,6 +171,7 @@ type
     function  GetMdiClient: TMdiClient;
     function  GetMDIAreaRect: TRect;
     function  GetMDIAreaScreenRect: TRect;
+    function  GetMonitor: TMonitor;
     function  GetMDIChildCount: Integer;
     function  GetMDIChildren(AIndex: Integer): TCustomForm;
     function  GetWindowMenu: TMenuItem;
@@ -504,6 +505,16 @@ type
     property MDIAreaRect: TRect read GetMDIAreaRect;
     /// <summary><see cref="MDIAreaRect"/> 를 <b>화면 좌표</b>(모니터의 실제 화소)로. <c>GetWindowRect</c> 와 같은 단위다.</summary>
     property MDIAreaScreenRect: TRect read GetMDIAreaScreenRect;
+    /// <summary>
+    ///   폼이 놓인 모니터(델파이의 것). 창이 두 모니터에 걸치면 더 많이 놓인 쪽이고, 최소화한 창은 최소화하기 전 자리의
+    ///   모니터다. <c>nil</c> 이 되지 않는다.
+    /// </summary>
+    /// <remarks>
+    ///   제 창이 없는 폼(MDI 자식, 다른 폼 안에 띄운 폼)은 화면에서 제가 놓인 자리로 정한다. 아직 창을 만들지 않은 폼은
+    ///   <c>Left</c>·<c>Top</c> 을 정했으면 그 자리, 아니면 메인 폼의 모니터, 그것도 없으면 주 모니터다. 묻는 것만으로
+    ///   창을 만들지 않는다. 받은 객체는 <c>Screen</c> 의 것이니 해제하지 않는다.
+    /// </remarks>
+    property Monitor: TMonitor read GetMonitor;
     /// <summary>
     ///   델파이 이름의 폼 스크롤 막대. <b>값만 간직한다</b> — 폼은 스스로 스크롤하지 않는다.
     /// </summary>
@@ -3870,6 +3881,42 @@ begin
     Result := TRect.Create(LArea.ClientToScreen(Point(0, 0)),
       LArea.ClientToScreen(Point(LArea.Width, LArea.Height)));
   end;
+end;
+
+function TCustomForm.GetMonitor: TMonitor;
+begin
+  if FHandle <> 0 then
+  begin
+    Exit(Screen.MonitorFromWindow(FHandle));
+  end;
+
+  { 다른 창 안에 있는 폼 }
+  var LHost := WindowControl;
+  if Assigned(LHost) and (LHost <> Self) and (LHost is Vcl.Base.Forms.TForm) then
+  begin
+    var LWindow := TCustomForm(LHost).FHandle;
+    if (LWindow <> 0) and IsIconic(LWindow) then
+    begin
+      Exit(Screen.MonitorFromWindow(LWindow));
+    end;
+
+    if LWindow <> 0 then
+    begin
+      Exit(Screen.MonitorFromRect(TRect.Create(ClientToScreen(Point(0, 0)), ClientToScreen(Point(Width, Height)))));
+    end;
+  end
+  else if (Left <> 0) or (Top <> 0) then
+  begin
+    Exit(Screen.MonitorFromRect(Bounds(Left, Top, Width, Height)));
+  end;
+
+  var LMain := Application.MainForm;
+  if Assigned(LMain) and (LMain <> Self) and LMain.HandleAllocated then
+  begin
+    Exit(Screen.MonitorFromWindow(LMain.Handle));
+  end;
+
+  Result := Screen.PrimaryMonitor;
 end;
 
 function TCustomForm.ShowHosted: Boolean;

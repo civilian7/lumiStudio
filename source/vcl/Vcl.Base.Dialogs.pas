@@ -131,7 +131,7 @@ function CountdownText(AMilliseconds: Integer): string;
 implementation
 
 uses
-  System.Lang, Vcl.Base.Controls;
+  System.Lang, Vcl.Base.Controls, Vcl.Base.Forms;
 
 const
   CLSID_FileOpenDialog: TGUID = '{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}';
@@ -311,6 +311,20 @@ begin
   Result := ShowMessageBox(AText, AKind, AButtons, ACaption, ADefault, 0);
 end;
 
+{ MessageBoxW, or the one that closes by itself, told as a modal window (Application.OnModalBegin) }
+function ModalMessageBox(const AText, ACaption: UnicodeString; AStyle: MESSAGEBOX_STYLE; ATimeout: Integer): Integer;
+begin
+  if Assigned(Application) then
+    Application.ModalStarted;
+  try
+    Result := if ATimeout > 0 then TimedMessageBox(AText, ACaption, AStyle, ATimeout)
+      else Integer(MessageBoxW(GetActiveWindow, PWideChar(AText), PWideChar(ACaption), AStyle));
+  finally
+    if Assigned(Application) then
+      Application.ModalFinished;
+  end;
+end;
+
 function ShowMessageBox(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
   const ACaption: string; ADefault: TMessageButtons; ATimeout: Integer): Integer;
 begin
@@ -347,8 +361,7 @@ begin
   if Caption = '' then
     Caption := ChangeFileExt(ExtractFileName(ParamStr(0)), '');
   Style := Style or MB_TASKMODAL;
-  Result := if ATimeout > 0 then TimedMessageBox(AText, Caption, MESSAGEBOX_STYLE(Style), ATimeout)
-    else Integer(MessageBoxW(GetActiveWindow, PWideChar(AText), PWideChar(Caption), MESSAGEBOX_STYLE(Style)));
+  Result := ModalMessageBox(AText, Caption, MESSAGEBOX_STYLE(Style), ATimeout);
 end;
 
 { ---- TFileDialog ---- }
@@ -439,7 +452,14 @@ begin
   if StartName <> '' then
     Dialog.SetFileName(PWideChar(StartName));
 
-  Result := Succeeded(Dialog.Show(AOwnerWindow));
+  if Assigned(Application) then
+    Application.ModalStarted;
+  try
+    Result := Succeeded(Dialog.Show(AOwnerWindow));
+  finally
+    if Assigned(Application) then
+      Application.ModalFinished;
+  end;
   if Result then
     ReadResults(Dialog);
 end;

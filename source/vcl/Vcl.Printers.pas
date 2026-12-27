@@ -756,6 +756,7 @@ uses
   Winapi.DXGI,
   Winapi.D3DCommon,
   Vcl.Wic,
+  Vcl.Base.Forms,
   System.DllLoader;
 {$ENDREGION}
 
@@ -1157,12 +1158,19 @@ begin
   if not OpenPrinterW(PWideChar(Device), @PrinterHandle, nil) then
     Exit(False);
   try
-    var Mode := LockDevMode;
+    if Assigned(Vcl.Base.Forms.Application) then
+      Vcl.Base.Forms.Application.ModalStarted;
     try
-      Result := DocumentPropertiesW(AOwner, PrinterHandle, PWideChar(Device), Mode, Mode,
-        DM_IN_BUFFER or DM_OUT_BUFFER or DM_IN_PROMPT) = IDOK;
+      var Mode := LockDevMode;
+      try
+        Result := DocumentPropertiesW(AOwner, PrinterHandle, PWideChar(Device), Mode, Mode,
+          DM_IN_BUFFER or DM_OUT_BUFFER or DM_IN_PROMPT) = IDOK;
+      finally
+        UnlockDevMode;
+      end;
     finally
-      UnlockDevMode;
+      if Assigned(Vcl.Base.Forms.Application) then
+        Vcl.Base.Forms.Application.ModalFinished;
     end;
   finally
     ClosePrinter(PrinterHandle);

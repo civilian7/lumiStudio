@@ -1793,7 +1793,13 @@ end;
 
 function TApplicationHelper.MessageBox(Text, Caption: PChar; Flags: Longint): Integer;
 begin
-  Result := MessageBoxW(GetActiveWindow, Text, Caption, Flags);
+  var Owner := GetActiveWindow;
+  ModalStarted;
+  try
+    Result := MessageBoxW(Owner, Text, Caption, Flags);
+  finally
+    ModalFinished;
+  end;
 end;
 
 function TApplicationHelper.GetVclShortCut: TShortCutEvent;

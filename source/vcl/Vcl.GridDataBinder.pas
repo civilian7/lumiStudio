@@ -199,6 +199,8 @@ uses
   System.Lang,
   Vcl.DataSetBinding,
   Vcl.DbMapping,
+  Vcl.Base.Forms,
+  Vcl.WinForms,
   System.Log;
 {$ENDREGION}
 
@@ -833,7 +835,7 @@ begin
 
     if dgConfirmDelete in FOptions then
     begin
-      if Winapi.Windows.MessageBox(FGrid.Handle, PChar(SLang('grid.delete.confirm')),
+      if Vcl.Base.Forms.Application.MessageBox(PChar(SLang('grid.delete.confirm')),
            PChar(SLang('grid.delete.title')),
            MB_YESNO or MB_ICONQUESTION) <> IDYES then
       begin

@@ -109,6 +109,8 @@ type
     procedure AcceptDroppedFiles;
     function ShowModalInside(AHost: TWinControl): Integer;
     procedure BelongToActiveWindow(AActive: HWND);
+    { ShowModal between OnModalBegin and OnModalEnd; AActiveBefore: the window that is active again afterwards }
+    function RunModal(AActiveBefore: HWND): Integer;
     procedure GiveOwnerBack;
     { whether a modal loop ends: closed, or ModalResult set and the question answered with yes (else it is 0 again and
       the form stays, as in Delphi) }
@@ -419,10 +421,15 @@ type
     FOnActivate: TNotifyEvent;
     FOnDeactivate: TNotifyEvent;
     FOnShortCut: TShortCutEvent;
+    FOnModalBegin: TNotifyEvent;
+    FOnModalEnd: TNotifyEvent;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   published
+    { the first modal window is about to open / the last one closed (TApplication.OnModalBegin) }
+    property OnModalBegin: TNotifyEvent read FOnModalBegin write FOnModalBegin;
+    property OnModalEnd: TNotifyEvent read FOnModalEnd write FOnModalEnd;
     property OnMessage: TMessageEvent read FOnMessage write FOnMessage;
     property OnIdle: TIdleEvent read FOnIdle write FOnIdle;
     property OnException: TExceptionEvent read FOnException write FOnException;
@@ -453,6 +460,12 @@ type
     procedure ActiveChanged(AActive: Boolean);
     { a key down through OnShortCut; True: taken }
     function IsShortCut(const M: MSG): Boolean;
+  private
+    FModalLevel: Integer;
+    FOnModalBegin: TNotifyEvent;
+    FOnModalEnd: TNotifyEvent;
+    { OnModalBegin or OnModalEnd: the application's own, then the TApplicationEvents' }
+    procedure TellModal(ABegins: Boolean);
   private
     FOnMessage: TMessageEvent;
     FOnIdle: TIdleEvent;
@@ -540,6 +553,18 @@ type
     property OnDeactivate: TNotifyEvent read FOnDeactivate write FOnDeactivate;
     { the application is the active one (one of its windows has the focus) }
     property Active: Boolean read FActive;
+    { Delphi's: around everything modal the application shows - ShowModal, the message boxes and the Windows dialogs
+      here call the two themselves; code that shows a modal window of its own calls ModalStarted before it and
+      ModalFinished in a finally. Only the main thread's count }
+    procedure ModalStarted;
+    procedure ModalFinished;
+    { how many are open, one over the other }
+    property ModalLevel: Integer read FModalLevel;
+    { before the first modal window opens and after the last one closed: one opened over another tells nothing. An
+      OnModalEnd follows every OnModalBegin, when ShowModal raises too. A handler may show a modal window itself: it
+      counts as opened over the one it was called for }
+    property OnModalBegin: TNotifyEvent read FOnModalBegin write FOnModalBegin;
+    property OnModalEnd: TNotifyEvent read FOnModalEnd write FOnModalEnd;
     { Unattended runs (self-tests, tools): forms never take the foreground and
       sit outside the visible desktop, so they neither steal the user's focus
       nor receive the user's keyboard and mouse; input that still arrives from
@@ -2258,14 +2283,27 @@ begin
   AnswerFormCheck;
   if FModal then
     raise EInvalidOperation.Create('The form is already modal');
+  { before the handlers of OnModalBegin show a window of theirs: this one is active again afterwards }
+  var ActiveBefore := GetActiveWindow;
+  if not Assigned(Application) then
+    Exit(RunModal(ActiveBefore));
+  Application.ModalStarted;
+  try
+    Result := RunModal(ActiveBefore);
+  finally
+    Application.ModalFinished;
+  end;
+end;
+
+function TForm.RunModal(AActiveBefore: HWND): Integer;
+begin
   { a small dialog: inside the active window }
   var Host := ModalHost;
   if Assigned(Host) then
     Exit(ShowModalInside(Host));
   EnsureDialogTitleBar;
   HandleNeeded;
-  var ActiveBefore := GetActiveWindow;
-  BelongToActiveWindow(ActiveBefore);
+  BelongToActiveWindow(GetActiveWindow);
   AddModalForm(Self);
   var Disabled := DisableTaskWindows(FHandle);
   try
@@ -2288,8 +2326,8 @@ begin
       EnableTaskWindows(Disabled);
       Disabled := nil;
       Hide;
-      if (ActiveBefore <> 0) and IsWindowVisible(ActiveBefore) then
-        SetActiveWindow(ActiveBefore);
+      if (AActiveBefore <> 0) and IsWindowVisible(AActiveBefore) then
+        SetActiveWindow(AActiveBefore);
     end;
   finally
     { not reached above (Show raised before the loop's own finally): the windows are not left disabled }
@@ -3916,6 +3954,50 @@ begin
   if not Assigned(FFieldKeys) then
     FFieldKeys := TFieldKeys.Create;
   Result := FFieldKeys;
+end;
+
+procedure TApplication.TellModal(ABegins: Boolean);
+begin
+  var Event := if ABegins then FOnModalBegin else FOnModalEnd;
+  if Assigned(Event) then
+    Event(Self);
+  for var Events in ApplicationEventsSnapshot do
+    { one that a handler before it freed is not in the list any more }
+    if ApplicationEventsList.Contains(Events) then
+    begin
+      Event := if ABegins then Events.FOnModalBegin else Events.FOnModalEnd;
+      if Assigned(Event) then
+        Event(Self);
+    end;
+end;
+
+procedure TApplication.ModalStarted;
+begin
+  if GetCurrentThreadId <> MainThreadID then
+    Exit;
+  Inc(FModalLevel);
+  if FModalLevel > 1 then
+    Exit;
+  try
+    TellModal(True);
+  except
+    { nothing opens: what the handlers did is undone, and the first modal window is still to come }
+    ModalFinished;
+    raise;
+  end;
+end;
+
+procedure TApplication.ModalFinished;
+begin
+  if (GetCurrentThreadId <> MainThreadID) or (FModalLevel = 0) then
+    Exit;
+  try
+    { still counted: a message box a handler shows does not begin it all again }
+    if FModalLevel = 1 then
+      TellModal(False);
+  finally
+    Dec(FModalLevel);
+  end;
 end;
 
 function TApplication.GetFinishBeforeCommands: Boolean;

@@ -248,7 +248,12 @@ function TWindowsDialog.Execute(ParentWnd: HWND): Boolean;
 begin
   if Assigned(FOnShow) then
     FOnShow(Self);
-  Result := Ask(ParentWnd);
+  Application.ModalStarted;
+  try
+    Result := Ask(ParentWnd);
+  finally
+    Application.ModalFinished;
+  end;
   if Assigned(FOnClose) then
     FOnClose(Self);
 end;

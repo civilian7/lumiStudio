@@ -390,6 +390,8 @@ uses
   // cgsChecked — 노드 체크 상태 판정(TCheckGlyphState)
   System.Lang,
   System.Log,
+  Vcl.Base.Forms,
+  Vcl.WinForms,
   Vcl.DbMapping;
 {$ENDREGION}
 
@@ -1503,7 +1505,7 @@ begin
     var LConfirm := True;
     if dtConfirmDelete in FOptions then
     begin
-      LConfirm := Winapi.Windows.MessageBox(Handle, PChar(SLang('dbtreelist.delete.confirm')),
+      LConfirm := Vcl.Base.Forms.Application.MessageBox(PChar(SLang('dbtreelist.delete.confirm')),
         PChar(SLang('dbtreelist.delete.title')), MB_YESNO or MB_ICONQUESTION) = IDYES;
     end;
 

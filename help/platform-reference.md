@@ -324,6 +324,12 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
 - **Instances**: `MaxInstances` (one named mutex per slot); a start beyond
   it hands its command line to a running copy (`OnSecondInstance`), which
   comes to the front.
+- **Modal windows**: `OnModalBegin` before the first modal form or message box
+  opens, `OnModalEnd` after the last one closed (also when `ShowModal` raises);
+  one opened over another tells nothing. `TApplicationEvents` has both.
+  `ModalStarted` / `ModalFinished` around a dialog of another library's count it
+  too; `ModalLevel` is how many are open. A form's `Monitor` is the monitor it is
+  on, before it has a window the one it will open on.
 - **Administrator rights**: `IsElevated`, `RegisterElevatedTask`,
   `RunElevated` (the same executable, elevated, runs only that task; the UI
   keeps painting; `EElevationCancelled` when the user says no).
