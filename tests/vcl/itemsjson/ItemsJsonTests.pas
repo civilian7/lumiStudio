@@ -481,7 +481,7 @@ end;
 procedure TComboJsonTests.LoadedInOnDropDown;
 begin
   FHost.Show;
-  FCombo.OnDropDown := FillOnDropDown;
+  FCombo.OnFillItems := FillOnDropDown;
   FCombo.DroppedDown := True;
   var Opened := False;
   var Shown := 0;
@@ -498,7 +498,7 @@ begin
     Application.ProcessMessages;
   Chk.IsTrue(Opened, 'opened');
   Chk.AreEqual(1, Shown, 'the new items, not those of the event');
-  Chk.AreEqual(1, FEvents, 'OnDropDown once');
+  Chk.AreEqual(1, FEvents, 'OnFillItems once');
 end;
 
 procedure TComboJsonTests.ManyItems;

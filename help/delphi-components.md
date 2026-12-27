@@ -154,6 +154,9 @@ the items of a menu bar it has no effect. There is no `Handle`: a menu here is n
   the closed box is the control's `Height`. `ItemHeight` does not change it.
 - **Display scale:** `Rect` stays in units of 96 DPI and the canvas scales. Text and lines stay sharp. Code that asks the
   device context for pixels has to take the scale into account.
+- **Events of every combo box:** `OnDropDown`, `OnCloseUp`, `OnSelect` and `OnChange` are Delphi's. `OnSelect` comes when the
+  user picks an item, and `OnChange` comes before it.
+  `OnFillItems` is lumi's: it gets `Items` to fill when the list opens, and again for each letter typed while it is open.
 - `csSimple`, the list that is always open, is not there: use a `TListBox`.
 
 ## List boxes that the application draws, and virtual ones
