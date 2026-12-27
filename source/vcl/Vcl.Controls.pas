@@ -3265,6 +3265,12 @@ procedure TCustomControl.CMFontChanged(var AMsg: TMessage);
 begin
   inherited;
 
+  { 부모의 글꼴을 받은 것은 앱이 정한 크기다 — 밀도가 제 크기로 되돌리지 않게 한다 }
+  if ParentFont then
+  begin
+    FBaseFontSize := 0;
+  end;
+
   MetricsChanged;
 end;
 
@@ -3956,7 +3962,6 @@ begin
 
   var Bits: array[Boolean] of PCardinal := [nil, nil];
   var Pictures: array[Boolean] of HBITMAP := [0, 0];
-  var FrameDC := TDrawnCanvas(ACanvas).DeviceContext;
   try
     for var OnWhite := False to ATransparent do
     begin
@@ -3977,11 +3982,11 @@ begin
       Transform.eDy := -ARect.Top * Scale;
       SetWorldTransform(MemoryDC, Transform);
 
-      ACanvas.Handle := MemoryDC;
+      var ContextBefore := TDrawnCanvas(ACanvas).BeginContext(MemoryDC);
       try
         ADraw();
       finally
-        ACanvas.Handle := FrameDC;
+        TDrawnCanvas(ACanvas).EndContext(ContextBefore);
         GdiFlush;
         SelectObject(MemoryDC, Before);
         DeleteDC(MemoryDC);
@@ -5434,10 +5439,6 @@ begin
   RenderBorderStyle(D2D, ARect, ABorderStyle, LColor, LWidth, LRadius, CurrentPPI, Focused);
 end;
 
-type
-  // 부모 컨트롤의 protected Color 에 접근하기 위한 캐스트 액세서.
-  TColorAccess = class(TControl);
-
 function TCustomControl.PaintedBgColor: TColor;
 begin
   Result := Color;
@@ -5475,7 +5476,7 @@ begin
     end
     else
     begin
-      Result := TColorAccess(Parent).Color;
+      Result := Parent.ColorForChildren;
     end;
   end;
 
@@ -5685,7 +5686,7 @@ begin
   { 주의: DPI 변경이면 TFont.ScaleForDPI 가 Height 와 PixelsPerInch 를 함께 바꿔 Size 가
     보존되므로 기준값도 그대로 유효하다. 반면 ScaleBy(ZoomPercent 등)는 Height 만 바꿔
     Size 가 달라지므로, 그대로 두면 "개발자가 폰트를 정했다"로 오인된다. }
-  if not isDpiChange then
+  if not isDpiChange and not ParentFont then
   begin
     FBaseFontSize := Font.Size;
   end;
@@ -6105,7 +6106,7 @@ begin
     end
     else
     begin
-      Result := TColorAccess(Parent).Color;
+      Result := Parent.ColorForChildren;
     end;
   end;
 

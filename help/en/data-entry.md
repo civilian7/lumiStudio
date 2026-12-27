@@ -133,6 +133,21 @@ end;
 - The same goes for a value that `OnValidate` or `CustomConstraint` of the field did not take: `FinishInputs` shows the field and the reason and is False. When it can be taken by now, because another field was corrected, it passes.
 - A form that deals with such text in its own `OnClick` turns `AllowsUnreadInput` on. Neither the buttons nor `ModalResult` hold it back then.
 
+### Cancelling and closing
+
+A button that cancels (`Cancel` is on, or its `ModalResult` is `mrCancel`, `mrClose` or `mrAbort`) and the X of the window neither check the data control being typed into nor write it to its field. They work also when the field does not take the value.
+
+| When | The field being typed into |
+|---|---|
+| The form closes | Dropped. A `Post` after that does not find it. |
+| It does not close (`OnCloseQuery` says False, or the handler does not close the form) | The text and the focus stay. The field still has the value before, and a save button is held back as always. |
+| The handler calls `DataSet.Cancel` | Shows the field's value again. A grid cell being edited is closed. |
+| The handler or `OnCloseQuery` calls `Post` (Yes to "Save changes?") | What was typed is written. When the field does not take it, `Post` raises. |
+
+- Pressed with the mouse, such a button leaves the focus in the data control. Do not count on its `OnExit` having run before `OnClick`.
+- The record stays in edit. Call `DataSet.Cancel` in the button's handler.
+- A button that takes no focus (`TabStop` off) does not make you leave the field, so `OnClick` runs before the value is written. On a form with `KeyEntry` the value is written first, and `OnClick` does not run when the field refuses it. `TSpeedButton` and `TToolButton` take the focus by default, and are not pressed while the field refuses its value.
+
 ## Forms filled in by the keyboard
 
 With `KeyEntry` a form is filled in without the mouse. Turn it on for the whole program with `Application.KeyEntry := True`, or for one form with its `KeyEntry` (`keOn`, `keOff`, or `keApplication` to follow the program). It is on in projects newly made by the IDE and off in programs that exist already.
@@ -408,6 +423,20 @@ something else than the stored ones. If the work has to go by the shown amount, 
 also rounds to the decimals of its column without a word: ask `Value.Fits(15, 2)` whether `NUMERIC(15,2)` holds the value
 as it is, or stop with `CheckFits`.
 
+## How many rows `ExecSQL` has changed
+
+`RowsAffected` is the number of rows the last `ExecSQL` has changed. `TMyBatis.Execute` returns the same.
+
+| Statement | Value |
+|---|---|
+| One `INSERT`, `UPDATE`, `DELETE` or `MERGE` | The rows that statement has changed, with a `RETURNING` too |
+| One that only reads rows (`SELECT`, `WITH … SELECT`, `VALUES`, `SHOW`, `FETCH`, `EXPLAIN` and the like) | -1 with every database |
+| `SELECT … INTO new_table`, `CREATE TABLE … AS SELECT` | What the server tells: with PostgreSQL the rows put in the new table, with SQLite 0 |
+| Several statements, a procedure | What the server tells. What it counts depends on the database and the statements |
+
+A PostgreSQL statement that changes rows inside `WITH` and ends in a `SELECT` is -1 as well. To have the count, make the
+outer statement the `INSERT` or `UPDATE`. For the number of rows read, `Open` the query and use `RecordCount`.
+
 ## Amounts that change on the way to the database
 
 A database rounds a value with more decimals than its column, and reports no error. What was stored is no longer what the
@@ -544,6 +573,50 @@ Total := Query.FieldByName('total').AsDecimal * 2 + 1;   // TDecimal
 - Assigned to a whole number variable it is rounded as a `Double` is, a half to the even number: 1.5 is 2, 2.5 is 2 as well, -1.5
   is -2. Use `AsDecimal.Round` to round a half up. A number that does not fit the `Integer` or `Int64` raises.
 - `VarIsNumeric` is True, `VarIsFloat` False.
+
+### Making a whole number of a `Variant`
+
+`VarAsType` and `VarCast` raise an `EVariantOverflowError` for a value the type cannot hold, as in Delphi.
+
+```pascal
+Level := VarAsType(Query['level'], varByte);   // 256 or -1 raises
+Level := Query['level'];                       // 256 becomes 0, -1 becomes 255
+```
+
+**Assigned to a short whole number variable, only the low bits are kept.** That goes for a `Byte`, `ShortInt`, `Word` and `SmallInt`
+variable, for a parameter of these types and for `Byte(Value)`. Delphi does the same. When the value may be too long, use
+`VarAsType` as above, or take it into an `Integer` and compare.
+
+| Type | A value that does not fit |
+|---|---|
+| `Byte` `ShortInt` `Word` `SmallInt` | `VarAsType` and `VarCast` raise; assigned, the low bits are kept |
+| `Integer` | raises |
+| `Cardinal` | more than 32 bits raises; a negative number in the range of an `Integer` keeps its bits: -1 is 4294967295 |
+| `Int64` | a `Double` that is too long raises; a `UInt64` keeps its bits |
+| `UInt64` | a negative number raises |
+
+- A `Cardinal` takes negative numbers because OLE hands colors and an `HRESULT` over as an `Integer`. Delphi takes them when
+  assigned and raises in `VarAsType`. A value of more than 32 bits, such as 5000000000, is cut when assigned in Delphi; here it
+  raises.
+- A fraction is rounded first: 255.4 fits a `Byte`, 255.5 becomes 256 and does not.
+- `True` has all bits set: 255 as a `Byte`, -1 as an `Integer`.
+- Changing the type of a parameter, as in `Param.DataType := ftSmallint`, raises too when the value is too long. A text that is no
+  number still becomes `Null`.
+
+### Display formats of long numbers
+
+`DisplayFormat` of a field, `FormatBCD`, `FormatCurr` and `TDecimal.Format` write the formats of `FormatFloat` to the last
+digit.
+
+```pascal
+Text := Total.Format('"USD" #,##0.00');          // USD 12,345,678,901,234,567,890.12
+Text := Total.Format('#,##0.00;(#,##0.00);-');   // above zero;below;zero
+```
+
+- Halves go away from zero: 1.005 with `0.00` is 1.01. `FormatFloat` takes a `Double` and writes 1.00.
+- The section is that of the number before it is rounded: -0.004 with `0.00;(0.00)` is (0.00).
+- Without a section for it a negative number that rounds to nothing has no sign: -0.004 is 0.00, with `FormatFloat` too.
+- An empty section is as none, and the first is used. An empty format writes every digit and never an exponent.
 
 ### Digits in Excel and in a pivot
 

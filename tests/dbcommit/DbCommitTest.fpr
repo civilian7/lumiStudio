@@ -1603,6 +1603,33 @@ begin
   AServer.HasCatalog := False;
 end;
 
+{ what only reads has changed nothing }
+procedure CheckReadingCounts(ADatabase: TDatabase; const AName: string);
+begin
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := ADatabase;
+  Query.SQL.Text := 'select rows 3';
+  Query.ExecSQL;
+  Check(Query.RowsAffected = -1, AName + ': select rows 3 has changed -1', IntToStr(Query.RowsAffected));
+end;
+
+procedure CheckOnlyReading;
+begin
+  for var Sql in ['select 1', '  -- a word'#10'/* two */ SELECT 1;', '(select 1) union (select 2)', 'values (1)', 'table t',
+    'show tables', 'fetch 3 from c', 'explain analyze delete from t', 'describe t', 'with a as (select 1) select * from a',
+    'with a (x) as (insert into t values (1) returning k), b as (select 2) select * from a, b', 'select * from t for update',
+    'select * from t for no key update', 'select replace(a, ''x'', ''y''), insert (a, 1, 1, ''z'') from t',
+    'select ''into t'', "into", [into x] from t', 'select k into @k from t', 'select 1; select 2;',
+    'select E''it\''s; delete from t''', 'select (select max(k) from u) from t', 'select 1 -- ; delete from t'] do
+    Check(IsOnlyReading(Sql), 'only reads: ' + Sql);
+  for var Sql in ['', ';', 'insert into t select * from u', 'update t set a = 1', 'select * into #t from u', 'select * into t from u',
+    'select * into "t" from u', 'select * into [t] from u', 'create table t as select 1', 'with a as (select 1) insert into t select * from a',
+    'with a as (select 1) update t set k = 1', 'with a as (select 1)', 'select 1; delete from t', 'select 1 delete from t',
+    'select 1 exec p', 'delete from t returning k', 'call p', 'exec p', 'set nocount on; select 1', 'begin; select 1',
+    'select * from t /* open'] do
+    Check(not IsOnlyReading(Sql), 'does more than read: ' + Sql);
+end;
+
 { RowsAffected is what the statement itself has changed, with a parameter and without, whatever ran before it }
 procedure CheckCounts(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
 var
@@ -1679,6 +1706,17 @@ begin
     Expect('delete touching 2 returning k', 2);
     Expect('update touching 0', 0);
     ExpectDelete('delete touching 1 returning k', False);
+    { what only reads has changed nothing, though the server tells the rows it gave }
+    for var Reading in ['select touching 3', 'select touching 3 where k = :p', 'with n as (select 1) select touching 3',
+      'with n as (insert into t values (1) returning k) select touching 3', 'show touching 3'] do
+    begin
+      Expect('update touching 2', 2);
+      Expect(Reading, -1);
+    end;
+    Expect('with n as (select 1) insert touching 4 returning k', 4);
+    { a table made of a query: the rows put in it }
+    Expect('select touching 3 into made from t', 3);
+    Expect('create table made as select touching 3', 3);
     Exit;
   end;
 
@@ -2868,6 +2906,7 @@ begin
       Run(Database, 'set xact_abort off');
       CheckUnread(Server, Database, AName, 'update broken', 'PRIMARY KEY');
       CheckUnreadRows(Server, Database, AName);
+      CheckReadingCounts(Database, AName);
       CheckLostRows(Server, Database, AName);
       CheckEndless(Server, Database, AName);
       CheckBlobKeys(Server, Database, AName);
@@ -2895,6 +2934,7 @@ begin
       CheckDeletedRows(Server, Database, 'SQL Server with the old driver');
       CheckUnread(Server, Database, 'SQL Server with the old driver', 'update broken', 'PRIMARY KEY');
       CheckUnreadRows(Server, Database, 'SQL Server with the old driver');
+      CheckReadingCounts(Database, 'SQL Server with the old driver');
       CheckLostRows(Server, Database, 'SQL Server with the old driver');
       CheckEndless(Server, Database, 'SQL Server with the old driver');
       CheckBlobKeys(Server, Database, 'SQL Server with the old driver');
@@ -2992,6 +3032,7 @@ begin
   try
     CheckSqlite;
     CheckSessionTouches;
+    CheckOnlyReading;
     CheckKeptAside;
     CheckPostgres;
     CheckMySql;

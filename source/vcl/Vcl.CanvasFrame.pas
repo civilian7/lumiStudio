@@ -47,6 +47,8 @@ type
   private
     FDC: HDC;
     FSavedState: Integer;
+    { the ground's FUntouched before this picture }
+    FBelow: Integer;
     FBitmap: HBITMAP;
     FBits: PCardinal;
     FWidth, FHeight: Integer;
@@ -112,6 +114,8 @@ type
     FReadsFrame: Boolean;
     { the frame of that painting; 0: never painted }
     FPaintedIn: Integer;
+    { the state of the device context that a program has not touched, as SaveDC numbers it }
+    FUntouched: Integer;
     { the next of the grounds whose picture is ahead of the frame }
     FNextReady: TControlGround;
     { ACanvas is on this device context }
@@ -131,10 +135,13 @@ type
   protected
     procedure Prepare(ACanvas: Vcl.Graphics.TCanvas); override;
     procedure Take(ACanvas: Vcl.Graphics.TCanvas); override;
+    procedure Renew(ACanvas: Vcl.Graphics.TCanvas); override;
   public
     { ADC: the device context of the control's Canvas }
     constructor Create(AControl: Vcl.Base.Controls.TControl; ADC: HDC);
     destructor Destroy; override;
+    { the device context of the control's Canvas }
+    property Context: HDC read FDC;
     { another canvas of the same control (TControlCanvas): on the same device context, from now on or no longer }
     procedure Join(ACanvas: Vcl.Graphics.TCanvas);
     procedure Leave(ACanvas: Vcl.Graphics.TCanvas);
@@ -659,6 +666,7 @@ begin
   inherited Create;
   FControl := AControl;
   FDC := ADC;
+  FUntouched := SaveDC(ADC);
 end;
 
 destructor TControlGround.Destroy;
@@ -675,7 +683,7 @@ begin
   if FJoined = nil then
     FJoined := TList.Create;
   FJoined.Add(ACanvas);
-  ACanvas.Handle := FDC;
+  TGroundCanvas(ACanvas).OwnContext := FDC;
   TGroundCanvas(ACanvas).Ground := Self;
 end;
 
@@ -684,8 +692,10 @@ begin
   if FUser = ACanvas then
     ReleaseUser;
   TGroundCanvas(ACanvas).Ground := nil;
+  { a device context a program gave it stays }
   if Holds(ACanvas) then
     ACanvas.Handle := 0;
+  TGroundCanvas(ACanvas).LoseContext;
   if Assigned(FJoined) then
     FJoined.Remove(ACanvas);
 end;
@@ -713,17 +723,31 @@ begin
   FUser := ACanvas;
 end;
 
+procedure TControlGround.Renew(ACanvas: Vcl.Graphics.TCanvas);
+begin
+  if not Holds(ACanvas) then
+    Exit;
+  ReleaseUser;
+  RestoreDC(FDC, FUntouched);
+  FUntouched := SaveDC(FDC);
+  MoveToEx(FDC, ACanvas.PenPos.X, ACanvas.PenPos.Y, nil);
+end;
+
 function TControlGround.MakePicture(ACanvas: Vcl.Graphics.TCanvas; const APlace: TFramePlace; APooled: Boolean): TFramePicture;
 begin
   ReleaseUser;
   Result := TFramePicture.Make(FDC, APlace, APooled);
-  if Assigned(Result) then
-    MoveToEx(FDC, ACanvas.PenPos.X, ACanvas.PenPos.Y, nil);
+  if Result = nil then
+    Exit;
+  Result.FBelow := FUntouched;
+  FUntouched := SaveDC(FDC);
+  MoveToEx(FDC, ACanvas.PenPos.X, ACanvas.PenPos.Y, nil);
 end;
 
 procedure TControlGround.FreePicture(var APicture: TFramePicture);
 begin
   ReleaseUser;
+  FUntouched := APicture.FBelow;
   FreeAndNil(APicture);
 end;
 

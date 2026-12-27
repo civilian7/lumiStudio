@@ -129,6 +129,7 @@ type
       거부해 칸을 떠나지 못할 수 있다. }
     function Restore(AIsUndone: Boolean): Boolean;
     function Refused(out AReason: string): Boolean;
+    function KeepTyped(AStep: Vcl.Base.Controls.TTypedTextStep): Boolean;
   end;
 
 procedure TValueWriter.Write(ASender: TObject);
@@ -148,6 +149,22 @@ end;
 function TValueWriter.Refused(out AReason: string): Boolean;
 begin
   Result := FLink^.DataLink.Refused(AReason);
+end;
+
+function TValueWriter.KeepTyped(AStep: Vcl.Base.Controls.TTypedTextStep): Boolean;
+begin
+  var LLink := FLink^.DataLink;
+  { 치다 만 글자는 IsModified 에 나타나지 않는다(날짜의 반쯤 친 달) — 고칠 수 있는 칸이면 있을 수 있다고 본다 }
+  Result := Assigned(LLink.Field) and LLink.CanModify;
+  case AStep of
+    tyKeepBack: LLink.KeptBack := True;
+    tyLetGo: LLink.KeptBack := False;
+    tyDrop:
+      if LLink.IsModified or (LLink.Editing and Assigned(LLink.OnCollect)) then
+      begin
+        LLink.Reset;
+      end;
+  end;
 end;
 
 {$ENDREGION}
@@ -310,6 +327,7 @@ begin
     Vcl.Base.Controls.TControl(AControl).ValueWriter := LWriter.Write;
     Vcl.Base.Controls.TControl(AControl).ValueRestorer := LWriter.Restore;
     Vcl.Base.Controls.TControl(AControl).RefusalAsker := LWriter.Refused;
+    Vcl.Base.Controls.TControl(AControl).TypedTextKeeper := LWriter.KeepTyped;
   end;
 end;
 

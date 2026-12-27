@@ -254,8 +254,14 @@ type
   { Delphi's frame: a reusable group of controls placed on forms or made in code; its class's .form file, if there
     is one, is applied once its constructors have run }
   TCustomFrame = class(TCustomWinControl)
+  protected
+    { what Color was set to; a class with a color of its own from the start (Vcl.Frame) says False for that one }
+    function PaintsColor: Boolean; virtual;
+    procedure Paint(ACanvas: Vcl.Base.Graphics.TCanvas); override;
   public
     procedure AfterConstruction; override;
+    { the color set, else what shows through the frame }
+    function ColorForChildren: System.UITypes.TColor; override;
   end;
   TWinFrame = class(TCustomFrame)
   published
@@ -539,6 +545,28 @@ procedure TCustomFrame.AfterConstruction;
 begin
   inherited AfterConstruction;
   LoadRegisteredForm(Self);
+end;
+
+function TCustomFrame.PaintsColor: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TCustomFrame.Paint(ACanvas: Vcl.Base.Graphics.TCanvas);
+begin
+  if PaintsColor then
+    ACanvas.FillRect(0, 0, Width, Height, StyleColorOfColor(Color));
+  inherited Paint(ACanvas);
+end;
+
+function TCustomFrame.ColorForChildren: System.UITypes.TColor;
+begin
+  if PaintsColor then
+    Result := ThemedColor(Color)
+  else if Assigned(Parent) then
+    Result := Parent.ColorForChildren
+  else
+    Result := inherited ColorForChildren;
 end;
 
 { ---- TCustomWinForm ---- }
@@ -1231,15 +1259,24 @@ begin
         { a modal one: what it ends with is there to see for OnCloseQuery, and gone again when it stays }
         if Modal and (ModalResult = 0) then
           ModalResult := mrCancel;
-        if not CloseQuery then
+        { a data control is not checked nor written for a handler that moves the focus: this form is not being accepted }
+        var Allowed := False;
+        var Action := caHide;
+        var GivingUp := BeginGiveUp(WindowControl);
+        try
+          Allowed := CloseQuery;
+          if Allowed then
+            DoClose(Action);
+        finally
+          EndGiveUp(GivingUp);
+        end;
+        if not Allowed then
         begin
           if Modal then
             ModalResult := 0;
           AHandled := True;
           Exit(0);
         end;
-        var Action := caHide;
-        DoClose(Action);
         case Action of
           caNone:
             begin
@@ -2309,6 +2346,11 @@ begin
         Form.ControlState := StateOfBits(AValue)
       else
         AValue := BitsOfState(Form.ControlState);
+    4:
+      if AStore then
+        Form.SetColor(TColor(AValue))
+      else
+        AValue := Integer(Form.GetColor);
   end;
 end;
 

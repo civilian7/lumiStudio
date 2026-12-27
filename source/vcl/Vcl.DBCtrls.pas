@@ -22,6 +22,9 @@ type
     FOnDataChange: TNotifyEvent;
     FOnEditingChange: TNotifyEvent;
     FOnCollect: TNotifyEvent;
+    FKeptBack: Boolean;
+    { left without being asked, by KeptBack }
+    FUnasked: Boolean;
     FOnUpdateData: TNotifyEvent;
     FOnActiveChange: TNotifyEvent;
     procedure SetFieldName(const AValue: string);
@@ -58,6 +61,8 @@ type
     property OnDataChange: TNotifyEvent read FOnDataChange write FOnDataChange;
     property OnEditingChange: TNotifyEvent read FOnEditingChange write FOnEditingChange;
     { before the record is written: fetch what the control was told late or not yet, and call Modified }
+    { UpdateData writes nothing, what was typed goes on waiting: a cancel button takes the focus away (TControl.HoldsTyped) }
+    property KeptBack: Boolean read FKeptBack write FKeptBack;
     property OnCollect: TNotifyEvent read FOnCollect write FOnCollect;
     property OnUpdateData: TNotifyEvent read FOnUpdateData write FOnUpdateData;
     property OnActiveChange: TNotifyEvent read FOnActiveChange write FOnActiveChange;
@@ -114,6 +119,7 @@ begin
   begin
     FEditing := AValue;
     FModified := False;
+    FUnasked := False;
     FRefusal := '';
     if Assigned(FOnEditingChange) then
       FOnEditingChange(Self);
@@ -172,12 +178,19 @@ begin
     if Assigned(FOnDataChange) then
       FOnDataChange(Self);
     FModified := False;
+    FUnasked := False;
     FRefusal := '';
   end;
 end;
 
 procedure TFieldDataLink.UpdateData;
 begin
+  if FKeptBack then
+  begin
+    FUnasked := FEditing;
+    Exit;
+  end;
+  FUnasked := False;
   if Assigned(FField) and Assigned(FOnCollect) then
     FOnCollect(Self);
   if FModified then
@@ -200,7 +213,7 @@ end;
 function TFieldDataLink.Refused(out AReason: string): Boolean;
 begin
   AReason := '';
-  if not FModified or (FRefusal = '') then
+  if not FUnasked and (not FModified or (FRefusal = '')) then
     Exit(False);
   try
     UpdateData;

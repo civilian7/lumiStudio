@@ -11,6 +11,7 @@ uses
   System.Classes,
   System.Types,
   System.UITypes,
+  System.Link,
   fpcunit,
   testregistry,
   TestChk,
@@ -64,6 +65,7 @@ type
     procedure PageTabs_AreDrawnByTheApplication;
     procedure PageControl_KeepsItsTabs;
     procedure Workbench_FollowsItsPanels;
+    procedure DesignedForm_LeavesTheLinks;
   end;
 
 implementation
@@ -511,6 +513,21 @@ begin
   finally
     Form.Free;
   end;
+end;
+
+{ the form designer makes a form and says then that it is designed: the form was put on the links' list as it was
+  made and stayed there after it was freed }
+procedure TOverriddenDrawTests.DesignedForm_LeavesTheLinks;
+begin
+  var Before := TLinkManager.Count;
+  var Form := TDesigned.CreateNew(nil);
+  try
+    Chk.AreEqual(Before + 1, TLinkManager.Count, 'on the list');
+    Form.Design;
+  finally
+    Form.Free;
+  end;
+  Chk.AreEqual(Before, TLinkManager.Count, 'off it');
 end;
 
 procedure TOverriddenDrawTests.Workbench_FollowsItsPanels;

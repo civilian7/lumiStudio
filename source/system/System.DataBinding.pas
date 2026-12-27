@@ -24,7 +24,8 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  System.Classes;
+  System.Classes,
+  System.Decimals;
 {$ENDREGION}
 
 type
@@ -188,6 +189,17 @@ type
     /// <summary>관측자를 뗀다. 없는 것을 떼도 무해하다.</summary>
     /// <param name="AObserver">뗄 관측자.</param>
     procedure RemoveObserver(const AObserver: IDataObserver);
+  end;
+
+  /// <summary>
+  ///   십진수를 자릿수 그대로 받는 <see cref="IFieldBinding"/> 이 함께 구현하는 것. 없으면 <c>SetAsFloat</c> 로 쓰며,
+  ///   그때는 유효 숫자 15자리까지만 남는다.
+  /// </summary>
+  IDecimalFieldBinding = interface
+    ['{7D0A6B52-3E0F-4B1B-8C55-0E3B7A4C91D6}']
+    /// <summary>십진수 값을 쓴다. 필드가 담지 못하는 수는 예외다.</summary>
+    /// <param name="AValue">쓸 값.</param>
+    procedure SetAsDecimal(const AValue: TDecimal);
   end;
 
   /// <summary>

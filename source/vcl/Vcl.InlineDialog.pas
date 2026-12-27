@@ -177,6 +177,7 @@ begin
 
   FShot := TBitmap.Create;
   FShot.PixelFormat := pf32bit;
+  FShot.Canvas.Brush.Color := AHost.Brush.Color;   { 못 찍은 자리는 판의 색이다 }
   FShot.SetSize(LW, LH);
   TakePicture(AHost, AArea, FShot);
 
@@ -433,6 +434,12 @@ begin
   begin
     FModalResult := mrNone;
     Exit;
+  end;
+
+  { 취소로 닫힌다: 치다 만 데이터 칸을 떠나며 확인하거나 쓰지 않는다 }
+  if FModalResult in [mrCancel, mrClose, mrAbort] then
+  begin
+    DropAllTyped;
   end;
 
   FOpen := False;

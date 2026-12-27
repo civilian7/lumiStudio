@@ -61,7 +61,12 @@ begin
       Query.FetchAll := AWay <> 'Open in parts';
       Query.SQL.Text := ASql;
       if AWay = 'ExecSQL' then
-        Query.ExecSQL
+      begin
+        Query.ExecSQL;
+        { a query has changed nothing }
+        if Query.RowsAffected <> -1 then
+          Exit(Format('%d rows changed', [Query.RowsAffected]));
+      end
       else
       begin
         Query.Open;

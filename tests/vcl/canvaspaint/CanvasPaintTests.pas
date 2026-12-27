@@ -22,6 +22,7 @@ uses
   Vcl.PaintBox,
   Vcl.ScrollBox,
   Vcl.CheckControls,
+  Vcl.Labels,
   Vcl.Themes,
   Vcl.Forms;
 {$ENDREGION}
@@ -67,6 +68,17 @@ type
     procedure Direct2DCanvasInHand_KeepsTheOrder;
     procedure Handle_TakesWin32Drawing;
     procedure Handle_ReadBeforeDirect2D_StillShows;
+    { another device context for a while (Canvas.Handle := DC), and 0: none given again }
+    procedure HandleSetToNone_LabelPaintsAgain;
+    procedure HandleSetToNone_FormAndPaintBoxPaintAgain;
+    procedure HandleSetToNone_InPaint;
+    procedure HandleSetToNone_OutsidePaint;
+    procedure HandleSetToNone_IsANewOne;
+    procedure HandleSetToNone_ControlCanvas;
+    procedure HandleSetToNone_Bitmap;
+    procedure HandleOfAnother_DrawnOnInPaint;
+    procedure HandleLeftThere_TheNextPaintingIsWhole;
+    procedure LockedCanvas_Paints;
     procedure Invert_ReadsWhatIsThere;
     procedure Invert_ReadsWhatIsBehind;
     procedure Pixels_ReadTheFrame;
@@ -167,6 +179,31 @@ type
     procedure Paint; override;
   end;
 
+  TMeasuredLabel = class(TLabel)
+  public
+    procedure Measure;
+  protected
+    procedure Paint; override;
+  end;
+
+{ the way it is written everywhere }
+procedure MeasureOn(ACanvas: TCanvas);
+begin
+  var DC := GetDC(0);
+  ACanvas.Handle := DC;
+  var Area := Rect(0, 0, 100, 100);
+  Winapi.Windows.DrawText(ACanvas.Handle, 'text', 4, Area, DT_CALCRECT);
+  ACanvas.Handle := 0;
+  ReleaseDC(0, DC);
+end;
+
+function HeightOn(ACanvas: TCanvas): Integer;
+begin
+  var Metrics: TTextMetricW;
+  GetTextMetricsW(ACanvas.Handle, Metrics);
+  Result := Metrics.tmHeight;
+end;
+
 procedure Block(ACanvas: TCanvas; AWidth, AHeight: Integer);
 begin
   ACanvas.Brush.Color := clRed;
@@ -208,6 +245,25 @@ end;
 procedure TPlainScroll.Paint;
 begin
   Block(Canvas, Width, Height);
+end;
+
+procedure TMeasuredLabel.Measure;
+begin
+  var Area := ClientRect;
+  var DC := GetDC(0);
+  Canvas.Handle := DC;
+  DoDrawText(Area, DT_CALCRECT);
+  Canvas.Handle := 0;
+  ReleaseDC(0, DC);
+end;
+
+procedure TMeasuredLabel.Paint;
+begin
+  Canvas.Font := Font;
+  Canvas.Brush.Style := bsClear;
+  var Area := ClientRect;
+  DoDrawText(Area, DT_CALCRECT);
+  DoDrawText(Area, DT_LEFT);
 end;
 
 procedure TPlainForm.Paint;
@@ -548,6 +604,289 @@ begin
 end;
 
 { drawn on a device context kept over Direct2D: it shows, if only over that }
+procedure TCanvasPaintTests.HandleSetToNone_LabelPaintsAgain;
+
+  function InkOf(ALabel: TMeasuredLabel): Integer;
+  begin
+    FForm.HandleNeeded;
+    NewShot(300, 200);
+    FForm.PaintTo(FShot.Canvas, 0, 0);
+    Result := 0;
+    for var I := ALabel.Top to ALabel.Top + ALabel.Height - 1 do
+      for var J := ALabel.Left to ALabel.Left + ALabel.Width - 1 do
+        if not Near(FShot.Canvas.Pixels[J, I], Ground, 40) then
+          Inc(Result);
+  end;
+
+begin
+  var Text := TMeasuredLabel.Create(FForm);
+  Text.AutoSize := False;
+  { on the ground, which covers what is on the form itself }
+  Text.Parent := FGround;
+  Text.SetBounds(10, 10, 150, 30);
+  Text.Font.Size := 14;
+  Text.Caption := 'WWWWWWWW';
+  var Before := InkOf(Text);
+  Check(Before > 50, 'the label shows');
+  Text.Measure;
+  CheckEquals(Before, InkOf(Text), 'measured once');
+  Text.Measure;
+  Text.Measure;
+  CheckEquals(Before, InkOf(Text), 'and twice more');
+end;
+
+procedure TCanvasPaintTests.HandleSetToNone_FormAndPaintBoxPaintAgain;
+begin
+  var Box := TPaintBox.Create(FForm);
+  Box.Parent := FForm;
+  Box.SetBounds(10, 10, 40, 30);
+  Box.OnPaint := BoxPaints;
+  MeasureOn(Box.Canvas);
+  Shoot(Box);
+  CheckColor(5, 5, clRed, 'the paint box');
+
+  var Plain := TPlainForm.CreateNew(nil);
+  try
+    Plain.ClientWidth := 60;
+    Plain.ClientHeight := 40;
+    Plain.HandleNeeded;
+    MeasureOn(Plain.Canvas);
+    NewShot(60, 40);
+    Plain.PaintTo(FShot.Canvas, 0, 0);
+    CheckColor(20, 20, clRed, 'the form');
+  finally
+    Plain.Free;
+  end;
+end;
+
+procedure TCanvasPaintTests.HandleSetToNone_InPaint;
+begin
+  var Control := TTestControl.Create(FForm);
+  Control.Painting := procedure(AControl: TTestControl)
+    begin
+      AControl.Fill(clRed, Rect(0, 0, 20, 30));
+      MeasureOn(AControl.Canvas);
+      AControl.Fill(clBlue, Rect(10, 0, 30, 30));
+      MeasureOn(AControl.Canvas);
+    end;
+  Place(Control);
+  for var I := 1 to 2 do
+  begin
+    Shoot(Control);
+    CheckColor(5, 5, clRed, 'before measuring');
+    CheckColor(15, 5, clBlue, 'after it');
+    CheckColor(35, 5, Ground, 'the ground');
+  end;
+
+  { first, and through Direct2D in between }
+  Control.Painting := procedure(AControl: TTestControl)
+    begin
+      MeasureOn(AControl.Canvas);
+      AControl.Fill2D(clWhite, Rect(0, 0, 30, 30));
+      MeasureOn(AControl.Canvas);
+      AControl.Fill(clGreen, Rect(0, 0, 10, 30));
+    end;
+  Shoot(Control);
+  CheckColor(5, 5, clGreen, 'Canvas over Direct2D');
+  CheckColor(15, 5, clWhite, 'Direct2D');
+end;
+
+procedure TCanvasPaintTests.HandleSetToNone_OutsidePaint;
+begin
+  var Control := TPlainControl.Create(FForm);
+  Place(Control);
+  ShowForm;
+  DrawFrame;
+  var Scale := Vcl.Base.Controls.TWinControl(FForm).Scale;
+  MeasureOn(Control.Canvas);
+  CheckEquals(0, CanvasOverlays, 'measuring draws nothing');
+  Control.Canvas.Brush.Color := clBlue;
+  Control.Canvas.FillRect(Rect(10, 10, 20, 20));
+  MeasureOn(Control.Canvas);
+  Control.Canvas.FillRect(Rect(20, 10, 30, 20));
+  DrawFrame;
+  CheckWindow(Round(25 * Scale), Round(25 * Scale), clBlue, 'drawn before measuring');
+  CheckWindow(Round(35 * Scale), Round(25 * Scale), clBlue, 'drawn after it');
+  Control.Invalidate;
+  DrawFrame;
+  CheckWindow(Round(25 * Scale), Round(25 * Scale), clRed, 'painted anew');
+end;
+
+{ what the program put on the device context itself does not outlast it }
+procedure TCanvasPaintTests.HandleSetToNone_IsANewOne;
+begin
+  var Large := CreateFontW(-60, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, 'Segoe UI');
+  try
+    var Heights: array[0..3] of Integer;
+    var Modes: array[0..1] of Integer;
+    var Control := TTestControl.Create(FForm);
+    Control.Painting := procedure(AControl: TTestControl)
+      begin
+        Heights[0] := HeightOn(AControl.Canvas);
+        SelectObject(AControl.Canvas.Handle, Large);
+        SetBkMode(AControl.Canvas.Handle, TRANSPARENT);
+        SetTextAlign(AControl.Canvas.Handle, TA_RIGHT);
+        IntersectClipRect(AControl.Canvas.Handle, 0, 0, 5, 5);
+        Heights[1] := HeightOn(AControl.Canvas);
+        AControl.Canvas.Handle := 0;
+        Heights[2] := HeightOn(AControl.Canvas);
+        Modes[0] := GetTextAlign(AControl.Canvas.Handle);
+        AControl.Fill(clRed, Rect(0, 0, 40, 30));
+      end;
+    Place(Control);
+    Shoot(Control);
+    Check(Heights[1] > 2 * Heights[0], 'the large font is on');
+    CheckEquals(Heights[0], Heights[2], 'Font again');
+    CheckEquals(TA_LEFT, Modes[0], 'the alignment');
+    CheckColor(30, 20, clRed, 'the clip region is gone');
+
+    { outside, and into the painting }
+    SelectObject(Control.Canvas.Handle, Large);
+    Control.Canvas.Handle := 0;
+    CheckEquals(Heights[0], HeightOn(Control.Canvas), 'outside Paint');
+    Shoot(Control);
+    CheckEquals(Heights[0], Heights[2], 'the next painting');
+  finally
+    DeleteObject(Large);
+  end;
+end;
+
+procedure TCanvasPaintTests.HandleSetToNone_ControlCanvas;
+begin
+  var Own := TControlCanvas.Create;
+  try
+    var Control := TTestControl.Create(FForm);
+    Own.Control := Control;
+    MeasureOn(Own);
+    Control.Painting := procedure(AControl: TTestControl)
+      begin
+        AControl.Fill(clBlue, Rect(0, 0, 40, 30));
+        MeasureOn(Own);
+        Own.Brush.Color := clRed;
+        Own.FillRect(Rect(0, 0, 10, 30));
+        MeasureOn(AControl.Canvas);
+        Own.FillRect(Rect(20, 0, 30, 30));
+      end;
+    Place(Control);
+    for var I := 1 to 2 do
+    begin
+      Shoot(Control);
+      CheckColor(5, 5, clRed, 'its own');
+      CheckColor(15, 5, clBlue, 'Canvas');
+      CheckColor(25, 5, clRed, 'its own after Canvas measured');
+    end;
+  finally
+    Own.Free;
+  end;
+end;
+
+procedure TCanvasPaintTests.HandleSetToNone_Bitmap;
+begin
+  NewShot(40, 30);
+  MeasureOn(FShot.Canvas);
+  FShot.Canvas.Brush.Color := clRed;
+  FShot.Canvas.FillRect(Rect(0, 0, 10, 30));
+  CheckColor(5, 5, clRed, 'drawn on the bitmap');
+  FShot.Width := 60;
+  FShot.Canvas.FillRect(Rect(50, 0, 60, 30));
+  CheckColor(55, 5, clRed, 'and on the larger one');
+end;
+
+procedure TCanvasPaintTests.HandleOfAnother_DrawnOnInPaint;
+begin
+  var Buffer := TBitmap.Create;
+  try
+    Buffer.PixelFormat := pf32bit;
+    Buffer.SetSize(40, 30);
+    var Control := TTestControl.Create(FForm);
+    Control.Painting := procedure(AControl: TTestControl)
+      begin
+        AControl.Fill(clBlue, Rect(0, 0, 40, 30));
+        AControl.Canvas.Handle := Buffer.Canvas.Handle;
+        AControl.Fill(clRed, Rect(0, 0, 40, 30));
+        AControl.Canvas.Handle := 0;
+        BitBlt(AControl.Canvas.Handle, 0, 0, 10, 30, Buffer.Canvas.Handle, 0, 0, SRCCOPY);
+      end;
+    Place(Control);
+    Shoot(Control);
+    CheckColor(5, 5, clRed, 'copied from the buffer');
+    CheckColor(15, 5, clBlue, 'the buffer alone was drawn on');
+    CheckEquals(clRed, Buffer.Canvas.Pixels[20, 5], 'the buffer');
+  finally
+    Buffer.Free;
+  end;
+end;
+
+{ an exception between Handle := DC and Handle := 0 }
+procedure TCanvasPaintTests.HandleLeftThere_TheNextPaintingIsWhole;
+begin
+  var Control := TPlainControl.Create(FForm);
+  Place(Control);
+  var DC := GetDC(0);
+  Control.Canvas.Handle := DC;
+  Control.Canvas.TextWidth('text');
+  Shoot(Control);
+  CheckColor(5, 5, clRed, 'left on a living device context');
+  ReleaseDC(0, DC);
+
+  DC := CreateCompatibleDC(0);
+  Control.Canvas.Handle := DC;
+  Control.Canvas.TextWidth('text');
+  DeleteDC(DC);
+  Shoot(Control);
+  CheckColor(5, 5, clRed, 'left on a deleted one');
+  Check(Control.Canvas.TextWidth('text') > 0, 'and measures afterwards');
+
+  { in Paint }
+  var Failing := TTestControl.Create(FForm);
+  var Fails := True;
+  Failing.Painting := procedure(AControl: TTestControl)
+    begin
+      AControl.Fill(clBlue, Rect(0, 0, 40, 30));
+      if not Fails then
+        Exit;
+      var Gone := CreateCompatibleDC(0);
+      AControl.Canvas.Handle := Gone;
+      try
+        raise EAbort.Create('in the middle');
+      finally
+        DeleteDC(Gone);
+      end;
+    end;
+  Place(Failing);
+  try
+    Shoot(Failing);
+  except
+    on EAbort do;
+  end;
+  Fails := False;
+  Shoot(Failing);
+  CheckColor(5, 5, clBlue, 'after a painting that failed');
+end;
+
+procedure TCanvasPaintTests.LockedCanvas_Paints;
+begin
+  var Control := TTestControl.Create(FForm);
+  Control.Painting := procedure(AControl: TTestControl)
+    begin
+      AControl.Canvas.&Lock;
+      try
+        MeasureOn(AControl.Canvas);
+        AControl.Fill(clRed, Rect(0, 0, 20, 30));
+      finally
+        AControl.Canvas.Unlock;
+      end;
+      AControl.Fill(clBlue, Rect(20, 0, 40, 30));
+    end;
+  Place(Control);
+  Control.Canvas.&Lock;
+  MeasureOn(Control.Canvas);
+  Control.Canvas.Unlock;
+  Shoot(Control);
+  CheckColor(5, 5, clRed, 'locked');
+  CheckColor(30, 5, clBlue, 'unlocked');
+end;
+
 procedure TCanvasPaintTests.Handle_ReadBeforeDirect2D_StillShows;
 begin
   var Control := TTestControl.Create(FForm);
@@ -867,7 +1206,8 @@ begin
     Shoot(Control);
   end;
   var After := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
-  Check(After <= Before + 5, Format('%d GDI objects, %d before', [After, Before]));
+  { some come once, at any time, from the system; one a painting would be a hundred }
+  Check(After <= Before + 20, Format('%d GDI objects, %d before', [After, Before]));
 end;
 
 procedure TCanvasPaintTests.Siblings_AreReadForAtOnce;

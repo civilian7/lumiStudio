@@ -28,6 +28,7 @@ uses
   System.Generics.Defaults,
   System.SyncObjs,
   Data.DB,
+  Data.CalcRows,
   Data.FmtBcd,   // TBcd — TSortCell/TPreparedKey(정렬/Locate 사전추출 캐시) 필드 시그니처에 필요
   System.Json,      // TJsonObject — BuildJsonDatasetBody/ApplyJsonDatasetBody 시그니처에 필요(Phase 3 T2)
   System.Xml.Api;   // HXmlNode — LoadXmlDatasetNode(중첩 XML 재귀 파서) 시그니처에 필요(Phase 3 T2)
@@ -685,7 +686,7 @@ type
   ///   NULL 이 든 비교는 맞지 않는 것으로 본다. 타입이 맞지 않는 식은 예외가 난다.</para>
   ///   <para>팔레트에 올라가는 것은 파생 <c>TMemoryDataSet</c> 입니다.</para>
   /// </remarks>
-  TCustomMemoryDataSet = class(TDataSet)
+  TCustomMemoryDataSet = class(TCalcRowsDataSet)
   strict private
     FFieldLabels: TStrings;                    // 필드 이름=한글 이름 — 열 때 DisplayLabel 로 옮긴다
     FSchema: TArray<TMemoryFieldDef>;
@@ -732,8 +733,6 @@ type
     FRangeStartExclusive: Boolean;             // 시작 경계와 같은 행은 빼는가(KeyExclusive)
     FRangeEndExclusive: Boolean;
     FFilterRowIdx: Integer;                    // 필터 평가 중인 raw 행 인덱스 (-1 = 평가 아님)
-    FFilterBuffer: TRecordBuffer;              // 필터 평가 중인 행의 계산 필드 — OnFilterRecord 가 처음 읽을 때 만든다
-    FFilterBufferRow: Integer;                 // FFilterBuffer 에 든 행(-1 = 없음)
     FUpdateDataSet: TCustomMemoryDataSet;
     FUpdateMode: TUpdateMode;
     FLogChanges: Boolean;                      // False 면 상태/스냅샷/저널 추적 완전 중단
@@ -776,16 +775,10 @@ type
     { fkInternalCalc 필드의 열을 FSchema 끝에 둔다 — 없으면 만들고, 가운데 있으면 옮긴다. 바꾸었으면 True }
     function  PlaceInternalCalcFields: Boolean;
     procedure FieldDefsOfSchema;
-    { 이 행들의 fkInternalCalc 필드를 OnCalcFields(State = dsInternalCalc)로 셈한다. 변경으로 세지 않는다 }
-    procedure CalcInternalRows(AFirst, ALast: Integer; AOnlyBlank: Boolean);
     { 고치거나 받은 행 하나 — 닫혀 있으면 비워 두어 열 때 셈하게 한다 }
     procedure RecalcInternalRow(ARawRowIdx: Integer);
-    { 편집 중인 행 — 바뀐 필드를 알리지 않는다 }
-    procedure CalcInternalOfEdit;
     procedure StoreInternalCalc(AFieldIdx: Integer; const AValue: Variant);
     function  SchemaOfField(AField: TField): TMemoryFieldDef;
-    // 계산 필드를 읽고 쓸 버퍼 — 계산 중이면 계산 중인 행, 필터 평가 중이면 그 행, 그 밖에는 현재 행
-    function  CalcFieldBuffer: TRecBuf;
     { 유일 인덱스 — 정의와 값은 데이터를 가진 원본의 것이다. 클론으로 고쳐도 원본의 인덱스가 막는다 }
     function  UniqueHost: TCustomMemoryDataSet;
     { 정의나 행이 바뀌었으면 다시 읽는다. 유일 인덱스가 없으면 False }
@@ -1042,19 +1035,15 @@ type
     //   행이 지워지는 줄 알기 쉽다.
     procedure InternalEmptyTable;
     procedure InternalDeleteTable;
-    function  AllocRecordBuffer: TRecordBuffer; override;
-    procedure FreeRecordBuffer(var Buffer: TRecordBuffer); override;
-    procedure InternalInitRecord(Buffer: TRecBuf); override;
-    procedure InternalInitRecord(Buffer: TRecordBuffer); override;
-    // calc(Calculated/Lookup) 필드 영역 초기화. TRecBuf 오버로드가 실제 로직을
-    //   담당하고, 레거시 TRecordBuffer 오버로드는 그리로 위임한다(FireDAC 참조 패턴과 동일 —
-    //   TDataSet.CalculateFields 내부의 ClearCalcFields(CalcBuffer) 호출은 CalcBuffer 프로퍼티가
-    //   TRecBuf 타입이라 TRecBuf 오버로드로 직결되지만, Insert/Append 의 InitRecord 체인은
-    //   TRecordBuffer 오버로드를 거치므로 두 오버로드 모두 재정의해야 두 경로 모두 정확하다).
-    procedure ClearCalcFields(Buffer: TRecBuf); override;
-    procedure ClearCalcFields(Buffer: TRecordBuffer); override;
-    { 편집 중인 행의 fkInternalCalc 필드를 다시 셈하고 바뀐 것을 알린다 }
-    procedure RefreshInternalCalcFields(Buffer: TRecordBuffer); override;
+    { 계산 필드 — TCalcRowsDataSet 이 묻는다 }
+    function  FilteredRow: Int64; override;
+    function  ShowsNoRow: Boolean; override;
+    function  EditsRow: Boolean; override;
+    function  InternalCalcCount: Integer; override;
+    function  InternalCalcField(AIndex: Integer): TField; override;
+    function  EditedInternalCalc: TArray<Variant>; override;
+    function  SameInternalCalc(AIndex: Integer; const ALeft, ARight: Variant): Boolean; override;
+    function  WantsInternalCalc(ARow: Int64; AOnlyBlank: Boolean): Boolean; override;
     { 서버로 갈 수 있는 열의 수 — fkInternalCalc 필드의 열은 그 뒤에 있다. 변경(델타)에는 이만큼만 든다 }
     function  SentFieldCount: Integer;
     { 필드 구성에서 처음 APlace 번째이던 열의 지금 자리 }
@@ -2418,21 +2407,6 @@ begin
 end;
 
 type
-  PRecInfo = ^TRecInfo;
-  TRecInfo = packed record
-    BookmarkFlag: TBookmarkFlag;
-    Bookmark: Int64;
-  end;
-
-  /// <summary>
-  ///   레코드 버퍼 페이로드 = raw row index (Int64).
-  /// </summary>
-  PRecBufLayout = ^TRecBufLayout;
-  TRecBufLayout = packed record
-    RawRowIdx: Int64;
-    Info: TRecInfo;
-  end;
-
   /// <summary>
   ///   메모리 데이터셋의 BLOB 필드용 스트림. 열 때 현재 필드 바이트를 로드(bmRead/bmReadWrite),
   ///   쓰기가 있었으면 닫을 때 편집 버퍼(FEditRow)로 되쓴다. ftBlob 필드 접근 시 base TDataSet 이
@@ -2716,7 +2690,6 @@ type
   end;
 
 const
-  CRecBufSize = SizeOf(TRecBufLayout);
   // SCMD2: variant 기반 신규 포맷
   CMagic: array[0..3] of AnsiChar = ('S','C','M','2');
   // v6: 중첩 데이터셋(ftDataSet, Phase 3 T2) 지원 — WriteCell/ReadCell 에 tcDataSet arm 추가.
@@ -7348,7 +7321,6 @@ begin
   FCanModify := True;
   FEditActive := False;
   FFilterRowIdx := -1;
-  FFilterBufferRow := -1;
   FLogChanges := True;
   FUpdateMode := upWhereChanged;
   FJournal := TList<TChangeEntry>.Create;
@@ -7702,7 +7674,7 @@ begin
     Exit;
   end;
 
-  if FEditActive and (Pointer(CalcBuffer) = Pointer(ActiveBuffer)) then
+  if CalculatesEdit then
   begin
     if AFieldIdx <= High(FEditRow) then
     begin
@@ -7712,7 +7684,7 @@ begin
     Exit;
   end;
 
-  var LRawIdx := PRecBufLayout(Pointer(CalcBuffer)).RawRowIdx;
+  var LRawIdx := PRowBuffer(Pointer(CalcBuffer)).Row;
   if (LRawIdx >= 0) and (LRawIdx < FStore.RowCount) and
      not SameCell(AFieldIdx, FStore.GetCellVariant(LRawIdx, AFieldIdx), AValue) then
   begin
@@ -7720,52 +7692,51 @@ begin
   end;
 end;
 
-procedure TCustomMemoryDataSet.CalcInternalRows(AFirst, ALast: Integer; AOnlyBlank: Boolean);
+function TCustomMemoryDataSet.InternalCalcCount: Integer;
 begin
-  if (FInternalCalcCount = 0) or not InternalCalcFields or not Assigned(OnCalcFields) or not FCursorOpen or
-     (State = dsInternalCalc) then
+  Result := FInternalCalcCount;
+end;
+
+function TCustomMemoryDataSet.InternalCalcField(AIndex: Integer): TField;
+begin
+  Result := FindField(FSchema[SentFieldCount + AIndex].Name);
+end;
+
+function TCustomMemoryDataSet.EditedInternalCalc: TArray<Variant>;
+begin
+  Result := Copy(FEditRow, SentFieldCount, FInternalCalcCount);
+end;
+
+function TCustomMemoryDataSet.SameInternalCalc(AIndex: Integer; const ALeft, ARight: Variant): Boolean;
+begin
+  Result := SameCell(SentFieldCount + AIndex, ALeft, ARight);
+end;
+
+function TCustomMemoryDataSet.WantsInternalCalc(ARow: Int64; AOnlyBlank: Boolean): Boolean;
+begin
+  Result := FRowStatus[ARow] <> susDeleted;
+  if Result and AOnlyBlank then
   begin
-    Exit;
-  end;
-
-  var LBuffer: TRecordBuffer := nil;
-  try
-    for var LRow := AFirst to ALast do
+    for var F := SentFieldCount to High(FSchema) do
     begin
-      if FRowStatus[LRow] = susDeleted then
-      begin
-        Continue;
-      end;
-
-      var LBlank := True;
-      if AOnlyBlank then
-      begin
-        for var F := SentFieldCount to High(FSchema) do
-        begin
-          LBlank := LBlank and FStore.IsNull(LRow, F);
-        end;
-      end;
-
-      if not LBlank then
-      begin
-        Continue;
-      end;
-
-      if LBuffer = nil then
-      begin
-        LBuffer := AllocRecordBuffer;
-      end;
-
-      ClearCalcFields(LBuffer);
-      PRecBufLayout(Pointer(LBuffer)).RawRowIdx := LRow;
-      inherited RefreshInternalCalcFields(LBuffer);
-    end;
-  finally
-    if LBuffer <> nil then
-    begin
-      FreeRecordBuffer(LBuffer);
+      Result := Result and FStore.IsNull(ARow, F);
     end;
   end;
+end;
+
+function TCustomMemoryDataSet.FilteredRow: Int64;
+begin
+  Result := FFilterRowIdx;
+end;
+
+function TCustomMemoryDataSet.ShowsNoRow: Boolean;
+begin
+  Result := FVisible.Count = 0;
+end;
+
+function TCustomMemoryDataSet.EditsRow: Boolean;
+begin
+  Result := FEditActive;
 end;
 
 procedure TCustomMemoryDataSet.RecalcInternalRow(ARawRowIdx: Integer);
@@ -7782,44 +7753,6 @@ begin
   end;
 end;
 
-procedure TCustomMemoryDataSet.CalcInternalOfEdit;
-begin
-  if (FInternalCalcCount > 0) and InternalCalcFields and Assigned(OnCalcFields) and FEditActive then
-  begin
-    inherited RefreshInternalCalcFields(ActiveBuffer);
-  end;
-end;
-
-procedure TCustomMemoryDataSet.RefreshInternalCalcFields(Buffer: TRecordBuffer);
-begin
-  if State = dsInternalCalc then
-  begin
-    Exit;
-  end;
-
-  var LFirst := SentFieldCount;
-  var LBefore := Copy(FEditRow, LFirst, FInternalCalcCount);
-  CalcInternalOfEdit;
-  for var I := 0 to High(LBefore) do
-  begin
-    // 알림을 받은 처리기가 편집을 끝냈을 수 있다
-    if not FEditActive or not (State in [dsEdit, dsInsert]) then
-    begin
-      Exit;
-    end;
-
-    if SameCell(LFirst + I, LBefore[I], FEditRow[LFirst + I]) then
-    begin
-      Continue;
-    end;
-
-    var LField := FindField(FSchema[LFirst + I].Name);
-    if LField <> nil then
-    begin
-      DataEvent(deFieldChange, NativeInt(LField));
-    end;
-  end;
-end;
 {$ENDREGION}
 
 procedure TCustomMemoryDataSet.KeepingIndex(const ALoad: TProc);
@@ -7996,46 +7929,10 @@ end;
 
 {$REGION 'TDataSet plumbing'}
 
-function TCustomMemoryDataSet.AllocRecordBuffer: TRecordBuffer;
-begin
-  // 버퍼 레이아웃: [TRecBufLayout(CRecBufSize)][calc 영역(CalcFieldsSize)].
-  //   calc 필드가 없으면 CalcFieldsSize=0 이라 기존과 완전히 같은 크기.
-  Result := AllocMem(CRecBufSize + CalcFieldsSize);
-end;
-
-procedure TCustomMemoryDataSet.FreeRecordBuffer(var Buffer: TRecordBuffer);
-begin
-  if Buffer <> nil then
-    FreeMem(Buffer);
-  Buffer := nil;
-end;
-
-procedure TCustomMemoryDataSet.InternalInitRecord(Buffer: TRecBuf);
-begin
-  FillChar(Pointer(Buffer)^, CRecBufSize + CalcFieldsSize, 0);
-end;
-
-procedure TCustomMemoryDataSet.InternalInitRecord(Buffer: TRecordBuffer);
-begin
-  InternalInitRecord(TRecBuf(Buffer));
-end;
-
-procedure TCustomMemoryDataSet.ClearCalcFields(Buffer: TRecBuf);
-begin
-  // calc 영역만 0으로 채운다(payload 는 건드리지 않음). calc 필드가 없으면 no-op.
-  if CalcFieldsSize > 0 then
-    FillChar(PByte(Buffer)[CRecBufSize], CalcFieldsSize, 0);
-end;
-
-procedure TCustomMemoryDataSet.ClearCalcFields(Buffer: TRecordBuffer);
-begin
-  ClearCalcFields(TRecBuf(Buffer));
-end;
-
 function TCustomMemoryDataSet.GetRecord(Buffer: TRecBuf; GetMode: TGetMode;
   DoCheck: Boolean): TGetResult;
 var
-  LP: PRecBufLayout;
+  LP: PRowBuffer;
   LRawIdx: Integer;
 begin
   if FVisible.Count = 0 then
@@ -8066,10 +7963,10 @@ begin
   end;
 
   LRawIdx := FVisible[FCurrentRecord];
-  LP := PRecBufLayout(Pointer(Buffer));
-  LP.RawRowIdx := LRawIdx;
-  LP.Info.BookmarkFlag := bfCurrent;
-  LP.Info.Bookmark := LRawIdx;
+  LP := PRowBuffer(Pointer(Buffer));
+  LP.Row := LRawIdx;
+  LP.BookmarkFlag := bfCurrent;
+  LP.Bookmark := LRawIdx;
   Result := grOK;
 
   // calc(Calculated/Lookup) 필드 계산 — RTL 표준 패턴(TCustomADODataSet/
@@ -8305,11 +8202,11 @@ end;
 
 procedure TCustomMemoryDataSet.InternalSetToRecord(Buffer: TRecBuf);
 var
-  LP: PRecBufLayout;
+  LP: PRowBuffer;
   LRawIdx: Int64;
 begin
-  LP := PRecBufLayout(Pointer(Buffer));
-  LRawIdx := LP.Info.Bookmark;
+  LP := PRowBuffer(Pointer(Buffer));
+  LRawIdx := LP.Bookmark;
   FCurrentRecord := FindVisible(LRawIdx);
 end;
 
@@ -8343,7 +8240,7 @@ begin
   //   현재 레코드와 다르므로 현재 버퍼의 행으로 답한다.
   if Active and (State in [dsBrowse, dsEdit]) and not IsEmpty then
   begin
-    var LRawIdx := PRecBufLayout(Pointer(ActiveBuffer)).RawRowIdx;
+    var LRawIdx := PRowBuffer(Pointer(ActiveBuffer)).Row;
     if (FCurrentRecord < 0) or (FCurrentRecord >= FVisible.Count) or (FVisible[FCurrentRecord] <> LRawIdx) then
     begin
       var LPlace := FindVisible(LRawIdx);
@@ -8372,24 +8269,24 @@ end;
 
 function TCustomMemoryDataSet.GetBookmarkFlag(Buffer: TRecBuf): TBookmarkFlag;
 begin
-  Result := PRecBufLayout(Pointer(Buffer)).Info.BookmarkFlag;
+  Result := PRowBuffer(Pointer(Buffer)).BookmarkFlag;
 end;
 
 procedure TCustomMemoryDataSet.SetBookmarkFlag(Buffer: TRecBuf; Value: TBookmarkFlag);
 begin
-  PRecBufLayout(Pointer(Buffer)).Info.BookmarkFlag := Value;
+  PRowBuffer(Pointer(Buffer)).BookmarkFlag := Value;
 end;
 
 procedure TCustomMemoryDataSet.GetBookmarkData(Buffer: TRecBuf; Data: TBookmark);
 begin
   if Length(Data) >= SizeOf(Int64) then
-    PInt64(@Data[0])^ := PRecBufLayout(Pointer(Buffer)).Info.Bookmark;
+    PInt64(@Data[0])^ := PRowBuffer(Pointer(Buffer)).Bookmark;
 end;
 
 procedure TCustomMemoryDataSet.SetBookmarkData(Buffer: TRecBuf; Data: TBookmark);
 begin
   if Length(Data) >= SizeOf(Int64) then
-    PRecBufLayout(Pointer(Buffer)).Info.Bookmark := PInt64(@Data[0])^;
+    PRowBuffer(Pointer(Buffer)).Bookmark := PInt64(@Data[0])^;
 end;
 
 function TCustomMemoryDataSet.CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Integer;
@@ -8477,7 +8374,7 @@ begin
   if State in [dsCalcFields, dsInternalCalc] then
   begin
     // 편집 중인 행의 계산이면 아직 저장하지 않은 값을 읽는다.
-    if FEditActive and (Pointer(CalcBuffer) = Pointer(ActiveBuffer)) then
+    if CalculatesEdit then
     begin
       if (AFieldIdx >= 0) and (AFieldIdx < Length(FEditRow)) then
       begin
@@ -8487,7 +8384,7 @@ begin
       Exit(Null);
     end;
 
-    LRawIdx := PRecBufLayout(Pointer(CalcBuffer)).RawRowIdx;
+    LRawIdx := PRowBuffer(Pointer(CalcBuffer)).Row;
     if (LRawIdx < 0) or (LRawIdx >= FStore.RowCount) then
     begin
       Exit(Null);
@@ -8557,34 +8454,7 @@ begin
     Exit(-1);
   end;
 
-  Result := PRecBufLayout(Pointer(ActiveBuffer)).RawRowIdx;
-end;
-
-function TCustomMemoryDataSet.CalcFieldBuffer: TRecBuf;
-begin
-  if State in [dsCalcFields, dsInternalCalc] then
-  begin
-    Exit(TRecBuf(CalcBuffer));
-  end;
-
-  if FFilterRowIdx < 0 then
-  begin
-    Exit(TRecBuf(ActiveBuffer));
-  end;
-
-  if FFilterBuffer = nil then
-  begin
-    FFilterBuffer := AllocRecordBuffer;
-  end;
-
-  if FFilterBufferRow <> FFilterRowIdx then
-  begin
-    PRecBufLayout(Pointer(FFilterBuffer)).RawRowIdx := FFilterRowIdx;
-    FFilterBufferRow := FFilterRowIdx;
-    GetCalcFields(TRecBuf(FFilterBuffer));
-  end;
-
-  Result := TRecBuf(FFilterBuffer);
+  Result := PRowBuffer(Pointer(ActiveBuffer)).Row;
 end;
 
 { 코드 페이지의 바이트로 — ALimit 를 넘으면 글자 단위로 줄인다 }
@@ -8628,21 +8498,7 @@ begin
   //   가 calc 영역 기준 상대 오프셋으로 부여한다.
   if Field.FieldKind in [fkCalculated, fkLookup] then
   begin
-    if (State = dsBrowse) and (FVisible.Count = 0) then
-    begin
-      Exit(False);
-    end;
-
-    var LBuf := CalcFieldBuffer;
-    var LOfs := CRecBufSize + Field.Offset;
-    Result := PByte(LBuf)[LOfs] <> 0;
-    if (not Result) or (Buffer = nil) then
-    begin
-      Exit;
-    end;
-
-    Move(PByte(LBuf)[LOfs + 1], Buffer[0], Field.DataSize);
-    Exit;
+    Exit(ReadCalcField(Field, Buffer));
   end;
 
   LIdx := SchemaFieldIndex(Field);
@@ -8990,39 +8846,7 @@ begin
   //   또는 TField.CalcLookupValue(Lookup 필드)가 dsCalcFields 상태에서 호출한다.
   if Field.FieldKind in [fkCalculated, fkLookup] then
   begin
-    var LBuf := CalcFieldBuffer;
-    var LOfs := CRecBufSize + Field.Offset;
-    var LBefore: TBytes := nil;
-    if Assigned(Field.OnValidate) then
-    begin
-      SetLength(LBefore, Field.DataSize + 1);
-      Move(PByte(LBuf)[LOfs], LBefore[0], Length(LBefore));
-    end;
-
-    if Buffer = nil then
-    begin
-      PByte(LBuf)[LOfs] := 0;
-    end
-    else
-    begin
-      PByte(LBuf)[LOfs] := 1;
-      Move(Buffer[0], PByte(LBuf)[LOfs + 1], Field.DataSize);
-    end;
-
-    try
-      ValidateNewValue(Field);
-    except
-      if State in [dsEdit, dsInsert] then
-      begin
-        Move(LBefore[0], PByte(CalcFieldBuffer)[LOfs], Length(LBefore));
-      end;
-
-      raise;
-    end;
-
-    if State in [dsEdit, dsInsert, dsCalcFields] then
-      DataEvent(deFieldChange, NativeInt(Field));
-
+    WriteCalcField(Field, Buffer);
     Exit;
   end;
 
@@ -10051,9 +9875,9 @@ begin
   else
   if State in [dsCalcFields, dsInternalCalc] then
   begin
-    if not (FEditActive and FEditNew and (Pointer(CalcBuffer) = Pointer(ActiveBuffer))) then
+    if not (FEditNew and CalculatesEdit) then
     begin
-      Result := PRecBufLayout(Pointer(CalcBuffer)).RawRowIdx;
+      Result := PRowBuffer(Pointer(CalcBuffer)).Row;
     end;
   end
   else
@@ -12183,8 +12007,7 @@ begin
         end;
       finally
         RestoreState(LSaved);
-        FreeRecordBuffer(FFilterBuffer);
-        FFilterBufferRow := -1;
+        ForgetFilterBuffer;
       end;
 
       FVisible.Clear;

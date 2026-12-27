@@ -8,7 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  SysUtils, Classes, Types, System.UITypes, Vcl.WinForms, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.WinControls, Vcl.FormFile, Vcl.Mdi.Background;
+  SysUtils, Classes, Types, System.UITypes, Vcl.WinForms, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.WinControls, Vcl.FormFile, Vcl.Mdi.Background, Vcl.Styles, Vcl.Themes;
 {$ENDREGION}
 
 type
@@ -21,6 +21,8 @@ type
     FAlphaBlendValue: Byte;
     FBorderIcons: TBorderIcons;
     FBorderWidth: Integer;
+    FColor: System.UITypes.TColor;
+    FColorSet: Boolean;
     FDefaultMonitor: TDefaultMonitor;
     FKeyPreview: Boolean;
     FMdiBackground: TMdiBackground;
@@ -33,7 +35,10 @@ type
     function GetMdiBackgroundStyle: TMdiBackgroundStyle;
     function MdiArea: TRectF;
     procedure PaddingChanged(ASender: TObject);
+    function GetSurfaceColor: System.UITypes.TColor;
+    function IsColorStored: Boolean;
     procedure SetBorderWidth(AValue: Integer);
+    procedure SetSurfaceColor(AValue: System.UITypes.TColor);
     procedure SetMdiBackground(AValue: Vcl.Base.Graphics.TPicture);
     procedure SetMdiBackgroundOpacity(AValue: Integer);
     procedure SetMdiBackgroundSaturation(AValue: Integer);
@@ -47,6 +52,8 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function EdgeWidth: Integer; override;
+    { Color, when it was set: the surface is painted as the form will be }
+    function OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean; override;
     function HintShown: Boolean; override;
     property Padding: TPadding read FPadding write SetPadding;
   published
@@ -59,6 +66,8 @@ type
     property ShowHint: Boolean read FShowHint write FShowHint default False;
     { this one shows: the space around the aligned children }
     property BorderWidth: Integer read FBorderWidth write SetBorderWidth default 0;
+    { and this one }
+    property Color: System.UITypes.TColor read GetSurfaceColor write SetSurfaceColor stored IsColorStored;
     { an MDI main form's (Vcl.Forms): shown where the area of its children will be }
     property MDIBackground: Vcl.Base.Graphics.TPicture read GetMdiBackground write SetMdiBackground;
     property MDIBackgroundStyle: TMdiBackgroundStyle read GetMdiBackgroundStyle write SetMdiBackgroundStyle default mdbTile;
@@ -191,6 +200,30 @@ end;
 function TFormSurface.HintShown: Boolean;
 begin
   Result := FShowHint;
+end;
+
+function TFormSurface.IsColorStored: Boolean;
+begin
+  Result := FColorSet;
+end;
+
+function TFormSurface.GetSurfaceColor: System.UITypes.TColor;
+begin
+  Result := if FColorSet then FColor else ColorForChildren;
+end;
+
+procedure TFormSurface.SetSurfaceColor(AValue: System.UITypes.TColor);
+begin
+  FColorSet := (AValue <> TColorRec.SysNone) and (AValue <> TColorRec.SysDefault);
+  FColor := AValue;
+  Invalidate;
+  TellChildrenColor;
+end;
+
+function TFormSurface.OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean;
+begin
+  AColor := if FColorSet then StyleColorOfColor(FColor) else Default(Vcl.Styles.TStyleColor);
+  Result := FColorSet;
 end;
 
 procedure TFormSurface.SetBorderWidth(AValue: Integer);

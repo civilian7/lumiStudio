@@ -445,8 +445,6 @@ type
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
     function  GetField: TField;
-    function  GetOwnerDrawItem: TDrawItemEvent;
-    procedure SetOwnerDrawItem(const AValue: TDrawItemEvent);
     procedure InternalOnChange(ASender: TObject);
     procedure SetDataField(const AValue: string);
     procedure SetDataSource(AValue: TDataSource);
@@ -482,10 +480,8 @@ type
     property DataSource: TDataSource read GetDataSource write SetDataSource;
     /// <summary>선택이 실제로 바뀔 때 발생합니다. DB 반영이 먼저 이루어진 뒤 호출됩니다.</summary>
     property OnChange: TComboChangeEvent read FUserOnChange write FUserOnChange;
-    /// <summary>항목을 직접 그리는 핸들러(D2D). 델파이 타입의 이벤트는 <c>OnOwnerDrawItem</c> 이다.</summary>
-    property OnDrawItem: TComboDrawItemEvent read FOnPaintItem write FOnPaintItem;
-    /// <summary>델파이의 <c>OnDrawItem</c> — <c>Style</c> 이 <c>csOwnerDrawFixed</c>·<c>csOwnerDrawVariable</c> 일 때.</summary>
-    property OnOwnerDrawItem: TDrawItemEvent read GetOwnerDrawItem write SetOwnerDrawItem;
+    property OnPaintItem;
+    property OnDrawItem;
     property OnMeasureItem;
   end;
 
@@ -1474,7 +1470,10 @@ begin
       SyncValue(FLink.Binding.GetAsFloat);
     end;
 
+    { 취소한 뒤 칸을 떠나며 다시 고치기 시작하지 않게 }
+    ForgetTyped;
     SetText(FLink.Binding.GetText);
+    ForgetTyped;
   end
   else
   begin
@@ -2093,16 +2092,6 @@ begin
 end;
 
 {$REGION 'TDBComboBox'}
-
-function TDBComboBox.GetOwnerDrawItem: TDrawItemEvent;
-begin
-  Result := inherited OnDrawItem;
-end;
-
-procedure TDBComboBox.SetOwnerDrawItem(const AValue: TDrawItemEvent);
-begin
-  inherited OnDrawItem := AValue;
-end;
 
 constructor TDBComboBox.Create(AOwner: TComponent);
 begin

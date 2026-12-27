@@ -394,6 +394,7 @@ type
 
   TCustomGridPanel = class(TCustomContainer, IDesignCells, ITabCells)
   private
+    FTypedKeptBack: Boolean;   // 취소로 포커스가 떠나는 중 — 고치던 칸을 그대로 둔다
     FCellPadding: Integer;
     FColumnCollection: TGridBands;
     FControlCollection: TGridPlacements;
@@ -534,6 +535,9 @@ type
     destructor Destroy; override;
 
     /// <summary>고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다.</summary>
+    function  HoldsTyped: Boolean; override;
+    procedure KeepBackTyped(AOn: Boolean); override;
+    procedure DropTyped; override;
     function  FinishEdit: Boolean; override;
     /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
     function InputUnread(out AReason: string): Boolean; override;
@@ -1704,7 +1708,7 @@ end;
 function TCustomGridPanel.EndEdit(AAccept: Boolean): Boolean;
 begin
   Result := True;
-  if FEditor = nil then
+  if (FEditor = nil) or (AAccept and FTypedKeptBack) then
   begin
     Exit;
   end;
@@ -1827,6 +1831,24 @@ begin
   { 편집기가 읽지 못한 것은 편집기가 먼저 답한다 }
   Result := Assigned(FEditor) and not EditorHasPopup and not FinishEdit;
   AReason := if Result then SLangDef('grid.edit.invalid', '값이 올바르지 않습니다') else '';
+end;
+
+function TCustomGridPanel.HoldsTyped: Boolean;
+begin
+  Result := Assigned(FEditor) and not (csDestroying in ComponentState);
+end;
+
+procedure TCustomGridPanel.KeepBackTyped(AOn: Boolean);
+begin
+  FTypedKeptBack := AOn;
+end;
+
+procedure TCustomGridPanel.DropTyped;
+begin
+  if HoldsTyped then
+  begin
+    EndEdit(False);
+  end;
 end;
 
 function TCustomGridPanel.FinishEdit: Boolean;

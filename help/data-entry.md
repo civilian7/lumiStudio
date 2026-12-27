@@ -133,6 +133,21 @@ end;
 - 필드의 `OnValidate`나 `CustomConstraint`가 받지 않은 값도 같습니다. `FinishInputs`가 그 칸과 까닭을 보이고 False를 돌려줍니다. 다른 칸을 고쳐 받을 수 있게 되었으면 통과합니다.
 - 남은 글을 `OnClick`에서 직접 다루던 폼은 `AllowsUnreadInput`을 켭니다. 켜면 단추와 `ModalResult`가 막지 않습니다.
 
+### 취소와 닫기
+
+취소하는 단추(`Cancel`을 켰거나 `ModalResult`가 `mrCancel`, `mrClose`, `mrAbort`)와 창의 X는 치던 데이터 칸을 확인하지도 필드에 쓰지도 않습니다. 필드가 받지 않는 값이 들어 있어도 눌립니다.
+
+| 경우 | 치던 칸 |
+|---|---|
+| 폼이 닫힘 | 버립니다. 닫힌 뒤에 `Post`해도 들어가지 않습니다. |
+| 닫히지 않음(`OnCloseQuery`가 False, 폼을 닫지 않는 처리기) | 친 글과 포커스가 그대로입니다. 필드에는 아직 앞의 값이 있고, 저장 단추는 예전처럼 막힙니다. |
+| 처리기가 `DataSet.Cancel`을 부름 | 필드의 값을 다시 보입니다. 치던 그리드 칸은 닫힙니다. |
+| 처리기나 `OnCloseQuery`가 `Post`를 부름("저장할까요?"에 예) | 친 값이 들어갑니다. 필드가 받지 않으면 예외가 납니다. |
+
+- 이 단추를 마우스로 눌러도 포커스는 치던 데이터 칸에 있습니다. 단추의 `OnClick`에서 `OnExit`가 이미 났다고 보지 마세요.
+- 레코드의 편집 상태는 바꾸지 않습니다. 취소 처리기에서 `DataSet.Cancel`을 부르세요.
+- 포커스를 받지 않는 단추(`TabStop`을 끈 단추)는 칸을 떠나지 않으므로 필드에 아직 쓰이지 않은 채 `OnClick`이 불립니다. `KeyEntry`를 켠 폼에서는 먼저 확정하고, 받지 않는 값이면 부르지 않습니다. `TSpeedButton`과 `TToolButton`은 기본으로 포커스를 받으며, 받지 않는 값이면 눌리지 않습니다.
+
 ## 키보드로 채우는 화면
 
 `KeyEntry`를 켜면 마우스 없이 칸을 채웁니다. 앱 전체는 `Application.KeyEntry := True`, 폼 하나는 폼의 `KeyEntry`(`keOn`, `keOff`, 앱을 따르는 `keApplication`)로 정합니다. IDE로 새로 만든 프로젝트는 켜져 있고, 있던 앱은 꺼져 있습니다.
@@ -406,6 +421,20 @@ Total.SplitVat(Supply, Tax);                                          // 공급�
 화면에 보일 값으로 셈해야 한다면 먼저 `Round` 하고 그 값을 저장한다. DB 도 열의 자릿수에 맞춰 말없이 반올림하므로,
 `NUMERIC(15,2)` 에 그대로 들어가는지 `Value.Fits(15, 2)` 로 묻거나 `CheckFits` 로 막는다.
 
+## `ExecSQL` 이 바꾼 행 수
+
+`RowsAffected` 는 가장 최근 `ExecSQL` 이 바꾼 행 수다. `TMyBatis.Execute` 가 돌려주는 값도 같다.
+
+| 문장 | 값 |
+|---|---|
+| `INSERT`, `UPDATE`, `DELETE`, `MERGE` 하나 | 그 문장이 바꾼 행 수. `RETURNING` 이 붙어도 같다 |
+| 행을 읽기만 하는 문장 (`SELECT`, `WITH … SELECT`, `VALUES`, `SHOW`, `FETCH`, `EXPLAIN` 등) | 어느 DB 에서나 -1 |
+| `SELECT … INTO 새표`, `CREATE TABLE … AS SELECT` | 서버가 알려 준 수. PostgreSQL 은 새 표에 넣은 행 수, SQLite 는 0 |
+| 여러 문장, 프로시저 | 서버가 알려 준 수. 무엇의 수인지는 DB 와 문장에 따라 다르다 |
+
+`WITH` 안에서 행을 바꾸고 바깥에서 `SELECT` 하는 PostgreSQL 문장도 -1 이다. 바꾼 행 수가 필요하면
+바깥 문장을 `INSERT` 나 `UPDATE` 로 쓴다. 읽은 행 수는 `Open` 한 뒤의 `RecordCount` 로 안다.
+
 ## DB 에 저장하면서 달라지는 금액
 
 DB 는 열의 소수 자리를 넘는 값을 오류 없이 반올림해 저장한다. 프로그램이 셈한 값과 저장된 값이 달라지고, 다음에 그 값을 읽어
@@ -536,6 +565,46 @@ Total := Query.FieldByName('total').AsDecimal * 2 + 1;   // TDecimal
 - 정수 변수에 넣으면 `Double` 과 같이 반올림한다. 딱 절반이면 짝수 쪽이다: 1.5 는 2, 2.5 도 2, -1.5 는 -2 다. 사사오입하려면
   `AsDecimal.Round` 를 쓴다. `Integer` 나 `Int64` 에 들어가지 않는 수는 예외가 난다.
 - `VarIsNumeric` 은 True, `VarIsFloat` 는 False 다.
+
+### `Variant` 를 정수로 바꾸기
+
+`VarAsType` 과 `VarCast` 는 그 타입에 들어가지 않는 값에 `EVariantOverflowError` 를 낸다. 델파이와 같다.
+
+```pascal
+Level := VarAsType(Query['level'], varByte);   // 256 이나 -1 이면 예외
+Level := Query['level'];                       // 256 은 0, -1 은 255 가 된다
+```
+
+**짧은 정수 변수에 바로 넣으면 아래 자리만 남는다.** `Byte`, `ShortInt`, `Word`, `SmallInt` 변수에 넣을 때, 매개변수로 넘길 때,
+`Byte(Value)` 로 적을 때가 그렇다. 델파이도 같다. 값이 넘칠 수 있으면 위처럼 `VarAsType` 을 쓰거나 `Integer` 로 받아 견준다.
+
+| 받는 타입 | 들어가지 않는 값 |
+|---|---|
+| `Byte` `ShortInt` `Word` `SmallInt` | `VarAsType`, `VarCast` 는 예외. 변수에 바로 넣으면 아래 자리만 남는다 |
+| `Integer` | 예외 |
+| `Cardinal` | 32비트를 넘으면 예외. `Integer` 범위의 음수는 비트를 그대로 받는다: -1 은 4294967295 |
+| `Int64` | `Double` 이 넘치면 예외. `UInt64` 는 비트를 그대로 받는다 |
+| `UInt64` | 음수는 예외 |
+
+- `Cardinal` 이 음수를 받는 것은 OLE 가 색과 `HRESULT` 를 `Integer` 로 주기 때문이다. 델파이는 변수에 넣을 때만 받고 `VarAsType` 에서는
+  예외를 낸다. 5000000000 처럼 32비트를 넘는 값은 델파이에서 변수에 넣으면 잘리고, 여기서는 예외다.
+- 소수는 반올림한 뒤에 본다. 255.4 는 `Byte` 에 들어가고 255.5 는 256 이 되어 넘친다.
+- `True` 는 모든 비트가 1 이다. `Byte` 로 255, `Integer` 로 -1 이다.
+- `Param.DataType := ftSmallint` 처럼 파라미터의 타입을 바꿀 때도 값이 넘치면 예외가 난다. 숫자가 아닌 글자는 전과 같이 `Null` 이 된다.
+
+### 긴 숫자의 표시 형식
+
+필드의 `DisplayFormat`, `FormatBCD`, `FormatCurr`, `TDecimal.Format` 은 `FormatFloat` 의 서식을 끝자리까지 그대로 쓴다.
+
+```pascal
+Text := Total.Format('"일금" #,##0 "원"');       // 일금 12,345,678,901,234,567,890 원
+Text := Total.Format('#,##0.00;(#,##0.00);-');   // 양수;음수;0
+```
+
+- 사사오입한다. 1.005 를 `0.00` 으로 쓰면 1.01 이다. `FormatFloat` 는 `Double` 을 받아 1.00 이 된다.
+- 구역은 반올림하기 전의 값으로 고른다. -0.004 를 `0.00;(0.00)` 으로 쓰면 (0.00) 이다.
+- 음수 구역이 없을 때 반올림해서 0 이 되면 부호가 없다. -0.004 는 0.00 이다. `FormatFloat` 도 같다.
+- 빈 구역은 없는 것으로 보고 첫 구역을 쓴다. 빈 서식은 모든 자리를 지수 없이 쓴다.
 
 ### 엑셀과 피벗에서의 자릿수
 

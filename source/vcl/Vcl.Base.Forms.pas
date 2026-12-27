@@ -237,6 +237,9 @@ type
     procedure UnusedEscape; override;
     { Esc is for the program's handlers first, and ends a modal form when they leave it (UnusedEscape); False: at once }
     function LooksAtEscape: Boolean; virtual;
+    procedure DropTypedWhenCancelled;
+    { it closes, or its modal loop ends, with nothing accepted }
+    function Cancelled: Boolean;
     { asked once before a modal form ends, whatever ends it (a button, Esc, its x): OnCloseQuery's answer. ModalResult
       is what it would end with }
     function ModalCloseQuery: Boolean; virtual;
@@ -548,6 +551,9 @@ type
     function PumpUntil(const AUntil: TFunc<Boolean>; ATimeoutMs: Cardinal): Boolean;
     procedure ProcessMessages;
     procedure HandleException(E: Exception);
+    { Delphi's: the error window for E, whoever listens to OnException - a handler of that calls it after its own work.
+      Unattended nobody would see it: E goes to the exception report then }
+    procedure ShowException(E: Exception);
     { the form whose closing ends Run: CreateForm's first, or one set with SetMainForm (a form made with CreateNew) }
     property MainForm: TForm read FMainForm;
     procedure SetMainForm(AForm: TForm);
@@ -757,7 +763,7 @@ implementation
 uses
   System.Math,
   System.Lang,  { the window buttons' names, in the language shown }
-  Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, System.CommandLine,
+  Win32.System.SystemServices, Win32.System.Power, Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, System.CommandLine,
   Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Accessibility, Win32.System.Com, Win32.System.Threading, Win32.Graphics.Gdi, Win32.Storage.Xps, Win32.System.LibraryLoader, Win32.System.Registry, Win32.Macros, Vcl.FormFile, Vcl.ActionList,
   Vcl.Automation,  { linked with every form: answers UI Automation clients }
   Win32.UI.Controls, Win32.System.Diagnostics.Debug, Vcl.Clipbrd, System.ExceptionReport, System.StackWalk;
@@ -1727,6 +1733,21 @@ begin
   Result := CloseAllowed;
 end;
 
+{ closed without being accepted: what was typed and not written is not found by a Post that comes later, through the
+  data links of a form no one sees }
+procedure TForm.DropTypedWhenCancelled;
+begin
+  if Cancelled then
+    DropAllTyped;
+end;
+
+function TForm.Cancelled: Boolean;
+begin
+  { what it ended with the last time it was modal says nothing about a form that is not }
+  Result := not FModal or (FModalResult = 0) or (FModalResult = Integer(IDCANCEL)) or
+    (FModalResult = Integer(IDABORT)) or (FModalResult = Integer(IDCLOSE));
+end;
+
 function TForm.ModalEnded: Boolean;
 begin
   if FClosed then
@@ -1735,7 +1756,13 @@ begin
     Exit(False);
   Result := False;
   try
-    Result := ModalCloseQuery;
+    { the button's handler is over; one of OnCloseQuery may move the focus too }
+    var GivingUp := Cancelled and BeginGiveUp(WindowControl);
+    try
+      Result := ModalCloseQuery;
+    finally
+      EndGiveUp(GivingUp);
+    end;
   except
     on E: Exception do
       if Assigned(Application) then
@@ -2263,6 +2290,7 @@ begin
     AHost.FocusNext(False);
     while Assigned(Application) and not Application.Terminated and not ModalEnded do
       Application.HandleMessage;
+    DropTypedWhenCancelled;
   finally
     FModal := False;
     SetLength(GModalLoops, Length(GModalLoops) - 1);
@@ -2373,6 +2401,7 @@ begin
       Show;
       while Assigned(Application) and not Application.Terminated and not ModalEnded do
         Application.HandleMessage;
+      DropTypedWhenCancelled;
     finally
       inherited SetVisible(WasVisible);
       FModal := False;
@@ -2415,6 +2444,7 @@ begin
   if Assigned(FInsideHost) then
   begin
     FClosed := True;
+    DropTypedWhenCancelled;
     Hide;
     Exit;
   end;
@@ -2657,6 +2687,7 @@ begin
           SaveState;
         FClosed := True;
         if Assigned(FOnClose) then FOnClose(Self);
+        DropTypedWhenCancelled;
         ShowWindow(FHandle, SW_HIDE);
         if Assigned(Application) and (Application.MainForm = Self) then
           PostQuitMessage(0);
@@ -3324,12 +3355,19 @@ procedure TApplication.ProcessMessages;
 var
   M: MSG;
 begin
+  var Started := GetTickCount64;
   while PeekMessageW(M, 0, 0, 0, PM_REMOVE) do
+  begin
     if not HandleOne(M) then
     begin
       FTerminated := True;
       Exit;
     end;
+    { a timer comes when nothing else waits. One whose work takes longer than its interval (an animation painted
+      slowly) is always due again: this would never come back }
+    if (M.message = WM_TIMER) and (GetTickCount64 - Started > 100) then
+      Break;
+  end;
   try
     CheckSynchronize;
   except
@@ -3359,8 +3397,21 @@ var
   { where WakeMain posts: a message-only window of the UI thread }
   GSyncWindow: HWND;
 
+function RegisterPowerSettingNotification(ARecipient: HANDLE; const ASetting: TGUID; AFlags: DWORD): Pointer; stdcall;
+  external 'user32.dll';
+
 function SyncWndProc(AWnd: HWND; AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM): LRESULT; stdcall;
+const
+  PBT_POWERSETTINGCHANGE = $8013;
 begin
+  { the display of this session: 0 off, 1 on, 2 dimmed. Also told once at the start }
+  if (AMsg = WM_POWERBROADCAST) and (AWParam = PBT_POWERSETTINGCHANGE) then
+  begin
+    var Setting := PPOWERBROADCAST_SETTING(ALParam);
+    if IsEqualGUID(Setting^.PowerSetting, GUID_SESSION_DISPLAY_STATUS) and (Setting^.DataLength >= 1) then
+      DisplayChanged(Setting^.Data[0] <> 0);
+    Exit(1);
+  end;
   if AMsg <> WM_UI_SYNC then
     Exit(DefWindowProcW(AWnd, AMsg, AWParam, ALParam));
   CheckSynchronize;
@@ -3378,6 +3429,8 @@ begin
   WindowClass.lpszClassName := SyncWindowClass;
   RegisterClassExW(WindowClass);
   GSyncWindow := CreateWindowExW(0, SyncWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, HInstance, nil);
+  { ends with the window }
+  RegisterPowerSettingNotification(GSyncWindow, GUID_SESSION_DISPLAY_STATUS, 0);
 end;
 
 procedure TApplication.WakeMain(Sender: TObject);
@@ -3993,6 +4046,19 @@ begin
   if not Handled and not FUnattended then
     if not ShowErrorReport(E, ExceptAddr, ExceptFrameCount, ExceptFrames, False) then
       Halt(1);
+end;
+
+procedure TApplication.ShowException(E: Exception);
+begin
+  if E = nil then
+    Exit;
+  if FUnattended then
+    WriteExceptionReport(E, ExceptAddr, ExceptFrameCount, ExceptFrames)
+  { a running unit test: an error of it, and no window that waits for somebody }
+  else if Assigned(ApplicationExceptionTaker) and ApplicationExceptionTaker(E, ExceptAddr) then
+    EndModalLoops
+  else if not ShowErrorReport(E, ExceptAddr, ExceptFrameCount, ExceptFrames, False) then
+    Halt(1);
 end;
 
 procedure TApplication.ActiveChanged(AActive: Boolean);

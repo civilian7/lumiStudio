@@ -155,10 +155,9 @@ the items of a menu bar it has no effect. There is no `Handle`: a menu here is n
 `Style` takes `csOwnerDrawFixed` and `csOwnerDrawVariable`. In a form file they are written `cbsOwnerDrawFixed` and
 `cbsOwnerDrawVariable`. The handler draws on `Canvas` in `Rect`, as in Delphi:
 
-- **The event:** on `TComboBox` and `TDBComboBox` Delphi's `OnDrawItem` is called `OnOwnerDrawItem`. `OnDrawItem` there is
-  lumi's, which draws with Direct2D and comes first when both are set. A class of your own on `TCustomComboBox` has
-  `OnDrawItem` with Delphi's parameters, and overrides `DrawItem`, `MeasureItem`, `SetStyle`, `DropDown` and
-  `AdjustDropDown`.
+- **The events:** `OnDrawItem` has Delphi's parameters. `OnPaintItem` is lumi's: it draws with Direct2D, is called with any
+  `Style`, and comes first when both are set. A class of your own on `TCustomComboBox` publishes either, and overrides
+  `DrawItem`, `MeasureItem`, `SetStyle`, `DropDown` and `AdjustDropDown`.
 - **`State`:** the closed box has `odComboBoxEdit`, and with the focus `odSelected` and `odFocused` too. The current line of
   the open list has `odSelected` and `odFocused`. A disabled box has `odDisabled`, and so does an item that cannot be chosen.
 - **Colors and focus:** `Canvas` comes with the font and the background of the box, or with `clHighlight` and
@@ -261,6 +260,19 @@ A key goes through these in order, and ends at the first that uses it:
   underline, is `BorderLine`.
 - **`ParentColor` and `ParentFont`** are protected members of `TControl`, so a control of your own can publish them. A control
   directly on `TControl` has no color or font of its own and looks as its parent does with either value.
+- **`ParentFont` and `ParentColor` set to True** take the parent's font and color, the form's too, and follow them. The controls
+  here begin with a font of their own and the theme's colors, so a form's new `Font` reaches only those with `ParentFont`
+  set.
+- **`Color` of a form and a frame** is its background, in code and in the form file:
+  - A form whose `Color` is not set shows what its style sheet and the theme give it, and a frame lets its parent show through.
+    Reading `Color` gives that color. The form file has no `Color` then.
+  - `Color` goes over a `background-color` in `Style` or in a style sheet, whichever was set later. `Color := clDefault` takes
+    it away again.
+  - A color stays when the theme changes. `clBtnFace`, `clWindow` and the other system colors are the theme's own, so they
+    change with it. To follow the theme, use one of these or set nothing.
+  - Controls on it follow with `ParentColor` set. The others keep the theme's colors.
+- **`Font` of a form** is not in the Object Inspector: it reaches only the controls with `ParentFont` set. For all of a form's
+  text set `font-family` and `font-size` in its `Style`.
 - **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it
   paint, with their pictures. Other controls lying on them are left out.
 - **A panel's parts:** `tpPanelBackground` and `tpPanelBevel` have the system colors, as the cells of a grid (`tgCell...`) have. They
@@ -270,6 +282,11 @@ A key goes through these in order, and ends at the first that uses it:
   `Canvas` outside `Paint` stays until the control is invalidated. `help\en\canvas-painting.md` has the rules.
 - **Buffered painting:** `BeginBufferedPaint` works on the `Canvas.Handle` of a bitmap and in the `Paint` of a control. In a `pf32bit` bitmap that keeps
   its alpha, call `BufferedPaintMakeOpaque` before `EndBufferedPaint`, as in Delphi.
+- **The ground of a `TBitmap`:** as in Delphi a new bitmap is white, or has the color of `Canvas.Brush` when `Canvas` was used before `SetSize`,
+  and so has the part that comes with a larger size. For a picture that begins clear, set `Canvas.Brush.Style := bsClear` before `SetSize`: all
+  bytes are 0 then. In a `pf32bit` bitmap the white of a new one has the fourth byte 255, and what GDI draws has 0.
+- **`Application.ShowException`** opens the error window for an exception, also from a handler of `OnException`. With `Unattended` set
+  it goes to the exception report.
 - **`NotifyControls`:** every child gets the message, also after one has answered it. `Broadcast` ends at the first answer.
 - **`GetStrProp` and `SetStrProp`:** they keep every letter of a `string` property. The bytes of an `AnsiString` property come with
   `GetAnsiStrProp` and `SetAnsiStrProp`.

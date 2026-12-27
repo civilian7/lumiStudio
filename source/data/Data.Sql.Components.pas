@@ -1202,6 +1202,8 @@ type
     /// <remarks>
     ///   INSERT·UPDATE·DELETE·MERGE 하나를 실행했으면 그 문장이 바꾼 행 수다. 트리거가 바꾼 행은 들지 않는다. 문장이
     ///   여럿이거나 프로시저를 부르면 서버가 알려 준 수여서 트리거나 <c>SET NOCOUNT ON</c> 에 따라 달라진다.
+    ///   행을 읽기만 하는 문장(SELECT, SHOW, FETCH 등)은 어느 DB 에서나 -1 이다. <c>RETURNING</c> 이 붙은 문장은 바꾼 행 수,
+    ///   <c>SELECT ... INTO</c> 와 <c>CREATE TABLE ... AS</c> 는 서버가 알려 준 수(새 표에 넣은 행)다.
     ///   주의: MySQL 은 같은 값으로 고친 행을 세지 않는다.
     /// </remarks>
     property RowsAffected: Integer read FRowsAffected;
@@ -4113,7 +4115,14 @@ begin
       end;
     end;
 
-    LFt := StoredTypeFor(FindField(LFieldName), LFt);
+    { SQLite 의 식(sum(amount))은 타입을 알리지 않아 글로 읽는다. 만들어 둔 숫자 필드가 있으면 그 필드의 숫자다. }
+    if (LFt = ftString) and (AQR.Columns[I].DeclType = '') and (FindField(LFieldName) is TNumericField) then
+    begin
+      LFt := StoredTypeFor(FindField(LFieldName), ftFloat);
+      LSize := 0;
+    end
+    else
+      LFt := StoredTypeFor(FindField(LFieldName), LFt);
     if LFt = ftFMTBcd then
     begin
       LSize := DecimalsOfColumn(AQR.Columns[I]);
@@ -4234,6 +4243,8 @@ begin
       Result := LConn.QueryResult(LSQL, LParams)
     else
       Result := LConn.QueryResult(LSQL);
+    if not AWantsRows and (Result <> nil) and Result.Success then
+      Result.Changes := RowsChangedBy(LSQL, Result.Changes);
   finally
     EndFullBlobs;
   end;
@@ -4370,7 +4381,7 @@ begin
     CheckSentNumbers(LParams);
     { 실패는 출력 파라미터가 없는 ExecSQL 과 같은 타입으로 }
     try
-      FRowsAffected := LConn.ExecuteBound(LSQL, LParams);
+      FRowsAffected := RowsChangedBy(LSQL, LConn.ExecuteBound(LSQL, LParams));
     except
       on E: EDatabaseError do
         raise;

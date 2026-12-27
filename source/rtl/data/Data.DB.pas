@@ -2457,7 +2457,7 @@ const
       {ftString} varOleStr,
       {ftSmallint} varSmallint,
       {ftInteger} varInteger,
-      {ftWord} varSmallint,
+      {ftWord} varWord,
       {ftBoolean} varBoolean,
       {ftFloat} varDouble,
       {ftCurrency} varCurrency,
@@ -9730,7 +9730,7 @@ begin
     else
       fmt := FEditFormat;
     if fmt<>'' then
-      AText := FormatFloat(fmt,C)
+      AText := FormatCurr(fmt,C)
     else if fCurrency then begin
       if ADisplayText then
         AText := FloatToStrF(C, ffCurrency, FPrecision, 2{digits?})
@@ -13115,7 +13115,11 @@ begin
       Try
         FValue:=VarAsType(FValue,VT)
       except
-        Clear;
+        { a number too long for the type is told, not turned into NULL }
+        on EVariantOverflowError do
+          raise;
+        else
+          Clear;
       end { try }
       end;
 end;
