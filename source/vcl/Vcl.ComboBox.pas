@@ -562,7 +562,9 @@ type
     /// <summary>이미 읽은 배열로 항목 전체를 바꿉니다. 배열은 부른 쪽이 해제합니다.</summary>
     procedure LoadFromJson(AItems: TJsonArray; const ANameKey: string = DefaultNameKey;
       const AValueKey: string = DefaultValueKey; const AIconKey: string = DefaultIconKey); overload;
-    /// <summary>저장값으로 항목을 찾아 선택합니다.</summary>
+    /// <summary>
+    ///   저장값으로 항목을 찾아 선택합니다. 똑같은 것이 먼저이고, 없으면 끝의 빈칸, 그다음 대소문자만 다른 것입니다.
+    /// </summary>
     /// <returns>찾아서 선택했으면 True. 없으면 False 이고 고른 것은 그대로입니다.</returns>
     function SelectByValue(const AValue: string): Boolean;
     /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(CB_FINDSTRING).</summary>
@@ -605,7 +607,7 @@ type
     /// <summary>선택된 항목의 저장값. 선택이 없으면 빈 문자열. 대입하면 그 값을 가진 항목을 고릅니다.</summary>
     /// <remarks>
     ///   없는 값을 대입하면 선택이 풀리고 칸의 글도 비워진다(<c>ItemIndex := -1</c> 과 같다. <c>cbsDropDown</c> 에
-    ///   직접 친 글도 지워진다). 전 선택을 지키려면 <see cref="SelectByValue"/> 를 쓴다. 대소문자를 가린다.
+    ///   직접 친 글도 지워진다). 전 선택을 지키려면 <see cref="SelectByValue"/> 를 쓴다. 찾는 규칙도 그것과 같다.
     ///   <c>OnChange</c> 는 나지 않는다.
     /// </remarks>
     property SelectedValue: string read GetSelectedValue write SetSelectedValue;
@@ -1588,18 +1590,16 @@ end;
 
 function TCustomComboBox.SelectByValue(const AValue: string): Boolean;
 begin
-  Result := False;
-
-  for var I := 0 to FItems.Count - 1 do
-  begin
-    if Item[I].Value = AValue then
+  var LIndex := FindItemValue(FItems.Count, AValue,
+    function(AIndex: Integer; out AItemValue: string): Boolean
     begin
-      ItemIndex := I;
+      AItemValue := Item[AIndex].Value;
       Result := True;
+    end);
 
-      Exit;
-    end;
-  end;
+  Result := LIndex >= 0;
+  if Result then
+    ItemIndex := LIndex;
 end;
 
 procedure TCustomComboBox.LoadFromJson(const AJson, ANameKey, AValueKey, AIconKey: string);

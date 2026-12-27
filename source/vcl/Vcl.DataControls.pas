@@ -2058,6 +2058,14 @@ begin
       { 직접 칠 수 있는 콤보는 목록에 없는 값도 보인다 — 비워 두면 값이 없는 레코드로 보인다 }
       if FLink.Binding.IsBound and not FLink.Binding.IsNull and not PicksOnly then
         Text := FLink.Binding.GetText;
+    end
+    { the item is found though its letters' case differs: where the item's text is the value itself and may be typed over,
+      the field's own letters are shown, not the item's }
+    else if not PicksOnly then
+    begin
+      var FieldText := FLink.Binding.GetText.TrimRight([' ']);
+      if (Text <> FieldText) and (Text = SelectedValue) then
+        Text := FieldText;
     end;
   finally
     FUpdatingFromField := False;

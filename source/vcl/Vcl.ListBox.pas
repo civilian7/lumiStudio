@@ -910,7 +910,7 @@ type
     /// <summary>가상 모드에서 항목의 내용이 바뀌었음을 알린다 — 높이를 다시 재고 다시 그린다.</summary>
     /// <remarks>주의: 줄 수가 그대로면 컨트롤은 높이(설명 줄·구분선)가 달라진 것을 알 수 없다. 글자만 바뀌었으면 <c>Invalidate</c> 로 충분하다.</remarks>
     procedure VirtualItemsChanged;
-    /// <summary>저장값으로 아이템을 찾습니다(대소문자 무시). 없으면 -1.</summary>
+    /// <summary>저장값으로 아이템을 찾습니다. 똑같은 것이 먼저이고, 없으면 끝의 빈칸, 그다음 대소문자만 다른 것입니다. 없으면 -1.</summary>
     /// <remarks><c>Value</c> 를 주지 않은 항목은 글로 견준다(<c>TListItem.StoredValue</c>). 구분선과 머리글은 건너뛴다.</remarks>
     function IndexOfValue(const AValue: string): Integer;
     /// <summary>머리글 영역(클라이언트 좌표). <c>ShowHeader</c> 가 False 면 빈 사각형입니다.</summary>
@@ -2583,14 +2583,14 @@ end;
 
 function TCustomListBox.IndexOfValue(const AValue: string): Integer;
 begin
-  for var I := 0 to ItemCount - 1 do
-  begin
-    var LItem := ItemAt(I);
-    if not LItem.IsSeparator and not LItem.IsGroupHeader and SameText(LItem.StoredValue, AValue) then
-      Exit(I);
-  end;
-
-  Result := -1;
+  Result := FindItemValue(ItemCount, AValue,
+    function(AIndex: Integer; out AItemValue: string): Boolean
+    begin
+      var LItem := ItemAt(AIndex);
+      Result := not LItem.IsSeparator and not LItem.IsGroupHeader;
+      if Result then
+        AItemValue := LItem.StoredValue;
+    end);
 end;
 
 procedure TCustomListBox.AutoSize;

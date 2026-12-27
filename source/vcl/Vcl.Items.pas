@@ -107,7 +107,7 @@ type
     function Add(const ACaption: string; const AIconName: string = ''): TItem;
     /// <summary>표시 텍스트가 대소문자 구분 없이 일치하는 첫 항목의 인덱스를 반환한다. 없으면 -1.</summary>
     function IndexOf(const ACaption: string): Integer;
-    /// <summary>저장값(<c>TItem.StoredValue</c>)으로 아이템을 찾습니다(대소문자 무시). 없으면 -1.</summary>
+    /// <summary>저장값(<c>TItem.StoredValue</c>)으로 아이템을 찾습니다. 똑같은 것이 먼저이고, 없으면 끝의 빈칸, 그다음 대소문자만 다른 것입니다. 없으면 -1.</summary>
     function IndexOfValue(const AValue: string): Integer;
 
     /// <summary>항목을 <c>Caption</c> 가나다순(대소문자 무시)으로 다시 늘어놓는다.</summary>
@@ -135,6 +135,11 @@ type
   end;
 
 implementation
+
+{$REGION 'uses'}
+uses
+  Vcl.ItemSearch;
+{$ENDREGION}
 
 {$REGION 'TItem'}
 constructor TItem.Create(ACollection: TCollection);
@@ -336,13 +341,12 @@ end;
 
 function TItems.IndexOfValue(const AValue: string): Integer;
 begin
-  for var I := 0 to Count - 1 do
-  begin
-    if SameText(Items[I].StoredValue, AValue) then
-      Exit(I);
-  end;
-
-  Result := -1;
+  Result := FindItemValue(Count, AValue,
+    function(AIndex: Integer; out AItemValue: string): Boolean
+    begin
+      AItemValue := Items[AIndex].StoredValue;
+      Result := True;
+    end);
 end;
 
 procedure TItems.SortByCaption;
