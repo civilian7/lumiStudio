@@ -33,7 +33,6 @@ type
     function  GetImage: IImage;
     procedure InvalidateBitmap;
   protected
-    procedure Draw(ACanvas: TCanvas; const ARect: TRect); override;
     function  GetEmpty: Boolean; override;
     /// <summary>다 가리지 않는 점이 하나라도 있는가. 그림이 정하는 것이라 바꿀 수 없다.</summary>
     function  GetTransparent: Boolean; override;
@@ -45,6 +44,9 @@ type
   public
     constructor Create; override;
     destructor Destroy; override;
+
+    /// <summary><c>ARect</c> 에 맞춰 그린다 — 델파이의 <c>TPngImage.Draw</c> 처럼 직접 부를 수 있다.</summary>
+    procedure Draw(ACanvas: TCanvas; const ARect: TRect); override;
 
     /// <summary>스트림 머리 바이트로 JPEG·PNG·BMP·GIF 인지 본다. 스트림 위치는 그대로 둔다.</summary>
     class function CanLoadFromStream(Stream: TStream): Boolean; override;

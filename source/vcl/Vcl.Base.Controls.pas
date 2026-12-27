@@ -167,6 +167,7 @@ type
     FOverlayHitTest: Boolean;
     FLeft, FTop, FWidth, FHeight: Single;
     FVisible, FEnabled, FTabStop: Boolean;
+    FParentColor, FParentFont: Boolean;
     { it and everything it is in are visible, in a window that is shown - and what ShownChanged told last }
     FShown, FShownTold: Boolean;
     FTabOrder: Integer;
@@ -204,6 +205,15 @@ type
     function GetChildCount: Integer;
     function GetChild(AIndex: Integer): TControl;
   protected
+    function GetParentColor: Boolean; virtual;
+    function GetParentFont: Boolean; virtual;
+    procedure SetParentColor(AValue: Boolean); virtual;
+    procedure SetParentFont(AValue: Boolean); virtual;
+    { Delphi's, for a control of your own to publish (property ParentFont;): the parent's color and font are followed. A
+      control with neither of its own (Vcl.Controls' TCustomControl and TGraphicControl have them) looks as its parent
+      and its style sheet say either way, and only keeps the value }
+    property ParentColor: Boolean read GetParentColor write SetParentColor default True;
+    property ParentFont: Boolean read GetParentFont write SetParentFont default True;
     { a form's is whether it is shown (TForm) }
     function GetVisible: Boolean; virtual;
     procedure SetVisible(AValue: Boolean); virtual;
@@ -796,6 +806,8 @@ end;
 constructor TControl.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FParentColor := True;
+  FParentFont := True;
   FChildren := TList.Create;
   FVisible := True;
   FAnchors := [akLeft, akTop];
@@ -1270,6 +1282,26 @@ end;
 function TControl.OverlayOutsidePress: Boolean;
 begin
   Result := False;
+end;
+
+function TControl.GetParentColor: Boolean;
+begin
+  Result := FParentColor;
+end;
+
+function TControl.GetParentFont: Boolean;
+begin
+  Result := FParentFont;
+end;
+
+procedure TControl.SetParentColor(AValue: Boolean);
+begin
+  FParentColor := AValue;
+end;
+
+procedure TControl.SetParentFont(AValue: Boolean);
+begin
+  FParentFont := AValue;
 end;
 
 function TControl.AlignMargins: TRectF;

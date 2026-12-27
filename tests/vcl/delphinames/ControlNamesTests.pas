@@ -112,6 +112,8 @@ type
     procedure PageChange_IsTheUsers;
     procedure PageChanging_Refuses;
     procedure PageTabs_HaveDelphisSizes;
+    procedure ParentLook_CanBePublished;
+    procedure ParentLook_IsTheControlsOwn;
     procedure TabSizes_AreReadFromAFormFile;
     procedure TabSizes_LumisNamesWinInAnyOrder;
     procedure GetSelText_IsWhatIsRead;
@@ -348,6 +350,41 @@ begin
   Chk.AreEqual(150, Pages.TabRect(1).Width, 'of each');
   Pages.TabWidth := 0;
   Chk.AreEqual(Fitting, Pages.TabRect(0).Width, '0 fits the text');
+end;
+
+type
+  { a control library's, on the bare control }
+  TPlainControl = class(TControl)
+  published
+    property ParentColor;
+    property ParentFont;
+  end;
+
+  TControlAccess = class(TControl);
+
+procedure TControlNamesTests.ParentLook_CanBePublished;
+begin
+  var Plain := TPlainControl.Create(FForm);
+  Chk.IsTrue(Plain.ParentColor and Plain.ParentFont, 'the usual');
+  Chk.IsTrue(IsPublishedProp(Plain, 'ParentColor') and IsPublishedProp(Plain, 'ParentFont'));
+  SetOrdProp(Plain, 'ParentFont', 0);
+  Chk.IsFalse(Plain.ParentFont);
+end;
+
+procedure TControlNamesTests.ParentLook_IsTheControlsOwn;
+begin
+  { reached as Delphi code reaches a protected property }
+  var Panel := TPanel.Create(FForm);
+  Panel.Parent := FForm;
+  Panel.Font.Size := 14;
+  var Edit := TEdit.Create(FForm);
+  Edit.Parent := Panel;
+  Edit.Font.Size := 20;
+  Chk.IsFalse(TControlAccess(TControl(Edit)).ParentFont, 'its own font');
+  TControlAccess(TControl(Edit)).ParentFont := True;
+  Chk.AreEqual(14, Edit.Font.Size, 'the panel''s now');
+  Edit.Color := clRed;
+  Chk.IsFalse(TControlAccess(TControl(Edit)).ParentColor);
 end;
 
 type

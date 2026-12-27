@@ -226,6 +226,8 @@ Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the dev
   `KeyPreview`.
 - **Border:** `BorderStyle` of an edit is a `TBorderStyle` (`bsNone` or `bsSingle`), as in Delphi. The kind of line, dashed or an
   underline, is `BorderLine`.
+- **`ParentColor` and `ParentFont`** are protected members of `TControl`, so a control of your own can publish them. A control
+  directly on `TControl` has no color or font of its own and looks as its parent does with either value.
 - **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it
   paint, with their pictures. Other controls lying on them are left out.
 - **Speed buttons:** `Margin` is counted from the edge the picture is at and `Spacing` lies between picture and caption. With

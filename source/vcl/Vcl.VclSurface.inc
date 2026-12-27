@@ -110,8 +110,10 @@
     procedure FontChanged(Sender: TObject);
     procedure SetFont(AValue: TFont);
     procedure SetColor(AValue: TColor);
-    procedure SetParentFont(AValue: Boolean);
-    procedure SetParentColor(AValue: Boolean);
+    function GetParentColor: Boolean; override;
+    function GetParentFont: Boolean; override;
+    procedure SetParentFont(AValue: Boolean); override;
+    procedure SetParentColor(AValue: Boolean); override;
     procedure SetParentShowHint(AValue: Boolean);
     procedure SetShowHint(AValue: Boolean);
     function IsShowHintStored: Boolean;
@@ -770,6 +772,16 @@ begin
     Perform(CM_COLORCHANGED, 0, 0);
     Invalidate;
   end;
+end;
+
+function CONTROL_SURFACE_CLASS.GetParentColor: Boolean;
+begin
+  Result := FParentColor;
+end;
+
+function CONTROL_SURFACE_CLASS.GetParentFont: Boolean;
+begin
+  Result := FParentFont;
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetParentFont(AValue: Boolean);
