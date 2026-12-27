@@ -165,6 +165,8 @@ function WalkFormText(ARootClass: TClass; ARoot: TComponent; const AText, AFileN
 { AWarnings: what is told but keeps no form from loading }
 function WalkFormText(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string;
   out AWarnings: TFormDiagnostics): TFormDiagnostics; overload;
+{ the class a form file of ARootClass names: the type of one of its published fields, else a registered one }
+function FormComponentClass(ARootClass: TClass; const AName: string): TClass;
 { the published component fields of AClass and its ancestors: name=class }
 procedure AddPublishedComponentFields(AClass: TClass; AList: TStringList);
 { an event's owner in the design's table: a component's name (Button1.OnClick), a collection item's path
@@ -628,10 +630,15 @@ end;
 
 function TWalker.ClassNamed(const AName: string): TClass;
 begin
+  Result := FormComponentClass(RootClass, AName);
+end;
+
+function FormComponentClass(ARootClass: TClass; const AName: string): TClass;
+begin
   { the form's own field types first: a class its unit extends under the same name (an interposer) is what its fields
     are declared as - the registered class of that name is its ancestor }
   Result := nil;
-  var Current := RootClass;
+  var Current := ARootClass;
   while Assigned(Current) and (Current <> TComponent) do
   begin
     var Table := PVmtFieldTable(PVmt(Current)^.vFieldTable);

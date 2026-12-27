@@ -19,6 +19,9 @@ function CheckRegisteredForms: TFormDiagnostics;
   with it): two captions with the same one (Alt goes to one of them), a label that leads nowhere. Warnings: the form
   works. CheckRegisteredForms asks it for every form. }
 function CheckFormLetters(AClass: TClass; const AText, AFileName: string): TFormDiagnostics;
+{ A check group on a field that is sorted and stores the places of its items (TDBCheckGroup without StoreValues): what is
+  stored means another item as soon as one is added. A warning, read and asked for as those of CheckFormLetters. }
+function CheckFormStoredPlaces(AClass: TClass; const AText, AFileName: string): TFormDiagnostics;
 { What --formcheck does: every registered form checked, the diagnostics written to AReportFile as a JSON array and
   the schema beside it (formschema.json); True when there are none. }
 function WriteFormCheck(const AReportFile: string): Boolean;
@@ -436,6 +439,108 @@ begin
   end;
 end;
 
+{ ---- the places of the items, stored ---- }
+
+type
+  { what the form files say of a control on a field whose class has Sorted and StoreValues }
+  TStoredPlaces = record
+    Name: string;
+    OnField, Sorted, StoreValues: Boolean;
+    { where Sorted is; Line 0: in the form file of an ancestor }
+    Line, Col: Integer;
+  end;
+  TStoredPlacesArray = array of TStoredPlaces;
+
+procedure ReadStoredPlaces(AFormClass: TClass; ANode: TFormObjNode; AOwnFile: Boolean; var AList: TStoredPlacesArray);
+begin
+  for var I := 0 to ANode.Children.Count - 1 do
+  begin
+    var Child := TFormObjNode(ANode.Children[I]);
+    ReadStoredPlaces(AFormClass, Child, AOwnFile, AList);
+
+    var Slot := -1;
+    for var J := 0 to High(AList) do
+      if SameText(AList[J].Name, Child.Name) then
+        Slot := J;
+    if Slot < 0 then
+    begin
+      { "inherited Name" of another control has no type: nothing was kept of it }
+      var ChildClass := if Child.TypeName = '' then nil else FormComponentClass(AFormClass, Child.TypeName);
+      if (ChildClass = nil) or (GetPropInfo(ChildClass, 'Sorted') = nil) or (GetPropInfo(ChildClass, 'StoreValues') = nil) then
+        Continue;
+      Slot := Length(AList);
+      SetLength(AList, Slot + 1);
+      AList[Slot] := Default(TStoredPlaces);
+      AList[Slot].Name := Child.Name;
+    end;
+
+    for var J := 0 to Child.Props.Count - 1 do
+    begin
+      var Prop := TFormPropNode(Child.Props[J]);
+      if SameText(Prop.Name, 'DataField') then
+        AList[Slot].OnField := Prop.Value <> ''
+      else if SameText(Prop.Name, 'StoreValues') then
+        AList[Slot].StoreValues := SameText(Prop.Value, 'True')
+      else if SameText(Prop.Name, 'Sorted') then
+      begin
+        AList[Slot].Sorted := SameText(Prop.Value, 'True');
+        AList[Slot].Line := if AOwnFile then Prop.Line else 0;
+        AList[Slot].Col := Prop.Col;
+      end;
+    end;
+  end;
+end;
+
+procedure ReadTextStoredPlaces(AFormClass: TClass; const AText: string; AOwnFile: Boolean; var AList: TStoredPlacesArray);
+begin
+  var Parser := TFormTextParser.Create;
+  try
+    var Root := Parser.Parse(AText);
+    try
+      if Assigned(Root) then
+        ReadStoredPlaces(AFormClass, Root, AOwnFile, AList);
+    finally
+      Root.Free;
+    end;
+  finally
+    Parser.Free;
+  end;
+end;
+
+{ of AClass's registered form, an ancestor's first }
+procedure ReadFormStoredPlaces(AClass: TClass; var AList: TStoredPlacesArray);
+begin
+  if AClass = nil then
+    Exit;
+  ReadFormStoredPlaces(AClass.ClassParent, AList);
+  for var Def in RegisteredFormDefs do
+    if Def.FormClass = AClass then
+      ReadTextStoredPlaces(AClass, Def.Text, False, AList);
+end;
+
+function CheckFormStoredPlaces(AClass: TClass; const AText, AFileName: string): TFormDiagnostics;
+begin
+  Result := nil;
+  var Groups: TStoredPlacesArray := nil;
+  ReadFormStoredPlaces(AClass.ClassParent, Groups);
+  ReadTextStoredPlaces(AClass, AText, True, Groups);
+  for var Group in Groups do
+  begin
+    { an ancestor's own: told in its file }
+    if not Group.OnField or not Group.Sorted or Group.StoreValues or (Group.Line = 0) then
+      Continue;
+    var Diagnostic := Default(TFormDiagnostic);
+    Diagnostic.FileName := AFileName;
+    Diagnostic.Line := Group.Line;
+    Diagnostic.Col := Group.Col;
+    Diagnostic.Code := 'LUMI1025';
+    Diagnostic.Message := Format('%s stores the places of its items: with Sorted a new item changes what is already stored. ' +
+      'Set StoreValues = true or leave out Sorted', [Group.Name]);
+    Diagnostic.Warning := True;
+    Result := Result + [Diagnostic];
+  end;
+end;
+
 function CheckRegisteredForms: TFormDiagnostics;
 begin
   Result := nil;
@@ -448,7 +553,8 @@ begin
     for var Diagnostic in Found do
       Reads := Reads and Diagnostic.Warning;
     if Reads then
-      Result := Result + CheckFormLetters(Def.FormClass, Def.Text, Def.FileName);
+      Result := Result + CheckFormLetters(Def.FormClass, Def.Text, Def.FileName) +
+        CheckFormStoredPlaces(Def.FormClass, Def.Text, Def.FileName);
   end;
 
   for var Style in CheckStyles(StyleTypeKnown, StyleFormNames) do

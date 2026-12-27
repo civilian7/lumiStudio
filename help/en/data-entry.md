@@ -211,6 +211,18 @@ cboGrade.AddItem('Excellent', 'A');
 
 Choosing it writes an empty text to a text field and NULL to a number or a date. Showing it does not change the field. A combo box you type into (`cbsDropDown`) is empty on NULL.
 
+### What a check group stores
+
+`TDBCheckGroup` writes the places of the checked items to an integer field as bits: 1 for the first item, 2 for the next, then 4. Add new items **only at the end**. An item put in between, moved or sorted makes the values already stored mean other items. With `Sorted` on as well in the form file, the build warns with `LUMI1025`.
+
+With `StoreValues` on, it writes the stored values of the checked items to a text field (`A,C`). They keep their meaning wherever the items are.
+
+- `Delimiter` is the character between them. Checking an item whose stored value has that character, or is empty, gives an error on saving.
+- With nothing checked it writes NULL.
+- A value in the field that no item has is not shown, and saving does not remove it.
+- A list longer than the field gives an error; it is not cut. Make the field long enough for all the items.
+- Bits already stored are not converted. Convert the data first when the field is in use.
+
 ## A grid combo that commits when you pick
 
 In a combo cell (`ekCombo`, `ekDropDown`) the line picked from the list waits for one more Enter. With the column's `CommitOnPick` on, picking ends the edit.

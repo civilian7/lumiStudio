@@ -479,11 +479,14 @@ type
     property OnClick: TNotifyEvent read FUserOnClick write FUserOnClick;
   end;
 
-  /// <summary>체크 묶음. 켜진 항목을 <b>항목 번호의 비트마스크</b>로 정수 필드와 양방향으로 잇는다. 필드가 NULL 이면 모두 끈다.</summary>
+  /// <summary>
+  ///   체크 묶음. 켜진 항목을 <b>항목 번호의 비트마스크</b>로 정수 필드에, <c>StoreValues</c> 를 켜면 <b>저장값의 목록</b>으로
+  ///   문자열 필드에 잇는다. 필드가 NULL 이면 모두 끈다.
+  /// </summary>
   /// <remarks>
-  ///   항목 0 이 비트 1, 항목 1 이 비트 2 … 이다. 중간 상태(<c>scsGrayed</c>)는 꺼진 것으로 쓴다.
-  ///   주의: 비트는 <b>항목의 자리</b>를 가리킨다. 항목을 끼워 넣거나 <c>Sorted</c> 로 순서가 바뀌면 저장된 값이
-  ///   다른 항목을 가리킨다 — 새 항목은 끝에만 덧붙인다.
+  ///   비트마스크에서는 항목 0 이 1, 항목 1 이 2, 항목 2 가 4 … 이다. 중간 상태(<c>scsGrayed</c>)는 꺼진 것으로 쓴다.
+  ///   주의: 비트는 <b>항목의 자리</b>를 가리킨다. 항목을 끼워 넣거나 옮기거나 <c>Sorted</c> 로 순서가 바뀌면 이미 저장된
+  ///   값이 다른 항목을 가리킨다 — 새 항목은 끝에만 더한다. 자리가 바뀔 수 있으면 <c>StoreValues</c> 를 쓴다.
   ///   주의: 32비트 정수 필드에는 31개, 64비트 필드에는 63개까지 담긴다.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
@@ -493,6 +496,19 @@ type
     FUpdatingFromField: Boolean;
     FEnteringEdit: Boolean;
     FUserOnItemCheck: TCheckGroupItemEvent;
+    FStoreValues: Boolean;
+    FDelimiter: Char;
+    { the items the field was last read for, see ItemsKey }
+    FReadKey: string;
+    { checked by the user and not written yet }
+    FPending: Boolean;
+    function  FieldParts: TArray<string>;
+    function  FieldTextOfChecks: string;
+    function  IndexOfPart(const APart: string): Integer;
+    function  ItemsKey: string;
+    procedure ReadAgain;
+    procedure SetDelimiter(AValue: Char);
+    procedure SetStoreValues(AValue: Boolean);
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -503,6 +519,8 @@ type
     procedure UserChanged;
     procedure InternalItemCheck(ASender: TObject; AIndex: Integer);
   protected
+    /// <summary>레코드보다 늦게 온 항목, 자리나 저장값이 바뀐 항목에 필드 값을 다시 맞춘다. 필드는 바꾸지 않는다.</summary>
+    procedure ItemsCountChanged; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
@@ -520,6 +538,18 @@ type
     property DataField: string read GetDataField write SetDataField;
     /// <summary>이을 데이터 소스.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
+    /// <summary>켜진 항목을 자리의 비트 대신 <b>저장값</b>(<c>Value</c>, 없으면 캡션)으로 쓴다: <c>A,C</c>. 기본 False.</summary>
+    /// <remarks>
+    ///   <para>항목을 옮기거나 정렬하거나 가운데에 더해도 저장된 뜻이 그대로다. 문자열 필드에 잇는다. 저장값을 찾는 규칙은
+    ///   라디오 그룹과 같고, 켜진 것이 없으면 NULL 을 쓴다.</para>
+    ///   <para>필드에 있으나 항목에 없는 값은 보이지 않지만 <b>지우지 않는다</b> — 체크를 바꿔 저장해도 뒤에 남는다.</para>
+    ///   <para>주의: 저장값이 비었거나 <c>Delimiter</c> 가 들어 있는 항목을 켜면, 또 목록이 필드보다 길면 쓸 때
+    ///   <c>EDatabaseError</c> 가 난다. 잘린 목록을 저장하지 않는다.</para>
+    ///   <para>주의: 이미 저장된 비트 값을 바꿔 주지는 않는다. 자료가 있는 필드에서 켜려면 자료를 먼저 옮긴다.</para>
+    /// </remarks>
+    property StoreValues: Boolean read FStoreValues write SetStoreValues default False;
+    /// <summary><c>StoreValues</c> 일 때 필드 안에서 저장값을 가르는 글자(기본 쉼표).</summary>
+    property Delimiter: Char read FDelimiter write SetDelimiter default ',';
     /// <summary>항목 하나의 체크 상태가 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
     property OnItemCheck: TCheckGroupItemEvent read FUserOnItemCheck write FUserOnItemCheck;
   end;
@@ -923,6 +953,10 @@ type
   end;
 
 implementation
+
+resourcestring
+  SCheckGroupValueNotStored = 'The value "%s" of the item "%s" cannot be stored in a list separated by "%s"';
+  SCheckGroupListTooLong = 'The checked values "%s" do not fit in the field %s';
 
 const
   { 비트마스크로 담을 수 있는 항목 수 — 부호 비트를 뺀 Int64. }
@@ -2234,6 +2268,7 @@ constructor TDBCheckGroup.Create(AOwner: TComponent);
 begin
   inherited;
 
+  FDelimiter := ',';
   inherited OnItemCheck := InternalItemCheck;
 
   FLink.Setup(Self, DataChange, UpdateData);
@@ -2257,18 +2292,155 @@ begin
   // 필드 값을 화면에 옮기는 중임을 표시한다 — 그동안의 변화를 사용자 조작으로 보고 되쓰지 않게.
   FUpdatingFromField := True;
   try
-    var LMask: Int64 := 0;
+    FPending := False;
+    FReadKey := ItemsKey;
+
+    var LOn: TArray<Boolean> := nil;
+    SetLength(LOn, ItemList.Count);
     if FLink.Binding.IsBound and not FLink.Binding.IsNull then
     begin
-      LMask := FLink.Binding.GetAsInteger;
+      if FStoreValues then
+      begin
+        for var LPart in FieldParts do
+        begin
+          var LIndex := IndexOfPart(LPart);
+          if LIndex >= 0 then
+          begin
+            LOn[LIndex] := True;
+          end;
+        end;
+      end
+      else
+      begin
+        var LMask := FLink.Binding.GetAsInteger;
+        for var I := 0 to High(LOn) do
+        begin
+          LOn[I] := (I < C_MASK_BITS) and ((LMask and (Int64(1) shl I)) <> 0);
+        end;
+      end;
     end;
 
-    for var I := 0 to ItemList.Count - 1 do
+    for var I := 0 to High(LOn) do
     begin
-      Checked[I] := (I < C_MASK_BITS) and ((LMask and (Int64(1) shl I)) <> 0);
+      Checked[I] := LOn[I];
     end;
   finally
     FUpdatingFromField := False;
+  end;
+end;
+
+{ the values in the field, as they are written there }
+function TDBCheckGroup.FieldParts: TArray<string>;
+begin
+  Result := nil;
+  if FLink.Binding.IsNull then
+  begin
+    Exit;
+  end;
+
+  for var LPart in FLink.Binding.GetText.Split([FDelimiter]) do
+  begin
+    if LPart.Trim <> '' then
+    begin
+      Result := Result + [LPart];
+    end;
+  end;
+end;
+
+{ -1: no item has it. "A, B" written by another program is A and B }
+function TDBCheckGroup.IndexOfPart(const APart: string): Integer;
+begin
+  Result := ItemList.IndexOfValue(APart);
+  if Result < 0 then
+  begin
+    Result := ItemList.IndexOfValue(APart.Trim);
+  end;
+end;
+
+{ the checked items' values, then those of the field that no item has: they were not seen, so nobody took them away }
+function TDBCheckGroup.FieldTextOfChecks: string;
+begin
+  var LParts: TArray<string> := nil;
+  for var I := 0 to ItemList.Count - 1 do
+  begin
+    if not Checked[I] then
+    begin
+      Continue;
+    end;
+
+    var LValue := ItemList[I].StoredValue;
+    if (LValue.Trim = '') or LValue.Contains(FDelimiter) then
+    begin
+      raise EDatabaseError.CreateFmt(SCheckGroupValueNotStored, [LValue, ItemList[I].Caption, FDelimiter]);
+    end;
+    LParts := LParts + [LValue];
+  end;
+
+  for var LPart in FieldParts do
+  begin
+    if IndexOfPart(LPart) < 0 then
+    begin
+      LParts := LParts + [LPart];
+    end;
+  end;
+
+  Result := string.Join(FDelimiter, LParts);
+
+  { a text field cuts what is too long without a word: the last value would be lost or become another }
+  var LField := FLink.Binding.FieldInfo;
+  if (LField.DataType = dtString) and (LField.Size > 0) and (Length(Result) > LField.Size) then
+  begin
+    raise EDatabaseError.CreateFmt(SCheckGroupListTooLong, [Result, LField.Name]);
+  end;
+end;
+
+{ which items there are, in which order, with which values - not whether they are checked }
+function TDBCheckGroup.ItemsKey: string;
+begin
+  Result := '';
+  for var I := 0 to ItemList.Count - 1 do
+  begin
+    Result := Result + ItemList[I].ID.ToString + '=' + ItemList[I].StoredValue + #0;
+  end;
+end;
+
+procedure TDBCheckGroup.ItemsCountChanged;
+begin
+  inherited;
+
+  { checking an item comes here too: that is no other item }
+  if FUpdatingFromField or (csDestroying in ComponentState) or (ItemsKey = FReadKey) then
+  begin
+    Exit;
+  end;
+
+  ReadAgain;
+end;
+
+procedure TDBCheckGroup.ReadAgain;
+begin
+  { what the user has checked is not taken back }
+  if not FPending and FLink.Binding.IsBound then
+  begin
+    DataChange(Self);
+  end;
+end;
+
+procedure TDBCheckGroup.SetDelimiter(AValue: Char);
+begin
+  if FDelimiter <> AValue then
+  begin
+    FDelimiter := AValue;
+    ReadAgain;
+  end;
+end;
+
+procedure TDBCheckGroup.SetStoreValues(AValue: Boolean);
+begin
+  if FStoreValues <> AValue then
+  begin
+    FStoreValues := AValue;
+    ReadAgain;
   end;
 end;
 
@@ -2306,6 +2478,22 @@ end;
 
 procedure TDBCheckGroup.UpdateData(ASender: TObject);
 begin
+  if FStoreValues then
+  begin
+    var LText := FieldTextOfChecks;
+    if LText = '' then
+    begin
+      FLink.Binding.Clear;
+    end
+    else
+    begin
+      FLink.Binding.SetText(LText);
+    end;
+
+    FPending := False;
+    Exit;
+  end;
+
   var LMask: Int64 := 0;
   for var I := 0 to ItemList.Count - 1 do
   begin
@@ -2316,6 +2504,7 @@ begin
   end;
 
   FLink.Binding.SetAsInteger(LMask);
+  FPending := False;
 end;
 
 procedure TDBCheckGroup.UserChanged;
@@ -2337,6 +2526,7 @@ begin
 
   if LEditing then
   begin
+    FPending := True;
     FLink.Binding.MarkModified;
   end
   else
