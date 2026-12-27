@@ -94,7 +94,8 @@ end;
 - `OnCalcFields`는 `State`가 `dsInternalCalc`일 때와 `dsCalcFields`일 때 따로 옵니다. 앞에서는 `fkInternalCalc` 필드만, 뒤에서는 `fkCalculated` 필드만 바꿀 수 있습니다.
 - 행의 필드가 바뀔 때, 행을 불러오거나 새로 고칠 때 다시 셈합니다.
 - 변경 사항이 아니므로 서버에 보내지 않습니다.
-- `TMemTable`, `TQuery`, `TTable`에서 씁니다. `TJsonDataSet`과 `TRestDataSet`에는 계산 필드가 없습니다.
+- `TMemTable`, `TQuery`, `TTable`, `TJsonDataSet`, `TRestDataSet`에서 같습니다. 뒤의 둘에는 `Aggregates`가 없습니다.
+- `TJsonDataSet`과 `TRestDataSet`은 셈한 값을 JSON 배열에 넣지 않습니다. 서버가 같은 이름의 값을 보내도 `OnCalcFields`가 셈한 값을 보이고, 그 값은 돌려보내지 않습니다.
 
 - 화면에서 고친 값과 프로그램에서 대입한 값, `Clear`를 모두 검사합니다. `DisableControls` 중에도 부르고, 메모와 BLOB 필드에서도 부릅니다.
 - 행을 불러오거나 `Data`, 델타를 넣을 때, 검색 키를 적을 때, `DefaultExpression`이 처음 값을 넣을 때는 부르지 않습니다. 계산 필드(`fkCalculated`)와 룩업 필드에서도 부르지 않습니다.

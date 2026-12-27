@@ -998,20 +998,39 @@ begin
   if not Assigned(FForm) then
     Exit;
 
-  if not FForm.CloseQuery then
-    Exit;
-
   var CloseAction := if biMinimize in FForm.BorderIcons then caMinimize else caNone;
-  TFormAccess(FForm).DoClose(CloseAction);
+  var Allowed := False;
+  { 닫기는 치던 데이터 칸을 확인하지도 쓰지도 않는다. 닫지 않으면 칸이 그대로 남는다 }
+  var GivingUp := Vcl.Base.Controls.BeginGiveUp(WindowControl);
+  try
+    Allowed := FForm.CloseQuery;
+    if Allowed then
+    begin
+      TFormAccess(FForm).DoClose(CloseAction);
+    end;
+  finally
+    Vcl.Base.Controls.EndGiveUp(GivingUp);
+  end;
+
+  if not Allowed then
+    Exit;
 
   { OnClose 가 폼을 풀었을 수 있다 }
   if not Assigned(FForm) then
     Exit;
 
   case CloseAction of
-    caFree: FForm.Release;
+    caFree:
+      begin
+        FForm.DropAllTyped;
+        FForm.Release;
+      end;
     caMinimize: State := wsMinimized;
-    caHide: FForm.Hide;
+    caHide:
+      begin
+        FForm.DropAllTyped;
+        FForm.Hide;
+      end;
   end;
 end;
 

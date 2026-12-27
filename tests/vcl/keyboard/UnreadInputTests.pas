@@ -38,6 +38,10 @@ uses
   Vcl.DbNumberEdit,
   Vcl.Buttons,
   Vcl.Validator,
+  Vcl.InlineDialog,
+  Vcl.ShortCuts,
+  Vcl.ToolButton,
+  Vcl.Bar,
   Vcl.Timers,
   Vcl.Frame,
   Vcl.Forms;
@@ -54,6 +58,12 @@ type
     FTicks: Integer;
     FRefuses: Boolean;
     FTold: Integer;
+    FWhenCancel: TProc;
+    FCanClose: Boolean;
+    FAsked: Integer;
+    FAnswer: TProc;
+    FBox: TDBNumberEdit;
+    FKept: string;
     { the form's OnKeyPress of many older programs: Enter to the next field, by a message or by SelectNext }
     FBySelectNext: Boolean;
     { Enters it was asked for }
@@ -66,6 +76,8 @@ type
     procedure Refused(const AWhy: string);
     procedure UseData(AType: TFieldType; ASize: Integer = 0);
     procedure CloseTick(Sender: TObject);
+    { cancels a modal form twice; it stays the first time }
+    procedure GiveUpTick(Sender: TObject);
     procedure EnterGoesOn(Sender: TObject; var Key: Char);
     procedure EnterPressesOk(Sender: TObject; var Key: Char);
     { no default button, and EnterGoesOn for the form }
@@ -73,7 +85,12 @@ type
     { a field of a record that takes no value while FRefuses, and a text box after it; typed: 25 }
     function  RefusedBox: TDBNumberEdit;
     procedure RefuseIt(Sender: TField);
+    procedure CancelPressed(Sender: TObject);
+    procedure AskClose(Sender: TObject; var CanClose: Boolean);
+    { nothing written: the field as it was, the record still being edited, the text and the focus where they were }
+    procedure StillThere(ABox: TDBNumberEdit; const AWhy: string);
     procedure Failed(Sender: TObject; E: Exception);
+    procedure FreeOnClose(Sender: TObject; var Action: TCloseAction);
     procedure Held(ABox: TDBNumberEdit; const AWhy: string);
     function  DateBox: TDateTimePicker;
     function  OpenCell: TGrid;
@@ -128,6 +145,23 @@ type
     procedure Refused_Cancel;
     procedure Refused_Condition;
     procedure Refused_GridCell;
+    { given up: a cancel button, the closing of the window }
+    procedure GiveUp_Buttons;
+    procedure GiveUp_DataCancelled;
+    procedure GiveUp_FocusMovedByTheHandler;
+    procedure GiveUp_PostedByTheHandler;
+    procedure GiveUp_NestedForm;
+    procedure GiveUp_ModalKeptOpen;
+    procedure GiveUp_Closed;
+    procedure GiveUp_CloseKeptOpen;
+    procedure GiveUp_MdiChild;
+    procedure GiveUp_InlineDialog;
+    procedure GiveUp_GoodValue;
+    procedure GiveUp_GridCell;
+    procedure GiveUp_GridNewRow;
+    procedure GiveUp_VerticalGridCell;
+    procedure GiveUp_VerticalGridData;
+    procedure GiveUp_ButtonsWithoutFocus;
     { a form that moves on by its OnKeyPress }
     procedure OldForm_NumberStays;
     procedure OldForm_NumberLeftBySelectNext;
@@ -151,6 +185,8 @@ procedure TUnreadInputTests.TearDown;
 begin
   HoldKey(VK_MENU, False);
   inherited;
+  FWhenCancel := nil;
+  FAnswer := nil;
   FreeAndNil(FSource);
   FreeAndNil(FData);
 end;
@@ -1122,19 +1158,591 @@ end;
 
 procedure TUnreadInputTests.Refused_Cancel;
 begin
-  { as in Delphi the mouse cannot leave the field; Esc takes the value back, and then there is nothing to refuse }
+  { in Delphi the mouse cannot leave the field, so it does not reach the button }
   var Box := RefusedBox;
   Click(Cancel);
-  Chk.IsTrue(Box.Focused);
-  Chk.AreEqual(0, Cancels);
+  Chk.AreEqual(1, Cancels);
+  StillThere(Box, 'mouse');
   Press(VK_ESCAPE);
-  Chk.AreEqual(1, Cancels, 'Esc is never held');
+  Chk.AreEqual(2, Cancels, 'Esc is never held');
+  StillThere(Box, 'Esc');
   Form.KeyEntry := keOn;
   Press(VK_ESCAPE);
-  Chk.AreEqual(1, Cancels, 'the field''s first');
+  Chk.AreEqual(2, Cancels, 'the field''s first');
   Chk.AreEqual('1', Box.Text);
   Click(Cancel);
+  Chk.AreEqual(3, Cancels);
+end;
+
+procedure TUnreadInputTests.CancelPressed(Sender: TObject);
+begin
+  Inc(Cancels);
+  if Assigned(FWhenCancel) then
+    FWhenCancel();
+end;
+
+procedure TUnreadInputTests.AskClose(Sender: TObject; var CanClose: Boolean);
+begin
+  Inc(FAsked);
+  if Assigned(FAnswer) then
+    FAnswer();
+  CanClose := FCanClose;
+end;
+
+procedure TUnreadInputTests.StillThere(ABox: TDBNumberEdit; const AWhy: string);
+begin
+  Pump;
+  Chk.AreEqual(0, FTold, AWhy + ': no question asked');
+  Chk.AreEqual(1, FData.FieldByName('Item').AsInteger, AWhy + ': not written');
+  Chk.IsTrue(FData.State in dsEditModes, AWhy + ': still being edited');
+  Chk.AreEqual('25', ABox.Text, AWhy);
+  Chk.IsTrue(ABox.Focused, AWhy + ': the focus');
+  Chk.IsFalse(Form.FinishInputs, AWhy + ': the reason is still told');
+  Chk.IsTrue(ABox.Focused, AWhy + ': the focus afterwards');
+end;
+
+procedure TUnreadInputTests.GiveUp_Buttons;
+begin
+  var Box := RefusedBox;
+  Cancel.Cancel := False;
+  for var Giving in [mrCancel, mrClose, mrAbort] do
+  begin
+    Cancels := 0;
+    Cancel.ModalResult := Giving;
+    Click(Cancel);
+    Chk.AreEqual(1, Cancels, 'mouse ' + IntToStr(Giving));
+    StillThere(Box, IntToStr(Giving));
+    Cancel.Caption := '&Quit';
+    Drive('{ALT+Q}');
+    Chk.AreEqual(2, Cancels, 'Alt+Q ' + IntToStr(Giving));
+    StillThere(Box, 'Alt+Q ' + IntToStr(Giving));
+  end;
+  { one that neither accepts nor cancels leaves the field as any other control does }
+  Cancel.ModalResult := mrNone;
+  Click(Cancel);
   Chk.AreEqual(2, Cancels);
+  Chk.AreEqual(1, FTold);
+  Chk.IsTrue(Box.Focused);
+end;
+
+procedure TUnreadInputTests.GiveUp_DataCancelled;
+begin
+  var Box := RefusedBox;
+  Cancel.OnClick := CancelPressed;
+  FWhenCancel := procedure begin FData.Cancel; end;
+  Click(Cancel);
+  Chk.AreEqual(1, Cancels);
+  Chk.IsTrue(FData.State = dsBrowse);
+  Chk.AreEqual('1', Box.Text);
+  Chk.IsTrue(Form.FinishInputs, 'nothing waits');
+  FOther.SetFocus;
+  Pump;
+  Chk.IsTrue(FData.State = dsBrowse, 'left');
+  FData.Edit;
+  FData.Post;
+  Chk.AreEqual(1, FData.FieldByName('Item').AsInteger);
+  Chk.AreEqual(0, FTold);
+end;
+
+procedure TUnreadInputTests.GiveUp_FocusMovedByTheHandler;
+begin
+  { the usual end of a cancel button: another control has the focus, then the record is let go }
+  var Box := RefusedBox;
+  Cancel.OnClick := CancelPressed;
+  FWhenCancel := procedure
+    begin
+      FOther.SetFocus;
+      FData.Cancel;
+    end;
+  Click(Cancel);
+  Chk.AreEqual(0, FTold);
+  Chk.IsTrue(FOther.Focused);
+  Chk.IsTrue(FData.State = dsBrowse);
+  Chk.AreEqual('1', Box.Text);
+
+  { moved, and nothing else: what was typed is still to be seen, and still held against saving }
+  Box.SetFocus;
+  Box.SelectAll;
+  Say('25');
+  FWhenCancel := procedure begin FOther.SetFocus; end;
+  Click(Cancel);
+  Chk.AreEqual(0, FTold);
+  Chk.IsTrue(FOther.Focused);
+  Chk.AreEqual('25', Box.Text);
+  Chk.AreEqual(1, FData.FieldByName('Item').AsInteger);
+  Chk.IsFalse(Form.FinishInputs);
+  Chk.IsTrue(Box.Focused, 'shown where it is');
+  { and the next time the field is left it is asked as before }
+  Chk.WillRaise(procedure begin FOther.SetFocus; end, EDatabaseError);
+end;
+
+procedure TUnreadInputTests.GiveUp_PostedByTheHandler;
+begin
+  { "save it?" - yes: a handler that saves gets what was typed, also after it moved the focus }
+  var Box := RefusedBox;
+  FRefuses := False;
+  Cancel.OnClick := CancelPressed;
+  FWhenCancel := procedure
+    begin
+      FOther.SetFocus;
+      Chk.AreEqual(1, FData.FieldByName('Item').AsInteger, 'not by leaving');
+      FData.Post;
+    end;
+  Click(Cancel);
+  Chk.AreEqual(25, FData.FieldByName('Item').AsInteger);
+  Chk.AreEqual('25', Box.Text);
+end;
+
+procedure TUnreadInputTests.GiveUp_NestedForm;
+begin
+  { the reason is asked for in a form of its own: its fields are written as always }
+  var Box := RefusedBox;
+  var Reasons := TMemoryDataSet.Create(nil);
+  var Source := TDataSource.Create(nil);
+  var Asking := TForm.CreateNew(nil);
+  try
+    Reasons.AddField('Why', ftInteger, 0);
+    Reasons.Open;
+    Reasons.AppendRecord([3]);
+    Source.DataSet := Reasons;
+    var Why := TDBNumberEdit.Create(Asking);
+    Why.Parent := Asking;
+    Why.DataSource := Source;
+    Why.DataField := 'Why';
+    var Next := TEdit.Create(Asking);
+    Next.Parent := Asking;
+    Next.SetBounds(0, 60, 80, 24);
+    Cancel.OnClick := CancelPressed;
+    FWhenCancel := procedure
+      begin
+        Asking.Show;
+        Why.SetFocus;
+        Why.SelectAll;
+        PostMessage(Asking.Handle, WM_CHAR, Ord('7'), 1);
+        Pump;
+        Next.SetFocus;
+        Pump;
+        Asking.Hide;
+      end;
+    Click(Cancel);
+    Chk.AreEqual(7, Reasons.FieldByName('Why').AsInteger);
+    StillThere(Box, 'after it');
+  finally
+    Asking.Free;
+    Source.Free;
+    Reasons.Free;
+  end;
+end;
+
+procedure TUnreadInputTests.GiveUpTick(Sender: TObject);
+begin
+  TTimer(Sender).Enabled := False;
+  Inc(FTicks);
+  case FTicks of
+    1:
+      begin
+        FBox.SetFocus;
+        FBox.SelectAll;
+        Say('25');
+        Click(Cancel);
+      end;
+    2:
+      begin
+        FKept := Format('asked %d, told %d, field %d, text %s, focus %s, %s', [FAsked, FTold,
+          FData.FieldByName('Item').AsInteger, FBox.Text, BoolToStr(FBox.Focused, True),
+          if FData.State = dsEdit then 'edit' else 'browse']);
+        FCanClose := True;
+        Click(Cancel);
+      end;
+  else
+    Form.ModalResult := mrAbort;
+  end;
+  TTimer(Sender).Enabled := True;
+end;
+
+procedure TUnreadInputTests.GiveUp_ModalKeptOpen;
+begin
+  FBox := RefusedBox;
+  FData.Cancel;
+  Form.Hide;
+  Form.OnCloseQuery := AskClose;
+  FAnswer := procedure
+    begin
+      { a question moves the focus and gives it back }
+      FOther.SetFocus;
+      FBox.SetFocus;
+    end;
+  FCanClose := False;
+  FAsked := 0;
+  FTicks := 0;
+  Cancel.ModalResult := mrCancel;
+  var Timer := TTimer.Create(nil);
+  try
+    Timer.Interval := 50;
+    Timer.OnTimer := GiveUpTick;
+    Chk.AreEqual(mrCancel, Form.ShowModal);
+  finally
+    Timer.Free;
+  end;
+  Chk.AreEqual('asked 1, told 0, field 1, text 25, focus True, edit', FKept, 'the form stayed');
+  Chk.AreEqual(2, FAsked);
+  Chk.AreEqual(2, Cancels);
+  Chk.AreEqual(0, FTold);
+  { closed for good: a Post that comes later finds nothing of it }
+  Chk.AreEqual('1', FBox.Text);
+  FRefuses := False;
+  FData.Post;
+  Chk.AreEqual(1, FData.FieldByName('Item').AsInteger);
+end;
+
+procedure TUnreadInputTests.GiveUp_Closed;
+begin
+  var Box := RefusedBox;
+  PostMessage(Form.Handle, WM_CLOSE, 0, 0);
+  Pump;
+  Chk.IsFalse(Form.Visible);
+  Chk.AreEqual(0, FTold);
+  Chk.AreEqual('1', Box.Text);
+  FRefuses := False;
+  Chk.IsTrue(FData.State in dsEditModes, 'the record is the program''s');
+  FData.Post;
+  Chk.AreEqual(1, FData.FieldByName('Item').AsInteger, 'nothing of it later');
+end;
+
+procedure TUnreadInputTests.GiveUp_CloseKeptOpen;
+begin
+  var Box := RefusedBox;
+  Form.OnCloseQuery := AskClose;
+  FCanClose := False;
+  PostMessage(Form.Handle, WM_CLOSE, 0, 0);
+  Pump;
+  Chk.AreEqual(1, FAsked);
+  Chk.IsTrue(Form.Visible);
+  StillThere(Box, 'kept open');
+  { "save it?" - yes }
+  FRefuses := False;
+  FCanClose := True;
+  FAnswer := procedure begin FData.Post; end;
+  PostMessage(Form.Handle, WM_CLOSE, 0, 0);
+  Pump;
+  Chk.IsFalse(Form.Visible);
+  Chk.AreEqual(25, FData.FieldByName('Item').AsInteger);
+end;
+
+procedure TUnreadInputTests.GiveUp_MdiChild;
+begin
+  Application.OnException := Failed;
+  FTold := 0;
+  FRefuses := True;
+  UseData(ftInteger);
+  FData.AppendRecord([1]);
+  FData.FieldByName('Item').OnValidate := RefuseIt;
+  Form.FormStyle := fsMDIForm;
+  Application.SetMainForm(Form);
+  Show;
+  var Child := TForm.CreateNew(Form);
+  Child.FormStyle := fsMDIChild;
+  Child.OnCloseQuery := AskClose;
+  var Box := TDBNumberEdit.Create(Child);
+  Box.DataSource := FSource;
+  Box.DataField := 'Item';
+  Box.Parent := Child;
+  Box.SetBounds(10, 10, 100, 24);
+  Child.Show;
+  Pump;
+  Box.SetFocus;
+  Chk.IsTrue(Box.Focused, 'focused');
+  Box.SelectAll;
+  Say('25');
+  Chk.AreEqual('25', Box.Text, 'typed');
+  FCanClose := False;
+  Child.Close;
+  Pump;
+  Chk.AreEqual(1, FAsked);
+  Chk.AreEqual('25', Box.Text);
+  Chk.IsTrue(Box.Focused);
+  Child.OnClose := FreeOnClose;
+  FCanClose := True;
+  Child.Close;
+  Pump;
+  Chk.AreEqual(0, FTold);
+  Chk.AreEqual(0, Form.MDIChildCount);
+  Chk.AreEqual(1, FData.FieldByName('Item').AsInteger);
+end;
+
+procedure TUnreadInputTests.FreeOnClose(Sender: TObject; var Action: TCloseAction);
+begin
+  Action := caFree;
+end;
+
+procedure TUnreadInputTests.GiveUp_InlineDialog;
+begin
+  Application.OnException := Failed;
+  FTold := 0;
+  FRefuses := True;
+  UseData(ftInteger);
+  FData.AppendRecord([1]);
+  FData.FieldByName('Item').OnValidate := RefuseIt;
+  FOther := TEdit.Create(Form);
+  Place(FOther, 1);
+  Show;
+  FOther.SetFocus;
+  var Dialog := TInlineDialog.Create(Form);
+  Dialog.Parent := Form;
+  Dialog.SetBounds(20, 20, 300, 200);
+  var Box := TDBNumberEdit.Create(Form);
+  Box.DataSource := FSource;
+  Box.DataField := 'Item';
+  Place(Box, 1, Dialog);
+  var No := TButton.Create(Form);
+  No.ModalResult := mrCancel;
+  Place(No, 3, Dialog);
+  var Ended := mrNone;
+  Dialog.Open(procedure(AResult: TModalResult) begin Ended := AResult; end);
+  Pump;
+  Box.SetFocus;
+  Box.SelectAll;
+  Say('25');
+  Click(No);
+  Chk.AreEqual(mrCancel, Ended);
+  Chk.AreEqual(0, FTold);
+  Chk.IsTrue(FOther.Focused);
+  Chk.AreEqual(1, FData.FieldByName('Item').AsInteger);
+  Chk.AreEqual('1', Box.Text);
+end;
+
+procedure TUnreadInputTests.GiveUp_GoodValue;
+begin
+  { a value the field would take is not written either }
+  var Box := RefusedBox;
+  FRefuses := False;
+  Click(Cancel);
+  Chk.AreEqual(1, Cancels);
+  Chk.AreEqual(1, FData.FieldByName('Item').AsInteger);
+  Chk.AreEqual('25', Box.Text);
+  Click(Ok);
+  Chk.AreEqual(1, Oks);
+  Chk.AreEqual(25, FData.FieldByName('Item').AsInteger);
+end;
+
+procedure TUnreadInputTests.GiveUp_GridCell;
+begin
+  Application.OnException := Failed;
+  FTold := 0;
+  FRefuses := True;
+  UseData(ftInteger);
+  FData.AppendRecord([1]);
+  FData.FieldByName('Item').OnValidate := RefuseIt;
+  FOther := TEdit.Create(Form);
+  Place(FOther, 8);
+  var Grid := TDBGrid.Create(Form);
+  Grid.Parent := Form;
+  Grid.SetBounds(10, 10, 300, 120);
+  Grid.DataSource := FSource;
+  Show;
+  Cancel.OnClick := CancelPressed;
+  for var Way in ['stays', 'moves', 'cancels', 'closes'] do
+  begin
+    Grid.SetFocus;
+    Grid.Col := 0;
+    Grid.EditorMode := True;
+    Pump;
+    Say('25');
+    Cancels := 0;
+    if Way = 'moves' then
+      FWhenCancel := procedure begin FOther.SetFocus; end
+    else
+    if Way = 'cancels' then
+      FWhenCancel := procedure begin FData.Cancel; end
+    else
+      FWhenCancel := nil;
+    if Way = 'closes' then
+    begin
+      PostMessage(Form.Handle, WM_CLOSE, 0, 0);
+      Pump;
+      Chk.IsFalse(Form.Visible);
+    end
+    else
+    begin
+      Click(Cancel);
+      Chk.AreEqual(1, Cancels, Way);
+    end;
+    Chk.AreEqual(0, FTold, Way);
+    Chk.AreEqual(1, FData.FieldByName('Item').AsInteger, Way);
+    Chk.IsTrue(Grid.EditorMode = ((Way = 'stays') or (Way = 'moves')), Way + ': the editor');
+    if Way = 'moves' then
+      Chk.IsFalse(Form.FinishInputs, 'held against saving');
+    if FData.State <> dsBrowse then
+      FData.Cancel;
+    Pump;
+  end;
+end;
+
+procedure TUnreadInputTests.GiveUp_GridNewRow;
+begin
+  { the row below the last one is a record only when its first cell is written }
+  UseData(ftInteger);
+  FData.AppendRecord([1]);
+  var Grid := TDBGrid.Create(Form);
+  Grid.Parent := Form;
+  Grid.SetBounds(10, 10, 300, 120);
+  Grid.DataSource := FSource;
+  Show;
+  Cancel.OnClick := CancelPressed;
+  FWhenCancel := procedure begin FData.Cancel; end;
+  Grid.SetFocus;
+  Grid.Row := 1;
+  Grid.Col := 0;
+  Grid.EditorMode := True;
+  Pump;
+  Say('25');
+  Click(Cancel);
+  Chk.AreEqual(1, Cancels);
+  Chk.IsFalse(Grid.EditorMode);
+  Chk.IsTrue(FData.State = dsBrowse);
+  Ok.SetFocus;
+  Pump;
+  Chk.AreEqual(1, FData.RecordCount);
+  Chk.AreEqual(1, FData.FieldByName('Item').AsInteger);
+end;
+
+procedure TUnreadInputTests.GiveUp_VerticalGridData;
+begin
+  UseData(ftInteger);
+  FData.AppendRecord([1]);
+  var Grid := TDBVerticalGrid.Create(Form);
+  Grid.Parent := Form;
+  Grid.SetBounds(10, 10, 300, 120);
+  Grid.DataSource := FSource;
+  Show;
+  Cancel.OnClick := CancelPressed;
+  FWhenCancel := procedure begin FData.Cancel; end;
+  Grid.SetFocus;
+  Chk.IsTrue(Grid.BeginEdit(0, 0));
+  Pump;
+  Say('25');
+  Click(Cancel);
+  Chk.AreEqual(1, Cancels);
+  Chk.IsFalse(Grid.IsEditing);
+  Chk.IsTrue(FData.State = dsBrowse);
+  Ok.SetFocus;
+  Pump;
+  Chk.AreEqual(1, FData.FieldByName('Item').AsInteger);
+end;
+
+procedure TUnreadInputTests.GiveUp_VerticalGridCell;
+begin
+  var Grid := TVerticalGrid.Create(Form);
+  Place(Grid, 0);
+  Grid.SetBounds(10, 10, 400, 200);
+  Grid.Rows.AddRow('Item');
+  Grid.RecordCount := 1;
+  Grid.Cells[0, 0] := '3';
+  Show;
+  Grid.SetFocus;
+  Chk.IsTrue(Grid.BeginEdit(0, 0));
+  Pump;
+  Say('9');
+  Click(Cancel);
+  Chk.AreEqual(1, Cancels);
+  Chk.IsTrue(Grid.IsEditing);
+  Chk.AreEqual('3', Grid.Cells[0, 0]);
+  Form.Close;
+  Pump;
+  Chk.IsFalse(Grid.IsEditing);
+  Chk.AreEqual('3', Grid.Cells[0, 0]);
+end;
+
+procedure TUnreadInputTests.GiveUp_ButtonsWithoutFocus;
+const
+  { ran, the field, the focus still in it. A value the field takes, then one it does not }
+  Expected: array[0..6, 0..2] of string = (
+    ('TButton', '1 25 gone', '0 1 kept'),
+    ('TButton, TabStop off', '1 1 kept', '1 1 kept'),
+    ('TButton, TabStop off, mrCancel', '1 1 kept', '1 1 kept'),
+    ('TSpeedButton', '1 25 gone', '0 1 kept'),
+    ('TSpeedButton, TabStop off', '1 1 kept', '1 1 kept'),
+    ('TToolButton', '1 25 gone', '0 1 kept'),
+    ('shortcut', '1 1 kept', '1 1 kept'));
+  { on a form with KeyEntry a button without the focus and a shortcut finish the field first }
+  FinishedFirst: array[1..2] of string = ('1 25 kept', '0 1 kept');
+begin
+  var Found := '';
+  for var Entry in [False, True] do
+    for var I := 0 to High(Expected) do
+      for var Good in [True, False] do
+      begin
+        var Box := RefusedBox;
+        FRefuses := not Good;
+        Form.KeyEntry := if Entry then keOn else keOff;
+        Cancel.OnClick := nil;
+        var Told := Expected[I, 0];
+        var Pressed: TWinControl := nil;
+        if Told.StartsWith('TButton') then
+        begin
+          var Button := TButton.Create(Form);
+          Button.OnClick := CountOk;
+          Button.TabStop := not Told.Contains('off');
+          if Told.Contains('mrCancel') then
+            Button.ModalResult := mrCancel;
+          Place(Button, 3);
+          Pressed := Button;
+        end
+        else
+        if Told.StartsWith('TSpeedButton') then
+        begin
+          var Flat := TSpeedButton.Create(Form);
+          Flat.OnClick := CountOk;
+          Flat.TabStop := not Told.Contains('off');
+          Place(Flat, 3);
+          Pressed := Flat;
+        end
+        else
+        if Told = 'TToolButton' then
+        begin
+          var Bar := TToolBar.Create(Form);
+          Bar.Parent := Form;
+          Bar.Align := alNone;
+          Bar.SetBounds(10, 200, 200, 30);
+          var Tool := TToolButton.Create(Form);
+          Tool.Parent := Bar;
+          Tool.OnClick := CountOk;
+          Pressed := Tool;
+        end
+        else
+        begin
+          var Actions := TActionList.Create(Form);
+          var Action := TAction.Create(Form);
+          Action.ActionList := Actions;
+          Action.ShortCut := ShortCut(Ord('S'), [ssCtrl]);
+          Action.OnExecute := CountOk;
+        end;
+        Oks := 0;
+        SetActiveWindow(Form.Handle);
+        Pump;
+        if Assigned(Pressed) then
+          Click(Pressed)
+        else
+        begin
+          HoldKey(VK_CONTROL, True);
+          Press(Ord('S'));
+          HoldKey(VK_CONTROL, False);
+        end;
+        var Seen := Format('%d %d %s', [Oks, FData.FieldByName('Item').AsInteger, if Box.Focused then 'kept' else 'gone']);
+        var Wanted := Expected[I, if Good then 1 else 2];
+        if Entry and (Told.EndsWith('TabStop off') or not Assigned(Pressed)) then
+          Wanted := FinishedFirst[if Good then 1 else 2];
+        if Seen <> Wanted then
+          Found := Found + Format('%s, key entry %s, %s: %s; ', [Told, BoolToStr(Entry, True), if Good then 'taken' else 'refused', Seen]);
+        FRefuses := False;
+        FData.Cancel;
+        Form.Free;
+        FreeAndNil(FSource);
+        FreeAndNil(FData);
+        SetUp;
+      end;
+  if Found <> '' then
+    Fail(Found);
 end;
 
 procedure TUnreadInputTests.Refused_Condition;

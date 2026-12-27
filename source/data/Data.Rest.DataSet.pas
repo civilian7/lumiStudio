@@ -1019,7 +1019,7 @@ begin
         Result.O['row'] := Inner;
       end;
     skUpdate:
-      Result.O['row'] := AObj.Clone as TJsonObject;
+      Result.O['row'] := SentCopy(AObj);
   end;
 end;
 

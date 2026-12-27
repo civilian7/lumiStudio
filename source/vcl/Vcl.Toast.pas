@@ -729,7 +729,7 @@ begin
   var LD2D := TD2DCanvas.Create;
   LD2D.PPI := CurrentPPI;   { 주의: 재는 배율과 그리는 배율을 맞춘다 — 갈리면 상자가 글자보다 작게 잡힌다 }
   try
-    if not LD2D.BeginDraw(Canvas.Handle, ClientRect) then
+    if not LD2D.BeginDraw(Canvas, ClientRect) then
     begin
       Exit;
     end;
@@ -796,7 +796,7 @@ begin
   LD2D := TD2DCanvas.Create;
   LD2D.PPI := CurrentPPI;   { 주의: 재는 배율과 그리는 배율을 맞춘다 — 갈리면 상자가 글자보다 작게 잡힌다 }
   try
-    if not LD2D.BeginDraw(Canvas.Handle, LRect) then
+    if not LD2D.BeginDraw(Canvas, LRect) then
     begin
       Exit;
     end;

@@ -9,7 +9,9 @@ uses
   System.SysUtils,
   System.Classes,
   System.TypInfo,
+  System.Types,
   Winapi.Windows,
+  Winapi.Messages,
   fpcunit,
   testregistry,
   TestChk,
@@ -63,6 +65,7 @@ type
     FMenuStep: Integer;
     FRuns: Integer;
     FSeen: string;
+    FCancelMoves: Boolean;
     { what a command reads when it runs }
     FRead: TFunc<string>;
     { what LookAtKey does with Enter and Esc }
@@ -84,6 +87,7 @@ type
     procedure PopupAndPick;
     procedure PressSave;
     procedure PostIt(Sender: TObject);
+    procedure CancelIt(Sender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -104,6 +108,7 @@ type
     procedure Data_ValidateRefuses;
     procedure Grid_ValidateRefuses;
     procedure Data_PostWhereItWasTyped;
+    procedure Data_CancelledWhereItWasTyped;
     procedure Data_TagRefusedStops;
     procedure Data_RangeTypedStops;
     procedure Data_SpinBlank;
@@ -560,6 +565,90 @@ begin
     end;
   if Lost <> '' then
     Fail(Lost);
+end;
+
+procedure TKeyEntryPlaceTests.CancelIt(Sender: TObject);
+begin
+  FSeen := FSeen + 'pressed';
+  if FCancelMoves then
+    Ok.SetFocus;
+  FData.Cancel;
+end;
+
+{ a cancel button pressed with the mouse: nothing of what was typed goes to the field, then or when the field is left }
+procedure TKeyEntryPlaceTests.Data_CancelledWhereItWasTyped;
+const
+  Classes: array[0..19] of TComponentClass = (TDBEdit, TDBNumberEdit, TDBSpinEdit, TDBDateTimePicker, TDBMemo, TDBMaskEdit,
+    TDBComboEdit, TDBComboBox, TDBCheckBox, TDBButtonEdit, TDBPasswordEdit, TDBFileEdit, TDBDirectoryEdit, TDBCalcEdit,
+    TDBSearchBox, TDBTagEdit, TDBFontComboBox, TDBFontSizeComboBox, TDBOtpInput, TDBSlider);
+begin
+  UseData;
+  Application.OnException := Failed;
+  var Other := Bound(TDBEdit, 6, 'Other');
+  var Kept := '';
+  Start(Other);
+  Cancel.OnClick := CancelIt;
+  for var I := 0 to High(Classes) do
+    for var Way in ['stays', 'moves'] do
+    begin
+      FCancelMoves := Way = 'moves';
+      FData.First;
+      FData.Edit;
+      FData.FieldByName('Name').AsString := 'a';
+      FData.FieldByName('Amount').AsInteger := 1;
+      FData.FieldByName('Day').AsDateTime := EncodeDate(2026, 3, 10);
+      FData.Post;
+      var Name := if Classes[I] = TDBDateTimePicker then 'Day'
+        else if (Classes[I] = TDBNumberEdit) or (Classes[I] = TDBSpinEdit) or (Classes[I] = TDBCalcEdit) or
+          (Classes[I] = TDBFontSizeComboBox) or (Classes[I] = TDBSlider) then 'Amount'
+        else 'Name';
+      var Before := Value(Name);
+      var Tested := Bound(Classes[I], 0, Name);
+      if Tested is TDBComboBox then
+        TDBComboBox(Tested).Items.CommaText := 'a,b';
+      if Tested is TDBCheckBox then
+      begin
+        TDBCheckBox(Tested).ValueChecked := 'y';
+        TDBCheckBox(Tested).ValueUnchecked := 'a';
+      end;
+      if Tested is TDBSearchBox then
+        TDBSearchBox(Tested).Activate
+      else
+      if Tested is TDBTagEdit then
+        (Tested.Controls[0] as TEdit).SetFocus
+      else
+        Tested.SetFocus;
+      Pump;
+      FSeen := '';
+      if Tested is TDBCheckBox then
+        Press(VK_SPACE)
+      else
+      if Tested is TDBSlider then
+        Press(VK_RIGHT)
+      else
+        Say(if Tested is TDBOtpInput then '2' else if Name = 'Amount' then '25' else if Name = 'Day' then '20270811' else 'b');
+      var At := Cancel.ClientToScreen(Point(Cancel.Width div 2, Cancel.Height div 2));
+      Winapi.Windows.ScreenToClient(Form.Handle, At);
+      PostMessage(Form.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(At.X, At.Y));
+      PostMessage(Form.Handle, WM_LBUTTONUP, 0, MakeLParam(At.X, At.Y));
+      Pump;
+      { what is told later (OnTextChanged of a search box) }
+      if Tested is TDBSearchBox then
+      begin
+        Sleep(260);
+        Pump;
+      end;
+      var First := Value(Name) + BoolToStr(FData.State = dsBrowse, True);
+      Other.SetFocus;
+      Pump;
+      if (First <> Before + 'True') or (Value(Name) <> Before) or (FData.State <> dsBrowse) or (FSeen <> 'pressed') then
+        Kept := Kept + Format('%s, the focus %s: "%s" %s %s; ', [Classes[I].ClassName, Way, Value(Name), First, FSeen]);
+      if FData.State <> dsBrowse then
+        FData.Cancel;
+      Tested.Free;
+    end;
+  if Kept <> '' then
+    Fail(Kept);
 end;
 
 procedure TKeyEntryPlaceTests.PostIt(Sender: TObject);

@@ -152,6 +152,10 @@ type
 
   TValueRestoreEvent = function(AIsUndone: Boolean): Boolean of object;
   TRefusalEvent = function(out AReason: string): Boolean of object;
+  { see TControl.HoldsTyped. tyAsk: may something typed be there that is not kept yet? tyKeepBack .. tyLetGo: leaving the
+    control writes nothing, and what was typed stays there. tyDrop: what is kept is shown again }
+  TTypedTextStep = (tyAsk, tyKeepBack, tyLetGo, tyDrop);
+  TTypedTextEvent = function(AStep: TTypedTextStep): Boolean of object;
 
   TControl = class(TComponent)
   private
@@ -162,6 +166,7 @@ type
     FValueWriter: TNotifyEvent;
     FValueRestorer: TValueRestoreEvent;
     FRefusalAsker: TRefusalEvent;
+    FTypedTextKeeper: TTypedTextEvent;
     FOnMouseDown, FOnMouseUp: TMouseEvent;
     FOnMouseMove: TMouseMoveEvent;
     FOnMouseWheel: TMouseWheelEvent;
@@ -468,6 +473,19 @@ type
       focus went and came back, so UndoEdit has nothing to go back to; the field has }
     function TakeBackEdit: Boolean;
     procedure WriteValue;
+    { A cancel button and the closing of a window go past a control in which something typed may wait to be written - a data
+      control, a grid with a cell being edited: the button does not take the focus from it, nothing is written when the
+      focus goes meanwhile (BeginGiveUp), and it is dropped when the window closes }
+    function HoldsTyped: Boolean; virtual;
+    { AOn: leaving it writes nothing for now }
+    procedure KeepBackTyped(AOn: Boolean); virtual;
+    procedure DropTyped; virtual;
+    { it is about to be gone past: a data grid writes a cell only when it is left, so its record may not be in edit yet,
+      and the button's DataSet.Cancel would find nothing to cancel }
+    procedure BeforeGiveUp; virtual;
+    { DropTyped, of this control and all inside it }
+    procedure DropAllTyped;
+    property TypedTextKeeper: TTypedTextEvent read FTypedTextKeeper write FTypedTextKeeper;
     { A step of a drag at X, Y (this control's units). AOther: what is dragged, to the control under the pointer
       (dsStart may put another object there); where it was dropped, to the one it began on (nil: nowhere). True
       from dsEnter and dsMove: it can be dropped here. }
@@ -561,6 +579,8 @@ type
   TWinControl = class(TControl)
   private
     FTarget: ID2D1HwndRenderTarget;
+    { FTarget has a whole frame }
+    FFramePainted: Boolean;
     FCanvas: TCanvas;
     FFocused: TControl;
     { the innermost control told that the focus came into it (it and those around it are entered); the one told that the
@@ -651,6 +671,10 @@ type
       onto a device context, ABounds being AControl's coordinates and the device context's too. Also while the window is
       painted. False: nothing was drawn, the window has not been painted yet }
     function PaintGroundTo(AControl: TControl; ADC: HDC; const ABounds: TRect): Boolean;
+    { the target this window is painted on, with its last frame: nil before the first and while it is painted }
+    function PaintedTarget: ID2D1RenderTarget;
+    { ATarget is this window's own, not a bitmap's (PaintControlTo) }
+    function PaintsOn(const ATarget: ID2D1RenderTarget): Boolean;
     { device pixels per control unit (DPI / 96) }
     function Scale: Single;
     { The design host's hook; nil in an application. }
@@ -684,6 +708,8 @@ type
     function FocusEntryBeside(ADown: Boolean): Boolean;
     { LeaveByKey of the focused control and of what it is in, the innermost first. False: one refused }
     function LeaveFocusByKey: Boolean;
+    { the focused control, or the one around it, that HoldsTyped; nil }
+    function TypedHolder: TControl;
     { AData a WM_SYSCHAR's: its key was taken by a form's or a control's OnKeyDown, the letter is not an accelerator too }
     function SystemCharacterTaken(AData: LPARAM): Boolean;
     { No control of this window has the focus any more (the window itself keeps the keyboard: shortcuts work,
@@ -799,6 +825,12 @@ var
   is no value; do not run it }
 function FinishEditBefore(ACommand: TObject = nil): Boolean;
 
+{ Something that cancels runs until EndGiveUp, which takes what this gave: what is being typed in AWindow is left alone.
+  When the focus moves away meanwhile it is neither checked nor written; it stays where it was typed, for as long as the
+  window does }
+function BeginGiveUp(AWindow: TWinControl): Boolean;
+procedure EndGiveUp(ABegun: Boolean);
+
 implementation
 
 uses
@@ -855,6 +887,8 @@ const
 
 var
   GLock: CRITICAL_SECTION;
+  { what BeginGiveUp goes past, the innermost call last }
+  GGivenUp: TList;
   { every TWinControl alive: a control freed while out of any window clears itself from all of them }
   GWinControls: TList;
   { a window is handing a wheel to a control (WM_MOUSEWHEEL): one coming back to a window then goes no further }
@@ -890,6 +924,10 @@ var
   I: Integer;
   W: TWinControl;
 begin
+  if Assigned(GGivenUp) then
+    for I := GGivenUp.Count - 1 downto 0 do
+      if GGivenUp[I] = Pointer(Self) then
+        GGivenUp[I] := nil;
   if Assigned(DragControlGone) then
     DragControlGone(Self);
   UILock;
@@ -1828,6 +1866,66 @@ begin
   if Assigned(FValueWriter) and not (csDestroying in ComponentState) then
     FValueWriter(Self);
 end;
+
+function TControl.HoldsTyped: Boolean;
+begin
+  Result := Assigned(FTypedTextKeeper) and not (csDestroying in ComponentState) and FTypedTextKeeper(tyAsk);
+end;
+
+procedure TControl.KeepBackTyped(AOn: Boolean);
+begin
+  if Assigned(FTypedTextKeeper) then
+    FTypedTextKeeper(if AOn then tyKeepBack else tyLetGo);
+end;
+
+procedure TControl.BeforeGiveUp;
+begin
+end;
+
+procedure TControl.DropTyped;
+begin
+  if not HoldsTyped then
+    Exit;
+  UndoEdit;
+  FTypedTextKeeper(tyDrop);
+end;
+
+procedure TControl.DropAllTyped;
+begin
+  if csDestroying in ComponentState then
+    Exit;
+  DropTyped;
+  { a grid's editor goes with its cell }
+  for var I := ChildCount - 1 downto 0 do
+    if I < ChildCount then
+      Children[I].DropAllTyped;
+end;
+
+function BeginGiveUp(AWindow: TWinControl): Boolean;
+begin
+  var Holder: TControl := nil;
+  if Assigned(AWindow) then
+    Holder := AWindow.TypedHolder;
+  Result := Assigned(Holder);
+  if not Result then
+    Exit;
+  if not Assigned(GGivenUp) then
+    GGivenUp := TList.Create;
+  { nil there when it is freed meanwhile }
+  GGivenUp.Add(Holder);
+  try
+    Holder.BeforeGiveUp;
+  except
+    { a record that cannot be edited has nothing to cancel either: what was typed is refused when it is to be written }
+  end;
+end;
+
+procedure EndGiveUp(ABegun: Boolean);
+begin
+  if ABegun then
+    GGivenUp.Delete(GGivenUp.Count - 1);
+end;
+
 function TControl.TabPastEnd(ABackwards: Boolean): Boolean; begin Result := False; end;
 procedure TControl.StyleTextChanged; begin end;
 function TControl.EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; begin Result := False; end;
@@ -2927,6 +3025,16 @@ begin
   end;
 end;
 
+function TWinControl.PaintedTarget: ID2D1RenderTarget;
+begin
+  Result := if FRendering or not FFramePainted then nil else FTarget;
+end;
+
+function TWinControl.PaintsOn(const ATarget: ID2D1RenderTarget): Boolean;
+begin
+  Result := Pointer(ATarget) = Pointer(FTarget);
+end;
+
 { the window onto its screen; with AOnly, that control onto ADC instead }
 procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
 
@@ -3088,6 +3196,7 @@ begin
     HProps.pixelSize.width := R.Right - R.Left;
     HProps.pixelSize.height := R.Bottom - R.Top;
     HProps.presentOptions := D2D1_PRESENT_OPTIONS_NONE;
+    FFramePainted := False;
     HR := D2DFactory.CreateHwndRenderTarget(Props, HProps, FTarget);
     if Failed(HR) then
     begin
@@ -3149,6 +3258,7 @@ begin
     finally
       FRendering := False;
       HR := FTarget.EndDraw(nil, nil);
+      FFramePainted := Succeeded(HR);
     end;
   finally
     UIUnlock;
@@ -3229,12 +3339,36 @@ begin
     FEntered := FEntered.FParent;
 end;
 
+function TWinControl.TypedHolder: TControl;
+begin
+  Result := FFocused;
+  while Assigned(Result) and not Result.HoldsTyped do
+    Result := Result.FParent;
+end;
+
 { Tells the controls between where the focus was and FFocused, as Delphi does: the ones left from the inside out, then
   the ones entered from the outside in - the focused control last. A form is not told. Every step looks at FFocused
   again: a handler that moves the focus (an OnExit that takes it back) has told its own way already.
   An exception in an exit (a value that is not accepted) leaves the focus where it was. }
 procedure TWinControl.TellFocusMoved;
+
+  { given up, and the focus is about to go }
+  function KeptBack: Integer;
+  begin
+    if Assigned(GGivenUp) and Assigned(FKeyTold) then
+      for var I := GGivenUp.Count - 1 downto 0 do
+      begin
+        var Holder := TControl(GGivenUp[I]);
+        if Assigned(Holder) and Holder.HoldsControl(FKeyTold) and not Holder.HoldsControl(FFocused) then
+          Exit(I);
+      end;
+    Result := -1;
+  end;
+
 begin
+  var Place := KeptBack;
+  if Place >= 0 then
+    TControl(GGivenUp[Place]).KeepBackTyped(True);
   { a move inside another's handler keeps the first one's }
   var Outermost := FLeaving = nil;
   if Outermost then
@@ -3244,6 +3378,8 @@ begin
   finally
     if Outermost then
       FLeaving := nil;
+    if (Place >= 0) and Assigned(GGivenUp[Place]) then
+      TControl(GGivenUp[Place]).KeepBackTyped(False);
   end;
 end;
 
@@ -3947,6 +4083,7 @@ finalization
   { the forms (and their controls) are freed before (Vcl.Base.Forms ends first); one freed later is not looked
     for (Assigned) }
   FreeAndNil(GWinControls);
+  FreeAndNil(GGivenUp);
   FreeAndNil(GLayoutFollowers);
   DeleteCriticalSection(GLock);
 

@@ -299,8 +299,10 @@ A key goes through these in order, and ends at the first that uses it:
   paint, with their pictures. Other controls lying on them are left out.
 - **A panel's parts:** `tpPanelBackground` and `tpPanelBevel` have the system colors, as the cells of a grid (`tgCell...`) have. They
   are there with the visual styles off too.
-- **Buffered painting:** `BeginBufferedPaint` works on the `Canvas.Handle` of a bitmap and in the `Paint` of a control that draws with
-  GDI (`PaintsWithGdi`). In a `pf32bit` bitmap that keeps
+- **`Paint` and `Canvas`:** what an overridden `Paint` draws on `Canvas` or `Canvas.Handle` shows, before and after
+  `inherited Paint`. Nothing has to be declared for it; `PaintsWithGdi` is for a class that handles `WM_PAINT` itself. Drawing on
+  `Canvas` outside `Paint` stays until the control is invalidated. `help\en\canvas-painting.md` has the rules.
+- **Buffered painting:** `BeginBufferedPaint` works on the `Canvas.Handle` of a bitmap and in the `Paint` of a control. In a `pf32bit` bitmap that keeps
   its alpha, call `BufferedPaintMakeOpaque` before `EndBufferedPaint`, as in Delphi.
 - **`NotifyControls`:** every child gets the message, also after one has answered it. `Broadcast` ends at the first answer.
 - **`GetStrProp` and `SetStrProp`:** they keep every letter of a `string` property. The bytes of an `AnsiString` property come with

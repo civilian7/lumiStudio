@@ -26,7 +26,7 @@ uses
   Winapi.Windows, Winapi.Messages, SysUtils, Classes, Types,
   Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.Graphics.Dxgi.Common, Vcl.Base.Graphics, Vcl.Base.Controls,
   { after Vcl.Base.Graphics: TColor is Delphi's }
-  System.UITypes, Vcl.Graphics, Vcl.ActnList,
+  System.UITypes, Vcl.Graphics, Vcl.CanvasFrame, Vcl.ActnList,
   Win32.Foundation, Vcl.WinControls, export Vcl.Base.Forms;
 
 type
@@ -1305,15 +1305,24 @@ begin
         { a modal one: what it ends with is there to see for OnCloseQuery, and gone again when it stays }
         if Modal and (ModalResult = 0) then
           ModalResult := mrCancel;
-        if not CloseQuery then
+        { a data control is not checked nor written for a handler that moves the focus: this form is not being accepted }
+        var Allowed := False;
+        var Action := caHide;
+        var GivingUp := BeginGiveUp(WindowControl);
+        try
+          Allowed := CloseQuery;
+          if Allowed then
+            DoClose(Action);
+        finally
+          EndGiveUp(GivingUp);
+        end;
+        if not Allowed then
         begin
           if Modal then
             ModalResult := 0;
           AHandled := True;
           Exit(0);
         end;
-        var Action := caHide;
-        DoClose(Action);
         case Action of
           caNone:
             begin
@@ -2478,7 +2487,13 @@ begin
   Result := CallNextHookEx(HoverHook, ACode, AWParam, ALParam);
 end;
 
+function GroundOfForm(AForm: Vcl.Base.Controls.TControl): TControlGround;
+begin
+  Result := if AForm is TCustomWinForm then TCustomWinForm(AForm).CanvasGround else nil;
+end;
+
 initialization
+  FormCanvasGround := GroundOfForm;
   HoverHook := SetWindowsHookEx(WH_MOUSE, @HoverHookProc, 0, GetCurrentThreadId);
   Screen := TScreen.Create;
   AddStyleListener(ReadScreenFonts);

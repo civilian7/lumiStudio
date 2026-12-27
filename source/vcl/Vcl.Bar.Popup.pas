@@ -1935,7 +1935,7 @@ begin
     FD2D.PPI := CurrentPPI;
     FD2D.Zoom := FZoom;
 
-  if (FD2D <> nil) and FD2D.BeginDraw(Canvas.Handle, ClientRect) then
+  if (FD2D <> nil) and FD2D.BeginDraw(Canvas, ClientRect) then
   begin
     try
       FD2D.SetFont(Font.Name, Font.Size);

@@ -714,6 +714,8 @@ type
     ///   약속이다. 같은 이름에 다른 약속을 얹으면 옮겨 적을 때 틀린다.</para>
     /// </remarks>
     procedure DoPaintD2D(ACanvas: TD2DCanvas); virtual;
+    /// <summary>Canvas 로 그린 것에도 Opacity 를 준다.</summary>
+    function CanvasOpacity: Single; override;
     /// <summary>cursor 가 스타일시트에 있고 Cursor 속성을 정하지 않았으면 그 모양(pointer, text, ...).</summary>
     function CursorAt(X, Y: Single): TCursor; override;
     /// <summary>마우스 캡처를 잃었다 — 끌고 있던 것(항목·손잡이·경계)을 내린다.</summary>
@@ -1678,6 +1680,8 @@ type
     /// <param name="ACanvas">이미 열린 D2D 캔버스(<see cref="D2D"/> 와 같다).</param>
     /// <remarks>주의: <c>Exit</c> 로 일찍 나가도 된다 — 닫기는 베이스의 <c>finally</c> 가 한다.</remarks>
     procedure DoPaintD2D(ACanvas: TD2DCanvas); virtual;
+    /// <summary>부모가 다시 그려지면 <c>Paint</c> 밖에서 Canvas 로 그린 것도 지워진다(델파이와 같다).</summary>
+    procedure ParentInvalidated; override;
     /// <summary>
     ///   <see cref="DoPaintD2D"/> 를 재정의했으면 프레임을 열어 그것을 부르고 반드시 닫는다. 아니면 <see cref="DoPaint"/>.
     /// </summary>
@@ -3934,6 +3938,11 @@ begin
   Result := True;
 end;
 
+function TCustomControl.CanvasOpacity: Single;
+begin
+  Result := FOpacity / 255;
+end;
+
 procedure TCustomControl.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 재정의한 컨트롤만 그린다 — 베이스는 그릴 것이 없다. }
@@ -3988,7 +3997,6 @@ begin
 
   var Bits: array[Boolean] of PCardinal := [nil, nil];
   var Pictures: array[Boolean] of HBITMAP := [0, 0];
-  var FrameDC := TDrawnCanvas(ACanvas).DeviceContext;
   try
     for var OnWhite := False to ATransparent do
     begin
@@ -4009,11 +4017,11 @@ begin
       Transform.eDy := -ARect.Top * Scale;
       SetWorldTransform(MemoryDC, Transform);
 
-      ACanvas.Handle := MemoryDC;
+      var ContextBefore := TDrawnCanvas(ACanvas).BeginContext(MemoryDC);
       try
         ADraw();
       finally
-        ACanvas.Handle := FrameDC;
+        TDrawnCanvas(ACanvas).EndContext(ContextBefore);
         GdiFlush;
         SelectObject(MemoryDC, Before);
         DeleteDC(MemoryDC);
@@ -6359,6 +6367,11 @@ begin
   finally
     MeasureEnd;
   end;
+end;
+
+procedure TGraphicControl.ParentInvalidated;
+begin
+  Invalidate;
 end;
 
 procedure TGraphicControl.DoPaintD2D(ACanvas: TD2DCanvas);

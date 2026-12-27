@@ -1096,7 +1096,27 @@ begin
           (CountRows(Database, 'SELECT COUNT(*) FROM "Goods_1"') = Saved), 'open: ' + Sql + ' has run, and the error tells it (' + Told + ')');
       end;
 
+    { a statement that only reads has changed nothing; -1 with every database }
     Query.FetchAll := True;
+    for var Sql in ['SELECT Id FROM "Goods_1"', 'WITH n AS (SELECT 1 AS x) SELECT x FROM n', 'VALUES (1), (2)',
+      'SELECT Id FROM "Goods_1" WHERE Id > :low'] do
+    begin
+      Query.SQL.Text := 'UPDATE "Goods_1" SET "이름" = ''b''';
+      Query.ExecSQL;
+      Check(Query.RowsAffected = Saved, 'rows affected: an update');
+      Query.SQL.Text := Sql;
+      if Query.Params.Count > 0 then
+        Query.Params[0].AsInteger := 0;
+      Query.ExecSQL;
+      Check(Query.RowsAffected = -1, Format('rows affected: %s (%d)', [Sql, Query.RowsAffected]));
+    end;
+    Query.SQL.Text := 'UPDATE "Goods_1" SET "이름" = ''c'' RETURNING Id';
+    Query.ExecSQL;
+    Check(Query.RowsAffected = Saved, Format('rows affected: an update with returning (%d)', [Query.RowsAffected]));
+    Query.SQL.Text := 'CREATE TABLE Copied AS SELECT * FROM "Goods_1"';
+    Query.ExecSQL;
+    Check(Query.RowsAffected = 0, Format('rows affected: a table made of a query, as SQLite tells it (%d)', [Query.RowsAffected]));
+
     Query.SQL.Text := 'SELECT Id FROM "Goods_1" WHERE Id < 0';
     Query.Open;
     Check(Query.Active and Query.IsEmpty and (Query.FieldCount = 1), 'open: a query without rows opens');
@@ -1291,12 +1311,14 @@ begin
     '<update id="one">UPDATE T SET Name = ''x'' WHERE Id = #{id}</update>' +
     '<insert id="again">INSERT INTO T VALUES (1, ''a'')</insert>' +
     '<insert id="againWith">INSERT INTO T VALUES (#{id}, ''a'')</insert>' +
+    '<select id="read">SELECT * FROM T</select>' +
     '<update id="two">DELETE FROM T WHERE Id = 2; UPDATE T SET Name = ''y'' WHERE Id = 3;</update></mapper>');
   Params := autofree TMyBatisParams.Create;
   Params.SetInt('id', 1);
   Expect('all', '3', 'the rows changed without parameters');
   Expect('none', '0', 'no row, after one that changed three');
   Expect('one', '1', 'with a parameter');
+  Expect('read', '-1', 'a query changes nothing');
   Expect('again', 'EDatabaseError', 'a failure without parameters raises');
   Expect('againWith', 'EDatabaseError', 'a failure with parameters raises');
   Expect('two', '-1', 'the count of several statements is not known');

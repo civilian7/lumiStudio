@@ -65,6 +65,8 @@ type
     /// <param name="AValue">새 값. 범위 안으로 가둔다.</param>
     /// <remarks>주의: 증감 단추·휠은 글자가 아니라 이 값에서 더하고 뺀다. 글자만 바꾸고 값을 두면 단추가 옛 값에서 센다.</remarks>
     procedure SyncValue(AValue: Double);
+    { 보이던 글을 밖에서 바꾼다 — 떠날 때 낼 OnChange 가 없다 }
+    procedure ForgetTyped;
     /// <summary>
     ///   지우기(X) 버튼을 <b>왼쪽</b>에 둡니다. 스핀에디트는 값이 우측 정렬(taRightJustify)이고
     ///   오른쪽에는 증감 버튼이 있어, X 를 기본 위치(우측)에 두면 숫자와 증감 버튼 사이를
@@ -371,6 +373,11 @@ begin
   end;
 
   Value := AValue;   // SetValue 가 EnsureRange 로 Min/Max 클램프한다.
+end;
+
+procedure TSpinEdit.ForgetTyped;
+begin
+  FTypedPending := False;
 end;
 
 procedure TSpinEdit.SyncValue(AValue: Double);

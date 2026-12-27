@@ -737,7 +737,7 @@ begin
   // 주의: 매번 맞춘다 — 덮개가 다른 배율의 모니터로 옮겨 가면 처음 값이 틀린다.
   FD2D.PPI := CurrentPPI;
 
-  if not FD2D.BeginDraw(Canvas.Handle, ClientRect) then
+  if not FD2D.BeginDraw(Canvas, ClientRect) then
   begin
     Exit;
   end;

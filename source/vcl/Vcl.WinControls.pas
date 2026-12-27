@@ -33,7 +33,7 @@ uses
   Winapi.Windows, Winapi.Messages, SysUtils, Classes, Types, Math, TypInfo,
   Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.Graphics.Dxgi.Common, Vcl.Styles, Vcl.Base.Graphics,
   { after Vcl.Base.Graphics: TColor is Delphi's (BGR, system colors), not the platform's $RRGGBB }
-  System.UITypes, Vcl.Graphics, Vcl.ActnList,
+  System.UITypes, Vcl.Graphics, Vcl.CanvasFrame, Vcl.ActnList,
   export Vcl.Base.Controls;
 
 const
@@ -753,9 +753,9 @@ type
     property WindowProc: TWndMethod read FWindowProc write FWindowProc;
   end;
 
-  { Delphi's canvas of a control. The controls have no window to draw on outside their painting, so the canvas
-    makes a screen-compatible memory DC when it needs one: text measures as on the control, and what is drawn
-    without a Handle given (a painting handler's DC) is not shown anywhere. }
+  { Delphi's canvas of a control: draws where the control's own Canvas does, with a font, a brush and a pen of its own.
+    Until Control is one (or a form) that has a Canvas it is on a device context that shows nothing: text measures
+    as on the control. }
   TControlCanvas = class(Vcl.Graphics.TCanvas)
   private
     FControl: Vcl.Base.Controls.TControl;
@@ -967,6 +967,10 @@ const
   bkTile = TBevelKind.bkTile;
   bkSoft = TBevelKind.bkSoft;
   bkFlat = TBevelKind.bkFlat;
+
+var
+  { the ground of a form's Canvas (Vcl.WinForms) }
+  FormCanvasGround: function(AForm: Vcl.Base.Controls.TControl): TControlGround = nil;
 
 implementation
 
@@ -3100,6 +3104,16 @@ end;
 
 procedure TControlCanvas.CreateHandle;
 begin
+  var Shared: TControlGround := nil;
+  if FControl is TCustomWinControl then
+    Shared := TCustomWinControl(FControl).CanvasGround
+  else if Assigned(FControl) and Assigned(FormCanvasGround) then
+    Shared := FormCanvasGround(FControl);
+  if Assigned(Shared) then
+  begin
+    Shared.Join(Self);
+    Exit;
+  end;
   if FOwnHandle = 0 then
     FOwnHandle := CreateCompatibleDC(0);
   Handle := FOwnHandle;
@@ -3107,9 +3121,13 @@ end;
 
 procedure TControlCanvas.FreeHandle;
 begin
+  { a control that went before the canvas has let go of it }
+  if Assigned(Ground) then
+    TControlGround(Ground).Leave(Self);
   if FOwnHandle = 0 then
     Exit;
-  if HandleAllocated and (Handle = FOwnHandle) then
+  LoseContext;
+  if HandleAllocated and (DeviceContext = FOwnHandle) then
     Handle := 0;
   DeleteDC(FOwnHandle);
   FOwnHandle := 0;

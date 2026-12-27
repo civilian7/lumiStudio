@@ -297,6 +297,12 @@ function SessionTouchesOf(const ASQL: string; AMySql: Boolean): TSessionTouches;
 /// <summary>Whether a text is one INSERT, UPDATE, DELETE or MERGE and nothing else, so that a count asked for after it is its
 ///   own. In doubt (a semicolon within, an EXEC) it says no.</summary>
 function IsSingleChange(const ASQL: string): Boolean;
+/// <summary>Whether every statement of a text only reads rows: SELECT, VALUES, TABLE, SHOW, FETCH, MOVE, EXPLAIN, DESCRIBE, and
+///   a WITH that ends in one. A SELECT ... INTO makes a table and is none; into a variable it is. In doubt it says no.</summary>
+function IsOnlyReading(const ASQL: string): Boolean;
+/// <summary>The number of rows a statement has changed, for the program: -1 when it only reads rows. The servers tell different
+///   things of a SELECT (the rows it gave, 0 or -1).</summary>
+function RowsChangedBy(const ASQL: string; ATold: Int64): Int64;
 /// <summary>Whether a statement ends the transaction by a rollback; one that goes back to a savepoint does not.</summary>
 function IsFullRollback(const ASQL: string): Boolean;
 /// <summary>Whether a statement is a COMMIT (or PostgreSQL's END).</summary>
@@ -449,6 +455,117 @@ begin
         Inc(Position);
     end;
   end;
+end;
+
+function IsOnlyReading(const ASQL: string): Boolean;
+type
+  TReading = (rdStart, rdWith, rdSelect, rdOther);
+begin
+  Result := False;
+  var State := rdStart;
+  var Depth := 0;
+  var Previous := '';
+  var Position := 1;
+  while Position <= Length(ASQL) do
+  begin
+    var Letter := ASQL[Position];
+    if Letter <= ' ' then
+      Inc(Position)
+    else
+    if Copy(ASQL, Position, 2) = '--' then
+      Position := AfterLine(ASQL, Position)
+    else
+    if Copy(ASQL, Position, 2) = '/*' then
+    begin
+      var Finish := Pos('*/', ASQL, Position + 2);
+      if Finish = 0 then
+        Exit(False);
+      Position := Finish + 2;
+    end
+    else
+    if CharInSet(Letter, ['A'..'Z', 'a'..'z', '_', '@', '#']) or (Letter > #127) then
+    begin
+      var Start := Position;
+      while (Position <= Length(ASQL)) and
+        (CharInSet(ASQL[Position], ['A'..'Z', 'a'..'z', '0'..'9', '_', '@', '#', '$']) or (ASQL[Position] > #127)) do
+        Inc(Position);
+      var Word := if Position - Start <= 32 then UpperCase(Copy(ASQL, Start, Position - Start)) else '-';
+      if (State = rdStart) and MatchStr(Word, ['SHOW', 'FETCH', 'MOVE', 'EXPLAIN', 'DESCRIBE', 'DESC']) then
+      begin
+        State := rdOther;
+        Result := True;
+      end
+      else
+      if (State = rdStart) and (Word = 'WITH') then
+        State := rdWith
+      else
+      { (select ...) union (select ...) begins with a parenthesis; those behind WITH hold its queries }
+      if ((State = rdStart) or ((State = rdWith) and (Depth = 0))) and MatchStr(Word, ['SELECT', 'VALUES', 'TABLE']) then
+      begin
+        State := rdSelect;
+        Result := True;
+      end
+      else
+      if State = rdStart then
+        Exit(False)
+      else
+      if (State in [rdWith, rdSelect]) and (Depth = 0) then
+      begin
+        { a statement that begins without a semicolon before it (SQL Server); FOR UPDATE and FOR NO KEY UPDATE lock }
+        if MatchStr(Word, ['INSERT', 'UPDATE', 'DELETE', 'MERGE', 'REPLACE', 'EXEC', 'EXECUTE']) and
+          not MatchStr(Previous, ['FOR', 'KEY']) and
+          { replace(...) and MySQL's insert(...) are functions }
+          not (MatchStr(Word, ['REPLACE', 'INSERT']) and Copy(ASQL, Position, 16).TrimLeft.StartsWith('(')) then
+          Exit(False);
+        if (Previous = 'INTO') and not Word.StartsWith('@') then
+          Exit(False);
+      end;
+      Previous := Word;
+    end
+    else
+    begin
+      case Letter of
+        ';':
+          if Depth = 0 then
+          begin
+            if State = rdWith then
+              Exit(False);
+            State := rdStart;
+          end;
+        '(':
+          Inc(Depth);
+        ')':
+          Dec(Depth);
+        '''', '"', '`', '[':
+          begin
+            { SELECT ... INTO "t" }
+            if (State = rdSelect) and (Depth = 0) and (Previous = 'INTO') then
+              Exit(False);
+            if Letter <> '[' then
+              { E'it\'s' of PostgreSQL }
+              Position := AfterQuoted(ASQL, Position, (Letter = '''') and (Previous = 'E'))
+            else
+            begin
+              Position := Pos(']', ASQL, Position);
+              if Position = 0 then
+                Exit(False);
+              Inc(Position);
+            end;
+            Previous := '';
+            Continue;
+          end;
+      end;
+      Previous := '';
+      Inc(Position);
+    end;
+  end;
+  if State = rdWith then
+    Result := False;
+end;
+
+function RowsChangedBy(const ASQL: string; ATold: Int64): Int64;
+begin
+  Result := if IsOnlyReading(ASQL) then -1 else ATold;
 end;
 
 function SessionTouchesOf(const ASQL: string; AMySql: Boolean): TSessionTouches;
