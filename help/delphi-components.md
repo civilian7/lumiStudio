@@ -384,7 +384,7 @@ A project that has a unit of one of these names itself keeps its own. New code d
 | TADOTable | TTable | automatic |  |
 | TADOQuery | TQuery | automatic | the SQL is as it was: see its parameters |
 | TADOStoredProc | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
-| TRDSConnection |  | none | no remote data module: REST (TRestDataSet) |
+| TRDSConnection |  | none | DataSnap: moved as a whole, server and clients together, not class by class |
 
 ## dbExpress
 

@@ -901,6 +901,20 @@ def vcl_styles_checks():
         check(subprocess.run([next((WORK / 'styles-out').rglob('Skins.exe'))], timeout=30).returncode == 42, 'VCL styles: the themes are there to choose from')
 
 
+# DataSnap is told, not converted; a client data set of the same program is
+@side_by_side
+def datasnap_checks():
+    code, result = lumi('migrate', source('datasnap', {
+        'Client.dpr': "program Client; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Application.Run; end.",
+        'Main.dfm': form('MainForm', "  object Link: TSocketConnection\n    ServerName = 'Shop.Rows'\n    Address = '127.0.0.1'\n  end\n  object Far: TClientDataSet\n    Aggregates = <>\n    Params = <>\n    ProviderName = 'Rows'\n    RemoteServer = Link\n  end\n"
+                                     "  object Near: TClientDataSet\n    Aggregates = <>\n    Params = <>\n  end\n  object Server: TDSServer\n  end\n"),
+        'Main.pas': 'unit Main;\ninterface\nuses Classes, Controls, Forms, DB, DBClient, MConnect, SConnect, Datasnap.DSServer;\ntype\n  TMainForm = class(TForm)\n    Link: TSocketConnection;\n    Far: TClientDataSet;\n    Near: TClientDataSet;\n    Server: TDSServer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\nend.\n'}),
+        f'--out={WORK / "datasnap-out"}')
+    told = [note for note in result['migrate']['notes'] if note['grade'] == 'todo' and note['text'].startswith('DataSnap: moved as a whole')]
+    where = ' '.join(f"{note['component']}.{note['subject']}" for note in told)
+    check('TSocketConnection' in where and 'TDSServer' in where and 'RemoteServer' in where and 'Near' not in where, 'DataSnap: told where it is, and only there', result)
+
+
 # an MDI main form: what the code asked Windows about the window of the children, the children, a combo box drawn by hand
 @side_by_side
 def mdi_checks():
