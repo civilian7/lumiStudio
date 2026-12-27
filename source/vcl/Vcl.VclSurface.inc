@@ -127,6 +127,8 @@
     function IsShowHintStored: Boolean;
     function GetCurrentPPI: Integer;
     procedure SpacingChanged(Sender: TObject);
+    procedure AssignMargins(AValue: TMargins);
+    procedure AssignPadding(AValue: TPadding);
     procedure SetAlignWithMargins(AValue: Boolean);
     procedure SetImeMode(AValue: TImeMode);
     procedure TurnImeOff(AOff: Boolean);
@@ -362,8 +364,8 @@
 {$IFNDEF CONTROL_SURFACE_FORM}
     property Constraints: TSizeConstraints read FConstraints write SetConstraints;
 {$ENDIF}
-    property Margins: TMargins read FMargins write FMargins;
-    property Padding: TPadding read FPadding write FPadding;
+    property Margins: TMargins read FMargins write AssignMargins;
+    property Padding: TPadding read FPadding write AssignPadding;
     property AlignWithMargins: Boolean read FAlignWithMargins write SetAlignWithMargins default False;
     { the right button's menu, as Delphi's: an SC TPopupMenu (Vcl.Bar), shown by SC's controls; told when
       it goes (FreeNotification) }
@@ -1412,6 +1414,16 @@ begin
     Exclude(FControlState, csAligning);
     FInAlign := False;
   end;
+end;
+
+procedure CONTROL_SURFACE_CLASS.AssignMargins(AValue: TMargins);
+begin
+  FMargins.Assign(AValue);
+end;
+
+procedure CONTROL_SURFACE_CLASS.AssignPadding(AValue: TPadding);
+begin
+  FPadding.Assign(AValue);
 end;
 
 procedure CONTROL_SURFACE_CLASS.SpacingChanged(Sender: TObject);

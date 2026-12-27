@@ -283,6 +283,15 @@ A key goes through these in order, and ends at the first that uses it:
 - **`Color` of a label** shows only with `Transparent := False`, as in Delphi.
 - **`Font` of a form** is not in the Object Inspector: it reaches only the controls with `ParentFont` set. For all of a form's
   text set `font-family` and `font-size` in its `Style`.
+- **`Font` of a group box** and of a radio group is its title's, unless `HeaderFont` has been set. With `ParentFont` its color
+  stays the theme's.
+- **`OnCanResize` and `OnConstrainedResize`:**
+  - They come for a form and a control when a size is set, and for a form also while the user drags an edge of its window. The
+    sizes are `Width` and `Height`. For a form these are its inside, as `Constraints` are.
+  - They do not come when a form is minimized, maximized or restored, nor when the alignment of the parent places a control.
+- **`Padding` of a form** keeps the aligned controls away from its edges, on top of `BorderWidth`. A caption bar the form draws
+  itself stays at the edge.
+- **`BorderIcons`** may change while the form is open. A form with a border keeps its close button without `biSystemMenu` too.
 - **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it
   paint, with their pictures. Other controls lying on them are left out.
 - **A panel's parts:** `tpPanelBackground` and `tpPanelBevel` have the system colors, as the cells of a grid (`tgCell...`) have. They

@@ -673,6 +673,7 @@ type
     procedure EnsureWindowCreated;
     procedure DoActionChange(Sender: TObject);
     procedure TrackActionClient;
+    procedure HoldToLimits(var AWidth, AHeight: Integer);
   protected
     { ---- actions (VCL) ---- }
     function GetAction: TBasicAction; virtual;
@@ -712,6 +713,10 @@ type
       OnConstrainedResize. Asked when the size is set (SetBounds, Width, Height) - not when the parent's
       alignment places the control. }
     procedure ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer); virtual;
+    { VCL: may the control have this size (within the limits)? The base fires OnCanResize. NewWidth and NewHeight may be
+      changed; False leaves the size as it is. Asked as ConstrainedResize is }
+    function CanResize(var NewWidth, NewHeight: Integer): Boolean; virtual;
+    procedure SizeAsked(var AWidth, AHeight: Single); override;
     procedure BoundsChanged(AMoved, AResized: Boolean); override;
     { VCL's bevel and 3D look: values only (a ported form keeps them, nothing is drawn from them) }
     property BevelEdges: TBevelEdges read FBevelEdges write FBevelEdges default [beLeft, beTop, beRight, beBottom];
@@ -930,6 +935,9 @@ var
     see Vcl.WinForms: False when AControl is not such a form }
   FormSurfaceValueHook: function(AControl: Vcl.Base.Controls.TControl; AKind: Integer; AStore: Boolean;
     var AValue: Integer): Boolean = nil;
+  { the same for a form's Padding and HelpKeyword }
+  FormPaddingHook: function(AControl: Vcl.Base.Controls.TControl; out APadding: TPadding): Boolean = nil;
+  FormHelpKeywordHook: function(AControl: Vcl.Base.Controls.TControl; AStore: Boolean; var AValue: string): Boolean = nil;
   { the class Application shows hints with }
   HintWindowClass: THintWindowClass = TCustomHintWindow;
 
@@ -1462,13 +1470,22 @@ end;
 
 function TControlHelper.GetHelpKeyword: string;
 begin
-  Result := if Self is TCustomWinControl then TCustomWinControl(Self).HelpKeyword else '';
+  Result := '';
+  if Self is TCustomWinControl then
+    Result := TCustomWinControl(Self).HelpKeyword
+  else if Assigned(FormHelpKeywordHook) then
+    FormHelpKeywordHook(Self, False, Result);
 end;
 
 procedure TControlHelper.SetHelpKeyword(const AValue: string);
 begin
   if Self is TCustomWinControl then
-    TCustomWinControl(Self).HelpKeyword := AValue;
+    TCustomWinControl(Self).HelpKeyword := AValue
+  else if Assigned(FormHelpKeywordHook) then
+  begin
+    var Value := AValue;
+    FormHelpKeywordHook(Self, True, Value);
+  end;
 end;
 
 function TControlHelper.GetHelpContext: THelpContext;
@@ -1755,6 +1772,8 @@ function TControlHelper.Padding: TPadding;
 begin
   if Self is TCustomWinControl then
     Exit(TCustomWinControl(Self).Padding);
+  if Assigned(FormPaddingHook) and FormPaddingHook(Self, Result) then
+    Exit;
   if not Assigned(ScratchPadding) then
     ScratchPadding := TPadding.Create;
   Result := ScratchPadding;
@@ -2997,18 +3016,22 @@ begin
     OnConstrainedResize(Self, MinWidth, MinHeight, MaxWidth, MaxHeight);
 end;
 
-procedure TCustomWinControl.BoundsChanged(AMoved, AResized: Boolean);
+function TCustomWinControl.CanResize(var NewWidth, NewHeight: Integer): Boolean;
 begin
-  inherited BoundsChanged(AMoved, AResized);
-  if not AResized or not Assigned(Constraints) or (csDestroying in ComponentState) then
-    Exit;
+  Result := True;
+  if Assigned(OnCanResize) then
+    OnCanResize(Self, NewWidth, NewHeight, Result);
+end;
+
+procedure TCustomWinControl.HoldToLimits(var AWidth, AHeight: Integer);
+begin
   var MinWidth := Constraints.MinWidth;
   var MinHeight := Constraints.MinHeight;
   var MaxWidth := Constraints.MaxWidth;
   var MaxHeight := Constraints.MaxHeight;
   ConstrainedResize(MinWidth, MinHeight, MaxWidth, MaxHeight);
-  var AllowedWidth := Width;
-  var AllowedHeight := Height;
+  var AllowedWidth := AWidth;
+  var AllowedHeight := AHeight;
   if (MaxWidth > 0) and (AllowedWidth > MaxWidth) then
     AllowedWidth := MaxWidth;
   if (MinWidth > 0) and (AllowedWidth < MinWidth) then
@@ -3017,6 +3040,43 @@ begin
     AllowedHeight := MaxHeight;
   if (MinHeight > 0) and (AllowedHeight < MinHeight) then
     AllowedHeight := MinHeight;
+  AWidth := AllowedWidth;
+  AHeight := AllowedHeight;
+end;
+
+procedure TCustomWinControl.SizeAsked(var AWidth, AHeight: Single);
+begin
+  inherited;
+  { a constructor sets a size before its fields exist }
+  if not Assigned(Constraints) or (csDestroying in ComponentState) then
+    Exit;
+
+  var AskedWidth: Integer := Round(AWidth);
+  var AskedHeight: Integer := Round(AHeight);
+  var NewWidth := AskedWidth;
+  var NewHeight := AskedHeight;
+  HoldToLimits(NewWidth, NewHeight);
+  if not CanResize(NewWidth, NewHeight) then
+  begin
+    AWidth := inherited Width;
+    AHeight := inherited Height;
+    Exit;
+  end;
+  if NewWidth <> AskedWidth then
+    AWidth := NewWidth;
+  if NewHeight <> AskedHeight then
+    AHeight := NewHeight;
+end;
+
+procedure TCustomWinControl.BoundsChanged(AMoved, AResized: Boolean);
+begin
+  inherited BoundsChanged(AMoved, AResized);
+  { new Constraints, and what an override of SetBounds made of the size }
+  if not AResized or not Assigned(Constraints) or (csDestroying in ComponentState) then
+    Exit;
+  var AllowedWidth := Width;
+  var AllowedHeight := Height;
+  HoldToLimits(AllowedWidth, AllowedHeight);
   if (AllowedWidth <> Width) or (AllowedHeight <> Height) then
     SetBounds(Left, Top, AllowedWidth, AllowedHeight);
 end;

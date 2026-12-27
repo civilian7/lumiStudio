@@ -1431,24 +1431,14 @@ begin
 
   var LOwnColor: TColor;
   var LOwnBg := ChosenBackground(AState, LOwnColor);
-  var LOwnFg := Enabled and not ParentFont and (Font.Color <> clNone) and (Font.Color <> clWindowText);
-  if not LOwnBg and not LOwnFg then
-  begin
-    Exit;
-  end;
-
   if LOwnBg then
   begin
     AStyle.Bg := LOwnColor;
   end;
 
-  { AStyle 에는 라이브러리의 기본 시트 색이 이미 들어 있다 — 앱의 CSS 가 준 것인지 따로 묻는다. }
-  var LAuthored := EmptyStyle;
-  OverlayAuthoredStyle(Self, '', AState, LAuthored);
-
-  if LOwnFg and (LAuthored.Fg = clNone) then
+  if ChosenTextColor(AState, LOwnColor) then
   begin
-    AStyle.Fg := Font.Color;
+    AStyle.Fg := LOwnColor;
   end;
 end;
 

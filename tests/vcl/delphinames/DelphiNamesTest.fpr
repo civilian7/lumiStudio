@@ -24,6 +24,7 @@ uses
   ParentLookTests,
   FormColorTests,
   ControlColorTests,
+  LivePropertyTests,
   ThemeDrawTests,
   OverriddenDrawTests,
   GridEditorTests,

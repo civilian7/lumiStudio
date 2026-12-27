@@ -974,6 +974,13 @@ type
     ///   바탕으로 칠할 <see cref="ChosenColor"/>. 앱의 CSS 가 바탕을 정했거나 <c>UseTheme</c> 이 False 면 False.
     /// </summary>
     function ChosenBackground(AState: TControlStyleState; out AColor: TColor; const APart: string = ''): Boolean;
+    /// <summary>
+    ///   앱이 정한 <c>Font.Color</c> 가 글자색이 되는지. 비활성이거나 <c>ParentFont</c> 거나 앱의 CSS 가 글자색을 정했으면
+    ///   False.
+    /// </summary>
+    function ChosenTextColor(AState: TControlStyleState; out AColor: TColor): Boolean;
+    /// <summary>앱이 <c>Font</c> 의 이름·크기·모양을 바꿨는지 — 라이브러리가 넣어 둔 그대로면 False. 색은 보지 않는다.</summary>
+    function FontIsChosen: Boolean;
     /// <summary>라이브러리가 <c>Color</c> 를 채운다 — 앱이 정한 것으로 치지 않는다.</summary>
     procedure GiveColor(AColor: TColor);
     function ColorForChildren: System.UITypes.TColor; override;
@@ -5528,6 +5535,24 @@ begin
   var LAuthored := EmptyStyle;
   OverlayAuthoredStyle(Self, APart, AState, LAuthored);
   Result := LAuthored.Bg = clNone;
+end;
+
+function TCustomControl.ChosenTextColor(AState: TControlStyleState; out AColor: TColor): Boolean;
+begin
+  AColor := Font.Color;
+  if not Enabled or ParentFont or (AColor = clNone) or (AColor = clDefault) or (AColor = clWindowText) then
+  begin
+    Exit(False);
+  end;
+
+  var LAuthored := EmptyStyle;
+  OverlayAuthoredStyle(Self, '', AState, LAuthored);
+  Result := LAuthored.Fg = clNone;
+end;
+
+function TCustomControl.FontIsChosen: Boolean;
+begin
+  Result := not SameText(Font.Name, SLang('system.font')) or (Font.Size <> BaseFontSize) or (Font.Style <> []);
 end;
 
 procedure TCustomControl.GiveColor(AColor: TColor);

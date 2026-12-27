@@ -1886,6 +1886,12 @@ begin
   begin
     StyleApplyFont(LStyle);
 
+    var LOwnText: TColor;
+    if ChosenTextColor(LState, LOwnText) then
+    begin
+      LStyle.Fg := LOwnText;
+    end;
+
     var LTextDraw: Boolean;
     var LTextCol := StyleTextColor(LStyle, Theme('text'), LTextDraw);
     if LTextDraw then
@@ -1903,7 +1909,8 @@ begin
   Result.Style := FTitleStyle;
   Result.Alignment := FCaptionAlignment;
 
-  if FHeaderFont.Name <> '' then
+  { 주의: 아무도 정하지 않은 제목은 HeaderFont 의 처음 값으로 그린다 — 컨트롤의 글꼴(system.font)과 다르다. }
+  if IsHeaderFontStored or not FontIsChosen then
   begin
     Result.FontName := FHeaderFont.Name;
     Result.FontSize := FHeaderFont.Size;
@@ -1913,7 +1920,7 @@ begin
   begin
     Result.FontName := Font.Name;
     Result.FontSize := Font.Size;
-    Result.Bold := False;
+    Result.Bold := fsBold in Font.Style;
   end;
 
   Result.PPI := FCurrentPPI;

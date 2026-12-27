@@ -142,6 +142,10 @@ type
     { WndProc has asked (CloseQuery), before OnClose }
     function CloseMessageAllowed: Boolean; override;
 
+    { the base fires OnConstrainedResize and OnCanResize }
+    procedure ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer); override;
+    function CanResize(var NewWidth, NewHeight: Integer): Boolean; override;
+
     { ---- VCL's virtual methods SC's forms override ---- }
     procedure InitializeNewForm; virtual;
     { what both constructors do after the platform's own }
@@ -149,6 +153,7 @@ type
     { virtual: a form in a frame inside another window (an MDI child) has that frame's state }
     function GetWindowState: TWindowState; virtual;
     procedure SetWindowState(AValue: TWindowState); virtual;
+    procedure SetBorderIcons(AValue: TBorderIcons); virtual;
     procedure CreateParams(var Params: TCreateParams); virtual;
     { the window exists: the base makes sure of it (Handle) }
     procedure CreateWnd; virtual;
@@ -168,6 +173,7 @@ type
       of its own) a message-only one, its messages to this form's WndProc }
     function MessageHandle: HWND;
     function EdgeWidth: Integer; override;
+    function EdgeSpace: TRectF; override;
     { whether the form may close: OnCloseQuery's answer. The event is the platform form's: with one of its own here, a
       handler a .form file names went to the other one, and a dialog's buttons and Esc did not ask it (2026-12-24) }
     function CloseQuery: Boolean; virtual;
@@ -199,7 +205,7 @@ type
     property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
     { a shown window's own state, changed by its user too; before it is shown, how it will be }
     property WindowState: TWindowState read GetWindowState write SetWindowState default wsNormal;
-    property BorderIcons: TBorderIcons read FBorderIcons write FBorderIcons default [biSystemMenu, biMinimize, biMaximize];
+    property BorderIcons: TBorderIcons read FBorderIcons write SetBorderIcons default [biSystemMenu, biMinimize, biMaximize];
     { Delphi's: the whole window drawn see-through, AlphaBlendValue of 255 its opacity (a layered window). Kept until
       the window exists, so a form file may set them; a form shown inside another (no window of its own) is not blended }
     property AlphaBlend: Boolean read FAlphaBlend write SetAlphaBlend default False;
@@ -925,6 +931,46 @@ end;
 function TCustomWinForm.EdgeWidth: Integer;
 begin
   Result := BorderWidth;
+end;
+
+function TCustomWinForm.EdgeSpace: TRectF;
+begin
+  Result := inherited EdgeSpace;
+  if Assigned(FPadding) then
+    Result := TRectF.Create(Result.Left + FPadding.Left, Result.Top + FPadding.Top, Result.Right + FPadding.Right,
+      Result.Bottom + FPadding.Bottom);
+end;
+
+procedure TCustomWinForm.ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer);
+begin
+  inherited;
+  if Assigned(OnConstrainedResize) then
+    OnConstrainedResize(Self, MinWidth, MinHeight, MaxWidth, MaxHeight);
+end;
+
+function TCustomWinForm.CanResize(var NewWidth, NewHeight: Integer): Boolean;
+begin
+  Result := inherited CanResize(NewWidth, NewHeight);
+  if Result and Assigned(OnCanResize) then
+    OnCanResize(Self, NewWidth, NewHeight, Result);
+end;
+
+procedure TCustomWinForm.SetBorderIcons(AValue: TBorderIcons);
+begin
+  if FBorderIcons = AValue then
+    Exit;
+  FBorderIcons := AValue;
+  { designed it is kept: the design window has a frame of its own, or none }
+  if (Handle = 0) or (csDesigning in ComponentState) or (EmbeddedIn <> 0) then
+    Exit;
+
+  { the window's own buttons only: its other bits say too that it is maximized, or shown }
+  const Buttons = NativeInt(WS_SYSMENU or WS_MINIMIZEBOX or WS_MAXIMIZEBOX);
+  var Params := Default(TWindowParams);
+  CreateWindowParams(Params);
+  var Style := GetWindowLongPtrW(Handle, GWL_STYLE);
+  SetWindowLongPtrW(Handle, GWL_STYLE, (Style and not Buttons) or (NativeInt(Params.Style) and Buttons));
+  SetWindowPos(Handle, 0, 0, 0, 0, 0, SWP_FRAMECHANGED or SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
 end;
 
 function TCustomWinForm.MonitorToOpenOn: HMONITOR;
@@ -2345,6 +2391,24 @@ begin
   end;
 end;
 
+function FormPadding(AControl: Vcl.Base.Controls.TControl; out APadding: TPadding): Boolean;
+begin
+  Result := AControl is TCustomWinForm;
+  if Result then
+    APadding := TCustomWinForm(AControl).FPadding;
+end;
+
+function FormHelpKeyword(AControl: Vcl.Base.Controls.TControl; AStore: Boolean; var AValue: string): Boolean;
+begin
+  Result := AControl is TCustomWinForm;
+  if not Result then
+    Exit;
+  if AStore then
+    TCustomWinForm(AControl).FHelpKeyword := AValue
+  else
+    AValue := TCustomWinForm(AControl).FHelpKeyword;
+end;
+
 function FormKeyPress(AControl: Vcl.Base.Controls.TControl; var Message: TWMKey): Boolean;
 begin
   Result := (AControl is TCustomWinForm) and TCustomWinForm(AControl).DoKeyPress(Message);
@@ -2420,6 +2484,8 @@ initialization
   AddStyleListener(ReadScreenFonts);
   SurfaceKeyPressHook := FormKeyPress;
   FormSurfaceValueHook := FormSurfaceValue;
+  FormPaddingHook := FormPadding;
+  FormHelpKeywordHook := FormHelpKeyword;
   ActionIdleHook := UpdateActionsOnIdle;
 
 finalization
