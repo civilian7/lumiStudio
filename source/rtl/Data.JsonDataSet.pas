@@ -215,6 +215,7 @@ type
     procedure ViewChanged;
     function  WriteVariantToBuffer(const AValue: Variant; AField: TField; var ABuffer: TValueBuffer): Boolean;
     procedure CheckCellEditable(AField: TField);
+    procedure CheckRequiredFields;
     function  EditedCurrency(AField: TField; var AValue: Currency; var AIsAmount: Boolean): Boolean;
     function  CurrentItem(AField: TField): PJsonDataValue;   // 현재 행의 칸 — 없거나 null 이면 nil
     procedure StoreEditValue(AField: TField; const AValue: Variant);
@@ -259,6 +260,12 @@ type
     procedure SetFiltered(Value: Boolean); override;
     procedure SetOnFilterRecord(const Value: TFilterRecordEvent); override;
     procedure SetRecNo(Value: Integer); override;
+
+    /// <summary>
+    ///   빈 Required 필드를 서버가 채우는가 — True 면 Post 가 빈 채로 넘긴다. 이번 편집에서 값을 건드리지 않은
+    ///   필드만 묻는다(값을 지운 필드는 늘 막힌다). 기본은 False.
+    /// </summary>
+    function  LeavesToServer(AField: TField): Boolean; virtual;
 
     /// <summary>
     ///   현재 행의 DOM 값을 <paramref name="ASrc"/> 의 값으로 <b>글자 그대로</b> 바꿉니다.
@@ -1702,8 +1709,32 @@ begin
   FEditActive := False;
 end;
 
+function TJsonDataSet.LeavesToServer(AField: TField): Boolean;
+begin
+  Result := False;
+end;
+
+procedure TJsonDataSet.CheckRequiredFields;
+begin
+  for var I := 0 to FieldCount - 1 do
+  begin
+    var LField := Fields[I];
+    if not LField.Required or LField.ReadOnly or (LField.FieldKind <> fkData) or (LField.DataType = ftAutoInc) or
+       not LField.IsNull then
+    begin
+      Continue;
+    end;
+
+    if FEditRow.ContainsKey(LField.FieldName) or not LeavesToServer(LField) then
+    begin
+      DatabaseErrorFmt(SNeedField, [LField.DisplayName], Self);
+    end;
+  end;
+end;
+
 procedure TJsonDataSet.InternalPost;
 begin
+  CheckRequiredFields;
   case State of
     dsInsert:
       begin

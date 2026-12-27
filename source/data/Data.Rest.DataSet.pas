@@ -152,6 +152,9 @@ type
     procedure DoBeforePost; override;
     procedure InternalDelete; override;
     procedure InternalOpen; override;
+    { What the contract calls not nullable and nobody touched does not go to the server: the server numbers it or
+      puts its default in. A field the application made Required itself is not left to it. }
+    function LeavesToServer(AField: TField): Boolean; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     function PayloadOf(AKind: TSaveKind; AObj: TJsonObject; const AKeys: TArray<string>): TJsonObject; override;
     function SaveTargetOf(AKind: TSaveKind; out AMode: TSaveCallMode): string; override;
@@ -1210,6 +1213,12 @@ begin
     SaveService(Link)
   else
     SaveResource(Link);
+end;
+
+function TRestDataSet.LeavesToServer(AField: TField): Boolean;
+begin
+  var Place := FieldDefs.IndexOf(AField.FieldName);
+  Result := (Place >= 0) and FieldDefs[Place].Required;
 end;
 
 procedure TRestDataSet.ApplySchema(const ASchema: TRestServiceSchema);

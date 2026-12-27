@@ -62,6 +62,12 @@ type
     procedure OpenAsync_Service_Opens;
     procedure Service_Open_PostsServiceIdAndParams;
     procedure Service_LoadSchema_FillsFieldsKeyParamsAndSave;
+    procedure Required_OfTheContract_UntouchedIsLeftToTheServer;
+    procedure Required_OfTheContract_ClearedIsRefused;
+    procedure Required_OfTheContract_UntouchedNullInAnOldRow_Goes;
+    procedure Required_ByTheApplication_IsAsked;
+  private
+    procedure OpenWithContract;
   end;
 
 implementation
@@ -557,6 +563,75 @@ begin
   FDataSet.Open;
   Chk.AreEqual(2, FDataSet.RecordCount, 'rows');
   Chk.AreEqual('Kim', FDataSet.FieldByName('name').AsString, 'the field by its definition');
+end;
+
+// id and age are not nullable: the server numbers the one and has a default for the other
+procedure TRestDataSetTests.OpenWithContract;
+begin
+  FDataSet.FieldDefs.Add('id', ftInteger, 0, True);
+  FDataSet.FieldDefs.Add('name', ftWideString, 50, False);
+  FDataSet.FieldDefs.Add('age', ftInteger, 0, True);
+  FDataSet.Open;
+  Chk.IsTrue(FDataSet.FieldByName('id').Required, 'the field is Required');
+end;
+
+procedure TRestDataSetTests.Required_OfTheContract_UntouchedIsLeftToTheServer;
+begin
+  OpenWithContract;
+  FDataSet.Append;
+  FDataSet.FieldByName('name').AsString := 'Park';
+  FDataSet.Post;
+  FLog.Clear;
+  FDataSet.ApplyUpdates;
+  Chk.IsTrue(Pos('POST /customers|{"name":"Park"}', FLog[0]) = 1, 'neither goes: ' + FLog[0]);
+  Chk.AreEqual(101, FDataSet.FieldByName('id').AsInteger, 'the number the server gave');
+end;
+
+procedure TRestDataSetTests.Required_OfTheContract_ClearedIsRefused;
+begin
+  OpenWithContract;
+  FDataSet.Append;
+  FDataSet.FieldByName('age').AsInteger := 3;
+  FDataSet.FieldByName('age').Clear;
+  Chk.WillRaise(
+    procedure
+    begin
+      FDataSet.Post;
+    end, EDatabaseError, 'a NULL would go');
+  FDataSet.Cancel;
+  FDataSet.First;
+  FDataSet.Edit;
+  FDataSet.FieldByName('age').Clear;
+  Chk.WillRaise(
+    procedure
+    begin
+      FDataSet.Post;
+    end, EDatabaseError, 'an old row the same');
+end;
+
+procedure TRestDataSetTests.Required_OfTheContract_UntouchedNullInAnOldRow_Goes;
+begin
+  FDataSet.FieldDefs.Add('id', ftInteger, 0, True);
+  FDataSet.FieldDefs.Add('name', ftWideString, 50, False);
+  FDataSet.FieldDefs.Add('memo', ftWideString, 50, True);   // the server did not send it
+  FDataSet.Open;
+  FDataSet.Edit;
+  FDataSet.FieldByName('name').AsString := 'Choi';
+  FDataSet.Post;
+  Chk.AreEqual('Choi', FDataSet.FieldByName('name').AsString, 'saved');
+end;
+
+procedure TRestDataSetTests.Required_ByTheApplication_IsAsked;
+begin
+  OpenWithContract;
+  FDataSet.FieldByName('name').Required := True;
+  FDataSet.Append;
+  FDataSet.FieldByName('age').AsInteger := 3;
+  Chk.WillRaise(
+    procedure
+    begin
+      FDataSet.Post;
+    end, EDatabaseError, 'the name was not given');
 end;
 
 procedure TRestDataSetTests.Paging_Offset_ReadsAllPages;
