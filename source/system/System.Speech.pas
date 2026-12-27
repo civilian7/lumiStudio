@@ -563,7 +563,7 @@ begin
 
   Prepare;
   { 장치를 바꾸면 읽던 것이 끊긴다: 읽을 것이 없을 때만 }
-  if not Speaking then
+  if WaitFor(0) then
     ApplyOutput;
 
   ApplyVoice(FVoiceObject, FVoice, ALanguage, AText, FAppliedVoice);
