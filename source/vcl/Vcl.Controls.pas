@@ -473,14 +473,6 @@ type
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure WMCaptureChanged(var AMsg: TMessage); message WM_CAPTURECHANGED;
     procedure CMCancelMode(var AMsg: TCMCancelMode); message CM_CANCELMODE;
-    /// <summary>창 없는 자식(라벨 등 TCustomWinControl)이 들어오면 VCL 더블 버퍼를 켠다.</summary>
-    /// <remarks>
-    ///   주의: 그래픽 자식은 부모 DC 에 <b>따로</b> 그려진다 — 부모가 더블 버퍼 없이 그리면
-    ///   「부모가 배경을 칠함 → 자식이 그 위에 그림」 사이가 화면에 드러나 호버마다 깜빡인다.
-    ///   창 자식만 가진 컨테이너는 끈 채로 둔다 —
-    ///   그쪽은 D2D 버퍼 위에 복사만 한 번 더 붙는 헛일이다(그리기 4.8ms → 2.4ms).
-    /// </remarks>
-    procedure CMControlListChange(var AMsg: TMessage); message CM_CONTROLLISTCHANGE;
     procedure WMEraseBkgnd(var AMsg: TWMEraseBkgnd); message WM_ERASEBKGND;
   protected
     /// <summary>디자인 중 마우스를 먼저 본다 — <see cref="DesignItemAt"/> 참조.</summary>
@@ -4111,27 +4103,6 @@ begin
   begin
     FAfterCreateWndDone := True;
     DoAfterCreateWnd;
-  end;
-end;
-
-procedure TCustomControl.CMControlListChange(var AMsg: TMessage);
-begin
-  inherited;
-
-  { LParam <> 0 = 넣는 중(아직 목록에 없다). 빼는 경우엔 되돌리지 않는다 — 켜 둬도 해가 없다.
-    이 컨테이너는 창 렌더타깃 모드에서도 DC 캔버스로 남으므로(WantsHwndCanvas) 더블 버퍼가 맞다.
-    이미 창 캔버스로 그리던 중이면 다음 BeginD2DPaint 가 DC 캔버스로 되돌린다.
-    주의: 디자이너에서는 더블 버퍼를 켜지 않는다 — DoubleBuffered 를 공개한 컨테이너(TPanel)는
-    저장할 때 .dfm 에 그 값이 박힌다. }
-  if (AMsg.LParam = 0) or not (TObject(AMsg.WParam) is TCustomWinControl) then
-  begin
-    Exit;
-  end;
-
-  FHasGraphicChild := True;
-  if not DoubleBuffered and not (csDesigning in ComponentState) then
-  begin
-    DoubleBuffered := True;
   end;
 end;
 

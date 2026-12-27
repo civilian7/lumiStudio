@@ -19,6 +19,7 @@ uses
   ModalEventTests,
   FormMonitorTests,
   ThemeDrawTests,
+  OverriddenDrawTests,
   GridEditorTests,
   GridMovingTests;
 {$ENDREGION}

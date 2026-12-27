@@ -287,6 +287,8 @@ type
     { a child was moved or resized by hand (a designer drag): its container that lays them out by itself may take
       the new place as an order }
     procedure ChildBoundsChanged(AChild: TControl); virtual;
+    { a child was put in (its Parent set). Nothing by default. }
+    procedure ChildInserted(AChild: TControl); virtual;
     { a child was taken out (Parent changed, or freed): it is no longer among the children, and may be half destroyed -
       only to be compared. Nothing by default. }
     procedure ChildRemoved(AChild: TControl); virtual;
@@ -939,6 +941,8 @@ begin
   end;
   if Assigned(Left_) then
     Left_.ChildRemoved(Self);
+  if Assigned(FParent) then
+    FParent.ChildInserted(Self);
   { first placed in a tree: the size it was given before (see SetBounds) }
   if Placed and ((FWidth > 0) or (FHeight > 0)) then
     SizeChanged;
@@ -1031,6 +1035,10 @@ begin
 end;
 
 procedure TControl.ChildBoundsChanged(AChild: TControl);
+begin
+end;
+
+procedure TControl.ChildInserted(AChild: TControl);
 begin
 end;
 

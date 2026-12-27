@@ -156,6 +156,12 @@ the items of a menu bar it has no effect. There is no `Handle`: a menu here is n
   device context for pixels has to take the scale into account.
 - `csSimple`, the list that is always open, is not there: use a `TListBox`.
 
+## Labels and tabs that the application draws
+
+A label that overrides `DoDrawText` is drawn and measured by it, with GDI on `Canvas`; it is called twice for a paint (on
+black and on white, which tells what is transparent). `GetLabelText` gives another text than `Caption`. A `TTabControl`
+with `OwnerDraw` calls `OnDrawTab` (or a handler of `CN_DRAWITEM`) for each tab; `TPageControl` has no such event.
+
 ## Names that are words of the language
 
 `Match`, `Operator`, `Defer`, `Otherwise`, `BitPacked`, `ConstRef` and `AutoFree` are words of the language here. Where your code

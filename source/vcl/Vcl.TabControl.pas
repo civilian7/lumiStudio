@@ -29,6 +29,11 @@ type
   /// <summary>델파이 <c>Vcl.ComCtrls.TTabGetImageEvent</c> — 옮긴 코드가 이름으로 쓴다(<c>OnGetImageIndex</c>, 값만 보관).</summary>
   TTabGetImageEvent = procedure(Sender: TObject; TabIndex: Integer; var ImageIndex: Integer) of object;
 
+  TCustomTabControl = class;
+
+  /// <summary>탭 하나를 앱이 그린다(<see cref="TCustomTabControl.OwnerDraw"/>) — <c>Control.Canvas</c> 의 <c>Rect</c> 안에.</summary>
+  TDrawTabEvent = procedure(Control: TCustomTabControl; TabIndex: Integer; const Rect: TRect; Active: Boolean) of object;
+
   /// <summary>탭 하나. <c>TItem</c> 에서 캡션·아이콘·색·활성·태그를 물려받는다.</summary>
   /// <remarks>
   ///   주의: 탭 목록은 <c>TStrings</c> 가 아니라 항목 컬렉션이다 — 그래야 아이콘·비활성·닫기
@@ -102,6 +107,8 @@ type
     FRaggedRight: Boolean;
     FScrollOpposite: Boolean;
     FOnGetImageIndex: TTabGetImageEvent;
+    FOwnerDraw: Boolean;
+    FOnDrawTab: TDrawTabEvent;
 
     FOnChange: TNotifyEvent;
     FOnChanging: TTabChangingEvent;
@@ -110,6 +117,10 @@ type
     procedure SetShowFocusRect(AValue: Boolean);
     procedure SetTabHeight(AValue: Integer);
     procedure SetTabWidth(AValue: Integer);
+    procedure SetOwnerDraw(AValue: Boolean);
+    { the tabs the application draws, over the bar: with GDI, in the control's coordinates (not turned) }
+    procedure PaintOwnerTabs;
+    procedure CNDrawItem(var AMsg: TWMDrawItem); message CN_DRAWITEM;
 
     /// <summary>이 탭에 닫기 글리프가 붙는지(컨트롤 설정 <b>과</b> 탭 자신의 허용).</summary>
     function  TabHasClose(AIndex: Integer): Boolean;
@@ -180,6 +191,13 @@ type
     property ScrollOpposite: Boolean read FScrollOpposite write FScrollOpposite default False;
     /// <summary>값만 보관한다 — 탭의 그림은 항목의 <c>IconName</c> 이 정하고, 이 이벤트로 묻지 않는다.</summary>
     property OnGetImageIndex: TTabGetImageEvent read FOnGetImageIndex write FOnGetImageIndex;
+
+    /// <summary>탭을 앱이 그린다. <see cref="OnDrawTab"/> 이 탭마다 불린다.</summary>
+    /// <remarks>주의: 탭의 글·닫기 단추까지 모두 앱의 몫이다. 탭 줄이 세로여도 글자를 돌려 주지 않는다(델파이와 같다).</remarks>
+    property OwnerDraw: Boolean read FOwnerDraw write SetOwnerDraw default False;
+    property OnDrawTab: TDrawTabEvent read FOnDrawTab write FOnDrawTab;
+    /// <summary>탭 하나를 그린다. 기본은 <see cref="OnDrawTab"/> 을 부르고, 없으면 바탕만 칠한다.</summary>
+    procedure DrawTab(TabIndex: Integer; const Rect: TRect; Active: Boolean); virtual;
 
     /// <summary>포커스 표시를 다시 그리려고 가로챈다.</summary>
     procedure DoEnter; override;
@@ -311,6 +329,9 @@ type
 
   [ComponentPlatforms(pfidWindows)]
   TTabControl = class(TCustomTabControl)
+  published
+    property OwnerDraw;
+    property OnDrawTab;
   end;
 
 implementation
@@ -883,6 +904,60 @@ begin
       ACanvas.PopTransform;
     end;
   end;
+
+  if FOwnerDraw then
+  begin
+    PaintOwnerTabs;
+  end;
+end;
+
+procedure TCustomTabControl.SetOwnerDraw(AValue: Boolean);
+begin
+  if FOwnerDraw <> AValue then
+  begin
+    FOwnerDraw := AValue;
+    Invalidate;
+  end;
+end;
+
+procedure TCustomTabControl.PaintOwnerTabs;
+begin
+  for var I := 0 to FTabs.Count - 1 do
+  begin
+    var Item := Default(TDrawItemStruct);
+    Item.CtlType := ODT_TAB;
+    Item.itemID := I;
+    Item.itemAction := ODA_DRAWENTIRE;
+    Item.rcItem := TabRect(I);
+    if Item.rcItem.IsEmpty then
+      Continue;
+    if I = FTabIndex then
+      Item.itemState := ODS_SELECTED;
+    if not FTabs[I].Enabled then
+      Item.itemState := Item.itemState or ODS_DISABLED;
+
+    DrawGdiOnFrame(PaintTarget, Canvas, Item.rcItem, False, procedure
+      begin
+        Canvas.Font := Font;
+        Canvas.Font.Color := Theme('text');
+        Canvas.Brush.Color := Theme('tab.bar');
+        Canvas.FillRect(Item.rcItem);
+        Item.hDC := Canvas.Handle;
+        Perform(CN_DRAWITEM, 0, LPARAM(@Item));
+      end);
+  end;
+end;
+
+procedure TCustomTabControl.CNDrawItem(var AMsg: TWMDrawItem);
+begin
+  DrawTab(AMsg.DrawItemStruct^.itemID, AMsg.DrawItemStruct^.rcItem, AMsg.DrawItemStruct^.itemState and ODS_SELECTED <> 0);
+  AMsg.Result := 1;
+end;
+
+procedure TCustomTabControl.DrawTab(TabIndex: Integer; const Rect: TRect; Active: Boolean);
+begin
+  if Assigned(FOnDrawTab) then
+    FOnDrawTab(Self, TabIndex, Rect, Active);
 end;
 
 procedure TCustomTabControl.PaintTabBar(ACanvas: TD2DCanvas);
@@ -931,6 +1006,12 @@ begin
     if LTabRect.IsEmpty then
     begin
       { 숨은 탭. }
+      Continue;
+    end;
+
+    if FOwnerDraw then
+    begin
+      { PaintOwnerTabs 가 그린다. }
       Continue;
     end;
 

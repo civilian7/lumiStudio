@@ -154,6 +154,7 @@ const
   CN_SYSKEYDOWN = CN_BASE + WM_SYSKEYDOWN;
   CN_SYSCHAR = CN_BASE + WM_SYSCHAR;
   CN_NOTIFY = CN_BASE + WM_NOTIFY;
+  CN_DRAWITEM = CN_BASE + WM_DRAWITEM;
 
   { Delphi's mouse wheel step }
   WHEEL_DELTA = 120;
@@ -828,6 +829,17 @@ type
     Result: LRESULT;
   end;
 
+  { CM_CONTROLLISTCHANGE: Control is among the children now (Inserting), or no longer - then it may be half destroyed,
+    only to be compared }
+  TCMControlListChange = record
+    Msg: Cardinal;
+    MsgFiller: TDWordFiller;
+    Control: Vcl.Base.Controls.TControl;
+    Inserting: LongBool;
+    InsertingFiller: TDWordFiller;
+    Result: LRESULT;
+  end;
+
   TCMHintShowPause = record
     Msg: Cardinal;
     MsgFiller: TDWordFiller;
@@ -878,6 +890,8 @@ function KeysToShiftState(AKeys: Word): TShiftState;
 function KeyDataToShiftState(AKeyData: NativeInt): TShiftState;
 
 { a hint's parts: "short|long" (no bar: both are the whole) }
+{ the origin of DC moved by DX, DY: what is drawn next lands that much further }
+procedure MoveWindowOrg(DC: HDC; DX, DY: Integer);
 function GetShortHint(const Hint: string): string;
 function GetLongHint(const Hint: string): string;
 { CM_HINTSHOW answered for a part of a control (a bar's item, a status panel, a tab): the part's hint over the part's
@@ -1008,6 +1022,13 @@ end;
 class function TPadding.DefaultValue: Integer;
 begin
   Result := 0;
+end;
+
+procedure MoveWindowOrg(DC: HDC; DX, DY: Integer);
+begin
+  var Origin: TPoint;
+  if GetWindowOrgEx(DC, Origin) then
+    SetWindowOrgEx(DC, Origin.X - DX, Origin.Y - DY, nil);
 end;
 
 procedure TMargins.SetValue(AIndex, AValue: Integer);
