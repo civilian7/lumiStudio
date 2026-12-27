@@ -2663,6 +2663,7 @@ System.Services.SServicesStopTimeout=Service "%s": it did not finish stopping wi
 System.Services.SServicesStoppedOnStart=Service "%s": it stopped while starting: %s
 System.Speech.SSpeechFailed=The text cannot be read aloud. (%s)
 System.Speech.SSpeechMainThread=TSpeech.Instance can be used on the main thread only. Create a TSpeech of its own on another thread.
+System.Speech.SSpeechNoEngine=There is no speech engine of this name: %s
 System.Speech.SSpeechNoLanguage=This PC has no voice for the language: %s
 System.Speech.SSpeechNoVoice=No voice is installed on this PC.
 System.Speech.SSpeechSaveFailed=Cannot make the sound file: %s (%s)
