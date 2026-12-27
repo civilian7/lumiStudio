@@ -57,9 +57,10 @@ function PackageUnits(const ADpk: string): TStringArray;
 { a package source's required packages }
 function PackageRequires(const ADpk: string): TStringArray;
 
-{ The units AMain (a program, a package) names with their files ("X in 'below\X.pas'"): the files that are there. A path
-  is relative to the folder of AMain. }
-function NamedUnitFiles(const AMain: string): TArray<string>;
+{ The units AMain (a program, a package) and the units it uses name with their files ("X in 'below\X.pas'"): the files
+  that are there, AMain's own first. A path is relative to the folder of the source it is written in. AFolders: where
+  the units named without a file are looked for }
+function NamedUnitFiles(const AMain: string; const AFolders: TArray<string>): TArray<string>;
 
 { a path of a project file: relative to it, or to the platform's folder: $(LUMI)/tools/common }
 function PathOfProject(const APath, AProjectDir, APlatformDir: string): string;
@@ -87,7 +88,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  LumiProjectFile;
+  System.Generics.Collections, LumiProjectFile;
 {$ENDREGION}
 
 const
@@ -175,68 +176,142 @@ begin
   Result := PackageClause(ADpk, 'requires');
 end;
 
-function NamedUnitFiles(const AMain: string): TArray<string>;
+type
+  { a unit in a uses or contains clause; FileName: the file of "X in 'below\X.pas'", full, '' none or not there }
+  TUsedName = record
+    Name, FileName: string;
+  end;
+
+{ the units the source AFile uses, a package's contained ones too, up to the end of the implementation's uses }
+function UsedNames(const AFile: string): TArray<TUsedName>;
 begin
   Result := nil;
-  if not FileExists(AMain) then
-    Exit;
   var Source := autofree TStringList.Create;
-  Source.LoadFromFile(AMain);
+  Source.LoadFromFile(AFile);
   var Text := Source.Text;
-  var Folder := ExtractFilePath(ExpandFileName(AMain));
+  var Count := Length(Text);
+  var Folder := ExtractFilePath(ExpandFileName(AFile));
   { inside "uses" or "contains", up to its ';' }
   var InClause := False;
+  var InImplementation := False;
   var Word := '';
   var I := 1;
-  while I <= Length(Text) do
+  while I <= Count do
   begin
     var Letter := Text[I];
     if CharInSet(Letter, ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']) or (Letter > #127) then
     begin
       var Start := I;
-      while (I <= Length(Text)) and (CharInSet(Text[I], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']) or (Text[I] > #127)) do
+      while (I <= Count) and (CharInSet(Text[I], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']) or (Text[I] > #127)) do
         Inc(I);
       Word := Copy(Text, Start, I - Start);
-      InClause := InClause or SameText(Word, 'uses') or SameText(Word, 'contains');
+      if InClause then
+      begin
+        if not SameText(Word, 'in') then
+        begin
+          var Used := Default(TUsedName);
+          Used.Name := Word;
+          Result := Result + [Used];
+        end;
+      end
+      else if SameText(Word, 'uses') or SameText(Word, 'contains') then
+        InClause := True
+      else if InImplementation then
+        Exit
+      else
+        InImplementation := SameText(Word, 'implementation');
       Continue;
     end;
+    var Next := if I < Count then Text[I + 1] else #0;
     if Letter = '{' then
-      while (I <= Length(Text)) and (Text[I] <> '}') do
+      while (I <= Count) and (Text[I] <> '}') do
         Inc(I)
-    else if Copy(Text, I, 2) = '(*' then
+    else if (Letter = '(') and (Next = '*') then
     begin
       Inc(I, 2);
-      while (I < Length(Text)) and (Copy(Text, I, 2) <> '*)') do
+      while (I < Count) and not ((Text[I] = '*') and (Text[I + 1] = ')')) do
         Inc(I);
       Inc(I);
     end
-    else if Copy(Text, I, 2) = '//' then
-      while (I <= Length(Text)) and not CharInSet(Text[I], [#10, #13]) do
+    else if (Letter = '/') and (Next = '/') then
+      while (I <= Count) and not CharInSet(Text[I], [#10, #13]) do
         Inc(I)
     else if Letter = #39 then
     begin
       var Start := I + 1;
       Inc(I);
-      while (I <= Length(Text)) and (Text[I] <> #39) do
+      while (I <= Count) and (Text[I] <> #39) do
         Inc(I);
-      if InClause and SameText(Word, 'in') then
+      if InClause and SameText(Word, 'in') and (Result <> nil) then
       begin
         var Named := Copy(Text, Start, I - Start).Replace('/', '\');
         if ExtractFileDrive(Named) = '' then
           Named := Folder + Named;
         Named := ExpandFileName(Named);
         if FileExists(Named) then
-          Result := Result + [Named];
+          Result[High(Result)].FileName := Named;
       end;
       Word := '';
     end
     else if Letter > ' ' then
     begin
       if Letter = ';' then
+      begin
+        { the implementation has one uses clause, and it comes first }
+        if InClause and InImplementation then
+          Exit;
         InClause := False;
+      end;
       Word := '';
     end;
     Inc(I);
+  end;
+end;
+
+function NamedUnitFiles(const AMain: string; const AFolders: TArray<string>): TArray<string>;
+begin
+  Result := nil;
+  if not FileExists(AMain) then
+    Exit;
+  var Sources: TArray<string> := [ExpandFileName(AMain)];
+  { the units named without a file and not found yet, and every name and file seen }
+  var Plain := autofree TStringList.Create;
+  var Seen := autofree TDictionary<string, Boolean>.Create;
+  Seen.Add(LowerCase(Sources[0]), True);
+  var Folders: TArray<string> := [ExtractFilePath(Sources[0])] + AFolders;
+  var Next := 0;
+  while Next < Length(Sources) do
+  begin
+    for var Used in UsedNames(Sources[Next]) do
+      if Used.FileName = '' then
+      begin
+        if Seen.TryAdd('unit ' + LowerCase(Used.Name), True) then
+          Plain.Add(Used.Name);
+      end
+      else if Seen.TryAdd(LowerCase(Used.FileName), True) then
+      begin
+        Result := Result + [Used.FileName];
+        Sources := Sources + [Used.FileName];
+      end;
+    Inc(Next);
+    if Next < Length(Sources) then
+      Continue;
+
+    { the ones of the search path: they name files of their own }
+    for var Named in Result do
+      if Seen.TryAdd('folder ' + LowerCase(ExtractFilePath(Named)), True) then
+        Folders := Folders + [ExtractFilePath(Named)];
+    for var I := Plain.Count - 1 downto 0 do
+      for var Folder in Folders do
+      begin
+        var FileName := ExpandFileName(IncludeTrailingPathDelimiter(Folder) + Plain[I] + '.pas');
+        if not FileExists(FileName) then
+          Continue;
+        if Seen.TryAdd(LowerCase(FileName), True) then
+          Sources := Sources + [FileName];
+        Plain.Delete(I);
+        Break;
+      end;
   end;
 end;
 
