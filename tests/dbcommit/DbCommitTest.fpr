@@ -256,6 +256,37 @@ begin
     AName + ', ApplyUpdates in a transaction: saved with it', Error + ' / ' + AServer.Saved);
 end;
 
+{ PostgreSQL reads a name without quotes in small letters; TableName and the field names are read so when there is no such name }
+procedure CheckStoredNames(AServer: TTransactionServer; ADatabase: TDatabase);
+begin
+  AServer.Tables := ['Kept', 'goods'];
+  for var Name in ['GOODS', 'Kept', 'goods'] do
+  begin
+    var Rows := autofree TMemoryDataSet.Create(nil);
+    Rows.AddField('NAME', ftString, 20);
+    Rows.Open;
+    Rows.AppendRecord(['pen']);
+    var Query := autofree TQuery.Create(nil);
+    Query.Database := ADatabase;
+    Query.TableName := Name;
+    Query.KeyFields := 'NAME';
+    AServer.Forget;
+    ADatabase.StartTransaction;
+    var Told := '';
+    try
+      Query.ApplyDelta(Rows);
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Told := Told + CommitAsProgramsDo(ADatabase);
+    var Stored := if Name = 'Kept' then 'Kept' else 'goods';
+    Check((Told = '') and AServer.Seen.Contains('INSERT INTO "' + Stored + '" ("name")'), 'PostgreSQL: the table and column of ' + Name,
+      Told + ' / ' + AServer.Seen);
+  end;
+  AServer.Tables := nil;
+end;
+
 { a failure that ends the statement only }
 procedure CheckKept(AServer: TTransactionServer; ADatabase: TDatabase; const AName, AFailing: string);
 begin
@@ -1339,6 +1370,7 @@ begin
       CheckLost(Server, Database, 'PostgreSQL', 'update broken', 'invalid input syntax');
       CheckUnread(Server, Database, 'PostgreSQL', 'update broken', 'invalid input syntax');
       CheckApplyInTransaction(Server, Database, 'PostgreSQL', 'delete broken', 'invalid input syntax', False);
+      CheckStoredNames(Server, Database);
 
       Server.Forget;
       Database.StartTransaction;

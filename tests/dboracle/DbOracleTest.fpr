@@ -12,6 +12,7 @@ uses
   System.Classes,
   System.Diagnostics,
   Data.DB,
+  Data.MemoryDataSet,
   Data.Sql.Components,
   Data.Sql.Oracle.Database,
   Data.Sql.QueryResult,
@@ -355,6 +356,94 @@ begin
   Database.RaiseOnDecimalLoss := False;
 end;
 
+{ a table and its columns by the names an SQL statement may give them }
+procedure CheckNames;
+
+  function Got(const APart: string): Boolean;
+  begin
+    Result := Statements.Contains(APart);
+  end;
+
+  procedure CheckTable(const AName, AWritten, AStored: string; AAsks: Boolean);
+  begin
+    Statements := '';
+    var Table := autofree TTable.Create(nil);
+    Table.Database := Database;
+    Table.TableName := AWritten;
+    Table.KeyFields := 'id';
+    var Told := '';
+    try
+      Table.Open;
+      Check(Got('SELECT * FROM "' + AStored + '"') and (Got('ALL_OBJECTS') = AAsks), AName + ' is opened', Statements);
+      Statements := '';
+      Table.Edit;
+      Table.FieldByName('name').AsString := 'pen';
+      Table.Post;
+      Check(Got('UPDATE "' + AStored + '" SET "NAME" = ') and Got(' WHERE "ID" = ') and not Got('ALL_OBJECTS'), AName + ' is saved', Statements);
+      Statements := '';
+      Table.RefreshRecord;
+      Check(Got('SELECT * FROM "' + AStored + '" WHERE "ID" = '), AName + ': a row is read again', Statements);
+      Statements := '';
+      Table.Delete;
+      Check(Got('DELETE FROM "' + AStored + '" WHERE "ID" = '), AName + ': a row is deleted', Statements);
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Check(Told = '', AName + ': no error', Told + ' / ' + Statements);
+  end;
+
+begin
+  Renew;
+  TableColumns := ['ID', 'NAME', 'Mixed'];
+  Objects := ['PAY'];
+  CheckTable('PAY as pay', 'pay', 'PAY', True);
+  CheckTable('PAY as PAY', 'PAY', 'PAY', False);
+  Objects := ['PAY', 'pay', 'My Pay'];
+  CheckTable('a table made as "pay"', 'pay', 'pay', True);
+  CheckTable('a table made as "My Pay"', 'My Pay', 'My Pay', False);
+
+  { the changes of a memory data set, whose fields are named as in the program }
+  Objects := nil;
+  Statements := '';
+  var Rows := autofree TMemoryDataSet.Create(nil);
+  Rows.AddField('id', ftInteger);
+  Rows.AddField('name', ftString, 20);
+  Rows.AddField('mixed', ftInteger);
+  Rows.Open;
+  Rows.AppendRecord([1, 'pen', 5]);
+  Rows.MergeChangeLog;
+  Rows.Edit;
+  Rows.Fields[1].AsString := 'cup';
+  Rows.Fields[2].AsInteger := 6;
+  Rows.Post;
+  Rows.AppendRecord([2, 'hat', 7]);
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := Database;
+  Query.TableName := 'pay';
+  Query.KeyFields := 'id';
+  var Told := '';
+  try
+    Query.ApplyDelta(Rows);
+  except
+    { the stand-in has no row for the question what is in the database now }
+    on E: Exception do
+      Told := E.Message;
+  end;
+  Check(Got('SELECT "NAME", "Mixed" FROM "PAY" WHERE "ID" = '), 'and the question for the values before', Told + ' / ' + Statements);
+  Rows.UpdateMode := upWhereKeyOnly;
+  Statements := '';
+  Told := '';
+  try
+    Query.ApplyDelta(Rows);
+  except
+    on E: Exception do
+      Told := E.Message;
+  end;
+  Check((Told = '') and Got('UPDATE "PAY" SET "NAME" = ') and Got(', "Mixed" = ') and Got(' WHERE "ID" = ') and
+    Got('INSERT INTO "PAY" ("ID", "NAME", "Mixed") VALUES'), 'the fields of a memory data set find their columns', Told + ' / ' + Statements);
+end;
+
 begin
   var Without := InstallStandIn;
   Check(not Without.Contains('lumioracle'), 'the stand-in is in place', Without);
@@ -368,6 +457,7 @@ begin
     CheckEnds;
     CheckKeys;
     CheckRounded;
+    CheckNames;
   finally
     Database.Free;
   end;

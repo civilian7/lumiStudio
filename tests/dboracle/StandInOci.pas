@@ -13,6 +13,8 @@ unit StandInOci;
     select slow N        the server takes 20 ms for a row
     select stuck N       the server takes 5 seconds for a row
     select endless       rows without an end, 1 ms each
+    select count(*) from all_objects       1 for a name in Objects
+    select * from "..   the columns in TableColumns and one row, or none "where 1 = 0"
     select rounded N     a number(5,-2)
     select dbms_lob.getlength or .substr, and      by the first letters of the rowid: GOOD has 40,000 bytes, HALF gives half
     select "column" (a text when it is "WORDS")    of them only, NONE is null, HUGE has 300 MB, BADR is no rowid for the
@@ -34,6 +36,11 @@ var
   MostRows: Integer;
   /// <summary>The memory limit the last statement had for rows read ahead, in bytes; 0: none.</summary>
   MemoryLimit: Integer;
+  { the tables there are, and the columns of each }
+  Objects: TArray<string>;
+  TableColumns: TArray<string>;
+  { the statements the server got, a line each }
+  Statements: string;
 
 implementation
 
@@ -86,6 +93,10 @@ type
     PartGiven: Integer;
     { of the dictionary: what is asked for }
     Names: TArray<string>;
+    { the names of the columns; none: C1, C2.. }
+    ColumnNames: TArray<string>;
+    { the answer of a count; -1: no count }
+    Counted: Integer;
     Places: TArray<TAskPlace>;
     Contexts: TArray<Pointer>;
     { the error of the statement; 0: none }
@@ -246,12 +257,35 @@ begin
   var Words := AStatement.Text.Trim.ToLower.Split([' ']);
   AStatement.IsSelect := Words[0] = 'select';
   AStatement.Ahead := 1;
+  AStatement.Counted := -1;
   AStatement.RowBytes := 20;
   if not AStatement.IsSelect then
     Exit;
 
   AStatement.Types := [NumberType, TextType];
   AStatement.RowCount := 300;
+  if AStatement.Text.Contains('FROM ALL_OBJECTS') then
+  begin
+    AStatement.Types := [NumberType];
+    AStatement.RowCount := 1;
+    AStatement.Counted := 0;
+    for var Known in Objects do
+      if AStatement.Text.Contains('OBJECT_NAME = ''' + Known + '''') then
+        AStatement.Counted := 1;
+    Exit;
+  end;
+  { a name cannot begin with _ and a star stands alone }
+  if AStatement.Text.StartsWith('SELECT *, ROWID AS _rowid_') then
+    AStatement.ErrorNumber := 911;
+  if AStatement.Text.StartsWith('SELECT * FROM "') then
+  begin
+    AStatement.ColumnNames := TableColumns;
+    SetLength(AStatement.Types, Length(TableColumns));
+    for var I := 0 to High(TableColumns) do
+      AStatement.Types[I] := TextType;
+    AStatement.RowCount := if AStatement.Text.Contains('WHERE 1 = 0') then 0 else 1;
+    Exit;
+  end;
   if AStatement.Text.Contains('FROM ALL_TAB_COLS') or AStatement.Text.Contains('FROM ALL_CONS_COLUMNS') then
   begin
     AStatement.Names := AStatement.Text.Substring(7, AStatement.Text.IndexOf(' FROM ') - 7).Split([', ']);
@@ -315,6 +349,7 @@ end;
 function OCIStmtExecute(AService: Pointer; AStatement: TOciStatement; AError: Pointer; ACount, AOffset: Cardinal;
   AIn, AOut: Pointer; AMode: Cardinal): Integer;
 begin
+  Statements := Statements + AStatement.Text + sLineBreak;
   AStatement.Given := 0;
   AStatement.Sent := 0;
   if AStatement.IsSelect then
@@ -324,13 +359,13 @@ begin
   end;
   Call(0, Result);
   if (Result = Done) and (AStatement.ErrorNumber <> 0) then
-    Result := Fail(AStatement.ErrorNumber, if AStatement.ErrorNumber = 1410 then 'invalid ROWID' else 'PL/SQL: numeric or value error: raw variable length too long');
+    Result := Fail(AStatement.ErrorNumber, if AStatement.ErrorNumber = 1410 then 'invalid ROWID' else if AStatement.ErrorNumber = 911 then 'invalid character' else 'PL/SQL: numeric or value error: raw variable length too long');
 end;
 
 function OCIParamGet(AStatement: TOciStatement; AType: Cardinal; AError: Pointer; out AColumn: Pointer; APosition: Cardinal): Integer;
 begin
   var Column := TOciColumn.Create;
-  Column.Name := 'C' + IntToStr(APosition);
+  Column.Name := if AStatement.ColumnNames <> nil then AStatement.ColumnNames[APosition - 1] else 'C' + IntToStr(APosition);
   Column.OciType := AStatement.Types[APosition - 1];
   if AStatement.Text.StartsWith('select rounded') then
   begin
@@ -484,7 +519,7 @@ begin
         end;
     else
       var Value := UnicodeString(if AStatement.Names <> nil then DictionaryValue(AStatement, AStatement.Names[I]) else
-        IntToStr(if AStatement.PartSize > 0 then AStatement.PartSize else AStatement.Given + 1));
+        IntToStr(if AStatement.Counted >= 0 then AStatement.Counted else if AStatement.PartSize > 0 then AStatement.PartSize else AStatement.Given + 1));
       Move(PWideChar(Value)^, AStatement.Buffers[I]^, (Length(Value) + 1) * SizeOf(WideChar));
       AStatement.Indicators[I]^ := if (AStatement.PartSize < 0) or (Value = '') then -1 else 0;
     end;
@@ -528,7 +563,7 @@ begin
     'OCIServerVersion': Result := @OCIServerVersion;
     'OCIServerAttach', 'OCISessionBegin', 'OCISessionEnd', 'OCIPing', 'OCITransCommit', 'OCITransRollback':
       Result := @Answered;
-    'OCIServerDetach', 'OCIReset': Result := @Accepted;
+    'OCIServerDetach', 'OCIReset', 'OCIBindByPos': Result := @Accepted;
     'OCIAttrSet': Result := @OCIAttrSet;
     'OCIAttrGet': Result := @OCIAttrGet;
     'OCIStmtPrepare': Result := @OCIStmtPrepare;

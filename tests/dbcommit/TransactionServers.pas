@@ -689,6 +689,18 @@ begin
     Exit(PostgresNames(Alike));
   end
   else
+  if Text.StartsWith('SELECT COUNT(*)') and Text.Contains('PG_TABLE_IS_VISIBLE') then
+  begin
+    var Count := 0;
+    for var Known in FServer.Tables do
+      if ASql.Contains('''' + Known + '''') then
+        Inc(Count);
+    Exit(PostgresNames([IntToStr(Count)]));
+  end
+  else
+  if Text.StartsWith('SELECT * FROM "') and Text.EndsWith('WHERE 1 = 0') then
+    Exit(PostgresRows([25], nil, 'name'))
+  else
   if Text.Contains('AS TYPE') and Text.Contains('FROM PG_CLASS C') and (FServer.Tables <> nil) then
     Exit(PostgresNames(FServer.Tables))
   else

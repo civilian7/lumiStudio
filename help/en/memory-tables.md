@@ -45,6 +45,8 @@ begin
 end;
 ```
 
+On Oracle and PostgreSQL too, write `TableName` and the field names as you would in SQL: `goods` is read as `GOODS` on Oracle. A table made in double quotes, such as `"Goods"`, is written in exactly those letters; when there is a table of that very name, it comes first.
+
 ## Rows that somebody else changed first
 
 So that a row changed by somebody else since you read it is not overwritten, its values in the database are read before the save and compared with the old ones. If they differ, an `EUpdateConflict` names the field and both values, and nothing is saved. `UpdateMode` of the `TMemTable` says what is compared.

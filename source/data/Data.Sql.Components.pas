@@ -691,6 +691,11 @@ type
     FConnection: TDatabase;
     // 마지막 조회가 준 열 가운데 소수 자리를 아는 것. 필드가 만들어진 뒤 ColumnDecimals 로 옮긴다.
     FDecimalColumns: TArray<TColumnDecimals>;
+    // 저장할 테이블과 열의 데이터베이스에서의 이름. FNamesKey 는 이것을 알아본 연결과 TableName.
+    FNamesKey: string;
+    FStoredTable: string;
+    FStoredColumns: TArray<string>;
+    FColumnsRead: Boolean;
     FMasterSource: TDataSource;
     FMasterKey: string;          // 지금 행들을 읽을 때 마스터에서 가져온 값. 비면 마스터에 매이지 않았다
     FMasterKeyChanged: Boolean;  // 보내지 않은 변경 때문에 마스터를 따라가지 못했다 — 보내거나 버리면 읽는다
@@ -819,14 +824,20 @@ type
     function  CopyRowValues(const ARow: TMemoryRow): TArray<Variant>;
     // KeyFields(쉼표/세미콜론 구분)를 Trim 한 이름 배열로 파싱한다. ExecuteOneDelta WHERE 절용.
     function  ParseKeyFields: TArray<string>;
+    // TableName 과 필드 이름을 데이터베이스에 있는 이름으로 바꿔 인용한다. Oracle 과 PostgreSQL 은 따옴표로 묶은 이름의
+    //   대소문자를 가리므로 적은 그대로를 묶으면 SQL 에서는 되던 'goods' 가 Oracle 에서 없는 테이블이 된다.
+    procedure CheckNamesKey(ADialect: ISQLDialect);
+    function  SavedColumnName(AConn: IDatabaseConnection; ADialect: ISQLDialect; const AName: string): string;
+    function  SavedColumn(AConn: IDatabaseConnection; ADialect: ISQLDialect; const AName: string): string;
+    // 프로그램의 트랜잭션 안에서 저장할 때의 savepoint
+    function  OpenDeltaPoint(const AConn: IDatabaseConnection): Boolean;
+    procedure ReleaseDeltaPoint(const AConn: IDatabaseConnection);
+    procedure UndoToDeltaPoint(const AConn: IDatabaseConnection);
     // ApplyUpdates/ApplyDelta 공용 본체. 델타 배열을 (자체 소유 시) 트랜잭션으로 감싸 DB 에
     //   반영하고 reconcile 액션(raSkip/Abort/Retry/Cancel/Refresh)을 처리한다. 반환값 = 오류
     //   건수. raAbort/치명 예외 시 다시 던진다. Merge/Refresh 후처리는 호출자가 담당한다.
     //   AAllowLocalRevert=True 면 raCancel 시 자기 로컬 편집을 원복(ApplyUpdates 경로).
     //   ADone 은 델타마다 어떻게 됐는지 — 롤백했으면 모두 doFailed. ADelta 는 ASource 의 것이다.
-    function  OpenDeltaPoint(const AConn: IDatabaseConnection): Boolean;
-    procedure ReleaseDeltaPoint(const AConn: IDatabaseConnection);
-    procedure UndoToDeltaPoint(const AConn: IDatabaseConnection);
     function  ApplyDeltaRecords(ASource: TCustomMemoryDataSet; const ADelta: TDeltaRecords; AMaxErrors: Integer;
       out ADone: TArray<TDeltaDone>): Integer;
     // 델타의 필드 타입 — 이 쿼리의 필드, 없으면 델타를 준 데이터셋의 것(쿼리는 닫혀 있어도 된다)
@@ -834,7 +845,7 @@ type
     // 값 하나를 그 타입의 파라미터로
     function  DeltaParam(const AName: string; const AValue: Variant; AType: TFieldType): TParamValue;
     // 키로 행을 찾는 WHERE 절. 키 필드가 델타에 없으면 예외.
-    function  DeltaKeyWhere(ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AValues: TArray<Variant>;
+    function  DeltaKeyWhere(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AValues: TArray<Variant>;
       const AKeyFields: TArray<string>; out AParams: TArray<TParamValue>): string;
     // 오류 글에 쓸 키 — 'id=7'
     function  DeltaKeyText(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>): string;
@@ -886,6 +897,14 @@ type
   protected
     /// <summary>실패한 문장이 트랜잭션 전체를 깨는 엔진인지(PostgreSQL): 건너뛸 수 있는 반영은 행마다 savepoint 로 감싼다.</summary>
     function  GuardsDeltaRows: Boolean; virtual;
+
+    /// <summary>
+    ///   인용한 <c>TableName</c>. Oracle 과 PostgreSQL 에서는 적은 그대로의 이름이 있으면 그것, 없으면 SQL 에 따옴표 없이
+    ///   쓴 것처럼 읽은 이름(Oracle 은 대문자, PostgreSQL 은 소문자)입니다. 한 번 알아본 것을 기억합니다.
+    /// </summary>
+    function  SavedTable(AConn: IDatabaseConnection; ADialect: ISQLDialect): string;
+    /// <summary><c>SavedTable</c> 이 기억한 이름을 버립니다.</summary>
+    procedure ForgetStoredNames;
 
     /// <summary>
     ///   즉시 모드 write-through 훅. 엔진이 행을 변형하기 직전에 호출되며, 대응 델타를
@@ -3045,7 +3064,8 @@ begin
   { the statement in the open database's own quoting: the same component on any DBMS }
   if Database <> nil then
   begin
-    SQL.Text := 'SELECT * FROM ' + Database.Lease.Provider.Dialect.QuoteIdentifier(TableName);
+    ForgetStoredNames;
+    SQL.Text := 'SELECT * FROM ' + SavedTable(Database.Connection, Database.Lease.Provider.Dialect);
   end;
 
   inherited;
@@ -4667,11 +4687,11 @@ begin
             end;
 
             CheckSavedNumber(LName, ADelta.CurrentValues[I]);
-            LCols := LCols + ADialect.QuoteIdentifier(LName);
+            LCols := LCols + SavedColumn(AConn, ADialect, LName);
             LVals := LVals + AddParam(ADelta.CurrentValues[I], FieldTypeOf(LName));
           end;
 
-          LSQL := Format('INSERT INTO %s (%s) VALUES (%s)', [ADialect.QuoteIdentifier(FTableName), LCols, LVals]);
+          LSQL := Format('INSERT INTO %s (%s) VALUES (%s)', [SavedTable(AConn, ADialect), LCols, LVals]);
 
           // 회수 대상 생성키가 있고 방언이 RETURNING 을 지원(Oracle)하면 INSERT 뒤에 붙여
           //   ExecuteBound + OUT 파라미터('ret_key' — dialect 와 이름 고정 계약)로 INSERT 와
@@ -4680,7 +4700,7 @@ begin
           if LRetKeyIdx >= 0 then
           begin
             GeneratedKind := ParamKindOfFieldType(FieldTypeOf(ADelta.FieldNames[LRetKeyIdx]));
-            var LReturningClause := ADialect.BuildInsertReturning(FTableName, ADelta.FieldNames[LRetKeyIdx]);
+            var LReturningClause := ADialect.BuildInsertReturning(FTableName, SavedColumnName(AConn, ADialect, ADelta.FieldNames[LRetKeyIdx]));
             if LReturningClause <> '' then
             begin
               LSQL := LSQL + LReturningClause;
@@ -4728,7 +4748,7 @@ begin
             end;
 
             CheckSavedNumber(LName, ADelta.CurrentValues[I]);
-            LSetPart := LSetPart + ADialect.QuoteIdentifier(LName)
+            LSetPart := LSetPart + SavedColumn(AConn, ADialect, LName)
               + ' = ' + AddParam(ADelta.CurrentValues[I], FieldTypeOf(LName));
           end;
 
@@ -4745,7 +4765,7 @@ begin
               LWherePart := LWherePart + ' AND ';
             end;
 
-            LWherePart := LWherePart + ADialect.QuoteIdentifier(LName)
+            LWherePart := LWherePart + SavedColumn(AConn, ADialect, LName)
               + ' = ' + AddParam(ADelta.OriginalValues[I], FieldTypeOf(LName));
           end;
 
@@ -4757,7 +4777,7 @@ begin
           RequireKeys;
 
           LSQL := Format('UPDATE %s SET %s WHERE %s',
-            [ADialect.QuoteIdentifier(FTableName), LSetPart, LWherePart]);
+            [SavedTable(AConn, ADialect), LSetPart, LWherePart]);
         end;
       susDeleted:
         begin
@@ -4775,14 +4795,14 @@ begin
               LWherePart := LWherePart + ' AND ';
             end;
 
-            LWherePart := LWherePart + ADialect.QuoteIdentifier(LName)
+            LWherePart := LWherePart + SavedColumn(AConn, ADialect, LName)
               + ' = ' + AddParam(ADelta.OriginalValues[I], FieldTypeOf(LName));
           end;
 
           RequireKeys;
 
           LSQL := Format('DELETE FROM %s WHERE %s',
-            [ADialect.QuoteIdentifier(FTableName), LWherePart]);
+            [SavedTable(AConn, ADialect), LWherePart]);
         end;
     end;
   end;
@@ -4960,7 +4980,134 @@ begin
   Result := -1;
 end;
 
-function TCustomQuery.DeltaKeyWhere(ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AValues: TArray<Variant>;
+{ 따옴표 없이 쓴 이름을 그 데이터베이스가 바꿔 읽는 이름. 따옴표 없이는 쓸 수 없는 이름과 대소문자를 바꾸지 않는
+  데이터베이스에서는 그대로. }
+function FoldedName(ADialect: ISQLDialect; const AName: string): string;
+begin
+  var LIsOracle := ADialect.DialectName = 'oracle';
+  if (AName = '') or not (LIsOracle or (ADialect.DialectName = 'postgresql')) then
+  begin
+    Exit(AName);
+  end;
+
+  for var I := 1 to Length(AName) do
+  begin
+    var LFits := CharInSet(AName[I], ['A'..'Z', 'a'..'z', '_']) or (AName[I] > #127) or
+      ((I > 1) and CharInSet(AName[I], ['0'..'9', '$', '#']));
+    if not LFits then
+    begin
+      Exit(AName);
+    end;
+  end;
+
+  Result := if LIsOracle then UpperCase(AName) else LowerCase(AName);
+end;
+
+procedure TCustomQuery.ForgetStoredNames;
+begin
+  FNamesKey := '';
+end;
+
+procedure TCustomQuery.CheckNamesKey(ADialect: ISQLDialect);
+begin
+  var LKey := ADialect.DialectName + #1 + (if FConnection <> nil then FConnection.ConnectionURI else '') + #1 + FTableName;
+  if LKey <> FNamesKey then
+  begin
+    FNamesKey := LKey;
+    FStoredTable := '';
+    FStoredColumns := nil;
+    FColumnsRead := False;
+  end;
+end;
+
+function TCustomQuery.SavedTable(AConn: IDatabaseConnection; ADialect: ISQLDialect): string;
+begin
+  CheckNamesKey(ADialect);
+  if FStoredTable = '' then
+  begin
+    var LName := FTableName;
+    var LFolded := FoldedName(ADialect, FTableName);
+    if LFolded <> LName then
+    begin
+      // 적은 그대로 만든 테이블이 있으면 그것이다. 없을 때만 SQL 에 따옴표 없이 쓴 것처럼 읽는다.
+      //   없는 테이블을 바로 읽어 보면 PostgreSQL 의 트랜잭션이 깨지므로 카탈로그에 묻는다.
+      var LAsk := if ADialect.DialectName = 'oracle' then
+        'SELECT COUNT(*) FROM ALL_OBJECTS WHERE OBJECT_NAME = ' + ADialect.QuoteLiteral(LName) +
+        ' AND OBJECT_TYPE IN (''TABLE'', ''VIEW'', ''MATERIALIZED VIEW'', ''SYNONYM'')' +
+        ' AND OWNER IN (SYS_CONTEXT(''USERENV'', ''CURRENT_SCHEMA''), ''PUBLIC'')'
+      else
+        'SELECT COUNT(*) FROM pg_catalog.pg_class c WHERE c.relname = ' + ADialect.QuoteLiteral(LName) +
+        ' AND c.relkind IN (''r'', ''p'', ''v'', ''m'', ''f'') AND pg_catalog.pg_table_is_visible(c.oid)';
+      var LFound := autofree AConn.QueryResult(LAsk);
+      if (LFound = nil) or not LFound.Success then
+      begin
+        raise EDatabaseError.Create(SRes(@SApplyUpdatesDeltaExecFailed, [if LFound <> nil then LFound.ErrorMessage else '']));
+      end;
+
+      if (LFound.RowCount = 0) or (LFound.Rows[0][0] = '0') then
+      begin
+        LName := LFolded;
+      end;
+    end;
+    FStoredTable := LName;
+  end;
+
+  Result := ADialect.QuoteIdentifier(FStoredTable);
+end;
+
+function TCustomQuery.SavedColumnName(AConn: IDatabaseConnection; ADialect: ISQLDialect; const AName: string): string;
+
+  function FindIn(const ANames: TArray<string>; const AWanted: string; AIgnoreCase: Boolean; out AFound: string): Boolean;
+  begin
+    for var LName in ANames do
+    begin
+      if (LName = AWanted) or (AIgnoreCase and SameText(LName, AWanted)) then
+      begin
+        AFound := LName;
+        Exit(True);
+      end;
+    end;
+
+    Result := False;
+  end;
+
+begin
+  var LFolded := FoldedName(ADialect, AName);
+  if LFolded = AName then
+  begin
+    Exit(AName);
+  end;
+
+  // 이름이 대문자와 소문자로 섞여 있으면 열의 이름을 읽어 본다: 그대로, SQL 에 쓴 것처럼, 대소문자만 다른 것 순으로.
+  var LTable := SavedTable(AConn, ADialect);
+  if not FColumnsRead then
+  begin
+    var LEmpty := autofree AConn.QueryResult('SELECT * FROM ' + LTable + ' WHERE 1 = 0');
+    if (LEmpty = nil) or not LEmpty.Success then
+    begin
+      raise EDatabaseError.Create(SRes(@SApplyUpdatesDeltaExecFailed, [if LEmpty <> nil then LEmpty.ErrorMessage else '']));
+    end;
+
+    for var LColumn in LEmpty.Columns do
+    begin
+      FStoredColumns := FStoredColumns + [LColumn.Name];
+    end;
+    FColumnsRead := True;
+  end;
+
+  if not FindIn(FStoredColumns, AName, False, Result) and not FindIn(FStoredColumns, LFolded, False, Result) and
+    not FindIn(FStoredColumns, AName, True, Result) then
+  begin
+    Result := AName;
+  end;
+end;
+
+function TCustomQuery.SavedColumn(AConn: IDatabaseConnection; ADialect: ISQLDialect; const AName: string): string;
+begin
+  Result := ADialect.QuoteIdentifier(SavedColumnName(AConn, ADialect, AName));
+end;
+
+function TCustomQuery.DeltaKeyWhere(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AValues: TArray<Variant>;
   const AKeyFields: TArray<string>; out AParams: TArray<TParamValue>): string;
 begin
   Result := '';
@@ -4980,7 +5127,7 @@ begin
 
     var LName := 'k' + IntToStr(Length(AParams));
     AParams := AParams + [DeltaParam(LName, AValues[LIndex], DeltaFieldType(LKey))];
-    Result := Result + (if Result <> '' then ' AND ' else '') + ADialect.QuoteIdentifier(ADelta.FieldNames[LIndex]) + ' = :' + LName;
+    Result := Result + (if Result <> '' then ' AND ' else '') + SavedColumn(AConn, ADialect, ADelta.FieldNames[LIndex]) + ' = :' + LName;
   end;
 
   if Result = '' then
@@ -5111,15 +5258,15 @@ begin
   var LColumns := '';
   for var LIndex in LLook do
   begin
-    LColumns := LColumns + (if LColumns <> '' then ', ' else '') + ADialect.QuoteIdentifier(ADelta.FieldNames[LIndex]);
+    LColumns := LColumns + (if LColumns <> '' then ', ' else '') + SavedColumn(AConn, ADialect, ADelta.FieldNames[LIndex]);
   end;
 
   // 견준 뒤 고칠 때까지 다른 사람이 손대지 못하게 그 행을 잡는다. SQLite 는 읽은 뒤에 남이 고치면 쓰기가 실패한다.
   var LParams: TArray<TParamValue>;
-  var LWhere := DeltaKeyWhere(ADialect, ADelta, ADelta.OriginalValues, AKeyFields, LParams);
+  var LWhere := DeltaKeyWhere(AConn, ADialect, ADelta, ADelta.OriginalValues, AKeyFields, LParams);
   var LHint := if MatchText(ADialect.DialectName, ['mssql', 'sqlserver']) then ' WITH (UPDLOCK, ROWLOCK)' else '';
   var LLock := if MatchText(ADialect.DialectName, ['postgresql', 'mysql', 'mariadb', 'oracle']) then ' FOR UPDATE' else '';
-  var LSQL := 'SELECT ' + LColumns + ' FROM ' + ADialect.QuoteIdentifier(FTableName) + LHint + ' WHERE ' + LWhere + LLock;
+  var LSQL := 'SELECT ' + LColumns + ' FROM ' + SavedTable(AConn, ADialect) + LHint + ' WHERE ' + LWhere + LLock;
 
   var LQR: TQueryResult := nil;
   BeginFullBlobs;
@@ -5161,8 +5308,8 @@ procedure TCustomQuery.CheckRowExists(AConn: IDatabaseConnection; ADialect: ISQL
 begin
   // 고쳐졌으면 새 키의 행이 있다
   var LParams: TArray<TParamValue>;
-  var LWhere := DeltaKeyWhere(ADialect, ADelta, ADelta.CurrentValues, AKeyFields, LParams);
-  var LQR := AConn.QueryResult('SELECT COUNT(*) FROM ' + ADialect.QuoteIdentifier(FTableName) + ' WHERE ' + LWhere, LParams);
+  var LWhere := DeltaKeyWhere(AConn, ADialect, ADelta, ADelta.CurrentValues, AKeyFields, LParams);
+  var LQR := AConn.QueryResult('SELECT COUNT(*) FROM ' + SavedTable(AConn, ADialect) + ' WHERE ' + LWhere, LParams);
   try
     // 물어볼 수 없으면 충돌로 보지 않는다
     if (LQR <> nil) and LQR.Success and (LQR.RowCount = 1) and (LQR.Rows[0][0] = '0') then
@@ -5868,7 +6015,7 @@ begin
       LWherePart := LWherePart + ' AND ';
     end;
 
-    LWherePart := LWherePart + LDialect.QuoteIdentifier(LK) + ' = :' + LPName;
+    LWherePart := LWherePart + SavedColumn(LConn, LDialect, LNames[LIdx]) + ' = :' + LPName;
 
     var LKeyVal := GetActiveFieldValue(LIdx);
     SetLength(LParams, Length(LParams) + 1);
@@ -5892,7 +6039,7 @@ begin
   //   실제 무효화 SQL(QueryResult 호출)이 확실히 나가기 직전으로 위치.
   InvalidatePartialCursor;
 
-  var LSQL := Format('SELECT * FROM %s WHERE %s', [LDialect.QuoteIdentifier(FTableName), LWherePart]);
+  var LSQL := Format('SELECT * FROM %s WHERE %s', [SavedTable(LConn, LDialect), LWherePart]);
   var LQR: TQueryResult := nil;
   BeginFullBlobs;
   try
