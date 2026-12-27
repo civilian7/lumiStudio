@@ -1450,10 +1450,16 @@ begin
         begin
           var Size := 1;
           for var Kind in Columns do
+            { null has the length $FFFF and no bytes }
+            if (Kind in [$A5, $E7]) and (ATokens[Place + Size] = $FF) and (ATokens[Place + Size + 1] = $FF) then
+              Inc(Size, 2)
+            else
             if Kind in [$A5, $E7] then
               Inc(Size, 2 + (ATokens[Place + Size] or (Integer(ATokens[Place + Size + 1]) shl 8)))
             else
               Inc(Size, 1 + ATokens[Place + Size]);
+          if Place + Size > Length(ATokens) then
+            raise Exception.Create('A row of the stand-in is longer than its answer');
           Result := Result + Copy(ATokens, Place, Size);
           Inc(Place, Size);
         end;
