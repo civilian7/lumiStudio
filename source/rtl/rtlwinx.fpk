@@ -54,6 +54,7 @@ contains
   System.EventLog,
   System.SerialPort,
   System.Speech,
-  System.ScheduledTasks;
+  System.ScheduledTasks,
+  System.NetworkMonitor;
 
 end.

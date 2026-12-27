@@ -56,6 +56,23 @@ A task with `tlWithoutPassword` cannot use network shares. To back up to a share
 
 `LastResult.Outcome` of `roNotRun` means that the task has not run yet, which is not a failure. `roExitCode` is a program that ended with an exit code other than 0, `roNotStarted` one that could not start, such as a missing file.
 
+## Network
+
+`TNetworkMonitor` calls `OnChange` when the network is lost or back and when the addresses of this PC change.
+
+```pascal
+procedure TMainForm.NetworkMonitor1Change(Sender: TObject; const AChange: TNetworkChange);
+begin
+  OfflineLabel.Visible := not AChange.State.HasNetwork;
+  if AChange.Restored then
+    SendPendingRows;
+end;
+```
+
+The state at the start is no event: read `TNetworkMonitor.Current`. `State.Metered` is `True` on a connection with a data limit.
+
+A network does not mean that the server can be reached. Keep handling requests that fail, and use this event to choose when to try again. On a company network without internet access `Connectivity` is `ncLocal` although the server answers.
+
 ## The thread of the events
 
 The monitors' events come on the main thread. A console program or a service without a message loop sets `EventThread := etWorker`. After `Active := False` or `Free` returns no event comes; both may be called inside an event. Turning a monitor on raises an exception when it fails; what goes wrong later comes as `OnError`.

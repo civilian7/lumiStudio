@@ -56,6 +56,23 @@ TScheduledTasks.Delete('Nightly backup');
 
 `LastResult.Outcome`이 `roNotRun`이면 아직 실행하지 않은 것이고 실패가 아닙니다. `roExitCode`는 프로그램이 0이 아닌 종료 코드로 끝난 것, `roNotStarted`는 파일이 없는 것처럼 시작하지 못한 것입니다.
 
+## 네트워크
+
+`TNetworkMonitor`는 네트워크가 끊기거나 이어질 때, 이 PC의 주소가 바뀔 때 `OnChange`를 부릅니다.
+
+```pascal
+procedure TMainForm.NetworkMonitor1Change(Sender: TObject; const AChange: TNetworkChange);
+begin
+  OfflineLabel.Visible := not AChange.State.HasNetwork;
+  if AChange.Restored then
+    SendPendingRows;
+end;
+```
+
+켤 때의 상태는 이벤트로 오지 않습니다. 시작할 때는 `TNetworkMonitor.Current`를 봅니다. 요금제 한도가 있는 연결이면 `State.Metered`가 `True`입니다.
+
+네트워크가 있다고 서버에 닿는 것은 아닙니다. 요청이 실패했을 때의 처리는 그대로 두고, 이 이벤트는 다시 시도할 때를 고르는 데 씁니다. 인터넷이 막힌 사내망에서는 서버에 닿아도 `Connectivity`가 `ncLocal`입니다.
+
 ## 이벤트가 오는 스레드
 
 감시 컴포넌트의 이벤트는 메인 스레드에서 옵니다. 메시지 루프가 없는 콘솔 프로그램과 서비스에서는 `EventThread := etWorker`로 둡니다. `Active := False`나 해제가 끝난 뒤에는 이벤트가 오지 않고, 이벤트 안에서 끄거나 해제해도 됩니다. 켤 때 실패하면 예외가 나고, 켜진 뒤의 문제는 `OnError`로 옵니다.

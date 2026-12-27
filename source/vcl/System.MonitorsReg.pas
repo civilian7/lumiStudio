@@ -19,38 +19,44 @@ uses
   Vcl.FormFile.Design,
   System.FolderMonitor,
   System.Services,
-  System.Speech;
+  System.Speech,
+  System.NetworkMonitor;
 {$ENDREGION}
 
 resourcestring
   SFolderMonitorDescription = '폴더 아래에서 파일이 생기고, 바뀌고, 지워지고, 이름이 바뀐 것을 알립니다.';
   SServiceMonitorDescription = 'Windows 서비스의 상태가 바뀌면 알립니다.';
   SSpeechDescription = 'Windows 에 들어 있는 음성으로 글을 읽습니다.';
+  SNetworkMonitorDescription = '네트워크가 끊기거나 이어지고, 이 PC 의 주소가 바뀐 것을 알립니다.';
 
 var
-  Descriptions: array[0..2] of TResStringItem;
+  Descriptions: array[0..3] of TResStringItem;
 
 {$embedstr FolderMonitorIcon 'icons\FolderMonitor.svg'}
 {$embedstr ServiceMonitorIcon 'icons\ServiceMonitor.svg'}
 {$embedstr SpeechIcon 'icons\Speech.svg'}
+{$embedstr NetworkMonitorIcon 'icons\NetworkMonitor.svg'}
 
 procedure Register;
 begin
-  RegisterComponents('System', [System.FolderMonitor.TFolderMonitor, System.Services.TServiceMonitor, System.Speech.TSpeech]);
+  RegisterComponents('System', [System.FolderMonitor.TFolderMonitor, System.Services.TServiceMonitor, System.Speech.TSpeech, System.NetworkMonitor.TNetworkMonitor]);
 
   RegisterFormClassIcon(System.FolderMonitor.TFolderMonitor, DecodeEmbedded(FolderMonitorIcon));
   RegisterFormClassIcon(System.Services.TServiceMonitor, DecodeEmbedded(ServiceMonitorIcon));
   RegisterFormClassIcon(System.Speech.TSpeech, DecodeEmbedded(SpeechIcon));
+  RegisterFormClassIcon(System.NetworkMonitor.TNetworkMonitor, DecodeEmbedded(NetworkMonitorIcon));
 
   RegisterComponentDescription(System.FolderMonitor.TFolderMonitor, @SFolderMonitorDescription);
   RegisterComponentDescription(System.Services.TServiceMonitor, @SServiceMonitorDescription);
   RegisterComponentDescription(System.Speech.TSpeech, @SSpeechDescription);
+  RegisterComponentDescription(System.NetworkMonitor.TNetworkMonitor, @SNetworkMonitorDescription);
 end;
 
 initialization
   Descriptions[0].Res := @SFolderMonitorDescription; Descriptions[0].Name := 'SFolderMonitorDescription';
   Descriptions[1].Res := @SServiceMonitorDescription; Descriptions[1].Name := 'SServiceMonitorDescription';
   Descriptions[2].Res := @SSpeechDescription; Descriptions[2].Name := 'SSpeechDescription';
+  Descriptions[3].Res := @SNetworkMonitorDescription; Descriptions[3].Name := 'SNetworkMonitorDescription';
   RegisterLangStrings('System.MonitorsReg', Descriptions);
 
 finalization
@@ -58,6 +64,7 @@ finalization
   UnregisterComponentDescription(System.FolderMonitor.TFolderMonitor);
   UnregisterComponentDescription(System.Services.TServiceMonitor);
   UnregisterComponentDescription(System.Speech.TSpeech);
+  UnregisterComponentDescription(System.NetworkMonitor.TNetworkMonitor);
   UnregisterLangStrings(Descriptions);
 
 end.

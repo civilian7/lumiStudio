@@ -31,7 +31,8 @@ PACKAGES = [
     ('rtlwinx', 'source/rtl/rtlwinx.fpk', 'System.MonitorsReg', [
         ('System', [('System.FolderMonitor', 'TFolderMonitor', 'FolderMonitor'),
                     ('System.Services', 'TServiceMonitor', 'ServiceMonitor'),
-                    ('System.Speech', 'TSpeech', 'Speech')]),
+                    ('System.Speech', 'TSpeech', 'Speech'),
+                    ('System.NetworkMonitor', 'TNetworkMonitor', 'NetworkMonitor')]),
     ]),
     ('dbrtl', 'source/rtl/dbrtl.fpk', 'Data.DBReg', [
         ('Data Access', [('Data.DB', 'TDataSource', 'DataSource')]),
@@ -212,6 +213,8 @@ DESCRIPTIONS = {
     'TServiceMonitor': ('Windows 서비스의 상태가 바뀌면 알립니다.',
                         'Reports when the state of a Windows service changes.'),
     'TSpeech': ('Windows 에 들어 있는 음성으로 글을 읽습니다.', 'Reads text aloud with the voices built into Windows.'),
+    'TNetworkMonitor': ('네트워크가 끊기거나 이어지고, 이 PC 의 주소가 바뀐 것을 알립니다.',
+                        'Reports when the network is lost or back and when the addresses of this PC change.'),
     # vcl
     'TLabel': ('글자를 보여 줍니다. 입력은 받지 않습니다.', 'Shows text; takes no input.'),
     'TPanel': ('다른 컨트롤을 담는 패널입니다.', 'A container for other controls.'),

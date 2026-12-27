@@ -4853,18 +4853,8 @@ Vcl.SheetFilters.SFilterSmallest=Bottom
 Vcl.SheetFilters.SFilterItems=Items
 Vcl.SheetFilters.SFilterPercent=Percent
 Data.DB.SDecimalLoss=%0:s: the value %1:s has %2:d decimals and the column keeps %3:d. Round it first, e.g. Value.Round(%3:d)
-
-# ---- the design packages' component descriptions (tools\dcl\gen_dcl.py writes this block) ----
-Vcl.Reg.SLabelDescription=Shows text; takes no input.
-Vcl.Reg.SPanelDescription=A container for other controls.
-Vcl.Reg.SActionListDescription=Holds the actions menus and buttons share.
-Vcl.Reg.SImageDescription=Shows a picture.
-Vcl.Reg.SLinkLabelDescription=Text with links to click.
-Vcl.Reg.STitleBarDescription=The form's own title bar, drawn by the form; controls can sit in it.
-Vcl.Reg.STimerDescription=Runs OnTimer at an interval.
-System.MonitorsReg.SFolderMonitorDescription=Reports the files created, changed, deleted and renamed under a folder.
-System.MonitorsReg.SServiceMonitorDescription=Reports when the state of a Windows service changes.
-System.MonitorsReg.SSpeechDescription=Reads text aloud with the voices built into Windows.
+System.NetworkMonitor.SNetworkReadFailed=Cannot read the state of the network.
+System.NetworkMonitor.SNetworkWatchFailed=Cannot watch the network: %s
 System.ScheduledTasks.STaskResultExitCode=The program's exit code %d
 System.ScheduledTasks.STaskResultNotRun=Not run yet
 System.ScheduledTasks.STaskResultNotStarted=Could not start: %s
@@ -4896,6 +4886,19 @@ System.ScheduledTasks.STasksServiceFailed=Cannot connect to the Task Scheduler: 
 System.ScheduledTasks.STasksServiceUser=Task "%s": there is no service account (SYSTEM, LOCAL SERVICE, NETWORK SERVICE).
 System.ScheduledTasks.STasksTriggerIncomplete=Task "%s": trigger %d has no weekday, day, month or event condition.
 System.ScheduledTasks.STasksTriggerOther=Task "%s": trigger %d is of a kind that cannot be saved here.
+
+# ---- the design packages' component descriptions (tools\dcl\gen_dcl.py writes this block) ----
+Vcl.Reg.SLabelDescription=Shows text; takes no input.
+Vcl.Reg.SPanelDescription=A container for other controls.
+Vcl.Reg.SActionListDescription=Holds the actions menus and buttons share.
+Vcl.Reg.SImageDescription=Shows a picture.
+Vcl.Reg.SLinkLabelDescription=Text with links to click.
+Vcl.Reg.STitleBarDescription=The form's own title bar, drawn by the form; controls can sit in it.
+Vcl.Reg.STimerDescription=Runs OnTimer at an interval.
+System.MonitorsReg.SFolderMonitorDescription=Reports the files created, changed, deleted and renamed under a folder.
+System.MonitorsReg.SServiceMonitorDescription=Reports when the state of a Windows service changes.
+System.MonitorsReg.SSpeechDescription=Reads text aloud with the voices built into Windows.
+System.MonitorsReg.SNetworkMonitorDescription=Reports when the network is lost or back and when the addresses of this PC change.
 Data.DBReg.SDataSourceDescription=Connects a dataset to data-aware controls.
 Data.SqlReg.STableDescription=Opens a whole table; edits are written back to it.
 Data.SqlReg.SQueryDescription=Runs SQL: a query to open or a statement to execute.
