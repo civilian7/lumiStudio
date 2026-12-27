@@ -394,6 +394,8 @@ type
 
   TCustomGridPanel = class(TCustomContainer, IDesignCells, ITabCells)
   private
+    { 다음 EndEdit 는 값만 넣고 편집기를 열어 둔다(FinishEdit 를 제자리에서) }
+    FEditorStays: Boolean;
     FTypedKeptBack: Boolean;   // 취소로 포커스가 떠나는 중 — 고치던 칸을 그대로 둔다
     FCellPadding: Integer;
     FColumnCollection: TGridBands;
@@ -1708,6 +1710,8 @@ end;
 function TCustomGridPanel.EndEdit(AAccept: Boolean): Boolean;
 begin
   Result := True;
+  var LStays := FEditorStays;
+  FEditorStays := False;
   if (FEditor = nil) or (AAccept and FTypedKeptBack) then
   begin
     Exit;
@@ -1739,10 +1743,20 @@ begin
       Exit;
     end;
 
-    HideEditor;
+    { 제자리에서 확정한다: 값만 넣고 치던 칸은 그대로 둔다 }
+    if LStays then
+    begin
+      FEditStart := LText;
+    end
+    else
+    begin
+      HideEditor;
+    end;
+
     LItem.Caption := LText;
   end
   else
+  if not LStays then
   begin
     HideEditor;
   end;
@@ -1855,7 +1869,13 @@ function TCustomGridPanel.FinishEdit: Boolean;
 begin
   if Assigned(FEditor) and not EditorHasPopup then
   begin
-    if not FEditor.FinishEdit or not EndEdit then
+    if not FEditor.FinishEdit then
+    begin
+      Exit(False);
+    end;
+
+    FEditorStays := Vcl.Base.Controls.FinishingInPlace;
+    if not EndEdit then
     begin
       Exit(False);
     end;

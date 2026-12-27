@@ -1624,6 +1624,10 @@ type
   TCustomGrid = class(TCustomControl, IPrintable, IGridEditorHost, IEditTarget, IUndoTarget, IExportTarget,
     ILineSized)
   private
+    { 다음 HideEditor(True) 는 값만 쓰고 편집기를 열어 둔다(FinishEdit 를 제자리에서) }
+    FEditorStays: Boolean;
+    { 값을 쓰는 사이 누가 편집을 끝내려 했다 — 행이 지워지거나 다시 정렬됐다. 열어 두면 안 된다 }
+    FEditEnded: Boolean;
     FTypedKeptBack: Boolean;   // 취소로 포커스가 떠나는 중 — 고치던 칸을 그대로 둔다
     { IPrintable — PreparePrint 가 계산해 두면 PrintPage 가 페이지마다 다시 쓴다. }
     FPrintLayoutF: TGridPrintLayoutF;
@@ -13363,8 +13367,15 @@ var
   LOldValue, LNewValue: string;
   LAccepted: Boolean;
 begin
+  var LStays := FEditorStays;
+  FEditorStays := False;
   if not FEditing or (AAccept and FTypedKeptBack) then
+  begin
+    FEditEnded := FEditEnded or not FEditing;
     Exit;
+  end;
+
+  FEditEnded := False;
 
   { 재진입 방지: EditorExit → HideEditor(True) 가 다시 호출되지 않도록 }
   FEditing := False;
@@ -13569,6 +13580,17 @@ begin
   end;
 
   FEditErrorText := '';
+
+  { 값은 들어갔고 치던 칸은 그대로다: 커서, 선택, 되돌리기가 남는다 }
+  if LStays and not FEditEnded and Assigned(LEditor) and (LEditor = FActiveEditor) and (LCol < FColumns.Count) and
+    (MapRow(LViewRow) = FEditDataRow) and not (csDestroying in ComponentState) then
+  begin
+    FEditing := True;
+    var LKept := False;
+    FEditInitialValue := LEditor.GetValue(LKept);
+    Invalidate;
+    Exit;
+  end;
 
   if FActiveEditor <> nil then
   begin
@@ -24643,9 +24665,11 @@ begin
       Exit(False);
     end;
 
+    var LStays := Vcl.Base.Controls.FinishingInPlace;
+    FEditorStays := LStays;
     HideEditor(True);
     { 검증이 거부하면 편집기가 남는다 }
-    if FEditing then
+    if FEditing and (not LStays or (FEditErrorText <> '')) then
     begin
       Exit(False);
     end;

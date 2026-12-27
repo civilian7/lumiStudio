@@ -186,6 +186,10 @@ type
     FDefaultRowHeight: Integer;
     /// <summary>편집 중인 레코드 열. 편집 중이 아니면 -1.</summary>
     FEditRecord: Integer;
+    { 다음 EndEdit(True) 는 값만 쓰고 편집기를 열어 둔다(FinishEdit 를 제자리에서) }
+    FEditorStays: Boolean;
+    { 값을 쓰는 사이 누가 편집을 끝내려 했다 }
+    FEditEnded: Boolean;
     FTypedKeptBack: Boolean;   // 취소로 포커스가 떠나는 중 — 고치던 칸을 그대로 둔다
     FEditInitial: string;      // 열 때 편집기가 보인 값
     /// <summary>편집 중인 행 인덱스. 편집 중이 아니면 -1.</summary>
@@ -1224,8 +1228,10 @@ begin
       Exit(False);
     end;
 
+    var LStays := Vcl.Base.Controls.FinishingInPlace;
+    FEditorStays := LStays;
     EndEdit(True);
-    if IsEditing then
+    if IsEditing and (not LStays or EditorChanged) then
     begin
       Exit(False);
     end;
@@ -1637,10 +1643,15 @@ end;
 
 procedure TCustomVerticalGrid.EndEdit(AAccept: Boolean);
 begin
+  var LStays := FEditorStays;
+  FEditorStays := False;
   if (FActiveEditor = nil) or (AAccept and FTypedKeptBack) then
   begin
+    FEditEnded := FEditEnded or (FActiveEditor = nil);
     Exit;
   end;
+
+  FEditEnded := False;
 
   var LEditor := FActiveEditor;
   var LRow := FEditRow;
@@ -1675,6 +1686,7 @@ begin
     end;
   end;
 
+  var LWritten := False;
   try
     if AAccept then
     begin
@@ -1688,10 +1700,27 @@ begin
         begin
           SetCellText(LRow, LRecord, LCode);
         end;
+
+        LWritten := True;
       end;
     end;
   finally
-    LEditor.Deactivate;
+    { 제자리에서 확정했거나 받지 않았다: 치던 칸은 그대로다 }
+    if LStays and not FEditEnded and (FActiveEditor = nil) and not (csDestroying in ComponentState) then
+    begin
+      FActiveEditor := LEditor;
+      FEditRow := LRow;
+      FEditRecord := LRecord;
+      if LWritten then
+      begin
+        FEditInitial := LText;
+      end;
+    end
+    else
+    if FActiveEditor <> LEditor then
+    begin
+      LEditor.Deactivate;
+    end;
   end;
 
   Invalidate;

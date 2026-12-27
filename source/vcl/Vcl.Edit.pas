@@ -1223,7 +1223,15 @@ end;
 
 function TCustomEdit.FinishEdit: Boolean;
 begin
-  TrimText;
+  { 조합 중인 글자는 아직 Text 에 없다. 두면 이름의 마지막 글자가 빠진 값이 들어간다 }
+  CommitVisibleComposition;
+
+  { 손대지 않은 칸의 공백까지 다듬으면 툴바를 눌렀을 뿐인데 레코드가 편집 상태가 된다 }
+  if FBeforeKept or not Vcl.Base.Controls.FinishingInPlace then
+  begin
+    TrimText;
+  end;
+
   Result := inherited FinishEdit;
 end;
 

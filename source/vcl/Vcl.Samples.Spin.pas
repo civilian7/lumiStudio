@@ -541,6 +541,12 @@ end;
 
 function TSpinEdit.FinishEdit: Boolean;
 begin
+  { 손대지 않은 칸은 범위 밖의 값이어도 그대로 둔다 }
+  if Vcl.Base.Controls.FinishingInPlace and not BeforeKept and (ErrorText = '') then
+  begin
+    Exit(inherited FinishEdit);
+  end;
+
   if not CheckTyped(True) then
   begin
     Exit(False);

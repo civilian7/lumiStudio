@@ -2425,6 +2425,12 @@ end;
 
 function TCustomNumberEdit.FinishEdit: Boolean;
 begin
+  { 손대지 않은 칸은 범위 밖의 값이어도 그대로 둔다 }
+  if Vcl.Base.Controls.FinishingInPlace and not BeforeKept and not Unfinished and not CalculatorOpen then
+  begin
+    Exit(inherited FinishEdit);
+  end;
+
   Result := LeaveByKey;
   if Result then
   begin

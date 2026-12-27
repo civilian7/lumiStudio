@@ -623,8 +623,10 @@ type
     { The program's own keys while a field is being filled in, on every form (Vcl.FieldKeys). A form's own come first
       (Vcl.Forms.TCustomForm.FieldKeys), then these, then the shortcuts of actions and the keys of the field }
     property FieldKeys: TFieldKeys read GetFieldKeys;
-    { On those forms a shortcut, a tool button and a menu item make what is being typed the value before they run, and
-      do not run when it is none. True as made; one action is left out with its FinishesEdit }
+    { A shortcut, a tool button and a menu item make what is being typed the value before they run, and do not run when
+      it is none, on every form: OnClick then sees what is on the screen, not the value before it (Delphi's sees the
+      old one). The focus, the selection and the caret stay. True as made; one button, item, action or command is left
+      out with its FinishesEdit. Not for a click made by a timer: the person is still typing }
     property FinishBeforeCommands: Boolean read GetFinishBeforeCommands
       write SetFinishBeforeCommands;
     property IgnoredInput: Integer read FIgnoredInput;
@@ -3558,7 +3560,13 @@ begin
   if (M.message = WM_SYSKEYDOWN) and Vcl.Base.Controls.InputTracing then
     Vcl.Base.Controls.InputTrace('syskey ' + IntToStr(M.wParam));
   TranslateMessage(M);
-  DispatchMessageW(M);
+  var Outer := DispatchedMessage;
+  DispatchedMessage := M.message;
+  try
+    DispatchMessageW(M);
+  finally
+    DispatchedMessage := Outer;
+  end;
 end;
 
 procedure TApplication.Idle;

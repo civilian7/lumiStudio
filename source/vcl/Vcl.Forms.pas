@@ -2225,11 +2225,15 @@ begin
   Result := Application.FieldKeys.Press(LField, AShortCut, ARepeated);
 end;
 
+var
+  GFinishingEdit: Boolean;
+
 { Vcl.Base.Controls.FinishEditBefore 가 부른다 }
 function FinishEditBeforeCommand(ACommand: TObject): Boolean;
 begin
   Result := True;
-  if not Application.FinishBeforeCommands or
+  { 확정하는 중에 난 이벤트가 단추를 눌렀거나, 타이머가 눌렀다(사람은 아직 치고 있다) }
+  if GFinishingEdit or (Vcl.Base.Controls.DispatchedMessage = WM_TIMER) or not Application.FinishBeforeCommands or
     ((ACommand is TContainedAction) and not TContainedAction(ACommand).FinishesEditFirst) or
     ((ACommand is TCommand) and not TCommand(ACommand).FinishesEdit) then
   begin
@@ -2250,12 +2254,51 @@ begin
 
   { MDI: 툴바는 메인 폼에, 치던 칸은 자식 폼에 있다 }
   var LForm := InnermostForm(LActive.FocusedControl);
-  if Assigned(LForm) and LForm.UsesKeyEntry then
+  if not Assigned(LForm) or (csDesigning in LForm.ComponentState) then
   begin
+    Exit;
+  end;
+
+  var LField := LForm.ActiveControl;
+  var LEntry := LForm.UsesKeyEntry;
+  var LFrom, LTo: Cardinal;
+  LFrom := 0;
+  LTo := 0;
+  if not LEntry and Assigned(LField) then
+  begin
+    LField.Perform(EM_GETSEL, WPARAM(@LFrom), LPARAM(@LTo));
+  end;
+
+  GFinishingEdit := True;
+  Vcl.Base.Controls.FinishingInPlace := not LEntry;
+  try
     Result := LForm.FinishFocusedEdit;
-    if Result then
+  finally
+    Vcl.Base.Controls.FinishingInPlace := False;
+    GFinishingEdit := False;
+  end;
+
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  if LEntry then
+  begin
+    LForm.KeepFocusedEdit;
+    Exit;
+  end;
+
+  { 값이 되며 글이 다듬어진 칸(1234 가 1234.00)도 치던 자리에서 이어 친다 }
+  if Assigned(LField) and (LForm.ActiveControl = LField) then
+  begin
+    var LNowFrom, LNowTo: Cardinal;
+    LNowFrom := 0;
+    LNowTo := 0;
+    LField.Perform(EM_GETSEL, WPARAM(@LNowFrom), LPARAM(@LNowTo));
+    if (LNowFrom <> LFrom) or (LNowTo <> LTo) then
     begin
-      LForm.KeepFocusedEdit;
+      LField.Perform(EM_SETSEL, LFrom, LTo);
     end;
   end;
 end;

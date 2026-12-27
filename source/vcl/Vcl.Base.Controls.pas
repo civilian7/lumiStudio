@@ -859,10 +859,16 @@ var
   KeyNotUsed: Word;
   { Vcl.Forms': finishes the field being typed into, see FinishEditBefore }
   EditFinisher: function(ACommand: TObject): Boolean;
+  { the field being finished stays in use: what is edited inside a control (a grid's cell) is written and goes on being
+    edited, and nothing is touched that the person did not change. Set around FinishEdit for a command on a form without
+    KeyEntry }
+  FinishingInPlace: Boolean;
+  { the message the program's message loop is handling now; 0 outside it }
+  DispatchedMessage: Cardinal;
 
-{ A command is about to run that did not take the focus: a shortcut, a tool button, a menu item. On a form with KeyEntry
-  what is being typed is made the value first. ACommand: the action or command it runs, or nil. False: what was typed
-  is no value; do not run it }
+{ A command is about to run that did not take the focus: a shortcut, a tool button, a menu item. What is being typed is
+  made the value first; the focus, the selection and the caret stay. ACommand: the action or command it runs, or nil.
+  False: what was typed is no value; do not run it }
 function FinishEditBefore(ACommand: TObject = nil): Boolean;
 
 { Something that cancels runs until EndGiveUp, which takes what this gave: what is being typed in AWindow is left alone.

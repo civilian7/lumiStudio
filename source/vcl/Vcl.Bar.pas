@@ -314,6 +314,7 @@ type
     FColorKind: TColorKind;   // tisControlHost 색버튼의 종류(전경/배경) — SetColor 매칭용
     FControl: TControl;   // 호스팅 자식 컨트롤(nil=일반 D2D 아이템). 소유는 toolbar.
     FDisplayStyle: TDisplayStyle;
+    FFinishesEdit: Boolean;
     FGroupIndex: Integer;
     FItemType: TToolItemType;
     FShowSubItemMarks: Boolean;
@@ -473,6 +474,9 @@ type
     property Color: TColor read FColor write SetColor default clNone;
     /// <summary>표시 스타일 (아이콘/텍스트/아이콘+텍스트)</summary>
     property DisplayStyle: TDisplayStyle read FDisplayStyle write SetDisplayStyle default dsIconOnly;
+    /// <summary>실행하기 전에 치던 칸을 값으로 확정하는지. 값이 될 수 없으면 실행하지 않는다.</summary>
+    /// <remarks>치던 글을 다루거나(굵게) 버리는(취소) 항목에서 끈다. 명령과 액션은 제 <c>FinishesEdit</c> 도 본다.</remarks>
+    property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
     /// <summary>
     ///   라디오 그룹 번호(0 = 배타 아님). 같은 바 안에서 같은 번호끼리 하나만 켜집니다.
     /// </summary>
@@ -1111,6 +1115,7 @@ type
     FTag: NativeInt;
     FVisible: Boolean;
     FCloseOnClick: Boolean;
+    FFinishesEdit: Boolean;
     FCommandName: string;
     FEventOwner: TComponent;
 
@@ -1542,6 +1547,9 @@ type
     ///   주의: 서브메뉴를 가진 항목에는 뜻이 없다(그쪽은 원래 닫지 않는다).
     /// </remarks>
     property CloseOnClick: Boolean read FCloseOnClick write FCloseOnClick default True;
+    /// <summary>실행하기 전에 치던 칸을 값으로 확정하는지. 값이 될 수 없으면 실행하지 않는다.</summary>
+    /// <remarks>치던 글을 다루거나(복사) 버리는(취소) 항목에서 끈다. 명령과 액션은 제 <c>FinishesEdit</c> 도 본다.</remarks>
+    property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
     /// <summary>항목을 눌렀을 때 발생합니다. 디자이너에서 붙일 수 있습니다.</summary>
     /// <remarks>
     ///   코드로 람다를 걸 때는 <c>MapEvent</c> 를 쓰되 주인은 메뉴(팝업·메뉴바)나 폼으로 준다 — 항목은
@@ -3386,6 +3394,7 @@ begin
   FColor := clNone;
   FColorKind := ckForeground;
   FDisplayStyle := dsIconOnly;
+  FFinishesEdit := True;
   FItemType := tisButton;
   FTextColor := clNone;
   FSubItems := TToolSubItems.Create(Self, TToolSubItem);
@@ -4173,6 +4182,7 @@ begin
 
   { 메뉴는 「고르면 닫힌다」가 관례다 — 연속으로 켜는 체크 목록만 끈다. }
   FCloseOnClick := True;
+  FFinishesEdit := True;
 
   FState := [];
   FAutoHotkeys := maParent;
@@ -4234,6 +4244,7 @@ var
   LAction: TBasicAction;   { 클로저가 캡처하므로 var 블록 }
   LCommand: TObject;
   LEvent: TNotifyEvent;
+  LFinishes: Boolean;
   LProc: TMenuClickEvent;
 begin
   { 주의: <b>액션도 함께 떠 둔다.</b> 팝업은 <see cref="DoClick"/> 을 부르지 않고 이 함수가
@@ -4257,11 +4268,12 @@ begin
 
   { 클로저가 도는 때에는 항목이 없을 수 있다 — 명령도 떠 둔다 }
   LCommand := if Assigned(FCommand) then TObject(FCommand) else LAction;
+  LFinishes := FFinishesEdit;
 
   Result :=
     procedure(ASender: TObject)
     begin
-      if not Vcl.Base.Controls.FinishEditBefore(LCommand) then
+      if LFinishes and not Vcl.Base.Controls.FinishEditBefore(LCommand) then
       begin
         Exit;
       end;
@@ -4307,7 +4319,7 @@ end;
 
 procedure TMenuItem.DoClick(ASender: TObject);
 begin
-  if not Vcl.Base.Controls.FinishEditBefore(if Assigned(FCommand) then TObject(FCommand) else FAction) then
+  if FFinishesEdit and not Vcl.Base.Controls.FinishEditBefore(if Assigned(FCommand) then TObject(FCommand) else FAction) then
   begin
     Exit;
   end;
@@ -6580,7 +6592,7 @@ begin
   end;
 
   { 목록을 펴기만 하는 항목은 아직 아무것도 실행하지 않는다 }
-  if ((LItem.ItemType <> tisDropdown) or LItem.HasClickHandler) and
+  if LItem.FinishesEdit and ((LItem.ItemType <> tisDropdown) or LItem.HasClickHandler) and
     not Vcl.Base.Controls.FinishEditBefore(if LItem.CommandName <> '' then TObject(LItem.ResolveCommand) else LItem.Action) then
   begin
     Exit;

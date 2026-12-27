@@ -110,9 +110,9 @@ type
     property ImageIndex: TImageIndex read FImageIndex write SetImageIndex default -1;
     property ImageName: TImageName read FImageName write SetImageName;
     property ShortCut: TShortCut read FShortCut write SetShortCut default 0;
-    { On a form with KeyEntry, a shortcut, a button or a menu item of this action makes what is being typed the value
-      before it runs, and does not run it when that is no value. False for one that has nothing to do with the values
-      (Close, Help) }
+    { A shortcut, a button or a menu item of this action makes what is being typed the value before it runs, and does not
+      run it when that is no value. False for one that has nothing to do with the values (Close, Help) or gives them up
+      (a Cancel of the program's own) }
     property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
     property SecondaryShortCuts: TShortCutList read GetSecondaryShortCuts write SetSecondaryShortCuts;
     property Visible: Boolean read FVisible write SetVisible default True;
