@@ -16,6 +16,7 @@ contains
   Net.Text,
   Net.Url,
   Net.Lanes,
+  Net.Threads,
   Net.Deadlines,
   Net.Protocol,
   Net.Backend.Windows,

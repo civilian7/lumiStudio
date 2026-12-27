@@ -27,6 +27,7 @@ uses
   Net.Types,
   Net.Text,
   Net.Url,
+  Net.Threads,
   Net.Deadlines,
   Net.Protocol,
   Net.Links,
@@ -1749,7 +1750,7 @@ begin
 
     var Limit := TDeadlineWheel.Now + ALimitMs;
     var Turn := 0;
-    while (FListener.Links.Count > 0) and (TDeadlineWheel.Now < Limit) do
+    while (FListener.Links.Count > 0) and (TDeadlineWheel.Now < Limit) and not TNetThread.IsOver do
     begin
       { no request has come on one that is still shaking hands. Again now and then: one may have been accepted just
         before the listening ended }

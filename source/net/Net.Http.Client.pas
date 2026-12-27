@@ -29,6 +29,7 @@ uses
   Net.Types,
   Net.Text,
   Net.Url,
+  Net.Threads,
   Net.Deadlines,
   Net.Pool,
   Net.Protocol,
@@ -1866,19 +1867,29 @@ end;
 
 function THttpClient.Send(const ARequest: TClientRequest): TClientReply;
 begin
+  { only the finalization of a unit that does not know it uses us gets here }
+  Result := Default(TClientReply);
+  Result.Failure := TNetError.Make(nfCancelled, 'the program is ending');
+  if TNetThread.IsOver then
+    Exit;
+
   var Waiter := TWaiter.Take;
+  var Answered := True;
   try
     StartCall(ARequest, nil, Waiter);
     { this may be a thread of the pool that has to bring the answer }
     TNetPool.BeginBlocking;
     try
-      Waiter.Event.WaitFor(INFINITE);
+      Answered := TNetThread.WaitOn(Waiter.Event);
     finally
       TNetPool.EndBlocking;
     end;
-    Result := Waiter.Reply;
+    if Answered then
+      Result := Waiter.Reply;
   finally
-    Waiter.GiveBack;
+    { otherwise a call still points at it }
+    if Answered then
+      Waiter.GiveBack;
   end;
 end;
 
@@ -2354,8 +2365,7 @@ initialization
 finalization
   { clients that were told to go when they can: their calls are cancelled, so this is a matter of milliseconds. One
     whose callback does not return must not keep the program }
-  var GiveUpAt := TDeadlineWheel.Now + 1000;
-  while (THttpClient.LeavingCount > 0) and (TDeadlineWheel.Now < GiveUpAt) do
+  while (THttpClient.LeavingCount > 0) and (TDeadlineWheel.Now < TNetThread.EndLimit) do
     Sleep(1);
   { the cells are left alone: a thread of the pool may still give one back }
 

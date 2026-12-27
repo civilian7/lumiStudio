@@ -278,12 +278,15 @@ end;
 
 destructor TTcpListener.Destroy;
 begin
+  var AllEnded := True;
   if FLinks <> nil then
   begin
     Stop;
-    FLinks.WaitIdle;
+    AllEnded := FLinks.WaitIdle;
   end;
-  FPoints.Free;
+  { at the end of the program the system may still write into them }
+  if AllEnded then
+    FPoints.Free;
   FLinks.Free;
   FOwnPool.Free;
   FLock.Free;

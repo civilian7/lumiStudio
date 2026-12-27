@@ -27,6 +27,7 @@ uses
   System.SyncObjs,
   Net.Types,
   Net.Lanes,
+  Net.Threads,
   Net.Deadlines,
   Net.Pool,
   Net.Protocol,
@@ -107,6 +108,8 @@ type
     FRefused: Integer;
     FStopping: Boolean;
     FWhenIdle: Pointer;
+    { freed after the threads were stopped: slots still point here }
+    FLeftBehind: Boolean;
     procedure ShowIdle;
     function TakeWhenIdle: Pointer;
     procedure TellIdle(ATarget: Pointer);
@@ -136,6 +139,7 @@ type
     OnDisconnected: TLinkEndEvent;
     constructor Create(APool: TNetPool);
     procedure BeforeDestruction; override;
+    procedure FreeInstance; override;
     /// <summary>모두 끊고 통지가 끝나기를 기다린다. 이 묶음의 통지 안에서 부르면 예외.</summary>
     destructor Destroy; override;
     /// <summary>숫자 주소로 붙는다. 결과는 OnConnected 나 OnConnectFailed 하나로 온다. 시작도 못 하면 AError 에
@@ -166,8 +170,9 @@ type
     procedure AbortUnready;
     /// <summary>다시 받는다. 아직 끝나지 않은 연결이 있으면 거짓.</summary>
     function Resume: Boolean;
-    /// <summary>연결도 붙잡은 것도 없을 때까지 기다린다. 이 묶음의 통지 안에서 부르면 예외.</summary>
-    procedure WaitIdle;
+    /// <summary>연결도 붙잡은 것도 없을 때까지 기다린다. 이 묶음의 통지 안에서 부르면 예외. 거짓이면 프로그램이 끝나는 중이라 그렇게 될 수
+    /// 없다: 연결들이 쥐고 있는 것을 해제하지 않는다.</summary>
+    function WaitIdle: Boolean;
     /// <summary>연결이 아니면서 이 묶음이 있어야 하는 것(듣는 자리)이 끝날 때까지 WaitIdle 을 붙잡는다.</summary>
     procedure Hold;
     procedure Release;
@@ -2312,10 +2317,17 @@ begin
   if FIdle <> nil then
   begin
     Stop;
-    WaitIdle;
-    FIdle.Free;
+    FLeftBehind := not WaitIdle;
+    if not FLeftBehind then
+      FIdle.Free;
   end;
   inherited;
+end;
+
+procedure TLinkGroup.FreeInstance;
+begin
+  if not FLeftBehind then
+    inherited;
 end;
 
 function TLinkGroup.InOwnNotice: Boolean;
@@ -2646,7 +2658,7 @@ begin
   Registry.Leave;
 end;
 
-procedure TLinkGroup.WaitIdle;
+function TLinkGroup.WaitIdle: Boolean;
 begin
   if InOwnNotice then
     raise ENetError.Create('cannot wait for the end of the notices inside one of them');
@@ -2656,11 +2668,11 @@ begin
   try
     while True do
     begin
-      FIdle.WaitFor(INFINITE);
+      var CanChange := TNetThread.WaitOn(FIdle);
       Registry.Enter;
-      var Over := (FCount = 0) and (FHolds = 0);
+      Result := (FCount = 0) and (FHolds = 0);
       Registry.Leave;
-      if Over then
+      if Result or not CanChange then
         Exit;
     end;
   finally

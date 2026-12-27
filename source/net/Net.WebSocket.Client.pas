@@ -326,7 +326,9 @@ begin
   if FGroup <> nil then
   begin
     FGroup.Stop;
-    FGroup.WaitIdle;
+    { at the end of the program connections may be left, and what they hold with them }
+    if not FGroup.WaitIdle then
+      Exit;
     FGroup.Free;
   end;
   FCaller.Free;

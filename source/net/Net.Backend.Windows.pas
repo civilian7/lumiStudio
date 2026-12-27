@@ -25,6 +25,14 @@ uses
 type
   TBackendQueue = NativeUInt;
   TBackendSocket = NativeUInt;
+  TBackendGate = NativeUInt;
+
+  /// <summary>묻고 있는 이름 하나. 묻는 스레드의 스택에 둔다.</summary>
+  TBackendLookup = record
+    Host: array[0..1023] of WideChar;
+    Found: Pointer;
+    Failure: Integer;
+  end;
 
 const
   BadSocket = TBackendSocket(not NativeUInt(0));
@@ -97,8 +105,37 @@ procedure QueueClose(AQueue: TBackendQueue);
 procedure QueueWait(AQueue: TBackendQueue; out AEvent: TBackendEvent);
 function QueuePost(AQueue: TBackendQueue; ACode: Integer; AOwner: Pointer): Boolean;
 
-/// <summary>이름을 주소로. 부른 스레드를 막는다. 순서는 OS 가 준 대로이고 포트는 모두 APort.</summary>
-function ResolveName(const AHost: string; APort: Word; out AAddresses: TArray<TNetAddress>): Integer;
+/// <summary>이름을 푸는 세 걸음. NameBegin 이 이름을 받아 두고, NameAsk 가 부른 스레드를 막고 묻는다. NameAsk 는 우리 힙을 건드리지
+/// 않는다: 프로그램이 끝날 때 그 안에 있는 스레드는 기다릴 수 없다. NameTake 가 답을 가져오고 치운다. 순서는 OS 가 준 대로이고 포트는 모두
+/// APort.</summary>
+procedure NameBegin(out ALookup: TBackendLookup; const AHost: string);
+procedure NameAsk(var ALookup: TBackendLookup);
+function NameTake(var ALookup: TBackendLookup; APort: Word; out AAddresses: TArray<TNetAddress>): Integer;
+
+{ For the end of the program (Net.Threads). Waiting at a gate must touch no memory of the run-time library: it lasts
+  longer than that. }
+
+type
+  /// <summary>한 번 열면 모두 지나간다, 하나만 지나간다, 연 수만큼 지나간다.</summary>
+  TBackendGateKind = (bgForAll, bgForOne, bgCounting);
+
+/// <summary>처음에는 닫혀 있다. 없애지 않는다.</summary>
+function GateMake(AKind: TBackendGateKind): TBackendGate;
+/// <summary>bgCounting 은 GateOpenAndWait 로만 연다.</summary>
+procedure GateOpen(AGate: TBackendGate);
+/// <summary>ALimitMs 가 음수면 열릴 때까지. 거짓이면 시한이 지났다.</summary>
+function GateWait(AGate: TBackendGate; ALimitMs: Integer): Boolean;
+/// <summary>하나를 열고 다른 것을 열릴 때까지 기다린다. AOpened 를 지난 쪽은 부른 스레드가 이미 OS 안에 있다고 믿어도 된다: 그
+/// 스레드가 지나온 코드는 메모리에서 없어져도 된다.</summary>
+procedure GateOpenAndWait(AOpened, AGate: TBackendGate);
+/// <summary>스레드가 OS 에서도 끝났는가.</summary>
+function ThreadGone(AThread: NativeUInt): Boolean;
+/// <summary>프로세스를 끝낼 때 OS 가 쓰는 잠금(프로세스 힙, ALoader 면 DLL 로더도)이 풀려 있어야 돌아온다. 로더 잠금을 쥔 스레드는
+/// ALoader 로 부르지 않는다.</summary>
+procedure SystemTryout(ALoader: Boolean);
+/// <summary>어디에 있든 멈춘다. 돌아왔을 때 이미 멈춰 있다.</summary>
+procedure ThreadFreeze(AThread: NativeUInt);
+procedure ThreadThaw(AThread: NativeUInt);
 
 procedure SocketClose(ASocket: TBackendSocket);
 /// <summary>0 이면 연결된 TCP 소켓이고 AAddress 가 상대다. 아니면 OS 의 번호.</summary>
@@ -294,6 +331,20 @@ function PostQueuedCompletionStatus(APort: NativeUInt; ACount: Cardinal; AKey: N
   AOverlapped: Pointer): LongBool; stdcall; external Kernel;
 function SetFileCompletionNotificationModes(AFile: NativeUInt; AFlags: Byte): LongBool; stdcall; external Kernel;
 function CloseHandle(AHandle: NativeUInt): LongBool; stdcall; external Kernel;
+function CreateEventW(ASecurity: Pointer; AManual, AOpen: LongBool; AName: PWideChar): NativeUInt; stdcall; external Kernel;
+function CreateSemaphoreW(ASecurity: Pointer; AFirst, AMost: Integer; AName: PWideChar): NativeUInt; stdcall; external Kernel;
+function SignalObjectAndWait(AOpened, AWaited: NativeUInt; ALimitMs: Cardinal; AAlertable: LongBool): Cardinal; stdcall;
+  external Kernel;
+function SetEvent(AEvent: NativeUInt): LongBool; stdcall; external Kernel;
+function WaitForSingleObject(AHandle: NativeUInt; ALimitMs: Cardinal): Cardinal; stdcall; external Kernel;
+function GetProcessHeap: NativeUInt; stdcall; external Kernel;
+function HeapLock(AHeap: NativeUInt): LongBool; stdcall; external Kernel;
+function HeapUnlock(AHeap: NativeUInt): LongBool; stdcall; external Kernel;
+function CreateThread(ASecurity: Pointer; AStack: NativeUInt; AStart, AParameter: Pointer; AFlags: Cardinal;
+  AId: PCardinal): NativeUInt; stdcall; external Kernel;
+function SuspendThread(AThread: NativeUInt): Cardinal; stdcall; external Kernel;
+function GetThreadContext(AThread: NativeUInt; AContext: Pointer): LongBool; stdcall; external Kernel;
+function ResumeThread(AThread: NativeUInt): Cardinal; stdcall; external Kernel;
 function GetLastError: Cardinal; stdcall; external Kernel;
 
 var
@@ -504,28 +555,49 @@ begin
   Result := PostQueuedCompletionStatus(AQueue, 0, NativeUInt(ACode), AOwner);
 end;
 
-function ResolveName(const AHost: string; APort: Word; out AAddresses: TArray<TNetAddress>): Integer;
+procedure NameBegin(out ALookup: TBackendLookup; const AHost: string);
+begin
+  ALookup.Found := nil;
+  ALookup.Failure := 0;
+  if Length(AHost) <= High(ALookup.Host) then
+    Move(PWideChar(AHost)^, ALookup.Host[0], (Length(AHost) + 1) * SizeOf(WideChar))
+  else
+    { no name is that long }
+    ALookup.Failure := WSAHOST_NOT_FOUND;
+end;
+
+procedure NameAsk(var ALookup: TBackendLookup);
 var
   Hints: TAddressInfo;
-  First: PAddressInfo;
 begin
-  AAddresses := nil;
+  if ALookup.Failure <> 0 then
+    Exit;
   {$IFDEF NETFAULTS}
   DelayResolve;
   if Length(FixedAddresses) > 0 then
-  begin
-    AAddresses := FixedAddresses;
-    Exit(0);
-  end;
+    Exit;
   {$ENDIF}
   FillChar(Hints, SizeOf(Hints), 0);
   Hints.Kind := SOCK_STREAM;
   Hints.Protocol := IPPROTO_TCP;
-  Result := GetAddrInfoW(PWideChar(AHost), nil, @Hints, First);
+  ALookup.Failure := GetAddrInfoW(@ALookup.Host[0], nil, @Hints, PAddressInfo(ALookup.Found));
+end;
+
+function NameTake(var ALookup: TBackendLookup; APort: Word; out AAddresses: TArray<TNetAddress>): Integer;
+begin
+  AAddresses := nil;
+  Result := ALookup.Failure;
   if Result <> 0 then
     Exit;
+  {$IFDEF NETFAULTS}
+  if ALookup.Found = nil then
+  begin
+    AAddresses := FixedAddresses;
+    Exit;
+  end;
+  {$ENDIF}
 
-  var Info := First;
+  var Info := PAddressInfo(ALookup.Found);
   while Info <> nil do
   begin
     if (Info^.Family = AF_INET) or (Info^.Family = AF_INET6) then
@@ -543,9 +615,87 @@ begin
     end;
     Info := Info^.Next;
   end;
-  FreeAddrInfoW(First);
+  FreeAddrInfoW(PAddressInfo(ALookup.Found));
+  ALookup.Found := nil;
   if Length(AAddresses) = 0 then
     Result := WSANO_DATA;
+end;
+
+{ the end of the program }
+
+function GateMake(AKind: TBackendGateKind): TBackendGate;
+begin
+  Result := if AKind = bgCounting then CreateSemaphoreW(nil, 0, MaxInt, nil)
+    else CreateEventW(nil, AKind = bgForAll, False, nil);
+end;
+
+procedure GateOpen(AGate: TBackendGate);
+begin
+  SetEvent(AGate);
+end;
+
+function GateWait(AGate: TBackendGate; ALimitMs: Integer): Boolean;
+begin
+  if ALimitMs >= 0 then
+    Exit(WaitForSingleObject(AGate, Cardinal(ALimitMs)) = 0);
+  if WaitForSingleObject(AGate, WAIT_FOREVER) <> 0 then
+    { there was no memory for the gate }
+    Sleep(WAIT_FOREVER);
+  Result := True;
+end;
+
+procedure GateOpenAndWait(AOpened, AGate: TBackendGate);
+begin
+  if SignalObjectAndWait(AOpened, AGate, WAIT_FOREVER, False) <> 0 then
+    Sleep(WAIT_FOREVER);
+end;
+
+function ThreadGone(AThread: NativeUInt): Boolean;
+begin
+  Result := WaitForSingleObject(AThread, 0) = 0;
+end;
+
+function TryoutThread(AParameter: Pointer): Cardinal; stdcall;
+begin
+  Result := 0;
+end;
+
+procedure SystemTryout(ALoader: Boolean);
+begin
+  var Heap := GetProcessHeap;
+  if HeapLock(Heap) then
+    HeapUnlock(Heap);
+  if not ALoader then
+    Exit;
+  { a thread begins and ends only when no library is being loaded }
+  var Thread := CreateThread(nil, 65536, @TryoutThread, nil, 0, nil);
+  if Thread = 0 then
+    Exit;
+  WaitForSingleObject(Thread, WAIT_FOREVER);
+  CloseHandle(Thread);
+end;
+
+procedure ThreadFreeze(AThread: NativeUInt);
+const
+  { CONTEXT of x64 }
+  ContextSize = $4D0;
+  ContextFlagsAt = $30;
+  CONTEXT_CONTROL = $100001;
+var
+  Buffer: array[0..ContextSize + 15] of Byte;
+begin
+  if SuspendThread(AThread) = Cardinal(-1) then
+    Exit;
+  { SuspendThread only asks for it; the registers can be had when it has happened }
+  FillChar(Buffer, SizeOf(Buffer), 0);
+  var Context := PByte((NativeUInt(@Buffer[0]) + 15) and not NativeUInt(15));
+  PCardinal(Context + ContextFlagsAt)^ := CONTEXT_CONTROL;
+  GetThreadContext(AThread, Context);
+end;
+
+procedure ThreadThaw(AThread: NativeUInt);
+begin
+  ResumeThread(AThread);
 end;
 
 procedure SocketClose(ASocket: TBackendSocket);

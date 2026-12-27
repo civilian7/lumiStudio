@@ -15,6 +15,7 @@ uses
   System.SyncObjs,
   System.Generics.Collections,
   Net.Types,
+  Net.Threads,
   Net.Deadlines,
   {$I Net.Backend.inc};
 {$ENDREGION}
@@ -55,11 +56,12 @@ type
     class function GetCurrent: TNetPool; static;
     function GetHasIdleThread: Boolean;
   private
-    procedure RunLoop;
+    procedure RunLoop(AThread: TNetThread);
+    procedure RouseOne;
   public
     /// <param name="AThreads">0 이면 논리 CPU 수의 두 배와 하나.</param>
     constructor Create(AThreads: Integer = 0);
-    /// <summary>이 묶음을 쓰는 것이 모두 없어진 뒤에 부른다.</summary>
+    /// <summary>이 묶음을 쓰는 것이 모두 없어진 뒤에 부른다. 프로그램이 끝나는 중이면 아무것도 거두지 않는다.</summary>
     destructor Destroy; override;
     /// <summary>프로세스가 나눠 쓰는 묶음. 처음 부를 때 만들고 프로세스가 끝날 때까지 둔다.</summary>
     class function Shared: TNetPool; static;
@@ -84,21 +86,25 @@ implementation
 const
   { above the codes of the owners }
   QuitCode = 1000;
+  { only so that MayGoOn is asked }
+  WakeCode = 1001;
   ResolverThreads = 2;
 
 type
-  TPoolThread = class(TThread)
+  TPoolThread = class(TNetThread)
   strict private
     FPool: TNetPool;
   protected
-    procedure Execute; override;
+    procedure Work; override;
+    procedure Rouse; override;
   public
     constructor Create(APool: TNetPool);
   end;
 
-  TResolverThread = class(TThread)
+  TResolverThread = class(TNetThread)
   protected
-    procedure Execute; override;
+    procedure Work; override;
+    procedure Rouse; override;
   end;
 
 threadvar
@@ -120,13 +126,21 @@ begin
   FPort := APort;
 end;
 
-procedure TResolverThread.Execute;
+procedure TResolverThread.Rouse;
+begin
+  NamesReady.Release;
+end;
+
+procedure TResolverThread.Work;
 var
+  Lookup: TBackendLookup;
   Addresses: TArray<TNetAddress>;
 begin
   while True do
   begin
     NamesReady.WaitFor(INFINITE);
+    if not MayGoOn then
+      Exit;
     NamesLock.Enter;
     var Request := NamesWaiting.Dequeue;
     NamesLock.Leave;
@@ -134,7 +148,12 @@ begin
       try
         if Request.IsWanted then
         begin
-          var Failure := ResolveName(Request.Host, Request.Port, Addresses);
+          { the system may take many seconds, and nothing stops it: the end of the program does not wait for it }
+          NameBegin(Lookup, Request.Host);
+          BeginOutside;
+          NameAsk(Lookup);
+          EndOutside;
+          var Failure := NameTake(Lookup, Request.Port, Addresses);
           Request.Answer(Addresses, Failure);
         end;
       finally
@@ -149,13 +168,18 @@ end;
 constructor TPoolThread.Create(APool: TNetPool);
 begin
   FPool := APool;
-  inherited Create(False);
+  inherited Create;
 end;
 
-procedure TPoolThread.Execute;
+procedure TPoolThread.Work;
 begin
   CurrentPool := FPool;
-  FPool.RunLoop;
+  FPool.RunLoop(Self);
+end;
+
+procedure TPoolThread.Rouse;
+begin
+  FPool.RouseOne;
 end;
 
 procedure DeadlineFired(AOwner: Pointer; ATag: Int64);
@@ -192,12 +216,18 @@ begin
   FWanted := AThreads;
   if FWanted <= 0 then
     FWanted := Integer(TThread.ProcessorCount) * 2 + 1;
+  { made at the end of the program it does nothing any more }
+  if TNetThread.IsEnding then
+    Exit;
   for var I := 1 to FWanted do
     FThreads.Add(TPoolThread.Create(Self));
 end;
 
 destructor TNetPool.Destroy;
 begin
+  { the threads are parked, or about to be, and do not come back to say so }
+  if TNetThread.IsEnding then
+    Exit;
   { the wheel first: its thread posts into the queue }
   FWheel.Free;
   if FThreads <> nil then
@@ -255,10 +285,10 @@ begin
       NamesReady := TSemaphore.Create(nil, 0, MaxInt, '');
     end;
     NamesWaiting.Enqueue(ARequest);
-    if NamesThreads < ResolverThreads then
+    if (NamesThreads < ResolverThreads) and not TNetThread.IsEnding then
     begin
       Inc(NamesThreads);
-      TResolverThread.Create(False);
+      TResolverThread.Create;
     end;
   finally
     NamesLock.Leave;
@@ -275,7 +305,7 @@ begin
   Pool.FLock.Enter;
   try
     Inc(Pool.FBlocked);
-    if Pool.FThreads.Count - Pool.FBlocked < Pool.FWanted then
+    if (Pool.FThreads.Count - Pool.FBlocked < Pool.FWanted) and not TNetThread.IsEnding then
       Pool.FThreads.Add(TPoolThread.Create(Pool));
   finally
     Pool.FLock.Leave;
@@ -293,7 +323,12 @@ begin
   Pool.FLock.Leave;
 end;
 
-procedure TNetPool.RunLoop;
+procedure TNetPool.RouseOne;
+begin
+  Post(nil, WakeCode);
+end;
+
+procedure TNetPool.RunLoop(AThread: TNetThread);
 var
   Event: TBackendEvent;
 begin
@@ -303,6 +338,8 @@ begin
     QueueWait(FQueue, Event);
     TInterlocked.Decrement(FIdleThreads);
     if (Event.Kind = bkPosted) and (Event.Code = QuitCode) then
+      Exit;
+    if not AThread.MayGoOn then
       Exit;
 
     try
@@ -315,5 +352,14 @@ end;
 
 initialization
   NamesLock := TCriticalSection.Create;
+  { a package can be initialized again }
+  SharedPool := nil;
+  NamesWaiting := nil;
+  NamesThreads := 0;
+
+finalization
+  { everything that uses a pool is finalized by now, and what this unit rests on is still there. The pool itself, its
+    queue and the slots stay }
+  TNetThread.EndAll;
 
 end.

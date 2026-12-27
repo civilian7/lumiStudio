@@ -14,7 +14,8 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  System.SyncObjs;
+  System.SyncObjs,
+  Net.Threads;
 {$ENDREGION}
 
 type
@@ -49,7 +50,8 @@ type
     procedure Unlink(ANode: PDeadlineNode);
     procedure Turn;
   private
-    procedure RunLoop;
+    procedure RunLoop(AThread: TNetThread);
+    procedure Wake;
   public
     constructor Create(AFired: TDeadlineFired);
     destructor Destroy; override;
@@ -64,11 +66,12 @@ type
 implementation
 
 type
-  TWheelThread = class(TThread)
+  TWheelThread = class(TNetThread)
   strict private
     FWheel: TDeadlineWheel;
   protected
-    procedure Execute; override;
+    procedure Work; override;
+    procedure Rouse; override;
   public
     constructor Create(AWheel: TDeadlineWheel);
   end;
@@ -81,12 +84,17 @@ type
 constructor TWheelThread.Create(AWheel: TDeadlineWheel);
 begin
   FWheel := AWheel;
-  inherited Create(False);
+  inherited Create;
 end;
 
-procedure TWheelThread.Execute;
+procedure TWheelThread.Work;
 begin
-  FWheel.RunLoop;
+  FWheel.RunLoop(Self);
+end;
+
+procedure TWheelThread.Rouse;
+begin
+  FWheel.Wake;
 end;
 
 { TDeadlineWheel }
@@ -98,11 +106,16 @@ begin
   FLock := TCriticalSection.Create;
   FWake := TEvent.Create(nil, False, False, '');
   FTick := Now div TickMs;
-  FThread := TWheelThread.Create(Self);
+  { at the end of the program there is nothing left to wait for }
+  if not TNetThread.IsEnding then
+    FThread := TWheelThread.Create(Self);
 end;
 
 destructor TDeadlineWheel.Destroy;
 begin
+  { the thread is parked, or about to be, and does not come back to say so }
+  if TNetThread.IsEnding then
+    Exit;
   if FThread <> nil then
   begin
     FStopping := True;
@@ -213,9 +226,14 @@ begin
     FFired(Fired[I].Owner, Fired[I].Tag);
 end;
 
-procedure TDeadlineWheel.RunLoop;
+procedure TDeadlineWheel.Wake;
 begin
-  while not FStopping do
+  FWake.SetEvent;
+end;
+
+procedure TDeadlineWheel.RunLoop(AThread: TNetThread);
+begin
+  while True do
   begin
     { a stale count costs one extra round or is followed by the event: Schedule sets it when the count leaves zero }
     if FCount = 0 then
@@ -229,8 +247,11 @@ begin
         FWake.WaitFor(Cardinal(Wait));
     end;
 
-    if not FStopping then
-      Turn;
+    if FStopping then
+      Exit;
+    if not AThread.MayGoOn then
+      Exit;
+    Turn;
   end;
 end;
 
