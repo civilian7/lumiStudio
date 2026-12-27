@@ -48,6 +48,16 @@ type
   /// </summary>
   TProgressBarOrientation = (pbHorizontal, pbVertical);
 
+  /// <summary>진행 상태 — 채움의 색으로 나타낸다(델파이의 <c>TProgressBarState</c>, PBM_SETSTATE).</summary>
+  TProgressBarState = (
+    /// <summary>진행 중(기본). 색은 <c>FillColor</c>·스타일·테마가 정한다.</summary>
+    pbsNormal,
+    /// <summary>오류로 멈췄다. 테마의 <c>status.danger</c>(빨강).</summary>
+    pbsError,
+    /// <summary>잠시 멈췄다. 테마의 <c>status.warning</c>(어두운 테마에서 노랑, 밝은 테마에서 주황).</summary>
+    pbsPaused
+  );
+
   /// <summary>
   ///   D2D 프로그레스바.
   /// </summary>
@@ -76,6 +86,7 @@ type
     FStep: Integer;
     FPosition: Integer;
     FShowText: Boolean;
+    FState: TProgressBarState;
 
     const TIMER_ID = 1;
     const FRAME_INTERVAL = 16;   // 약 60fps
@@ -84,6 +95,11 @@ type
     procedure DrawTrack(const ARect: TRect; AFraction: Single);
     function  Fraction: Single;
     function  PercentText: string;
+    /// <summary>상태가 정한 채움 색. <c>pbsNormal</c> 이면 False — 색은 지금까지처럼 정한다.</summary>
+    function  StateColor(out AColor: TColor): Boolean;
+    /// <summary>그라디언트의 끝 색. 없으면(단색) clNone.</summary>
+    function  FillEndColor: TColor;
+    procedure SetState(AValue: TProgressBarState);
     procedure SetFillColor(AValue: TColor);
     procedure SetFillColor2(AValue: TColor);
     procedure SetTrackColor(AValue: TColor);
@@ -204,6 +220,15 @@ type
     ///   켜져 있어도 표시하지 않습니다.
     /// </summary>
     property ShowText: Boolean read FShowText write SetShowText default False;
+    /// <summary>
+    ///   오류·일시 정지를 채움의 색으로 알린다. 기본 <c>pbsNormal</c>.
+    /// </summary>
+    /// <remarks>
+    ///   <c>pbsNormal</c> 이 아니면 <see cref="FillColor"/>·<see cref="FillColor2"/> 와 스타일의 색보다 앞선다 — 색을
+    ///   바꿔 둔 진행바에서도 오류가 보여야 한다. 바뀌는 것은 색뿐이다: 값과 흐르는 막대(<see cref="Indeterminate"/>)는
+    ///   그대로다.
+    /// </remarks>
+    property State: TProgressBarState read FState write SetState default pbsNormal;
     /// <summary>
     ///   진행분 위에 흐르는 <b>샤인 띠</b>를 표시할지. 기본 False.
     /// </summary>
@@ -1023,7 +1048,7 @@ begin
     Exit;
   end;
 
-  if FFillColor2 = clNone then
+  if FillEndColor = clNone then
   begin
     if ARadius > 0 then
     begin
@@ -1040,12 +1065,33 @@ begin
   { 가로 그라디언트 — AVertical=False. }
   if ARadius > 0 then
   begin
-    D2D.FillGradientRoundRect(ARect, ARadius, AAccent, FFillColor2, False);
+    D2D.FillGradientRoundRect(ARect, ARadius, AAccent, FillEndColor, False);
   end
   else
   begin
-    D2D.FillGradientRect(ARect, AAccent, FFillColor2, False);
+    D2D.FillGradientRect(ARect, AAccent, FillEndColor, False);
   end;
+end;
+
+function TProgressBar.StateColor(out AColor: TColor): Boolean;
+begin
+  Result := FState <> pbsNormal;
+  if Result then
+    AColor := if FState = pbsError then Theme('status.danger') else Theme('status.warning');
+end;
+
+function TProgressBar.FillEndColor: TColor;
+begin
+  Result := if FState = pbsNormal then FFillColor2 else clNone;
+end;
+
+procedure TProgressBar.SetState(AValue: TProgressBarState);
+begin
+  if FState = AValue then
+    Exit;
+
+  FState := AValue;
+  Invalidate;
 end;
 
 procedure TProgressBar.SetFillColor(AValue: TColor);
@@ -1326,6 +1372,8 @@ begin
 
   { 진행분 채움 — "달성됨" 의미라 캘린더/스케줄러의 "오늘" 표시와 같은 ssChecked 로 매핑 }
   var LAccent: TColor;
+  if StateColor(LAccent) then
+  else
   if FFillColor <> clNone then
   begin
     LAccent := FFillColor;
@@ -1372,7 +1420,7 @@ begin
 
       { 주의: 블록마다 그라디언트를 새로 그리면 칸마다 같은 색이 반복돼 띠가 끊겨 보인다.
         전체 띠에서 이 블록 자리의 색을 뽑아 단색으로 칠해야 이어져 보인다. }
-      if FFillColor2 = clNone then
+      if FillEndColor = clNone then
       begin
         D2D.FillRect(LBlockRect, LAccent);
       end
@@ -1380,7 +1428,7 @@ begin
       begin
         var LSpan := System.Math.Max(1, ARect.Width);
         D2D.FillRect(LBlockRect,
-          LerpColor(LAccent, FFillColor2, (LX - ARect.Left + LBlock / 2) / LSpan));
+          LerpColor(LAccent, FillEndColor, (LX - ARect.Left + LBlock / 2) / LSpan));
       end;
     end;
   end
@@ -1418,7 +1466,8 @@ begin
   var LFillColor: TColor;
   var LRingTextFg: TColor;
   ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Bg, Theme('control.bg'), LTrackColor);
-  ResolveStyleColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), LFillColor);
+  if not StateColor(LFillColor) then
+    ResolveStyleColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), LFillColor);
   ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LRingTextFg);
 
   D2D.DrawArc(LCX, LCY, LR, 0, 360, LTrackColor, 1.0, LThick);

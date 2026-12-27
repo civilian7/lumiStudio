@@ -1,0 +1,15 @@
+program ProgressBarTest;
+
+{ TProgressBar.State: the fill's color in both themes, whatever other color the bar was given. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ProgressBarTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
