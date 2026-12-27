@@ -688,7 +688,7 @@ def kept_checks():
     written = (WORK / 'kept-out/Main.form').read_text('utf-8-sig') if code == 0 else ''
     check(code == 0 and not result['migrate'].get('todo') and all(line in written for line in
           ['BevelInner = bvLowered', 'BevelOuter = bvLowered', 'ShowCaption = false', 'Style = pbstMarquee', 'Thousands = true', 'SimplePanel = true', 'SimpleText = "Ready"', 'SizeGrip = false', 'AutoHint = false']) and
-          written.count('FillColor = ') == written.count('FillColor = 536870911') == 2,
+          written.count('Brush.Style = bsClear') == 2,
           'kept by name: bevels, a clear shape, an endless bar, one text in the status bar, thousands', (written, result))
     code, result = lumi('build', WORK / 'kept-out')
     check(code == 0, 'kept by name: the project builds', result['diagnostics'])
@@ -884,7 +884,7 @@ def named_like_checks():
     text = (WORK / 'named-like-out/Main.pas').read_text('utf-8-sig')
     check(code == 3 and 'Pages.ActivePageIndex := 1' in text, 'a member the control declares itself stays', text)
     written = (WORK / 'named-like-out/Main.form').read_text('utf-8-sig')
-    check(subjects(result, 'todo') == {'TButton.ElevationRequired'} and 'WordWrap = true' in written and 'Pages.Top := Pages.Left + 3' in text and 'Dots.LineStyle := slsDash' in text and 'LineStyle = slsDot' in written and
+    check(subjects(result, 'todo') == {'TButton.ElevationRequired'} and 'WordWrap = true' in written and 'Pages.Top := Pages.Left + 3' in text and 'Dots.Pen.Style := psDash' in text and 'Pen.Style = psDot' in written and
           'TabPosition = vaFar' in written and 'Margins.Left = 7' in written and 'ShowHint = true' in written and 'Auto = true' in written, 'a control of the project: its place and its own values stay', (result, text, written))
     code, result = lumi('build', WORK / 'named-like-out')
     check(code == 0, 'a member the control declares itself: the project builds', result['diagnostics'])

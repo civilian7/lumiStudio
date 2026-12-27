@@ -1871,6 +1871,7 @@ type
     FFilterEvalRow: Integer;                      // 트리 평가 콜백이 지금 보는 행(클로저 재사용용)
     FFilterEvalValueProc: TFilterValueProc;     // 행 루프마다 새로 만들지 않는다 — 최초 1회만 생성
     FFilterEvalKindProc: TFilterColumnKindProc;
+    FFilterEvalNumberProc: TFilterNumberProc;
     FShowFilterPanel: Boolean;
     FFilterPanelClearRect: TRect;
 
@@ -1981,6 +1982,8 @@ type
     function PlainFooterValue(ACol: Integer): string;
     { 셈과 견주기에 쓰는 칸의 글: 필드의 값이 있으면 그것을 서식 없이, 없으면 칸의 글 }
     function CellValueText(ACol, ADataRow: Integer): string;
+    { 수(ADate 면 날짜)의 필드를 보이는 열이면 그 값. 비어 있거나 글을 읽어야 하면 False }
+    function TryGetFieldNumber(ACol, ADataRow: Integer; ADate: Boolean; out AValue: Double): Boolean;
     { 칸의 수. 글도 읽어 본다 }
     function TryGetCellNumber(ACol, ADataRow: Integer; out AValue: Double): Boolean;
     /// <summary>내부 데이터나 보기(필터·그룹·열)가 바뀌었음을 표시합니다 — 파생 캐시를 낡게 합니다.</summary>
@@ -4756,12 +4759,8 @@ uses
   Vcl.Timers,
   System.Utils,
   Data.Export.Manager,
-  { 공개 ExportToCSV/ExportToXlsx 가 보장하는 포맷의 강제 링크 —
-    아래 유닛은 initialization 자가등록만 하므로, 명시 참조가 없으면
-    정적 링크(스마트 링킹)에서 탈락해 런타임 '미등록 포맷' 오류가 난다. }
-  Data.Export.Csv,
+  Data.Export.AllFormats,   { ExportToCSV·ExportToXlsx 가 쓰는 포맷을 등록한다 }
   Vcl.UIAutomation,   { UIA_SelectionItem_ElementSelectedEventId }
-  Data.Export.Xlsx,
   Data.Excel.Import.Xlsx;
 {$ENDREGION}
 
@@ -7418,6 +7417,20 @@ begin
   var LValue: TGridCellValue;
   Result := if (ColumnValueKind(ACol) <> gvkText) and ReadCellValue(ACol, ADataRow, LValue) then LValue.PlainText
     else GetCell(ACol, ADataRow);
+end;
+
+function TCustomGrid.TryGetFieldNumber(ACol, ADataRow: Integer; ADate: Boolean; out AValue: Double): Boolean;
+begin
+  AValue := 0;
+  Result := False;
+  var LKind := ColumnValueKind(ACol);
+  if (LKind = gvkText) or ((LKind = gvkDate) <> ADate) then
+  begin
+    Exit;
+  end;
+
+  var LValue: TGridCellValue;
+  Result := ReadCellValue(ACol, ADataRow, LValue) and LValue.TryToDouble(AValue);
 end;
 
 function TCustomGrid.TryGetCellNumber(ACol, ADataRow: Integer; out AValue: Double): Boolean;
@@ -10421,11 +10434,290 @@ begin
     FOnFilterChanged(Self);
 end;
 
+{ 숫자로 못 읽으면 날짜로 한 번 더 본다 — ctDate 셀은 'yyyy-mm-dd hh:nn:ss' 같은 문자열로
+  들어 있어 TryStrToFloat 만으로는 늘 실패한다(그러면 그 조건이 아무 행도 통과시키지 못한다).
+  셀·기준값·범위 하한상한 모두 이 함수 하나를 거치게 해 규칙을 통일한다.
+  주의: 날짜 폴백은 ctDate 에서만이다 — ctNumber 까지 태우면 품번 '3-5-2024' 가 날짜로 읽힌다
+  (빌더 트리의 EvaluateFilterNode 와 같은 규칙). }
+function TryParseNumericOrDate(const AInput: string; AColumnType: TColumnType; out AValue: Double): Boolean;
+begin
+  // 날짜 열은 날짜로 먼저 — 「> 2024」 가 일련번호로 읽히지 않게(빌더 트리와 같은 규칙).
+  var LDate: TDateTime := 0;
+  if (AColumnType = ctDate) and TryParseFilterDate(AInput, LDate) then
+  begin
+    AValue := LDate;
+    Exit(True);
+  end;
+
+  // 숫자 열 판정(InferColumnType)과 같은 규칙으로 읽는다 — 천 단위 쉼표·점 소수.
+  if TryParseFilterNumber(AInput, AValue) then
+  begin
+    Exit(True);
+  end;
+
+  Result := False;
+
+  if AColumnType <> ctDate then
+  begin
+    Exit;
+  end;
+
+  Result := TryParseFilterDate(AInput, LDate);
+
+  if Result then
+  begin
+    AValue := LDate;
+  end;
+end;
+
+type
+  { 필터 행의 조건식 하나를 읽어 둔 것 — 행마다 다시 읽지 않는다 }
+  TFilterRowTest = record
+    Column: Integer;
+    ColumnType: TColumnType;
+    IsNumeric: Boolean;
+    IsRange: Boolean;
+    Op: string;
+    Rest: string;
+    { 기준값(범위는 하한과 상한)을 읽었는지 }
+    HasReference: Boolean;
+    Low: Double;
+    High: Double;
+    LowText: string;
+    HighText: string;
+    constructor Create(AColumn: Integer; const AExpr: string; AColumnType: TColumnType);
+    { 값이 이미 있어도 글이 있어야 판정할 수 있는지: 글자를 찾거나, Double 로는 기준값과 같아 보일 때 }
+    function NeedsText(const ANumber: Double): Boolean;
+    { AText: 칸의 글, AValueText: 숫자·날짜 열에서 견줄 값의 글. AHasNumber 면 그 값이 ANumber 다 }
+    function Matches(const AText, AValueText: string; AHasNumber: Boolean; const ANumber: Double): Boolean;
+  end;
+
+constructor TFilterRowTest.Create(AColumn: Integer; const AExpr: string; AColumnType: TColumnType);
+begin
+  Self := Default(TFilterRowTest);
+  Column := AColumn;
+  ColumnType := AColumnType;
+  { 숫자·날짜는 비교 연산자를 해석한다. 텍스트는 부분일치가 기본이고 '=' 로 완전일치. }
+  IsNumeric := AColumnType in [ctNumber, ctDate];
+  Rest := Trim(AExpr);
+
+  { 범위 — 10..20 }
+  var LDotPos := Pos('..', Rest);
+  if IsNumeric and (LDotPos > 1) then
+  begin
+    IsRange := True;
+    LowText := Trim(Copy(Rest, 1, LDotPos - 1));
+    HighText := Trim(Copy(Rest, LDotPos + 2));
+    HasReference := TryParseNumericOrDate(LowText, AColumnType, Low) and TryParseNumericOrDate(HighText, AColumnType, High);
+    Exit;
+  end;
+
+  { 연산자 접두어 }
+  for var LCandidate in TArray<string>.Create('>=', '<=', '<>', '>', '<', '=') do
+  begin
+    if Rest.StartsWith(LCandidate) then
+    begin
+      Op := LCandidate;
+      Rest := Trim(Copy(Rest, Length(LCandidate) + 1));
+
+      Break;
+    end;
+  end;
+
+  HasReference := IsNumeric and TryParseNumericOrDate(Rest, AColumnType, Low);
+end;
+
+function TFilterRowTest.NeedsText(const ANumber: Double): Boolean;
+begin
+  Result := not HasReference or ((ColumnType = ctNumber) and
+    (SameValue(ANumber, Low) or (IsRange and SameValue(ANumber, High))));
+end;
+
+function TFilterRowTest.Matches(const AText, AValueText: string; AHasNumber: Boolean; const ANumber: Double): Boolean;
+begin
+  if IsNumeric and not HasReference and IsRange then
+  begin
+    Exit(False);
+  end;
+
+  var LVal: Double := ANumber;
+  var LHasValue := IsNumeric and HasReference and (AHasNumber or TryParseNumericOrDate(AValueText, ColumnType, LVal));
+  if IsRange then
+  begin
+    if not LHasValue then
+    begin
+      Exit(False);
+    end;
+
+    if ColumnType = ctNumber then
+    begin
+      Exit((CompareFilterNumbers(AValueText, LowText, LVal, Low) >= 0) and
+        (CompareFilterNumbers(AValueText, HighText, LVal, High) <= 0));
+    end;
+
+    { 상한이 시각 없는 날짜면 그날 끝까지 포함한다('=' · '<=' 와 같은 규칙). }
+    if (ColumnType = ctDate) and SameValue(Frac(High), 0) then
+    begin
+      Exit((LVal >= Low) and (LVal < High + 1));
+    end;
+
+    Exit((LVal >= Low) and (LVal <= High));
+  end;
+
+  if IsNumeric then
+  begin
+    if not HasReference then
+    begin
+      { 기준값이 숫자가 아니면 사용자가 글자를 찾는 것으로 본다 — 텍스트 비교로 떨어진다. }
+      Exit(ContainsText(AText, Rest));
+    end;
+
+    if not LHasValue then
+    begin
+      { 주의: 기준값은 숫자인데 셀을 못 읽었다(빈 셀·문자 혼입). 어떤 비교도 만족할 수 없지만
+        '같지 않다'는 참이다 — 빈 셀이 섞인 숫자 컬럼에 <> 를 걸면 그 행들이야말로 조건을
+        만족한다. ContainsText 로 떨어뜨리지 않는다(빌더 트리의 EvaluateFilterNode 와 같은 규칙). }
+      Exit(Op = '<>');
+    end;
+
+    if ColumnType = ctNumber then
+    begin
+      var LOrder := CompareFilterNumbers(AValueText, Rest, LVal, Low);
+      if Op = '>=' then
+      begin
+        Exit(LOrder >= 0);
+      end;
+
+      if Op = '<=' then
+      begin
+        Exit(LOrder <= 0);
+      end;
+
+      if Op = '<>' then
+      begin
+        Exit(LOrder <> 0);
+      end;
+
+      if Op = '>' then
+      begin
+        Exit(LOrder > 0);
+      end;
+
+      if Op = '<' then
+      begin
+        Exit(LOrder < 0);
+      end;
+
+      Exit(LOrder = 0);
+    end;
+
+    if Op = '>=' then
+    begin
+      Exit(LVal >= Low);
+    end;
+
+    if Op = '<=' then
+    begin
+      { 시각 없는 날짜의 상한은 그날 끝까지다 — '<=YYYY-MM-DD' 가 그날 13시 행을 빼면 안 된다. }
+      if (ColumnType = ctDate) and SameValue(Frac(Low), 0) then
+      begin
+        Exit(LVal < Low + 1);
+      end;
+
+      Exit(LVal <= Low);
+    end;
+
+    { 주의: 날짜에 시각이 붙어 있으면 '=' 를 값 일치로 보면 안 된다. ctDate 셀은
+      'yyyy-mm-dd hh:nn:ss' 로 들어 있어 =YYYY-MM-DD 가 45514.0 과 45514.54 를 견주게 되고
+      그날 행이 하나도 안 걸린다. 기준값에 시각이 없으면 그날 하루 전체를 뜻하는 것으로 본다. }
+    var LDayWide := (ColumnType = ctDate) and SameValue(Frac(Low), 0);
+
+    if Op = '<>' then
+    begin
+      if LDayWide then
+      begin
+        Exit((LVal < Low) or (LVal >= Low + 1));
+      end;
+
+      Exit(not SameValue(LVal, Low));
+    end;
+
+    if Op = '>' then
+    begin
+      // 시각 없는 날짜보다 「뒤」는 그날이 끝난 뒤다 — 같은 날의 행이 '=' 와 '>' 에 함께 걸리면 안 된다.
+      if LDayWide then
+      begin
+        Exit(LVal >= Low + 1);
+      end;
+
+      Exit(LVal > Low);
+    end;
+
+    if Op = '<' then
+    begin
+      Exit(LVal < Low);
+    end;
+
+    { '=' 또는 연산자 없음 }
+    if LDayWide then
+    begin
+      Exit((LVal >= Low) and (LVal < Low + 1));
+    end;
+
+    Exit(SameValue(LVal, Low));
+  end;
+
+  if Op = '=' then
+  begin
+    Exit(SameText(AText, Rest));
+  end;
+
+  if Op = '<>' then
+  begin
+    Exit(not SameText(AText, Rest));
+  end;
+
+  Result := ContainsText(AText, Rest);
+end;
+
+function TCustomGrid.MatchesFilterExpr(const AText, AValueText, AExpr: string;
+  AColumnType: TColumnType): Boolean;
+begin
+  Result := Trim(AExpr) = '';
+  if not Result then
+  begin
+    var LTest := TFilterRowTest.Create(-1, AExpr, AColumnType);
+    Result := LTest.Matches(AText, AValueText, False, 0);
+  end;
+end;
+
 procedure TCustomGrid.RebuildFilterMap;
 var
   LTotalRows, I: Integer;
   LPass: Boolean;
   LValue: string;
+
+  function MatchesFilterRow(ARow: Integer; const ATest: TFilterRowTest): Boolean;
+  begin
+    { 주의: 숫자·날짜는 저장값으로 견준다(DisplayFormat 의 쉼표·서식이 끼면 숫자로 못 읽는다).
+      그 외에는 화면에 보이는 글자로 — 룩업 컬럼에서 '우수'로 거를 수 있어야 한다. }
+    var LNumber: Double := 0;
+    var LHasNumber := ATest.IsNumeric and TryGetFieldNumber(ATest.Column, ARow, ATest.ColumnType = ctDate, LNumber);
+    if LHasNumber and not ATest.NeedsText(LNumber) then
+    begin
+      Exit(ATest.Matches('', '', True, LNumber));
+    end;
+
+    var LText := GetCell(ATest.Column, ARow);
+    if not ATest.IsNumeric then
+    begin
+      Exit(ATest.Matches(FormatDisplayValue(LText, FColumns[ATest.Column]), '', False, 0));
+    end;
+
+    var LValueText := if ColumnValueKind(ATest.Column) = gvkText then LText else CellValueText(ATest.Column, ARow);
+    Result := ATest.Matches(LText, LValueText, LHasNumber, LNumber);
+  end;
+
 begin
   DataChanged;
 
@@ -10457,6 +10749,18 @@ begin
     EnsureFilterEvalProcs;
   end;
 
+  var LTests: TArray<TFilterRowTest> := nil;
+  if Assigned(FFilterExprs) then
+  begin
+    for var LPair in FFilterExprs do
+    begin
+      if (Trim(LPair.Value) <> '') and (LPair.Key >= 0) and (LPair.Key < FColumns.Count) then
+      begin
+        LTests := LTests + [TFilterRowTest.Create(LPair.Key, LPair.Value, FColumns[LPair.Key].ColumnType)];
+      end;
+    end;
+  end;
+
   for I := 0 to LTotalRows - 1 do
   begin
     LPass := True;
@@ -10475,35 +10779,11 @@ begin
     end;
 
     { 필터 행 조건 — 체크리스트와 AND 로 결합한다. }
-    if LPass and Assigned(FFilterExprs) then
+    if LPass then
     begin
-      for var LPair in FFilterExprs do
+      for var T := 0 to High(LTests) do
       begin
-        if Trim(LPair.Value) = '' then
-        begin
-          Continue;
-        end;
-
-        if (LPair.Key < 0) or (LPair.Key >= FColumns.Count) then
-        begin
-          Continue;
-        end;
-
-        { 주의: 숫자·날짜는 저장값으로 견준다(DisplayFormat 의 쉼표·서식이 끼면 숫자로 못 읽는다).
-          그 외에는 화면에 보이는 글자로 — 룩업 컬럼에서 '우수'로 거를 수 있어야 한다. }
-        var LCellText := GetCell(LPair.Key, I);
-        var LValueText := '';
-        if FColumns[LPair.Key].ColumnType in [ctNumber, ctDate] then
-        begin
-          LValueText := CellValueText(LPair.Key, I);
-        end
-        else
-        begin
-          LCellText := FormatDisplayValue(LCellText, FColumns[LPair.Key]);
-        end;
-
-        if not MatchesFilterExpr(LCellText, LValueText, LPair.Value,
-          FColumns[LPair.Key].ColumnType) then
+        if not MatchesFilterRow(I, LTests[T]) then
         begin
           LPass := False;
 
@@ -10550,7 +10830,7 @@ begin
   var LSaved := FFilterEvalRow;
   try
     FFilterEvalRow := ARow;
-    Result := EvaluateFilterNode(FFilterTree, FFilterEvalValueProc, FFilterEvalKindProc);
+    Result := EvaluateFilterNode(FFilterTree, FFilterEvalValueProc, FFilterEvalKindProc, FFilterEvalNumberProc);
   finally
     FFilterEvalRow := LSaved;
   end;
@@ -10563,7 +10843,7 @@ begin
     Exit;
   end;
 
-  { 두 클로저가 캡처하는 것은 Self 뿐이다 — 그리드가 사는 동안 그대로 재사용한다. }
+  { 세 클로저가 캡처하는 것은 Self 뿐이다 — 그리드가 사는 동안 그대로 재사용한다. }
   FFilterEvalValueProc :=
     function(ACol: Integer): string
     begin
@@ -10577,6 +10857,13 @@ begin
       { 주의: 숫자·날짜는 저장값, 그 외는 화면 글자 — 필터 행과 같은 규칙이다. }
       Result := if FColumns[ACol].ColumnType in [ctNumber, ctDate] then CellValueText(ACol, FFilterEvalRow)
         else FormatDisplayValue(GetCell(ACol, FFilterEvalRow), FColumns[ACol]);
+    end;
+
+  FFilterEvalNumberProc :=
+    function(ACol: Integer; out AValue: Double): Boolean
+    begin
+      Result := (ACol >= 0) and (ACol < FColumns.Count) and
+        TryGetFieldNumber(ACol, FFilterEvalRow, FColumns[ACol].ColumnType = ctDate, AValue);
     end;
 
   FFilterEvalKindProc :=
@@ -16068,220 +16355,6 @@ begin
   Result := 0;
 end;
 
-{ AText: 칸의 글, AValueText: 숫자·날짜 열에서 견줄 값의 글 }
-function TCustomGrid.MatchesFilterExpr(const AText, AValueText, AExpr: string;
-  AColumnType: TColumnType): Boolean;
-
-  { 숫자로 못 읽으면 날짜로 한 번 더 본다 — ctDate 셀은 'yyyy-mm-dd hh:nn:ss' 같은 문자열로
-    들어 있어 TryStrToFloat 만으로는 늘 실패한다(그러면 그 조건이 아무 행도 통과시키지 못한다).
-    셀·기준값·범위 하한상한 모두 이 함수 하나를 거치게 해 규칙을 통일한다.
-    주의: 날짜 폴백은 ctDate 에서만이다 — ctNumber 까지 태우면 품번 '3-5-2024' 가 날짜로 읽힌다
-    (빌더 트리의 EvaluateFilterNode 와 같은 규칙). }
-  function TryParseNumericOrDate(const AInput: string; out AValue: Double): Boolean;
-  begin
-    // 날짜 열은 날짜로 먼저 — 「> 2024」 가 일련번호로 읽히지 않게(빌더 트리와 같은 규칙).
-    var LDate: TDateTime := 0;
-    if (AColumnType = ctDate) and TryParseFilterDate(AInput, LDate) then
-    begin
-      AValue := LDate;
-      Exit(True);
-    end;
-
-    // 숫자 열 판정(InferColumnType)과 같은 규칙으로 읽는다 — 천 단위 쉼표·점 소수.
-    if TryParseFilterNumber(AInput, AValue) then
-    begin
-      Exit(True);
-    end;
-
-    Result := False;
-
-    if AColumnType <> ctDate then
-    begin
-      Exit;
-    end;
-
-    Result := TryParseFilterDate(AInput, LDate);
-
-    if Result then
-    begin
-      AValue := LDate;
-    end;
-  end;
-
-begin
-  var LExpr := Trim(AExpr);
-  if LExpr = '' then
-  begin
-    Exit(True);
-  end;
-
-  { 숫자·날짜는 비교 연산자를 해석한다. 텍스트는 부분일치가 기본이고 '=' 로 완전일치. }
-  var LNumeric := AColumnType in [ctNumber, ctDate];
-
-  { 범위 — 10..20 }
-  var LDotPos := Pos('..', LExpr);
-  if LNumeric and (LDotPos > 1) then
-  begin
-    { 주의: 인라인 var 에 0.0 을 주면 Extended 로 추론돼 TryStrToFloat(var Double) 과 안 맞는다. }
-    var LLo: Double := 0;
-    var LHi: Double := 0;
-    var LVal: Double := 0;
-    var LLoText := Trim(Copy(LExpr, 1, LDotPos - 1));
-    var LHiText := Trim(Copy(LExpr, LDotPos + 2));
-    if TryParseNumericOrDate(LLoText, LLo) and
-      TryParseNumericOrDate(LHiText, LHi) and
-      TryParseNumericOrDate(AValueText, LVal) then
-    begin
-      if AColumnType = ctNumber then
-      begin
-        Exit((CompareFilterNumbers(AValueText, LLoText, LVal, LLo) >= 0) and
-          (CompareFilterNumbers(AValueText, LHiText, LVal, LHi) <= 0));
-      end;
-
-      { 상한이 시각 없는 날짜면 그날 끝까지 포함한다('=' · '<=' 와 같은 규칙). }
-      if (AColumnType = ctDate) and SameValue(Frac(LHi), 0) then
-      begin
-        Exit((LVal >= LLo) and (LVal < LHi + 1));
-      end;
-
-      Exit((LVal >= LLo) and (LVal <= LHi));
-    end;
-
-    Exit(False);
-  end;
-
-  { 연산자 접두어 }
-  var LOp := '';
-  var LRest := LExpr;
-  for var LCandidate in TArray<string>.Create('>=', '<=', '<>', '>', '<', '=') do
-  begin
-    if LExpr.StartsWith(LCandidate) then
-    begin
-      LOp := LCandidate;
-      LRest := Trim(Copy(LExpr, Length(LCandidate) + 1));
-
-      Break;
-    end;
-  end;
-
-  if LNumeric then
-  begin
-    var LVal: Double := 0;
-    var LRef: Double := 0;
-
-    if not TryParseNumericOrDate(LRest, LRef) then
-    begin
-      { 기준값이 숫자가 아니면 사용자가 글자를 찾는 것으로 본다 — 텍스트 비교로 떨어진다. }
-      Exit(ContainsText(AText, LRest));
-    end;
-
-    if not TryParseNumericOrDate(AValueText, LVal) then
-    begin
-      { 주의: 기준값은 숫자인데 셀을 못 읽었다(빈 셀·문자 혼입). 어떤 비교도 만족할 수 없지만
-        '같지 않다'는 참이다 — 빈 셀이 섞인 숫자 컬럼에 <> 를 걸면 그 행들이야말로 조건을
-        만족한다. ContainsText 로 떨어뜨리지 않는다(빌더 트리의 EvaluateFilterNode 와 같은 규칙). }
-      Exit(LOp = '<>');
-    end;
-
-    if AColumnType = ctNumber then
-    begin
-      var LOrder := CompareFilterNumbers(AValueText, LRest, LVal, LRef);
-      if LOp = '>=' then
-      begin
-        Exit(LOrder >= 0);
-      end;
-
-      if LOp = '<=' then
-      begin
-        Exit(LOrder <= 0);
-      end;
-
-      if LOp = '<>' then
-      begin
-        Exit(LOrder <> 0);
-      end;
-
-      if LOp = '>' then
-      begin
-        Exit(LOrder > 0);
-      end;
-
-      if LOp = '<' then
-      begin
-        Exit(LOrder < 0);
-      end;
-
-      Exit(LOrder = 0);
-    end;
-
-    if LOp = '>=' then
-    begin
-      Exit(LVal >= LRef);
-    end;
-
-    if LOp = '<=' then
-    begin
-      { 시각 없는 날짜의 상한은 그날 끝까지다 — '<=YYYY-MM-DD' 가 그날 13시 행을 빼면 안 된다. }
-      if (AColumnType = ctDate) and SameValue(Frac(LRef), 0) then
-      begin
-        Exit(LVal < LRef + 1);
-      end;
-
-      Exit(LVal <= LRef);
-    end;
-
-    { 주의: 날짜에 시각이 붙어 있으면 '=' 를 값 일치로 보면 안 된다. ctDate 셀은
-      'yyyy-mm-dd hh:nn:ss' 로 들어 있어 =YYYY-MM-DD 가 45514.0 과 45514.54 를 견주게 되고
-      그날 행이 하나도 안 걸린다. 기준값에 시각이 없으면 그날 하루 전체를 뜻하는 것으로 본다. }
-    var LDayWide := (AColumnType = ctDate) and SameValue(Frac(LRef), 0);
-
-    if LOp = '<>' then
-    begin
-      if LDayWide then
-      begin
-        Exit((LVal < LRef) or (LVal >= LRef + 1));
-      end;
-
-      Exit(not SameValue(LVal, LRef));
-    end;
-
-    if LOp = '>' then
-    begin
-      // 시각 없는 날짜보다 「뒤」는 그날이 끝난 뒤다 — 같은 날의 행이 '=' 와 '>' 에 함께 걸리면 안 된다.
-      if LDayWide then
-      begin
-        Exit(LVal >= LRef + 1);
-      end;
-
-      Exit(LVal > LRef);
-    end;
-
-    if LOp = '<' then
-    begin
-      Exit(LVal < LRef);
-    end;
-
-    { '=' 또는 연산자 없음 }
-    if LDayWide then
-    begin
-      Exit((LVal >= LRef) and (LVal < LRef + 1));
-    end;
-
-    Exit(SameValue(LVal, LRef));
-  end;
-
-  if LOp = '=' then
-  begin
-    Exit(SameText(AText, LRest));
-  end;
-
-  if LOp = '<>' then
-  begin
-    Exit(not SameText(AText, LRest));
-  end;
-
-  Result := ContainsText(AText, LRest);
-end;
 
 function TCustomGrid.CellHighlightText(ACol: Integer): string;
 begin

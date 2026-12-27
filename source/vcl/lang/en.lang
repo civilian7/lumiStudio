@@ -2593,6 +2593,7 @@ Vcl.Printers.SPrintPolicyWatermarkSetFormat=Policy watermark set: %s
 Vcl.PrintExport.SPrintExportDialogFilter=PNG image (*.png)|*.png
 Vcl.PrintExport.SPrintExportDoneFormat=Export complete: %s (%d files, %ddpi)
 Vcl.PrintExport.SPrintExportImagePngCaption=Image (PNG)
+Vcl.PrintExport.SPrintExportNoFilterFormat=There is no filter to export to %s. Those for PDF, Excel and Hangul are registered when Vcl.Report is in uses
 Vcl.PrintExport.SPrintExportNoPages=There are no pages to export
 Vcl.PrintPdf.SPrintPdfBlend=A blend mode (add, minimum and so on) was not carried over; drawn the ordinary way
 Vcl.PrintPdf.SPrintPdfBrushShape=A shape filled with a picture brush or a gradient PDF cannot express went in as a picture

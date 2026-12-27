@@ -12,9 +12,11 @@ uses
   System.DateUtils,
   System.Zip,
   System.Decimals,
+  System.Generics.Collections,
+  Data.FmtBcd,
+  Data.Export.Manager,
   Data.DB,
   Data.MemoryDataSet,
-  Data.Export.Html,
   Vcl.Graphics,
   Vcl.Controls,
   Vcl.Grid,
@@ -22,6 +24,7 @@ uses
   Vcl.GridStyleRules,
   Vcl.TreeList,
   Vcl.VerticalGrid,
+  Vcl.UIAProvider,
   Vcl.PivotGrid,
   Vcl.PivotDataSetSource,
   Vcl.DBGrids,
@@ -34,6 +37,10 @@ uses
 {$ENDREGION}
 
 type
+  TOpenGrid = class(TDBGrid);
+  TOpenTree = class(TDBTreeList);
+  TOpenVertical = class(TCustomVerticalGrid);
+
   TCellValueTests = class(TTestCase)
   private
     FForm: TForm;
@@ -42,6 +49,8 @@ type
     { Id 1.., and a Value with that format }
     procedure Open(AType: TFieldType; ASize: Integer; const AValues: array of string; const AFormat: string);
     function  BoundGrid: TDBGrid;
+    function  OpenTree: TOpenTree;
+    function  BoundVertical: TOpenVertical;
     { the Ids of the rows, top to bottom }
     function  Order(AGrid: TCustomGrid): string;
     { the Ids the filter row leaves, and the filter builder }
@@ -62,24 +71,31 @@ type
     procedure Filter_ByValue;
     procedure Filter_LongNumbers;
     procedure Filter_Dates;
+    procedure Filter_BothWaysAgree;
     procedure Rules_ByValue;
     procedure Copy_GivesTheValue;
     procedure Files_GetTheValue;
     procedure Column_FormatOverAFormattedField;
     procedure Tree_SortsAndAddsValues;
     procedure Tree_UnboundNumbers;
+    procedure Tree_SortsEveryLevel;
+    procedure Tree_SortsDatesAndLongNumbers;
+    procedure Tree_OwnTexts;
+    procedure Tree_FormatOfAColumn;
+    procedure Tree_EditedRecord;
     procedure Vertical_Format;
     procedure Vertical_OfAField;
+    procedure Vertical_ShowsWhatIsFormatted;
+    procedure Vertical_Dates;
+    procedure Vertical_OwnTextAndEditing;
+    procedure Vertical_Files;
     procedure Pivot_LongWholes;
     procedure Pivot_FileGetsNumbers;
+    procedure Decimal_ToDouble;
+    procedure Decimal_OfABcd;
   end;
 
 implementation
-
-type
-  TOpenGrid = class(TDBGrid);
-  TOpenTree = class(TDBTreeList);
-  TOpenVertical = class(TVerticalGrid);
 
 procedure TCellValueTests.SetUp;
 begin
@@ -126,6 +142,24 @@ begin
   Result := TDBGrid.Create(FForm);
   Result.Parent := FForm;
   Result.DataSource := FSource;
+end;
+
+function TCellValueTests.OpenTree: TOpenTree;
+begin
+  Result := TOpenTree(TDBTreeList.Create(FForm));
+  Result.Parent := FForm;
+  Result.KeyField := 'Id';
+  Result.ParentField := 'Parent';
+  Result.DataSource := FSource;
+end;
+
+function TCellValueTests.BoundVertical: TOpenVertical;
+begin
+  var Grid := TDBVerticalGrid.Create(FForm);
+  Grid.Parent := FForm;
+  Grid.LayoutStyle := vlsMultiRecord;
+  Grid.DataSource := FSource;
+  Result := TOpenVertical(Grid);
 end;
 
 function TCellValueTests.Order(AGrid: TCustomGrid): string;
@@ -311,6 +345,54 @@ begin
   Chk.AreEqual('2', Built(Grid, foLess, '2026-01-01'));
 end;
 
+{ the value as a number and as a text: the same rows, by the filter row and by the builder }
+procedure TCellValueTests.Filter_BothWaysAgree;
+const
+  Values: array[0..7] of string = ('0.1', '0.3', '9007199254740993', '9007199254740992', '-1.5', '1234.5', '0', '');
+  References: array[0..6] of string = ('0.3', '9007199254740992', '9007199254740993', '1,234.5', '-1.5', '0', 'x');
+  Signs: array[0..5] of string = ('=', '<>', '>', '>=', '<', '<=');
+  Ops: array[0..5] of TFilterOp = (foEqual, foNotEqual, foGreater, foGreaterEqual, foLess, foLessEqual);
+begin
+  Open(ftFMTBcd, 2, Values, '#,##0');
+  var Grid := BoundGrid;
+  Grid.ShowFilterRow := True;
+  var Texts := autofree TGrid.Create(nil);
+  Texts.Columns.AddColumn('Id', 50);
+  Texts.Columns.AddColumn('Parent', 50);
+  Texts.Columns.AddColumn('Value', ctNumber);
+  Texts.RowCount := Length(Values);
+  for var I := 0 to High(Values) do
+  begin
+    Texts.Cells[0, I] := (I + 1).ToString;
+    Texts.Cells[2, I] := Values[I];
+  end;
+  for var J := 0 to High(References) do
+    for var I := 0 to High(Signs) do
+    begin
+      var What := Signs[I] + References[J];
+      var Tree := autofree TFilterNode.Create(fnkGroup);
+      Tree.AddCondition(2, Ops[I]).Value1 := References[J];
+      Texts.LoadFilterTree(FilterNodeToJson(Tree));
+      var Expected := Order(Texts);
+      if References[J] <> 'x' then
+        Chk.AreEqual(Expected, Filtered(Grid, What), What + ': one expression');
+      Chk.AreEqual(Expected, Built(Grid, Ops[I], References[J]), What + ': builder');
+    end;
+  { a value changed after it was read once }
+  var Tree := autofree TFilterNode.Create(fnkCondition);
+  Tree.ColIndex := 0;
+  Tree.Op := foGreater;
+  var Passes := function(const AValue: string): Boolean
+    begin
+      Tree.Value1 := AValue;
+      Result := EvaluateFilterNode(Tree, function(ACol: Integer): string begin Result := '5'; end,
+        function(ACol: Integer): TFilterColumnKind begin Result := fckNumber; end);
+    end;
+  Chk.IsTrue(Passes('4'));
+  Chk.IsFalse(Passes('6'));
+  Chk.IsTrue(Passes('4'));
+end;
+
 procedure TCellValueTests.Rules_ByValue;
 begin
   Open(ftFloat, 0, ['1.4', '1.1', '0.6'], '#,##0');
@@ -462,6 +544,133 @@ begin
   Seen('51423');
 end;
 
+{ the roots and what is under each of them, the closed ones too }
+function NodeOrder(ANodes: TObjectList<TTreeListNode>): string;
+begin
+  Result := '';
+  for var I := 0 to ANodes.Count - 1 do
+  begin
+    Result := Result + ANodes[I].Cells[0];
+    if ANodes[I].Children.Count > 0 then
+      Result := Result + '(' + NodeOrder(ANodes[I].Children) + ')';
+  end;
+end;
+
+procedure TCellValueTests.Tree_SortsEveryLevel;
+begin
+  Open(ftFloat, 0, ['10', '9', '1.4', '1.1', '100', '20'], '#,##0');
+  { 3, 4 under 1; 5, 6 under 2 }
+  for var I := 3 to 6 do
+  begin
+    FTable.RecNo := I;
+    FTable.Edit;
+    FTable.Fields[1].AsInteger := if I < 5 then 1 else 2;
+    FTable.Post;
+  end;
+  var Tree := OpenTree;
+  Tree.SortByColumn(2, soAscending);
+  Chk.AreEqual('2(65)1(43)', NodeOrder(Tree.Nodes.Roots));
+  Tree.SortByColumn(2, soDescending);
+  Chk.AreEqual('1(34)2(56)', NodeOrder(Tree.Nodes.Roots));
+
+  { equal ones stay as they were, both ways }
+  Open(ftFloat, 0, ['2', '1', '2', '1', '2'], '');
+  Tree := OpenTree;
+  Tree.SortByColumn(2, soAscending);
+  Chk.AreEqual('24135', NodeOrder(Tree.Nodes.Roots));
+end;
+
+procedure TCellValueTests.Tree_SortsDatesAndLongNumbers;
+begin
+  Open(ftDateTime, 0, ['2026-02-01T10:00:00', '2025-12-31T00:00:00', '', '2026-02-01T09:00:00'], 'dd.mm.yy');
+  var Tree := OpenTree;
+  Tree.SortByColumn(2, soAscending);
+  Chk.AreEqual('3241', NodeOrder(Tree.Nodes.Roots));
+  Open(ftFMTBcd, 2, ['12345678901234567.03', '12345678901234567.01', '12345678901234567.02'], '#,##0');
+  Tree := OpenTree;
+  Tree.SortByColumn(2, soAscending);
+  Chk.AreEqual('231', NodeOrder(Tree.Nodes.Roots));
+end;
+
+procedure TCellValueTests.Tree_OwnTexts;
+begin
+  Open(ftInteger, 0, ['1', '2', '3'], '');
+  FTable.Fields[2].OnGetText := GiveState;
+  var Tree := OpenTree;
+  Tree.SortByColumn(2, soAscending);
+  Chk.AreEqual('231', NodeOrder(Tree.Nodes.Roots), 'closed, lost, open');
+  Chk.AreEqual('lost', Tree.CellCopyText(2, 1));
+
+  { the texts of the app are what is added }
+  Open(ftFloat, 0, ['1.4', '1.4'], '#,##0');
+  Tree := OpenTree;
+  Tree.Columns[2].FooterFunction := ffSum;
+  Chk.AreEqual('3', Tree.FooterValue(2));
+  Tree.OnGetCellText := procedure(ASender: TObject; ANode: TTreeListNode; ACol: Integer; var AText: string)
+    begin
+      if ACol = 2 then
+        AText := '7';
+    end;
+  Tree.NotifyDataChanged;
+  Chk.AreEqual('14', Tree.FooterValue(2));
+
+  { a text written over a cell takes the place of its value }
+  var Plain := autofree TTreeList.Create(nil);
+  Plain.Columns.AddColumn('Value', ctNumber);
+  var Node := Plain.Nodes.Add(['1']);
+  var Value := Default(TGridCellValue);
+  Value.Kind := gvkReal;
+  Value.Real := 1.4;
+  Node.Values := [Value];
+  Chk.IsTrue(TOpenTree(Plain).ReadNodeValue(Node, 0, Value));
+  Node.Cells[0] := '5';
+  Chk.IsFalse(TOpenTree(Plain).ReadNodeValue(Node, 0, Value));
+end;
+
+procedure TCellValueTests.Tree_FormatOfAColumn;
+begin
+  Open(ftFloat, 0, ['1234.44', '1.4'], '#,##0');
+  var Tree := OpenTree;
+  Tree.Columns[2].ColumnType := ctNumber;
+  Tree.Columns[2].DisplayFormat := '0.00';
+  Tree.FindText := '1234.44';
+  Chk.IsTrue(Tree.IsFindMatch(2, 0), 'from the value, not from 1,234');
+  Tree.FindText := '1.40';
+  Chk.IsTrue(Tree.IsFindMatch(2, 1));
+  Chk.AreEqual('1234.44', Tree.CellCopyText(2, 0));
+
+  var Folder := ExtractFilePath(ParamStr(0));
+  Tree.ExportToCSV(Folder + 'cellvalues.csv', ';');
+  var Text := FileText('csv');
+  Chk.IsTrue(Text.Contains('1234.44') and Text.Contains(';1.4') and not Text.Contains('1.40'), Text);
+
+  { without a dataset }
+  var Plain := autofree TTreeList.Create(nil);
+  var Column := Plain.Columns.AddColumn('Value', ctNumber);
+  Column.DisplayFormat := '#,##0.00';
+  Column.FooterFunction := ffSum;
+  Plain.Nodes.Add(['1234.5']);
+  Plain.Nodes.Add(['0.25']);
+  Plain.FindText := '1,234.50';
+  Chk.IsTrue(Plain.IsFindMatch(0, 0));
+  Chk.AreEqual('1,234.75', Plain.FooterValue(0));
+end;
+
+procedure TCellValueTests.Tree_EditedRecord;
+begin
+  Open(ftFloat, 0, ['1.4', '2.4'], '#,##0');
+  var Tree := OpenTree;
+  Tree.Columns[2].FooterFunction := ffSum;
+  FTable.First;
+  FTable.Edit;
+  FTable.Fields[2].AsFloat := 10.4;
+  Tree.NotifyDataChanged;
+  Chk.AreEqual('13', Tree.FooterValue(2), 'what is typed: 10.4 + 2.4');
+  FTable.Cancel;
+  Tree.NotifyDataChanged;
+  Chk.AreEqual('4', Tree.FooterValue(2), '1.4 + 2.4');
+end;
+
 procedure TCellValueTests.Vertical_Format;
 begin
   var Grid := TOpenVertical(TVerticalGrid.Create(FForm));
@@ -516,6 +725,88 @@ begin
   Grid.ExportToCSV(Folder + 'cellvalues.csv');
   var Text := FileText('csv');
   Chk.IsTrue(Text.Contains('1234.44') and Text.Contains('1.4') and not Text.Contains('1.40'), Text);
+end;
+
+{ what the screen shows, which is what a screen reader is told }
+procedure TCellValueTests.Vertical_ShowsWhatIsFormatted;
+
+  function Shown(AGrid: TCustomVerticalGrid): string;
+  begin
+    Result := '';
+    for var Element in TOpenVertical(AGrid).UIAElements do
+      if Element.Role = urCell then
+        Result := Result + '[' + Element.Value + ']';
+  end;
+
+begin
+  Open(ftFloat, 0, ['1234.44', '1.4', ''], '#,##0');
+  var Grid := BoundVertical;
+  Grid.Rows[0].Visible := False;
+  Grid.Rows[1].Visible := False;
+  Grid.SetBounds(0, 0, 900, 200);
+  Chk.AreEqual('[1,234][1][]', Shown(Grid));
+  Grid.Rows[2].DisplayFormat := '0.00';
+  Chk.AreEqual('[1234.44][1.40][]', Shown(Grid));
+  Grid.Rows[2].DisplayFormat := '';
+  Chk.AreEqual('[1,234][1][]', Shown(Grid));
+end;
+
+procedure TCellValueTests.Vertical_Dates;
+begin
+  Open(ftDateTime, 0, ['2026-02-01T10:00:00', ''], 'mm-dd');
+  var Grid := BoundVertical;
+  Chk.IsTrue(Grid.Rows[2].ColumnType = ctDate);
+  Chk.AreEqual('02-01', Grid.GetDisplayText(2, 0));
+  Grid.Rows[2].DisplayFormat := 'yyyy"/"mm"/"dd hh:nn';
+  Chk.AreEqual('2026/02/01 10:00', Grid.GetDisplayText(2, 0), 'the year is not in 02-01');
+  Chk.AreEqual('2026-02-01 10:00:00', Grid.GetValueText(2, 0));
+  Chk.AreEqual('', Grid.GetDisplayText(2, 1));
+end;
+
+procedure TCellValueTests.Vertical_OwnTextAndEditing;
+begin
+  Open(ftInteger, 0, ['1', '2'], '');
+  FTable.Fields[2].OnGetText := GiveState;
+  var Grid := BoundVertical;
+  Grid.Rows[2].DisplayFormat := '0.00';
+  Chk.AreEqual('open', Grid.GetDisplayText(2, 0));
+  Chk.AreEqual('closed', Grid.GetValueText(2, 1));
+
+  Open(ftFMTBcd, 2, ['1.44', '2.44'], '0.0');
+  Grid := BoundVertical;
+  Grid.Rows[2].DisplayFormat := '0.00';
+  FTable.First;
+  FTable.Edit;
+  FTable.Fields[2].AsString := '7.77';
+  Chk.AreEqual('7.77', Grid.GetDisplayText(2, 0), 'as it is typed');
+  Chk.AreEqual('7.77', Grid.GetValueText(2, 0));
+  FTable.Cancel;
+  Chk.AreEqual('1.44', Grid.GetDisplayText(2, 0));
+
+  { one record at a time: the one the dataset is at }
+  Grid.LayoutStyle := vlsSingleRecord;
+  FTable.Last;
+  Chk.AreEqual('2.44', Grid.GetDisplayText(2, 0));
+end;
+
+procedure TCellValueTests.Vertical_Files;
+begin
+  Open(ftFloat, 0, ['1234.44', '1.4'], '#,##0');
+  var Grid := BoundVertical;
+  Grid.Rows[2].DisplayFormat := '#,##0.000';
+  var Folder := ExtractFilePath(ParamStr(0));
+  Grid.ExportToHtml(Folder + 'cellvalues.html');
+  var Text := FileText('html');
+  Chk.IsTrue(Text.Contains('1,234.440') and Text.Contains('1.400'), Text);
+  Grid.ExportToXlsx(Folder + 'cellvalues.xlsx');
+  Text := FileText('xlsx');
+  Chk.IsTrue(Text.Contains('1234.44') and not Text.Contains('1,234'), Text);
+
+  { this program uses none of the units that write them }
+  for var FormatName in TArray<string>.Create('csv', 'tsv', 'html', 'json', 'markdown', 'sql', 'xml', 'xlsx') do
+  begin
+    Chk.IsTrue(TDataExport.FindFormat(FormatName) <> nil, FormatName);
+  end;
 end;
 
 function TCellValueTests.PivotOf(const AValues: array of Variant; AAggregate: TPivotAggregate; ARunning: Boolean): string;
@@ -586,6 +877,49 @@ begin
   Pivot.ExportToHtml(Folder + 'cellvalues.html');
   Text := FileText('html');
   Chk.IsTrue(Text.Contains('1,234') and not Text.Contains('1234.4'), Text);
+end;
+
+procedure TCellValueTests.Decimal_ToDouble;
+begin
+  RandSeed := 11;
+  for var I := 1 to 20000 do
+  begin
+    var Text := if Odd(I) then '-' else '';
+    for var J := 1 to 1 + Random(18) do
+      Text := Text + Char(Ord('0') + Random(10));
+    Text := Text + 'E' + (Random(52) - 26).ToString;
+    var Expected: Double := StrToFloat(Text, TFormatSettings.Invariant);
+    var Got: Double := TDecimal.Parse(Text).ToDouble;
+    { reading a text may miss the nearest Double by one }
+    Chk.IsTrue(Abs(PInt64(@Got)^ - PInt64(@Expected)^) <= 1, Text);
+  end;
+  { the nearest Double, as the compiler and every other language have it }
+  Chk.IsTrue(TDecimal.Parse('0.1').ToDouble = Double(0.1));
+  Chk.IsTrue(TDecimal.Parse('-1234567.89').ToDouble = Double(-1234567.89));
+  Chk.IsTrue(TDecimal.Parse('123456789012345E22').ToDouble = Double(123456789012345E22));
+  Chk.IsTrue(TDecimal.Parse('123456789012345E-22').ToDouble = 123456789012345 / Double(1E22));
+  Chk.IsTrue(TDecimal.Zero.ToDouble = 0);
+end;
+
+procedure TCellValueTests.Decimal_OfABcd;
+begin
+  var Table := autofree TMemoryDataSet.Create(nil);
+  Table.AddField('Value', ftFMTBcd, 10);
+  Table.Open;
+  RandSeed := 12;
+  Table.Append;
+  for var I := 1 to 5000 do
+  begin
+    var Whole := (Random(1000000000)).ToString;
+    var Text := (if Odd(I) then '-' else '') + (if Random(3) = 0 then Whole + Whole else if Random(3) = 0 then '0' else Whole);
+    if Random(4) > 0 then
+      Text := Text + '.' + Copy('00' + Random(1000000).ToString, 1, 1 + Random(7));
+    Table.Fields[0].AsBCD := StrToBcd(Text, TFormatSettings.Invariant);
+    Chk.AreEqual(TDecimal.Parse(Text).ToString, Table.Fields[0].AsDecimal.ToString, Text);
+  end;
+  Table.Fields[0].AsBCD := NullBcd;
+  Chk.AreEqual('0', Table.Fields[0].AsDecimal.ToString);
+  Table.Cancel;
 end;
 
 initialization

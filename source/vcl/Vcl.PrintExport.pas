@@ -206,6 +206,7 @@ type
   end;
 
 resourcestring
+  SPrintExportNoFilterFormat = '%s 파일로 내보낼 필터가 없습니다. PDF, Excel, 한글은 Vcl.Report 유닛을 uses 에 넣으면 등록됩니다';
   SPrintExportNoPages = '내보낼 페이지가 없습니다';
   SPrintExportDoneFormat = '내보내기 완료: %s (%d 개 파일, %ddpi)';
   SPrintExportImagePngCaption = '이미지 (PNG)';
@@ -444,7 +445,14 @@ end;
 class function TPrintExport.SaveToFile(const ADoc: IPrintable; const AFileName: string;
   const AOptions: TPrintOptions; APaperWidthMM, APaperHeightMM: Single; ADpi: Integer): Integer;
 begin
-  Result := SaveToFile(IndexOfExtension(TPath.GetExtension(AFileName)), ADoc, AFileName, AOptions,
+  var LIndex := IndexOfExtension(TPath.GetExtension(AFileName));
+  if LIndex < 0 then
+  begin
+    // 돌려주는 0 만으로는 까닭을 알 수 없다.
+    TLog.Instance.Warn(SRes(@SPrintExportNoFilterFormat, [TPath.GetExtension(AFileName)]), 'PRINT');
+  end;
+
+  Result := SaveToFile(LIndex, ADoc, AFileName, AOptions,
     APaperWidthMM, APaperHeightMM, ADpi);
 end;
 
@@ -560,13 +568,14 @@ end;
 {$ENDREGION}
 
 var
-  PrintExportResStrings: array[0..3] of TResStringItem;
+  PrintExportResStrings: array[0..4] of TResStringItem;
 
 initialization
   PrintExportResStrings[0].Res := @SPrintExportNoPages; PrintExportResStrings[0].Name := 'SPrintExportNoPages';
   PrintExportResStrings[1].Res := @SPrintExportDoneFormat; PrintExportResStrings[1].Name := 'SPrintExportDoneFormat';
   PrintExportResStrings[2].Res := @SPrintExportImagePngCaption; PrintExportResStrings[2].Name := 'SPrintExportImagePngCaption';
   PrintExportResStrings[3].Res := @SPrintExportDialogFilter; PrintExportResStrings[3].Name := 'SPrintExportDialogFilter';
+  PrintExportResStrings[4].Res := @SPrintExportNoFilterFormat; PrintExportResStrings[4].Name := 'SPrintExportNoFilterFormat';
   RegisterLangStrings('Vcl.PrintExport', PrintExportResStrings);
   { 주의: 이 유닛을 링크한 앱은 PNG 내보내기를 자동으로 얻는다. }
   TPrintExport.RegisterFilter(TPrintPngExportFilter.Create);

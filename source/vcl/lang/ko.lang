@@ -2593,6 +2593,7 @@ Vcl.Printers.SPrintPolicyWatermarkSetFormat=정책 워터마크 설정: %s
 Vcl.PrintExport.SPrintExportDialogFilter=PNG 이미지 (*.png)|*.png
 Vcl.PrintExport.SPrintExportDoneFormat=내보내기 완료: %s (%d 개 파일, %ddpi)
 Vcl.PrintExport.SPrintExportImagePngCaption=이미지 (PNG)
+Vcl.PrintExport.SPrintExportNoFilterFormat=%s 파일로 내보낼 필터가 없습니다. PDF, Excel, 한글은 Vcl.Report 유닛을 uses 에 넣으면 등록됩니다
 Vcl.PrintExport.SPrintExportNoPages=내보낼 페이지가 없습니다
 Vcl.PrintPdf.SPrintPdfBlend=겹침 방식(더하기·최소 등)은 옮기지 않고 보통 방식으로 그렸습니다
 Vcl.PrintPdf.SPrintPdfBrushShape=그림 붓이나 PDF 로 옮길 수 없는 그라데이션으로 칠한 도형을 그림으로 넣었습니다

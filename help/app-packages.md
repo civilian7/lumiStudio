@@ -79,6 +79,8 @@ var Module := LoadPackage('ReportsPkg.fpl');
 var FormClass := GetClass('TReportForm');
 ```
 
+앱은 `"runtimePackages": true`로 지어야 합니다. 런타임 라이브러리를 실행 파일에 넣은 앱에서 `LoadPackage`를 부르면 `EPackageError`가 납니다. 패키지가 쓰는 파일이나 그 안의 이름이 없을 때는 오류 메시지에 무엇이 빠졌는지 나옵니다.
+
 패키지의 폼은 불러올 때 이름으로 등록되므로 `GetClass`로 찾을 수 있습니다. 링크한 패키지의 폼은 앱이 시작할 때 등록됩니다. `UnloadPackage`를 부르기 전에 그 패키지의 폼과 객체를 모두 없애야 합니다.
 
 ## 리소스

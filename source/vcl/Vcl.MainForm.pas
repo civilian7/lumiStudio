@@ -486,7 +486,9 @@ constructor TMainForm.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   // 창 위치 영속화 opt-in — TFramelessForm 의 Load/SaveWindowPosition 기구가 켜진다(리뷰 I4).
-  PositionKey := 'main';
+  // 폼 파일은 inherited 안에서 이미 읽었다 — 거기서 정한 이름은 그대로 둔다.
+  if PositionKey = '' then
+    PositionKey := 'main';
 end;
 
 procedure TMainForm.CMShowingChanged(var AMessage: TMessage);

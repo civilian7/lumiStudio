@@ -390,6 +390,7 @@ uses
   Data.FmtBcd,
   System.Decimals,
   Data.Export.Manager,   { TDataExport — 형식 이름으로 내보내기 }
+  Data.Export.AllFormats,   { 그 형식들을 등록한다 }
   System.Lang,
   System.Log,
   Vcl.Style;

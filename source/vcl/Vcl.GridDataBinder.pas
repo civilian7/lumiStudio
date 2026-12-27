@@ -111,6 +111,10 @@ type
     ///   일반적이지 않고, 그리드는 어차피 <c>TDataSource</c> 를 아는 컴포넌트다.
     /// </remarks>
     FCursor: IDataCursor;
+    { 같은 커서의 값 읽기 — 칸마다 인터페이스를 묻지 않는다 }
+    FNumbers: IDecimalCursor;
+    { 열마다 지난번에 찾은 필드. 이름이 그대로인지 보고 쓴다 }
+    FFieldHints: TArray<Integer>;
     /// 커서가 만들어질 때의 데이터셋(바뀌면 커서를 다시 만든다)
     FCursorDataSet: TDataSet;
     procedure AutoCreateColumns;
@@ -239,35 +243,48 @@ uses
   System.Log;
 {$ENDREGION}
 
-function CursorValueKind(const ACursor: IDataCursor; AField: Integer): TGridValueKind;
+function ValueKindOf(const ANumbers: IDecimalCursor; AField: Integer): TGridValueKind;
 begin
-  var LNumbers: IDecimalCursor;
-  if (AField < 0) or not Supports(ACursor, IDecimalCursor, LNumbers) then
+  if (AField < 0) or (ANumbers = nil) then
   begin
     Exit(gvkText);
   end;
 
-  Result := if LNumbers.IsDecimalField(AField) then gvkDecimal else if LNumbers.IsRealField(AField) then gvkReal
-    else if LNumbers.IsDateField(AField) then gvkDate else gvkText;
+  Result := if ANumbers.IsDecimalField(AField) then gvkDecimal else if ANumbers.IsRealField(AField) then gvkReal
+    else if ANumbers.IsDateField(AField) then gvkDate else gvkText;
 end;
 
-function CursorCellValue(const ACursor: IDataCursor; AField: Integer; ARecNo: Integer): TGridCellValue;
+{ AKind: ValueKindOf 가 준 것 }
+function ReadValueOf(const ANumbers: IDecimalCursor; AKind: TGridValueKind; AField, ARecNo: Integer): TGridCellValue;
 begin
   Result := Default(TGridCellValue);
-  Result.Kind := CursorValueKind(ACursor, AField);
-  if Result.Kind = gvkText then
+  Result.Kind := AKind;
+  if AKind = gvkText then
   begin
     Exit;
   end;
 
-  var LNumbers := ACursor as IDecimalCursor;
-  var LFound := if Result.Kind = gvkDecimal then
-    (if ARecNo < 0 then LNumbers.TryGetDecimal(AField, Result.Exact) else LNumbers.TryGetDecimalAt(ARecNo, AField, Result.Exact))
-    else (if ARecNo < 0 then LNumbers.TryGetReal(AField, Result.Real) else LNumbers.TryGetRealAt(ARecNo, AField, Result.Real));
+  var LFound := if AKind = gvkDecimal then
+    (if ARecNo < 0 then ANumbers.TryGetDecimal(AField, Result.Exact) else ANumbers.TryGetDecimalAt(ARecNo, AField, Result.Exact))
+    else (if ARecNo < 0 then ANumbers.TryGetReal(AField, Result.Real) else ANumbers.TryGetRealAt(ARecNo, AField, Result.Real));
   if not LFound then
   begin
     Result.Kind := gvkEmpty;
   end;
+end;
+
+function CursorValueKind(const ACursor: IDataCursor; AField: Integer): TGridValueKind;
+begin
+  var LNumbers: IDecimalCursor;
+  Supports(ACursor, IDecimalCursor, LNumbers);
+  Result := ValueKindOf(LNumbers, AField);
+end;
+
+function CursorCellValue(const ACursor: IDataCursor; AField: Integer; ARecNo: Integer): TGridCellValue;
+begin
+  var LNumbers: IDecimalCursor;
+  Supports(ACursor, IDecimalCursor, LNumbers);
+  Result := ReadValueOf(LNumbers, ValueKindOf(LNumbers, AField), AField, ARecNo);
 end;
 
 function FieldDisplayFormat(AField: TField): string;
@@ -379,6 +396,7 @@ destructor TGridDataBinder.Destroy;
 begin
   { 커서를 먼저 놓는다 — 링크가 사라진 뒤에 커서가 데이터셋을 만지는 일이 없게. }
   FCursor := nil;
+  FNumbers := nil;
   FCursorDataSet := nil;
 
   if Assigned(FAlive) then
@@ -501,6 +519,7 @@ begin
   if (FCursor = nil) or (FCursorDataSet <> LDs) then
   begin
     FCursor := TDataSetCursor.Create(LDs);
+    Supports(FCursor, IDecimalCursor, FNumbers);
     FCursorDataSet := LDs;
   end;
 
@@ -521,6 +540,7 @@ begin
   begin
     { 닫힌 데이터셋을 붙든 커서를 남겨 두지 않는다. }
     FCursor := nil;
+    FNumbers := nil;
     FCursorDataSet := nil;
 
     if FAutoColumns then
@@ -827,7 +847,23 @@ begin
     Exit;
   end;
 
+  var LFields := FDataLink.DataSet.Fields;
+  if (ACol < Length(FFieldHints)) and (FFieldHints[ACol] < LFields.Count) and
+    SameText(LFields[FFieldHints[ACol]].FieldName, LDataField) then
+  begin
+    Exit(FFieldHints[ACol]);
+  end;
+
   Result := LCursor.IndexOfField(LDataField);
+  if Result >= 0 then
+  begin
+    if ACol >= Length(FFieldHints) then
+    begin
+      SetLength(FFieldHints, FGrid.Columns.Count);
+    end;
+
+    FFieldHints[ACol] := Result;
+  end;
 end;
 
 function TGridDataBinder.GetDataSource: TDataSource;
@@ -939,7 +975,7 @@ begin
   { 상태 번호를 이름으로 보이는 필드처럼 앱이 글을 정하면 정렬, 필터, 복사도 그 글로 한다 }
   if (LField >= 0) and (Cursor <> nil) and not Assigned(FDataLink.DataSet.Fields[LField].OnGetText) then
   begin
-    Result := CursorValueKind(Cursor, LField);
+    Result := ValueKindOf(FNumbers, LField);
   end;
 end;
 
@@ -963,7 +999,8 @@ begin
   AValue := Default(TGridCellValue);
   var LCursor := Cursor;
   var LField := FieldIndexOfColumn(ACol);
-  Result := GivesCellText and (CursorValueKind(LCursor, LField) <> gvkText);
+  var LKind := if (LCursor <> nil) and GivesCellText then ValueKindOf(FNumbers, LField) else gvkText;
+  Result := LKind <> gvkText;
   if not Result then
   begin
     Exit;
@@ -973,7 +1010,7 @@ begin
   var LEditing := LCursor.State in [dstEdit, dstInsert];
   if LEditing and (ARow >= 0) and (LCursor.RecNo = ARow) then
   begin
-    AValue := CursorCellValue(LCursor, LField);
+    AValue := ReadValueOf(FNumbers, LKind, LField, -1);
     Exit;
   end;
 
@@ -992,7 +1029,7 @@ begin
   OpenPaintScan(LCursor);
   LCursor.BeginScan;
   try
-    AValue := CursorCellValue(LCursor, LField, ARow);
+    AValue := ReadValueOf(FNumbers, LKind, LField, ARow);
   finally
     LCursor.EndScan;
   end;
@@ -1263,6 +1300,7 @@ begin
   { 소스가 갈리면 커서를 먼저 놓는다 — 어댑터가 옛 데이터셋을 붙들고 있게 두지 않는다.
     다음 접근에서 새 데이터셋으로 다시 만들어진다. }
   FCursor := nil;
+  FNumbers := nil;
   FCursorDataSet := nil;
 
   FDataLink.DataSource := AValue;
