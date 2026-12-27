@@ -374,6 +374,8 @@ type
       the states AStates, and which properties they set (AAuthored) - the default sheet left out. For a control that
       draws with another style system: those properties go over that system's. UI thread. }
     function AuthoredStyle(const APart: string; AStates: TStyleStates; out AAuthored: TStyleProps): TStyle; overload;
+    { the control whose mouse press, release or double click is being handled in this window; nil: none is }
+    function MouseTarget: TControl;
     { AOverChosen: those of them that go over the program's Color and Font.Color (Vcl.Styles.ComputeAuthoredStyle) }
     function AuthoredStyle(const APart: string; AStates: TStyleStates; out AAuthored, AOverChosen: TStyleProps): TStyle;
       overload;
@@ -2161,6 +2163,12 @@ begin
   Result := AuthoredStyle(APart, AStates, AAuthored, OverChosen);
 end;
 
+function TControl.MouseTarget: TControl;
+begin
+  var Window := WindowControl;
+  Result := if Assigned(Window) then Window.FInputTarget else nil;
+end;
+
 function TControl.OwnStyleHasBackground: Boolean;
 begin
   var Unused: TStyleColor;
@@ -3928,16 +3936,19 @@ begin
             Pressed.PressedInside(C);
             Pressed := Outer;
           end;
-          if (Button = mbLeft) and C.FocusOnClick and C.FTabStop and C.CanFocus then C.SetFocus;
-          FCapture := C;
-          SetCapture(FHandle);
           { a handler may free the control it is called for (an editor that closes itself): then no more of it }
           FInputTarget := C;
-          if Assigned(C.FOnMouseDown) then
-            C.FOnMouseDown(C, Button, MouseShift, LX, LY);
-          if FInputTarget = C then
-            C.MouseButtonDown(Button, LX, LY, MouseShift);
-          FInputTarget := nil;
+          try
+            if (Button = mbLeft) and C.FocusOnClick and C.FTabStop and C.CanFocus then C.SetFocus;
+            FCapture := C;
+            SetCapture(FHandle);
+            if Assigned(C.FOnMouseDown) then
+              C.FOnMouseDown(C, Button, MouseShift, LX, LY);
+            if FInputTarget = C then
+              C.MouseButtonDown(Button, LX, LY, MouseShift);
+          finally
+            FInputTarget := nil;
+          end;
         end;
       end;
     WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP:
@@ -3954,11 +3965,14 @@ begin
         if C.FEnabled then
         begin
           FInputTarget := C;
-          if Assigned(C.FOnMouseUp) then
-            C.FOnMouseUp(C, Button, MouseShift, LX, LY);
-          if FInputTarget = C then
-            C.MouseButtonUp(Button, LX, LY, MouseShift);
-          FInputTarget := nil;
+          try
+            if Assigned(C.FOnMouseUp) then
+              C.FOnMouseUp(C, Button, MouseShift, LX, LY);
+            if FInputTarget = C then
+              C.MouseButtonUp(Button, LX, LY, MouseShift);
+          finally
+            FInputTarget := nil;
+          end;
         end;
         { WM_CONTEXTMENU follows a right button up from DefWindowProc }
         if Button = mbRight then
@@ -3976,10 +3990,16 @@ begin
             BoolToStr(C.FEnabled, True) + ' at ' + FloatToStr(LX) + ',' + FloatToStr(LY));
         if C.FEnabled then
         begin
-          if C.FocusOnClick and C.FTabStop and C.CanFocus then C.SetFocus;
-          C.DoubleClick(LX, LY);
-          if Assigned(C.FOnDblClick) then
-            C.FOnDblClick(C);
+          FInputTarget := C;
+          try
+            if C.FocusOnClick and C.FTabStop and C.CanFocus then C.SetFocus;
+            if FInputTarget = C then
+              C.DoubleClick(LX, LY);
+            if (FInputTarget = C) and Assigned(C.FOnDblClick) then
+              C.FOnDblClick(C);
+          finally
+            FInputTarget := nil;
+          end;
         end;
       end;
     WM_MOUSEMOVE:

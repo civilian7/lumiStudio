@@ -272,6 +272,8 @@ type
     ///   기본은 <c>Theme('bg')</c> — 배경을 달리 칠하는 파생이 오버라이드합니다.
     /// </summary>
     function  ScrollStripBgColor: TColor; virtual;
+    /// <summary>포커스가 <paramref name="ATarget"/> 에 온 것이 그 칸을 마우스로 누른 때문인지 — 그때는 굴리지 않는다.</summary>
+    function PressedByMouse(ATarget: Vcl.Base.Controls.TControl): Boolean;
 
     /// <summary>
     ///   스크롤바 스트립 윈도우의 생성·배치·표시를 현재 스크롤 상태에 맞춰 갱신합니다.
@@ -305,6 +307,14 @@ type
     /// </summary>
     /// <param name="AChild">이 컨트롤의 직계 자식.</param>
     procedure RevealChild(AChild: TControl);
+    /// <summary>
+    ///   안쪽 어디에 있든 <paramref name="ATarget"/> 이 보이게 굴립니다. 이미 다 보이면 그대로 둡니다.
+    /// </summary>
+    /// <remarks>
+    ///   칸을 담은 묶음(패널·그룹 상자) 가운데 화면에 다 들어가는 가장 바깥 것을 통째로 보이고, 들어가는 묶음이 없으면 칸만
+    ///   보입니다. 칸이 화면보다 크면 윗부분(왼쪽)입니다. 스크롤 막대를 쓰는 방향으로만 굴립니다.
+    /// </remarks>
+    procedure RevealInside(ATarget: Vcl.Base.Controls.TControl);
 
     /// <summary>
     ///   항목이 하나도 없을 때 가운데에 <b>대신 그릴 안내 문구</b>. 비우면 아무것도
@@ -1572,6 +1582,111 @@ begin
   if AChild.Top + AChild.Height > LView then
   begin
     ScrollTop := ScrollTop + (AChild.Top + AChild.Height - LView);
+  end;
+end;
+
+function TScrollControl.PressedByMouse(ATarget: Vcl.Base.Controls.TControl): Boolean;
+
+  function Holds(AOuter, AInner: Vcl.Base.Controls.TControl): Boolean;
+  begin
+    while Assigned(AInner) and (AInner <> AOuter) do
+    begin
+      AInner := AInner.Parent;
+    end;
+    Result := Assigned(AInner);
+  end;
+
+begin
+  var LPressed := MouseTarget;
+  { 바깥 상자를 누른 처리기가 칸으로 포커스를 옮긴 것은 누른 것이 아니다 }
+  Result := Assigned(LPressed) and (LPressed <> Self) and Holds(Self, LPressed) and
+    (Holds(ATarget, LPressed) or Holds(LPressed, ATarget));
+end;
+
+procedure TScrollControl.RevealInside(ATarget: Vcl.Base.Controls.TControl);
+
+  { 한 방향으로 얼마나 굴릴지. AStarts·AEnds 는 칸부터 바깥 묶음까지의 자리다 }
+  function Delta(const AStarts, AEnds: TArray<Single>; AView: Integer): Integer;
+  begin
+    if (AStarts[0] >= 0) and (AEnds[0] <= AView) then
+    begin
+      Exit(0);
+    end;
+
+    var LShown := 0;
+    for var I := 1 to High(AStarts) do
+    begin
+      if AEnds[I] - AStarts[I] <= AView then
+      begin
+        LShown := I;
+      end;
+    end;
+
+    { 끝이 보이는 만큼만 가되, 시작은 언제나 보인다 }
+    Result := if AStarts[LShown] < 0 then Floor(AStarts[LShown])
+      else Min(Floor(AStarts[LShown]), Max(0, Ceil(AEnds[LShown]) - AView));
+  end;
+
+begin
+  if not Assigned(ATarget) or (ATarget = Self) then
+  begin
+    Exit;
+  end;
+
+  SyncViewport;
+
+  var LLefts, LTops, LRights, LBottoms: TArray<Single>;
+  var LItem := ATarget;
+  while Assigned(LItem) and (LItem <> Self) do
+  begin
+    LLefts := LLefts + [Single(0)];
+    LTops := LTops + [Single(0)];
+    LRights := LRights + [Single(LItem.Width)];
+    LBottoms := LBottoms + [Single(LItem.Height)];
+
+    { 안쪽 상자가 가린 데는 보일 수 없으니 자리로 치지 않는다 }
+    var LHolder := LItem.Parent;
+    for var I := 0 to High(LTops) do
+    begin
+      LLefts[I] := LLefts[I] + LItem.Left;
+      LTops[I] := LTops[I] + LItem.Top;
+      LRights[I] := LRights[I] + LItem.Left;
+      LBottoms[I] := LBottoms[I] + LItem.Top;
+      if (LHolder is TScrollControl) and (LHolder <> Self) then
+      begin
+        LLefts[I] := EnsureRange(LLefts[I], 0, LHolder.Width);
+        LTops[I] := EnsureRange(LTops[I], 0, LHolder.Height);
+        LRights[I] := EnsureRange(LRights[I], 0, LHolder.Width);
+        LBottoms[I] := EnsureRange(LBottoms[I], 0, LHolder.Height);
+      end;
+    end;
+
+    LItem := LHolder;
+  end;
+
+  if not Assigned(LItem) then
+  begin
+    Exit;
+  end;
+
+  { 창을 가진 막대는 자리를 차지한다 }
+  var LView := ScrollViewportRect;
+  if FScrollBarWindowed and HasVScroll then
+  begin
+    LView.Width := LView.Width - EffectiveScrollBarWidth;
+  end;
+  if FScrollBarWindowed and HasHScroll then
+  begin
+    LView.Height := LView.Height - EffectiveScrollBarWidth;
+  end;
+
+  if ScrollBarVisible in [sbvVertical, sbvBoth] then
+  begin
+    ScrollTop := ScrollTop + Delta(LTops, LBottoms, LView.Height);
+  end;
+  if ScrollBarVisible in [sbvHorizontal, sbvBoth] then
+  begin
+    ScrollLeft := ScrollLeft + Delta(LLefts, LRights, LView.Width);
   end;
 end;
 

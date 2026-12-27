@@ -304,6 +304,12 @@ A key goes through these in order, and ends at the first that uses it:
   `clWindowText` and a disabled control are as for a label.
 - **`Font` of a group box** and of a radio group is its title's, unless `HeaderFont` has been set. With `ParentFont` its color
   stays the theme's.
+- **A scroll box follows the focus**, as in Delphi, when Tab, an arrow key, Enter (`KeyEntry`) or `SetFocus` in code takes it to a
+  field that is not fully in view.
+  - If a panel or a group box around the field fits in the view, all of it is shown: the outermost one that fits. Of a field
+    larger than the view its top is shown.
+  - A field pressed with the mouse stays where it is.
+  - It scrolls only in the directions that have a scroll bar (`ScrollBarVisible`).
 - **`OnCanResize` and `OnConstrainedResize`:**
   - They come for a form and a control when a size is set, and for a form also while the user drags an edge of its window. The
     sizes are `Width` and `Height`. For a form these are its inside, as `Constraints` are.

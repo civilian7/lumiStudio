@@ -1797,6 +1797,10 @@ procedure TFieldPanel.FocusedInside(ATarget: Vcl.Base.Controls.TControl);
 begin
   inherited;
 
+  { a press leaves the field under the mouse }
+  if PressedByMouse(ATarget) then
+    Exit;
+
   { Tab into a field that is scrolled out }
   var Item := ATarget;
   while Assigned(Item) and (Item.Parent <> Self) do

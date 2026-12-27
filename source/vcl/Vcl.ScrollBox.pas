@@ -143,6 +143,8 @@ type
     FContentMargin: Integer;
     FOnPaintContent: TScrollBoxPaintEvent;
     FUpdatingContent: Boolean;
+    { 창이 생기기 전에 안쪽 칸이 포커스를 받았다 — 창이 생기면 그 칸을 보인다 }
+    FRevealLater: Boolean;
     { 마지막으로 잰 자식들의 오른쪽·아래 끝(오프셋 0 기준, 여백 없이)과 그 끝을 정한 자식.
       주의: 자식 포인터는 <b>비교만</b> 한다 — 이미 해제됐을 수 있다. }
     FExtent: TSize;
@@ -153,6 +155,7 @@ type
     function  CountsAsContent(AChild: Vcl.Base.Controls.TControl): Boolean;
     function  FollowsChildren: Boolean;
     procedure DrawBackgroundImage;
+    procedure RevealFocus;
     procedure SetContentMargin(AValue: Integer);
     function  GetBorderStyle: TBorderStyle;
     procedure SetBgColor(AValue: TColor);
@@ -166,6 +169,8 @@ type
     procedure ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl); override;
     procedure ChildRemoved(AChild: Vcl.Base.Controls.TControl); override;
     procedure DoAfterCreateWnd; override;
+    /// <summary>글쇠나 코드로 포커스가 보이지 않는 칸에 가면 따라가 보인다. 마우스로 누른 칸은 그 자리에 둔다.</summary>
+    procedure FocusedInside(ATarget: Vcl.Base.Controls.TControl); override;
     procedure Loaded; override;
     /// <summary>자식을 모두 훑어 내용이 어디서 끝나는지 잰다. 자식 하나가 움직였다고 매번 부르지 않는다.</summary>
     procedure MeasureContent; virtual;
@@ -763,6 +768,55 @@ begin
   UpdateContentSize;
 end;
 
+procedure TScrollBox.FocusedInside(ATarget: Vcl.Base.Controls.TControl);
+begin
+  inherited;
+
+  if PressedByMouse(ATarget) then
+  begin
+    Exit;
+  end;
+
+  if not HandleAllocated then
+  begin
+    { 내용의 크기를 아직 모른다 }
+    FRevealLater := True;
+    Exit;
+  end;
+
+  FRevealLater := False;
+  RevealInside(ATarget);
+end;
+
+procedure TScrollBox.RevealFocus;
+begin
+  FRevealLater := False;
+
+  var LWindow := WindowControl;
+  if not Assigned(LWindow) or not Assigned(LWindow.FocusedControl) then
+  begin
+    Exit;
+  end;
+
+  { 안에 있는 칸인가 }
+  var LTarget := LWindow.FocusedControl;
+  var LAround := LTarget;
+  while Assigned(LAround) and (LAround <> Self) do
+  begin
+    LAround := LAround.Parent;
+  end;
+
+  { 이 상자가 굴러 칸의 자리가 바뀌었으니 바깥 상자들도 다시 본다 }
+  while Assigned(LAround) do
+  begin
+    if LAround is TScrollBox then
+    begin
+      TScrollBox(LAround).FocusedInside(LTarget);
+    end;
+    LAround := LAround.Parent;
+  end;
+end;
+
 procedure TScrollBox.Loaded;
 begin
   inherited;
@@ -884,6 +938,11 @@ begin
     ApplyExtent;
   finally
     FUpdatingContent := False;
+  end;
+
+  if FRevealLater then
+  begin
+    RevealFocus;
   end;
 end;
 
