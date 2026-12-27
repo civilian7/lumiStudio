@@ -244,8 +244,14 @@ type
   { Delphi's frame: a reusable group of controls placed on forms or made in code; its class's .form file, if there
     is one, is applied once its constructors have run }
   TCustomFrame = class(TCustomWinControl)
+  protected
+    { what Color was set to; a class with a color of its own from the start (Vcl.Frame) says False for that one }
+    function PaintsColor: Boolean; virtual;
+    procedure Paint(ACanvas: Vcl.Base.Graphics.TCanvas); override;
   public
     procedure AfterConstruction; override;
+    { the color set, else what shows through the frame }
+    function ColorForChildren: System.UITypes.TColor; override;
   end;
   TWinFrame = class(TCustomFrame)
   published
@@ -529,6 +535,28 @@ procedure TCustomFrame.AfterConstruction;
 begin
   inherited AfterConstruction;
   LoadRegisteredForm(Self);
+end;
+
+function TCustomFrame.PaintsColor: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TCustomFrame.Paint(ACanvas: Vcl.Base.Graphics.TCanvas);
+begin
+  if PaintsColor then
+    ACanvas.FillRect(0, 0, Width, Height, StyleColorOfColor(Color));
+  inherited Paint(ACanvas);
+end;
+
+function TCustomFrame.ColorForChildren: System.UITypes.TColor;
+begin
+  if PaintsColor then
+    Result := ThemedColor(Color)
+  else if Assigned(Parent) then
+    Result := Parent.ColorForChildren
+  else
+    Result := inherited ColorForChildren;
 end;
 
 { ---- TCustomWinForm ---- }
@@ -2267,6 +2295,11 @@ begin
         Form.ControlState := StateOfBits(AValue)
       else
         AValue := BitsOfState(Form.ControlState);
+    4:
+      if AStore then
+        Form.SetColor(TColor(AValue))
+      else
+        AValue := Integer(Form.GetColor);
   end;
 end;
 

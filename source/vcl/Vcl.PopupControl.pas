@@ -343,7 +343,6 @@ begin
   BorderStyle := bsNone;
   FormStyle := fsStayOnTop;
   Position := poDesigned;
-  Color := Theme('bg');
 
   if FContent <> nil then
   begin

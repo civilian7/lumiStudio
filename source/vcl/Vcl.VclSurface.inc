@@ -64,6 +64,10 @@
       controls here are born with ParentColor True and the theme's look, which has to stay }
     FFollowsFont: Boolean;
     FFollowsColor: Boolean;
+{$IFDEF CONTROL_SURFACE_FORM}
+    { Color was set: the form is painted with it. Without it the style sheet says what the form is painted with }
+    FColorSet: Boolean;
+{$ENDIF}
     FTakingFont: Boolean;
     FControlStyle: TControlStyle;
     FControlState: TControlState;
@@ -114,6 +118,9 @@
     FOnContextPopup: TContextPopupEvent;
     procedure FontChanged(Sender: TObject);
     procedure SetFont(AValue: TFont);
+{$IFDEF CONTROL_SURFACE_FORM}
+    function GetColor: TColor;
+{$ENDIF}
     procedure SetColor(AValue: TColor);
     procedure SetParentShowHint(AValue: Boolean);
     procedure SetShowHint(AValue: Boolean);
@@ -308,6 +315,12 @@
     function GetParentFont: Boolean; override;
     procedure SetParentFont(AValue: Boolean); override;
     procedure SetParentColor(AValue: Boolean); override;
+{$IFDEF CONTROL_SURFACE_FORM}
+    function IsColorStored: Boolean;
+{$ELSE}
+    { Color is set, to what it was too: before anything else happens }
+    procedure ColorAssigned; virtual;
+{$ENDIF}
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); overload; virtual;
     { VCL's two-argument form (a ported control overrides it): the three-argument one calls it }
     procedure ChangeScale(M, D: Integer); overload; virtual;
@@ -322,7 +335,14 @@
     property ParentShowHint: Boolean read FParentShowHint write SetParentShowHint default True;
     property ParentDoubleBuffered: Boolean read FParentDoubleBuffered write FParentDoubleBuffered;
     property ParentBackground: Boolean read FParentBackground write FParentBackground;
+{$IFDEF CONTROL_SURFACE_FORM}
+    { The form's background. Set, it goes over the style sheet and the form's Style, and stays when the theme changes; a
+      system color (clBtnFace, clWindow) is the theme's. clDefault (clNone too) gives it back to the style sheet. Read,
+      it is what was set, or the color the form is painted with }
+    property Color: TColor read GetColor write SetColor stored IsColorStored;
+{$ELSE}
     property Color: TColor read FColor write SetColor;
+{$ENDIF}
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
     property OnDblClick: TNotifyEvent read FOnDblClick write FOnDblClick;
     property OnMouseDown: TMouseEvent read FOnMouseDown write FOnMouseDown;
@@ -376,6 +396,9 @@
     function HintShown: Boolean; override;
     function FontForChildren: TPersistent; override;
     function ColorForChildren: System.UITypes.TColor; override;
+{$IFDEF CONTROL_SURFACE_FORM}
+    function OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean; override;
+{$ENDIF}
     procedure ParentFontChanged; override;
     procedure ParentColorChanged; override;
     property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
@@ -777,8 +800,47 @@ begin
   FFont.Assign(AValue);
 end;
 
+{$IFDEF CONTROL_SURFACE_FORM}
+function CONTROL_SURFACE_CLASS.IsColorStored: Boolean;
+begin
+  Result := FColorSet;
+end;
+
+function CONTROL_SURFACE_CLASS.GetColor: TColor;
+begin
+  Result := if FColorSet then FColor else ColorForChildren;
+end;
+
 procedure CONTROL_SURFACE_CLASS.SetColor(AValue: TColor);
 begin
+  FParentColor := False;
+  FFollowsColor := False;
+  var IsSet := (AValue <> clDefault) and (AValue <> clNone);
+  if (IsSet = FColorSet) and (not IsSet or (AValue = FColor)) then
+    Exit;
+  FColorSet := IsSet;
+  FColor := if IsSet then AValue else clBtnFace;
+  Perform(CM_COLORCHANGED, 0, 0);
+  Invalidate;
+  TellChildrenColor;
+end;
+
+function CONTROL_SURFACE_CLASS.OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean;
+begin
+  Result := FColorSet or (FFollowsColor and Assigned(Parent));
+  if Result then
+    AColor := StyleColorOfColor(FColor)
+  else
+    AColor := Default(Vcl.Styles.TStyleColor);
+end;
+{$ELSE}
+procedure CONTROL_SURFACE_CLASS.ColorAssigned;
+begin
+end;
+
+procedure CONTROL_SURFACE_CLASS.SetColor(AValue: TColor);
+begin
+  ColorAssigned;
   if FColor <> AValue then
   begin
     FColor := AValue;
@@ -789,6 +851,7 @@ begin
     TellChildrenColor;
   end;
 end;
+{$ENDIF}
 
 function CONTROL_SURFACE_CLASS.GetParentColor: Boolean;
 begin
@@ -832,7 +895,7 @@ end;
 function CONTROL_SURFACE_CLASS.ColorForChildren: System.UITypes.TColor;
 begin
 {$IFDEF CONTROL_SURFACE_FORM}
-  { a form is painted with its style sheet's background; its Color shows only without one }
+  { what the form is painted with: its Color when that was set (OwnBackground), else its style sheet's background }
   Result := inherited ColorForChildren;
   if Result = clNone then
 {$ENDIF}
@@ -878,6 +941,10 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.SetParentColor(AValue: Boolean);
 begin
+{$IFDEF CONTROL_SURFACE_FORM}
+  if AValue and FColorSet then
+    SetColor(clDefault);
+{$ENDIF}
   FParentColor := AValue;
   FFollowsColor := AValue;
   if AValue then

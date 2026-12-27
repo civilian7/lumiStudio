@@ -435,7 +435,6 @@ begin
 
   BorderStyle := bsNone;
   Position := poDesigned;
-  Color := Theme('bg.card');
   KeyPreview := True;   { ESC 취소 — 포커스가 취소 버튼에 있어도 폼이 먼저 본다 }
 
   { 주의: 메시지·진행률이 자주 바뀌면 라벨이 배경→글자 두 단계로 그려져 깜빡인다.

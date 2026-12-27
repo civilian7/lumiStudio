@@ -250,8 +250,6 @@ begin
   { 뷰어만 놓으면 흰 배경 위에서 팝업 경계가 안 보인다 — 폼 배경을 테두리색으로
     두고 뷰어를 마진만큼 안쪽에 앉혀 가는 테두리 한 줄을 낸다(Margins 는 ShowAt 이
     대상 DPI 를 안 뒤에 재는 것). }
-  Color := Theme('border');
-
   FViewer := THtmlViewer.Create(Self);
   FViewer.Parent := Self;   // 주의: Parent 를 가장 먼저 — 그 전에 SetBounds 등을 건드리면 EInvalidOperation
   FViewer.Align := alClient;
@@ -279,6 +277,9 @@ end;
 
 procedure THelpPopup.ShowAt(const AText: string; const AScreenPos: TPoint);
 begin
+  { 테두리 색 — 띄울 때마다 지금 테마의 것 }
+  Color := Theme('border');
+
   var LMon := Screen.MonitorFromPoint(AScreenPos);
 
   var LPPI := 96;

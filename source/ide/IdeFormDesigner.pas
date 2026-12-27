@@ -7,7 +7,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, Winapi.Windows, Vcl.Panel, Vcl.Edit, Vcl.Labels, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.Designer,
-  Vcl.PageControl, Vcl.ListBox, Vcl.Bar, Vcl.Style, Vcl.Themes, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
+  Vcl.PageControl, Vcl.ListBox, Vcl.Bar, Vcl.Style, Vcl.Styles, Vcl.Themes, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
   IdeDesignArea, IdeToolPalette, IdeQuickEdit, Insight.TermFix;
 {$ENDREGION}
 
@@ -44,6 +44,8 @@ type
     procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
   public
     destructor Destroy; override;
+    { a system color is the application's theme's, not the IDE's }
+    function OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean; override;
     function ScopeStyleSheet: TStyleSheet;
     function ScopeStyleGen: Integer;
     { the application's tokens, radius and :root font over the IDE's theme, for this surface's controls }
@@ -296,7 +298,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.StrUtils, System.UITypes, System.TypInfo, System.Async, Vcl.Styles, Vcl.Base.ExtCtrls, Vcl.IdeServices, Vcl.Buttons, System.Lang,
+  System.IOUtils, System.StrUtils, System.UITypes, System.TypInfo, System.Async, Vcl.Base.ExtCtrls, Vcl.IdeServices, Vcl.Buttons, System.Lang,
   Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, IdeShell, IdeStrings,
   IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases, IdeTermFix;
 {$ENDREGION}
@@ -1628,6 +1630,16 @@ begin
   FreeAndNil(FThemeScope);
   FreeAndNil(FStyleSheet);
   inherited Destroy;
+end;
+
+function TDesignSurface.OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean;
+begin
+  PushThemeScope(FThemeScope);
+  try
+    Result := inherited OwnBackground(AColor);
+  finally
+    PopThemeScope;
+  end;
 end;
 
 function TDesignSurface.ScopeStyleSheet: TStyleSheet;

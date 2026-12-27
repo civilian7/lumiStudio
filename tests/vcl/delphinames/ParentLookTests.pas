@@ -219,7 +219,7 @@ begin
   end;
 end;
 
-{ the form is painted by its style sheet: that color, not Color, which only the frameless forms show (their edge) }
+{ a form whose Color was not set is painted by its style sheet }
 procedure TParentLookTests.Color_IsWhatTheFormShows;
 begin
   var Panel := TPanel.Create(FForm);
