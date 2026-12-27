@@ -283,6 +283,9 @@ A key goes through these in order, and ends at the first that uses it:
 - **`Color` of a label** shows only with `Transparent := False`, as in Delphi.
 - **`Font` of a form** is not in the Object Inspector: it reaches only the controls with `ParentFont` set. For all of a form's
   text set `font-family` and `font-size` in its `Style`.
+- **`Font.Color` of a label** and of a `TDBText` is the color of its text, over the style sheet's too. `TextColor` is the
+  library's own property for it, and the one set last holds. With `ParentFont`, or with `clWindowText`, the text has the
+  theme's color. A disabled label is dimmed.
 - **`Font` of a group box** and of a radio group is its title's, unless `HeaderFont` has been set. With `ParentFont` its color
   stays the theme's.
 - **`OnCanResize` and `OnConstrainedResize`:**

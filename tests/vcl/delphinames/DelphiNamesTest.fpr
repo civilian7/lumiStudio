@@ -24,6 +24,7 @@ uses
   ParentLookTests,
   FormColorTests,
   ControlColorTests,
+  LabelFontTests,
   LivePropertyTests,
   ThemeSchemeTests,
   ThemeDrawTests,

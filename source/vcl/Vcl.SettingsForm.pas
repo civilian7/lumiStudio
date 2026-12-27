@@ -1453,7 +1453,6 @@ begin
       if AField.Wide then
       begin
         LLbl.SetBounds(LLeft, AY, LContentW, Sc(16));
-        LLbl.Font.Color := Theme('text.secondary');
 
         Inc(AY, Sc(16) + Sc(2));
         LCtrlX := LLeft;
@@ -1463,7 +1462,6 @@ begin
       begin
         { 주의: 값 상자의 <b>세로 가운데</b>에 맞춘다 — 위에 붙이면 한 줄인데도 어긋나 보인다. }
         LLbl.SetBounds(LLeft, AY + (LM.CtrlH - Sc(16)) div 2, LLabelW, Sc(16));
-        LLbl.Font.Color := Theme('text.secondary');
       end;
 
       case AField.Kind of

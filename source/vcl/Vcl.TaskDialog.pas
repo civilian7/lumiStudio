@@ -512,9 +512,6 @@ const
   CFONT_LINK_TITLE  = 10;
   CFONT_LINK_NOTE   = 9;
 
-  { 주 지시문에 accent 를 쓸지 정하는 최소 대비(WCGA AA 큰 글씨 기준 3:1). }
-  CMIN_CONTRAST = 3.0;
-
   { TLabel 이 글자에 내주지 <b>않는</b> 폭. DrawTextRect 의 기본 패딩 4 가 좌우 양쪽에
     먹고 반올림 여유 2 가 더 붙는다 — TLabel.AutoSizePadWidth 가 쓰는 값과 같아야 한다.
     주의: 이 값이 실제보다 작으면 워드랩이 어긋나 글자가 잘린다(MeasureText 주석 참조). }
@@ -1122,25 +1119,21 @@ begin
       SvgIcons.Draw(FIconName, AD2D, Sc(CPAD), Sc(CPAD) - BodyOuterPad, Sc(CICON), FIconColor);
     end);
 
-  { 주 지시문 — 네이티브의 파란 큰 글씨 자리. accent 가 배경과 대비가 모자라면 text 로 물러선다. }
+  { 주 지시문 — 큰 글씨. 색은 스타일시트의 taskdialog.instruction 이 정한 때만 다르고, 아니면 테마의 글자색이다. }
   if FInstruction <> '' then
   begin
-    var LColor := Theme('accent');
-    if TColorArgb.FromColor(LColor).ContrastRatio(TColorArgb.FromColor(Theme('bg'))) < CMIN_CONTRAST then
-    begin
-      LColor := Theme('text');
-    end;
-
-    var LStyle := ResolvedPartStyle('taskdialog.instruction');
-    ResolveStyleColor(LStyle.Fg, LColor, LColor);
-
     FLblInstruction := TLabel.Create(Self);
     FLblInstruction.Parent := FPanelBody;
     FLblInstruction.WordWrap := True;
     FLblInstruction.AutoSize := False;
     FLblInstruction.Font.Name := SLang('system.font');
     FLblInstruction.Font.Size := CFONT_INSTRUCTION;
-    FLblInstruction.Font.Color := LColor;
+    var LStyle := ResolvedPartStyle('taskdialog.instruction');
+    var LColor: TColor;
+    if (LStyle.Fg <> clNone) and ResolveStyleColor(LStyle.Fg, Theme('text'), LColor) then
+    begin
+      FLblInstruction.Font.Color := LColor;
+    end;
     FLblInstruction.Caption := FInstruction;
   end;
 
