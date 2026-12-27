@@ -566,6 +566,7 @@ The program adds `Reporting.Sources` to its uses (package `reportdata`). Without
 | `driver` | `sqlite` (default), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc` |
 | `server`, `port`, `database`, `userName`, `password` | Where the database is. For SQLite `database` is the file; a relative path is looked for in the template's folder |
 | `options` | `name=value` for the driver, one a line. For MySQL and MariaDB, `sslmode` sets the encryption (the table below). For SQL Server the driver used is the ODBC Driver 18 when it is installed, else 17, else the old one that comes with Windows; with only the old one, `date` and `datetime2` columns arrive as text. Oracle's `INTEGER` has 38 digits and arrives as a floating number: give the digits (`NUMBER(10)`) for a whole number |
+| `onServer` | On: the connection of this name on the report server; no address and no password is saved |
 | `baseUrl` | The REST service's address; a query's `path` follows it |
 | `auth` | `none`, `bearer` (`token`), `apiKey` (`apiKeyHeader` and `token`), `basic` (`userName` and `password`) |
 | `headers` | Headers to send, `Name: value`, one a line |
@@ -922,6 +923,8 @@ if AskReportParameters(Questions, nil, Server.Values) then
 ```
 
 A refusal raises `EReportServer`, whose `Status` is the HTTP status; 0 means that the server was not reached. The calls wait for the answer: use a thread where a window must not stop. Do not write the API key into the source.
+
+A connection with `onServer` on is the server's connection of the same name: the template has neither its address nor its password. `UploadTemplate` turns every connection into one of these before it sends the template. To make such a template in the application itself, give it a database with `TReportSources.OnConnect`, or call `UseReportServer(address, key)` once with a key that may design. A key that may only print cannot send queries: use `LoadPages` there.
 
 ## Where pages end
 

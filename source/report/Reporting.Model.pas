@@ -209,6 +209,7 @@ type
   TReportConnection = class(TReportElement)
   private
     FKind: TReportConnectionKind;
+    FOnServer: Boolean;
     FLeft: Integer;
     FTop: Integer;
     FDriver: TReportDriver;
@@ -229,8 +230,12 @@ type
   public
     constructor Create; override;
     destructor Destroy; override;
+    { OnServer from now on, and what says where the data is and how to get in is gone. False: it was so before }
+    function MoveToServer: Boolean;
   published
     property Kind: TReportConnectionKind read FKind write FKind default rcDatabase;
+    { the report server has the connection under this one's Name: address, user and password are there alone }
+    property OnServer: Boolean read FOnServer write FOnServer default False;
     { where it stands in the designer's data module, pixels at 96 dots an inch; nothing to a report }
     property Left: Integer read FLeft write FLeft default 0;
     property Top: Integer read FTop write FTop default 0;
@@ -1169,6 +1174,10 @@ type
     property Connections: TObjectList<TReportConnection> read FConnections;
     property Queries: TObjectList<TReportQuery> read FQueries;
     function FindConnection(const AConnection: string): TReportConnection;
+    (* Every connection becomes the report server's of the same name, without address, user, password, token and
+      headers; a parameter that is a password in one of them ("${dbPassword}") loses its value and is not asked for.
+      False: there was nothing to change *)
+    function MoveConnectionsToServer: Boolean;
     function FindQuery(const AQuery: string): TReportQuery;
     { the tables of the queries that have a Master put under it, where both are there. ADesigning: one whose columns do not
       fit is left on its own; else it raises }
@@ -1285,6 +1294,9 @@ procedure LoadReportSources(ADocument: TReportDocument; AData: TReportData; APar
 function ReportSignedName(AItem: TReportTextItem): string; overload;
 function ReportSignedName(ACell: TReportTableCell; ARow: TReportTableRow): string; overload;
 
+{ a template as a report server keeps it (MoveConnectionsToServer): the text itself when nothing in it has to go }
+function ReportTemplateForServer(const AText: string): string;
+
 function BandKindName(AKind: TReportBandKind): string;
 { False: not a colour. An empty text gives ADefault }
 function TryReportColor(const AText: string; ADefault: TReportColor; out AColor: TReportColor): Boolean;
@@ -1397,6 +1409,14 @@ begin
     if SameText(EnumToText(GetEnumName(AType, I)), AText) then
       Exit(I);
   Result := -1;
+end;
+
+function ReportTemplateForServer(const AText: string): string;
+begin
+  var Document := autofree TReportDocument.Create;
+  Document.ReadsFiles := False;
+  Document.LoadFromText(AText);
+  Result := if Document.MoveConnectionsToServer then Document.ToXml else AText;
 end;
 
 function BandKindName(AKind: TReportBandKind): string;
@@ -1928,6 +1948,25 @@ begin
   FHeaders.Free;
   FOptions.Free;
   inherited;
+end;
+
+function TReportConnection.MoveToServer: Boolean;
+begin
+  Result := not FOnServer or (FServer <> '') or (FPort <> 0) or (FDatabase <> '') or (FUserName <> '') or
+    (FPassword <> '') or (FOptions.Count > 0) or (FBaseUrl <> '') or (FAuth <> rhNone) or (FToken <> '') or
+    (FApiKeyHeader <> '') or (FHeaders.Count > 0);
+  FOnServer := True;
+  FServer := '';
+  FPort := 0;
+  FDatabase := '';
+  FUserName := '';
+  FPassword := '';
+  FOptions.Clear;
+  FBaseUrl := '';
+  FAuth := rhNone;
+  FToken := '';
+  FApiKeyHeader := '';
+  FHeaders.Clear;
 end;
 
 procedure TReportConnection.SetOptions(AValue: TStrings);
@@ -3284,6 +3323,27 @@ begin
   Result := nil;
 end;
 
+function TReportDocument.MoveConnectionsToServer: Boolean;
+begin
+  Result := False;
+  for var Connection in FConnections do
+  begin
+    var Secrets := Connection.Password + #10 + Connection.Token + #10 + Connection.Headers.Text + #10 +
+      Connection.Options.Text;
+    // ${ name } is a name as well
+    Secrets := Secrets.Replace(' ', '');
+    for var Parameter in FParameters do
+      if Secrets.ToLower.Contains('${' + Parameter.Name.ToLower + '}') then
+      begin
+        Parameter.Value := '';
+        Parameter.Prompt := False;
+        Parameter.Required := False;
+      end;
+    if Connection.MoveToServer then
+      Result := True;
+  end;
+end;
+
 function TReportDocument.FindConnection(const AConnection: string): TReportConnection;
 begin
   for var Connection in FConnections do
@@ -3452,7 +3512,12 @@ begin
     for var Parameter in FParameters do
       Parameter.SaveToJson(AObject.A['parameters'].AddObject);
   for var Connection in FConnections do
+  begin
+    { its address and password were typed before it became the server's }
+    if Connection.OnServer then
+      Connection.MoveToServer;
     Connection.SaveToJson(AObject.A['connections'].AddObject);
+  end;
   for var Query in FQueries do
     Query.SaveToJson(AObject.A['queries'].AddObject);
   var Designed := DesignedDialogs;
@@ -4546,9 +4611,10 @@ begin
       AIssues.Report(ConnectionPlace, SRes(@SReportNoName))
     else if FindConnection(Connection.Name) <> Connection then
       AIssues.Report(ConnectionPlace, SRes(@SReportDuplicate, [Connection.Name]));
-    if (Connection.Kind = rcRest) and (Trim(Connection.BaseUrl) = '') then
+    if not Connection.OnServer and (Connection.Kind = rcRest) and (Trim(Connection.BaseUrl) = '') then
       AIssues.Report(ConnectionPlace + '.baseUrl', SRes(@SReportNoBaseUrl));
-    if (Connection.Kind = rcDatabase) and (Trim(Connection.Database) = '') and (Connection.Driver <> rdODBC) then
+    if not Connection.OnServer and (Connection.Kind = rcDatabase) and (Trim(Connection.Database) = '') and
+      (Connection.Driver <> rdODBC) then
       AIssues.Report(ConnectionPlace + '.database', SRes(@SReportNoDatabase));
   end;
 

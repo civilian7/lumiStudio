@@ -81,6 +81,11 @@ type
     { an object: its arrays are tables, its other values are names; an array: the table "data" }
     procedure AddJson(const AText: string); overload;
     procedure AddJson(AObject: TJsonObject); overload;
+    { every table with its columns, its rows and what they are under, each value as it is: a text that looks like a
+      date stays a text }
+    function TablesToJson: TJsonArray;
+    { what TablesToJson gave; a table of the same name is replaced }
+    procedure AddTablesFromJson(ATables: TJsonArray);
     { with the tables inside it; those related to it stand on their own from then on }
     procedure RemoveTable(const ACaption: string);
     { by the whole name or by its last part ("items" for "orders.items"); nil }
@@ -527,6 +532,111 @@ begin
     else
       { ["a", "b"]: one column }
       Table.SetValue(RowNumber, Table.AddColumn('value'), JsonValue(AArray.Items[I]));
+  end;
+end;
+
+{ a date and bytes are objects, as JSON has neither }
+function TReportData.TablesToJson: TJsonArray;
+begin
+  Result := TJsonArray.Create;
+  try
+    for var Table in FTables do
+    begin
+      var Entry := Result.AddObject;
+      Entry.S['Caption'] := Table.Caption;
+      Entry.I['Parent'] := FTables.IndexOf(Table.Parent);
+      var Columns := Entry.A['Columns'];
+      for var Column in Table.Columns do
+        Columns.Add(Column);
+
+      var Rows := Entry.A['Rows'];
+      var Under := Entry.A['Under'];
+      for var I := 0 to Table.RowCount - 1 do
+      begin
+        if Table.Parent <> nil then
+          Under.Add(Table.ParentRowOf(I));
+        var Cells := Rows.AddArray;
+        for var J := 0 to Table.Columns.Count - 1 do
+        begin
+          var Value := Table[I, J];
+          if VarIsArray(Value) then
+            Cells.AddObject.S['Bytes'] := ReportBytesToText(ReportValueToBytes(Value))
+          else if VarType(Value) = varDate then
+            { days, as TDateTime counts them: nothing is lost }
+            Cells.AddObject.F['Date'] := Double(VarToDateTime(Value))
+          else if VarIsNull(Value) or VarIsEmpty(Value) then
+            Cells.Add(TJsonObject(nil))
+          else if VarType(Value) = varBoolean then
+            Cells.Add(Boolean(Value))
+          else if VarType(Value) = varCurrency then
+            Cells.AddObject.S['Amount'] := CurrToStr(Currency(Value), TFormatSettings.Invariant)
+          else if VarIsOrdinal(Value) then
+            Cells.Add(Int64(Value))
+          else if VarIsFloat(Value) then
+            Cells.Add(Double(Value))
+          else
+            Cells.Add(VarToStr(Value));
+        end;
+      end;
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure TReportData.AddTablesFromJson(ATables: TJsonArray);
+
+  function ValueOf(ACell: PJsonDataValue): Variant;
+  begin
+    case ACell.Typ of
+      jdtString: Result := ACell.Value;
+      jdtObject:
+        begin
+          var Marked := ACell.ObjectValue;
+          if Marked = nil then
+            Result := Null
+          else if Marked.Contains('Date') then
+            Result := VarFromDateTime(TDateTime(Marked.F['Date']))
+          else if Marked.Contains('Amount') then
+            Result := StrToCurr(Marked.S['Amount'], TFormatSettings.Invariant)
+          else
+            Result := BytesToValue(TNetEncoding.Base64.DecodeStringToBytes(Marked.S['Bytes']));
+        end;
+    else
+      Result := JsonValue(ACell);
+    end;
+  end;
+
+begin
+  var Added: TArray<TReportTable> := nil;
+  for var I := 0 to ATables.Count - 1 do
+  begin
+    var Entry := ATables.O[I];
+    var Place: Integer := Entry.I['Parent'];
+    var Table: TReportTable;
+    { one inside another stands after it }
+    if (Place >= 0) and (Place < Length(Added)) then
+    begin
+      Table := TReportTable.Create(Entry.S['Caption'], Added[Place]);
+      FTables.Add(Table);
+    end
+    else
+      Table := AddTable(Entry.S['Caption']);
+    Added := Added + [Table];
+
+    var Columns := Entry.A['Columns'];
+    for var J := 0 to Columns.Count - 1 do
+      Table.AddColumn(Columns.S[J]);
+    var Rows := Entry.A['Rows'];
+    var Under := Entry.A['Under'];
+    for var J := 0 to Rows.Count - 1 do
+    begin
+      var RowNumber := Table.AddRow(if J < Under.Count then Under.I[J] else -1);
+      var Cells := Rows.A[J];
+      for var K := 0 to Cells.Count - 1 do
+        Table.SetValue(RowNumber, K, ValueOf(Cells.Items[K]));
+    end;
   end;
 end;
 

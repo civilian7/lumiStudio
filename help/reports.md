@@ -566,6 +566,7 @@ order by amount desc]]></sql>
 | `driver` | `sqlite`(기본), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc` |
 | `server`, `port`, `database`, `userName`, `password` | DB 접속 정보. SQLite는 `database`에 파일을 적고 상대 경로면 템플릿이 있는 폴더에서 찾습니다 |
 | `options` | 드라이버에 넘길 `이름=값`을 한 줄에 하나씩. MySQL·MariaDB의 암호화는 `sslmode`로 정합니다(아래 표). SQL Server는 설치된 ODBC Driver 18, 17, Windows에 딸린 옛 드라이버 순으로 골라 씁니다. 옛 드라이버만 있으면 `date`·`datetime2` 열이 글자로 옵니다. Oracle의 `INTEGER`는 자릿수가 38이라 실수로 오므로 정수로 받으려면 `NUMBER(10)`처럼 자릿수를 적습니다 |
+| `onServer` | 켜면 리포트 서버에 있는 같은 이름의 연결. 주소와 암호는 저장하지 않습니다 |
 | `baseUrl` | REST 서비스의 주소. 쿼리의 `path`가 뒤에 붙습니다 |
 | `auth` | `none`, `bearer`(`token`), `apiKey`(`apiKeyHeader`와 `token`), `basic`(`userName`과 `password`) |
 | `headers` | 함께 보낼 헤더를 `이름: 값`으로 한 줄에 하나씩 |
@@ -939,6 +940,8 @@ if AskReportParameters(Questions, nil, Server.Values) then
 ```
 
 서버가 거절하면 `EReportServer`가 나고 `Status`가 HTTP 상태 코드다. 0이면 서버에 닿지 못한 것이다. 호출은 답을 기다리므로 창이 멈추면 안 되는 곳에서는 스레드에서 부른다. API 키는 소스에 적지 않는다.
+
+템플릿의 연결에 `onServer`를 켜면 그 연결은 같은 이름의 서버 연결을 뜻하고, 템플릿에는 주소도 암호도 남지 않는다. `UploadTemplate`은 보내기 전에 모든 연결을 이렇게 바꾼다. 이런 템플릿을 앱에서 직접 만들려면 `TReportSources.OnConnect`로 DB를 넘기거나, 템플릿을 고칠 수 있는 키로 `UseReportServer(주소, 키)`를 한 번 불러 둔다. 출력만 하는 키로는 쿼리를 보낼 수 없으므로 그때는 `LoadPages`를 쓴다.
 
 ## 쪽을 나누는 규칙
 

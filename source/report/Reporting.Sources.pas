@@ -26,6 +26,23 @@ type
     connection's own settings are used }
   TReportConnect = reference to function(AConnection: TReportConnection): TDatabase;
 
+  { a connection a report server has: where it leads is not told }
+  TReportServerConnection = record
+    Name: string;
+    Kind: TReportConnectionKind;
+  end;
+
+  { a report server, asked for the rows of a query whose connection is there (TReportConnection.OnServer); used from
+    any thread }
+  IReportServerLink = interface
+    ['{6B0A53C6-6B0F-4C6B-9C43-5D1B1E3A7F20}']
+    { those the templates may name; raises when the server is not there }
+    function LoadConnections: TArray<TReportServerConnection>;
+    { AParameters: every parameter by its lower-case name; AMaxRows 0: as many as the server gives }
+    procedure LoadRows(AQuery: TReportQuery; AParameters: TDictionary<string, Variant>; AData: TReportData;
+      AMaxRows: Integer);
+  end;
+
   TReportSources = class
   private
     FDocument: TReportDocument;
@@ -40,6 +57,7 @@ type
     function IsWanted(AQuery: TReportQuery): Boolean;
     procedure LoadRows(AQuery: TReportQuery; AConnection: TReportConnection; AData: TReportData; AMaxRows: Integer);
     procedure LoadRest(AQuery: TReportQuery; AConnection: TReportConnection; AData: TReportData);
+    procedure LoadFromServer(AQuery: TReportQuery; AData: TReportData; AMaxRows: Integer);
   public
     { AParameters: the answers by the lower-case name, not owned; nil: every parameter has its Value }
     constructor Create(ADocument: TReportDocument; AParameters: TDictionary<string, Variant>);
@@ -62,6 +80,11 @@ type
       looked at then. It raises for a connection it does not know }
     property OnConnect: TReportConnect read FOnConnect write FOnConnect;
   end;
+
+var
+  { set once, before reports are made (UseReportServer of Reporting.Server); nil: a template whose connection is on the
+    server has no rows here }
+  ReportServerLink: IReportServerLink;
 
 { The array of rows in a REST answer: at APath ("data.items"), or without one the answer itself or the first array in
   it. An object there is one row. nil: there are no rows at that place. AOwned: the caller frees the result }
@@ -92,6 +115,8 @@ resourcestring
   SSourceNoScript = '이 프로그램에는 스크립트 엔진이 없습니다 (Reporting.Script)';
   SSourceNoHandler = '스크립트에 %s 함수가 없습니다';
   SSourceNoRowsYet = '쿼리를 실행하기 전에는 %s을(를) 쓸 수 없습니다. 매개변수는 params로 읽으십시오';
+  SSourceNotOnServer = '리포트 서버에 연결 %s이(가) 없습니다';
+  SSourceOnServer = '연결 %s은(는) 리포트 서버에 있습니다. 이 프로그램에는 리포트 서버가 지정되지 않았습니다';
   SSourceBrace = '${ 가 닫히지 않았습니다: %s';
 
 function ReportSourceText(const AValue: Variant): string;
@@ -224,6 +249,8 @@ begin
     if Result <> nil then
       Exit;
   end;
+  if AConnection.OnServer then
+    raise EReportSource.CreateFmt(SRes(@SSourceOnServer), [AConnection.Name]);
 
   Result := TDatabase.Create(nil);
   try
@@ -295,6 +322,16 @@ end;
 
 procedure TReportSources.Test(AConnection: TReportConnection);
 begin
+  if AConnection.OnServer and not Assigned(FOnConnect) then
+  begin
+    if ReportServerLink = nil then
+      raise EReportSource.CreateFmt(SRes(@SSourceOnServer), [AConnection.Name]);
+    for var Known in ReportServerLink.LoadConnections do
+      if SameText(Known.Name, AConnection.Name) and (Known.Kind = AConnection.Kind) then
+        Exit;
+    raise EReportSource.CreateFmt(SRes(@SSourceNotOnServer), [AConnection.Name]);
+  end;
+
   if AConnection.Kind = rcDatabase then
   begin
     DatabaseOf(AConnection);
@@ -406,6 +443,21 @@ begin
   end;
 end;
 
+procedure TReportSources.LoadFromServer(AQuery: TReportQuery; AData: TReportData; AMaxRows: Integer);
+begin
+  if ReportServerLink = nil then
+    raise EReportSource.CreateFmt(SRes(@SSourceOnServer), [AQuery.Connection]);
+
+  { the server does not know the template: it is told every value }
+  var Values := autofree TDictionary<string, Variant>.Create;
+  for var Parameter in FDocument.Parameters do
+    Values.AddOrSetValue(LowerCase(Parameter.Name), ParameterValue(Parameter.Name));
+  if FParameters <> nil then
+    for var Pair in FParameters do
+      Values.AddOrSetValue(Pair.Key, Pair.Value);
+  ReportServerLink.LoadRows(AQuery, Values, AData, AMaxRows);
+end;
+
 procedure TReportSources.LoadQuery(AQuery: TReportQuery; AData: TReportData; AMaxRows: Integer);
 begin
   try
@@ -413,7 +465,10 @@ begin
     if Connection = nil then
       raise EReportSource.CreateFmt(SRes(@SSourceNoConnection), [AQuery.Connection]);
 
-    if Connection.Kind = rcRest then
+    { a program with OnConnect is the server, or has the databases itself }
+    if Connection.OnServer and not Assigned(FOnConnect) then
+      LoadFromServer(AQuery, AData, if AMaxRows > 0 then AMaxRows else AQuery.MaxRows)
+    else if Connection.Kind = rcRest then
       LoadRest(AQuery, Connection, AData)
     else
       LoadRows(AQuery, Connection, AData, if AMaxRows > 0 then AMaxRows else AQuery.MaxRows);
@@ -554,7 +609,7 @@ begin
 end;
 
 var
-  ReportingSourcesResStrings: array[0..9] of TResStringItem;
+  ReportingSourcesResStrings: array[0..11] of TResStringItem;
 
 initialization
   ReportingSourcesResStrings[0].Res := @SSourceQuery; ReportingSourcesResStrings[0].Name := 'SSourceQuery';
@@ -567,11 +622,14 @@ initialization
   ReportingSourcesResStrings[7].Res := @SSourceNoRowsYet; ReportingSourcesResStrings[7].Name := 'SSourceNoRowsYet';
   ReportingSourcesResStrings[8].Res := @SSourceNoScript; ReportingSourcesResStrings[8].Name := 'SSourceNoScript';
   ReportingSourcesResStrings[9].Res := @SSourceNoHandler; ReportingSourcesResStrings[9].Name := 'SSourceNoHandler';
+  ReportingSourcesResStrings[10].Res := @SSourceOnServer; ReportingSourcesResStrings[10].Name := 'SSourceOnServer';
+  ReportingSourcesResStrings[11].Res := @SSourceNotOnServer; ReportingSourcesResStrings[11].Name := 'SSourceNotOnServer';
   RegisterLangStrings('Reporting.Sources', ReportingSourcesResStrings);
   ReportSourceLoad := LoadSources;
 
 finalization
   ReportSourceLoad := nil;
+  ReportServerLink := nil;
   UnregisterLangStrings(ReportingSourcesResStrings);
 
 end.

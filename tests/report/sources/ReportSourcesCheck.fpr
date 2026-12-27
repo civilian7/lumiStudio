@@ -728,6 +728,60 @@ begin
     Issues.ToText);
 end;
 
+{ what goes between a report server and its designer }
+procedure CheckServer;
+begin
+  var Data := autofree TReportData.Create;
+  Data.AddJson('{"orders":[{"no":7,"code":"007","ok":true,"rate":0.25,"items":[{"name":"a"},{"name":"b"}]},' +
+    '{"no":8,"code":"2026-01-02x","items":[{"name":"c"}]}]}');
+  var Orders := Data.FindTable('orders');
+  var Day := EncodeDate(2026, 12, 27) + 0.4375;
+  Orders.SetValue(0, Orders.AddColumn('day'), VarFromDateTime(Day));
+  Orders.SetValue(1, Orders.ColumnOf('day'), '2026-12-27');
+  Orders.SetValue(0, Orders.AddColumn('amount'), StrToCurr('1234567890.1234', TFormatSettings.Invariant));
+
+  var Sent := autofree Data.TablesToJson;
+  var Text := Sent.ToJSON;
+  var Come := autofree TJsonArray(TJsonBaseObject.Parse(Text));
+  var Again := autofree TReportData.Create;
+  Again.AddTablesFromJson(Come);
+  var Back := Again.FindTable('orders');
+  Check('its rows', Back.RowCount = 2);
+  CheckText('its columns', Back.Columns.CommaText, Orders.Columns.CommaText);
+  Check('a number', Integer(Back[0, Back.ColumnOf('no')]) = 7);
+  Check('a text stays one', VarType(Back[0, Back.ColumnOf('code')]) <> varInt64);
+  CheckText('as it was', VarToStr(Back[0, Back.ColumnOf('code')]), '007');
+  Check('nothing', VarIsNull(Back[1, Back.ColumnOf('rate')]));
+  Check('a date with its time', (VarType(Back[0, Back.ColumnOf('day')]) = varDate) and
+    (Abs(VarToDateTime(Back[0, Back.ColumnOf('day')]) - Day) < 1e-9));
+  Check('a text that looks like a date', VarType(Back[1, Back.ColumnOf('day')]) <> varDate);
+  Check('an amount to its last digit', Currency(Back[0, Back.ColumnOf('amount')]) =
+    StrToCurr('1234567890.1234', TFormatSettings.Invariant));
+  Check('the rows under a row', (Length(Again.FindTable('orders.items').RowsUnder(0)) = 2) and
+    (Length(Again.FindTable('orders.items').RowsUnder(1)) = 1));
+
+  { a template loses what only the server has to know }
+  var Moved := ReportTemplateForServer(ModuleText('shop.db', 'http://secret.example'));
+  Check('no address, no password', not Moved.Contains('secret.example') and not Moved.Contains('shop.db') and
+    not Moved.Contains('X-Who') and not Moved.Contains('s3'), Moved);
+  CheckHas('the statement stays', Moved, 'where day >= :from');
+  CheckText('nothing more to do', ReportTemplateForServer(Moved), Moved);
+
+  var Document := autofree TReportDocument.Create;
+  Document.LoadFromText(Moved);
+  var Issues := autofree TReportIssues.Create;
+  Document.Validate(Issues);
+  Check('nothing is missing in it', not Issues.ToText.Contains('connections'), Issues.ToText);
+  var Said := '';
+  try
+    LoadReportSources(Document, Again, nil);
+  except
+    on Error: EReportSource do
+      Said := Error.Message;
+  end;
+  CheckHas('without a server it is told', Said, 'main');
+end;
+
 procedure Section(const ACaption: string; const ARun: TProc);
 begin
   WriteLn('-- ', ACaption);
@@ -749,6 +803,7 @@ begin
   Section('before a query', procedure begin CheckBeforeQuery(Folder); end);
   Section('master and detail', procedure begin CheckMasterDetail(Folder); end);
   Section('rest', CheckRest);
+  Section('server', CheckServer);
   Section('xml', procedure begin CheckXml(Folder); end);
 
   WriteLn(if Failures = 0 then 'PASS' else IntToStr(Failures) + ' FAILED');
