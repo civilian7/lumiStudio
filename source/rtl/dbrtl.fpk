@@ -13,6 +13,7 @@ contains
   Data.DB,
   Data.DBConsts,
   Data.FmtBcd,
+  Data.CalcRows,
   Data.MemoryDataSet,
   Data.JsonDataSet,
   Data.SqlTimSt;

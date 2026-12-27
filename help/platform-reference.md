@@ -738,8 +738,14 @@ it:
 - `TJsonDataSet` and `TRestDataSet` check `Required` at `Post`. A field required by the contract
   only (`FieldDef.Required`) passes when this edit did not touch it: it is left out of the JSON.
 - `fkInternalCalc` fields are a column of the rows, set in `OnCalcFields` while `State` is
-  `dsInternalCalc`; they can be sorted, filtered and summed, and are never sent. The JSON and
-  REST data sets have no calculated fields of any kind.
+  `dsInternalCalc`; they can be sorted, filtered and summed, and are never sent. `TJsonDataSet`
+  and `TRestDataSet` have them and `fkCalculated` and `fkLookup` fields too, by the same rules
+  (`TCalcRowsDataSet` in `Data.CalcRows` is the ancestor of all of them). The values are not in
+  the JSON array; `ChangesToJson` and what is sent leave out every field that is not `fkData`.
+- A button that cancels (`Cancel`, or `ModalResult` `mrCancel`, `mrClose`, `mrAbort`) and closing
+  the window go past the data control being typed into: it is neither checked nor written, and the
+  focus stays in it. What was typed is dropped when the form closes or `DataSet.Cancel` is called,
+  and stays when the form does not close. Its `OnExit` may come after the button's `OnClick`.
 - `Post` takes what is being typed in the data control that has the focus. When the field refuses
   it, `Form.FinishInputs` is False and buttons that accept the form do not run, as for text that
   is no value (`TControl.ValueRefused`).

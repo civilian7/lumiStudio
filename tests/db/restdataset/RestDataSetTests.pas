@@ -3,6 +3,7 @@ unit RestDataSetTests;
 interface
 
 uses
+  Data.DB,
   fpcunit,
   testregistry,
   TestChk,
@@ -24,6 +25,11 @@ type
     procedure OnDone(ASender: TObject; const AError: string);
     function WaitDone(AMs: Integer = 5000): Boolean;
     function NewDataSet: TRestDataSet;
+    { double := id * 2 (dsInternalCalc), next := double + 1 (dsCalcFields) }
+    procedure Calc(ADataSet: TDataSet);
+    procedure AddField(AClass: TFieldClass; const AName: string; AKind: TFieldKind = fkData; ASize: Integer = 0);
+    procedure AddCalcFields(AWithPerson: Boolean);
+    function  Seen(const AField: string): string;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -49,6 +55,12 @@ type
     procedure Apply_FailureKeepsTheChanges;
     procedure Apply_NoKey_Raises;
     procedure Apply_NoChanges_SendsNothing;
+    procedure Calc_IsNotSent;
+    procedure Calc_IsNotSentToAService;
+    procedure Calc_AnswerIsInIt;
+    procedure Calc_OfEveryPage;
+    procedure Calc_OfTheDetail;
+    procedure Calc_WhenOpenedInTheBackground;
     procedure Paging_Offset_ReadsAllPages;
     procedure Paging_Page_ReadsAllPagesUnderRootPath;
     procedure Paging_NextLink_FollowsLinksAndStopsAtNone;
@@ -76,7 +88,6 @@ uses
   System.SysUtils,
   System.Math,
   System.Json,
-  Data.DB,
   Data.JsonDataSet,
   Net.HttpServer.Base;
 
@@ -632,6 +643,143 @@ begin
     begin
       FDataSet.Post;
     end, EDatabaseError, 'the name was not given');
+end;
+
+procedure TRestDataSetTests.Calc(ADataSet: TDataSet);
+begin
+  if ADataSet.State = dsInternalCalc then
+    ADataSet.FieldByName('double').AsInteger := ADataSet.FieldByName('id').AsInteger * 2
+  else
+    ADataSet.FieldByName('next').AsInteger := ADataSet.FieldByName('double').AsInteger + 1;
+end;
+
+procedure TRestDataSetTests.AddField(AClass: TFieldClass; const AName: string; AKind: TFieldKind; ASize: Integer);
+begin
+  var Field := AClass.Create(FDataSet);
+  Field.FieldName := AName;
+  Field.FieldKind := AKind;
+  if ASize > 0 then
+    Field.Size := ASize;
+  Field.DataSet := FDataSet;
+end;
+
+procedure TRestDataSetTests.AddCalcFields(AWithPerson: Boolean);
+begin
+  AddField(TLargeintField, 'id');
+  AddField(TIntegerField, 'double', fkInternalCalc);
+  AddField(TIntegerField, 'next', fkCalculated);
+  if AWithPerson then
+  begin
+    AddField(TWideStringField, 'name', fkData, 50);
+    AddField(TLargeintField, 'age');
+  end;
+  FDataSet.OnCalcFields := Calc;
+end;
+
+function TRestDataSetTests.Seen(const AField: string): string;
+begin
+  Result := '';
+  FDataSet.First;
+  while not FDataSet.Eof do
+  begin
+    Result := Result + FDataSet.FieldByName(AField).AsString + ' ';
+    FDataSet.Next;
+  end;
+end;
+
+procedure TRestDataSetTests.Calc_IsNotSent;
+begin
+  AddCalcFields(True);
+  FDataSet.Open;
+  Chk.AreEqual('2 4 ', Seen('double'));
+  FDataSet.Delete;
+  FDataSet.First;
+  FDataSet.Edit;
+  FDataSet.FieldByName('age').AsInteger := 31;
+  FDataSet.Post;
+  FDataSet.Append;
+  FDataSet.FieldByName('name').AsString := 'Park';
+  FDataSet.Post;
+  FLog.Clear;
+  FDataSet.ApplyUpdates;
+  Chk.AreEqual(3, FLog.Count);
+  Chk.IsTrue(FLog[1].Contains('"age":31'), FLog[1]);
+  Chk.IsTrue(FLog[2].Contains('"name":"Park"'), FLog[2]);
+  Chk.IsFalse(FLog.Text.Contains('double') or FLog.Text.Contains('next'), FLog.Text);
+end;
+
+procedure TRestDataSetTests.Calc_IsNotSentToAService;
+begin
+  AddCalcFields(True);
+  FDataSet.ServiceId := 'customer.list';
+  FDataSet.UpdateServiceId := 'customer.save';
+  FDataSet.InsertServiceId := 'customer.save';
+  FDataSet.Open;
+  FDataSet.Edit;
+  FDataSet.FieldByName('age').AsInteger := 31;
+  FDataSet.Post;
+  FDataSet.Append;
+  FDataSet.FieldByName('name').AsString := 'Park';
+  FDataSet.Post;
+  FLog.Clear;
+  FDataSet.ApplyUpdates;
+  Chk.IsTrue(FLog.Text.Contains('Park'), FLog.Text);
+  Chk.IsFalse(FLog.Text.Contains('double') or FLog.Text.Contains('next'), FLog.Text);
+end;
+
+procedure TRestDataSetTests.Calc_AnswerIsInIt;
+begin
+  AddCalcFields(True);
+  FDataSet.Open;
+  FDataSet.Append;
+  FDataSet.FieldByName('name').AsString := 'Park';
+  FDataSet.Post;
+  Chk.AreEqual(0, FDataSet.FieldByName('double').AsInteger);
+  FDataSet.ApplyUpdates;
+  Chk.AreEqual(202, FDataSet.FieldByName('double').AsInteger, 'from the id the backend made');
+  Chk.AreEqual(203, FDataSet.FieldByName('next').AsInteger);
+end;
+
+procedure TRestDataSetTests.Calc_OfEveryPage;
+begin
+  AddCalcFields(False);
+  FDataSet.SelectEndpoint.Path := '/people';
+  FDataSet.Paging := rpOffset;
+  FDataSet.PageSize := 2;
+  FDataSet.IndexFieldNames := 'double DESC';
+  FDataSet.Open;
+  Chk.AreEqual('10 8 6 4 2 ', Seen('double'));
+  Chk.AreEqual('11 9 7 5 3 ', Seen('next'));
+end;
+
+procedure TRestDataSetTests.Calc_OfTheDetail;
+begin
+  { the rows of another master: the same data set opened again }
+  AddCalcFields(False);
+  FDataSet.SelectEndpoint.Path := '/people';
+  var Master := FDataSet.Params.CreateParam(ftInteger, 'offset', ptInput);
+  FDataSet.Params.CreateParam(ftInteger, 'limit', ptInput).AsInteger := 2;
+  Master.AsInteger := 0;
+  FDataSet.Open;
+  Chk.AreEqual('2 4 ', Seen('double'));
+  Master.AsInteger := 2;
+  FDataSet.Close;
+  FDataSet.Open;
+  Chk.AreEqual('6 8 ', Seen('double'));
+  Chk.AreEqual('7 9 ', Seen('next'));
+end;
+
+procedure TRestDataSetTests.Calc_WhenOpenedInTheBackground;
+begin
+  AddCalcFields(False);
+  FDataSet.SelectEndpoint.Path := '/people';
+  FDataSet.Paging := rpOffset;
+  FDataSet.PageSize := 2;
+  FDataSet.OnOpenDone := OnDone;
+  FDataSet.OpenAsync;
+  Chk.IsTrue(WaitDone, 'it ends');
+  Chk.AreEqual('', FDoneError);
+  Chk.AreEqual('2 4 6 8 10 ', Seen('double'));
 end;
 
 procedure TRestDataSetTests.Paging_Offset_ReadsAllPages;
