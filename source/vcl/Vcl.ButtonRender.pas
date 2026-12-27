@@ -17,6 +17,10 @@ uses
   Vcl.Svg;
 {$ENDREGION}
 
+/// <summary>캡션이 AExcess 픽셀만큼 모자랄 때 여백 셋(왼쪽·그림 옆·오른쪽)에서 그만큼을 고르게 덜어 냅니다. 다 덜어도
+///   모자라면 셋 모두 0 이고, 그때에야 캡션이 말줄임됩니다. AExcess 가 0 이하이면 그대로입니다.</summary>
+procedure GiveUpPadding(AExcess: Integer; var ALeft, AGap, ARight: Integer);
+
 /// <summary>버튼 콘텐츠를 ARect 안에 Display/IconPosition 규칙으로 배치·렌더합니다.
 ///   AIconSize/AGap/APad 는 호출부가 DPI 스케일해 전달한 픽셀값입니다.</summary>
 /// <param name="AEnabled">False 이면 색 아이콘(풀 SVG)을 옅게 그립니다(<c>TSvgIcon.DrawState</c>). 글자·단색 아이콘의
@@ -88,11 +92,12 @@ procedure DrawDropChevronAt(AD2D: TD2DCanvas; ACX, ACY: Integer; AColor: TColor;
 /// <param name="AEnabled">False 이면 색 아이콘(풀 SVG)을 옅게 그립니다(<c>TSvgIcon.DrawState</c>)</param>
 /// <param name="AIcon">그릴 아이콘(이미지 리스트의 그림 등). 있으면 AIconName 대신 그립니다</param>
 /// <param name="AGap">아이콘과 글자 사이(96DPI 논리 px). 음수면 기본 간격</param>
+/// <param name="ATight">True 면 글자가 넘칠 때 말줄임보다 먼저 글자 둘레의 여백과 아이콘과의 사이를 0 까지 줄인다(단추)</param>
 procedure DrawSegmentContent(AD2D: TD2DCanvas; const ARect: TRect;
   const ACaption, AIconName: string;
   ADisplay: TButtonDisplay; AIconSize: Integer;
   AFg: TColor; ACurrentPPI: Integer; AAlign: TAlignment; AEnabled: Boolean = True;
-  AIcon: TSvgIcon = nil; AGap: Integer = -1);
+  AIcon: TSvgIcon = nil; AGap: Integer = -1; ATight: Boolean = False);
 
 /// <summary>바 아이템 상태 집합(TBarItemStates)을 테마 토큰 색으로 변환합니다.
 ///   우선순위: Disabled > Pressed > Checked > Hot > 기본.
@@ -162,11 +167,15 @@ begin
   end;
 end;
 
+const
+  { DrawTextRect 가 글자 좌우에 두는 여백 }
+  TEXT_RECT_PAD = 4;
+
 procedure DrawSegmentContent(AD2D: TD2DCanvas; const ARect: TRect;
   const ACaption, AIconName: string;
   ADisplay: TButtonDisplay; AIconSize: Integer;
   AFg: TColor; ACurrentPPI: Integer; AAlign: TAlignment; AEnabled: Boolean = True;
-  AIcon: TSvgIcon = nil; AGap: Integer = -1);
+  AIcon: TSvgIcon = nil; AGap: Integer = -1; ATight: Boolean = False);
 var
   LIcon: TSvgIcon;
   LScaledIconSize: Integer;
@@ -210,7 +219,8 @@ begin
   { 텍스트 전용 }
   if LHasText and (not LHasIcon) then
   begin
-    AD2D.DrawTextRect(ARect, ACaption, AAlign, AFg);
+    AD2D.DrawTextRect(ARect, ACaption, AAlign, AFg, 1.0,
+      if ATight and (AD2D.TextWidth(ACaption) > ARect.Width - 2 * TEXT_RECT_PAD) then 0 else TEXT_RECT_PAD);
 
     Exit;
   end;
@@ -221,6 +231,13 @@ begin
   if LHasText then
   begin
     LTextW := AD2D.TextWidth(ACaption);
+  end;
+
+  var LTextPad := TEXT_RECT_PAD;
+  if ATight and (LIcon <> nil) and (LScaledIconSize + LGap + LTextW + 2 * TEXT_RECT_PAD > ARect.Width) then
+  begin
+    LTextPad := 0;
+    LGap := Max(0, Min(LGap + TEXT_RECT_PAD, ARect.Width - LScaledIconSize - LTextW));
   end;
 
   LIconExtent := IfThen(LIcon <> nil, LScaledIconSize + IfThen(LHasText, LGap, 0), 0);
@@ -262,7 +279,9 @@ begin
 
   if LHasText then
   begin
-    AD2D.DrawTextRect(Rect(LX, ARect.Top, ARect.Right, ARect.Bottom), ACaption, taLeftJustify, AFg);
+    { 그룹의 폭은 글자 둘레의 여백 없이 잰 것이다: 그 여백 때문에 말줄임되지 않게 사각을 넓힌다 }
+    var LTextRight := if ATight and (LTextPad > 0) then Max(ARect.Right, LX + LTextW + 2 * LTextPad) else ARect.Right;
+    AD2D.DrawTextRect(Rect(LX, ARect.Top, LTextRight, ARect.Bottom), ACaption, taLeftJustify, AFg, 1.0, LTextPad);
   end;
 end;
 
@@ -295,6 +314,20 @@ begin
     AD2D.SetFont(AFontName, AFontSize, ABold);
     Result := Result + AD2D.TextWidth(ACaption);
   end;
+end;
+
+procedure GiveUpPadding(AExcess: Integer; var ALeft, AGap, ARight: Integer);
+begin
+  var LAll := ALeft + AGap + ARight;
+  if (AExcess <= 0) or (LAll <= 0) then
+  begin
+    Exit;
+  end;
+
+  var LKept := Max(0, LAll - AExcess);
+  ALeft := ALeft * LKept div LAll;
+  AGap := AGap * LKept div LAll;
+  ARight := LKept - ALeft - AGap;
 end;
 
 procedure DrawButtonContent(AD2D: TD2DCanvas; const ARect: TRect;
@@ -392,8 +425,12 @@ begin
 
     if LHasText then
     begin
-      AD2D.DrawTextRect(Rect(LInner.Left, LTop, LInner.Right, LTop + LTextH), ACaption, taCenter, AFg, 1.0, 4,
-        not AWordWrap);
+      { 넘치면 여백 없이 버튼 폭을 다 쓴다 }
+      if not AWordWrap and (LTextW > LInner.Width - 2 * TEXT_RECT_PAD) then
+        AD2D.DrawTextRect(Rect(ARect.Left, LTop, ARect.Right, LTop + LTextH), ACaption, taCenter, AFg, 1.0, 0)
+      else
+        AD2D.DrawTextRect(Rect(LInner.Left, LTop, LInner.Right, LTop + LTextH), ACaption, taCenter, AFg, 1.0, 4,
+          not AWordWrap);
     end;
 
     Exit;
@@ -406,7 +443,11 @@ begin
     치우쳐 보인다' 고 지적한 그것이다. 중앙 정렬은 렌더러 스스로 계산하므로 어긋날 수 없다. }
   if not LHasIcon and LHasText then
   begin
-    AD2D.DrawTextRect(LInner, ACaption, taCenter, AFg, 1.0, 4, not AWordWrap);
+    { 넘치면 여백 없이 버튼 폭을 다 쓴다 — 가운데에 놓이므로 좌우 여백이 고르게 준다 }
+    if not AWordWrap and (LTextW > LInner.Width - 2 * TEXT_RECT_PAD) then
+      AD2D.DrawTextRect(Rect(ARect.Left, LInner.Top, ARect.Right, LInner.Bottom), ACaption, taCenter, AFg, 1.0, 0)
+    else
+      AD2D.DrawTextRect(LInner, ACaption, taCenter, AFg, 1.0, 4, not AWordWrap);
     Exit;
   end;
 
@@ -420,6 +461,32 @@ begin
   end;
 
   var LGroupW := LIconExtent + LTextW;
+
+  { 넘치면 말줄임보다 먼저 여백과 그림 옆 사이를 줄인다. 글자는 넉넉할 때 제 사각의 안쪽 여백만큼 오른쪽에 놓이므로, 그
+    여백을 그림이 왼쪽이면 사이에, 오른쪽이면 왼쪽 여백에 넣어 센다. }
+  if (LIcon <> nil) and LHasText and not AWordWrap and (LGroupW > LInner.Width) then
+  begin
+    var LLeftPad := APad.Left + IfThen(AIconPos = ipRight, TEXT_RECT_PAD, 0);
+    var LGapPad := Max(0, AGap + IfThen(AIconPos = ipRight, -TEXT_RECT_PAD, TEXT_RECT_PAD));
+    var LRightPad := Max(0, APad.Right - IfThen(AIconPos = ipRight, 0, TEXT_RECT_PAD));
+    GiveUpPadding(LLeftPad + AIconSize + LGapPad + LTextW + LRightPad - ARect.Width, LLeftPad, LGapPad, LRightPad);
+    var LIconTop := LInner.Top + (LInner.Height - AIconSize) div 2;
+    if AIconPos = ipRight then
+    begin
+      var LIconLeft := ARect.Right - LRightPad - AIconSize;
+      AD2D.DrawTextRect(Rect(ARect.Left + LLeftPad, LInner.Top, LIconLeft - LGapPad, LInner.Bottom), ACaption, taLeftJustify,
+        AFg, 1.0, 0);
+      LIcon.DrawState(AD2D, LIconLeft, LIconTop, AIconSize, AFg, AEnabled);
+    end
+    else
+    begin
+      LIcon.DrawState(AD2D, ARect.Left + LLeftPad, LIconTop, AIconSize, AFg, AEnabled);
+      AD2D.DrawTextRect(Rect(ARect.Left + LLeftPad + AIconSize + LGapPad, LInner.Top, ARect.Right - LRightPad, LInner.Bottom),
+        ACaption, taLeftJustify, AFg, 1.0, 0);
+    end;
+    Exit;
+  end;
+
   var LStartX := LInner.Left + (LInner.Width - LGroupW) div 2;
   if LStartX < LInner.Left then
   begin
@@ -432,8 +499,6 @@ begin
     <c>DrawTextRect</c> 는 기본으로 사각의 좌우를 <c>APadding</c>(4px)씩 깎는데, 위의 시작 X·남은 폭은 <b>그 여백 없이</b> 잰
     글자 폭으로 구한다. 넓혀 주지 않으면 글자 영역이 8px 모자라 — 잰 폭 그대로 맞춘 버튼(<c>PreferredWidth</c>)에서 말줄임이 난다.
     주의: 글자가 놓이는 자리는 그대로다(왼쪽 가장자리 + 여백) — 늘어나는 것은 <b>오른쪽 끝</b>뿐이다. }
-  const TEXT_RECT_PAD = 4;
-
   if AIconPos = ipRight then
   begin
     if LHasText then

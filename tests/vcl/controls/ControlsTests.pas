@@ -405,6 +405,7 @@ type
     procedure ToolButton_DrawsTheImageOfItsList;
     procedure ToolButton_TakesTheImagesOfItsBar;
     procedure ImageIndex_IsDrawnByTheOtherButtons;
+    procedure ButtonCaption_TakesThePaddingBeforeAnEllipsis;
     { an action's ImageIndex reached TButton only, and there every change of the action put it over the button's own
       (2026-12-26) }
     procedure Action_GivesTheButtonsItsImage;
@@ -8504,6 +8505,88 @@ begin
       'an item of the bar: ' + RectText(AtItem) + ' in ' + RectText(Item.Bounds));
     Chk.AreEqual(16, ColorIn(Shot, Host, Second.Bounds, clBlue).Width, 'an item with a caption');
     Chk.AreEqual(WidthBefore + 22, Second.Bounds.Width, 'its width');
+  finally
+    Shot.Free;
+    Host.Free;
+  end;
+end;
+
+{ from the first to the last dark column in the middle of AArea: how wide the caption is, the picture (red) left out }
+function CaptionSpan(AShot: TBitmap; AHost: TForm; const AArea: TRect): Integer;
+begin
+  var Scale := AShot.Width / AHost.ClientWidth;
+  var First := -1;
+  var Last := -1;
+  for var X := Round((AArea.Left + 1) * Scale) to Round((AArea.Right - 1) * Scale) - 1 do
+    for var Y := Round((AArea.Top + 5) * Scale) to Round((AArea.Bottom - 5) * Scale) - 1 do
+    begin
+      var Pixel := AShot.Canvas.Pixels[X, Y];
+      if (GetRValue(Pixel) < 130) and (GetGValue(Pixel) < 130) and (GetBValue(Pixel) < 130) then
+      begin
+        if First < 0 then
+          First := X;
+        Last := X;
+      end;
+    end;
+  Result := Last - First;
+end;
+
+{ as Delphi's buttons, which show the whole of a caption as long as it has room at all }
+procedure TControlsTests.ButtonCaption_TakesThePaddingBeforeAnEllipsis;
+const
+  { left beside the caption and the picture }
+  Room: array[0..3] of Integer = (200, 16, 8, 1);
+begin
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    Host.Font.Name := '굴림';
+    Host.Font.Height := -12;
+    var Images := ColoredImages(Host);
+    Host.Show;
+    var Text := '간호활동';
+    var TextWidth := D2DMeasureTextWidth(Host.Font, Text, Host.CurrentPPI);
+    for var ButtonClass in TArray<TControlClass>([TSpeedButton, TImageButton, TMenuButton, TSplitButton, TToolButton, TButton]) do
+      for var Pictured in [False, True] do
+        for var Side in [ipLeft, ipRight, ipTop] do
+        begin
+          if (Side <> ipLeft) and (ButtonClass <> TSpeedButton) and (ButtonClass <> TButton) then
+            Continue;
+          var Button := autofree TCustomWinControl(ButtonClass.Create(Host));
+          Button.Parent := Host;
+          SetStrProp(Button, 'Caption', Text);
+          if IsPublishedProp(Button, 'AutoFit') then
+            SetOrdProp(Button, 'AutoFit', 0);
+          SetEnumProp(Button, 'IconPosition', GetEnumName(TypeInfo(TIconPosition), Ord(Side)));
+          if IsPublishedProp(Button, 'IconSize') then
+            SetOrdProp(Button, 'IconSize', 16);
+          if Pictured then
+          begin
+            SetObjectProp(Button, 'Images', Images);
+            SetOrdProp(Button, 'ImageIndex', 0);
+          end;
+          { an arrow at the right }
+          var Taken := if Pictured and (Side <> ipTop) then 16 else 0;
+          var Arrow := if ButtonClass = TMenuButton then 20 else if ButtonClass = TSplitButton then 30 else 0;
+          Inc(Taken, Arrow);
+          var Whole := 0;
+          for var Free in Room do
+          begin
+            Button.SetBounds(10, 10, TextWidth + Taken + Free, 40);
+            Photograph(Host, Shot);
+            var Area := AreaOf(Button, Host);
+            Dec(Area.Right, Arrow);
+            var Span := CaptionSpan(Shot, Host, Area);
+            if Free = Room[0] then
+              Whole := Span
+            else
+              Chk.IsTrue((Whole > 30) and (Abs(Span - Whole) <= 1), Format('%s, picture %s, side %d, %d beside the caption: %d of %d',
+                [ButtonClass.ClassName, BoolToStr(Pictured, True), Ord(Side), Free, Span, Whole]));
+            if Pictured then
+              Chk.AreEqual(16, ColorIn(Shot, Host, AreaOf(Button, Host), clRed).Width, ButtonClass.ClassName + ': the picture');
+          end;
+        end;
   finally
     Shot.Free;
     Host.Free;

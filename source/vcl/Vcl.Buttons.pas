@@ -599,6 +599,9 @@ type
     function  CaptionAlignment(APicture: Boolean): TAlignment;
     { what PreferredWidth adds on each side of a caption beside its picture: DrawTextRect keeps it free }
     function  CaptionPadding: Integer; virtual;
+    { a picture of APicture pixels at the left (0: none) and the caption beside it, before AEnd with ARight free: where
+      they go. A caption with too little room takes the margins and the spacing first, only then it ends in an ellipsis }
+    procedure PlaceCaption(APicture, AEnd, ARight: Integer; out APictureLeft: Integer; out AText: TRect; out APadding: Integer);
     function  AcceptsActionPicture: Boolean; override;
     { SetFocus gives it nothing either, unless TabStop is on }
     function  FocusWithoutTabStop: Boolean; override;
@@ -1429,6 +1432,8 @@ end;
 const
   CPadH = 6;
   CDropdownArrowW = 12;
+  { what DrawDropChevron takes at the right: the chevron and its margin }
+  CDropdownChevronW = 20;
 
 { ---- Helpers ---- }
 
@@ -1670,6 +1675,32 @@ begin
   Result := Sc(if FSpacing < 0 then SPEED_SPACING_DEFAULT else FSpacing);
 end;
 
+procedure TCustomSpeedButton.PlaceCaption(APicture, AEnd, ARight: Integer; out APictureLeft: Integer; out AText: TRect;
+  out APadding: Integer);
+begin
+  var LLeft := EdgeMargin(CPadH);
+  var LGap := if APicture > 0 then PictureSpacing else 0;
+  var LRight := ARight;
+  APadding := SPEED_TEXT_PADDING;
+
+  var LExcess := LLeft + APicture + LGap + D2D.TextWidth(Caption) + 2 * SPEED_TEXT_PADDING + LRight - AEnd;
+  if LExcess > 0 then
+  begin
+    APadding := 0;
+    Inc(LGap, SPEED_TEXT_PADDING);
+    Inc(LRight, SPEED_TEXT_PADDING);
+    { a Margin that was set stays }
+    var LSet := 0;
+    if FMargin >= 0 then
+      GiveUpPadding(LExcess, LSet, LGap, LRight)
+    else
+      GiveUpPadding(LExcess, LLeft, LGap, LRight);
+  end;
+
+  APictureLeft := LLeft;
+  AText := Rect(LLeft + APicture + LGap, 0, AEnd - LRight, Height);
+end;
+
 function TCustomSpeedButton.CaptionAlignment(APicture: Boolean): TAlignment;
 begin
   Result := if APicture and (FSpacing < 0) then taCenter else taLeftJustify;
@@ -1892,17 +1923,34 @@ begin
     var LTextCol := StyleTextColor(LStyle, LFg, LTextDraw);
     var LTextRect: TRect;
     var LTextAlign := CaptionAlignment(LImageKind <> 0);
+    { 옆으로 놓인 캡션은 기본 안쪽 여백(4px) 그대로다. 위아래로 놓일 때와 자리가 모자랄 때만 여백 없이 }
+    var LTextPadding := SPEED_TEXT_PADDING;
 
     case FIconPosition of
       ipRight:
         begin
           { 캡션 바로 뒤에 그림 — 캡션이 넘치면 그림은 오른쪽 끝에 두고 캡션을 줄인다 }
           var LPad := Sc(CPadH);
+          { 모자라면 여백과 사이부터 줄인다(정한 Margin 은 그대로) }
+          var LExcess := LPad + D2D.TextWidth(Caption) + 2 * SPEED_TEXT_PADDING + LGap + LImageWidth + LX - Width;
+          if LExcess > 0 then
+          begin
+            LTextPadding := 0;
+            Inc(LPad, SPEED_TEXT_PADDING);
+            var LSet := 0;
+            { without a picture what is right of the caption is the margin }
+            Inc(LGap, SPEED_TEXT_PADDING);
+            if FMargin >= 0 then
+              GiveUpPadding(LExcess, LPad, LGap, LSet)
+            else
+              GiveUpPadding(LExcess, LPad, LGap, LX);
+          end;
           var LImageX := Width - LX - LImageWidth;
-          if (FMargin < 0) and (FSpacing >= 0) then
+          if (FMargin < 0) and (FSpacing >= 0) and (LExcess <= 0) then
             LImageX := Min(LPad + D2D.TextWidth(Caption) + 2 * SPEED_TEXT_PADDING + LGap, LImageX);
           LImageX := Max(LImageX, LPad);
-          LTextRect := Rect(LPad, 0, if LImageKind <> 0 then LImageX - LGap else Width - LX, Height);
+          LTextRect := Rect(LPad, 0, if LImageKind <> 0 then LImageX - LGap else Width - LX - (if LExcess > 0 then LGap else 0),
+            Height);
           { Margin holds the picture (without one the caption) at the right edge: the caption goes with it }
           if (FMargin >= 0) and (LTextAlign = taLeftJustify) then
             LTextAlign := taRightJustify;
@@ -1932,23 +1980,21 @@ begin
 
           LTextRect := Rect(0, LGroupTop + LImageHeight + LGap, Width, LGroupTop + LImageHeight + LGap + LTextHeight);
           LTextAlign := taCenter;
+          LTextPadding := 0;
         end;
     else
       begin
+        PlaceCaption(LImageWidth, Width, Sc(CPadH), LX, LTextRect, LTextPadding);
         if LImageKind <> 0 then
         begin
           DrawSpeedImage(LImageKind, LIcon, LX, (Height - LImageHeight) div 2, LIconPx, LFg);
-          LX := LX + LImageWidth + LGap;
         end;
-
-        LTextRect := Rect(LX, 0, Width - Sc(CPadH), Height);
       end;
     end;
 
     if LTextDraw then
     begin
-      { 옆으로 놓인 캡션은 기본 안쪽 여백(4px) 그대로다. 위아래로 놓일 때만 여백 없이 가운데에 맞춘다 }
-      D2D.DrawTextRect(LTextRect, Caption, LTextAlign, LTextCol, 1.0, if FIconPosition = ipTop then 0 else SPEED_TEXT_PADDING);
+      D2D.DrawTextRect(LTextRect, Caption, LTextAlign, LTextCol, 1.0, LTextPadding);
     end;
   end;
 
@@ -2181,9 +2227,18 @@ begin
 
   { SVG 아이콘 (캡션 없으면 중앙, 있으면 왼쪽) — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
   var LIcon := ItemIcon(ImageSource, PictureIndex, FIconName);
+  var LHasPicture := (LIcon <> nil) or (FIconName <> '');
+  var LTextRect: TRect;
+  var LTextPadding := 0;
+  LIconX := if FMargin < 0 then (Width - Sc(FIconSize)) div 2 else EdgeMargin(CPadH);
+  if Caption <> '' then
+  begin
+    D2D.SetFont(Font.Name, Font.Size);
+    PlaceCaption(if LHasPicture then Sc(FIconSize) else 0, Width, Sc(CPadH), LIconX, LTextRect, LTextPadding);
+  end;
+
   if LIcon <> nil then
   begin
-    LIconX := if (Caption = '') and (FMargin < 0) then (Width - Sc(FIconSize)) div 2 else EdgeMargin(CPadH);
     LIconY := (Height - Sc(FIconSize)) div 2;
     LIcon.DrawState(D2D, LIconX, LIconY, Sc(FIconSize), LFg, Enabled);
   end;
@@ -2191,13 +2246,7 @@ begin
   { 캡션 (아이콘 오른쪽에 표시) }
   if Caption <> '' then
   begin
-    var LLeft := EdgeMargin(CPadH);
-    var LHasPicture := (LIcon <> nil) or (FIconName <> '');
-    if LHasPicture then
-      LLeft := LLeft + Sc(FIconSize) + PictureSpacing;
-
-    D2D.SetFont(Font.Name, Font.Size);
-    D2D.DrawTextRect(Rect(LLeft, 0, Width - Sc(CPadH), Height), Caption, CaptionAlignment(LHasPicture), LFg);
+    D2D.DrawTextRect(LTextRect, Caption, CaptionAlignment(LHasPicture), LFg, 1.0, LTextPadding);
   end;
 
   DrawFocusIndicator(ClientRect, LFg);
@@ -2323,33 +2372,34 @@ begin
 
   LX := EdgeMargin(CPadH);
   var LIconPx := Sc(FIconSize);
-  var LTextLeft := LX;
 
   { SVG 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
-  if Assigned(ImageSource) and ImageSource.IsValidIndex(PictureIndex) then
+  var LListPicture := Assigned(ImageSource) and ImageSource.IsValidIndex(PictureIndex);
+  var LIcon: TSvgIcon := nil;
+  if not LListPicture and (FIconName <> '') then
+    LIcon := SvgIcons.Get(FIconName);
+  var LHasPicture := LListPicture or (LIcon <> nil);
+
+  var LTextRect: TRect;
+  var LTextPadding := 0;
+  if Caption <> '' then
   begin
-    var LImgY := (Height - LIconPx) div 2;
-    ImageSource.DrawState(D2D, PictureIndex, LX, LImgY, LIconPx, LFg, Enabled);
-    LX := LX + LIconPx + PictureSpacing;
-  end
-  else
-  if FIconName <> '' then
-  begin
-    var LIcon := SvgIcons.Get(FIconName);
-    if LIcon <> nil then
-    begin
-      var LIconY := (Height - LIconPx) div 2;
-      LIcon.DrawState(D2D, LX, LIconY, LIconPx, LFg, Enabled);
-      LX := LX + LIconPx + PictureSpacing;
-    end;
+    D2D.SetFont(Font.Name, Font.Size);
+    { with too little room the caption goes as far as the chevron }
+    PlaceCaption(if LHasPicture then LIconPx else 0, Width - Sc(CDropdownChevronW),
+      Sc(CDropdownArrowW) + Sc(CPadH) - Sc(CDropdownChevronW), LX, LTextRect, LTextPadding);
   end;
+
+  if LListPicture then
+    ImageSource.DrawState(D2D, PictureIndex, LX, (Height - LIconPx) div 2, LIconPx, LFg, Enabled)
+  else
+  if LIcon <> nil then
+    LIcon.DrawState(D2D, LX, (Height - LIconPx) div 2, LIconPx, LFg, Enabled);
 
   { 캡션 }
   if Caption <> '' then
   begin
-    D2D.SetFont(Font.Name, Font.Size);
-    D2D.DrawTextRect(Rect(LX, 0, Width - Sc(CPadH) - Sc(CDropdownArrowW), Height),
-      Caption, CaptionAlignment(LX > LTextLeft), LFg);
+    D2D.DrawTextRect(LTextRect, Caption, CaptionAlignment(LHasPicture), LFg, 1.0, LTextPadding);
   end;
 
   { 드롭다운 화살표 — 캐스케이드 밖(범위 밖, unify 후보) }
@@ -2847,17 +2897,23 @@ begin
 
   { SVG 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
   var LIcon := ItemIcon(ImageSource, PictureIndex, FIconName);
+  var LTextRect: TRect;
+  var LTextPadding := 0;
+  if Caption <> '' then
+  begin
+    D2D.SetFont(Font.Name, Font.Size);
+    PlaceCaption(if LIcon <> nil then Sc(FIconSize) else 0, LDropLeft, Sc(2), LX, LTextRect, LTextPadding);
+  end;
+
   if LIcon <> nil then
   begin
     LIcon.DrawState(D2D, LX, (Height - Sc(FIconSize)) div 2, Sc(FIconSize), LFg, Enabled);
-    Inc(LX, Sc(FIconSize) + PictureSpacing);
   end;
 
   { 캡션 }
   if Caption <> '' then
   begin
-    D2D.SetFont(Font.Name, Font.Size);
-    D2D.DrawTextRect(Rect(LX, 0, LDropLeft - Sc(2), Height), Caption, CaptionAlignment(LIcon <> nil), LFg);
+    D2D.DrawTextRect(LTextRect, Caption, CaptionAlignment(LIcon <> nil), LFg, 1.0, LTextPadding);
   end;
 
   { 드롭다운 화살표 }
