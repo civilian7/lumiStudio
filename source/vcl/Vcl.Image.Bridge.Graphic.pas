@@ -56,6 +56,14 @@ type
     /// <summary>그림을 PNG 로 인코딩해 스트림에 쓴다. 빈 그림이면 아무것도 쓰지 않는다.</summary>
     /// <remarks>주의: Vcl.Image 에 스트림 인코더가 없어 TEMP 폴더의 임시 PNG 를 거쳐 복사한다. 형식은 항상 PNG 다.</remarks>
     procedure SaveToStream(Stream: TStream); override;
+    /// <summary>
+    ///   모듈의 <c>RT_RCDATA</c> 자원에서 읽는다 — 델파이 <c>TPngImage</c> 의 것. 형식은 스트림에서처럼 알아본다.
+    /// </summary>
+    /// <param name="Instance">자원이 든 모듈. 패키지 안에서도 <c>HInstance</c> 는 실행 파일이다 — 패키지의 자원은
+    ///   <c>FindClassHInstance(ClassType)</c> 을 준다.</param>
+    /// <remarks>자원이 없으면 그 이름을 말하는 <c>EResNotFound</c>. 있던 그림은 그대로다.</remarks>
+    procedure LoadFromResourceName(Instance: THandle; const Name: string);
+    procedure LoadFromResourceID(Instance: THandle; ResID: Integer);
     /// <summary>파일을 Vcl.Image 로 열어 그림을 바꾼다.</summary>
     procedure LoadFromFile(const Filename: string); override;
     /// <summary>확장자로 형식을 고른다(jpg·png·bmp·tga). 그 밖의 확장자는 자동 판별에 맡긴다. 빈 그림이면 아무것도 쓰지 않는다.</summary>
@@ -263,6 +271,26 @@ begin
   (FImage as IImage).LoadFromStream(Stream);
   InvalidateBitmap;
   Changed(Self);
+end;
+
+procedure TImageGraphic.LoadFromResourceName(Instance: THandle; const Name: string);
+begin
+  var Resource := TResourceStream.Create(Instance, Name, PChar(NativeUInt(10)) { RT_RCDATA });
+  try
+    LoadFromStream(Resource);
+  finally
+    Resource.Free;
+  end;
+end;
+
+procedure TImageGraphic.LoadFromResourceID(Instance: THandle; ResID: Integer);
+begin
+  var Resource := TResourceStream.CreateFromID(Instance, ResID, PChar(NativeUInt(10)) { RT_RCDATA });
+  try
+    LoadFromStream(Resource);
+  finally
+    Resource.Free;
+  end;
 end;
 
 procedure TImageGraphic.SaveToStream(Stream: TStream);

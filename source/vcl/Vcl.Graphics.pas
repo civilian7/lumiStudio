@@ -415,6 +415,8 @@ type
     FBrushes: array of TBrush;
     { the picture is another one: the brushes make their GDI brush again }
     procedure RenewBrushes;
+    { reads and frees it }
+    procedure LoadFromResource(Resource: TResourceStream);
     { the bitmap goes: no brush points at it any more }
     procedure LeaveBrushes;
     procedure Rebuild;
@@ -453,7 +455,10 @@ type
     procedure LoadFromStream(AStream: TStream); override;
     procedure SaveToStream(AStream: TStream); override;
     { Delphi's: a BITMAP resource of a module, by name (24 and 32 bit, as LoadFromStream) }
+    { a bitmap of the program's or a package's resources. AInstance is the module that has it: HInstance is the
+      program's in a package too, FindClassHInstance(ClassType) the one a class is in }
     procedure LoadFromResourceName(AInstance: THandle; const AResName: string);
+    procedure LoadFromResourceID(AInstance: THandle; AResID: Integer);
     property Canvas: TCanvas read GetCanvas;
     { written (Delphi's): the bitmap is the handle's image from then on and owns it. A bottom-up DIB section of 24
       or 32 bits is kept as it is; of anything else the picture is taken over into the bitmap's own image and the
@@ -500,6 +505,9 @@ type
     procedure LoadFromStream(AStream: TStream); override;
     procedure SaveToStream(AStream: TStream); override;
     procedure LoadFromFile(const AFileName: string); override;
+    { an icon of a module's resources, as large as LoadIcon's }
+    procedure LoadFromResourceName(AInstance: THandle; const AResName: string);
+    procedure LoadFromResourceID(AInstance: THandle; AResID: Integer);
     { the handle passes to the caller (the icon is empty after) }
     function ReleaseHandle: HICON;
     property Handle: HICON read FHandle write SetHandle;
@@ -2400,11 +2408,20 @@ end;
 
 { a BITMAP resource is a .bmp file without its file header: the header is put before it }
 procedure TBitmap.LoadFromResourceName(AInstance: THandle; const AResName: string);
+begin
+  LoadFromResource(TResourceStream.Create(AInstance, AResName, PChar(NativeUInt(2)) { RT_BITMAP }));
+end;
+
+procedure TBitmap.LoadFromResourceID(AInstance: THandle; AResID: Integer);
+begin
+  LoadFromResource(TResourceStream.CreateFromID(AInstance, AResID, PChar(NativeUInt(2)) { RT_BITMAP }));
+end;
+
+procedure TBitmap.LoadFromResource(Resource: TResourceStream);
 var
   FileHeader: TBitmapFileHeader;
   Info: TBitmapInfoHeader;
 begin
-  var Resource := TResourceStream.Create(AInstance, AResName, PChar(NativeUInt(2)) { RT_BITMAP });
   try
     if Resource.Size < SizeOf(Info) then
       raise EInvalidGraphic.Create('Not a bitmap');
@@ -2577,6 +2594,19 @@ begin
   FHandle := 0;
   FWidth := 0;
   FHeight := 0;
+end;
+
+procedure TIcon.LoadFromResourceName(AInstance: THandle; const AResName: string);
+begin
+  var Loaded := HICON(LoadImageW(AInstance, PWideChar(AResName), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE));
+  if Loaded = 0 then
+    raise EResNotFound.CreateFmt('Resource "%s" not found', [AResName]);
+  Handle := Loaded;
+end;
+
+procedure TIcon.LoadFromResourceID(AInstance: THandle; AResID: Integer);
+begin
+  LoadFromResourceName(AInstance, '#' + IntToStr(AResID));
 end;
 
 procedure TIcon.LoadFromFile(const AFileName: string);

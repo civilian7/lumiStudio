@@ -15,6 +15,7 @@ uses
   SystemNamesTests,
   SmallNamesTests,
   ControlNamesTests,
+  GraphicResourceTests,
   CheckBoxTests,
   BrushBitmapTests,
   ModalEventTests,
