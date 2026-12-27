@@ -557,6 +557,12 @@ function TextFormatFlags(AFormat: TTextFormat): Cardinal;
 { A system color (clBtnFace ...) as its current RGB; other colors unchanged. }
 function ColorToRGB(AColor: TColor): Longint;
 
+{ Delphi's: a part of SrcDC stretched onto DstDC through a mask: a black (0) point of MaskDC lets the source's be drawn,
+  a white (1) one leaves what DstDC has. The mask's part begins at MaskX, MaskY and is SrcW by SrcH. False: a size
+  is 0, or GDI could not do it }
+function TransparentStretchBlt(DstDC: HDC; DstX, DstY, DstW, DstH: Integer; SrcDC: HDC; SrcX, SrcY, SrcW, SrcH: Integer;
+  MaskDC: HDC; MaskX, MaskY: Integer): Boolean;
+
 { Delphi's: the bytes a row of a bitmap takes, rounded up to Alignment bits (32 in a file) }
 function BytesPerScanline(PixelsPerScanline, BitsPerPixel, Alignment: Longint): Longint;
 { Delphi's: the sizes GetDIB's buffers must have for a bitmap - the header with its color table, and the bits.
@@ -572,13 +578,13 @@ function GetDIB(Bitmap: HBITMAP; Palette: HPALETTE; var BitmapInfo; var Bits): B
   ...)) draws on the frame instead. The control surface registers the pair for the
   length of a paint; ATarget is the frame's ID2D1RenderTarget. }
 procedure SetPaintFrame(ADC: HDC; const ATarget: IUnknown);
+function PaintFrameNow(out ADC: HDC): IUnknown;
 function PaintFrameFor(ADC: HDC; out ATarget: IUnknown): Boolean;
 
 implementation
 
 uses
   Vcl.FormFile,
-function PaintFrameNow(out ADC: HDC): IUnknown;
   { a TColor property as JSON ("#RRGGBB"): registered with whatever has one }
   Vcl.ObjectJsonTypes;
 
@@ -600,16 +606,16 @@ begin
   PaintFrameTarget := Pointer(ATarget);
 end;
 
-function PaintFrameFor(ADC: HDC; out ATarget: IUnknown): Boolean;
-begin
-  Result := (ADC <> 0) and (ADC = PaintFrameDC) and (PaintFrameTarget <> nil);
-  ATarget := if Result then IUnknown(PaintFrameTarget) else nil;
-end;
-
 function PaintFrameNow(out ADC: HDC): IUnknown;
 begin
   ADC := PaintFrameDC;
   Result := IUnknown(PaintFrameTarget);
+end;
+
+function PaintFrameFor(ADC: HDC; out ATarget: IUnknown): Boolean;
+begin
+  Result := (ADC <> 0) and (ADC = PaintFrameDC) and (PaintFrameTarget <> nil);
+  ATarget := if Result then IUnknown(PaintFrameTarget) else nil;
 end;
 
 function GdiAlphaBlend(hdcDest: HDC; xoriginDest, yoriginDest, wDest, hDest: Integer; hdcSrc: HDC;
@@ -734,6 +740,46 @@ begin
   if not TryStringToColor(S, Result) then
     raise EConvertError.CreateFmt('''%s'' is not a valid color', [S]);
 end;
+function TransparentStretchBlt(DstDC: HDC; DstX, DstY, DstW, DstH: Integer; SrcDC: HDC; SrcX, SrcY, SrcW, SrcH: Integer;
+  MaskDC: HDC; MaskX, MaskY: Integer): Boolean;
+const
+  { the destination without the points that are white in the source: D and not S }
+  DESTINATION_AND_NOT_SOURCE = $00220326;
+begin
+  Result := False;
+  { a negative size turns the picture over: only at the end, onto DstDC }
+  var Wide := Abs(DstW);
+  var High := Abs(DstH);
+  if (Wide = 0) or (High = 0) or (SrcW = 0) or (SrcH = 0) then
+    Exit;
+  var Picture := CreateCompatibleBitmap(DstDC, Wide, High);
+  if Picture = 0 then
+    Exit;
+  var PictureDC := CreateCompatibleDC(DstDC);
+  var OldPicture := SelectObject(PictureDC, Picture);
+  { rows left out, not mixed: a mask's points stay black or white }
+  var OldMode := SetStretchBltMode(DstDC, COLORONCOLOR);
+  SetStretchBltMode(PictureDC, COLORONCOLOR);
+  { a mask of one bit a point gets these colors: 0 the text's, 1 the background's }
+  var OldText := SetTextColor(DstDC, 0);
+  var OldBack := SetBkColor(DstDC, $FFFFFF);
+  SetTextColor(PictureDC, 0);
+  SetBkColor(PictureDC, $FFFFFF);
+  try
+    Result := StretchBlt(PictureDC, 0, 0, Wide, High, SrcDC, SrcX, SrcY, SrcW, SrcH, SRCCOPY) and
+      StretchBlt(PictureDC, 0, 0, Wide, High, MaskDC, MaskX, MaskY, SrcW, SrcH, DESTINATION_AND_NOT_SOURCE) and
+      StretchBlt(DstDC, DstX, DstY, DstW, DstH, MaskDC, MaskX, MaskY, SrcW, SrcH, SRCAND) and
+      StretchBlt(DstDC, DstX, DstY, DstW, DstH, PictureDC, 0, 0, Wide, High, SRCPAINT);
+  finally
+    SetBkColor(DstDC, OldBack);
+    SetTextColor(DstDC, OldText);
+    SetStretchBltMode(DstDC, OldMode);
+    SelectObject(PictureDC, OldPicture);
+    DeleteDC(PictureDC);
+    DeleteObject(Picture);
+  end;
+end;
+
 function ColorToRGB(AColor: TColor): Longint;
 begin
   if AColor < 0 then
@@ -1732,6 +1778,20 @@ begin
     FOnChange(Self);
 end;
 
+function TGraphic.GetTransparent: Boolean;
+begin
+  Result := FTransparent;
+end;
+
+procedure TGraphic.SetTransparent(AValue: Boolean);
+begin
+  if FTransparent <> AValue then
+  begin
+    FTransparent := AValue;
+    Changed(Self);
+  end;
+end;
+
 function TGraphic.GetEmpty: Boolean;
 begin
   Result := (Width <= 0) or (Height <= 0);
@@ -1785,20 +1845,6 @@ end;
 procedure TGraphic.ReadData(Stream: TStream);
 begin
   LoadFromStream(Stream);
-function TGraphic.GetTransparent: Boolean;
-begin
-  Result := FTransparent;
-end;
-
-procedure TGraphic.SetTransparent(AValue: Boolean);
-begin
-  if FTransparent <> AValue then
-  begin
-    FTransparent := AValue;
-    Changed(Self);
-  end;
-end;
-
 end;
 
 procedure TGraphic.WriteData(Stream: TStream);
@@ -2429,6 +2475,15 @@ end;
 
 { ---- TIcon ---- }
 
+function TIcon.GetTransparent: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TIcon.SetTransparent(AValue: Boolean);
+begin
+end;
+
 destructor TIcon.Destroy;
 begin
   SetHandle(0);
@@ -2482,15 +2537,6 @@ end;
 
 function TIcon.GetHeight: Integer;
 begin
-function TIcon.GetTransparent: Boolean;
-begin
-  Result := True;
-end;
-
-procedure TIcon.SetTransparent(AValue: Boolean);
-begin
-end;
-
   Result := FHeight;
 end;
 

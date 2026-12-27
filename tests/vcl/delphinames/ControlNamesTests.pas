@@ -125,6 +125,7 @@ type
     procedure DefocusControl_TakesTheFocus;
     procedure ControlState_FollowsTheButton;
     procedure ControlState_WhileItIsCopied;
+    procedure TransparentStretchBlt_UsesTheMask;
     procedure StyleColors_AreTheSystems;
     procedure ParentBackground_IsWhatTheParentPaints;
     procedure ParentBackground_OnlyIfTransparent;
@@ -701,6 +702,43 @@ begin
   Host.ControlStyle := Host.ControlStyle - [csReplicatable];
   Shot(Host).Free;
   Chk.IsFalse(csPaintCopy in Host.FState, 'only one that says so');
+end;
+
+procedure TControlNamesTests.TransparentStretchBlt_UsesTheMask;
+begin
+  var Source := TBitmap.Create;
+  var Mask := TBitmap.Create;
+  var Target := TBitmap.Create;
+  try
+    Source.PixelFormat := pf32bit;
+    Source.SetSize(10, 10);
+    Source.Canvas.Brush.Color := clRed;
+    Source.Canvas.FillRect(Rect(0, 0, 10, 10));
+    Mask.Monochrome := True;
+    Mask.SetSize(10, 10);
+    Mask.Canvas.Brush.Color := clWhite;
+    Mask.Canvas.FillRect(Rect(0, 0, 10, 10));
+    Mask.Canvas.Brush.Color := clBlack;
+    Mask.Canvas.FillRect(Rect(0, 0, 5, 10));
+    Target.PixelFormat := pf32bit;
+    Target.SetSize(40, 40);
+    Target.Canvas.Brush.Color := clBlue;
+    Target.Canvas.FillRect(Rect(0, 0, 40, 40));
+
+    SetTextColor(Target.Canvas.Handle, $123456);
+    Chk.IsTrue(TransparentStretchBlt(Target.Canvas.Handle, 10, 10, 20, 20, Source.Canvas.Handle, 0, 0, 10, 10,
+      Mask.Canvas.Handle, 0, 0), 'done');
+    Chk.AreEqual($123456, Integer(GetTextColor(Target.Canvas.Handle)), 'the DC''s own color is back');
+    Chk.IsTrue(Target.Canvas.Pixels[12, 12] = clRed, 'black: the source');
+    Chk.IsTrue(Target.Canvas.Pixels[27, 12] = clBlue, 'white: what was there');
+    Chk.IsTrue(Target.Canvas.Pixels[5, 5] = clBlue, 'not outside');
+    Chk.IsFalse(TransparentStretchBlt(Target.Canvas.Handle, 0, 0, 0, 20, Source.Canvas.Handle, 0, 0, 10, 10,
+      Mask.Canvas.Handle, 0, 0), 'no width');
+  finally
+    Target.Free;
+    Mask.Free;
+    Source.Free;
+  end;
 end;
 
 procedure TControlNamesTests.StyleColors_AreTheSystems;
