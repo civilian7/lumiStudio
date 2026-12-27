@@ -737,6 +737,7 @@ input.required=This field is required.
 input.range=Enter a value from %s to %s.
 input.range.max=Enter a value of %s or less.
 input.range.min=Enter a value of %s or more.
+input.toolarge=The value is too large.
 
 # List box(Vcl.ListBox)
 listbox.confirm.delete=Delete "%s"?

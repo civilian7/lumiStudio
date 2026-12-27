@@ -98,6 +98,21 @@ type
     procedure Steps;
     procedure Steps_ArrowsOnlyWithTheButtons;
     procedure Steps_FromEmpty;
+    procedure Expression_EnterMakesItTheValue;
+    procedure Expression_ExactAndRounded;
+    procedure Expression_ValueWaitsForTheEnd;
+    procedure Expression_WrongOneStays;
+    procedure Expression_LeavingAndEsc;
+    procedure Expression_StartsOnlyAFreshEntry;
+    procedure Expression_EditingItsText;
+    procedure Expression_Locale;
+    procedure Expression_RangeSignAndSize;
+    procedure Expression_PasteAndCopy;
+    procedure Expression_UndoAndRedo;
+    procedure Expression_StepsAndCalculator;
+    procedure Expression_FromCode;
+    procedure Expression_SwitchedOff;
+    procedure Expression_Field;
     procedure Calculator_TakesAndGives;
     procedure Calculator_WithoutItsButton;
     procedure Calculator_InAWindowOfItsOwn;
@@ -145,6 +160,10 @@ const
     'Typing_FullWidth,Typing_UndoAndRedo,Locale_German,Locale_French,Locale_ChangedWhileShown,Paste_WhatIsANumber,' +
     'Paste_WhatIsNotOne,Paste_RoundsAsAsked,Paste_InTheMiddle,Copy_WithoutSeparators,Leaving_PadsWithoutAChange,' +
     'Range_ShownAsAnError,Range_Clamped,Range_ZeroIsALimit,Steps,Steps_ArrowsOnlyWithTheButtons,Steps_FromEmpty,Calculator_TakesAndGives,Calculator_WithoutItsButton,Calculator_InAWindowOfItsOwn,Shown_WhenLeft,' +
+    'Expression_EnterMakesItTheValue,Expression_ExactAndRounded,Expression_ValueWaitsForTheEnd,Expression_WrongOneStays,' +
+    'Expression_LeavingAndEsc,Expression_StartsOnlyAFreshEntry,Expression_EditingItsText,Expression_Locale,' +
+    'Expression_RangeSignAndSize,Expression_PasteAndCopy,Expression_UndoAndRedo,Expression_StepsAndCalculator,' +
+    'Expression_FromCode,Expression_SwitchedOff,Expression_Field,' +
     'Empty_IsNotZero,Changes_AreTold,Field_RulesComeFromItsType,Field_NullAndBcd,Field_LeftAloneStays,Field_Limits,Field_DecimalLoss';
 begin
   if not RanOnOwnDesktop(Self, INPUT_TESTS) then
@@ -859,6 +878,379 @@ begin
   Chk.IsFalse(Left, 'closed by Enter');
   Chk.AreEqual('1210', Calculated('+5', VK_F4));
   Chk.IsFalse(Left, 'closed by F4');
+end;
+
+procedure TNumberEditTests.Expression_EnterMakesItTheValue;
+begin
+  FEdit.Value := 7;
+  FEdit.SelectAll;
+  FChanges := 0;
+  Say('=1200*3+500');
+  Chk.AreEqual('=1200*3+500|', State);
+  Chk.IsFalse(FEdit.LetsGo(VK_RETURN), 'not the default button yet');
+  Chk.AreEqual('[4,100]', State);
+  Chk.AreEqual(1, FChanges, 'told once');
+  Chk.IsTrue(FEdit.LetsGo(VK_RETURN), 'the next Enter is the form''s');
+
+  Say('=(1,200+300)*2');
+  Press(VK_RETURN);
+  Chk.AreEqual('3000', FEdit.ValueText, 'with commas as they are shown');
+  Say('=1200+10%');
+  Press(VK_RETURN);
+  Chk.AreEqual('1320', FEdit.ValueText, 'as the calculator');
+  Say('=round(1234;-1)');
+  Press(VK_RETURN);
+  Chk.AreEqual('1230', FEdit.ValueText);
+  Say('＝１２×３');
+  Press(VK_RETURN);
+  Chk.AreEqual('36', FEdit.ValueText, 'full width');
+end;
+
+procedure TNumberEditTests.Expression_ExactAndRounded;
+begin
+  FEdit.NumberKind := nkDecimal;
+  Typed('=0.1+0.2');
+  Press(VK_RETURN);
+  Chk.AreEqual('0.3', FEdit.ValueText);
+  Typed('=1/3*3');
+  Press(VK_RETURN);
+  Chk.AreEqual('1', FEdit.ValueText);
+  Typed('=1234567890123456789012345678901234567890123+1');
+  Press(VK_RETURN);
+  Chk.AreEqual('1234567890123456789012345678901234567890124', FEdit.ValueText, 'no digit lost');
+
+  FEdit.Value := 0;
+  FEdit.NumberKind := nkInteger;
+  Typed('=9223372036854775807-1');
+  Press(VK_RETURN);
+  Chk.AreEqual('9223372036854775806', FEdit.ValueText);
+  Typed('=5/2');
+  Press(VK_RETURN);
+  Chk.AreEqual('3', FEdit.ValueText, 'rounded to the places of the field');
+  FEdit.Rounding := drDown;
+  Typed('=5/2');
+  Press(VK_RETURN);
+  Chk.AreEqual('2', FEdit.ValueText, 'its way');
+
+  FEdit.NumberKind := nkFloat;
+  FEdit.DecimalPlaces := 2;
+  FEdit.Rounding := drHalfUp;
+  Typed('=10/3');
+  Press(VK_RETURN);
+  Chk.AreEqual('3.33', FEdit.ValueText);
+end;
+
+procedure TNumberEditTests.Expression_ValueWaitsForTheEnd;
+begin
+  FEdit.NumberKind := nkFloat;
+  FEdit.DecimalPlaces := 0;
+  FEdit.Value := 1234.4;
+  FEdit.SelectAll;
+  FChanges := 0;
+  Say('=50*2');
+  Chk.AreEqual('1234.4', FEdit.ValueText, 'the old value, hidden decimals too');
+  Chk.IsFalse(FEdit.IsEmpty);
+  Chk.AreEqual(0, FChanges);
+  Press(VK_RETURN);
+  Chk.AreEqual('100', FEdit.ValueText);
+
+  FEdit.Value := 1234.4;
+  FEdit.SelectAll;
+  FChanges := 0;
+  Say('=1234');
+  Press(VK_RETURN);
+  Chk.AreEqual('1234', FEdit.ValueText, 'the same text, another value');
+  Chk.AreEqual(1, FChanges);
+  Say('=1000+234');
+  Press(VK_RETURN);
+  Chk.AreEqual(1, FChanges, 'the same value');
+
+  FEdit.ValueText := '';
+  Say('=1+');
+  Chk.IsTrue(FEdit.IsEmpty, 'nothing before it');
+end;
+
+procedure TNumberEditTests.Expression_WrongOneStays;
+begin
+  FEdit.Value := 70;
+  FEdit.SelectAll;
+  FChanges := 0;
+  Say('=12*(3+)');
+  Press(VK_RETURN);
+  Chk.AreEqual('=12*(3+|)', State, 'the caret where it is wrong');
+  Chk.AreEqual('70', FEdit.ValueText);
+  Chk.AreEqual(0, FChanges);
+  Chk.IsTrue(Pos('8', FEdit.ErrorText) > 0, FEdit.ErrorText + ': the place as it is seen');
+  Say('1');
+  Chk.AreEqual('', FEdit.ErrorText, 'typed on');
+  Press(VK_RETURN);
+  Chk.AreEqual('48', FEdit.ValueText);
+
+  Say('=1/0');
+  Press(VK_RETURN);
+  Chk.AreNotEqual('', FEdit.ErrorText);
+  Chk.AreEqual('48', FEdit.ValueText);
+  Chk.IsFalse(FEdit.LeaveByKey, 'Tab stays');
+  var Error: string;
+  Chk.IsFalse(FEdit.ValidateInput(Error), 'a form that checks its fields');
+  Chk.AreEqual(FEdit.ErrorText, Error);
+  FEdit.Value := 5;
+  Chk.AreEqual('5', FEdit.Text, 'a value from code ends it');
+  Chk.AreEqual('', FEdit.ErrorText);
+end;
+
+procedure TNumberEditTests.Expression_LeavingAndEsc;
+begin
+  FEdit.Value := 70;
+  FEdit.SelectAll;
+  Say('=12*3');
+  Leave;
+  Chk.AreEqual('36', FEdit.Text, 'left with the mouse');
+
+  FEdit.SetFocus;
+  Say('=12*');
+  Leave;
+  Chk.IsFalse(FEdit.Focused, 'the mouse is not held back');
+  Chk.AreEqual('=12*', FEdit.Seen, 'but what is wrong stays in sight');
+  Chk.AreNotEqual('', FEdit.ErrorText);
+  Chk.AreEqual('36', FEdit.ValueText);
+
+  FEdit.SetFocus;
+  Chk.IsFalse(FEdit.LetsGo(VK_ESCAPE), 'the expression''s, not the form''s');
+  Chk.AreEqual('[36]', State);
+  Chk.AreEqual('', FEdit.ErrorText);
+  Chk.IsTrue(FEdit.LetsGo(VK_ESCAPE), 'the next Esc is');
+
+  Say('=');
+  Leave;
+  Chk.AreEqual('36', FEdit.Text, '= alone is nothing');
+  Chk.AreEqual('', FEdit.ErrorText);
+end;
+
+procedure TNumberEditTests.Expression_StartsOnlyAFreshEntry;
+begin
+  Chk.AreEqual('1,234|', Typed('12=34'), 'as before: not in the middle of a number');
+  Chk.AreEqual('=12|', Typed('=12'));
+  FEdit.Value := 12;
+  FEdit.SelStart := 0;
+  Say('=');
+  Chk.AreEqual('=|12', State);
+  Say('3*');
+  Press(VK_RETURN);
+  Chk.AreEqual('36', FEdit.ValueText);
+  Say('=5');
+  FEdit.SelectAll;
+  Say('8');
+  Chk.AreEqual('8|', State, 'typed over: a number again');
+  Chk.AreEqual('8', FEdit.ValueText);
+  Say('=');
+  Chk.AreEqual('8|', State);
+end;
+
+procedure TNumberEditTests.Expression_EditingItsText;
+begin
+  FEdit.Value := 7;
+  FEdit.SelectAll;
+  Say('=12*3');
+  FEdit.SelStart := 1;
+  Say('<');
+  Chk.AreEqual('=|12*3', State, 'without = it would be 123');
+  FEdit.SelStart := 0;
+  Say('4');
+  Chk.AreEqual('=4|12*3', State, 'nothing goes before =');
+  FEdit.SelectRange(0, 3);
+  Say('2');
+  Chk.AreEqual('=2|2*3', State);
+  Press(VK_RETURN);
+  Chk.AreEqual('66', FEdit.ValueText);
+
+  Say('=1,234');
+  FEdit.SelStart := 3;
+  Say('<');
+  Chk.AreEqual('=1|234', State, 'a comma is a letter of it');
+  Press(VK_DELETE);
+  Chk.AreEqual('=1|34', State);
+  FEdit.SelStart := 1;
+  Say('<');
+  Chk.AreEqual('134', FEdit.ValueText, 'a plain number without =');
+  FEdit.SelectAll;
+  Say('=1<<');
+  Chk.IsTrue(FEdit.IsEmpty, 'all taken away');
+  FEdit.UnitKeys := ukThousands;
+  Chk.AreEqual('=1k|', Typed('=1k'));
+end;
+
+procedure TNumberEditTests.Expression_Locale;
+begin
+  Locale(',', '.');
+  FEdit.NumberKind := nkFloat;
+  Typed('=1.000,5*2');
+  Press(VK_RETURN);
+  Chk.AreEqual('2001', FEdit.ValueText);
+  Typed('=');
+  SendMessage(FEdit.Handle, WM_KEYDOWN, VK_DECIMAL, 1);
+  Say('.');
+  Say('5*3');
+  Chk.AreEqual('=,5*3|', State, 'the point of the keypad');
+  Press(VK_RETURN);
+  Chk.AreEqual('1.5', FEdit.ValueText);
+
+  Typed('=1,5');
+  Locale('.', ',');
+  Leave;
+  Chk.AreEqual('', FEdit.Text, 'typed with other marks: not read as 15');
+end;
+
+procedure TNumberEditTests.Expression_RangeSignAndSize;
+begin
+  FEdit.SetRange(0, 100);
+  Typed('=50*3');
+  Press(VK_RETURN);
+  Chk.AreEqual('150', FEdit.ValueText);
+  Leave;
+  Chk.AreEqual('150', FEdit.ValueText, 'the range as for a typed number');
+  Chk.AreNotEqual('', FEdit.ErrorText);
+  FEdit.SetFocus;
+  FEdit.RangeAction := raClamp;
+  Typed('=50*3');
+  Leave;
+  Chk.AreEqual('100', FEdit.ValueText);
+
+  FEdit.SetFocus;
+  FEdit.ClearRange;
+  FEdit.AllowNegative := False;
+  Typed('=3-5');
+  Press(VK_RETURN);
+  Chk.IsTrue(FEdit.IsEmpty);
+  Chk.AreNotEqual('', FEdit.ErrorText);
+  FEdit.AllowNegative := True;
+  Press(VK_RETURN);
+  Chk.AreEqual('-2', FEdit.ValueText);
+  Typed('=9223372036854775807+1');
+  Press(VK_RETURN);
+  Chk.IsTrue(FEdit.IsEmpty, 'does not fit');
+  Chk.AreNotEqual('', FEdit.ErrorText);
+end;
+
+procedure TNumberEditTests.Expression_PasteAndCopy;
+begin
+  FEdit.Value := 7;
+  FEdit.SelectAll;
+  FEdit.Paste(' =12*3'#13#10);
+  Chk.AreEqual('=12*3|', State, 'seen before it counts');
+  Chk.AreEqual('7', FEdit.ValueText);
+  FEdit.SelStart := 1;
+  FEdit.Paste('(1+1)*');
+  Chk.AreEqual('=(1+1)*|12*3', State);
+  Press(VK_RETURN);
+  Chk.AreEqual('72', FEdit.ValueText);
+  Press(VK_END);
+  FEdit.Paste('=1');
+  Chk.AreEqual('72', FEdit.ValueText, 'not into a number');
+  FEdit.SelectAll;
+  Say('=max(1,000;2)');
+  FEdit.SelectAll;
+  Chk.AreEqual('=max(1,000;2)', FEdit.Copied);
+  FEdit.Paste('₩1,234');
+  Chk.AreEqual('1234', FEdit.ValueText, 'a number over it');
+end;
+
+procedure TNumberEditTests.Expression_UndoAndRedo;
+begin
+  FEdit.NumberKind := nkFloat;
+  FEdit.DecimalPlaces := 0;
+  FEdit.Value := 1234.4;
+  FEdit.SelectAll;
+  FChanges := 0;
+  Say('=12*3');
+  while FEdit.CanUndo do
+    FEdit.Undo;
+  Chk.AreEqual('1234.4', FEdit.ValueText);
+  Chk.AreEqual(0, FChanges);
+  while FEdit.CanRedo do
+    FEdit.Redo;
+  Chk.AreEqual('=12*3', FEdit.Text);
+  Press(VK_RETURN);
+  Chk.AreEqual('36', FEdit.ValueText);
+  FEdit.Undo;
+  Chk.AreEqual('=12*3', FEdit.Text, 'to be corrected');
+  Chk.AreEqual('36', FEdit.ValueText);
+  FEdit.Redo;
+  Chk.AreEqual('36', FEdit.Text);
+end;
+
+procedure TNumberEditTests.Expression_StepsAndCalculator;
+begin
+  Typed('=12*3');
+  FEdit.Step(1);
+  Chk.AreEqual('37', FEdit.ValueText);
+  Typed('=12*');
+  FEdit.Step(1);
+  Chk.AreEqual('=12*|', State);
+  FEdit.OpenCalculator;
+  Chk.IsFalse(FEdit.CalculatorOpen, 'not over a wrong one');
+  Chk.AreEqual('=12*|', State);
+end;
+
+procedure TNumberEditTests.Expression_FromCode;
+begin
+  FEdit.Value := 7;
+  Chk.WillRaise(procedure begin FEdit.Text := '=1+2'; end, EConvertError, 'a text from code is a number');
+  FEdit.SelectAll;
+  Say('=1+2');
+  FEdit.Value := 7;
+  Chk.AreEqual('7', FEdit.Text, 'the same value ends it too');
+  FEdit.SelectAll;
+  Say('=1+2');
+  FEdit.Clear;
+  Chk.IsTrue(FEdit.IsEmpty);
+  Chk.AreEqual('', FEdit.Text);
+end;
+
+procedure TNumberEditTests.Expression_SwitchedOff;
+begin
+  FEdit.AllowExpression := False;
+  Chk.AreEqual('12|', Typed('=12'));
+  Chk.AreEqual('7', Pasted('=1+2'));
+  Chk.IsTrue(FEdit.LetsGo(VK_RETURN));
+  FEdit.AllowExpression := True;
+  FEdit.SelectAll;
+  Say('=1+2');
+  FEdit.AllowExpression := False;
+  Chk.AreEqual('7', FEdit.Text);
+  var Copy := autofree Reloaded(FEdit);
+  Chk.IsFalse(Copy.AllowExpression);
+end;
+
+procedure TNumberEditTests.Expression_Field;
+begin
+  var Data := TMemoryDataSet.Create(FHost);
+  Data.AddField('Amount', ftCurrency, 0);
+  Data.Open;
+  Data.AppendRecord([70]);
+  var Source := TDataSource.Create(FHost);
+  Source.DataSet := Data;
+  var Edit := TDbNumberEdit.Create(FHost);
+  Edit.Parent := FHost;
+  Edit.SetBounds(0, 60, 220, 30);
+  Edit.DataSource := Source;
+  Edit.DataField := 'Amount';
+  Edit.SetFocus;
+  Edit.SelectAll;
+  for var Letter in '=12*3' do
+    SendMessage(Edit.Handle, WM_CHAR, Ord(Letter), 1);
+  Chk.IsTrue(Data.State = dsEdit, 'being edited');
+  Data.Post;
+  Chk.IsTrue(Data.Fields[0].AsCurrency = 36, 'saved without leaving the field');
+
+  Edit.SelectAll;
+  for var Letter in '=12*' do
+    SendMessage(Edit.Handle, WM_CHAR, Ord(Letter), 1);
+  Chk.WillRaise(procedure begin Data.Post; end, EDatabaseError, 'not the old value in silence');
+  Chk.AreEqual('=12*', Edit.Text);
+  Edit.UndoEdit;
+  Data.Post;
+  Chk.IsTrue(Data.Fields[0].AsCurrency = 36);
 end;
 
 procedure TNumberEditTests.Calculator_TakesAndGives;

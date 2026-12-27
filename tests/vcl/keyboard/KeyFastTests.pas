@@ -19,6 +19,7 @@ uses
   Vcl.Controls,
   Vcl.Edit,
   Vcl.Mask,
+  Vcl.NumberEdit,
   Vcl.ComboBox,
   Vcl.DateTimePicker,
   Vcl.Grid,
@@ -38,6 +39,7 @@ type
     procedure UsePicker;
     procedure UseCombo(AStyle: TComboStyle);
     procedure UseGrid;
+    function  UseNumber: TNumberEdit;
     procedure DateIs(AYear, AMonth, ADay: Word; const AWhy: string = '');
     procedure NextCell(Sender: TObject; AFromCol, AFromRow: Integer; ABackwards: Boolean; var ACol, ARow: Integer);
   protected
@@ -69,6 +71,12 @@ type
     procedure Combo_TypedCodeOnTab;
     procedure Combo_TypedCodeOfTwo;
     procedure Combo_TypedNameWins;
+    { a number: an expression in it }
+    procedure Number_ExpressionGoesOn;
+    procedure Number_WrongExpressionStays;
+    procedure Number_ExpressionEsc;
+    procedure Number_ExpressionThenOk;
+    procedure Number_ExpressionWithoutKeyEntry;
     { full }
     procedure Full_Edit;
     procedure Full_OffAsBefore;
@@ -370,6 +378,119 @@ begin
 end;
 
 { ---- full ---- }
+
+function TKeyFastTests.UseNumber: TNumberEdit;
+begin
+  Result := TNumberEdit.Create(Form);
+  Result.Value := 70;
+  Around(Result);
+  Form.Show;
+  FBefore.SetFocus;
+  Result.SetFocus;
+  Pump;
+end;
+
+procedure TKeyFastTests.Number_ExpressionGoesOn;
+begin
+  var Number := UseNumber;
+  Say('=12*3');
+  Press(VK_RETURN);
+  Chk.AreEqual('36', Number.ValueText);
+  Chk.IsTrue(FAfter.Focused, 'one Enter, as for a number');
+  Number.SetFocus;
+  Say('=12*4');
+  Press(VK_TAB);
+  Chk.AreEqual('48', Number.ValueText);
+  Chk.IsTrue(FAfter.Focused);
+  Number.SetFocus;
+  Say('=12*5');
+  Press(VK_DOWN);
+  Chk.AreEqual('60', Number.ValueText);
+  Chk.IsTrue(FAfter.Focused);
+end;
+
+procedure TKeyFastTests.Number_WrongExpressionStays;
+begin
+  var Number := UseNumber;
+  Say('=12*');
+  for var Key in [VK_RETURN, VK_TAB, VK_DOWN] do
+  begin
+    Press(Key);
+    Chk.IsTrue(Number.Focused, IntToStr(Key));
+    Chk.AreEqual('=12*', Number.Text);
+    Chk.AreEqual('70', Number.ValueText);
+    Chk.AreNotEqual('', Number.ErrorText);
+  end;
+  Number.EnterAction := eaButton;
+  Press(VK_RETURN);
+  Chk.AreEqual(0, Oks, 'nothing is saved with it');
+  Say('2');
+  Press(VK_RETURN);
+  Chk.AreEqual('24', Number.ValueText);
+  Chk.AreEqual(1, Oks);
+end;
+
+procedure TKeyFastTests.Number_ExpressionEsc;
+begin
+  var Number := UseNumber;
+  Say('=12*');
+  Press(VK_RETURN);
+  Press(VK_ESCAPE);
+  Chk.AreEqual('70', Number.Text);
+  Chk.AreEqual(0, Cancels);
+  Chk.AreEqual('', Number.ErrorText);
+  Press(VK_ESCAPE);
+  Chk.AreEqual(1, Cancels);
+
+  { left wrong with the mouse, put right later: Esc still knows the number before }
+  Say('=12*');
+  FAfter.SetFocus;
+  Number.SetFocus;
+  Say('=1+1');
+  Press(VK_DOWN);
+  Number.SetFocus;
+  Chk.AreEqual('2', Number.Text);
+end;
+
+procedure TKeyFastTests.Number_ExpressionThenOk;
+begin
+  var Number := UseNumber;
+  var Found := '';
+  WhenOk := procedure
+    begin
+      Found := Number.ValueText;
+    end;
+  Say('=12*3');
+  HoldKey(VK_CONTROL, True);
+  Press(VK_RETURN);
+  HoldKey(VK_CONTROL, False);
+  Chk.AreEqual('36', Found, 'Ctrl+Enter saves the value');
+end;
+
+procedure TKeyFastTests.Number_ExpressionWithoutKeyEntry;
+begin
+  Form.KeyEntry := keOff;
+  var Number := UseNumber;
+  Say('=12*3');
+  Press(VK_RETURN);
+  Chk.AreEqual('36', Number.Text);
+  Chk.AreEqual(0, Oks, 'the value is seen first');
+  Chk.IsTrue(Number.Focused);
+  Press(VK_RETURN);
+  Chk.AreEqual(1, Oks);
+  Say('=12*');
+  Press(VK_TAB);
+  Chk.IsTrue(Number.Focused, 'a wrong one stays here too');
+  Press(VK_ESCAPE);
+  Chk.AreEqual('36', Number.Text);
+  Chk.AreEqual(0, Cancels);
+  Press(VK_ESCAPE);
+  Chk.AreEqual(1, Cancels);
+  Say('=5*2');
+  Press(VK_TAB);
+  Chk.AreEqual('10', Number.ValueText);
+  Chk.IsTrue(FAfter.Focused);
+end;
 
 procedure TKeyFastTests.Full_Edit;
 begin

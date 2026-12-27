@@ -746,6 +746,7 @@ input.required=필수 입력 항목입니다.
 input.range=%s 이상 %s 이하로 입력하십시오.
 input.range.max=%s 이하로 입력하십시오.
 input.range.min=%s 이상으로 입력하십시오.
+input.toolarge=값이 너무 큽니다.
 
 # 목록 상자(Vcl.ListBox)
 listbox.confirm.delete="%s" 항목을 삭제할까요?

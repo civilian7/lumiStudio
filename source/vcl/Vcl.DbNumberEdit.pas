@@ -340,6 +340,12 @@ procedure TDbNumberLink.UpdateData(ASender: TObject);
 begin
   var LBinding := FLink.Binding;
 
+  { 툴바로 저장하면 칸을 떠나지 않은 채 온다. 틀린 식을 두고 옛 값을 저장하지 않는다. }
+  if not TNumberEditAccess(FEdit).FinishExpression(True) then
+  begin
+    DatabaseError(TNumberEditAccess(FEdit).RuleError);
+  end;
+
   if FEdit.IsEmpty then
   begin
     LBinding.Clear;

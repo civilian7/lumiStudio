@@ -371,6 +371,8 @@ type
     procedure SetShowClearButton(AValue: Boolean);
     procedure SetSearchIcon(AValue: Boolean);
     procedure SetKeyboardMode(AValue: TEditKeyboardMode);
+    { 이 칸을 가리키는 말풍선. 포커스를 옮기지 않고 AMilliseconds 뒤에 스스로 사라진다 }
+    procedure ShowWarning(const AText: string; AMilliseconds: Integer);
     procedure HideRequiredWarning;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
@@ -1259,6 +1261,11 @@ begin
 end;
 
 procedure TCustomEdit.ShowRequiredWarning;
+begin
+  ShowWarning(SLangDef('input.required', '필수 입력 항목입니다.'), 1800);
+end;
+
+procedure TCustomEdit.ShowWarning(const AText: string; AMilliseconds: Integer);
 var
   LTopLeft: TPoint;
   LScreenRect: TRect;
@@ -1272,8 +1279,8 @@ begin
     컨트롤 하단 중앙을 가리키도록 앵커로 사용한다. }
   LTopLeft := ClientToScreen(Point(0, 0));
   LScreenRect := Rect(LTopLeft.X, LTopLeft.Y, LTopLeft.X + Width, LTopLeft.Y + Height);
-  { 1.8초 후 말풍선이 자체 타이머로 자동으로 사라짐 — 포커스/입력 흐름에 영향 없음 }
-  FBalloon.Show(LScreenRect, SLangDef('input.required', '필수 입력 항목입니다.'), 1800);
+  { 말풍선이 자체 타이머로 자동으로 사라짐 — 포커스/입력 흐름에 영향 없음 }
+  FBalloon.Show(LScreenRect, AText, AMilliseconds);
 end;
 
 procedure TCustomEdit.HideRequiredWarning;
