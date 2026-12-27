@@ -980,6 +980,8 @@ end;
 var
   { the forms ShowModal shows in windows of their own, the innermost last (each UI thread's among them: under UILock) }
   GModalForms: array of TForm;
+  { the forms whose modal loop runs, inside another window too; the UI thread's }
+  GModalLoops: TArray<TForm>;
 
 procedure AddModalForm(AForm: TForm);
 begin
@@ -1019,6 +1021,16 @@ begin
         Exit(GModalForms[I]);
   finally
     UIUnlock;
+  end;
+end;
+
+{ every modal loop ends, whatever its form would say to it }
+procedure EndModalLoops;
+begin
+  for var Form in GModalLoops do
+  begin
+    Form.FModalResult := IDABORT;
+    Form.FClosed := True;
   end;
 end;
 
@@ -2143,6 +2155,7 @@ begin
   FModal := True;
   FModalResult := 0;
   FClosed := False;
+  GModalLoops := GModalLoops + [Self];
   try
     LayoutChildren;
     DoShow;
@@ -2151,6 +2164,7 @@ begin
       Application.HandleMessage;
   finally
     FModal := False;
+    SetLength(GModalLoops, Length(GModalLoops) - 1);
     AHost.ModalScope := ScopeBefore;
     AHost.RemoveOverlay(Frame);
     AHost.RemoveOverlay(Scrim);
@@ -2240,6 +2254,7 @@ begin
       focus (its first focus and a click on it were refused: no typing in a dialog's text) }
     var WasVisible := inherited GetVisible;
     inherited SetVisible(True);
+    GModalLoops := GModalLoops + [Self];
     try
       Show;
       while Assigned(Application) and not Application.Terminated and not ModalEnded do
@@ -2247,6 +2262,7 @@ begin
     finally
       inherited SetVisible(WasVisible);
       FModal := False;
+      SetLength(GModalLoops, Length(GModalLoops) - 1);
       { enabled again before this one hides: Windows activates the next window }
       EnableTaskWindows(Disabled);
       Disabled := nil;
@@ -3802,7 +3818,9 @@ end;
 procedure FriendlyUnhandled(Obj: TObject; Addr: CodePointer; FrameCount: LongInt; Frame: PCodePointer);
 begin
   try
-    ShowErrorReport(Obj, Addr, FrameCount, Frame, True);
+    { a test program: told in its output, nobody is there to close a window }
+    if not (Obj is Exception) or not Assigned(ApplicationExceptionTaker) or not ApplicationExceptionTaker(Exception(Obj), Addr) then
+      ShowErrorReport(Obj, Addr, FrameCount, Frame, True);
   except
   end;
   Halt(217);
@@ -3842,6 +3860,11 @@ begin
       Handled := True;
       Events.FOnException(Self, E);
     end;
+  if not Handled and Assigned(ApplicationExceptionTaker) and ApplicationExceptionTaker(E, ExceptAddr) then
+  begin
+    EndModalLoops;
+    Exit;
+  end;
   { nobody listens: the exception report (the project's option), then the error window, as Delphi's
     Application.ShowException - but saying what and where }
   if not Handled then

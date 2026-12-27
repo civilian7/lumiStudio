@@ -1,70 +1,133 @@
 unit LumiTests;
 
-(* The platform's test runner: a test program (File > New > Test Project) is its test units and
+(* The platform's unit tests. A test program (File > New > Test Project) is its test units and
 
     begin
       RunTests;
     end.
 
-  RunTests runs the registered tests (fpcunit's, DUnit's interface: TTestCase, published test methods, Check*,
-  RegisterTest in the unit's initialization) and writes one JSON object a line - the IDE's Test Explorer reads them,
-  people read the summary at the end:
+  A test unit uses LumiTests alone: the attributes and Test (Testing.Cases), Check (Testing.Checks) come with it.
+  Tests of old - fpcunit's, DUnit's interface: TTestCase, published test methods, Check*, RegisterTest in the unit's
+  initialization - run beside them.
+
+  RunTests runs the registered tests and writes one JSON object a line - lumi tests and the IDE's Test Explorer read
+  them:
 
     {"event":"started","class":"TCalcTests","method":"TestAdd","unit":"CalcTests"}
-    {"event":"test","class":"TCalcTests","method":"TestAdd","unit":"CalcTests","status":"pass","ms":0}
-    {"event":"test",...,"status":"fail","message":"expected 3 but was 4","line":21}
+    {"event":"test","class":"TCalcTests","method":"TestAdd","unit":"CalcTests","status":"pass","ms":0,"asserts":2}
+    {"event":"test",...,"status":"fail","message":"expected 3 but was 4","line":21,"lineUnit":"CalcTests",...}
     {"event":"done","run":12,"failed":1,"errors":0,"ignored":0}
 
   started: the test that runs now (whoever waits can tell which one hung or ended the program).
-  status: pass, fail (a Check), error (an exception), ignored. --list writes the tests without running them
-  (event "found"); --only=TClass.Method,TClass (classes or tests) runs those alone. The exit code is 1 when a test
-  failed. *)
+  status: pass, fail (a Check), error (an exception), ignored.
+  asserts: how many checks it made. 0: it passed, but looked at nothing.
+  of a test with attributes, those that apply: "title"; "base", "row" and "data" of a row of data (its method is
+    "Discounts[2]", its base "Discounts").
+  of one that failed: "failures":[{"message","line","unit","expected","actual","error","step","raisedIn"}], all of them.
+  "steps":[{"name","status","ms","asserts"}]: its parts (Test.Run); each is told as it begins, {"event":"step","name"}.
+  {"event":"leak","class","method","unit","blocks"}: after all of them, a test that leaves memory each time it runs. The
+  ones that left some have run once more to tell (one with [MayLeak] does not).
+  An exception that a form's message handler let out is the running test's error, not the application's error window.
+
+  --list writes the tests without running them (event "found"). --only=TClass.Method,TClass (classes, tests, a test
+  with all its rows or TClass.Method[2]) runs those alone; a name that is none of the tests' is an error. --shuffle or
+  --shuffle=seed: another order, the classes' and the tests' in each; the seed is told ({"event":"shuffled","seed":7}).
+  The exit code is 1 when a test failed, none ran or a name was not found. *)
 
 interface
 
-uses
-  SysUtils, Classes, fpcunit, testregistry;
+uses export
+  Testing.Checks,
+  Testing.Cases;
 
 procedure RunTests;
 
 implementation
 
+{$REGION 'uses'}
+uses
+  System.SysUtils, System.Classes, System.Generics.Collections, fpcunit, testregistry;
+{$ENDREGION}
+
 function JsonText(const AText: string): string;
 begin
-  Result := '"';
+  var Builder := autofree TStringBuilder.Create;
+  Builder.Append('"');
   for var Ch in AText do
     case Ch of
-      '"': Result := Result + '\"';
-      '\': Result := Result + '\\';
-      #8: Result := Result + '\b';
-      #9: Result := Result + '\t';
-      #10: Result := Result + '\n';
-      #12: Result := Result + '\f';
-      #13: Result := Result + '\r';
+      '"': Builder.Append('\"');
+      '\': Builder.Append('\\');
+      #8: Builder.Append('\b');
+      #9: Builder.Append('\t');
+      #10: Builder.Append('\n');
+      #12: Builder.Append('\f');
+      #13: Builder.Append('\r');
+      #0..#7, #11, #14..#31: Builder.Append('\u').Append(IntToHex(Ord(Ch), 4));
     else
-      if Ord(Ch) < 32 then
-        Result := Result + '\u' + IntToHex(Ord(Ch), 4)
-      else
-        Result := Result + Ch;
+      Builder.Append(Ch);
     end;
-  Result := Result + '"';
+  Builder.Append('"');
+  Result := Builder.ToString;
 end;
 
 procedure Emit(const ALine: string);
 begin
+  { what the test wrote before it stays before it }
+  Flush(Output);
   { UTF-8, one line, at once (the IDE reads while it runs) }
   var Bytes := TEncoding.UTF8.GetBytes(ALine + #10);
   if Length(Bytes) > 0 then
     FileWrite(StdOutputHandle, Bytes[0], Length(Bytes));
 end;
 
+{ ---- a test's names: one with attributes has its class's, not its own }
+
+function ClassOf(ATest: TTest): string;
+begin
+  Result := if ATest is TMethodTest then TMethodTest(ATest).Fixture.ClassTitle else string(ATest.ClassName);
+end;
+
+function UnitOf(ATest: TTest): string;
+begin
+  Result := if ATest is TMethodTest then TMethodTest(ATest).Fixture.UnitTitle else string(ATest.UnitName);
+end;
+
+{ the method, without the row }
+function BaseOf(ATest: TTest): string;
+begin
+  Result := if (ATest is TMethodTest) and (TMethodTest(ATest).Row > 0) then string(TMethodTest(ATest).Method.Name)
+    else ATest.TestName;
+end;
+
+function NamesOf(ATest: TTest): string;
+begin
+  Result := '"class":' + JsonText(ClassOf(ATest)) + ',"method":' + JsonText(ATest.TestName) + ',"unit":' + JsonText(UnitOf(ATest));
+end;
+
+{ what a test with attributes has besides }
+function DetailsOf(ATest: TTest): string;
+begin
+  Result := '';
+  if not (ATest is TMethodTest) then
+    Exit;
+  var Item := TMethodTest(ATest);
+  if Item.Title <> '' then
+    Result := ',"title":' + JsonText(Item.Title);
+  if Item.Row > 0 then
+    Result := Result + ',"base":' + JsonText(BaseOf(ATest)) + ',"row":' + IntToStr(Item.Row) + ',"data":' + JsonText(Item.Data);
+end;
+
+{ ---- the results ---- }
+
 type
+  { fpcunit's count of assertions }
+  TAssertions = class(TAssert);
+
   TJsonListener = class(TInterfacedObject, ITestListener)
   private
     FStarted: QWord;
-    FStatus, FMessage, FUnit: string;
-    FLine: Integer;
-    procedure Failed(ATest: TTest; AFailure: TTestFailure; const AStatus: string);
+    FStatus, FPrefix, FIgnored: string;
+    procedure Failed(AFailure: TTestFailure; const AStatus: string);
   public
     Run, FailedCount, Errors, Ignored: Integer;
     procedure AddFailure(ATest: TTest; AFailure: TTestFailure);
@@ -75,45 +138,95 @@ type
     procedure EndTestSuite(ATestSuite: TTestSuite);
   end;
 
-function UnitOf(ATest: TTest): string;
-begin
-  Result := ATest.UnitName;
-end;
+var
+  { an exception while no test ran }
+  Outside: string;
 
-procedure TJsonListener.Failed(ATest: TTest; AFailure: TTestFailure; const AStatus: string);
+{ called while the exception is handled }
+procedure TJsonListener.Failed(AFailure: TTestFailure; const AStatus: string);
 begin
-  FStatus := if AFailure.IsIgnoredTest then 'ignored' else AStatus;
-  FMessage := AFailure.ExceptionMessage;
-  if (AStatus = 'error') and (AFailure.ExceptionClassName <> '') then
-    FMessage := AFailure.ExceptionClassName + ': ' + FMessage;
-  FLine := AFailure.LineNumber;
-  if AFailure.SourceUnitName <> '' then
-    FUnit := AFailure.SourceUnitName;
+  if AFailure.IsIgnoredTest then
+  begin
+    FStatus := 'ignored';
+    FIgnored := AFailure.ExceptionMessage;
+    Exit;
+  end;
+  FStatus := AStatus;
+  if AFailure.TestLastStep = stSetUp then
+    FPrefix := '[SETUP] '
+  else if AFailure.TestLastStep = stTearDown then
+    FPrefix := '[TEARDOWN] ';
+  if ExceptObject is Exception then
+    TTestNotes.AddException(Exception(ExceptObject), ExceptAddr, RaisedFrames);
 end;
 
 procedure TJsonListener.AddFailure(ATest: TTest; AFailure: TTestFailure);
 begin
-  Failed(ATest, AFailure, 'fail');
+  Failed(AFailure, 'fail');
 end;
 
 procedure TJsonListener.AddError(ATest: TTest; AError: TTestFailure);
 begin
-  Failed(ATest, AError, 'error');
+  Failed(AError, 'error');
 end;
 
 procedure TJsonListener.StartTest(ATest: TTest);
 begin
   FStatus := 'pass';
-  FMessage := '';
-  FLine := 0;
-  FUnit := UnitOf(ATest);
-  Emit('{"event":"started","class":' + JsonText(ATest.ClassName) + ',"method":' + JsonText(ATest.TestName) +
-    ',"unit":' + JsonText(FUnit) + '}');
+  FPrefix := '';
+  FIgnored := '';
+  ClearSteps;
+  WantsErrorWindow := False;
+  TAssertions.AssertCount := 0;
+  TTestNotes.Start(UnitOf(ATest));
+  Emit('{"event":"started",' + NamesOf(ATest) + DetailsOf(ATest) + '}');
   FStarted := GetTickCount64;
+end;
+
+function FailuresJson(const AFailures: TArray<TFailure>): string;
+begin
+  Result := '';
+  for var Failure in AFailures do
+  begin
+    Result := Result + (if Result <> '' then ',' else '') + '{"message":' + JsonText(Failure.Text);
+    if Failure.Line > 0 then
+      Result := Result + ',"line":' + IntToStr(Failure.Line) + ',"unit":' + JsonText(Failure.UnitName);
+    if Failure.HasValues then
+      Result := Result + ',"expected":' + JsonText(Failure.Expected) + ',"actual":' + JsonText(Failure.Actual);
+    if Failure.IsError then
+      Result := Result + ',"error":true';
+    if Failure.Step <> '' then
+      Result := Result + ',"step":' + JsonText(Failure.Step);
+    if Failure.RaisedIn <> '' then
+      Result := Result + ',"raisedIn":' + JsonText(Failure.RaisedIn);
+    Result := Result + '}';
+  end;
+  Result := ',"failures":[' + Result + ']';
 end;
 
 procedure TJsonListener.EndTest(ATest: TTest);
 begin
+  var Milliseconds := GetTickCount64 - FStarted;
+  TTestNotes.IsRunning := False;
+  var Failures := TTestNotes.Failures;
+  { a check failed, or a form's handler raised, and the test went on: failed all the same }
+  var WasCaught := FStatus = 'pass';
+  var Message := FIgnored;
+  if Length(Failures) > 0 then
+  begin
+    FStatus := 'fail';
+    Message := '';
+    for var I := 0 to High(Failures) do
+    begin
+      if Failures[I].IsError then
+        FStatus := 'error';
+      if WasCaught and (Failures[I].Step = '') then
+        Failures[I].Text := Failures[I].Text + (if Failures[I].IsError then ' (nothing handled it)' else
+          ' (the test went on: something caught the exception of this check)');
+      Message := Message + (if I > 0 then #10 else FPrefix) + (if Failures[I].Step <> '' then Failures[I].Step + ': ' else '') +
+        Failures[I].Text;
+    end;
+  end;
   Inc(Run);
   if FStatus = 'fail' then
     Inc(FailedCount)
@@ -121,12 +234,23 @@ begin
     Inc(Errors)
   else if FStatus = 'ignored' then
     Inc(Ignored);
-  var Line := '{"event":"test","class":' + JsonText(ATest.ClassName) + ',"method":' + JsonText(ATest.TestName) +
-    ',"unit":' + JsonText(UnitOf(ATest)) + ',"status":' + JsonText(FStatus) + ',"ms":' + IntToStr(GetTickCount64 - FStarted);
-  if FMessage <> '' then
-    Line := Line + ',"message":' + JsonText(FMessage);
-  if FLine > 0 then
-    Line := Line + ',"line":' + IntToStr(FLine) + ',"lineUnit":' + JsonText(FUnit);
+
+  var Line := '{"event":"test",' + NamesOf(ATest) + ',"status":' + JsonText(FStatus) + ',"ms":' + IntToStr(Milliseconds);
+  if Message <> '' then
+    Line := Line + ',"message":' + JsonText(Message);
+  if (Length(Failures) > 0) and (Failures[0].Line > 0) then
+    Line := Line + ',"line":' + IntToStr(Failures[0].Line) + ',"lineUnit":' + JsonText(Failures[0].UnitName);
+  Line := Line + ',"asserts":' + IntToStr(TAssertions.AssertCount + TTestNotes.Checks) + DetailsOf(ATest);
+  if Length(Failures) > 0 then
+    Line := Line + FailuresJson(Failures);
+  if Length(Steps) > 0 then
+  begin
+    var Parts := '';
+    for var Item in Steps do
+      Parts := Parts + (if Parts <> '' then ',' else '') + '{"name":' + JsonText(Item.Name) + ',"status":' + JsonText(Item.Status) +
+        ',"ms":' + IntToStr(Item.Milliseconds) + ',"asserts":' + IntToStr(Item.Checks) + '}';
+    Line := Line + ',"steps":[' + Parts + ']';
+  end;
   Emit(Line + '}');
 end;
 
@@ -138,8 +262,30 @@ procedure TJsonListener.EndTestSuite(ATestSuite: TTestSuite);
 begin
 end;
 
+procedure TellStep(const AName: string);
+begin
+  Emit('{"event":"step","name":' + JsonText(AName) + '}');
+end;
+
+{ what an application would show its error window for (System.Classes.ApplicationExceptionTaker) }
+function TakeException(E: Exception; AAddress: CodePointer): Boolean;
+begin
+  if WantsErrorWindow then
+    Exit(False);
+  Result := True;
+  if TTestNotes.IsRunning then
+    TTestNotes.AddException(E, AAddress, RaisedFrames)
+  else
+  begin
+    Outside := string(E.ClassName) + ': ' + E.Message;
+    Emit('{"event":"unhandled","message":' + JsonText(Outside) + '}');
+  end;
+end;
+
+{ ---- which tests, in which order ---- }
+
 { the test cases under a suite (suites of suites: the registry's paths) }
-procedure CollectTests(ATest: TTest; AList: TList);
+procedure CollectTests(ATest: TTest; AList: TList<TTest>);
 begin
   if ATest is TTestSuite then
   begin
@@ -150,50 +296,154 @@ begin
     AList.Add(ATest);
 end;
 
-function Wanted(ATest: TTest; const AOnly: TStringList): Boolean;
+{ the tests AOnly names; AUnknown: the names in it that are no test's }
+procedure KeepNamed(ATests: TList<TTest>; AOnly: TStrings; out AUnknown: string);
 begin
-  Result := (AOnly.Count = 0) or (AOnly.IndexOf(ATest.ClassName) >= 0) or
-    (AOnly.IndexOf(ATest.ClassName + '.' + ATest.TestName) >= 0);
+  AUnknown := '';
+  if AOnly.Count = 0 then
+    Exit;
+  var Found: TArray<Boolean>;
+  SetLength(Found, AOnly.Count);
+  for var I := ATests.Count - 1 downto 0 do
+  begin
+    var IsWanted := False;
+    for var Name in [ClassOf(ATests[I]), ClassOf(ATests[I]) + '.' + ATests[I].TestName, ClassOf(ATests[I]) + '.' + BaseOf(ATests[I])] do
+    begin
+      var At := AOnly.IndexOf(Name);
+      if At >= 0 then
+      begin
+        Found[At] := True;
+        IsWanted := True;
+      end;
+    end;
+    if not IsWanted then
+      ATests.Delete(I);
+  end;
+  for var I := 0 to AOnly.Count - 1 do
+    if not Found[I] and (AOnly.IndexOf(AOnly[I]) = I) then
+      AUnknown := AUnknown + (if AUnknown <> '' then ', ' else '') + AOnly[I];
+end;
+
+{ a sequence of its own (Knuth's), the same for the same seed; Random is the tests' }
+function Next(var AState: Cardinal; ABelow: Integer): Integer;
+begin
+  AState := Cardinal((UInt64(AState) * 1664525 + 1013904223) and $FFFFFFFF);
+  Result := Integer((UInt64(AState) * UInt64(ABelow)) shr 32);
+end;
+
+{ the classes in another order, and the tests in each: a class stays together (it is prepared once) }
+procedure Shuffle(ATests: TList<TTest>; ASeed: Cardinal);
+begin
+  var State := ASeed;
+  var Groups := autofree TObjectList<TList<TTest>>.Create(True);
+  var Places := autofree TDictionary<string, TList<TTest>>.Create;
+  for var Item in ATests do
+  begin
+    var Name := UnitOf(Item) + '.' + ClassOf(Item);
+    var Group: TList<TTest>;
+    if not Places.TryGetValue(Name, Group) then
+    begin
+      Group := TList<TTest>.Create;
+      Groups.Add(Group);
+      Places.Add(Name, Group);
+    end;
+    Group.Add(Item);
+  end;
+  for var I := Groups.Count - 1 downto 1 do
+    Groups.Exchange(I, Next(State, I + 1));
+  ATests.Clear;
+  for var Group in Groups do
+  begin
+    for var I := Group.Count - 1 downto 1 do
+      Group.Exchange(I, Next(State, I + 1));
+    ATests.AddRange(Group);
+  end;
 end;
 
 procedure RunTests;
 begin
-  var Only := TStringList.Create;
-  var Tests := TList.Create;
+  var Only := autofree TStringList.Create;
+  var Tests := autofree TList<TTest>.Create;
   var Listener := TJsonListener.Create;
   var ListenerRef: ITestListener := Listener;
-  var Results := TTestResult.Create;
-  try
-    Only.CaseSensitive := False;
-    var ListOnly := False;
-    for var Index := 1 to ParamCount do
-      if ParamStr(Index).StartsWith('--only=') then
-        Only.CommaText := Copy(ParamStr(Index), 8, MaxInt)
-      else if ParamStr(Index) = '--list' then
-        ListOnly := True;
-    CollectTests(GetTestRegistry, Tests);
-    if ListOnly then
+  var Results := autofree TTestResult.Create;
+  Only.CaseSensitive := False;
+  var ListOnly := False;
+  var IsShuffled := False;
+  var Seed: Cardinal := 0;
+  for var Index := 1 to ParamCount do
+    if ParamStr(Index).StartsWith('--only=') then
+      Only.CommaText := Copy(ParamStr(Index), 8, MaxInt)
+    else if ParamStr(Index) = '--list' then
+      ListOnly := True
+    else if ParamStr(Index) = '--shuffle' then
     begin
-      for var Index := 0 to Tests.Count - 1 do
-        Emit('{"event":"found","class":' + JsonText(TTest(Tests[Index]).ClassName) + ',"method":' +
-          JsonText(TTest(Tests[Index]).TestName) + ',"unit":' + JsonText(UnitOf(TTest(Tests[Index]))) + '}');
-      Emit('{"event":"done","run":0,"failed":0,"errors":0,"ignored":0}');
-      Exit;
+      IsShuffled := True;
+      Seed := Cardinal(GetTickCount64 mod 1000000) + 1;
+    end
+    else if ParamStr(Index).StartsWith('--shuffle=') then
+    begin
+      IsShuffled := True;
+      Seed := Cardinal(StrToInt64(Copy(ParamStr(Index), Length('--shuffle=') + 1, MaxInt)) and $FFFFFFFF);
     end;
-    Results.AddListener(ListenerRef);
-    for var Index := 0 to Tests.Count - 1 do
-      if Wanted(TTest(Tests[Index]), Only) then
-        TTest(Tests[Index]).Run(Results);
-    Emit(Format('{"event":"done","run":%d,"failed":%d,"errors":%d,"ignored":%d}',
-      [Listener.Run, Listener.FailedCount, Listener.Errors, Listener.Ignored]));
-    if Listener.FailedCount + Listener.Errors > 0 then
-      ExitCode := 1;
-  finally
-    Results.Free;
-    ListenerRef := nil;
-    Tests.Free;
-    Only.Free;
+
+  CollectTests(GetTestRegistry, Tests);
+  for var Fixture in Fixtures do
+    for var Item in Fixture.Tests do
+      Tests.Add(Item);
+  if ListOnly then
+  begin
+    for var Item in Tests do
+      Emit('{"event":"found",' + NamesOf(Item) + DetailsOf(Item) + '}');
+    Emit('{"event":"done","run":0,"failed":0,"errors":0,"ignored":0}');
+    Exit;
   end;
+
+  var Unknown: string;
+  KeepNamed(Tests, Only, Unknown);
+  if IsShuffled then
+  begin
+    Shuffle(Tests, Seed);
+    Emit('{"event":"shuffled","seed":' + UIntToStr(Seed) + '}');
+  end;
+  for var Item in Tests do
+    if Item is TMethodTest then
+      Inc(TMethodTest(Item).Fixture.Remaining);
+
+  OnStep := TellStep;
+  Results.AddListener(ListenerRef);
+  for var Item in Tests do
+    Item.Run(Results);
+
+  { the first time a test may make what is kept for good; what stays the second time too is a leak. After all of them:
+    a test that runs again changes nothing for another }
+  for var Item in Tests do
+    if (Item is TMethodTest) and TMethodTest(Item).LeftMemory then
+    begin
+      Emit('{"event":"step","name":' + JsonText(ClassOf(Item) + '.' + Item.TestName + ' again, for its memory') + '}');
+      var Blocks := TMethodTest(Item).LeakAgain;
+      if Blocks > 0 then
+        Emit('{"event":"leak",' + NamesOf(Item) + (if TMethodTest(Item).Row > 0 then ',"base":' + JsonText(BaseOf(Item)) else '') +
+          ',"blocks":' + IntToStr(Blocks) + '}');
+    end;
+
+  var Problem := '';
+  if Unknown <> '' then
+    Problem := 'no test is named ' + Unknown
+  else if Outside <> '' then
+    Problem := 'an exception while no test ran: ' + Outside;
+  var Done := Format('{"event":"done","run":%d,"failed":%d,"errors":%d,"ignored":%d', [Listener.Run, Listener.FailedCount,
+    Listener.Errors, Listener.Ignored]);
+  if Problem <> '' then
+    Done := Done + ',"message":' + JsonText(Problem);
+  Emit(Done + '}');
+  if (Listener.FailedCount + Listener.Errors > 0) or (Listener.Run = 0) or (Problem <> '') then
+    ExitCode := 1;
 end;
 
+initialization
+  ApplicationExceptionTaker := TakeException;
+
+finalization
+  ApplicationExceptionTaker := nil;
 end.

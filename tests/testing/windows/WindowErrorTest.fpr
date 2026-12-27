@@ -1,0 +1,10 @@
+program WindowErrorTest;
+
+{$APPTYPE CONSOLE}
+
+uses
+  LumiTests, WindowErrorTests;
+
+begin
+  RunTests;
+end.

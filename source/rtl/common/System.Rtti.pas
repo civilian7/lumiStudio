@@ -9222,6 +9222,10 @@ begin
               val := PLongWord(aArgs[i].ValueRef)^;
           end;
         end;
+        tkChar:
+          val := PByte(aArgs[i].ValueRef)^;
+        tkWChar:
+          val := PWord(aArgs[i].ValueRef)^;
         tkEnumeration,
         tkInteger: begin
           case td^.OrdType of

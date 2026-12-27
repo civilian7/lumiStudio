@@ -10,7 +10,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.SyncObjs, System.Generics.Collections, System.Generics.Defaults, System.Hangul;
+  System.SysUtils, System.Classes, System.SyncObjs, System.Generics.Collections, System.Generics.Defaults, System.Hangul, LumiTests;
 {$ENDREGION}
 
 type
@@ -23,6 +23,38 @@ type
     function Handler(AValue: Integer): TProc;
     procedure Loops;
     procedure Locks;
+  end;
+
+  [Tests, Ignore('an example')]
+  TGoodTests = class
+  private
+    FCells: array[0..1] of Integer;
+    procedure TestValue;
+  public
+    [Setup]
+    procedure TestTable;
+    [Test('it adds'), MayLeak('kept')]
+    procedure Adds;
+    [TestData(1, 'a;b')]
+    [TestData(2, 'c')]
+    procedure Rows(ANumber: Integer; const AText: string);
+    class procedure TestAll;
+  end;
+
+  TBaseTests = class
+  public
+    [Test]
+    procedure OfAll;
+  end;
+
+  [Tests]
+  TDescendantTests = class(TBaseTests)
+  end;
+
+  [Tests] TElsewhere = class // lumi:ignore LUMI4021 registered by another unit
+  public
+    [Test]
+    procedure Adds;
   end;
 
 procedure TGood.Add(const AAction: TProc);
@@ -145,6 +177,37 @@ begin
   WriteLn(JosaFix(AName + '이(가) 있습니다.'));
   WriteLn(AName + sLineBreak + '이 파일');
   WriteLn(AName + '은행 ' + Format('%s이하', [AName]));
+end;
+
+procedure TGoodTests.TestValue;
+begin
+  FCells[0] := 1;
+end;
+
+procedure TGoodTests.TestTable;
+begin
+  TestValue;
+end;
+
+procedure TGoodTests.Adds;
+begin
+end;
+
+procedure TGoodTests.Rows(ANumber: Integer; const AText: string);
+begin
+end;
+
+class procedure TGoodTests.TestAll;
+begin
+  RegisterTests([TGoodTests, TDescendantTests]);
+end;
+
+procedure TBaseTests.OfAll;
+begin
+end;
+
+procedure TElsewhere.Adds;
+begin
 end;
 
 procedure RunGood;

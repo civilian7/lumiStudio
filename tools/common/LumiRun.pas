@@ -20,9 +20,24 @@ type
   AWithStderr) given to AOnChunk as it comes (nil: none) and returned whole; the exit code. EOSError when it
   cannot start.
   AIdleMs: how long it may say nothing (0: as long as it likes) before it is stopped with everything it started;
-  AStopped^ then True. }
+  AStopped^ then True.
+  ADesktop: the desktop its windows are on ('' this program's), see TOwnDesktop. }
 function RunCapture(const AExe: string; const AArgs: array of string; const ADir: string; AWithStderr: Boolean;
-  AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal = 0; AStopped: PBoolean = nil): Cardinal;
+  AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal = 0; AStopped: PBoolean = nil;
+  const ADesktop: string = ''): Cardinal;
+
+type
+  { a desktop nobody sees: the windows of a program started on it neither show on the user's screen nor take the keys
+    the user types. Nothing is painted there. EOSError when there is none to be had. There while the object is }
+  TOwnDesktop = class
+  strict private
+    FHandle: THandle;
+    FName: string;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    property Name: string read FName;
+  end;
 
 { AExe with AArgs started on its own (no console window, no pipes): its process handle, for StopProcess.
   EOSError when it cannot start. }
@@ -75,11 +90,34 @@ begin
     Result := Result + ' ' + QuoteArgument(Arg);
 end;
 
+function CreateDesktopW(AName, ADevice: PWideChar; AMode: Pointer; AFlags, AAccess: DWORD; ASecurity: Pointer): THandle; stdcall;
+  external 'user32.dll';
+function CloseDesktop(ADesktop: THandle): BOOL; stdcall; external 'user32.dll';
+
+constructor TOwnDesktop.Create;
+begin
+  inherited Create;
+  FName := Format('lumi-tests-%d-%d', [GetCurrentProcessId, GetTickCount64]);
+  FHandle := CreateDesktopW(PWideChar(FName), nil, nil, 0, GENERIC_ALL, nil);
+  if FHandle = 0 then
+    raise EOSError.Create('no desktop of its own for the program: ' + SysErrorMessage(GetLastError));
+end;
+
+destructor TOwnDesktop.Destroy;
+begin
+  if FHandle <> 0 then
+    CloseDesktop(FHandle);
+  inherited Destroy;
+end;
+
 function Launch(const AExe: string; const AArgs: array of string; const ADir: string; AStdout, AStderr: THandle;
-  out AInfo: TProcessInformation): Boolean;
+  out AInfo: TProcessInformation; const ADesktop: string = ''): Boolean;
 begin
   var Startup: TStartupInfoW := Default(TStartupInfoW);
   Startup.cb := SizeOf(Startup);
+  var Desktop := ADesktop;
+  if Desktop <> '' then
+    Startup.lpDesktop := PWideChar(Desktop);
   if AStdout <> 0 then
   begin
     Startup.dwFlags := STARTF_USESTDHANDLES;
@@ -108,7 +146,7 @@ begin
 end;
 
 function RunCapture(const AExe: string; const AArgs: array of string; const ADir: string; AWithStderr: Boolean;
-  AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal; AStopped: PBoolean): Cardinal;
+  AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal; AStopped: PBoolean; const ADesktop: string): Cardinal;
 begin
   AOutput := '';
   if Assigned(AStopped) then
@@ -124,7 +162,7 @@ begin
     try
       SetHandleInformation(WriteEnd, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
       var ErrorEnd := if AWithStderr then WriteEnd else GetStdHandle(STD_ERROR_HANDLE);
-      if not Launch(AExe, AArgs, ADir, WriteEnd, ErrorEnd, Info) then
+      if not Launch(AExe, AArgs, ADir, WriteEnd, ErrorEnd, Info, ADesktop) then
         raise EOSError.CreateFmt('cannot start %s: %s', [AExe, SysErrorMessage(GetLastError)]);
       { ours closed: the pipe ends when the child (and what it started with the handle) is done }
       CloseHandle(WriteEnd);

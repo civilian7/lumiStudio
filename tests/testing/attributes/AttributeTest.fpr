@@ -1,0 +1,10 @@
+program AttributeTest;
+
+{$APPTYPE CONSOLE}
+
+uses
+  LumiTests, AttributeTests, CheckTests, OldTests;
+
+begin
+  RunTests;
+end.

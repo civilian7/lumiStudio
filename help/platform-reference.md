@@ -47,10 +47,13 @@ bin\lumi ci run [folder] [--fetch] [--only-new]  a commit built, tested and pack
 bin\lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check]
                                               [--adapters] [--codepage=n]; lumi migrate --list
                                               Delphi's forms (.dfm) as form files, with a report
-bin\lumi tests <test project> [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file]
+bin\lumi tests <test project> [--only=TClass.Method,..] [--shuffle[=seed]] [--hidden] [--timeout=seconds]
+                                              [--coverage] [--junit=file] [--cobertura=file]
                                    build and run the unit tests (LumiTests); exit 3 when a test fails. A test that
                                    says nothing for 120 seconds (--timeout, or "testTimeout" in .lumiproj; 0: no
-                                   limit) is stopped and an error, in the IDE's Test Explorer too
+                                   limit) is stopped and an error, in the IDE's Test Explorer too. --hidden: the
+                                   windows on a desktop of their own, where nothing is painted (a test that reads
+                                   the screen fails there). help\unit-testing.md has the attributes and Check
                                    (--format=msbuild|github|delphi for the messages, on every command)
 bin\lumilsp                         language server (LSP over stdio): the same diagnostics in an editor
 bin\lumidesign palette [--json]     design host: load the design-time packages, list the registered components
@@ -1056,6 +1059,7 @@ ones marked *style*.
 | An object used after its `Free` | `freedUse` | `LUMI4018` |
 | A statement after `Exit`, `Break`, `Continue` or `raise` | `unreachable` | `LUMI4019` |
 | A Korean particle that depends on the value before it, written one way (`Name + '을 '`, `Format('%s이 ...')`): `JosaFormat` chooses | `josa` | `LUMI4020` |
+| Tests that never run: a class with `[Tests]` or `[Test]` methods, or a `TTestCase`, that the unit does not register; a `[Test]` that is not public; a public `TestXxx` without `[Test]` | `testNotRun` | `LUMI4021` |
 
 `// lumi:ignore LUMI4012 why` on the line, or alone on the line above, leaves a finding out. For a project, by code or
 kind: `.lumiproj` `"lint": {"disable": ["empty"], "enable": ["with"], "errors": ["LUMI4015"]}` - never reported,

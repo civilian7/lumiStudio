@@ -1,0 +1,148 @@
+# Unit tests
+
+A test project is a console program that runs classes of tests. Make one with **File > New > Test Project**. A test unit names one unit, `LumiTests`, in its `uses`: the attributes and `Check` come with it.
+
+```pascal
+unit PriceTests;
+
+interface
+
+uses
+  LumiTests, Prices;
+
+type
+  [Tests]
+  TPriceTests = class
+  public
+    [TestData(10000, 10, 9000)]
+    [TestData(10000, 0, 10000)]
+    procedure Discounts(AAmount, ARate, AExpected: Integer);
+
+    [Test('a rate over 100 is refused')]
+    procedure RefusesRateOver100;
+  end;
+
+implementation
+
+procedure TPriceTests.Discounts(AAmount, ARate, AExpected: Integer);
+begin
+  Check.Equal(AExpected, Discounted(AAmount, ARate));
+end;
+
+procedure TPriceTests.RefusesRateOver100;
+begin
+  Check.Raises<EPriceError>(
+    procedure
+    begin
+      Discounted(10000, 110);
+    end);
+end;
+
+initialization
+  RegisterTests([TPriceTests]);
+end.
+```
+
+The program uses the test units and calls `RunTests`.
+
+```pascal
+program PriceTest;
+
+{$APPTYPE CONSOLE}
+
+uses
+  LumiTests, PriceTests;
+
+begin
+  RunTests;
+end.
+```
+
+`lumi tests <project folder>` builds and runs it. In the IDE, use the Test Explorer.
+
+## Attributes
+
+| Attribute | On | What it does |
+|---|---|---|
+| `[Tests]` | a class | A class of tests. It runs once `RegisterTests` has it. |
+| `[Test]`, `[Test('title')]` | a `public` method | A test. |
+| `[TestData(...)]` | a `public` method | One row of values for the parameters. Each row is a test. |
+| `[TestDataFrom('Name')]` | a `public` method | A `class function` that returns `TArray<string>` gives the rows. |
+| `[TestDataFile('file')]` | a `public` method | The lines of a text file. Empty lines and lines that begin with `#` are skipped. |
+| `[Setup]`, `[TearDown]` | a `public` method | Called before and after each test. |
+| `[SetupAll]`, `[TearDownAll]` | a `class procedure` | Called once, before the class's first test and after its last. |
+| `[Ignore('reason')]` | a class, a method | Not run, and counted as ignored. |
+| `[MayLeak('reason')]` | a class, a method | Memory it leaves is not reported. |
+
+Each test runs on a new object, freed after it. What one test leaves in a field is not there for the next.
+
+A test that left memory runs once more after all the others. That tells a leak from something made once and kept. Put `[MayLeak]` on a test that must not run twice.
+
+### Rows of data
+
+`[TestData]` takes up to eight constants. Up to four may mix whole numbers, fractions, texts and `Boolean`; from five on they are all of one kind. Write a longer or mixed row as one text with commas.
+
+```pascal
+[TestData('shMiddle, 12.34, 2026-12-27, "a, b", true, 7')]
+```
+
+Rows from a file or a function look the same. An enumeration is written by its name, a date as `2026-12-27` or `2026-12-27 13:30`. A row with too few or too many values, or with a value that does not fit its parameter's type, fails. 300 is not cut down to a `Byte` and a fraction is not rounded.
+
+## Check
+
+| Method | Checks |
+|---|---|
+| `Equal(expected, actual)`, `NotEqual` | Whole numbers, texts, `Boolean`, fractions, `Currency` |
+| `Equal<T>(expected, actual)` | Any other type: arrays item by item, records field by field |
+| `Near(expected, actual, delta)` | A calculated fraction |
+| `IsTrue`, `IsFalse`, `IsNil`, `NotNil` | Conditions and objects |
+| `Contains(part, text)` | That the text has the part |
+| `Raises<E>(action)`, `Raises<E>(action, 'part of the message')` | That the exception is raised |
+| `NoError(action)` | That it ends without an exception |
+| `Fail('message')` | Always fails |
+| `All(action)` | Looks at every check inside, also after one that failed, and reports all of them |
+
+Each takes a message as its last argument. When texts of several lines differ, you see them from the first line that does.
+
+`Test.Run` splits a test into parts. A part that fails does not stop the next.
+
+```pascal
+for var Name in ['a.xml', 'b.xml'] do
+  Test.Run(Name,
+    procedure
+    begin
+      Check.IsTrue(CanRead(Name));
+    end);
+```
+
+`Test.Skip('reason')` ends the running test as ignored.
+
+Tests that descend from `TTestCase` run in the same program as they are. Inside them `Check` is DUnit's method, so write `TCheck.Equal`.
+
+## Tests that do not run
+
+`lumi tests` reports tests that look as if they passed but checked nothing.
+
+| What | Result |
+|---|---|
+| A test class that is not registered, a `[Test]` that is not `public`, a `TestXxx` without `[Test]` | Warning `LUMI4021` |
+| A test that made no check | Warning `LUMI0097` |
+| A test that leaves memory each time it runs | Warning `LUMI0098` |
+| A test unit in the folder that the program does not use | Warning `LUMI0099` |
+| A registered class without a test, a row of data that does not fit | Failure |
+| No test ran, `--only` names one that is not there | Failure |
+| The program ends abnormally during its tests or after them | Failure |
+| A failed `Check` whose exception the code swallowed | Failure |
+
+To make the warnings errors, name the codes in the project file: `"warningsAsErrors": ["LUMI0097", "LUMI0099"]`, and for `LUMI4021` `"lint": {"errors": ["testNotRun"]}`. A project that hides its hints and warnings still shows these four. For a class that another unit registers, put `// lumi:ignore LUMI4021 reason` on its line.
+
+## Tests that open windows
+
+An exception that a form's event does not handle opens no error window: it is an error of the running test. Modal forms close and the next test runs. If the test has set `Application.OnException`, that event is called. To test the error window itself, call `Test.ExpectErrorWindow` first.
+
+`--hidden` puts the tests' windows on a desktop of their own. They do not cover your screen or take the keys you type. It is off unless you ask for it, because:
+
+- Nothing is painted on a desktop that is not shown. A test that captures the screen and compares pixels gets an empty picture.
+- Real mouse and keyboard input (`SendInput`) does not reach it.
+- When no desktop can be made the run ends with an error. It does not fall back to your screen.
+

@@ -2896,6 +2896,9 @@ var
   RemoveDataModule           : procedure (DataModule: TDataModule) of object;
   ApplicationHandleException : procedure (Sender: TObject) of object;
   ApplicationShowException   : procedure (E: Exception) of object;
+  { A test runner's (LumiTests): asked before an application shows its error window for an exception nobody handled.
+    True: it is taken, no window, and the modal forms that are open are closed }
+  ApplicationExceptionTaker  : function (E: Exception; AAddress: CodePointer): Boolean;
 
 { ---------------------------------------------------------------------
     tthread helpers

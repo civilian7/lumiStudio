@@ -60,9 +60,9 @@ function InspectionCode(const AKind: string): string;
 implementation
 
 const
-  KindNames: array[0..20] of string = ('ignore', 'with', 'except', 'finallyExit', 'destroy', 'boolean', 'self', 'empty',
+  KindNames: array[0..21] of string = ('ignore', 'with', 'except', 'finallyExit', 'destroy', 'boolean', 'self', 'empty',
     'raiseCast', 'format', 'result', 'inherited', 'loopCapture', 'sameCondition', 'sameBranches', 'notRaised', 'raiseAgain',
-    'unguarded', 'freedUse', 'unreachable', 'josa');
+    'unguarded', 'freedUse', 'unreachable', 'josa', 'testNotRun');
   FirstCode = 4000;
   StyleKinds = '|with|destroy|boolean|';
   IgnoreMark = 'lumi:ignore';
@@ -86,6 +86,8 @@ type
     function WaitsAt(ADo: Integer): Boolean;
     procedure CheckFormat(AIndex: Integer);
     procedure CheckJosa;
+    procedure CheckTests;
+    procedure CheckTestClass(AName, AClassWord: Integer; AHasTests: Boolean; const ARegistered: string);
     { the statements as a tree. An index of -1: not understood, what is around it is not looked at }
     function SameTokens(AFirst, ALast, BFirst, BLast: Integer): Boolean;
     function HasDirective(AFirst, ALast: Integer): Boolean;
@@ -1273,6 +1275,157 @@ begin
   FFound := Kept;
 end;
 
+{ tests (LumiTests) that never run: a class of them the unit does not register, a test method the runner does not see.
+  One registered in another unit is left out with "lumi:ignore" }
+procedure TInspector.CheckTests;
+begin
+  { the classes the unit registers: every name in the parentheses }
+  var Registered := '|';
+  for var I := 0 to High(FTokens) do
+    if (Word(I, 'registertest') or Word(I, 'registertests')) and Word(I + 1, '(') then
+    begin
+      var Scan := I + 2;
+      var Parens := 1;
+      while (Scan < Length(FTokens)) and (Parens > 0) do
+      begin
+        if Word(Scan, '(') then
+          Inc(Parens)
+        else if Word(Scan, ')') then
+          Dec(Parens)
+        else if At(Scan).Kind = tkIdentifier then
+          Registered := Registered + At(Scan).Lower + '|';
+        Inc(Scan);
+      end;
+    end;
+
+  { a class others descend from: its tests run as theirs }
+  for var I := 0 to High(FTokens) do
+    if Word(I, '=') and Word(I + 1, 'class') and Word(I + 2, '(') then
+      Registered := Registered + At(I + 3).Lower + '|';
+
+  for var I := 0 to High(FTokens) do
+    if (At(I).Kind = tkIdentifier) and Word(I + 1, '=') and Word(I + 2, 'class') and IsTypeStart(I + 2) then
+    begin
+      { its attributes: [Tests], [Tests, Ignore('...')] }
+      var HasTests := False;
+      var Before := I - 1;
+      while Word(Before, ']') do
+      begin
+        while (Before >= 0) and not Word(Before, '[') do
+        begin
+          if (Word(Before, 'tests') or Word(Before, 'testsattribute')) and (Word(Before - 1, '[') or Word(Before - 1, ',')) then
+            HasTests := True;
+          Dec(Before);
+        end;
+        Dec(Before);
+      end;
+      CheckTestClass(I, I + 2, HasTests, Registered);
+    end;
+end;
+
+procedure TInspector.CheckTestClass(AName, AClassWord: Integer; AHasTests: Boolean; const ARegistered: string);
+const
+  { what makes a method a test, and what gives it another part }
+  TestMarks = '|test|testattribute|testdata|testdataattribute|testdatafrom|testdatafromattribute|testdatafile|testdatafileattribute|';
+  OtherMarks = '|setup|setupattribute|teardown|teardownattribute|setupall|setupallattribute|teardownall|teardownallattribute|';
+begin
+  var Last := SkipType(AClassWord) - 1;
+  var Index := AClassWord + 1;
+  if Word(Index, 'abstract') then
+    Exit;
+  { a TTestCase's tests are its published methods, whatever their names }
+  var IsTestCase := False;
+  if Word(Index, '(') then
+  begin
+    IsTestCase := At(Index + 1).Lower.EndsWith('testcase');
+    while (Index < Last) and not Word(Index, ')') do
+      Inc(Index);
+    Inc(Index);
+  end;
+
+  { without a section word: published for a class with type information, seen as well }
+  var Section := 'published';
+  var IsTest := False;
+  var HasPart := False;
+  var TestCount := 0;
+  var Hidden: TArray<Integer> := nil;
+  var Unmarked: TArray<Integer> := nil;
+  while Index < Last do
+  begin
+    var Token := At(Index);
+    if IsTypeStart(Index) and Word(Index - 1, '=') then
+    begin
+      Index := SkipType(Index);
+      Continue;
+    end;
+    if (Token.IsWord('private') or Token.IsWord('protected') or Token.IsWord('public') or Token.IsWord('published')) and
+      not Word(Index + 1, ':') and not Word(Index + 1, ',') then
+      Section := Token.Lower
+    { attributes: where a member begins }
+    else if Token.IsWord('[') and '|;|]|)|class|private|protected|public|published|'.Contains('|' + At(Index - 1).Lower + '|') then
+    begin
+      var Depth := 0;
+      while Index < Last do
+      begin
+        if Word(Index, '[') or Word(Index, '(') then
+          Inc(Depth)
+        else if Word(Index, ']') or Word(Index, ')') then
+          Dec(Depth);
+        if (Depth = 1) and (Word(Index - 1, '[') or Word(Index - 1, ',')) and (At(Index).Kind = tkIdentifier) then
+        begin
+          IsTest := IsTest or TestMarks.Contains('|' + At(Index).Lower + '|');
+          HasPart := HasPart or OtherMarks.Contains('|' + At(Index).Lower + '|');
+        end;
+        if Depth = 0 then
+          Break;
+        Inc(Index);
+      end;
+    end
+    else if Token.IsWord('procedure') or Token.IsWord('function') or Token.IsWord('constructor') or Token.IsWord('destructor') then
+    begin
+      { a field or a parameter of a method type is no method }
+      if not Word(Index - 1, ':') and not Word(Index - 1, '=') and not Word(Index - 1, 'to') then
+      begin
+        var Name := Index + 1;
+        if IsTest then
+        begin
+          Inc(TestCount);
+          if (Section = 'private') or (Section = 'protected') or (IsTestCase and (Section <> 'published')) then
+            Hidden := Hidden + [Name];
+        end
+        else if At(Name).Lower.StartsWith('test') and Token.IsWord('procedure') and not HasPart and not Word(Index - 1, 'class') then
+          if IsTestCase then
+          begin
+            if Section = 'published' then
+              Inc(TestCount);
+          end
+          else if (Section = 'public') or (Section = 'published') then
+            Unmarked := Unmarked + [Name];
+        IsTest := False;
+        HasPart := False;
+      end;
+      Index := HeaderEnd(Index);
+      Continue;
+    end
+    else if Token.IsWord(';') then
+    begin
+      IsTest := False;
+      HasPart := False;
+    end;
+    Inc(Index);
+  end;
+
+  if not AHasTests and (TestCount = 0) then
+    Exit;
+  if not ARegistered.Contains('|' + At(AName).Lower + '|') then
+    Add(AName, 'testNotRun', Format('the tests of %s do not run: RegisterTests([%0:s]) is missing', [At(AName).Text]));
+  for var Name in Hidden do
+    Add(Name, 'testNotRun', Format('the test %s does not run: it is not %s', [At(Name).Text,
+      if IsTestCase then 'published' else 'public']));
+  for var Name in Unmarked do
+    Add(Name, 'testNotRun', Format('%s has no [Test]: it does not run', [At(Name).Text]));
+end;
+
 procedure TInspector.Run;
 begin
   { a unit's implementation (its interface has headings alone); a program or library all of it }
@@ -1322,6 +1475,7 @@ begin
   try
     Inspector.Run;
     Inspector.CheckJosa;
+    Inspector.CheckTests;
     Inspector.Ignore;
     Result := Inspector.Found;
   finally

@@ -186,6 +186,9 @@ var
   Applied: TStringList;
   { lumi tests --timeout, in seconds (-1: the project's) }
   TestTimeout: Integer = -1;
+  { lumi tests --hidden: the windows on a desktop of their own; --only, --shuffle: the test program's own options }
+  TestsHidden: Boolean;
+  TestsOnly, TestsShuffle: string;
   { .lumiproj "unitScopes": uses Vcl.Base.Forms as Forms (-FN) }
   UnitScopes: TStringArray;
   { .lumiproj "uses": units every unit of the project uses (--project-uses) }
@@ -262,7 +265,7 @@ begin
   begin
     var Number := MessageNumber(ACode, AMessage);
     for var Wanted in ProjectWarningsAsErrors do
-      if (Number <> '') and (StrToIntDef(Trim(Wanted), -1) = StrToIntDef(Number, -2)) then
+      if SameText(Trim(Wanted), ACode) or (Number <> '') and (StrToIntDef(Trim(Wanted), -1) = StrToIntDef(Number, -2)) then
         Severity := 'error';
   end;
   if Severity = 'error' then
@@ -278,8 +281,9 @@ begin
     Exit;
   end;
   { the hints and warnings the project hides (Project Options > Hints and Warnings): the compiler's and the ones lumi
-    makes of them (LUMI0010 a unit not used, LUMI0011 a hint) - not the project file's (LUMI0012) }
-  if (ACode <> 'LUMI0012') and ((ProjectHideWarnings and (ASeverity = 'warning')) or
+    makes of them (LUMI0010 a unit not used, LUMI0011 a hint) - not the project file's (LUMI0012), nor that tests do
+    not run or look at nothing }
+  if (Pos(ACode + '|', 'LUMI0012|LUMI0097|LUMI0098|LUMI0099|LUMI4021|') = 0) and ((ProjectHideWarnings and (ASeverity = 'warning')) or
     (ProjectHideHints and ((ASeverity = 'hint') or (ASeverity = 'note')))) then
     Exit;
   N := Length(Diags);
@@ -701,6 +705,7 @@ end;
 
 { the project's unit folders (.lumiproj "paths") }
 function ProjectPaths: TStringArray; forward;
+function ProjectSources: TArray<string>; forward;
 procedure ExplainMissingUnit(var ADiagnostic: TDiag); forward;
 
 procedure ParseCompilerOutput(const AText: string; const ADir: string);
@@ -4949,11 +4954,83 @@ end;
 
 { ---- lumi tests: the test project's unit tests (LumiTests), for the command line and build servers ----
 
-  lumi tests [test project dir] [--coverage] [--junit=file] [--cobertura=file] [--format=...] [--json]
+  lumi tests [test project dir] [--only=names] [--shuffle[=seed]] [--hidden] [--coverage] [--junit=file]
+    [--cobertura=file] [--format=...] [--json]
   The test project's program (uses LumiTests) built and run; each failed test a message at its line; --coverage runs
   it under lumidbg cover (the project's folder and its search paths measured). A test that says nothing for
   --timeout seconds (else the project's "testTimeout", else 120; 0: no limit) is stopped and an error. Exit code: 0 passed, 1 the build
   failed, 3 a test failed. }
+
+{ the project's source of a unit; '' it is not the project's }
+function UnitFileOf(const AUnitName: string): string;
+begin
+  Result := '';
+  if AUnitName = '' then
+    Exit;
+  for var Folder in [ExcludeTrailingPathDelimiter(ProjectDir)] + ProjectPaths do
+    if FileExists(IncludeTrailingPathDelimiter(Folder) + AUnitName + '.pas') then
+      Exit(ExpandFileName(IncludeTrailingPathDelimiter(Folder) + AUnitName + '.pas'));
+end;
+
+{ a line of a source, as a message shows it; '' none }
+function SourceLine(const AFile: string; ALine: Integer): string;
+begin
+  Result := '';
+  if (ALine <= 0) or not FileExists(AFile) then
+    Exit;
+  var Source := autofree TStringList.Create;
+  Source.LoadFromFile(AFile, TEncoding.UTF8);
+  if ALine <= Source.Count then
+    Result := Trim(Source[ALine - 1]);
+end;
+
+{ the line of a test method's body; 0 not found }
+function MethodLine(const AFile, AClass, AMethod: string): Integer;
+begin
+  Result := 0;
+  if not FileExists(AFile) then
+    Exit;
+  var Source := autofree TStringList.Create;
+  Source.LoadFromFile(AFile, TEncoding.UTF8);
+  var Wanted := LowerCase('procedure ' + AClass + '.' + AMethod);
+  for var Index := 0 to Source.Count - 1 do
+  begin
+    var Line := LowerCase(Trim(Source[Index]));
+    if Line.StartsWith(Wanted) and ((Length(Line) = Length(Wanted)) or not CharInSet(Line[Length(Wanted) + 1],
+      ['a'..'z', '0'..'9', '_'])) then
+      Exit(Index + 1);
+  end;
+end;
+
+{ test units in the project's folder that nothing leads to from its program: their tests never run }
+procedure CheckForgottenTestUnits;
+begin
+  var Main := ProjectDir + JStr(Project, 'main');
+  var Text := autofree TStringList.Create;
+  Text.LoadFromFile(Main, TEncoding.UTF8);
+  var MainText := LowerCase(Text.Text);
+  var Doubtful: TArray<string> := nil;
+  for var FileName in TDirectory.GetFiles(ExcludeTrailingPathDelimiter(ProjectDir), '*.pas') do
+  begin
+    Text.LoadFromFile(FileName, TEncoding.UTF8);
+    if (Pos('registertest', LowerCase(Text.Text)) > 0) and
+      (Pos(LowerCase(ChangeFileExt(ExtractFileName(FileName), '')), MainText) = 0) then
+      Doubtful := Doubtful + [FileName];
+  end;
+  if Doubtful = nil then
+    Exit;
+
+  { not in the program's own uses: perhaps in those of a unit it uses }
+  var Graph := UnitGraphOfFiles(ProjectSources);
+  for var FileName in Doubtful do
+  begin
+    var Name := ChangeFileExt(ExtractFileName(FileName), '');
+    if WhyUnit(Graph, Name, []) = nil then
+      AddDiag(FileName, 1, 1, 'warning', 'LUMI0099', Format('the tests of %s do not run: the program %s does not use the unit',
+        [Name, ExtractFileName(Main)]));
+  end;
+end;
+
 function UnitTests: Boolean;
 var
   Output: string;
@@ -4965,6 +5042,11 @@ begin
   var Stopped := False;
   var ExitedWith := 0;
   var Covered: TArray<TJsonObject> := nil;
+  var ProgramOptions: TArray<string> := nil;
+  if TestsOnly <> '' then
+    ProgramOptions := ['--only=' + TestsOnly];
+  if TestsShuffle <> '' then
+    ProgramOptions := ProgramOptions + [TestsShuffle];
   if CoverageMode then
   begin
     var Folders: TArray<string> := [ExcludeTrailingPathDelimiter(ProjectDir)];
@@ -4975,7 +5057,8 @@ begin
         Folders := Folders + [Folder];
     end;
     Say('  tests under lumidbg cover');
-    RunLimited(RuntimeDir + 'lumidbg.exe', ['cover', string.Join(';', Folders), OutputExe], ProjectDir, Timeout, Output, Stopped);
+    RunLimited(RuntimeDir + 'lumidbg.exe', ['cover', string.Join(';', Folders), OutputExe] + ProgramOptions, ProjectDir, Timeout,
+      Output, Stopped, TestsHidden);
     var Ran := '';
     for var Line in Output.Split([#10]) do
     begin
@@ -5001,7 +5084,7 @@ begin
   else
   begin
     Say('  tests');
-    ExitedWith := RunLimited(OutputExe, [], ProjectDir, Timeout, Output, Stopped);
+    ExitedWith := RunLimited(OutputExe, ProgramOptions, ProjectDir, Timeout, Output, Stopped, TestsHidden);
   end;
   var Lines := TestEvents(Output, ExitedWith, Stopped, Timeout);
   var Unfinished := '';
@@ -5021,6 +5104,15 @@ begin
       try
         if Event.S['event'] = 'done' then
           Unfinished := Event.S['message'];
+        if Event.S['event'] = 'leak' then
+        begin
+          var UnitFile := UnitFileOf(Event.S['unit']);
+          AddDiag(UnitFile, MethodLine(UnitFile, Event.S['class'], if Event.S['base'] <> '' then Event.S['base'] else Event.S['method']),
+            0, 'warning', 'LUMI0098', Format('%s.%s leaves %d blocks of memory each time it runs ([MayLeak] when it is meant to)',
+            [Event.S['class'], Event.S['method'], Event.I['blocks']]));
+        end;
+        if Event.S['event'] = 'shuffled' then
+          Say(Format('  shuffled: --shuffle=%d gives this order again', [Event.L['seed']]));
         if Event.S['event'] <> 'test' then
           Continue;
         Inc(Run);
@@ -5031,9 +5123,14 @@ begin
         var Seconds := Event.I['ms'] / 1000;
         var Item := Format('<testcase classname="%s" name="%s" time="%s">', [XmlText(Suite), XmlText(Event.S['method']),
           FloatToStrF(Seconds, ffFixed, 15, 3, TFormatSettings.Invariant)]);
-        var UnitFile := ProjectDir + Event.S['unit'] + '.pas';
-        if not FileExists(UnitFile) then
-          UnitFile := ProjectDir;
+        var Name := Event.S['class'] + '.' + Event.S['method'];
+        var UnitFile := UnitFileOf(Event.S['unit']);
+        var TestLine := 0;
+        if UnitFile = '' then
+          UnitFile := ProjectDir
+        else if (Status <> 'pass') or (Event.Contains('asserts') and (Event.I['asserts'] = 0)) or
+          Event.Contains('steps') then
+          TestLine := MethodLine(UnitFile, Event.S['class'], if Event.S['base'] <> '' then Event.S['base'] else Event.S['method']);
         if (Status = 'fail') or (Status = 'error') then
         begin
           if Status = 'fail' then
@@ -5041,32 +5138,46 @@ begin
           else
             Inc(Errors);
           Item := Item + Format('<%s message="%s"/>', [if Status = 'fail' then 'failure' else 'error', XmlText(Event.S['message'])]);
-          { the line the test program gives, else the test method's own }
-          var FailLine := Event.I['line'];
-          if (FailLine = 0) and FileExists(UnitFile) then
-          begin
-            var Source := TStringList.Create;
-            try
-              Source.LoadFromFile(UnitFile);
-              var Wanted := LowerCase('procedure ' + Event.S['class'] + '.' + Event.S['method']);
-              for var Index := 0 to Source.Count - 1 do
-                if LowerCase(Trim(Source[Index])).StartsWith(Wanted) then
-                begin
-                  FailLine := Index + 1;
-                  Break;
-                end;
-            finally
-              Source.Free;
+          { each of its failures at its line: the one the program gives, else the test method's own }
+          var Tell := procedure(const AMessage, AUnit, ARaisedIn: string; ALine: Integer; AIsError: Boolean)
+            begin
+              var FileName := if AUnit <> '' then UnitFileOf(AUnit) else '';
+              var IsKnown := (FileName <> '') and (ALine > 0);
+              if not IsKnown then
+                FileName := UnitFile;
+              var Line := if IsKnown then ALine else TestLine;
+              var Text := Format('%s %s: %s', [Name, if AIsError then 'raised' else 'failed', AMessage]);
+              if ARaisedIn <> '' then
+                Text := Text + ' (raised in ' + ARaisedIn + ')';
+              if (Event.S['data'] <> '') then
+                Text := Text + ' (the row ' + Event.S['data'] + ')';
+              if IsKnown and (SourceLine(FileName, Line) <> '') then
+                Text := Text + '  <- ' + SourceLine(FileName, Line);
+              AddDiag(FileName, Line, 0, 'error', 'LUMI0012', Text);
             end;
-          end;
-          AddDiag(UnitFile, FailLine, 0, 'error', 'LUMI0012', Format('%s.%s %s: %s', [Event.S['class'], Event.S['method'],
-            if Status = 'fail' then 'failed' else 'raised', Event.S['message']]));
+          if Event.Types['failures'] = jdtArray then
+            for var I := 0 to Event.A['failures'].Count - 1 do
+            begin
+              var Failure := Event.A['failures'].O[I];
+              Tell((if Failure.S['step'] <> '' then Failure.S['step'] + ': ' else '') + Failure.S['message'], Failure.S['unit'],
+                Failure.S['raisedIn'], Failure.I['line'], Failure.B['error']);
+            end
+          else
+            Tell(Event.S['message'], if Event.S['lineUnit'] <> '' then Event.S['lineUnit'] else Event.S['unit'], '', Event.I['line'],
+              Status = 'error');
         end
         else if Status = 'ignored' then
         begin
           Inc(Skipped);
           Item := Item + '<skipped/>';
         end;
+        { it passed, and would whatever the code does }
+        if (Status = 'pass') and Event.Contains('asserts') and (Event.I['asserts'] = 0) then
+          AddDiag(UnitFile, TestLine, 0, 'warning', 'LUMI0097', Name + ' checked nothing')
+        else if Event.Types['steps'] = jdtArray then
+          for var I := 0 to Event.A['steps'].Count - 1 do
+            if (Event.A['steps'].O[I].S['status'] = 'pass') and (Event.A['steps'].O[I].I['asserts'] = 0) then
+              AddDiag(UnitFile, TestLine, 0, 'warning', 'LUMI0097', Format('%s: %s checked nothing', [Name, Event.A['steps'].O[I].S['name']]));
         Cases.Add(Suite + #9 + Item + '</testcase>');
       finally
         Event.Free;
@@ -5077,6 +5188,7 @@ begin
       AddDiag(OutputExe, 0, 0, 'error', 'LUMI0012', 'the tests did not run to their end: ' + Unfinished)
     else if Run = 0 then
       AddDiag(OutputExe, 0, 0, 'error', 'LUMI0012', 'no tests ran (is this a test project? its program uses LumiTests)');
+    CheckForgottenTestUnits;
     TestsFailed := (Failed + Errors > 0) or (Run = 0) or (Unfinished <> '');
     if JUnitFile <> '' then
     begin
@@ -8661,6 +8773,19 @@ begin
         Halt(2);
       end;
     end
+    else if (Command = 'tests') and (Arg = '--hidden') then TestsHidden := True
+    else if (Command = 'tests') and Arg.StartsWith('--only=') then TestsOnly := Copy(Arg, Length('--only=') + 1, MaxInt)
+    else if (Command = 'tests') and ((Arg = '--shuffle') or Arg.StartsWith('--shuffle=')) then
+    begin
+      TestsShuffle := Arg;
+      var Seed: Int64 := 0;
+      if (Arg <> '--shuffle') and not (TryStrToInt64(Copy(Arg, Length('--shuffle=') + 1, MaxInt), Seed) and (Seed >= 0) and
+        (Seed <= High(Cardinal))) then
+      begin
+        WriteLn('--shuffle: the seed is a number from 0 to 4294967295');
+        Halt(2);
+      end;
+    end
     else if (Command <> 'migrate') and Arg.StartsWith('--out=') then ClientFile := Copy(Arg, Length('--out=') + 1, MaxInt)
     else if Arg.StartsWith('--junit=') then JUnitFile := Copy(Arg, Length('--junit=') + 1, MaxInt)
     else if Arg.StartsWith('--cobertura=') then CoberturaFile := Copy(Arg, Length('--cobertura=') + 1, MaxInt)
@@ -8710,6 +8835,12 @@ begin
     else if (Command = 'uses') and Arg.StartsWith('--why=') then UsesWhy := Copy(Arg, Length('--why=') + 1, MaxInt)
     else if (Command = 'uses') and (Arg = '--dot') then UsesDot := True
     else if (Command = 'package') and (Arg = '--dist') then PackageDistOnly := True
+    { a misspelt option is no folder }
+    else if ((Command = 'ci') or (Command = 'tests')) and Arg.StartsWith('--') then
+    begin
+      WriteLn('lumi ' + Command + ': no option ' + Arg);
+      Halt(2);
+    end
     { a project file: its folder (Explorer and the IDE hand one over) }
     else if IsProjectFileName(Arg) and FileExists(Arg) then
       ProjectDir := ExtractFilePath(ExpandFileName(Arg))
@@ -8924,7 +9055,7 @@ begin
       'lumi lint [project dir|dir|file] [--json] | lumi format [project dir|dir|file] [--check] [--json] | ' +
       'lumi terms find <word>|check [dir|file] [--changed] [--reference]|fix [dir|file] [--dry-run]|import <file.tbx> [--json] | ' +
       'lumi uses [project dir|dir] [--why=Unit] [--check] [--dot [--out=file]] [--json] | ' +
-      'lumi tests [test project dir] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
+      'lumi tests [test project dir] [--only=names] [--shuffle[=seed]] [--hidden] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
       'lumi client [service project dir|openapi.json] [--out=file] | ' +
       'lumi package [project dir] [--config=name] [--check] [--eject] [--dist] | ' +
@@ -9014,7 +9145,8 @@ begin
     Diags := PackageDiags + Diags;
     CheckDocuments;
     { code that does not compile is not looked at: half a statement looks like many things }
-    if Ok and (ErrorCount = 0) then
+    { (that its tests fail is no reason to be silent about the ones that do not run) }
+    if Ok and ((ErrorCount = 0) or TestsFailed) then
       LintProject(False);
     if Ok and (ErrorCount = 0) and not Skipped and IsServiceProject then
       Ok := ServiceCommand(Command);

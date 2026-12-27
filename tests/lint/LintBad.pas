@@ -11,7 +11,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.SyncObjs;
+  System.SysUtils, System.Classes, System.SyncObjs, LumiTests;
 {$ENDREGION}
 
 type
@@ -23,6 +23,30 @@ type
     procedure Add(const AAction: TProc);
     procedure Loops;
     procedure Locks;
+  end;
+
+  [Tests]
+  TForgottenTests = class // expect LUMI4021
+  public
+    [Test]
+    procedure Adds;
+  end;
+
+  TUnmarkedTests = class // expect LUMI4021
+  public
+    [TestData(1, 2)]
+    procedure Adds(AOne, ATwo: Integer);
+  end;
+
+  [Tests]
+  THiddenTests = class
+  private
+    [Test]
+    procedure Hidden; // expect LUMI4021
+  public
+    [Test]
+    procedure Seen;
+    procedure TestForgotten; // expect LUMI4021
   end;
 
 procedure TKept.Add(const AAction: TProc);
@@ -129,6 +153,26 @@ begin
   WriteLn(Format('%s이 %d건 있습니다.', [AName, ACount])); // expect LUMI4020
 end;
 
+procedure TForgottenTests.Adds;
+begin
+end;
+
+procedure TUnmarkedTests.Adds(AOne, ATwo: Integer);
+begin
+end;
+
+procedure THiddenTests.Hidden;
+begin
+end;
+
+procedure THiddenTests.Seen;
+begin
+end;
+
+procedure THiddenTests.TestForgotten;
+begin
+end;
+
 procedure RunBad;
 begin
   Particles('a', 1);
@@ -139,6 +183,7 @@ begin
   begin
     Kept.Loops;
     Kept.Locks;
+    RegisterTests([THiddenTests]);
     Objects;
   end;
 end;
