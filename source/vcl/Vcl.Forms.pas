@@ -2601,9 +2601,9 @@ begin
     다른 유닛들과 같은 길이다. }
   FUIAHost.Release;
 
-  { 링크 레지스트리에서 해제 }
-  if not (csDesigning in ComponentState) then
-    TLinkManager.Unregister(Self);
+  { 링크 레지스트리에서 해제. 디자인 상태를 묻지 않는다 — 만든 뒤에 디자인 상태가 된 폼은 등록되어 있고,
+    남겨 두면 프로그램이 끝날 때 레지스트리가 죽은 폼을 놓으려다 접근 위반이 난다. }
+  TLinkManager.Unregister(Self);
 
   FreeAndNil(FDispatcher);
 
