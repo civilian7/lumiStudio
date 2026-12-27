@@ -27,6 +27,7 @@ contains
   Data.Excel.Xlsx.Api,
   Data.Excel.Xls.Book,
   Data.Export.Xlsx,
+  Data.Export.AllFormats,
   Data.Excel.Import.Xlsx;
 
 end.

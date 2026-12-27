@@ -574,6 +574,7 @@ uses
   Vcl.Clipbrd,          { CopyToClipboard }
   Data.Export.Types,       { IExportSource }
   Data.Export.Manager,     { TDataExport — 형식 이름으로 내보내기 }
+  Data.Export.AllFormats,  { 그 형식들을 등록한다 }
   Vcl.Edit,
   { 편집기 5종의 구상 타입은 여기서만 필요하다 — interface 는 IGridInplaceEditor 만 안다.
     Vcl.GridEditors 의 interface 가 Vcl.Grid 를 use 하므로 이쪽은 implementation 에 둔다. }
