@@ -50,6 +50,9 @@ type
     function EndOfStatement(AToken: Integer): Integer;
     { a unit of the project or of --lib declares the name }
     function IsDeclaredByProject(const AName: string): Boolean; virtual; abstract;
+    { the query a data set in memory has its rows from, for the name at AToken: a component of the unit's form, or of
+      another one named before it; '' none }
+    function QueryOf(AToken: Integer): string; virtual; abstract;
     { changed, but it may work differently; and what is left for a person }
     procedure Check(AToken: Integer; const ASubject, AText: string); virtual; abstract;
     procedure ToDo(AToken: Integer; const ASubject, AText: string); virtual; abstract;

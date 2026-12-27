@@ -685,9 +685,11 @@ begin
   end;
 end;
 
-{ a column of no width, or of -1, is one that is not seen }
+{ a column of no width, or of -1, is one that is not seen; behind the last one Delphi answers with the default }
 function TDrawGrid.GetColWidth(ACol: Integer): Integer;
 begin
+  if (ACol < 0) or (ACol >= Columns.Count) then
+    Exit(DefaultColWidth);
   Result := if Columns[ACol].Visible then Columns[ACol].Width else 0;
 end;
 

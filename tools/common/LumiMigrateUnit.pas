@@ -148,6 +148,7 @@ type
     constructor Create(AContext: TUnitContext; const AText, AFileName, ATarget: string);
     destructor Destroy; override;
     function IsDeclaredByProject(const AName: string): Boolean; override;
+    function QueryOf(AToken: Integer): string; override;
     procedure Check(AToken: Integer; const ASubject, AText: string); override;
     procedure ToDo(AToken: Integer; const ASubject, AText: string); override;
     { the text, with the answers }
@@ -1159,7 +1160,7 @@ begin
         Edit(I, I, Found.Name);
       Names.Add(LowerCase(Found.Name));
     end
-    else if Assigned(Found.Rule) and (Found.Rule.S['report'] <> '') then
+    else if Assigned(Found.Rule) and (Found.Rule.S['report'] <> '') and not IsEdited(I) then
       Tell(mgTodo, I, FTokens[I].Text, Found.Rule.S['report'] + (if Found.Rule.S['use'] <> '' then ' (' + Found.Rule.S['use'] + ')' else ''));
   end;
   if Assigned(FFacts) then
@@ -1346,7 +1347,9 @@ begin
   { a class with a source of its own has what its unit says }
   if IsPlain(FTokens[AUse.Member].Text) and ((Found.Adapter <> '') or not Found.Own) then
     AUse.Question := FContext.Ask(Found.Chain[High(Found.Chain)], FTokens[AUse.Member].Text, CountOf(AUse.Member));
-  FUses.Add(AUse);
+  { a case has put something else there }
+  if not IsEdited(AUse.Member) then
+    FUses.Add(AUse);
 end;
 
 { with X do Member: as X.Member, where X is a name or a cast whose class is known }
@@ -1697,6 +1700,21 @@ begin
 end;
 
 { ---- what a case of Migrate.Sources asks ---- }
+
+function TUnitMigration.QueryOf(AToken: Integer): string;
+begin
+  Result := '';
+  var Form := FFacts;
+  if (AToken > 1) and FTokens[AToken - 1].IsWord('.') then
+  begin
+    if (AToken > 2) and FTokens[AToken - 3].IsWord('.') then
+      Exit;
+    if not FTokens[AToken - 2].IsWord('Self') and not FContext.Forms.TryGetValue('t' + FTokens[AToken - 2].Lower, Form) then
+      Exit;
+  end;
+  if (Form = nil) or not Form.Queries.TryGetValue(FTokens[AToken].Lower, Result) then
+    Result := '';
+end;
 
 function TUnitMigration.IsDeclaredByProject(const AName: string): Boolean;
 begin

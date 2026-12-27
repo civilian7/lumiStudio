@@ -180,6 +180,8 @@ type
     Items: TDictionary<string, string>;
     { those with a Style }
     Styled: TDictionary<string, Boolean>;
+    { data sets in memory that were filled by a provider, and the query behind it }
+    Queries: TDictionary<string, string>;
     constructor Create(const AClassName, ABase: string);
     destructor Destroy; override;
   end;
@@ -266,6 +268,8 @@ type
     destructor Destroy; override;
     function Descends(const AClass, ABase: string): Boolean; override;
     function HasComponent(const AName: string): Boolean; override;
+    function Becomes(const AClass: string): string; override;
+    procedure FillFrom(const ATable, AQuery: string); override;
     procedure Speak(const AComponent: string); override;
     procedure Check(ALine: Integer; const ASubject, AText: string); override;
     procedure ToDo(ALine: Integer; const ASubject, AText: string); override;
@@ -1659,6 +1663,18 @@ begin
   Result := FResolver.Descends(AClass, ABase);
 end;
 
+function TFormMigration.Becomes(const AClass: string): string;
+begin
+  var Found := FResolver.Resolve(AClass);
+  Result := if Length(Found.Chain) > 0 then Found.Chain[High(Found.Chain)] else '';
+end;
+
+procedure TFormMigration.FillFrom(const ATable, AQuery: string);
+begin
+  if Assigned(Facts) then
+    Facts.Queries.AddOrSetValue(LowerCase(ATable), AQuery);
+end;
+
 function TFormMigration.HasComponent(const AName: string): Boolean;
 begin
   Result := FComponents.IndexOf(AName) >= 0;
@@ -2534,6 +2550,7 @@ begin
   Items := TDictionary<string, string>.Create;
   Added := TStringList.Create;
   Styled := TDictionary<string, Boolean>.Create;
+  Queries := TDictionary<string, string>.Create;
 end;
 
 destructor TFormFacts.Destroy;
@@ -2543,6 +2560,7 @@ begin
   Items.Free;
   Added.Free;
   Styled.Free;
+  Queries.Free;
   inherited;
 end;
 
@@ -2599,6 +2617,7 @@ begin
   while FComponents.IndexOf(FButtonList) >= 0 do
     FButtonList := FButtonList + '_';
   ConvertTree(ARoot, Self);
+  ConvertObject(omForm, ARoot, Self);
   FComponent := ARoot.Name;
   FLines.Add('format 1');
   FLines.Add('');

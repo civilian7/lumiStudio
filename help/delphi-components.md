@@ -218,7 +218,7 @@ A project that has a unit of one of these names itself keeps its own. New code d
 | TSplitter | TSplitter | automatic |  |
 | TStaticText | TLabel | automatic |  |
 | TControlBar | Vcl.BarContainer.TBarContainer | by hand | TBarContainer with TToolBar |
-| TApplicationEvents | Vcl.Base.Forms.TApplication | by hand | Application's own events: Application.OnIdle, OnMessage |
+| TApplicationEvents | Vcl.AppEvnts.TApplicationEvents | by hand | not a component of a form here: create it in the code of the form, and give it its events there |
 | TValueListEditor | TValueListEditor | automatic |  |
 | TLabeledEdit | Vcl.Edit.TEdit | by hand | a TLabel and a TEdit |
 | TButtonedEdit | Vcl.ButtonEdit.TButtonEdit | by hand | TButtonEdit, or a TEdit with Buttons, SearchIcon or ShowClearButton |
@@ -330,8 +330,8 @@ A project that has a unit of one of these names itself keeps its own. New code d
 | Delphi | lumi | | |
 |---|---|---|---|
 | TDataSource | TDataSource | automatic |  |
-| TClientDataSet | TMemTable | automatic | its columns are FieldDefs; its changes are in BuildDelta, but only a TQuery has ApplyUpdates |
-| TDataSetProvider |  | none | no provider: the data set edits its query itself |
+| TClientDataSet | TMemTable | automatic | its columns are FieldDefs; ApplyUpdates saves its changes through UpdateDataSet, a TQuery with TableName and KeyFields; a .cds file is not read here |
+| TDataSetProvider |  | none | no provider: UpdateDataSet of the TMemTable is the query; what its events did goes into the query's |
 
 ## Data Controls
 
@@ -363,7 +363,7 @@ A project that has a unit of one of these names itself keeps its own. New code d
 | TFDTable | TTable | automatic |  |
 | TFDStoredProc | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
 | TFDCommand | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
-| TFDMemTable | TMemTable | automatic | its columns are FieldDefs; its changes are in BuildDelta, but only a TQuery has ApplyUpdates |
+| TFDMemTable | TMemTable | automatic | its columns are FieldDefs; ApplyUpdates saves its changes through UpdateDataSet, a TQuery with TableName and KeyFields |
 | TFDUpdateSQL | Data.Sql.Components.TQuery | by hand | the TQuery's own SQLInsert, SQLUpdate, SQLDelete |
 | TFDScript | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
 | TFDManager |  | not needed |  |

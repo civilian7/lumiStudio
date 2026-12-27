@@ -26,6 +26,10 @@ type
     function Descends(const AClass, ABase: string): Boolean; virtual; abstract;
     { a component of the form }
     function HasComponent(const AName: string): Boolean; virtual; abstract;
+    { the platform's class for AClass }
+    function Becomes(const AClass: string): string; virtual; abstract;
+    { ATable, a data set in memory, has its rows from AQuery: the unit has to know }
+    procedure FillFrom(const ATable, AQuery: string); virtual; abstract;
     { the component the next notes are about }
     procedure Speak(const AComponent: string); virtual; abstract;
     { kept, but it may work differently; and what is left for a person. ASubject: 'TClass.Property' or 'TClass' }
@@ -38,8 +42,9 @@ type
   end;
 
   { omTree: before anything is written, with the whole form there; what is under the object is the case's too.
+    omForm: the form itself, when all of its tree has been there.
     omObject: as the object is written, with the defaults Delphi leaves out }
-  TObjectMoment = (omTree, omObject);
+  TObjectMoment = (omTree, omForm, omObject);
 
   TObjectCase = class abstract
   public

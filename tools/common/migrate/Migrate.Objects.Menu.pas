@@ -18,6 +18,14 @@ type
     procedure Convert(AMenu: TDfmObject; AForm: TFormContext); override;
   end;
 
+  { Delphi's menu is above what the form's sizes are about, a TMenuBar is the first control in it: the form is higher by
+    it, and what stands on the form is as much lower }
+  TMenuRoomCase = class(TObjectCase)
+  public
+    function Takes(AForm: TDfmObject; AContext: TFormContext): Boolean; override;
+    procedure Convert(AForm: TDfmObject; AContext: TFormContext); override;
+  end;
+
   { one menu }
   TMenuReading = class
   private
@@ -127,9 +135,10 @@ begin
   begin
     { a menu bar is a control on the form, not a component it names }
     FForm.Speak(AMenu.Name);
-    AMenu.TypeName := 'TMenuBar';
+    { Delphi's class, which the table makes a TMenuBar: a library may have a TMenuBar of its own, which is not meant }
+    AMenu.TypeName := 'TMainMenu';
     AMenu.Properties.Insert(0, TDfmProperty.Create('Align', TDfmValue.Create(dvName, 'alTop'), AMenu.Line));
-    FForm.Check(AMenu.Line, 'TMainMenu', 'a TMenuBar, a control at the top: the form''s height includes it');
+    FForm.Check(AMenu.Line, 'TMainMenu', 'a TMenuBar, a control at the top of the form: the form is higher by it, and its controls are lower');
   end;
   if FHasShapes then
     AMenu.Properties.Add(TDfmProperty.Create('Images', TDfmValue.Create(dvName, FForm.GlyphList), AMenu.Line));
@@ -152,6 +161,45 @@ begin
   Reading.ReadMenu(AMenu);
 end;
 
+const
+  { TMenuBar's height at 96 pixels per inch }
+  BarHeight = 26;
+
+{ the place of the form's menu among its children; -1: it has none, or its base has it }
+function MenuOf(AForm: TDfmObject): Integer;
+begin
+  var Menu := AForm.Find('Menu');
+  if Assigned(Menu) and (Menu.Kind = dvName) then
+    for var I := 0 to AForm.Children.Count - 1 do
+      if (AForm.Children[I].Kind = doObject) and SameText(AForm.Children[I].Name, Menu.Text) then
+        Exit(I);
+  Result := -1;
+end;
+
+function TMenuRoomCase.Takes(AForm: TDfmObject; AContext: TFormContext): Boolean;
+begin
+  Result := MenuOf(AForm) >= 0;
+end;
+
+procedure TMenuRoomCase.Convert(AForm: TDfmObject; AContext: TFormContext);
+
+  procedure Add(AObject: TDfmObject; const AName: string; ARoom: Integer);
+  begin
+    var Value := AObject.Find(AName);
+    if Assigned(Value) and (Value.Kind = dvNumber) then
+      Value.Text := IntToStr(AObject.Number(AName, 0) + ARoom);
+  end;
+
+begin
+  var Room := BarHeight * AForm.Number('PixelsPerInch', 96) div 96;
+  Add(AForm, 'ClientHeight', Room);
+  for var Child in AForm.Children do
+    Add(Child, 'Top', Room);
+  { controls at the top go one under the other as they are made }
+  AForm.Children.Move(MenuOf(AForm), 0);
+end;
+
 initialization
   RegisterObject(omTree, 100, TMenuCase.Create);
+  RegisterObject(omForm, 100, TMenuRoomCase.Create);
 end.

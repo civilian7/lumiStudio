@@ -8,9 +8,10 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Migrate.Objects.Menu, Migrate.Objects.ToolBar,
+  Migrate.Objects.Menu, Migrate.Objects.ToolBar, Migrate.Objects.ClientData,
   Migrate.Source.MenuItem, Migrate.Source.ProgramBody, Migrate.Source.WinControl, Migrate.Source.OldDirectives,
-  Migrate.Source.StyleHook, Migrate.Source.MdiClient, Migrate.Source.BevelKind, Migrate.Source.VclStyles, Migrate.Source.DelphiSpelling;
+  Migrate.Source.StyleHook, Migrate.Source.MdiClient, Migrate.Source.BevelKind, Migrate.Source.VclStyles, Migrate.Source.PackageFiles, Migrate.Source.ClientData, Migrate.Source.MenuComponents, Migrate.Source.AnsiCalls,
+  Migrate.Source.DelphiSpelling;
 {$ENDREGION}
 
 end.

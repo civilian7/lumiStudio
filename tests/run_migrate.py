@@ -180,7 +180,7 @@ gridded = source('gridded', {
                 'if gdFixed in State then Grid.Canvas.Brush.Color := clRed; Grid.Canvas.TextRect(Rect, Rect.Left, Rect.Top, Grid.Cells[ACol, ARow]); end;\n'
                 'procedure TMainForm.Tell; var Made: TRowGrid; Area: TGridRect; Lines: TStringList; I: Integer; begin Lines := TStringList.Create;\n'
                 "Grid.Cells[0, 0] := 'Name'; Grid.Cells[0, 1] := 'tea'; Grid.RowCount := Grid.RowCount + 1; Grid.Cells[0, 4] := 'end';\n"
-                'for I := 0 to Grid.ColCount - 1 do Lines.Add(IntToStr(Grid.ColWidths[I]));\n'
+                'for I := 0 to Grid.ColCount - 1 do Lines.Add(IntToStr(Grid.ColWidths[I])); Lines.Add(IntToStr(Grid.ColWidths[99]));\n'
                 'for I := 0 to Grid.RowCount - 1 do Lines.Add(IntToStr(I) + Grid.Cells[0, I]); Grid.Row := 1; Grid.Row := 2; Lines.Add(IntToStr(Grid.Row));\n'
                 'Area.Left := 0; Area.Top := 3; Area.Right := 0; Area.Bottom := 4; Grid.Selection := Area; Lines.Add(IntToStr(Grid.Selection.Top));\n'
                 "Made := TRowGrid.Create(Self); Made.Rows[1].CommaText := 'a,b'; Lines.Add(Made.Cells[1, 1] + Made.Cols[0][1]); Lines.SaveToFile(ParamStr(1)); Lines.Free; end; end."})
@@ -352,7 +352,7 @@ check(code == 0, 'grid: the project builds', result['diagnostics'])
 if code == 0:
     said = WORK / 'gridded.txt'
     subprocess.run([next((WORK / 'gridded-out').rglob('Gridded.exe')), said], timeout=30)
-    check(said.is_file() and said.read_text('utf-8-sig').split() == '40 0 90 0Name 1tea 2 3 4end 1 3 ba'.split(),
+    check(said.is_file() and said.read_text('utf-8-sig').split() == '40 0 90 64 0Name 1tea 2 3 4end 1 3 ba'.split(),
           'grid: row 0 is the titles, a hidden column, a cell that may not be selected', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
 
 code, result = ticked_run.result()
@@ -901,6 +901,134 @@ def vcl_styles_checks():
         check(subprocess.run([next((WORK / 'styles-out').rglob('Skins.exe'))], timeout=30).returncode == 42, 'VCL styles: the themes are there to choose from')
 
 
+# an MDI main form that draws into the client window itself, or asks for its place in a condition
+@side_by_side
+def mdi_window_checks():
+    code, result = lumi('migrate', source('mdi-window', {
+        'Back.dpr': "program Back; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm').replace('  ClientHeight', '  FormStyle = fsMDIForm\n  ClientHeight', 1),
+        'Main.pas': 'unit Main;\ninterface\nuses Windows, Messages, Classes, Controls, Forms;\ntype\n  TMainForm = class(TForm)\n  private\n    FInstance, FBefore: Pointer;\n    procedure ClientProc(var Message: TMessage);\n  public\n    procedure HideBars;\n'
+                    '    function Value: Integer;\n    constructor Create(AOwner: TComponent); override;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
+                    'constructor TMainForm.Create(AOwner: TComponent);\nbegin\n  inherited;\n  FInstance := MakeObjectInstance(ClientProc);\n  FBefore := Pointer(GetWindowLong(ClientHandle, GWL_WNDPROC));\n  SetWindowLong(ClientHandle, GWL_WNDPROC, LongInt(FInstance));\nend;\n'
+                    'procedure TMainForm.ClientProc(var Message: TMessage);\nbegin\n  with Message do\n    case Msg of\n      WM_ERASEBKGND: Result := 1;\n    else\n      Result := CallWindowProc(FBefore, ClientHandle, Msg, WParam, LParam);\n    end;\nend;\n'
+                    'procedure TMainForm.HideBars;\nbegin\n  if ClientHandle <> 0 then\n  begin\n    if GetWindowLong(ClientHandle, GWL_USERDATA) = 0 then\n      SetWindowLong(ClientHandle, GWL_USERDATA, SetWindowLong(ClientHandle, GWL_WNDPROC, 1));\n  end;\nend;\n'
+                    'function TMainForm.Value: Integer;\nvar\n  R, Inside: TRect;\nbegin\n  Result := 1;\n  HideBars;\n  if GetWindowRect(ClientHandle, R) then\n    Result := R.Right - R.Left;\n'
+                    '  if GetClientRect(Application.MainForm.ClientHandle, Inside) then\n  begin\n    if (Result > 1) and (Inside.Right > 0) then\n      Result := 42;\n  end\n  else\n    Result := 2;\nend;\nend.\n'}),
+        '--adapters', f'--out={WORK / "mdi-window-out"}')
+    text = (WORK / 'mdi-window-out/Main.pas').read_text('utf-8-sig')
+    check([note['subject'] for note in result['migrate']['notes'] if note['grade'] == 'todo'] == ['SetWindowLong'], 'MDI: a window procedure of its own is told once', (result, text))
+    code, result = lumi('build', WORK / 'mdi-window-out')
+    check(code == 0, 'MDI: the project with a window procedure builds', (result['diagnostics'], text))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'mdi-window-out').rglob('Back.exe'))], timeout=30).returncode == 42, 'MDI: the area in a condition')
+
+
+# the table names the units the platform has: one added since is missing there, and the converter would drop it
+@side_by_side
+def unit_list_checks():
+    units = json.loads((ROOT / 'source/ide/data/migrate/vcl.json').read_text('utf-8-sig'))['units']
+    have = {item.stem.lower() for item in (ROOT / 'source').rglob('*.pas') if 'ide' not in item.relative_to(ROOT / 'source').parts[:1]}
+    check([name for name in units['delphi'] if name.lower() in have] == [], "units: none the platform has is listed as Delphi's alone")
+    check([name for name in units['here'] if name.lower() not in have] == [], 'units: those listed as here are here')
+    check([name for name in units['gone'] if name.lower() in have] == [], 'units: none the platform has is dropped')
+
+
+# the Internet functions keep their unit
+@side_by_side
+def wininet_checks():
+    code, result = lumi('migrate', source('wininet', {'Inet.dpr': 'program Inet; uses Windows, WinInet; var Net: HINTERNET; begin Net := nil; if InternetCloseHandle(Net) then Halt(1); Halt(INTERNET_OPEN_TYPE_DIRECT + 41); end.'}), f'--out={WORK / "wininet-out"}')
+    code, result = lumi('build', WORK / 'wininet-out')
+    check(code == 0, 'WinInet: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'wininet-out').rglob('Inet.exe'))], timeout=30).returncode == 42, 'WinInet: it runs')
+
+
+# a menu becomes a TMenuBar of the platform's, also where the project has a class of that name
+@side_by_side
+def menu_bar_checks():
+    code, result = lumi('migrate', source('menubar', {
+        'Bars.dpr': "program Bars; uses Forms, Other in 'Other.pas', Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Other.pas': 'unit Other;\ninterface\nuses Classes;\ntype\n  TMenuBar = class(TComponent)\n  end;\nimplementation\nend.\n',
+        'Main.dfm': form('MainForm', 'Menu = MainMenu1\nobject Below: TPanel\n Left = 0\n Top = 0\n Width = 250\n Height = 30\n Align = alTop\n end\nobject Free: TButton\n Left = 8\n Top = 40\n Width = 90\n Height = 30\n end\nobject MainMenu1: TMainMenu\n object mnuFile: TMenuItem\n Caption = \'File\'\n object mnuSkin: TMenuItem\n Caption = \'Skin\'\n end\n end\n end\n'),
+        'Main.pas': 'unit Main;\ninterface\nuses Classes, Forms, Menus, ExtCtrls, StdCtrls;\ntype\n  TMainForm = class(TForm)\n    Below: TPanel;\n    Free: TButton;\n    MainMenu1: TMainMenu;\n    mnuFile: TMenuItem;\n    mnuSkin: TMenuItem;\n  public\n    function Value: Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
+                    'function TMainForm.Value: Integer;\nvar\n  Item: TMenuItem;\nbegin\n  Item := TMenuItem.Create(nil);\n  Item.Caption := \'One\';\n  mnuSkin.Add(Item);\n  Result := 41 + mnuSkin.Count;\n  if (Below.Top <> 26) or (Free.Top <> 66) or (ClientHeight <> 151) then\n    Result := 1;\nend;\nend.\n'}),
+        f'--out={WORK / "menubar-out"}')
+    text = (WORK / 'menubar-out/Main.form').read_text('utf-8-sig')
+    check('mnuSkin' in text, "a menu bar: its items are there beside a class of that name", (result, text))
+    code, result = lumi('build', WORK / 'menubar-out')
+    check(code == 0, 'a menu bar: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'menubar-out').rglob('Bars.exe'))], timeout=30).returncode == 42, 'a menu bar: an item is added')
+
+
+# the names of package files in the code
+@side_by_side
+def package_name_checks():
+    code, result = lumi('migrate', source('package-names', {'Names.dpr': "program Names; uses SysUtils; const Filter = 'Modules (*.bpl)|*.BPL'; Other = 'a.bplist'; begin Halt(Pos('.fpl', Filter) + Pos('.FPL', Filter) + Pos('.bplist', Other) + Length(ExtractFileExt('x.bpl'))); end."}), f'--out={WORK / "package-names-out"}')
+    text = (WORK / 'package-names-out/Names.fpr').read_text('utf-8-sig')
+    check("'Modules (*.fpl)|*.FPL'" in text and "'a.bplist'" in text and "'x.fpl'" in text, 'package files: .bpl in a text is .fpl', text)
+    check([note['subject'] for note in result['migrate']['notes']].count('.bpl') == 1, 'package files: told once', result)
+
+
+# ANSI text given to a function without a letter: its A one
+@side_by_side
+def ansi_call_checks():
+    code, result = lumi('migrate', source('ansi-calls', {'Ansi.dpr': "program Ansi; uses Windows, SysUtils; var DC: HDC; Text: AnsiString; Size, Wide: TSize; begin Text := 'width'; DC := GetDC(0);\n"
+        "GetTextExtentPoint32(DC, PAnsiChar(Text), Length(Text), Size); Windows.GetTextExtentPoint32(DC, PChar(string(Text)), Length(Text), Wide);\n"
+        "OutputDebugString(PAnsiChar(Text)); OutputDebugString(PChar(string(PAnsiChar(Text)))); ReleaseDC(0, DC); if (Size.cx = Wide.cx) and (Size.cx > 0) then Halt(42); end."}), f'--out={WORK / "ansi-calls-out"}')
+    text = (WORK / 'ansi-calls-out/Ansi.fpr').read_text('utf-8-sig')
+    check(text.count('GetTextExtentPoint32A(') == 1 and text.count('OutputDebugStringA(') == 1, 'ANSI text: the A function', text)
+    code, result = lumi('build', WORK / 'ansi-calls-out')
+    check(code == 0, 'ANSI text: the program builds', (result['diagnostics'], text))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'ansi-calls-out').rglob('Ansi.exe'))], timeout=30).returncode == 42, 'ANSI text: measured as the wide one is')
+
+
+# a menu's items are no components: looked for there they are not found, and the project still builds
+@side_by_side
+def menu_component_checks():
+    code, result = lumi('migrate', source('menu-parts', {
+        'Parts.dpr': "program Parts; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm', "  object Bar: TMainMenu\n    object One: TMenuItem\n      Caption = 'One'\n    end\n  end\n"),
+        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Menus; type TMainForm = class(TForm) Bar: TMainMenu; One: TMenuItem; public function Value: Integer; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                    'function TMainForm.Value: Integer; var I: Integer; Item: TMenuItem; begin Result := 42; for I := 0 to ComponentCount - 1 do begin\n'
+                    'if Components[I] is TMenuItem then Result := 1; if Self.Components[I] is TMenuItem then Result := 2; if ((Self as TForm).Components[I]) is TMenuItem then Result := 3;\n'
+                    "if Components[I].Name = 'One' then begin Item := ((Self as TForm).Components[I]) as TMenuItem; Item.Caption := (Components[I] as TMenuItem).Caption; end; end; end; end.\n"}), f'--out={WORK / "menu-parts-out"}')
+    unit = (WORK / 'menu-parts-out/Main.pas').read_text('utf-8-sig')
+    check([note['subject'] for note in result['migrate']['notes'] if note['grade'] == 'todo'] == ['Components'], 'menu items as components: told once', (result['migrate'], unit))
+    code, result = lumi('build', WORK / 'menu-parts-out')
+    check(code == 0, 'menu items as components: the project builds', (result['diagnostics'], unit))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'menu-parts-out').rglob('Parts.exe'))], timeout=30).returncode == 42, 'menu items as components: none is found there')
+
+
+# a client data set, its provider and the query on one form: the data set in memory reads from the query and saves with it
+@side_by_side
+def client_data_checks():
+    code, result = lumi('migrate', source('client-data', {
+        'Goods.dpr': "program Goods; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm', "  object Base: TFDConnection\n  end\n  object Rows: TFDQuery\n    Connection = Base\n    SQL.Strings = (\n      'select id, name from goods where id > :low')\n  end\n"
+                                     "  object Prov: TDataSetProvider\n    DataSet = Rows\n    Left = 8\n  end\n  object Table: TClientDataSet\n    Aggregates = <>\n    Params = <>\n    ProviderName = 'Prov'\n  end\n"),
+        'Main.pas': 'unit Main;\ninterface\nuses Classes, Controls, Forms, DB, DBClient, Provider, FireDAC.Comp.Client;\ntype\n  TMainForm = class(TForm)\n    Base: TFDConnection;\n    Rows: TFDQuery;\n    Prov: TDataSetProvider;\n    Table: TClientDataSet;\n'
+                    '  public\n    procedure Prepare;\n    function Value: Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\nprocedure TMainForm.Prepare;\nbegin\n  Tag := 1;\nend;\n'
+                    "function TMainForm.Value: Integer;\nbegin\n  Prepare;\n  Table.Params.ParamByName('low').AsInteger := 1;\n  Table.Open;\n  if Table.RecordCount <> 1 then Exit(1);\n  Table.Edit;\n  Table.FieldByName('name').AsString := 'new';\n  Table.Post;\n"
+                    "  if Table.ApplyUpdates(0) <> 0 then Exit(2);\n  MainForm.Table.Close;\n  if Tag = 1 then MainForm.Table.Active := True else Exit(3);\n  if Table.FieldByName('name').AsString = 'new' then Result := 42 else Result := 4;\nend;\nend.\n"}),
+        f'--out={WORK / "client-data-out"}')
+    written = (WORK / 'client-data-out/Main.form').read_text('utf-8-sig')
+    unit = (WORK / 'client-data-out/Main.pas').read_text('utf-8-sig')
+    check('UpdateDataSet = Rows' in written and 'Prov' not in written, 'client data set: the query behind the provider is its own', written)
+    told = {(note['component'], note['subject']) for note in result['migrate']['notes'] if note['grade'] == 'todo'}
+    check(told == {('Rows', 'TFDQuery')}, 'client data set: the table to save to is left to do', (told, unit))
+    # a data base in memory stands for the server
+    (WORK / 'client-data-out/Main.pas').write_text(unit.replace('Tag := 1;', "Tag := 1; Base.Driver := dbSQLite; Base.DatabaseName := ':memory:'; Base.Pooling.Enabled := False;\n"
+        "  for var Text in ['create table goods (id integer primary key, name varchar(20))', 'insert into goods values (1, ''one'')', 'insert into goods values (2, ''two'')'] do\n"
+        "  begin\n    var Command := autofree TQuery.Create(nil);\n    Command.Database := Base;\n    Command.SQL.Text := Text;\n    Command.ExecSQL;\n  end;\n  Rows.TableName := 'goods';\n  Rows.KeyFields := 'id';", 1), 'utf-8')
+    code, result = lumi('build', WORK / 'client-data-out')
+    check(code == 0, 'client data set: the project builds', (result['diagnostics'], unit))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'client-data-out').rglob('Goods.exe'))], timeout=30, env={**os.environ, 'PATH': str(ROOT / 'bin') + os.pathsep + os.environ['PATH']}).returncode == 42, 'client data set: a change is saved and read again')
+
+
 # DataSnap is told, not converted; a client data set of the same program is
 @side_by_side
 def datasnap_checks():
@@ -1164,7 +1292,7 @@ def case_checks():
     check(len(cases) >= 9, 'the cases: found', sorted(cases))
     check(not [name for name in cases if not re.search(re.escape(name) + r'[,;]', listed)], 'the cases: each is named in Migrate.Cases', sorted(cases))
     orders = [found for text in texts.values() for found in re.findall(r'^  (Register\w+\((?:\w+, )?\d+), \w+\.Create\)', text, re.M)]
-    check(len(orders) == len(cases) and len(set(orders)) == len(orders), 'the cases: an order of its own for each', sorted(orders))
+    check(len(orders) >= len(cases) and len(set(orders)) == len(orders), 'the cases: an order of its own for each', sorted(orders))
 
 
 # a program's icon: the file its settings name, the one in its .res, the one a new project gets; a console program has none
