@@ -12,7 +12,6 @@ uses
   System.Classes,
   fpcunit,
   testregistry,
-  System.RegExExt,
   Net.SocketAPI,
   Net.HttpParams,
   Net.HttpClient,
@@ -22,19 +21,6 @@ uses
 {$ENDREGION}
 
 type
-  { TRegExExt: a search from a new object finds what is there }
-  TRegExExtTests = class(TTestCase)
-  published
-    procedure Match_FindsTheFirst;
-    procedure Match_StartPosition;
-    procedure Match_NextAndGroups;
-    procedure IsMatch_YesAndNo;
-    procedure Matches_All;
-    procedure Replace_TextAndEvaluator;
-    procedure Split_Pieces;
-    procedure Instance_IsUsedAgain;
-  end;
-
   { the name and the file name of a multipart/form-data part }
   TMultipartNameTests = class(TTestCase)
   strict private
@@ -134,118 +120,6 @@ var
 begin
   Cookie := TResponseCookie.Create(AData, AHost);
   AJar.SetCookie(AHost, '/', False, Cookie);
-end;
-
-{ TRegExExtTests }
-
-procedure TRegExExtTests.Match_FindsTheFirst;
-begin
-  var Found := TRegExExt.Match('one two three', '\bt(\w+)');
-  Chk.IsTrue(Found.Success, 'found');
-  Chk.AreEqual('two', Found.Value, 'the first one');
-  Chk.AreEqual(5, Found.Index, 'where, from 1');
-  Chk.AreEqual(3, Found.Length, 'how long');
-  Chk.AreEqual(2, Found.Groups.Count, 'the whole and one group');
-  Chk.AreEqual('wo', Found.Groups[1].Value, 'the group');
-
-  Found := TRegExExt.Match('one two three', 'four');
-  Chk.IsFalse(Found.Success, 'not there');
-  Chk.AreEqual('', Found.Value, 'nothing');
-end;
-
-procedure TRegExExtTests.Match_StartPosition;
-begin
-  var Found := TRegExExt.Match('one two three', '\bt(\w+)', 6);
-  Chk.IsTrue(Found.Success, 'found after the start');
-  Chk.AreEqual('three', Found.Value, 'the one after the start');
-  Chk.AreEqual(9, Found.Index, 'where');
-
-  Chk.IsFalse(TRegExExt.Match('ab', 'a', 2).Success, 'nothing after the start');
-  Chk.IsTrue(TRegExExt.Match('AB', 'b', [roIgnoreCase]).Success, 'case ignored');
-  Chk.IsFalse(TRegExExt.Match('AB', 'b', []).Success, 'case kept');
-end;
-
-procedure TRegExExtTests.Match_NextAndGroups;
-begin
-  var Found := TRegExExt.Match('a=1;b=2', '(?P<key>\w)=(\d)');
-  Chk.IsTrue(Found.Success, 'the first');
-  Chk.AreEqual('a', Found.Groups['key'].Value, 'a group by its name');
-  Chk.AreEqual('1', Found.Groups[2].Value, 'a group by its number');
-
-  Found := Found.NextMatch;
-  Chk.IsTrue(Found.Success, 'the second');
-  Chk.AreEqual('b=2', Found.Value, 'its text');
-  Chk.IsFalse(Found.NextMatch.Success, 'no third');
-end;
-
-procedure TRegExExtTests.IsMatch_YesAndNo;
-begin
-  Chk.IsTrue(TRegExExt.IsMatch('hello', 'l+'), 'there');
-  Chk.IsTrue(TRegExExt.IsMatch('HELLO', 'l+'), 'case is ignored when no options are given');
-  Chk.IsFalse(TRegExExt.IsMatch('HELLO', 'l+', []), 'case kept');
-  Chk.IsFalse(TRegExExt.IsMatch('hello', '^l'), 'not there');
-  Chk.IsTrue(TRegExExt.IsMatch('hello', 'l', 4), 'from a start position');
-  Chk.IsFalse(TRegExExt.IsMatch('hello', 'l', 5), 'nothing from a later one');
-  Chk.IsTrue(TRegExExt.IsMatch('', '^$'), 'empty text, empty match');
-end;
-
-procedure TRegExExtTests.Matches_All;
-begin
-  var Found := TRegExExt.Matches('a1b22c333', '\d+');
-  Chk.AreEqual(3, Found.Count, 'three numbers');
-  Chk.AreEqual('1', Found[0].Value, 'first');
-  Chk.AreEqual('22', Found[1].Value, 'second');
-  Chk.AreEqual('333', Found[2].Value, 'third');
-  Chk.AreEqual(0, TRegExExt.Matches('abc', '\d+').Count, 'none');
-end;
-
-procedure TRegExExtTests.Replace_TextAndEvaluator;
-begin
-  Chk.AreEqual('a-b-c', TRegExExt.Replace('a b c', '\s', '-'), 'all');
-  Chk.AreEqual('a-b c', TRegExExt.Replace('a b c', '\s', '-', 1), 'a count');
-  Chk.AreEqual('[a] [b]', TRegExExt.Replace('a b', '(\w)', '[$1]'), 'a group in the replacement');
-  Chk.AreEqual('abc', TRegExExt.Replace('abc', '\d', '-'), 'nothing to replace');
-  Chk.AreEqual('A b C',
-    TRegExExt.Replace('a b c', '[ac]',
-      function(const AMatch: TMatch): string
-      begin
-        Result := UpperCase(AMatch.Value);
-      end), 'an evaluator');
-end;
-
-procedure TRegExExtTests.Split_Pieces;
-begin
-  var Pieces := TRegExExt.Split('a, b,c', ',\s*');
-  Chk.AreEqual(3, Length(Pieces), 'three pieces');
-  Chk.AreEqual('a', Pieces[0], 'first');
-  Chk.AreEqual('b', Pieces[1], 'second');
-  Chk.AreEqual('c', Pieces[2], 'third');
-
-  Pieces := TRegExExt.Split('abc', ',');
-  Chk.AreEqual(1, Length(Pieces), 'no separator: the whole');
-  Chk.AreEqual('abc', Pieces[0], 'the whole text');
-end;
-
-procedure TRegExExtTests.Instance_IsUsedAgain;
-var
-  Expression: IRegEx;
-begin
-  Expression := TRegExExt.Create('^/item/(?P<id>\d+)$');
-  Expression.Subject := '/item/42';
-  Chk.IsTrue(Expression.Match, 'the first subject');
-  Chk.AreEqual('42', Expression.Groups[Expression.GetGroupIndex('id')], 'its group');
-
-  Expression.Subject := '/item/x';
-  Chk.IsFalse(Expression.Match, 'a subject that does not match');
-
-  Expression.Subject := '/item/7';
-  Chk.IsTrue(Expression.Match, 'a match after a miss');
-  Chk.IsTrue(Expression.Match, 'the same search again starts over');
-  Chk.AreEqual('7', Expression.Groups[1], 'its group');
-
-  Expression.Pattern := '^/other$';
-  Expression.Subject := '/other';
-  Chk.IsTrue(Expression.Match, 'another pattern');
 end;
 
 { TMultipartNameTests }
@@ -658,7 +532,6 @@ begin
 end;
 
 initialization
-  RegisterTest(TRegExExtTests);
   RegisterTest(TMultipartNameTests);
   RegisterTest(TSetCookieTests);
   RegisterTest(TRegExRouteTests);

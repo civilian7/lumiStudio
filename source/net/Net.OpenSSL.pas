@@ -47,7 +47,7 @@ uses
   Winapi.Windows,
 
   System.SysUtils,
-  System.IOUtilsExt;
+  System.IOUtils;
 
 const
   LIBSSL_NAME =
@@ -1273,7 +1273,7 @@ end;
 class procedure TSSLTools.SetCertificateFile(AContext: PSSL_CTX;
   const ACertFile: string);
 begin
-  SetCertificate(AContext, TFileUtils.ReadAllBytes(ACertFile));
+  SetCertificate(AContext, TFile.ReadAllBytes(ACertFile));
 end;
 
 class procedure TSSLTools.SetPrivateKey(AContext: PSSL_CTX; APKeyBuf: Pointer;
@@ -1341,7 +1341,7 @@ end;
 class procedure TSSLTools.SetPrivateKeyFile(AContext: PSSL_CTX;
   const APKeyFile: string);
 begin
-  SetPrivateKey(AContext, TFileUtils.ReadAllBytes(APKeyFile));
+  SetPrivateKey(AContext, TFile.ReadAllBytes(APKeyFile));
 end;
 
 class procedure TSSLTools.SslInit;

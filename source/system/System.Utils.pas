@@ -987,14 +987,20 @@ end;
 
 {$REGION 'TUtils'}
 
-class function TUtils.GetGUID: string;
-var
-  LGuid: TGUID;
+const
+  HexDigits: array[0..15] of Char = '0123456789abcdef';
+
+// an offset equal to the length is valid, so that an empty tail can be asked for
+procedure CheckByteRange(const ALength, AOffset, ACount: Integer);
 begin
-  CreateGUID(LGuid);
-  Result := Format('%.8x%.4x%.4x%.2x%.2x%.2x%.2x%.2x%.2x%.2x%.2x',
-    [LGuid.D1, LGuid.D2, LGuid.D3, LGuid.D4[0], LGuid.D4[1], LGuid.D4[2], LGuid.D4[3],
-    LGuid.D4[4], LGuid.D4[5], LGuid.D4[6], LGuid.D4[7]]);
+  if (AOffset < 0) or (AOffset > ALength) or (ACount > ALength - AOffset) then
+    raise ERangeError.CreateFmt('Offset %d, count %d is outside of %d bytes', [AOffset, ACount, ALength]);
+end;
+
+class function TUtils.GetGUID: string;
+begin
+  var NewId := TGUID.NewGuid;
+  Result := GUIDToString(NewId).Replace('{', '').Replace('}', '').Replace('-', '').ToUpper;
 end;
 
 // 주의: System.Crypt.TCrypt.RandomBytes 와 같은 OS CSPRNG 를 직접 부른다. 난수 한 줄 때문에 System.Crypt 를 물면
@@ -1061,44 +1067,31 @@ begin
 end;
 
 class procedure TUtils.BinToHex(ABinBuf: Pointer; ABufSize: Integer; AText: PChar);
-const
-  XD: array[0..15] of Char = (
-    '0', '1', '2', '3', '4', '5', '6', '7',
-    '8', '9', 'a', 'b', 'c', 'd', 'e', 'f');
-var
-  I: Integer;
-  PBuffer: PByte;
-  PText: PChar;
 begin
-  PBuffer := ABinBuf;
-  PText := AText;
-  for I := 0 to ABufSize - 1 do
+  var Source := PByte(ABinBuf);
+  for var I := 0 to ABufSize - 1 do
   begin
-    PText[0] := XD[(PBuffer[I] shr 4) and $0f];
-    PText[1] := XD[PBuffer[I] and $0f];
-    Inc(PText, 2);
+    AText[I * 2] := HexDigits[Source[I] shr 4];
+    AText[I * 2 + 1] := HexDigits[Source[I] and $0F];
   end;
 end;
 
 class function TUtils.BinToHex(ABinBuf: Pointer; ABufSize: Integer): string;
 begin
+  if ABufSize <= 0 then
+    Exit('');
+
   SetLength(Result, ABufSize * 2);
   BinToHex(ABinBuf, ABufSize, PChar(Result));
 end;
 
 class function TUtils.BytesToHex(const ABytes: TBytes; AOffset, ACount: Integer): string;
 begin
+  CheckByteRange(Length(ABytes), AOffset, ACount);
   if ACount <= 0 then
-  begin
-    Exit('');
-  end;
-
-  if (AOffset < 0) or (ACount > Length(ABytes) - AOffset) then
-  begin
-    raise ERangeError.CreateFmt('TUtils.BytesToHex: %d + %d > %d', [AOffset, ACount, Length(ABytes)]);
-  end;
-
-  Result := BinToHex(@ABytes[AOffset], ACount);
+    Result := ''
+  else
+    Result := BinToHex(@ABytes[AOffset], ACount);
 end;
 
 class function TUtils.BytesToHex(const ABytes: TBytes): string;
@@ -1108,119 +1101,131 @@ end;
 
 class function TUtils.HexCharToByte(const AHexChar: Char; out AByte: Byte): Boolean;
 begin
-  case Ord(AHexChar) of
-    Ord('0')..Ord('9'):
-      begin
-        AByte := (Ord(AHexChar)) and 15;
-        Result := True;
-      end;
-    Ord('A')..Ord('F'), Ord('a')..Ord('f'):
-      begin
-        AByte := (Ord(AHexChar) + 9) and 15;
-        Result := True;
-      end;
+  Result := True;
+  case AHexChar of
+    '0'..'9': AByte := Ord(AHexChar) - Ord('0');
+    'a'..'f': AByte := Ord(AHexChar) - Ord('a') + 10;
+    'A'..'F': AByte := Ord(AHexChar) - Ord('A') + 10;
   else
+    AByte := 0;
     Result := False;
   end;
 end;
 
 class function TUtils.IsUTF8(const ABuf: Pointer; const ABufSize: Integer): Boolean;
 begin
-  { 주의: 판정은 TEncodingDetector.IsValidUtf8 한 곳에 둔다 — 여기 따로 둔 느슨한 판정은 C0·C1 선두·과잉 길이·서러게이트·
-    5~6바이트 열을 UTF-8 로 받아, CP949 글이 UTF-8 로 잘못 읽혀 깨졌다. }
-  if (ABuf = nil) or (ABufSize <= 0) then
+  var Source := PByte(ABuf);
+  var Position := 0;
+  while Position < ABufSize do
   begin
-    Exit(True);
-  end;
+    var Lead := Source[Position];
+    var TailCount := 0;
+    // bounds of the first tail byte exclude overlong forms, surrogates and values above U+10FFFF
+    var Lowest: Byte := $80;
+    var Highest: Byte := $BF;
 
-  var LBytes: TBytes;
-  SetLength(LBytes, ABufSize);
-  Move(ABuf^, LBytes[0], ABufSize);
-  Result := TEncodingDetector.IsValidUtf8(LBytes);
-end;
+    case Lead of
+      $00..$7F: TailCount := 0;
+      $C2..$DF: TailCount := 1;
+      $E0..$EF:
+        begin
+          TailCount := 2;
+          if Lead = $E0 then
+            Lowest := $A0
+          else if Lead = $ED then
+            Highest := $9F;
+        end;
+      $F0..$F4:
+        begin
+          TailCount := 3;
+          if Lead = $F0 then
+            Lowest := $90
+          else if Lead = $F4 then
+            Highest := $8F;
+        end;
+    else
+      Exit(False);
+    end;
 
-class function TUtils.GetBufEncoding(const ABuf: Pointer; const ABufSize: Integer;
-  var AEncoding: TEncoding; const ADefaultEncoding: TEncoding): Integer;
-
-  function ContainsPreamble(const APreamble: TBytes; out APreambleSize: Integer): Boolean;
-  begin
-    APreambleSize := 0;
-    if (Length(APreamble) <= 0) or (ABufSize < Length(APreamble)) then
+    if TailCount >= ABufSize - Position then
       Exit(False);
 
-    Result := CompareMem(ABuf, @APreamble[0], Length(APreamble));
+    for var I := 1 to TailCount do
+    begin
+      var Tail := Source[Position + I];
+      if (Tail < Lowest) or (Tail > Highest) then
+        Exit(False);
 
-    if Result then
-      APreambleSize := Length(APreamble);
+      Lowest := $80;
+      Highest := $BF;
+    end;
+
+    Inc(Position, TailCount + 1);
+  end;
+
+  Result := True;
+end;
+
+class function TUtils.GetBufEncoding(const ABuf: Pointer; const ABufSize: Integer; var AEncoding: TEncoding;
+  const ADefaultEncoding: TEncoding): Integer;
+
+  function StartsWith(const APreamble: TBytes): Boolean;
+  begin
+    var PreambleLength := Length(APreamble);
+    Result := (PreambleLength > 0) and (PreambleLength <= ABufSize)
+      and CompareMem(ABuf, @APreamble[0], PreambleLength);
   end;
 
 begin
   Result := 0;
-
-  if (AEncoding = nil) then
+  if AEncoding = nil then
   begin
-    if ContainsPreamble(TEncoding.UTF8.GetPreamble, Result) then
+    if StartsWith(TEncoding.UTF8.GetPreamble) then
       AEncoding := TEncoding.UTF8
-    else
-    if ContainsPreamble(TEncoding.Unicode.GetPreamble, Result) then
+    else if StartsWith(TEncoding.Unicode.GetPreamble) then
       AEncoding := TEncoding.Unicode
-    else
-    if ContainsPreamble(TEncoding.BigEndianUnicode.GetPreamble, Result) then
+    else if StartsWith(TEncoding.BigEndianUnicode.GetPreamble) then
       AEncoding := TEncoding.BigEndianUnicode
     else
-    if IsUTF8(ABuf, ABufSize) then
-      AEncoding := TEncoding.UTF8
-    else
     begin
-      if (ADefaultEncoding <> nil) then
-        AEncoding := ADefaultEncoding
+      if IsUTF8(ABuf, ABufSize) then
+        AEncoding := TEncoding.UTF8
       else
-        AEncoding := TEncoding.Default;
-      ContainsPreamble(AEncoding.GetPreamble, Result);
+        AEncoding := ADefaultEncoding;
+
+      Exit;
     end;
-  end
-  else
-  begin
-    ContainsPreamble(AEncoding.GetPreamble, Result);
   end;
+
+  // only the preamble of the encoding in use is skipped
+  var Preamble := AEncoding.GetPreamble;
+  if StartsWith(Preamble) then
+    Result := Length(Preamble);
 end;
 
 class function TUtils.GetString(const AStrBuf: PByte; ABufSize: Integer; const AEncoding: TEncoding): string;
-var
-  LEncoding: TEncoding;
-  LBomLen: Integer;
 begin
   if (AStrBuf = nil) or (ABufSize <= 0) then
     Exit('');
 
-  LEncoding := AEncoding;
-  LBomLen := TUtils.GetBufEncoding(AStrBuf, ABufSize, LEncoding, TEncoding.Default);
-
-  { TEncoding.GetString 은 PByte 오버로드가 없으므로 TBytes 로 복사 후 디코드.
-    POINTERMATH 비의존(NativeUInt 캐스트). }
-  var LLen := ABufSize - LBomLen;
-  if LLen <= 0 then
+  var Encoding := AEncoding;
+  var BomLength := GetBufEncoding(AStrBuf, ABufSize, Encoding, TEncoding.Default);
+  if BomLength >= ABufSize then
     Exit('');
 
-  var LBytes: TBytes;
-  SetLength(LBytes, LLen);
-  Move(PByte(NativeUInt(AStrBuf) + NativeUInt(LBomLen))^, LBytes[0], LLen);
-  Result := LEncoding.GetString(LBytes);
+  var Content: TBytes;
+  SetLength(Content, ABufSize - BomLength);
+  Move(AStrBuf[BomLength], Content[0], Length(Content));
+  Result := Encoding.GetString(Content);
 end;
 
 class function TUtils.GetString(const AStrBytes: TBytes; AIndex, ACount: Integer; const AEncoding: TEncoding): string;
 begin
-  if (AStrBytes = nil) or (ACount <= 0) then
-  begin
-    Exit('');
-  end;
-
-  if (AIndex < 0) or (ACount > Length(AStrBytes) - AIndex) then
-  begin
-    raise ERangeError.CreateFmt('TUtils.GetString: %d + %d > %d', [AIndex, ACount, Length(AStrBytes)]);
-  end;
-
-  Result := GetString(PByte(NativeUInt(PByte(AStrBytes)) + NativeUInt(AIndex)), ACount, AEncoding);
+  CheckByteRange(Length(AStrBytes), AIndex, ACount);
+  if ACount <= 0 then
+    Result := ''
+  else
+    Result := GetString(PByte(@AStrBytes[AIndex]), ACount, AEncoding);
 end;
 
 class function TUtils.GetString(const AStrBytes: TBytes; const AEncoding: TEncoding): string;
@@ -1229,29 +1234,21 @@ begin
 end;
 
 class function TUtils.GetString(const AStrStream: TStream; const AEncoding: TEncoding): string;
-var
-  LBuf: TBytes;
-  LBufSize: Integer;
-  P: PByte;
 begin
-  if (AStrStream = nil) or (AStrStream.Size <= 0) then
-    Exit('');
+  var StreamSize := AStrStream.Size;
+  if StreamSize > MaxInt then
+    raise ERangeError.CreateFmt('Stream of %d bytes is too large for a string', [StreamSize]);
 
-  if (AStrStream is TCustomMemoryStream) then
-  begin
-    P := (AStrStream as TCustomMemoryStream).Memory;
-    LBufSize := AStrStream.Size;
-  end
-  else
-  begin
-    AStrStream.Position := 0;
-    LBufSize := AStrStream.Size;
-    SetLength(LBuf, LBufSize);
-    AStrStream.ReadBuffer(LBuf, LBufSize);
-    P := Pointer(LBuf);
-  end;
+  if AStrStream is TCustomMemoryStream then
+    Exit(GetString(PByte(TCustomMemoryStream(AStrStream).Memory), Integer(StreamSize), AEncoding));
 
-  Result := GetString(P, LBufSize, AEncoding);
+  var Content: TBytes;
+  SetLength(Content, StreamSize);
+  AStrStream.Position := 0;
+  if StreamSize > 0 then
+    AStrStream.ReadBuffer(Content[0], Length(Content));
+
+  Result := GetString(Content, AEncoding);
 end;
 
 {$ENDREGION}

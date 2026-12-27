@@ -72,6 +72,7 @@ type
     procedure Date_Format;
     procedure Date_ParseThreeForms;
     procedure Date_ParseBadIsZero;
+    procedure Date_ParseAsctime;
     procedure Mime_ByExtension;
     procedure Status_KnownAndUnknown;
     procedure Html_EscapeAndBack;
@@ -415,7 +416,7 @@ begin
   var Cookie := ConfParseSetCookie('sid=abc; Path=/app; Domain=example.com; Max-Age=60; HttpOnly; Secure', 'host.test');
   Chk.AreEqual('sid', Cookie.Name, 'name');
   Chk.AreEqual('abc', Cookie.Value, 'value');
-  Chk.AreEqual('/app/', Cookie.Path, 'a path is given a slash at its end');
+  Chk.AreEqual(if kbCookiePathGetsSlash in ConfKnownBugs then '/app/' else '/app', Cookie.Path, 'the path as written');
   Chk.AreEqual('example.com', Cookie.Domain, 'domain');
   Chk.AreEqual(60, Cookie.MaxAge, 'max-age');
   Chk.IsTrue(Cookie.HttpOnly, 'HttpOnly');
@@ -501,9 +502,11 @@ procedure TConfDateMimeStatusTests.Date_ParseThreeForms;
 begin
   var Expected := EncodeDateTime(1994, 11, 6, 8, 49, 37, 0);
   Chk.AreEqual(Expected, ConfParseHttpDate('Sun, 06 Nov 1994 08:49:37 GMT'), 0.000001, 'IMF-fixdate');
-  { current behaviour: the two-digit-year forms are read by position and taken as 20xx }
-  Chk.AreEqual(EncodeDateTime(2094, 11, 6, 8, 49, 37, 0), ConfParseHttpDate('Sun, 06-Nov-94 08:49:37 GMT'), 0.000001,
-    'a two-digit year with dashes is 20xx');
+  { RFC 9110 5.6.7: a two-digit year more than 50 years ahead is one of the last century }
+  if kbTwoDigitYearIs20xx in ConfKnownBugs then
+    Expected := EncodeDateTime(2094, 11, 6, 8, 49, 37, 0);
+  Chk.AreEqual(if kbFullDayNameNotRead in ConfKnownBugs then 0.0 else Expected, ConfParseHttpDate('Sunday, 06-Nov-94 08:49:37 GMT'), 0.000001, 'RFC 850: the full name of the day');
+  Chk.AreEqual(Expected, ConfParseHttpDate('Sun, 06-Nov-94 08:49:37 GMT'), 0.000001, 'the short name with dashes (cookies)');
   Chk.AreEqual(EncodeDateTime(2024, 7, 30, 10, 10, 35, 0), ConfParseHttpDate('Tue, 30 Jul 24 10:10:35 GMT'), 0.000001,
     'a two-digit year with spaces');
 end;
@@ -514,8 +517,17 @@ begin
   Chk.AreEqual(0.0, ConfParseHttpDate('yesterday'), 0.0, 'not a date');
   Chk.AreEqual(0.0, ConfParseHttpDate('Sun, 32 Nov 1994 08:49:37 GMT'), 0.0, 'day 32');
   Chk.AreEqual(0.0, ConfParseHttpDate('Sun, 06 Xxx 1994 08:49:37 GMT'), 0.0, 'no such month');
-  { current behaviour: asctime (the third form of RFC 9110 5.6.7) is not read }
-  Chk.AreEqual(0.0, ConfParseHttpDate('Sun Nov  6 08:49:37 1994'), 0.0, 'asctime is not read');
+end;
+
+procedure TConfDateMimeStatusTests.Date_ParseAsctime;
+begin
+  if kbAsctimeNotRead in ConfKnownBugs then
+  begin
+    Chk.AreEqual(0.0, ConfParseHttpDate('Sun Nov  6 08:49:37 1994'), 0.0, 'not read');
+    Exit;
+  end;
+  Chk.AreEqual(EncodeDateTime(1994, 11, 6, 8, 49, 37, 0), ConfParseHttpDate('Sun Nov  6 08:49:37 1994'), 0.000001, 'one digit');
+  Chk.AreEqual(EncodeDateTime(1994, 11, 16, 8, 49, 37, 0), ConfParseHttpDate('Wed Nov 16 08:49:37 1994'), 0.000001, 'two digits');
 end;
 
 procedure TConfDateMimeStatusTests.Mime_ByExtension;

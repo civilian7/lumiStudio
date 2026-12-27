@@ -15,9 +15,8 @@ uses
   System.SysUtils,
   System.DateUtils,
 
-  System.DateUtilsExt,
   System.Utils,
-  System.IOUtilsExt;
+  System.IOUtils;
 
 type
   /// <summary>HTTP 상태 코드와 표준 문구 한 쌍.</summary>
@@ -1818,7 +1817,19 @@ end;
 class function THttpUtils.CombinePath(const APath1,
   APath2: string; const APathDelim: Char): string;
 begin
-  Result := TPathUtils.Combine(APath1, APath2, APathDelim);
+  { the second part is never taken as an absolute path: it may come from a request }
+  if APath1 = '' then
+    Exit(APath2);
+  if APath2 = '' then
+    Exit(APath1);
+
+  var Tail := APath2;
+  if APath1.EndsWith(APathDelim) and Tail.StartsWith(APathDelim) then
+    Delete(Tail, 1, 1);
+  if APath1.EndsWith(APathDelim) or Tail.StartsWith(APathDelim) then
+    Result := APath1 + Tail
+  else
+    Result := APath1 + APathDelim + Tail;
 end;
 
 class function THttpUtils.CreateUrl(const AProtocol, AHost: string;
@@ -1984,8 +1995,13 @@ end;
 
 class function THttpUtils.RFC1123_DateToStr(const ADate: TDateTime): string;
 begin
-  // Fri, 30 Jul 2024 10:10:35 GMT
-  Result := ADate.ToRFC1123(True);
+  { the names are English whatever the locale }
+  var Year, Month, Day, Hour, Minute, Second, Millisecond: Word;
+  DecodeDate(ADate, Year, Month, Day);
+  DecodeTime(ADate, Hour, Minute, Second, Millisecond);
+  Result := Format('%s, %.2d %s %.4d %.2d:%.2d:%.2d GMT', [
+    Copy('SunMonTueWedThuFriSat', DayOfWeek(ADate) * 3 - 2, 3), Day,
+    Copy('JanFebMarAprMayJunJulAugSepOctNovDec', Month * 3 - 2, 3), Year, Hour, Minute, Second]);
 end;
 
 class function THttpUtils.RFC1123_StrToDate(const ADateStr: string) : TDateTime;

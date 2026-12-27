@@ -9,8 +9,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils,
-  System.ArrayUtils;
+  System.SysUtils;
 {$ENDREGION}
 
 resourcestring
@@ -47,8 +46,6 @@ type
   public
     constructor Create(ACapacity: Integer = 0);
 
-    /// <summary>저장된 전체 바이트를 복사해 스냅샷 스팬을 반환한다.</summary>
-    function  AsSpan: TSpan<Byte>;
     /// <summary>저장 길이와 읽기 커서를 0 으로 되돌린다. 할당된 공간은 유지한다.</summary>
     procedure Clear;
     /// <summary>현재 커서에서 부호 없는 8비트 정수를 읽고 커서를 1바이트 전진시킨다.</summary>
@@ -78,8 +75,6 @@ type
     function  ToBytes: TBytes;
     /// <summary>배열의 바이트를 버퍼 끝에 덧붙인다.</summary>
     procedure WriteBytes(const ABytes: TBytes);
-    /// <summary>스팬의 바이트를 복사해 버퍼 끝에 덧붙인다.</summary>
-    procedure WriteSpan(const ASpan: TSpan<Byte>);
     /// <summary>부호 없는 8비트 정수를 1바이트로 버퍼 끝에 덧붙인다.</summary>
     procedure WriteU8(AValue: Byte);
     /// <summary>부호 없는 16비트 정수를 지정한 바이트 순서로 버퍼 끝에 덧붙인다.</summary>
@@ -283,11 +278,6 @@ begin
     WriteRaw(ABytes[0], System.Length(ABytes));
 end;
 
-procedure TByteBuffer.WriteSpan(const ASpan: TSpan<Byte>);
-begin
-  WriteBytes(ASpan.ToArray);
-end;
-
 procedure TByteBuffer.WriteU8(AValue: Byte);
 begin
   WriteRaw(AValue, 1);
@@ -426,12 +416,6 @@ begin
   SetLength(Result, FLength);
   if FLength > 0 then
     Move(FBytes[0], Result[0], FLength);
-end;
-
-function TByteBuffer.AsSpan: TSpan<Byte>;
-begin
-  // 스냅샷 복사 — 버퍼 후속 변경/성장과 분리된 안전한 뷰(라이브 뷰 아님, 설계상 안전 우선)
-  Result := TSpan<Byte>.Create(ToBytes);
 end;
 
 procedure TByteBuffer.Clear;

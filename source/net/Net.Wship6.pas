@@ -1,4 +1,8 @@
-﻿unit Net.Wship6;
+﻿{ This file is part of the Indy (Internet Direct) project, and is offered under the dual-licensing agreement described
+  on the Indy website (http://www.indyproject.org/).
+  Copyright: (c) 1993-2005, Chad Z. Hower and the Indy Pit Crew. All rights reserved.
+  It came by way of Delphi-Cross-Socket and was changed since: source\net\LICENSE.md }
+unit Net.Wship6;
 
 interface
 

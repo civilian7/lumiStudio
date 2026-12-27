@@ -10,7 +10,7 @@ uses
 
   Net.HttpUtils,
   System.Utils,
-  System.IOUtilsExt;
+  System.IOUtils;
 
 /// <summary>ARealPath 디렉터리의 내용을 HTML 목록으로 만든다. ARequestPath 는 링크의 기준 URL 경로, AHome 은 Home 링크가 가리키는 경로다.</summary>
 function BuildDirList(const ARealPath, ARequestPath, AHome: string): string;
@@ -182,7 +182,7 @@ begin
 
   DirList := TList<THttpFileEntry>.Create;
   FileList := TList<THttpFileEntry>.Create;
-  Status := FindFirst(TPathUtils.Combine(ARealPath, '*.*'), faAnyFile, F);
+  Status := FindFirst(IncludeTrailingPathDelimiter(ARealPath) + '*.*', faAnyFile, F);
   while Status = 0 do
   begin
     if (F.Name <> '.') and (F.Name <> '..') then

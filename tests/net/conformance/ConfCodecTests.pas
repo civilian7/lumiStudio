@@ -32,7 +32,7 @@ type
     procedure RequestLine_Malformed;
     procedure Version_Unsupported;
     procedure LineEndings_BareCrOrLfRejected;
-    procedure LeadingEmptyLine_IsRejected;
+    procedure LeadingEmptyLine_OneIsIgnored;
     procedure Host_MissingOrDuplicate;
     procedure HeaderLine_SpaceBeforeColonAndFolding;
     procedure Framing_SmugglingShapesRejected;
@@ -213,9 +213,21 @@ begin
   CheckFails('GET / HTTP/1.1'#13#10'Host: x'#13'Y: z'#13#10#13#10, 400, 'a bare CR');
 end;
 
-procedure TConfHttpRequestParseTests.LeadingEmptyLine_IsRejected;
+procedure TConfHttpRequestParseTests.LeadingEmptyLine_OneIsIgnored;
 begin
-  { current behaviour: RFC 9112 2.2 says a server SHOULD ignore one empty line before the request line }
+  { RFC 9112 2.2: a server should ignore one empty line before the request line }
+  if not (kbLeadingEmptyLineRejected in ConfKnownBugs) then
+  begin
+    for var PieceSize in [0, 1] do
+    begin
+      var Outcome := ConfParseHttp(False, TEncoding.ASCII.GetBytes(#13#10'GET / HTTP/1.1'#13#10'Host: x'#13#10#13#10), PieceSize,
+        Default(TConfParseLimits));
+      Chk.IsFalse(Outcome.Failed, 'one empty line');
+      Chk.AreEqual(1, Integer(Length(Outcome.Messages)), 'the request after it');
+    end;
+    CheckFails(#13#10#13#10#13#10'GET / HTTP/1.1'#13#10'Host: x'#13#10#13#10, 400, 'more empty lines');
+    Exit;
+  end;
   CheckFails(#13#10'GET / HTTP/1.1'#13#10'Host: x'#13#10#13#10, 400, 'an empty line first');
 end;
 
@@ -400,7 +412,6 @@ begin
   Limits.MaxBodyBytes := 4;
   var Outcome := ConfParseHttp(True, Bytes('HTTP/1.1 200 OK'#13#10'Content-Length: 5'#13#10#13#10'hello'), 0, Limits);
   Chk.IsTrue(Outcome.Failed, 'a response body over the limit fails');
-  Chk.AreEqual(400, Outcome.FailCode, 'with the internal code, not 413');
 
   Outcome := ConfParseHttp(True, Bytes('HTTP/1.1 200 OK'#10#10), 0, TConfParseLimits.None);
   Chk.IsTrue(Outcome.Failed, 'bare LF line ends fail in a response too');

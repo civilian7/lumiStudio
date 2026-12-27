@@ -24,10 +24,8 @@ uses
 
   Net.HttpUtils,
 
-  System.IOUtilsExt,
-  System.DateUtilsExt,
+  System.IOUtils,
   System.SyncObjsExt,
-  System.ArrayUtils,
   System.Utils;
 
 type
@@ -2238,7 +2236,7 @@ begin
   if ASource.FValueOwned then
   begin
     if (FFilePath <> '') then
-      FValue := TFileUtils.OpenRead(FFilePath)
+      FValue := TBufferedFileStream.Create(FFilePath, fmOpenRead or fmShareDenyNone)
     else
     begin
       FValue := TBytesStream.Create;
@@ -2357,7 +2355,7 @@ function THttpMultiPartFormData.AddFile(const AFieldName, AFileName: string): TF
 begin
   Result := AddFile(AFieldName,
     ExtractFileName(AFileName),
-    TFileUtils.OpenRead(AFileName),
+    TBufferedFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone),
     True);
   Result.FFilePath := AFileName;
 end;
@@ -2452,8 +2450,8 @@ begin
       // 삭제 전에 스트림 핸들을 먼저 닫아야 파일 잠금이 해제됨
       LField.FreeValue;
 
-      if (LField.FIsTempFile or TFileUtils.Exists(LField.FilePath)) then
-        TFileUtils.Delete(LField.FilePath);
+      if (LField.FIsTempFile or FileExists(LField.FilePath)) then
+        System.SysUtils.DeleteFile(LField.FilePath);
     end;
   end;
 
@@ -2577,7 +2575,7 @@ begin
     FFirstBoundaryBytes := TEncoding.ANSI.GetBytes('--' + FBoundary);
 
     // 두 번째 이후의 데이터 블록은 Boundary 앞에 항상 #13#10이 있습니다
-    FBoundaryBytes := TArrayUtils<Byte>.Concat([13, 10], FFirstBoundaryBytes);
+    FBoundaryBytes := TArrayHelper<Byte>.Concat([[13, 10], FFirstBoundaryBytes]);
 
     // 서문 안에서 첫 경계를 찾을 때 쓰는 KMP 실패 함수 — 경계가 '-' 로 시작하면
     // 단순 되감기(0 으로)로는 「---boundary」 같은 겹친 일치를 놓친다.
@@ -2883,7 +2881,7 @@ function THttpMultiPartFormData.Decode(const ABuf: Pointer; ALen: Integer): TFor
           // 주의: 클라이언트가 준 이름은 경로를 담을 수 있다(«../../x»·«C:\x»). 마지막 조각만 남긴다 —
           //   이 값을 그대로 저장 경로에 쓰는 앱이 있으면 곧 경로 탈출이다. '/' 도 구분자로 본다.
           LFileName := LFileName.Replace('/', '\');
-          LFileName := TPathUtils.GetFileName(LFileName);
+          LFileName := ExtractFileName(LFileName);
           for var LIdx := 1 to Length(LFileName) do
           begin
             if (LFileName[LIdx] < ' ') then
@@ -2893,17 +2891,20 @@ function THttpMultiPartFormData.Decode(const ABuf: Pointer; ALen: Integer): TFor
           end;
 
           AFormField.FFileName := LFileName;
-          AFormField.FFilePath := TPathUtils.Combine(FStoragePath,
-            __NewFileID + TPathUtils.GetExtension(AFormField.FFileName));
+          AFormField.FFilePath := THttpUtils.CombinePath(FStoragePath,
+            __NewFileID + ExtractFileExt(AFormField.FFileName), PathDelim);
         end else
         begin
           AFormField.FFileName := __NewFileID + '.bin';
-          AFormField.FFilePath := TPathUtils.Combine(FStoragePath,
-            AFormField.FFileName);
+          AFormField.FFilePath := THttpUtils.CombinePath(FStoragePath,
+            AFormField.FFileName, PathDelim);
         end;
 
         AFormField.FIsTempFile := True;
-        AFormField.FValue := TFileUtils.OpenCreate(AFormField.FFilePath);
+        { no storage folder given: the file goes to the current one }
+        if FStoragePath <> '' then
+          ForceDirectories(ExtractFilePath(AFormField.FFilePath));
+        AFormField.FValue := TBufferedFileStream.Create(AFormField.FFilePath, fmCreate or fmShareDenyWrite);
       end else
         AFormField.FValue := TBytesStream.Create(nil);
 
@@ -3393,7 +3394,7 @@ begin
   end;
 
   // 종료 데이터
-  FMultiPartEnd := TArrayUtils<Byte>.Concat(FMultiPartFormData.FBoundaryBytes, [45, 45, 13, 10]);
+  FMultiPartEnd := TArrayHelper<Byte>.Concat([FMultiPartFormData.FBoundaryBytes, [45, 45, 13, 10]]);
 
   LOffset := 0;
   FSize := 0;
@@ -3441,7 +3442,7 @@ begin
 
     LPartHeaderBytes := TEncoding.UTF8.GetBytes(LPartHeaderStr);
 
-    LFormFieldEx.Header := TArrayUtils<Byte>.Concat([
+    LFormFieldEx.Header := TArrayHelper<Byte>.Concat([
       LBoundary, [13, 10], LPartHeaderBytes]);
 
     Inc(FSize, LFormFieldEx.HeaderSize);
@@ -3527,7 +3528,7 @@ end;
 
 function TSessionBase.Expired: Boolean;
 begin
-  Result := (ExpiryTime > 0) and (Now.SecondsDiffer(LastAccessTime) >= ExpiryTime);
+  Result := (ExpiryTime > 0) and (IncSecond(LastAccessTime, ExpiryTime) <= Now);
 end;
 
 function TSessionBase.GetOwner: ISessions;

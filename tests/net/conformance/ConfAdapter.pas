@@ -252,7 +252,17 @@ type
     kbMultipartNamesNotRead,
     /// <summary>Set-Cookie 에 없는 속성(Max-Age·HttpOnly·Secure)과, 읽지 못한 쿠키의 모든 값이 정해지지 않는다
     ///   (초기화하지 않은 메모리).</summary>
-    kbSetCookieDefaultsUnset);
+    kbSetCookieDefaultsUnset,
+    /// <summary>두 자리 연도를 늘 20xx 로 읽는다. RFC 9110 5.6.7: 50년 넘게 앞날이면 지난 세기다.</summary>
+    kbTwoDigitYearIs20xx,
+    /// <summary>asctime 날짜(RFC 9110 5.6.7 의 셋째 모양)를 읽지 못한다.</summary>
+    kbAsctimeNotRead,
+    /// <summary>요일을 다 적은 날짜(RFC 9110 5.6.7 의 둘째 모양, RFC 850)를 읽지 못한다.</summary>
+    kbFullDayNameNotRead,
+    /// <summary>Set-Cookie 의 Path 끝에 '/' 를 붙인다. RFC 6265 5.2.4: 적힌 그대로다.</summary>
+    kbCookiePathGetsSlash,
+    /// <summary>요청 줄 앞의 빈 줄을 400 으로 거절한다. RFC 9112 2.2: 하나는 무시한다.</summary>
+    kbLeadingEmptyLineRejected);
   TConfKnownBugs = set of TConfKnownBug;
 
 function ConfKnownBugs: TConfKnownBugs;
@@ -277,7 +287,7 @@ uses
 
 function ConfKnownBugs: TConfKnownBugs;
 begin
-  Result := [kbMultipartNamesNotRead, kbSetCookieDefaultsUnset];
+  Result := [kbTwoDigitYearIs20xx, kbAsctimeNotRead, kbFullDayNameNotRead, kbCookiePathGetsSlash, kbLeadingEmptyLineRejected];
 end;
 
 function Pairs(const AItems: array of string): TConfPairs;
