@@ -105,6 +105,10 @@ end;
 
 procedure TProcessMonitorTests.Started(Sender: TObject; const AProcess: TProcessSample);
 begin
+  { the same test running from another folder has the same name }
+  if AProcess.ParentPid <> GetCurrentProcessId then
+    Exit;
+
   FStarted := AProcess;
   FTrace.Add('+' + AProcess.Pid.ToString);
 end;
@@ -208,9 +212,17 @@ begin
     var Pid := RunTool(3, 700);
     var Ended := Default(TProcessExit);
     Sampler.Update(Starts, Ends);
-    Chk.AreEqual(1, Length(Starts));
-    Chk.AreEqual(Integer(Pid), Integer(Starts[0].Pid));
-    Chk.AreEqual(Integer(GetCurrentProcessId), Integer(Starts[0].ParentPid));
+    { the same test running from another folder has the same name }
+    var OwnStarts := 0;
+    for var Item in Starts do
+    begin
+      if Item.ParentPid = GetCurrentProcessId then
+      begin
+        Inc(OwnStarts);
+        Chk.AreEqual(Integer(Pid), Integer(Item.Pid));
+      end;
+    end;
+    Chk.AreEqual(1, OwnStarts);
 
     Chk.IsTrue(WaitUntil(
       function: Boolean
