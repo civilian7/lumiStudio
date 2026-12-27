@@ -1,0 +1,61 @@
+# 예약 작업과 시스템 감시
+
+작업 스케줄러에 앱의 작업을 등록하고, 네트워크, 장치, 프로세스, 성능 카운터를 살피는 방법입니다. 모두 `rtlwinx`에 있고 Windows에서만 씁니다. 폴더, 서비스, 이벤트 기록은 [플랫폼 참고서](platform-reference.md)의 "System information and monitors"에 있습니다.
+
+## 예약 작업
+
+`System.ScheduledTasks`의 `TScheduledTasks`는 앱이 꺼져 있어도 Windows가 실행할 작업을 등록합니다.
+
+```pascal
+var Task := TScheduledTask.Create('Nightly backup', 'C:\Program Files\MyApp\backup.exe', '--all');
+Task.Description := '밤마다 자료를 백업합니다';
+Task.AddTrigger(TTaskTrigger.Daily(EncodeTime(2, 0, 0, 0)));
+TScheduledTasks.Save(Task);                                  // 같은 이름이 있으면 바꿉니다
+
+var Outcome := TScheduledTasks.Run('Nightly backup', 60000); // 지금 실행하고 1분까지 기다립니다
+if Outcome.Outcome <> roSucceeded then
+  ShowMessage(Outcome.Text);
+
+for var Item in TScheduledTasks.List do                      // 이 앱의 작업
+  Memo1.Lines.Add(Item.Task.Name + ': ' + Item.LastResult.Text);
+
+TScheduledTasks.Delete('Nightly backup');
+```
+
+실행 파일과 인자는 따로 적습니다. 경로에 빈칸이 있어도 따옴표를 붙이지 않습니다. 인자 하나에 빈칸이 있으면 `QuoteArg`(`System.Process`)로 감쌉니다.
+
+만들고, 바꾸고, 실행하고, 지우는 것은 앱의 폴더 `TScheduledTasks.Folder`(기본 `\회사\앱`) 아래의 작업만 됩니다. 다른 폴더의 작업은 `List('\', True)`처럼 볼 수만 있습니다.
+
+| 실행 조건 | 만드는 법 |
+|---|---|
+| 한 번 | `Once(시각)` |
+| 매일, 며칠마다 | `Daily(시각, 며칠)` |
+| 요일마다 | `Weekly(시각, [twMonday, twFriday])` |
+| 달마다 며칠, 말일 | `Monthly(시각, [1, 15])`, `MonthEnd(시각)` |
+| 달마다 몇째 요일 | `MonthlyWeekday(시각, [tnSecond], [twTuesday])` |
+| 몇 분마다 | `Interval(TTimeSpan.FromMinutes(30))` |
+| 로그온할 때 | `Logon`, 모든 사용자는 `AnyLogon` |
+| 컴퓨터를 시작할 때 | `Startup` |
+| 이벤트 기록이 생겼을 때 | `OnEvent(Query)` |
+
+### Windows와 다른 기본값
+
+작업 스케줄러 창에서 만든 작업은 배터리로 쓸 때 시작하지 않고, 사흘이 지나면 멈추고, 낮은 우선순위로 돌고, PC가 꺼져 있어 놓친 것을 건너뜁니다. `TScheduledTask`의 기본값은 반대입니다. 배터리에서도 돌고, 시간 제한이 없고, 보통 우선순위이고, 놓친 것은 PC가 켜진 뒤에 한 번 실행합니다. `StartOnBattery`, `KeepOnBattery`, `TimeLimit`, `Priority`, `RunMissed`로 바꿉니다.
+
+### 관리자가 필요한 것
+
+다음 가운데 하나라도 든 작업은 관리자만 등록할 수 있습니다. 권한이 없으면 예외의 글에 무엇 때문인지 나옵니다.
+
+- 컴퓨터를 시작할 때나 다른 사용자가 로그온할 때 실행, `Security` 이벤트로 실행
+- 가장 높은 권한(`Highest`)
+- 로그온하지 않아도 실행(`tlWithoutPassword`), 서비스 계정(`tlService`), 다른 사용자
+
+`tlWithoutPassword`로 도는 작업은 네트워크 공유를 쓰지 못합니다. 공유 폴더에 백업해야 하면 `tlPassword`를 쓰고 `Save`에 암호를 넘깁니다. 암호는 Windows가 보관하고 lumi는 어디에도 남기지 않습니다.
+
+### 결과
+
+`LastResult.Outcome`이 `roNotRun`이면 아직 실행하지 않은 것이고 실패가 아닙니다. `roExitCode`는 프로그램이 0이 아닌 종료 코드로 끝난 것, `roNotStarted`는 파일이 없는 것처럼 시작하지 못한 것입니다.
+
+## 이벤트가 오는 스레드
+
+감시 컴포넌트의 이벤트는 메인 스레드에서 옵니다. 메시지 루프가 없는 콘솔 프로그램과 서비스에서는 `EventThread := etWorker`로 둡니다. `Active := False`나 해제가 끝난 뒤에는 이벤트가 오지 않고, 이벤트 안에서 끄거나 해제해도 됩니다. 켤 때 실패하면 예외가 나고, 켜진 뒤의 문제는 `OnError`로 옵니다.

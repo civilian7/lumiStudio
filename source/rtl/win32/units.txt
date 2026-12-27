@@ -60,6 +60,8 @@ Win32.UI.Controls.RichEdit
 Win32.Security.Credentials
 Win32.System.SystemInformation
 Win32.UI.Controls.Dialogs
+Win32.Devices.Properties
+Win32.Devices.DeviceAndDriverInstallation
 Win32.UI.Shell.Common
 Win32.System.DataExchange
 Win32.System.Kernel
@@ -76,11 +78,15 @@ Win32.UI.Input.Pointer
 Win32.UI.Input
 Win32.System.Com.Urlmon
 Win32.Media.Speech
+Win32.System.TaskScheduler
 Win32.UI.HiDpi
 Win32.System.RemoteDesktop
 Win32.System.Pipes
 Win32.System.WindowsProgramming
 Win32.Delphi
+Win32.Devices.HumanInterfaceDevice
+Win32.Devices.Usb
 Win32.Graphics.DirectComposition
+Win32.System.Ioctl
 Win32.System.Search
 Win32.Macros

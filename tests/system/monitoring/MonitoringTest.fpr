@@ -1,8 +1,9 @@
 ﻿program MonitoringTest;
 
 { The system's information and monitors (rtlwinx): System.Monitoring, System.FolderMonitor, System.Services,
-  System.NetConnections, System.EventLog. The computer is not changed: folders under out\scratch, ports the test opens
-  itself, one record in the Application log; no service is started, stopped or configured. }
+  System.NetConnections, System.EventLog, System.ScheduledTasks and the monitors over them. The computer is not changed:
+  folders under out\scratch, ports and programs the test opens itself, one record in the Application log, tasks in a
+  folder of the test's own that are deleted again; no service is started, stopped or configured. }
 
 {$APPTYPE CONSOLE}
 
@@ -13,9 +14,12 @@ uses
   FolderMonitorTests,
   ServicesTests,
   NetConnectionsTests,
-  EventLogTests;
+  EventLogTests,
+  ScheduledTasksTests;
 {$ENDREGION}
 
 begin
-  RunTests;
+  { a task runs a copy of this program }
+  if not TaskTool then
+    RunTests;
 end.

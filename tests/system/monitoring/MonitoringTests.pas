@@ -331,7 +331,12 @@ begin
   var Before := ThreadCount;
   FMonitor.Active := True;
   RunsUntil(50, False);
-  Chk.IsTrue(FMonitor.Active);
+  { the event may be between off and on just now }
+  Chk.IsTrue(WaitUntil(
+    function: Boolean
+    begin
+      Result := FMonitor.Active;
+    end));
   FMonitor.Active := False;
   Chk.IsTrue(ThreadCount <= Before + 4, Format('threads %d, then %d', [Before, ThreadCount]));
 end;

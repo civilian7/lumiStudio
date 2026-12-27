@@ -1,0 +1,61 @@
+# Scheduled tasks and system monitors
+
+How to register the application's tasks with the Task Scheduler and how to watch the network, devices, processes and performance counters. All of it is in `rtlwinx`, for Windows only. Folders, services and the event log are in the [platform reference](../platform-reference.md), "System information and monitors".
+
+## Scheduled tasks
+
+`TScheduledTasks` (`System.ScheduledTasks`) registers what Windows runs even when the application is closed.
+
+```pascal
+var Task := TScheduledTask.Create('Nightly backup', 'C:\Program Files\MyApp\backup.exe', '--all');
+Task.Description := 'Backs up the data every night';
+Task.AddTrigger(TTaskTrigger.Daily(EncodeTime(2, 0, 0, 0)));
+TScheduledTasks.Save(Task);                                  // replaces the one of the same name
+
+var Outcome := TScheduledTasks.Run('Nightly backup', 60000); // runs it now, waits up to a minute
+if Outcome.Outcome <> roSucceeded then
+  ShowMessage(Outcome.Text);
+
+for var Item in TScheduledTasks.List do                      // this application's tasks
+  Memo1.Lines.Add(Item.Task.Name + ': ' + Item.LastResult.Text);
+
+TScheduledTasks.Delete('Nightly backup');
+```
+
+The program and its arguments are separate. A path with spaces needs no quotes; an argument with spaces goes through `QuoteArg` (`System.Process`).
+
+Only tasks under the application's folder, `TScheduledTasks.Folder` (by default `\Company\App`), are created, changed, run and deleted. The others can be read: `List('\', True)`.
+
+| Trigger | How |
+|---|---|
+| once | `Once(Time)` |
+| every day, every few days | `Daily(Time, Days)` |
+| on weekdays | `Weekly(Time, [twMonday, twFriday])` |
+| on days of the month, on its last day | `Monthly(Time, [1, 15])`, `MonthEnd(Time)` |
+| on a weekday of the month | `MonthlyWeekday(Time, [tnSecond], [twTuesday])` |
+| every few minutes | `Interval(TTimeSpan.FromMinutes(30))` |
+| at logon | `Logon`; of any user, `AnyLogon` |
+| when the computer starts | `Startup` |
+| on an event log record | `OnEvent(Query)` |
+
+### Defaults that differ from Windows
+
+A task made in the Task Scheduler does not start on battery, is stopped after three days, runs at a low priority and skips what it missed while the PC was off. The defaults of `TScheduledTask` are the other way round: it runs on battery, without a time limit, at normal priority, and a missed run is made up for once when the PC is on. Change them with `StartOnBattery`, `KeepOnBattery`, `TimeLimit`, `Priority` and `RunMissed`.
+
+### What needs an administrator
+
+Only an administrator can register a task with any of these. Without the permission the exception says which of them it was.
+
+- running when the computer starts, when another user logs on, or on an event of the `Security` log
+- the highest privileges (`Highest`)
+- running without a logon (`tlWithoutPassword`), a service account (`tlService`), another user
+
+A task with `tlWithoutPassword` cannot use network shares. To back up to a share use `tlPassword` and pass the password to `Save`. Windows keeps the password; lumi stores it nowhere.
+
+### Results
+
+`LastResult.Outcome` of `roNotRun` means that the task has not run yet, which is not a failure. `roExitCode` is a program that ended with an exit code other than 0, `roNotStarted` one that could not start, such as a missing file.
+
+## The thread of the events
+
+The monitors' events come on the main thread. A console program or a service without a message loop sets `EventThread := etWorker`. After `Active := False` or `Free` returns no event comes; both may be called inside an event. Turning a monitor on raises an exception when it fails; what goes wrong later comes as `OnError`.

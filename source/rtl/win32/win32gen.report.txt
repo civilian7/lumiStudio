@@ -1,4 +1,4 @@
-win32gen: 85 units, 25015 types, 16386 functions, 54790 constants, metadata 71.0.45-preview
+win32gen: 91 units, 25145 types, 16419 functions, 55117 constants, metadata 71.0.45-preview
 renamed type ACMDRIVERDETAILSW -> ACMDRIVERDETAILSW_ (a constant or function has the same name)
 renamed type ACMFORMATTAGDETAILSW -> ACMFORMATTAGDETAILSW_ (a constant or function has the same name)
 renamed type ACMFORMATCHOOSEW -> ACMFORMATCHOOSEW_ (a constant or function has the same name)
@@ -111,6 +111,7 @@ delphi: TPOINTF not made (declared already)
 delphi: PVALUE not made (declared already)
 delphi: SOUNDSENTRY not made (declared already)
 delphi: TSTATSTG not made (declared already)
+delphi: TScheduledTasks not made (declared already)
 delphi: TShell not made (declared already)
 delphi: TTOOLBARITEM not made (declared already)
 delphi: tagHW_PROFILE_INFOA -> HW_PROFILE_INFOA: no such structure
@@ -129,5 +130,5 @@ delphi: tagACTCTXW -> ACTCTXW: no such structure
 delphi: tagACTCTX_SECTION_KEYED_DATA_2600 -> ACTCTX_SECTION_KEYED_DATA_2600: no such structure
 delphi: tagACTCTX_SECTION_KEYED_DATA_ASSEMBLY_METADATA -> ACTCTX_SECTION_KEYED_DATA_ASSEMBLY_METADATA: no such structure
 delphi: tagACTCTX_SECTION_KEYED_DATA -> ACTCTX_SECTION_KEYED_DATA: no such structure
-delphi: 14320 type names, 9831 functions, 781 not made
+delphi: 14364 type names, 9854 functions, 783 not made
 shared types (Win32.Core.Shell): Win32.Data.Xml.MsXml, Win32.Graphics.DirectComposition, Win32.NetworkManagement.IpHelper, Win32.Networking.WinSock, Win32.Storage.FileSystem, Win32.System.Com, Win32.System.Com.StructuredStorage, Win32.System.Com.Urlmon, Win32.System.Console, Win32.System.Diagnostics.Debug, Win32.System.Kernel, Win32.System.Ole, Win32.System.Search, Win32.System.SystemInformation, Win32.System.SystemServices, Win32.System.Threading, Win32.System.Variant, Win32.UI.Controls, Win32.UI.Controls.Dialogs, Win32.UI.Input.Pointer, Win32.UI.Shell, Win32.UI.Shell.Common, Win32.UI.Shell.PropertiesSystem, Win32.UI.WindowsAndMessaging

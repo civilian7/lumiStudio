@@ -10,7 +10,7 @@ unit Win32.Delphi;
 interface
 
 uses
-  System.Internal.SharedTypes, Win32.Devices.Communication, Win32.Devices.Display, Win32.Foundation, Win32.Globalization, Win32.Graphics.Direct2D, Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct3D, Win32.Graphics.Direct3D11, Win32.Graphics.DirectWrite, Win32.Graphics.Dwm, Win32.Graphics.Dxgi, Win32.Graphics.Dxgi.Common, Win32.Graphics.Gdi, Win32.Graphics.Imaging, Win32.Graphics.Printing, Win32.Media, Win32.Media.Audio, Win32.Media.Speech, Win32.NetworkManagement.IpHelper, Win32.NetworkManagement.Ndis, Win32.NetworkManagement.WNet, Win32.Networking.WinHttp, Win32.Networking.WinInet, Win32.Networking.WinSock, Win32.Security, Win32.Security.Authentication.Identity, Win32.Security.Authorization, Win32.Security.Credentials, Win32.Security.Cryptography, Win32.Security.WinTrust, Win32.Storage.FileSystem, Win32.Storage.Xps, Win32.Storage.Xps.Printing, Win32.System.Com, Win32.System.Com.StructuredStorage, Win32.System.Com.Urlmon, Win32.System.Console, Win32.System.DataExchange, Win32.System.Diagnostics.Debug, Win32.System.Diagnostics.ToolHelp, Win32.System.Environment, Win32.System.EventLog, Win32.System.IO, Win32.System.Kernel, Win32.System.LibraryLoader, Win32.System.Memory, Win32.System.Ole, Win32.System.Performance, Win32.System.Pipes, Win32.System.Power, Win32.System.ProcessStatus, Win32.System.Registry, Win32.System.RemoteDesktop, Win32.System.Services, Win32.System.SystemInformation, Win32.System.SystemServices, Win32.System.Threading, Win32.System.Time, Win32.System.Variant, Win32.System.WindowsProgramming, Win32.Types, Win32.UI.Accessibility, Win32.UI.Controls, Win32.UI.Controls.Dialogs, Win32.UI.Controls.RichEdit, Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.Ime, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Input.Pointer, Win32.UI.Input.Touch, Win32.UI.Shell, Win32.UI.Shell.Common, Win32.UI.Shell.PropertiesSystem, Win32.UI.WindowsAndMessaging;
+  System.Internal.SharedTypes, Win32.Devices.Communication, Win32.Devices.DeviceAndDriverInstallation, Win32.Devices.Display, Win32.Devices.Properties, Win32.Foundation, Win32.Globalization, Win32.Graphics.Direct2D, Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct3D, Win32.Graphics.Direct3D11, Win32.Graphics.DirectWrite, Win32.Graphics.Dwm, Win32.Graphics.Dxgi, Win32.Graphics.Dxgi.Common, Win32.Graphics.Gdi, Win32.Graphics.Imaging, Win32.Graphics.Printing, Win32.Media, Win32.Media.Audio, Win32.Media.Speech, Win32.NetworkManagement.IpHelper, Win32.NetworkManagement.Ndis, Win32.NetworkManagement.WNet, Win32.Networking.WinHttp, Win32.Networking.WinInet, Win32.Networking.WinSock, Win32.Security, Win32.Security.Authentication.Identity, Win32.Security.Authorization, Win32.Security.Credentials, Win32.Security.Cryptography, Win32.Security.WinTrust, Win32.Storage.FileSystem, Win32.Storage.Xps, Win32.Storage.Xps.Printing, Win32.System.Com, Win32.System.Com.StructuredStorage, Win32.System.Com.Urlmon, Win32.System.Console, Win32.System.DataExchange, Win32.System.Diagnostics.Debug, Win32.System.Diagnostics.ToolHelp, Win32.System.Environment, Win32.System.EventLog, Win32.System.IO, Win32.System.Kernel, Win32.System.LibraryLoader, Win32.System.Memory, Win32.System.Ole, Win32.System.Performance, Win32.System.Pipes, Win32.System.Power, Win32.System.ProcessStatus, Win32.System.Registry, Win32.System.RemoteDesktop, Win32.System.Services, Win32.System.SystemInformation, Win32.System.SystemServices, Win32.System.TaskScheduler, Win32.System.Threading, Win32.System.Time, Win32.System.Variant, Win32.System.WindowsProgramming, Win32.Types, Win32.UI.Accessibility, Win32.UI.Controls, Win32.UI.Controls.Dialogs, Win32.UI.Controls.RichEdit, Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.Ime, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Input.Pointer, Win32.UI.Input.Touch, Win32.UI.Shell, Win32.UI.Shell.Common, Win32.UI.Shell.PropertiesSystem, Win32.UI.WindowsAndMessaging;
 
 {$PACKRECORDS C}
 
@@ -641,6 +641,26 @@ type
   TCMSGHDR = CMSGHDR;
   TCM_COLUMNINFO = CM_COLUMNINFO;
   TCMCOLUMNINFO = CM_COLUMNINFO;
+  TCM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInterface_e__Struct = CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInterface_e__Struct;
+  TCMNOTIFYEVENTDATAueUnionDeviceInterfaceeStruct = CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInterface_e__Struct;
+  TCM_NOTIFY_EVENT_DATA_u_e__Union_DeviceHandle_e__Struct = CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceHandle_e__Struct;
+  TCMNOTIFYEVENTDATAueUnionDeviceHandleeStruct = CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceHandle_e__Struct;
+  TCM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInstance_e__Struct = CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInstance_e__Struct;
+  TCMNOTIFYEVENTDATAueUnionDeviceInstanceeStruct = CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInstance_e__Struct;
+  TCM_NOTIFY_EVENT_DATA_u_e__Union = CM_NOTIFY_EVENT_DATA_u_e__Union;
+  TCMNOTIFYEVENTDATAueUnion = CM_NOTIFY_EVENT_DATA_u_e__Union;
+  TCM_NOTIFY_EVENT_DATA = CM_NOTIFY_EVENT_DATA;
+  TCMNOTIFYEVENTDATA = CM_NOTIFY_EVENT_DATA;
+  TCM_NOTIFY_FILTER_u_e__Union_DeviceInterface_e__Struct = CM_NOTIFY_FILTER_u_e__Union_DeviceInterface_e__Struct;
+  TCMNOTIFYFILTERueUnionDeviceInterfaceeStruct = CM_NOTIFY_FILTER_u_e__Union_DeviceInterface_e__Struct;
+  TCM_NOTIFY_FILTER_u_e__Union_DeviceHandle_e__Struct = CM_NOTIFY_FILTER_u_e__Union_DeviceHandle_e__Struct;
+  TCMNOTIFYFILTERueUnionDeviceHandleeStruct = CM_NOTIFY_FILTER_u_e__Union_DeviceHandle_e__Struct;
+  TCM_NOTIFY_FILTER_u_e__Union_DeviceInstance_e__Struct = CM_NOTIFY_FILTER_u_e__Union_DeviceInstance_e__Struct;
+  TCMNOTIFYFILTERueUnionDeviceInstanceeStruct = CM_NOTIFY_FILTER_u_e__Union_DeviceInstance_e__Struct;
+  TCM_NOTIFY_FILTER_u_e__Union = CM_NOTIFY_FILTER_u_e__Union;
+  TCMNOTIFYFILTERueUnion = CM_NOTIFY_FILTER_u_e__Union;
+  TCM_NOTIFY_FILTER = CM_NOTIFY_FILTER;
+  TCMNOTIFYFILTER = CM_NOTIFY_FILTER;
   TCMultiLanguage = CMultiLanguage;
   TCOAUTHIDENTITY = COAUTHIDENTITY;
   TCOAUTHINFO = COAUTHINFO;
@@ -6411,7 +6431,6 @@ type
   TSYSTEMSCOPEDPOLICYIDACE = SYSTEM_SCOPED_POLICY_ID_ACE;
   TSYSTEM_SUPPORTED_PROCESSOR_ARCHITECTURES_INFORMATION = SYSTEM_SUPPORTED_PROCESSOR_ARCHITECTURES_INFORMATION;
   TSYSTEMSUPPORTEDPROCESSORARCHITECTURESINFORMATION = SYSTEM_SUPPORTED_PROCESSOR_ARCHITECTURES_INFORMATION;
-  TScheduledTasks = ScheduledTasks;
   TSearchFolderItemFactory = SearchFolderItemFactory;
   TSecHandle = SecHandle;
   TSecPkgContext_Bindings = SecPkgContext_Bindings;
@@ -6867,6 +6886,9 @@ type
   TTYPEDESC_Anonymous_e__Union = TYPEDESC_Anonymous_e__Union;
   TTYPEDESCAnonymouseUnion = TYPEDESC_Anonymous_e__Union;
   TTYPEDESC = TYPEDESC;
+  TTaskHandlerPS = TaskHandlerPS;
+  TTaskHandlerStatusPS = TaskHandlerStatusPS;
+  TTaskScheduler = TaskScheduler;
   TTaskbarList = TaskbarList;
   TThumbnailStreamCache = ThumbnailStreamCache;
   TTimeCategorizer = TimeCategorizer;
@@ -8307,6 +8329,25 @@ type
   PCMSGHDR = ^CMSGHDR;
   PCM_COLUMNINFO = ^CM_COLUMNINFO;
   PCMCOLUMNINFO = ^CM_COLUMNINFO;
+  PCM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInterface_e__Struct = ^CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInterface_e__Struct;
+  PCMNOTIFYEVENTDATAueUnionDeviceInterfaceeStruct = ^CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInterface_e__Struct;
+  PCM_NOTIFY_EVENT_DATA_u_e__Union_DeviceHandle_e__Struct = ^CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceHandle_e__Struct;
+  PCMNOTIFYEVENTDATAueUnionDeviceHandleeStruct = ^CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceHandle_e__Struct;
+  PCM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInstance_e__Struct = ^CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInstance_e__Struct;
+  PCMNOTIFYEVENTDATAueUnionDeviceInstanceeStruct = ^CM_NOTIFY_EVENT_DATA_u_e__Union_DeviceInstance_e__Struct;
+  PCM_NOTIFY_EVENT_DATA_u_e__Union = ^CM_NOTIFY_EVENT_DATA_u_e__Union;
+  PCMNOTIFYEVENTDATAueUnion = ^CM_NOTIFY_EVENT_DATA_u_e__Union;
+  PCMNOTIFYEVENTDATA = ^CM_NOTIFY_EVENT_DATA;
+  PCM_NOTIFY_FILTER_u_e__Union_DeviceInterface_e__Struct = ^CM_NOTIFY_FILTER_u_e__Union_DeviceInterface_e__Struct;
+  PCMNOTIFYFILTERueUnionDeviceInterfaceeStruct = ^CM_NOTIFY_FILTER_u_e__Union_DeviceInterface_e__Struct;
+  PCM_NOTIFY_FILTER_u_e__Union_DeviceHandle_e__Struct = ^CM_NOTIFY_FILTER_u_e__Union_DeviceHandle_e__Struct;
+  PCMNOTIFYFILTERueUnionDeviceHandleeStruct = ^CM_NOTIFY_FILTER_u_e__Union_DeviceHandle_e__Struct;
+  PCM_NOTIFY_FILTER_u_e__Union_DeviceInstance_e__Struct = ^CM_NOTIFY_FILTER_u_e__Union_DeviceInstance_e__Struct;
+  PCMNOTIFYFILTERueUnionDeviceInstanceeStruct = ^CM_NOTIFY_FILTER_u_e__Union_DeviceInstance_e__Struct;
+  PCM_NOTIFY_FILTER_u_e__Union = ^CM_NOTIFY_FILTER_u_e__Union;
+  PCMNOTIFYFILTERueUnion = ^CM_NOTIFY_FILTER_u_e__Union;
+  PCM_NOTIFY_FILTER = ^CM_NOTIFY_FILTER;
+  PCMNOTIFYFILTER = ^CM_NOTIFY_FILTER;
   PCMultiLanguage = ^CMultiLanguage;
   PCODE_INTEGRITY_REPORT_GENERATION_HEADER = ^CODE_INTEGRITY_REPORT_GENERATION_HEADER;
   PCODEINTEGRITYREPORTGENERATIONHEADER = ^CODE_INTEGRITY_REPORT_GENERATION_HEADER;
@@ -13768,6 +13809,9 @@ type
   PTXFLOGRECORDWRITE = ^TXF_LOG_RECORD_WRITE;
   PTYPEDESC_Anonymous_e__Union = ^TYPEDESC_Anonymous_e__Union;
   PTYPEDESCAnonymouseUnion = ^TYPEDESC_Anonymous_e__Union;
+  PTaskHandlerPS = ^TaskHandlerPS;
+  PTaskHandlerStatusPS = ^TaskHandlerStatusPS;
+  PTaskScheduler = ^TaskScheduler;
   PTaskbarList = ^TaskbarList;
   PThumbnailStreamCache = ^ThumbnailStreamCache;
   PTimeCategorizer = ^TimeCategorizer;
@@ -19246,6 +19290,20 @@ function WaitCommEvent(hFile: HANDLE; var lpEvtMask: COMM_EVENT_MASK; lpOverlapp
 function WaitCommEvent(hFile: HANDLE; lpEvtMask: PCOMM_EVENT_MASK; lpOverlapped: POVERLAPPED = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'WaitCommEvent';
 function GetCommPorts(lpPortNumbers: PCardinal; uPortNumbersCount: Cardinal; out puPortNumbersFound: Cardinal): Cardinal; overload; stdcall; external 'api-ms-win-core-comm-l1-1-2.dll' name 'GetCommPorts';
 function GetCommPorts(lpPortNumbers: PCardinal; uPortNumbersCount: Cardinal; puPortNumbersFound: PCardinal): Cardinal; overload; stdcall; external 'api-ms-win-core-comm-l1-1-2.dll' name 'GetCommPorts';
+function CM_Get_DevNode_PropertyW(dnDevInst: Cardinal; constref aPropertyKey: DEVPROPKEY; out PropertyType: DEVPROPTYPE; PropertyBuffer: PByte; PropertyBufferSize: PCardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_DevNode_PropertyW';
+function CM_Get_DevNode_PropertyW(dnDevInst: Cardinal; constref aPropertyKey: DEVPROPKEY; out PropertyType: DEVPROPTYPE; var PropertyBuffer; var PropertyBufferSize: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_DevNode_PropertyW';
+function CM_Get_DevNode_PropertyW(dnDevInst: Cardinal; aPropertyKey: PDEVPROPKEY; PropertyType: PDEVPROPTYPE; PropertyBuffer: PByte; PropertyBufferSize: PCardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_DevNode_PropertyW';
+function CM_Get_DevNode_PropertyW(dnDevInst: Cardinal; constref aPropertyKey: DEVPROPKEY; out PropertyType: DEVPROPTYPE; PropertyBuffer: PByte; var PropertyBufferSize: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_DevNode_PropertyW';
+function CM_Get_DevNode_Status(out pulStatus: CM_DEVNODE_STATUS_FLAGS; out pulProblemNumber: CM_PROB; dnDevInst: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_DevNode_Status';
+function CM_Get_DevNode_Status(pulStatus: PCM_DEVNODE_STATUS_FLAGS; pulProblemNumber: PCM_PROB; dnDevInst: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_DevNode_Status';
+function CM_Get_Device_Interface_PropertyW(pszDeviceInterface: PWSTR; constref aPropertyKey: DEVPROPKEY; out PropertyType: DEVPROPTYPE; PropertyBuffer: PByte; PropertyBufferSize: PCardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_PropertyW';
+function CM_Get_Device_Interface_PropertyW(pszDeviceInterface: PWSTR; constref aPropertyKey: DEVPROPKEY; out PropertyType: DEVPROPTYPE; var PropertyBuffer; var PropertyBufferSize: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_PropertyW';
+function CM_Get_Device_Interface_PropertyW(pszDeviceInterface: PWSTR; aPropertyKey: PDEVPROPKEY; PropertyType: PDEVPROPTYPE; PropertyBuffer: PByte; PropertyBufferSize: PCardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_PropertyW';
+function CM_Get_Device_Interface_PropertyW(pszDeviceInterface: PWSTR; constref aPropertyKey: DEVPROPKEY; out PropertyType: DEVPROPTYPE; PropertyBuffer: PByte; var PropertyBufferSize: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_PropertyW';
+function CM_Open_DevNode_Key(dnDevNode: Cardinal; samDesired: Cardinal; ulHardwareProfile: Cardinal; Disposition: Cardinal; out phkDevice: HKEY; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Open_DevNode_Key';
+function CM_Open_DevNode_Key(dnDevNode: Cardinal; samDesired: Cardinal; ulHardwareProfile: Cardinal; Disposition: Cardinal; phkDevice: PHKEY; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Open_DevNode_Key';
+function CM_Register_Notification(constref pFilter: CM_NOTIFY_FILTER; pContext: Pointer; pCallback: PCM_NOTIFY_CALLBACK; out pNotifyContext: HCMNOTIFICATION): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Register_Notification';
+function CM_Register_Notification(pFilter: PCM_NOTIFY_FILTER; pContext: Pointer; pCallback: Pointer; pNotifyContext: PHCMNOTIFICATION): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Register_Notification';
 procedure D2D1MakeRotateMatrix(angle: Single; center: D2D_POINT_2F; out aMatrix: D2D_MATRIX_3X2_F); overload; stdcall; external 'd2d1.dll' name 'D2D1MakeRotateMatrix';
 procedure D2D1MakeRotateMatrix(angle: Single; center: D2D_POINT_2F; aMatrix: PD2D_MATRIX_3X2_F); overload; stdcall; external 'd2d1.dll' name 'D2D1MakeRotateMatrix';
 procedure D2D1MakeSkewMatrix(angleX: Single; angleY: Single; center: D2D_POINT_2F; out aMatrix: D2D_MATRIX_3X2_F); overload; stdcall; external 'd2d1.dll' name 'D2D1MakeSkewMatrix';
@@ -22752,6 +22810,15 @@ function SetDefaultCommConfigW(lpszName: PWSTR; lpCC: PCOMMCONFIG; dwSize: Cardi
 function SetDefaultCommConfigW(lpszName: PWSTR; var lpCC: COMMCONFIG; dwSize: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetDefaultCommConfigW';
 function SetDefaultCommConfig(lpszName: PWSTR; lpCC: PCOMMCONFIG; dwSize: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetDefaultCommConfigW';
 function SetDefaultCommConfig(lpszName: PWSTR; var lpCC: COMMCONFIG; dwSize: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetDefaultCommConfigW';
+function CM_Get_Device_Interface_List(constref InterfaceClassGuid: TGUID; pDeviceID: PWSTR; Buffer: PWSTR; BufferLen: Cardinal; ulFlags: CM_GET_DEVICE_INTERFACE_LIST_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_ListW';
+function CM_Get_Device_Interface_List_SizeW(out pulLen: Cardinal; constref InterfaceClassGuid: TGUID; pDeviceID: PWSTR; ulFlags: CM_GET_DEVICE_INTERFACE_LIST_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_List_SizeW';
+function CM_Get_Device_Interface_List_SizeW(pulLen: PCardinal; constref InterfaceClassGuid: TGUID; pDeviceID: PWSTR; ulFlags: CM_GET_DEVICE_INTERFACE_LIST_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_List_SizeW';
+function CM_Get_Device_Interface_List_Size(out pulLen: Cardinal; constref InterfaceClassGuid: TGUID; pDeviceID: PWSTR; ulFlags: CM_GET_DEVICE_INTERFACE_LIST_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_List_SizeW';
+function CM_Get_Device_Interface_List_Size(pulLen: PCardinal; constref InterfaceClassGuid: TGUID; pDeviceID: PWSTR; ulFlags: CM_GET_DEVICE_INTERFACE_LIST_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_List_SizeW';
+function CM_Locate_DevNodeW(out pdnDevInst: Cardinal; pDeviceID: PWSTR; ulFlags: CM_LOCATE_DEVNODE_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Locate_DevNodeW';
+function CM_Locate_DevNodeW(pdnDevInst: PCardinal; pDeviceID: PWSTR; ulFlags: CM_LOCATE_DEVNODE_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Locate_DevNodeW';
+function CM_Locate_DevNode(out pdnDevInst: Cardinal; pDeviceID: PWSTR; ulFlags: CM_LOCATE_DEVNODE_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Locate_DevNodeW';
+function CM_Locate_DevNode(pdnDevInst: PCardinal; pDeviceID: PWSTR; ulFlags: CM_LOCATE_DEVNODE_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Locate_DevNodeW';
 function CommonPropertySheetUIW(hWndOwner: HWND; aPfnPropSheetUI: PFNPROPSHEETUI; aLParam: LPARAM; pResult: PCardinal = nil): Integer; overload; stdcall; external 'compstui.dll' name 'CommonPropertySheetUIW';
 function CommonPropertySheetUIW(hWndOwner: HWND; aPfnPropSheetUI: PFNPROPSHEETUI; aLParam: LPARAM; var pResult: Cardinal): Integer; overload; stdcall; external 'compstui.dll' name 'CommonPropertySheetUIW';
 function CommonPropertySheetUIW(hWndOwner: HWND; aPfnPropSheetUI: Pointer; aLParam: LPARAM; pResult: PCardinal = nil): Integer; overload; stdcall; external 'compstui.dll' name 'CommonPropertySheetUIW';
