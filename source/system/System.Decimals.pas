@@ -246,6 +246,16 @@ type
     function Format: string; overload;
     /// <summary><paramref name="ASettings"/> 의 소수점과 구분 기호를 씁니다.</summary>
     function Format(ADecimals: Integer; const ASettings: TFormatSettings): string; overload;
+    /// <summary><c>FormatFloat</c> 의 서식으로 쓰되 끝자리까지 그대로입니다: <c>#,##0.00;(#,##0.00);-</c>.</summary>
+    /// <remarks>
+    ///   세미콜론으로 나눈 구역은 양수, 음수, 0 이고, 비어 있으면 첫 구역을 씁니다. 구역은 반올림하기 전의 값으로 고릅니다.
+    ///   <para>반올림은 사사오입입니다. 음수 구역이 없을 때 반올림해서 0 이 된 음수에는 부호가 없습니다: -0.004 는
+    ///   <c>0.00</c>.</para>
+    ///   <para>빈 서식은 모든 자리를 지수 없이 씁니다.</para>
+    /// </remarks>
+    function Format(const AFormat: string): string; overload;
+    /// <summary><paramref name="ASettings"/> 의 소수점과 구분 기호를 씁니다.</summary>
+    function Format(const AFormat: string; const ASettings: TFormatSettings): string; overload;
     /// <summary>보일 글.</summary>
     /// <param name="AMinDecimals">소수를 적어도 이만큼 보입니다(모자라면 0 을 채움). 값의 자리는 줄이지 않습니다.</param>
     /// <param name="APoint">소수점.</param>
@@ -1534,6 +1544,16 @@ end;
 function TDecimal.Format(ADecimals: Integer): string;
 begin
   Result := Format(ADecimals, FormatSettings);
+end;
+
+function TDecimal.Format(const AFormat: string; const ASettings: TFormatSettings): string;
+begin
+  Result := FormatDecimalDigits(AFormat, FDigits, FExponent, FNegative, ASettings);
+end;
+
+function TDecimal.Format(const AFormat: string): string;
+begin
+  Result := Format(AFormat, FormatSettings);
 end;
 
 function TDecimal.Format: string;

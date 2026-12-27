@@ -620,6 +620,8 @@ glyph = '    Glyph.Data = {' + (struct.pack('<I', len(glyph)) + glyph).hex().upp
 place = '    Left = {}\n    Top = 0\n    Width = 80\n    Height = 60\n'
 
 
+# The pictures are painted, not taken of the window: PrintWindow gives an empty one while the display is off
+
 @side_by_side
 def shapes_checks():
     code, result = lumi('migrate', source('shapes', {
@@ -631,7 +633,7 @@ def shapes_checks():
                     'var MainForm: TMainForm; implementation {$R *.dfm}\n'
                     'function Points(Control: TControl; Shot: TBitmap; Color: TColor): Integer; var X, Y: Integer; begin Result := 0;\n'
                     'for Y := 0 to Control.Height - 1 do for X := 0 to Control.Width - 1 do if Shot.Canvas.Pixels[Control.Left + X, Control.Top + Y] = Color then Inc(Result); end;\n'
-                    'procedure TMainForm.Go; var Said: TStringList; Shot: TBitmap; begin Said := TStringList.Create; Show; Update; Shot := TBitmap.Create; Shot.SetSize(450, 150); PrintWindow(Handle, Shot.Canvas.Handle, 3);\n'
+                    'procedure TMainForm.Go; var Said: TStringList; Shot: TBitmap; begin Said := TStringList.Create; Show; Update; Shot := TBitmap.Create; Shot.SetSize(450, 150); for var Shown := 0 to ControlCount - 1 do PaintControlTo(Controls[Shown], Shot.Canvas.Handle, Round(Controls[Shown].Left), Round(Controls[Shown].Top));\n'
                     'Said.Add(IntToStr(Sheet.Count)); Said.Add(IntToStr(Press.ImageIndex) + IntToStr(Fast.ImageIndex)); Said.Add(IntToStr(Kept.Glyph.Width));\n'
                     'Said.Add(IntToStr(Points(Press, Shot, clRed))); Said.Add(IntToStr(Points(Fast, Shot, clRed))); Said.Add(IntToStr(Points(Kept, Shot, clRed))); Said.Add(IntToStr(Points(Press, Shot, clBlue) + Points(Fast, Shot, clBlue)));\n'
                     'Shot.SaveToFile(ParamStr(1) + \'.bmp\'); Said.SaveToFile(ParamStr(1)); Said.Free; Shot.Free; end; end.'}), '--adapters', f'--out={WORK / "shapes-out"}')
@@ -668,9 +670,9 @@ def pressing_checks():
                     'for Y := 0 to Control.Height - 1 do for X := 0 to Control.Width - 1 do if Shot.Canvas.Pixels[Control.Left + X, Control.Top + Y] = Color then begin Inc(Result); if Top < 0 then Top := Y; end; end;\n'
                     'procedure TMainForm.Go; var Said: TStringList; Two, Shot: TBitmap; Top, Count: Integer; begin Said := TStringList.Create; Two := TBitmap.Create; Two.PixelFormat := pf24bit; Two.SetSize(32, 16);\n'
                     'Two.Canvas.Brush.Color := clFuchsia; Two.Canvas.FillRect(Rect(0, 0, 32, 16)); Two.Canvas.Brush.Color := clRed; Two.Canvas.FillRect(Rect(4, 4, 12, 12)); Two.Canvas.Brush.Color := clLime; Two.Canvas.FillRect(Rect(20, 4, 28, 12));\n'
-                    'Press.Glyph := Two; Said.Add(IntToStr(Press.NumGlyphs)); Show; Update; Shot := TBitmap.Create; Shot.SetSize(250, 125); PrintWindow(Handle, Shot.Canvas.Handle, 3);\n'
+                    'Press.Glyph := Two; Said.Add(IntToStr(Press.NumGlyphs)); Show; Update; Shot := TBitmap.Create; Shot.SetSize(250, 125); for var Shown := 0 to ControlCount - 1 do PaintControlTo(Controls[Shown], Shot.Canvas.Handle, Round(Controls[Shown].Left), Round(Controls[Shown].Top));\n'
                     'Count := Points(Press, Shot, clRed, Top); Said.Add(IntToStr(Count) + \'at\' + IntToStr(Top)); Said.Add(IntToStr(Points(Press, Shot, clLime, Top)) + \'and\' + IntToStr(Points(Press, Shot, clFuchsia, Top)));\n'
-                    'Press.Enabled := False; Update; PrintWindow(Handle, Shot.Canvas.Handle, 3); Said.Add(IntToStr(Points(Press, Shot, clRed, Top)) + \'and\' + IntToStr(Points(Press, Shot, clLime, Top)));\n'
+                    'Press.Enabled := False; Update; for var Shown := 0 to ControlCount - 1 do PaintControlTo(Controls[Shown], Shot.Canvas.Handle, Round(Controls[Shown].Left), Round(Controls[Shown].Top)); Said.Add(IntToStr(Points(Press, Shot, clRed, Top)) + \'and\' + IntToStr(Points(Press, Shot, clLime, Top)));\n'
                     'Said.Add(Close.Caption + IntToStr(Close.ModalResult)); Shot.SaveToFile(ParamStr(1) + \'.bmp\'); Said.SaveToFile(ParamStr(1)); Said.Free; Two.Free; Shot.Free; end; end.'}), '--adapters', f'--out={WORK / "pressing-out"}')
     check(code == 0 and not result['migrate'].get('todo'), 'button with a picture: nothing left to do', result)
     code, result = lumi('build', WORK / 'pressing-out')
@@ -722,7 +724,7 @@ def trees_checks():
                     'Kept.Selected := Kept.Items[0]; Kept.Selected.Delete; Said.Add(Kept.Selected.Text); Tell; Node.Free; Tell;\n'
                     'Hit := Kept.GetHitTestInfoAt(5, 135); Said.Add(BoolToStr(htNowhere in Hit, True) + BoolToStr(Kept.GetNodeAt(5, 5) = Kept.Items.GetFirstNode, True));\n'
                     'with Kept.Items[0].DisplayRect(True) do Said.Add(BoolToStr((Left > 0) and (Right > Left) and (htOnItem in Kept.GetHitTestInfoAt(Left + 2, Top + 2)), True));\n'
-                    'Kept.FullExpand; Told := \'\'; Show; Update; Shot := TBitmap.Create; Shot.SetSize(140, 150); PrintWindow(Handle, Shot.Canvas.Handle, 3); I := 0; for var Y := 0 to 139 do for var X := 0 to 129 do if (Shot.Canvas.Pixels[X, Y] and $FF > 180) and (Shot.Canvas.Pixels[X, Y] and $FF00 < $6000) then Inc(I); Said.Add(BoolToStr(I > 5, True)); Shot.Free;\n'
+                    'Kept.FullExpand; Told := \'\'; Show; Update; Shot := TBitmap.Create; Shot.SetSize(140, 150); for var Shown := 0 to ControlCount - 1 do PaintControlTo(Controls[Shown], Shot.Canvas.Handle, Round(Controls[Shown].Left), Round(Controls[Shown].Top)); I := 0; for var Y := 0 to 139 do for var X := 0 to 129 do if (Shot.Canvas.Pixels[X, Y] and $FF > 180) and (Shot.Canvas.Pixels[X, Y] and $FF00 < $6000) then Inc(I); Said.Add(BoolToStr(I > 5, True)); Shot.Free;\n'
                     'Branch := TBranch.Create(Self); Same(Branch); Branch.Parent := Self; Branch.Items.Assign(Kept.Items); Said.Add(IntToStr(Branch.Items.Count) + Branch.Items[1].Text);\n'
                     'Branch.SaveToFile(ParamStr(1) + \'.tree\'); Branch.Items.Clear; Branch.LoadFromFile(ParamStr(1) + \'.tree\'); Said.Add(IntToStr(Branch.Items.Count) + IntToStr(Branch.Items[1].Level)); Branch.Free;\n'
                     'Kept.Items.Clear; Tell; Said.Add(BoolToStr(Kept.Selected = nil, True));\n'
@@ -1518,6 +1520,9 @@ for name, rule in rules['classes'].items():
 for name, items in rules['props'].items():
     if name in ('*', 'TForm'):
         continue
+    if name in rules['known'] and all(isinstance(rule, dict) and rule.get('code') for rule in items.values()):
+        # met in code alone: the projects above build with it
+        continue
     if counterpart(name) is None:
         wrong.append(name)
         continue
@@ -1592,6 +1597,29 @@ check(all(text in stamp for text in ('Align = alRight', 'Stretch = true', 'OnCli
       (made / 'OrderMain.Stamp.PictureOver.bmp').read_bytes() == red_point,
       "package: a control that comes from Delphi's keeps its properties, whatever else has the name", stamp)
 check('VendorNote_1: TVendorNote' in (made / 'OrderMain.pas').read_text('utf-8-sig'), 'package: a component without a name gets a field')
+
+# A value of the platform's in place of Delphi's: its unit comes along. What a class has is asked with the units whose helpers
+# give much of it, and about Application, Screen and a menu item as well
+
+@side_by_side
+def usual_code_checks():
+    lines = ['Said.Layout := tlCenter;', 'Quick.Layout := blGlyphTop;', 'Box.Repaint;', 'Box.SelectNext(Quick, True, True);', 'Notes.Perform(EM_SCROLLCARET, 0, 0);',
+             'Shape.Brush.Color := clRed;', 'Application.Title := Said.Caption;', 'Screen.Cursor := crHourGlass;', 'Item.Caption := Said.Caption;',
+             "Item.ShortCut := TextToShortCut('Ctrl+C');", 'if Item.ShortCut = ShortCut(67, [ssCtrl]) then Item.ShortCut := 0;', 'with Item do ShortCut := Other.ShortCut;']
+    gone = ['Application.NoSuchThing := True;', 'Screen.NoSuchThing := 1;', 'Item.NoSuchThing := nil;', 'Box.NoSuchThing;']
+    code, result = lumi('migrate', source('usual', {
+        'Usual.dpr': "program Usual; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Application.Run; end.",
+        'Main.dfm': form('MainForm', '  object Said: TLabel\n  end\n  object Quick: TSpeedButton\n  end\n  object Box: TPanel\n  end\n  object Notes: TMemo\n  end\n  object Shape: TShape\n  end\n'
+                         '  object Menu: TPopupMenu\n    object Item: TMenuItem\n    end\n    object Other: TMenuItem\n    end\n  end\n'),
+        'Main.pas': 'unit Main; interface uses Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, StdCtrls, ExtCtrls, Buttons, Menus;\n'
+                    'type TMainForm = class(TForm) Said: TLabel; Quick: TSpeedButton; Box: TPanel; Notes: TMemo; Shape: TShape; Menu: TPopupMenu; Item, Other: TMenuItem; public procedure Go; end;\n'
+                    'var MainForm: TMainForm; implementation {$R *.dfm}\nprocedure TMainForm.Go; begin\n' + '\n'.join(lines) + '\n{$ifdef GONE}\n' + '\n'.join(gone) + '\n{$endif}\nend; end.'}),
+        f'--out={WORK / "usual-out"}')
+    check(code in (0, 3) and subjects(result, 'todo') == {'TApplication.NoSuchThing', 'TScreen.NoSuchThing', 'TMenuItem.NoSuchThing', 'TPanel.NoSuchThing'},
+          'usual code: what is not there is told, and nothing else', result)
+    code, result = lumi('build', WORK / 'usual-out')
+    check(code == 0, 'usual code: it builds', result['diagnostics'])
+
 
 for section in sections:
     section.result()

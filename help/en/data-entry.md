@@ -133,6 +133,21 @@ end;
 - The same goes for a value that `OnValidate` or `CustomConstraint` of the field did not take: `FinishInputs` shows the field and the reason and is False. When it can be taken by now, because another field was corrected, it passes.
 - A form that deals with such text in its own `OnClick` turns `AllowsUnreadInput` on. Neither the buttons nor `ModalResult` hold it back then.
 
+### Cancelling and closing
+
+A button that cancels (`Cancel` is on, or its `ModalResult` is `mrCancel`, `mrClose` or `mrAbort`) and the X of the window neither check the data control being typed into nor write it to its field. They work also when the field does not take the value.
+
+| When | The field being typed into |
+|---|---|
+| The form closes | Dropped. A `Post` after that does not find it. |
+| It does not close (`OnCloseQuery` says False, or the handler does not close the form) | The text and the focus stay. The field still has the value before, and a save button is held back as always. |
+| The handler calls `DataSet.Cancel` | Shows the field's value again. A grid cell being edited is closed. |
+| The handler or `OnCloseQuery` calls `Post` (Yes to "Save changes?") | What was typed is written. When the field does not take it, `Post` raises. |
+
+- Pressed with the mouse, such a button leaves the focus in the data control. Do not count on its `OnExit` having run before `OnClick`.
+- The record stays in edit. Call `DataSet.Cancel` in the button's handler.
+- A button that takes no focus (`TabStop` off) does not make you leave the field, so `OnClick` runs before the value is written. On a form with `KeyEntry` the value is written first, and `OnClick` does not run when the field refuses it. `TSpeedButton` and `TToolButton` take the focus by default, and are not pressed while the field refuses its value.
+
 ## Forms filled in by the keyboard
 
 With `KeyEntry` a form is filled in without the mouse. Turn it on for the whole program with `Application.KeyEntry := True`, or for one form with its `KeyEntry` (`keOn`, `keOff`, or `keApplication` to follow the program). It is on in projects newly made by the IDE and off in programs that exist already.
@@ -587,6 +602,21 @@ variable, for a parameter of these types and for `Byte(Value)`. Delphi does the 
 - `True` has all bits set: 255 as a `Byte`, -1 as an `Integer`.
 - Changing the type of a parameter, as in `Param.DataType := ftSmallint`, raises too when the value is too long. A text that is no
   number still becomes `Null`.
+
+### Display formats of long numbers
+
+`DisplayFormat` of a field, `FormatBCD`, `FormatCurr` and `TDecimal.Format` write the formats of `FormatFloat` to the last
+digit.
+
+```pascal
+Text := Total.Format('"USD" #,##0.00');          // USD 12,345,678,901,234,567,890.12
+Text := Total.Format('#,##0.00;(#,##0.00);-');   // above zero;below;zero
+```
+
+- Halves go away from zero: 1.005 with `0.00` is 1.01. `FormatFloat` takes a `Double` and writes 1.00.
+- The section is that of the number before it is rounded: -0.004 with `0.00;(0.00)` is (0.00).
+- Without a section for it a negative number that rounds to nothing has no sign: -0.004 is 0.00, with `FormatFloat` too.
+- An empty section is as none, and the first is used. An empty format writes every digit and never an exponent.
 
 ### Digits in Excel and in a pivot
 

@@ -1259,15 +1259,24 @@ begin
         { a modal one: what it ends with is there to see for OnCloseQuery, and gone again when it stays }
         if Modal and (ModalResult = 0) then
           ModalResult := mrCancel;
-        if not CloseQuery then
+        { a data control is not checked nor written for a handler that moves the focus: this form is not being accepted }
+        var Allowed := False;
+        var Action := caHide;
+        var GivingUp := BeginGiveUp(WindowControl);
+        try
+          Allowed := CloseQuery;
+          if Allowed then
+            DoClose(Action);
+        finally
+          EndGiveUp(GivingUp);
+        end;
+        if not Allowed then
         begin
           if Modal then
             ModalResult := 0;
           AHandled := True;
           Exit(0);
         end;
-        var Action := caHide;
-        DoClose(Action);
         case Action of
           caNone:
             begin
