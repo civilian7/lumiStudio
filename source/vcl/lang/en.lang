@@ -2234,6 +2234,7 @@ Vcl.MarkdownViewer.SMarkdownViewerReinstallHint=The installation may be incomple
 Vcl.MarkdownViewer.SMarkdownViewerReloadingAfterCrash=The preview stopped; reloading.
 Vcl.MarkdownViewer.SMarkdownViewerRenderDoneFormat=Markdown viewer: render done (rev %d · %d headings · %d source chars)
 Vcl.MarkdownViewer.SMarkdownViewerRenderFailedNoticeFormat=Could not render the preview: %s
+Data.MemoryDataSet.SUniqueIndexDuplicate=Index "%s": a row with the same value already exists (%s)
 Data.MemoryDataSet.SAddIndexFieldNotFound=AddIndex "%s": field "%s" not found
 Data.MemoryDataSet.SAddIndexNameAlreadyRegistered=AddIndex: index name "%s" already registered
 Data.MemoryDataSet.SAggregateFieldNotFound=Aggregate target field not found: %s

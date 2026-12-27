@@ -92,6 +92,7 @@ resourcestring
   SIndexNameFieldNotFound = 'IndexName "%s": 필드 "%s" 없음';
   SIndexNameNestedFieldNotSortable = 'IndexName "%s": 중첩 데이터셋 필드는 정렬 키로 사용할 수 없습니다: %s';
   SAddIndexNameAlreadyRegistered = 'AddIndex: 인덱스 이름 "%s" 이미 등록됨';
+  SUniqueIndexDuplicate = '인덱스 "%s": 같은 값의 행이 이미 있습니다 (%s)';
   SAddIndexFieldNotFound = 'AddIndex "%s": 필드 "%s" 없음';
   SDeleteIndexNameNotFound = 'DeleteIndex: 인덱스 이름 "%s" 없음';
   SRangeRequiresIndexFieldNames = 'Range 는 IndexFieldNames 설정이 필요합니다';
@@ -306,6 +307,7 @@ type
     FIntfCols: TArray<TArray<IInterface>>; // tcDataSet 컬럼들(중첩 홀더 — refcount 유지)
 
     FRowCount: Integer;                    // 논리 행 수
+    FVersion: Int64;                       // 행이 바뀔 때마다 는다 — 유일 인덱스가 다시 읽을 때를 안다
     FCapacity: Integer;                    // 전 컬럼 공용 할당 길이(기하 성장)
     FStringStorage: TStringStorage;      // 문자열류 컬럼 물리 저장 모드(기본 ssUnicode) — SetStringStorage 참조
 
@@ -403,6 +405,8 @@ type
 
     /// <summary>논리 행 수(구 FRows.Count 대응).</summary>
     property RowCount: Integer read FRowCount;
+    /// <summary>행을 넣고 고치고 지울 때마다 하나씩 늘어난다.</summary>
+    property Version: Int64 read FVersion;
     /// <summary>컬럼 수(구 Length(FSchema) 대응).</summary>
     property ColumnCount: Integer read GetColumnCount;
     /// <summary>
@@ -469,6 +473,9 @@ type
     /// <summary>지금 보이는 행만.</summary>
     srVisible
   );
+
+  /// <summary>유일 인덱스(<c>ixUnique</c>·<c>ixPrimary</c>)의 값이 겹칠 때 난다. 메시지가 인덱스와 겹친 값을 말한다.</summary>
+  EDuplicateKey = class(EDatabaseError);
 
   { 전방 선언 — TAggregates.DataSet 프로퍼티(소유 데이터셋 역참조)용 }
   TCustomMemoryDataSet = class;
@@ -592,6 +599,9 @@ type
     FIndexFieldNames: string;
     FSortKeys: TArray<TDataSetSortKey>;
     FIndexDefs: TIndexDefs;                    // 명명 인덱스 정의 컬렉션(뷰 소유, CDS 표준 — AddIndex/DeleteIndex 로 관리)
+    FUniqueGuards: TList<TObject>;             // 유일 인덱스마다 하나(TUniqueGuard) — 원본만 쓴다
+    FUniqueSignature: string;                  // FUniqueGuards 를 지은 정의
+    FUniqueVersion: Int64;                     // FUniqueGuards 가 아는 FStore.Version
     FIndexPending: Boolean;                    // 이름만 받아 둔 인덱스 — 열 때 푼다
     FDetailFields: string;
     FIndexName: string;                        // 현재 활성 명명 인덱스 이름('' = IndexFieldNames 경로 또는 미설정, 뷰 상태)
@@ -644,6 +654,19 @@ type
     procedure PlaceRow(ARawRowIdx, AOldPlace: Integer);
     // 계산 필드를 읽고 쓸 버퍼 — 계산 중이면 계산 중인 행, 필터 평가 중이면 그 행, 그 밖에는 현재 행
     function  CalcFieldBuffer: TRecBuf;
+    { 유일 인덱스 — 정의와 값은 데이터를 가진 원본의 것이다. 클론으로 고쳐도 원본의 인덱스가 막는다 }
+    function  UniqueHost: TCustomMemoryDataSet;
+    { 정의나 행이 바뀌었으면 다시 읽는다. 유일 인덱스가 없으면 False }
+    function  ReadyUniqueGuards: Boolean;
+    { 지금 있는 행들이 서로 겹치면 예외 }
+    procedure CheckUniqueRows;
+    { 이 행을 넣거나(AOldRow = nil) 고쳐도 겹치지 않는지. 겹치면 예외 }
+    procedure CheckUnique(const ARow, AOldRow: TMemoryRow);
+    { 방금 저장소에 한 번 쓴 것을 알린다 }
+    procedure NoteUnique(const ARow, AOldRow: TMemoryRow);
+    procedure ReleaseUnique(ARawRowIdx: Integer);
+    { 불러오는 행 하나를 붙인다. 겹치면 AFirstRow 부터 붙인 것을 거두고 예외 }
+    procedure AppendLoadedRow(const ARow: TMemoryRow; AFirstRow: Integer);
     // 추적 상태에 맞게 행을 지운 것으로 표시한다 — InternalDelete 와 RevertCurrentRecord 공용
     procedure MarkRowDeleted(ARawRowIdx: Integer);
     // 행에 든 자동 증가 값보다 다음 번호가 커지게 한다 — 준 번호를 다시 주지 않도록
@@ -1147,6 +1170,7 @@ type
     /// <summary>
     ///   명명 인덱스 정의를 <see cref="IndexDefs"/> 에 등록한다(TClientDataSet <c>AddIndex</c> 상당).
     ///   등록만 할 뿐 즉시 적용하지는 않는다 — 적용은 <see cref="IndexName"/> 에 이름을 대입한다.
+    ///   <c>ixUnique</c>·<c>ixPrimary</c> 는 적용하지 않아도 등록한 때부터 겹치는 값을 막는다(<see cref="IndexDefs"/>).
     /// </summary>
     /// <param name="AName">인덱스 이름(고유해야 함).</param>
     /// <param name="AFields">정렬 키 필드 이름 목록(<c>;</c> 구분, 예: <c>'Age;Name'</c>).</param>
@@ -1156,6 +1180,7 @@ type
     /// <param name="ADescFields">내림차순을 적용할 개별 필드 목록(<c>;</c> 구분). 기본값 없음(빈 문자열).</param>
     /// <param name="ACaseInsFields">대소문자 무시를 적용할 개별 필드 목록(<c>;</c> 구분). 기본값 없음(빈 문자열).</param>
     /// <exception cref="EDatabaseError"><c>AName</c> 이 이미 등록되어 있거나 <c>AFields</c> 에 존재하지 않는 필드가 있으면 발생.</exception>
+    /// <exception cref="EDuplicateKey">유일 인덱스인데 지금 있는 행들이 이미 겹치면 난다. 등록하지 않는다.</exception>
     procedure AddIndex(const AName, AFields: string; AOptions: TIndexOptions; const ADescFields: string = ''; const ACaseInsFields: string = '');
 
     /// <summary>
@@ -1582,6 +1607,14 @@ type
     ///   상당). 이 컬렉션 자체는 뷰(커서) 소유 — <see cref="CloneCursor"/> 로 만든 클론은 원본과
     ///   독립된 빈 컬렉션으로 시작한다(정의는 데이터가 아니라 뷰의 부속물).
     /// </summary>
+    /// <remarks>
+    ///   <c>ixUnique</c>·<c>ixPrimary</c> 인덱스는 값이 겹치는 행을 받지 않는다(<see cref="EDuplicateKey"/>).
+    ///   <c>Post</c> 가 막히면 편집 상태로 남아 고칠 수 있고, <c>AppendRow</c> 와 불러오기도 막는다. 새로 불러오다
+    ///   겹치면 행이 하나도 남지 않고, 덧붙이다 겹치면 덧붙인 행만 거둔다. 이미 행이 있으면 열 때 살핀다.
+    ///   키 필드 가운데 NULL 이 있는 행은 서로 겹치지 않은 것으로 본다(SQL 과 같다). 보이지 않는 행은 견주고, 지운
+    ///   행은 견주지 않는다. 막는 것은 데이터를 가진 원본의 인덱스이고, 클론에 넣은 유일 인덱스는 정렬에만 쓰인다.
+    ///   서버에서 다시 읽은 값으로 고치는 것(<c>SetRowValues</c>)은 살피지 않는다.
+    /// </remarks>
     property IndexDefs: TIndexDefs read FIndexDefs write SetIndexDefs stored IsIndexDefsStored;
 
     /// <summary>
@@ -2458,6 +2491,7 @@ var
   LNewBlobCols: TArray<TArray<TBytes>>;
   LNewIntfCols: TArray<TArray<IInterface>>;
 begin
+  Inc(FVersion);
   var LNewCount := Length(ASchema);
   SetLength(LNewTypeClasses, LNewCount);
   SetLength(LNewSlot, LNewCount);
@@ -2623,6 +2657,7 @@ end;
 
 function TColumnStore.AppendBlankRow: Integer;
 begin
+  Inc(FVersion);
   EnsureCapacity(FRowCount + 1);
   Result := FRowCount;
   Inc(FRowCount);
@@ -2640,6 +2675,7 @@ end;
 
 procedure TColumnStore.SetRow(ARowIdx: Integer; const ARow: TMemoryRow);
 begin
+  Inc(FVersion);
   for var C := 0 to High(FTypeClasses) do
     SetCellVariant(ARowIdx, C, ARow[C]);
 end;
@@ -2784,6 +2820,7 @@ end;
 
 procedure TColumnStore.DeleteRow(ARowIdx: Integer);
 begin
+  Inc(FVersion);
   // 전 컬럼 O(n) 시프트 — 구 TList<TMemoryRow>.Delete 와 동일 계약(RawRowIdx 시프트 시맨틱 불변).
   //   관리형 타입(문자열/바이트/인터페이스)은 시프트 후 마지막(비워진) 슬롯을 명시적으로 해제해
   //   구 FRows.Delete(배열 finalize) 와 동형으로 참조를 즉시 반환한다(중첩 홀더 refcount 포함).
@@ -2860,6 +2897,7 @@ end;
 
 procedure TColumnStore.Clear;
 begin
+  Inc(FVersion);
   // 전 컬럼 typed 벡터를 즉시 0 길이로 되돌려 관리형 컬럼(문자열/바이트/인터페이스)의 참조를
   //   지연 없이 반환한다(구 FRows.Clear/TList<TMemoryRow>.Clear 의 즉시 해제 계약과 동형). 컬럼 구성
   //   (FSchema/FTypeClasses/FSlot 및 그룹 배열 자체의 길이=컬럼 수)은 그대로 유지한다.
@@ -4782,6 +4820,7 @@ begin
   FMasterLink.OnMasterChange := MasterChanged;
   FMasterLink.OnMasterDisable := MasterDisabled;
   FIndexDefs := TIndexDefs.Create(Self);   // 뷰 소유 — 클론도 각자 자신의(빈) 컬렉션을 가진다(AttachSharedData 참조)
+  FUniqueGuards := TObjectList<TObject>.Create(True);
   FAggregates := TAggregates.Create(Self);   // 뷰 소유 — IndexDefs 와 동일 방침(클론은 자신의 빈 컬렉션)
   FOwnsData := True;   // 기본=데이터 코어 소유(일반 인스턴스/원본). CloneCursor→AttachSharedData 가 False 로 전환.
   FClones := TList<TCustomMemoryDataSet>.Create;
@@ -4817,6 +4856,7 @@ begin
   FreeAndNil(FFieldLabels);
   FreeAndNil(FMasterLink);
   FreeAndNil(FIndexDefs);
+  FreeAndNil(FUniqueGuards);
   FreeAndNil(FAggregates);
 
   if FOwnsData then
@@ -4913,8 +4953,10 @@ begin
       LRow[I] := AValues[I];
 
     ApplyAutoInc(LRow);
+    CheckUnique(LRow, nil);
     FStore.AppendRow(LRow);
     FRowStatus.Add(susUnmodified);
+    NoteUnique(LRow, nil);
     if FAppendBatchDepth > 0 then
     begin
       // 뷰·알림·집계는 EndAppendBatch 가 한 번에 한다.
@@ -5120,6 +5162,7 @@ end;
 procedure TCustomMemoryDataSet.InternalOpen;
 begin
   InternalInitFieldDefs;
+  CheckUniqueRows;
   var LIndexChanged := FIndexPending;
   ResolvePostponedIndex;
   // DefaultFields(deprecated) 대체: 디자인타임 영속(persistent) 필드가 없으면 런타임 자동 생성.
@@ -6334,6 +6377,7 @@ begin
           for var I := 0 to High(LCopy) do
             LCopy[I] := FEditRow[I];
           ApplyAutoInc(LCopy);
+          CheckUnique(LCopy, nil);
           // 엔진 반영 직전 write-through 훅 — 실패 시 예외가 전파되어 삽입이 중단된다.
           DoImmediateFlush(ckInsert, -1, nil, LCopy);
           FStore.AppendRow(LCopy);
@@ -6346,6 +6390,7 @@ begin
           begin
             FRowStatus.Add(susUnmodified);
           end;
+          NoteUnique(LCopy, nil);
           RebuildVisibleAfterAppend(FStore.RowCount - 1);
 
           // 넣은 행에 선다 — 필터 등으로 보이지 않으면 있던 자리에 둔다.
@@ -6370,6 +6415,7 @@ begin
 
           // 엔진 반영 직전 write-through 훅 — 실패 시 예외가 전파되어 수정이 중단된다.
           var LOldRow := FStore.ExtractRow(LRawIdx);
+          CheckUnique(LCopy, LOldRow);
           DoImmediateFlush(ckModify, LRawIdx, LOldRow, LCopy);
           AdvanceAutoIncPast(LCopy);
 
@@ -6386,6 +6432,7 @@ begin
             FStore.SetRow(LRawIdx, LCopy);
           end;
           // Inserted/Modified 는 유지
+          NoteUnique(LCopy, LOldRow);
 
           // 고친 행 하나만 제자리로 옮기고 커서가 따라간다. 보기에서 벗어났으면 있던 자리에 둔다.
           PlaceRow(LRawIdx, FCurrentRecord);
@@ -6537,6 +6584,7 @@ begin
     SnapshotOriginalIfFirst(ARawRowIdx);
   end;
 
+  ReleaseUnique(ARawRowIdx);
   FRowStatus[ARawRowIdx] := susDeleted;
 end;
 
@@ -7275,7 +7323,10 @@ begin
       susUnmodified: Exit;
       susModified, susDeleted:
         if FOriginal.TryGetValue(LRawIdx, LOrig) then
+        begin
+          CheckUnique(LOrig, if FRowStatus[LRawIdx] = susDeleted then nil else FStore.ExtractRow(LRawIdx));
           FStore.SetRow(LRawIdx, LOrig);
+        end;
       susInserted:
         ;
     end;
@@ -8901,9 +8952,356 @@ begin
   end;
 end;
 
+type
+  TUniqueGuard = class
+  public
+    IndexName: string;
+    Keys: TArray<TDataSetSortKey>;
+    Rows: TDictionary<string, Integer>;   // 키 값 → 그 값을 가진 행 수
+    constructor Create;
+    destructor Destroy; override;
+    procedure Add(const AKeyText: string);
+    procedure Release(const AKeyText: string);
+  end;
+
+constructor TUniqueGuard.Create;
+begin
+  inherited;
+  Rows := TDictionary<string, Integer>.Create;
+end;
+
+destructor TUniqueGuard.Destroy;
+begin
+  Rows.Free;
+  inherited;
+end;
+
+procedure TUniqueGuard.Add(const AKeyText: string);
+begin
+  if AKeyText = '' then
+  begin
+    Exit;
+  end;
+
+  var LCount: Integer;
+  if not Rows.TryGetValue(AKeyText, LCount) then
+  begin
+    LCount := 0;
+  end;
+
+  Rows.AddOrSetValue(AKeyText, LCount + 1);
+end;
+
+procedure TUniqueGuard.Release(const AKeyText: string);
+begin
+  var LCount: Integer;
+  if (AKeyText = '') or not Rows.TryGetValue(AKeyText, LCount) then
+  begin
+    Exit;
+  end;
+
+  if LCount > 1 then
+  begin
+    Rows.AddOrSetValue(AKeyText, LCount - 1);
+  end
+  else
+  begin
+    Rows.Remove(AKeyText);
+  end;
+end;
+
+{ 같은 값이면 같은 글자가 되게 — 저장소에 들어갈 타입으로 읽는다 }
+function KeyValueText(const AValue: Variant; ATypeClass: TTypeClass; ACaseInsensitive: Boolean): string;
+
+  function AmountText(const AAmount: Currency): string;
+  begin
+    Result := CurrToStr(AAmount, TFormatSettings.Invariant);
+  end;
+
+  function FloatText(const AFloat: Double): string;
+  begin
+    // 금액으로 옮겨도 같은 수면 금액으로 — 0.1 과 금액 0.1 은 같은 값이다.
+    if Abs(AFloat) < 900000000000000.0 then
+    begin
+      var LAmount := FloatToCurr(AFloat);
+      if CurrToFloat(LAmount) = AFloat then
+      begin
+        Exit(AmountText(LAmount));
+      end;
+    end;
+
+    Result := '#' + IntToHex(PInt64(@AFloat)^, 16);
+  end;
+
+begin
+  case ATypeClass of
+    tcInteger:
+      Result := IntToStr(Int64(VarAsType(AValue, varInt64)));
+    tcFloat:
+      Result := if VarType(AValue) = varCurrency then AmountText(TVarData(AValue).VCurrency) else FloatText(Double(VarAsType(AValue, varDouble)));
+    tcCurrency:
+      Result := AmountText(Currency(VarAsType(AValue, varCurrency)));
+    tcDateTime:
+      Result := FloatText(Double(VarAsType(AValue, varDouble)));
+    tcBoolean:
+      Result := if Boolean(VarAsType(AValue, varBoolean)) then '1' else '0';
+    tcBlob:
+      Result := TBase64.Encode(VariantToBytes(AValue));
+    tcBcd:
+      begin
+        Result := if VarType(AValue) = varCurrency then AmountText(TVarData(AValue).VCurrency) else VarToStr(AValue);
+        if Pos('.', Result) > 0 then
+        begin
+          Result := Result.TrimRight(['0']).TrimRight(['.']);
+        end;
+      end;
+  else
+    Result := VarToStr(AValue);
+    if ACaseInsensitive then
+    begin
+      Result := AnsiLowerCase(Result);
+    end;
+  end;
+end;
+
+{ 행의 키 — 어느 키 필드라도 NULL 이면 '' }
+function UniqueKeyText(AGuard: TUniqueGuard; const ASchema: TArray<TMemoryFieldDef>; const ARow: TMemoryRow): string;
+begin
+  Result := '';
+  for var I := 0 to High(AGuard.Keys) do
+  begin
+    var LFieldIdx := AGuard.Keys[I].FieldIdx;
+    if VarIsNull(ARow[LFieldIdx]) or VarIsEmpty(ARow[LFieldIdx]) then
+    begin
+      Exit('');
+    end;
+
+    var LText := KeyValueText(ARow[LFieldIdx], SchemaTypeClass(ASchema[LFieldIdx].DataType), AGuard.Keys[I].CaseInsensitive);
+    Result := Result + IntToStr(Length(LText)) + ':' + LText;
+  end;
+end;
+
+procedure RaiseDuplicate(AGuard: TUniqueGuard; const ASchema: TArray<TMemoryFieldDef>; const ARow: TMemoryRow);
+begin
+  var LText := '';
+  for var LKey in AGuard.Keys do
+  begin
+    LText := LText + (if LText = '' then '' else ', ') + ASchema[LKey.FieldIdx].Name + ' = ' + VarToStr(ARow[LKey.FieldIdx]);
+  end;
+
+  raise EDuplicateKey.Create(SRes(@SUniqueIndexDuplicate, [AGuard.IndexName, LText]));
+end;
+
+function TCustomMemoryDataSet.UniqueHost: TCustomMemoryDataSet;
+begin
+  Result := if FOwnsData or (FMaster = nil) then Self else FMaster;
+end;
+
+function TCustomMemoryDataSet.ReadyUniqueGuards: Boolean;
+begin
+  var LSignature := '';
+  for var I := 0 to FIndexDefs.Count - 1 do
+  begin
+    var LDef := FIndexDefs[I];
+    if [ixUnique, ixPrimary] * LDef.Options <> [] then
+    begin
+      LSignature := LSignature + LDef.Name + #1 + LDef.Fields + #1 + LDef.CaseInsFields +
+        (if ixCaseInsensitive in LDef.Options then #2 else #1);
+    end;
+  end;
+
+  Result := LSignature <> '';
+  if Result and (LSignature = FUniqueSignature) and (FUniqueVersion = FStore.Version) then
+  begin
+    Exit;
+  end;
+
+  FUniqueSignature := '';
+  FUniqueGuards.Clear;
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  for var I := 0 to FIndexDefs.Count - 1 do
+  begin
+    var LDef := FIndexDefs[I];
+    if [ixUnique, ixPrimary] * LDef.Options = [] then
+    begin
+      Continue;
+    end;
+
+    var LGuard := TUniqueGuard.Create;
+    FUniqueGuards.Add(LGuard);
+    LGuard.IndexName := LDef.Name;
+    LGuard.Keys := BuildSortKeysFromIndexDef(LDef);
+
+    var LRow: TMemoryRow;
+    SetLength(LRow, Length(FSchema));
+    for var R := 0 to FStore.RowCount - 1 do
+    begin
+      if FRowStatus[R] = susDeleted then
+      begin
+        Continue;
+      end;
+
+      for var LKey in LGuard.Keys do
+      begin
+        LRow[LKey.FieldIdx] := FStore.GetCellVariant(R, LKey.FieldIdx);
+      end;
+
+      LGuard.Add(UniqueKeyText(LGuard, FSchema, LRow));
+    end;
+  end;
+
+  FUniqueSignature := LSignature;
+  FUniqueVersion := FStore.Version;
+end;
+
+procedure TCustomMemoryDataSet.CheckUniqueRows;
+begin
+  if not FOwnsData or not ReadyUniqueGuards then
+  begin
+    Exit;
+  end;
+
+  for var LItem in FUniqueGuards do
+  begin
+    var LGuard := TUniqueGuard(LItem);
+    for var LPair in LGuard.Rows do
+    begin
+      if LPair.Value < 2 then
+      begin
+        Continue;
+      end;
+
+      // 어느 값인지 말하려고 그 행을 찾는다.
+      for var R := 0 to FStore.RowCount - 1 do
+      begin
+        if FRowStatus[R] <> susDeleted then
+        begin
+          var LRow := FStore.ExtractRow(R);
+          if UniqueKeyText(LGuard, FSchema, LRow) = LPair.Key then
+          begin
+            RaiseDuplicate(LGuard, FSchema, LRow);
+          end;
+        end;
+      end;
+    end;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.CheckUnique(const ARow, AOldRow: TMemoryRow);
+begin
+  var LHost := UniqueHost;
+  if not LHost.ReadyUniqueGuards then
+  begin
+    Exit;
+  end;
+
+  for var LItem in LHost.FUniqueGuards do
+  begin
+    var LGuard := TUniqueGuard(LItem);
+    var LKeyText := UniqueKeyText(LGuard, FSchema, ARow);
+    if (LKeyText <> '') and LGuard.Rows.ContainsKey(LKeyText) and
+       ((AOldRow = nil) or (UniqueKeyText(LGuard, FSchema, AOldRow) <> LKeyText)) then
+    begin
+      RaiseDuplicate(LGuard, FSchema, ARow);
+    end;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.NoteUnique(const ARow, AOldRow: TMemoryRow);
+begin
+  var LHost := UniqueHost;
+
+  // 한 번 넘게 바뀌었으면(저장 훅이 다른 행을 고쳤으면) 다음에 다시 읽는다.
+  if (LHost.FUniqueSignature = '') or (LHost.FUniqueVersion <> FStore.Version - 1) then
+  begin
+    Exit;
+  end;
+
+  for var LItem in LHost.FUniqueGuards do
+  begin
+    var LGuard := TUniqueGuard(LItem);
+    if AOldRow <> nil then
+    begin
+      LGuard.Release(UniqueKeyText(LGuard, FSchema, AOldRow));
+    end;
+
+    LGuard.Add(UniqueKeyText(LGuard, FSchema, ARow));
+  end;
+
+  LHost.FUniqueVersion := FStore.Version;
+end;
+
+procedure TCustomMemoryDataSet.ReleaseUnique(ARawRowIdx: Integer);
+begin
+  var LHost := UniqueHost;
+  if (LHost.FUniqueSignature = '') or (LHost.FUniqueVersion <> FStore.Version) or (FRowStatus[ARawRowIdx] = susDeleted) then
+  begin
+    Exit;
+  end;
+
+  var LRow := FStore.ExtractRow(ARawRowIdx);
+  for var LItem in LHost.FUniqueGuards do
+  begin
+    TUniqueGuard(LItem).Release(UniqueKeyText(TUniqueGuard(LItem), FSchema, LRow));
+  end;
+end;
+
+procedure TCustomMemoryDataSet.AppendLoadedRow(const ARow: TMemoryRow; AFirstRow: Integer);
+begin
+  try
+    AppendRow(ARow);
+  except
+    on EDuplicateKey do
+    begin
+      for var I := FJournal.Count - 1 downto 0 do
+      begin
+        if FJournal[I].RawRowIdx >= AFirstRow then
+        begin
+          FJournal.Delete(I);
+        end;
+      end;
+
+      for var I := FStore.RowCount - 1 downto AFirstRow do
+      begin
+        FStore.DeleteRow(I);
+        FRowStatus.Delete(I);
+        FOriginal.Remove(I);
+      end;
+
+      FAppendBatchDirty := True;   // 묶음이 끝날 때 보기를 다시 짓는다
+      if FAppendBatchDepth = 0 then
+      begin
+        RebuildView;
+      end;
+
+      raise;
+    end;
+  end;
+end;
+
 procedure TCustomMemoryDataSet.SetIndexDefs(const AValue: TIndexDefs);
 begin
-  FIndexDefs.Assign(AValue);
+  var LBefore := TIndexDefs.Create(nil);
+  try
+    LBefore.Assign(FIndexDefs);
+    FIndexDefs.Assign(AValue);
+    if FCursorOpen then
+    begin
+      try
+        CheckUniqueRows;
+      except
+        FIndexDefs.Assign(LBefore);
+        raise;
+      end;
+    end;
+  finally
+    LBefore.Free;
+  end;
+
   if FCursorOpen and (FIndexName <> '') then
   begin
     ApplySortKeysChange(BuildSortKeysFromIndexDef(FIndexDefs.Find(FIndexName)));
@@ -8997,6 +9395,16 @@ begin
   LDef.Options := AOptions;
   LDef.DescFields := ADescFields;
   LDef.CaseInsFields := ACaseInsFields;
+
+  if [ixUnique, ixPrimary] * AOptions <> [] then
+  begin
+    try
+      CheckUniqueRows;
+    except
+      LDef.Free;
+      raise;
+    end;
+  end;
 end;
 
 procedure TCustomMemoryDataSet.DeleteIndex(const AName: string);
@@ -10674,7 +11082,7 @@ begin
           LFNode := XML_NextSibling(LFNode);
         end;
 
-        AppendRow(LRow);
+        AppendLoadedRow(LRow, 0);
       end;
 
       LRowNode := XML_NextSibling(LRowNode);
@@ -10968,7 +11376,7 @@ begin
         LRow[F] := ParseJsonCellValue(LRowObj, FSchema[F].Name, SchemaTypeClass(FSchema[F].DataType));
       end;
 
-      AppendRow(LRow);
+      AppendLoadedRow(LRow, 0);
     end;
   finally
     EndAppendBatch;
@@ -11360,7 +11768,7 @@ begin
         end;
       end;
 
-      AppendRow(LRow);
+      AppendLoadedRow(LRow, 0);
     end;
     finally
       EndAppendBatch;
@@ -11611,6 +12019,13 @@ begin
       RebuildView;
     end;
 
+    try
+      CheckUniqueRows;
+    except
+      ClearDataKeepFields;
+      raise;
+    end;
+
     // autoinc 카운터 복원. v4+ 는 헤더의 값(지운 행의 번호까지 안다)에서, v2/v3 은 처음부터 —
     //   어느 쪽이든 읽은 행의 번호보다 커야 한다.
     FAutoIncNext := LAutoInc;
@@ -11732,6 +12147,8 @@ begin
     Exit;
   end;
 
+  var LFirstRow := FStore.RowCount;
+
   // 대상 스키마 → 소스 필드 이름 매핑 (없는 필드는 -1 → Null 로 채움)
   var LMap := TList<Integer>.Create;
   try
@@ -11781,7 +12198,7 @@ begin
             end;
           end;
 
-          AppendRow(LRow);   // 변경 기록에는 남지 않는다
+          AppendLoadedRow(LRow, LFirstRow);   // 변경 기록에는 남지 않는다
           if loAsInserted in AOptions then
           begin
             FRowStatus[FStore.RowCount - 1] := susInserted;

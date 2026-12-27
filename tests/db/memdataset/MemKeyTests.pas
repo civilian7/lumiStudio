@@ -50,6 +50,34 @@ type
     procedure Locate_AfterAnEditThatMovesTheRow;
   end;
 
+  TMemUniqueTests = class(TMemDataSetTestCase)
+  private
+    { the message of the EDuplicateKey, '' when there is none }
+    function Refused(const AAction: TProc): string;
+    procedure MakeUnique(const AFields: string = 'Id'; AOptions: TIndexOptions = [ixUnique]);
+  published
+    procedure Append_IsRefusedAndStaysEditing;
+    procedure Edit_IsRefused;
+    procedure Edit_OwnValueIsNoDuplicate;
+    procedure Message_NamesIndexAndValues;
+    procedure SeveralFields;
+    procedure Null_IsNotCompared;
+    procedure CaseAsTheIndexSays;
+    procedure Primary_IsUniqueToo;
+    procedure Numbers_AreComparedByValue;
+    procedure Deleted_FreesTheValue;
+    procedure Hidden_IsCompared;
+    procedure Undo_Revert_Cancel;
+    procedure AddIndex_OverDuplicates;
+    procedure Open_OverDuplicates;
+    procedure Clone_IsRefusedToo;
+    procedure Load_Replacing;
+    procedure Load_Appending;
+    procedure LoadStream;
+    procedure DroppedIndex_IsForgotten;
+    procedure ManyRows_AreFast;
+  end;
+
   TMemEmptyTests = class(TMemDataSetTestCase)
   published
     procedure Empty_KeepsTheRest;
@@ -493,7 +521,335 @@ begin
   end;
 end;
 
+{ TMemUniqueTests }
+
+function TMemUniqueTests.Refused(const AAction: TProc): string;
+begin
+  Result := '';
+  try
+    AAction();
+  except
+    on E: EDuplicateKey do
+      Result := E.Message;
+  end;
+end;
+
+procedure TMemUniqueTests.MakeUnique(const AFields: string; AOptions: TIndexOptions);
+begin
+  FTable.AddIndex('ByKey', AFields, AOptions);
+end;
+
+procedure TMemUniqueTests.Append_IsRefusedAndStaysEditing;
+begin
+  Fill;
+  MakeUnique;
+  FTable.Append;
+  FTable.FieldByName('Id').AsInteger := 2;
+  Chk.IsTrue(Refused(procedure begin FTable.Post; end) <> '');
+  Chk.IsTrue(FTable.State = dsInsert);
+  Chk.AreEqual(4, FTable.RecordCount);
+  FTable.FieldByName('Id').AsInteger := 5;
+  FTable.Post;
+  Chk.AreEqual('3,1,2,4,5', Ids);
+  Chk.IsTrue(Refused(procedure begin FTable.AppendRow([5, 'x', 0, 0]); end) <> '');
+  Chk.AreEqual(5, FTable.RecordCount);
+end;
+
+procedure TMemUniqueTests.Edit_IsRefused;
+begin
+  Fill;
+  MakeUnique;
+  FTable.Edit;
+  FTable.FieldByName('Id').AsInteger := 1;
+  Chk.IsTrue(Refused(procedure begin FTable.Post; end) <> '');
+  Chk.IsTrue(FTable.State = dsEdit);
+  FTable.Cancel;
+  Chk.AreEqual('3,1,2,4', Ids);
+  Chk.AreEqual(0, FTable.ChangeCount);
+end;
+
+procedure TMemUniqueTests.Edit_OwnValueIsNoDuplicate;
+begin
+  Fill;
+  MakeUnique;
+  FTable.Edit;
+  FTable.FieldByName('Id').AsInteger := 3;
+  FTable.FieldByName('Name').AsString := 'x';
+  FTable.Post;
+  FTable.Edit;
+  FTable.FieldByName('Id').AsInteger := 7;
+  FTable.Post;
+  FTable.AppendRow([3, 'freed', 0, 0]);
+  Chk.IsTrue(Refused(procedure begin FTable.AppendRow([7, 'x', 0, 0]); end) <> '');
+  Chk.AreEqual('7,1,2,4,3', Ids);
+end;
+
+procedure TMemUniqueTests.Message_NamesIndexAndValues;
+begin
+  Fill;
+  MakeUnique('Name;Id');
+  var Text := Refused(procedure begin FTable.AppendRow([1, 'Apple', 0, 0]); end);
+  Chk.IsTrue(Text.Contains('ByKey') and Text.Contains('Name = Apple, Id = 1'), Text);
+end;
+
+procedure TMemUniqueTests.SeveralFields;
+begin
+  MakeUnique('Name;Id');
+  Add(1, 'a', 0);
+  Add(2, 'a', 0);
+  Add(1, 'b', 0);
+  { the values do not run into each other }
+  Add(11, 'c', 0);
+  Add(1, 'c1', 0);
+  Chk.IsTrue(Refused(procedure begin Add(2, 'a', 9); end) <> '');
+  Chk.AreEqual(5, FTable.RecordCount);
+end;
+
+procedure TMemUniqueTests.Null_IsNotCompared;
+begin
+  MakeUnique('Name');
+  Add(1, '', 0);
+  Add(2, '', 0);
+  Add(3, 'a', 0);
+  Chk.IsTrue(Refused(procedure begin Add(4, 'a', 0); end) <> '');
+  Chk.AreEqual(3, FTable.RecordCount);
+end;
+
+procedure TMemUniqueTests.CaseAsTheIndexSays;
+begin
+  MakeUnique('Name');
+  Add(1, 'a', 0);
+  Add(2, 'A', 0);
+  FTable.EmptyTable;
+  FTable.IndexDefs.Clear;
+  MakeUnique('Name', [ixUnique, ixCaseInsensitive]);
+  Add(1, 'a', 0);
+  Chk.IsTrue(Refused(procedure begin Add(2, 'A', 0); end) <> '');
+end;
+
+procedure TMemUniqueTests.Primary_IsUniqueToo;
+begin
+  MakeUnique('Id', [ixPrimary]);
+  Add(1, 'a', 0);
+  Chk.IsTrue(Refused(procedure begin Add(1, 'b', 0); end) <> '');
+end;
+
+procedure TMemUniqueTests.Numbers_AreComparedByValue;
+begin
+  FTable.Close;
+  FTable.AddField('Rate', ftFloat);
+  FTable.AddField('Exact', ftFmtBCD, 4);
+  FTable.Open;
+  FTable.AddIndex('ByRate', 'Rate', [ixUnique]);
+  FTable.AddIndex('ByExact', 'Exact', [ixUnique]);
+  var Tenth: Currency := 0.1;
+  FTable.AppendRow([1, 'a', 0, 0, 0.1, '1.50']);
+  Chk.IsTrue(Refused(procedure begin FTable.AppendRow([2, 'b', 0, 0, Tenth, '2']); end) <> '', 'rate');
+  Chk.IsTrue(Refused(procedure begin FTable.AppendRow([2, 'b', 0, 0, 0.2, '1.5']); end) <> '', 'exact');
+  FTable.AppendRow([2, 'b', 0, 0, 0.1 + 1E-12, '15']);
+  Chk.AreEqual(2, FTable.RecordCount);
+end;
+
+procedure TMemUniqueTests.Deleted_FreesTheValue;
+begin
+  Fill;
+  MakeUnique;
+  FTable.Delete;
+  FTable.AppendRow([3, 'again', 0, 0]);
+  FTable.LogChanges := False;
+  FTable.First;
+  FTable.Delete;
+  FTable.AppendRow([1, 'again', 0, 0]);
+  Chk.AreEqual('2,4,3,1', Ids);
+  Chk.IsTrue(Refused(procedure begin FTable.AppendRow([3, 'x', 0, 0]); end) <> '');
+end;
+
+procedure TMemUniqueTests.Hidden_IsCompared;
+begin
+  Fill;
+  MakeUnique;
+  FTable.Filter := 'Id = 1';
+  FTable.Filtered := True;
+  Chk.IsTrue(Refused(procedure begin FTable.AppendRow([2, 'x', 0, 0]); end) <> '');
+end;
+
+procedure TMemUniqueTests.Undo_Revert_Cancel;
+begin
+  Fill;
+  MakeUnique;
+  FTable.Edit;
+  FTable.FieldByName('Id').AsInteger := 9;
+  FTable.Post;
+  FTable.UndoLastChange(True);
+  Chk.IsTrue(Refused(procedure begin FTable.AppendRow([3, 'x', 0, 0]); end) <> '', 'undone');
+  FTable.AppendRow([9, 'x', 0, 0]);
+
+  FTable.First;
+  FTable.Edit;
+  FTable.FieldByName('Id').AsInteger := 10;
+  FTable.Post;
+  FTable.AppendRow([3, 'took its value', 0, 0]);
+  FTable.First;
+  Chk.IsTrue(Refused(procedure begin FTable.RevertCurrentRecord; end) <> '', 'reverted');
+  Chk.AreEqual(10, FTable.FieldByName('Id').AsInteger);
+end;
+
+procedure TMemUniqueTests.AddIndex_OverDuplicates;
+begin
+  Fill;
+  Add(2, 'twice', 0);
+  var Text := Refused(procedure begin MakeUnique; end);
+  Chk.IsTrue(Text.Contains('Id = 2'), Text);
+  Chk.AreEqual(0, FTable.IndexDefs.Count);
+  FTable.AddIndex('Plain', 'Id', []);
+end;
+
+procedure TMemUniqueTests.Open_OverDuplicates;
+begin
+  Fill;
+  Add(2, 'twice', 0);
+  FTable.Close;
+  var Def := FTable.IndexDefs.AddIndexDef;
+  Def.Name := 'ByKey';
+  Def.Fields := 'Id';
+  Def.Options := [ixUnique];
+  Chk.IsTrue(Refused(procedure begin FTable.Open; end) <> '');
+  Chk.IsFalse(FTable.Active);
+  FTable.IndexDefs.Clear;
+  FTable.Open;
+  Chk.AreEqual(5, FTable.RecordCount);
+end;
+
+procedure TMemUniqueTests.Clone_IsRefusedToo;
+begin
+  Fill;
+  MakeUnique;
+  var Clone := FTable.CloneCursor;
+  try
+    Clone.Append;
+    Clone.FieldByName('Id').AsInteger := 1;
+    Chk.IsTrue(Refused(procedure begin Clone.Post; end) <> '');
+    Clone.FieldByName('Id').AsInteger := 8;
+    Clone.Post;
+    Chk.IsTrue(Refused(procedure begin FTable.AppendRow([8, 'x', 0, 0]); end) <> '');
+  finally
+    Clone.Free;
+  end;
+end;
+
+procedure TMemUniqueTests.Load_Replacing;
+begin
+  Fill;
+  Add(1, 'twice', 0);
+  var Other := TMemoryDataSet.Create(nil);
+  try
+    Other.AddField('Id', ftInteger);
+    Other.AddField('Name', ftWideString, 20);
+    Other.AddIndex('ByKey', 'Id', [ixUnique]);
+    Other.Open;
+    Other.AppendRow([77, 'before']);
+    Chk.IsTrue(Refused(procedure begin Other.LoadFromDataSet(FTable, [loData]); end) <> '');
+    Chk.AreEqual(0, Other.RecordCount);
+
+    var Stream := TMemoryStream.Create;
+    try
+      FTable.SaveToJSONStream(Stream);
+      Stream.Position := 0;
+      Chk.IsTrue(Refused(procedure begin Other.LoadFromJSONStream(Stream); end) <> '', 'json');
+      Other.Open;
+      Chk.AreEqual(0, Other.RecordCount);
+      Stream.Clear;
+      FTable.SaveToCSVStream(Stream);
+      Stream.Position := 0;
+      Chk.IsTrue(Refused(procedure begin Other.LoadFromCSVStream(Stream); end) <> '', 'csv');
+      Other.Open;
+      Chk.AreEqual(0, Other.RecordCount);
+    finally
+      Stream.Free;
+    end;
+  finally
+    Other.Free;
+  end;
+end;
+
+procedure TMemUniqueTests.Load_Appending;
+begin
+  Fill;
+  var Other := TMemoryDataSet.Create(nil);
+  try
+    Other.AddField('Id', ftInteger);
+    Other.AddField('Name', ftWideString, 20);
+    Other.AddIndex('ByKey', 'Id', [ixUnique]);
+    Other.Open;
+    Other.AppendRow([2, 'before']);
+    Other.Edit;
+    Other.FieldByName('Name').AsString := 'edited';
+    Other.Post;
+    Chk.IsTrue(Refused(procedure begin Other.LoadFromDataSet(FTable, [loData, loAppend, loAsInserted]); end) <> '');
+    Chk.AreEqual('2', Ids(Other));
+    Chk.AreEqual(1, Other.ChangeCount);
+    Other.UndoLastChange(True);
+    Chk.AreEqual('before', Other.FieldByName('Name').AsString);
+    Other.Edit;
+    Other.FieldByName('Id').AsInteger := 5;
+    Other.Post;
+    Other.LoadFromDataSet(FTable, [loData, loAppend]);
+    Chk.AreEqual('5,3,1,2,4', Ids(Other));
+  finally
+    Other.Free;
+  end;
+end;
+
+procedure TMemUniqueTests.LoadStream;
+begin
+  Fill;
+  Add(1, 'twice', 0);
+  var Other := TMemoryDataSet.Create(nil);
+  var Stream := TMemoryStream.Create;
+  try
+    FTable.SaveToStream(Stream);
+    Stream.Position := 0;
+    Other.AddField('Id', ftInteger);
+    Other.AddIndex('ByKey', 'Id', [ixUnique]);
+    Chk.IsTrue(Refused(procedure begin Other.LoadFromStream(Stream); end) <> '');
+    Other.Open;
+    Chk.AreEqual(0, Other.RecordCount);
+  finally
+    Stream.Free;
+    Other.Free;
+  end;
+end;
+
+procedure TMemUniqueTests.DroppedIndex_IsForgotten;
+begin
+  Fill;
+  MakeUnique;
+  FTable.AppendRow([5, 'x', 0, 0]);
+  FTable.IndexDefs.Clear;
+  FTable.AppendRow([5, 'y', 0, 0]);
+  Chk.AreEqual(6, FTable.RecordCount);
+end;
+
+{ the rows are not read again for every row that is added }
+procedure TMemUniqueTests.ManyRows_AreFast;
+const
+  RowCount = 50000;
+begin
+  MakeUnique;
+  var Started := TThread.GetTickCount64;
+  FTable.DisableControls;
+  for var I := 1 to RowCount do
+  begin
+    FTable.Append;
+    FTable.FieldByName('Id').AsInteger := I;
+    FTable.Post;
+  end;
+
+  FTable.EnableControls;
+  Chk.IsTrue(TThread.GetTickCount64 - Started < 5000, IntToStr(TThread.GetTickCount64 - Started) + ' ms');
+end;
+
 initialization
-  RegisterTests([TMemKeyTests, TMemEmptyTests]);
+  RegisterTests([TMemUniqueTests, TMemKeyTests, TMemEmptyTests]);
 
 end.
