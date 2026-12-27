@@ -78,6 +78,7 @@ resourcestring
   SInspectUnguarded = 'finally 없이 푸는 잠금';
   SInspectFreedUse = 'Free 한 뒤에 쓰는 객체';
   SInspectUnreachable = '실행되지 않는 문장';
+  SInspectJosa = '값 뒤에 한쪽만 적은 조사(을/를, 이/가)';
   SFilesNewFile = '새 파일(&N)...';
   SFilesNewFolder = '새 폴더(&F)...';
   SFilesRename = '이름 바꾸기(&M)...';
@@ -822,6 +823,15 @@ resourcestring
   STermIgnoreProject = '이 프로젝트에서 "%s" 검사 안 함';
   STermIgnoreUser = '모든 프로젝트에서 "%s" 검사 안 함';
   STermIgnoreHere = '이 줄만 용어 검사 안 함';
+  SPhraseText = '문구';
+  SPhraseUsage = '쓰는 때';
+  SPhraseDomain = '분야';
+  SPhraseProject = '이 프로젝트';
+  SPhraseFormal = '업무용';
+  SPhraseFriendly = '일반 사용자용';
+  SPhraseBrief = '현장 단말용';
+  SPhraseInsert = '넣기(&I)';
+  SPhraseSetTone = '프로젝트 어투로 지정(&T)';
   SSpellFound = '맞춤법 검사: %d개';
   SSpellUnavailable = '맞춤법 검사기를 쓸 수 없습니다: %s';
   SOptionsSpelling = '맞춤법 검사(&S)';
@@ -1242,7 +1252,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1206] of TResStringItem = (
+  IdeStringItems: array[0..1216] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1488,6 +1498,7 @@ const
     (Res: @SInspectUnguarded; Name: 'SInspectUnguarded'),
     (Res: @SInspectFreedUse; Name: 'SInspectFreedUse'),
     (Res: @SInspectUnreachable; Name: 'SInspectUnreachable'),
+    (Res: @SInspectJosa; Name: 'SInspectJosa'),
     (Res: @SFilesNewFile; Name: 'SFilesNewFile'),
     (Res: @SFilesNewFolder; Name: 'SFilesNewFolder'),
     (Res: @SFilesRename; Name: 'SFilesRename'),
@@ -2077,6 +2088,15 @@ const
     (Res: @STermIgnoreProject; Name: 'STermIgnoreProject'),
     (Res: @STermIgnoreUser; Name: 'STermIgnoreUser'),
     (Res: @STermIgnoreHere; Name: 'STermIgnoreHere'),
+    (Res: @SPhraseText; Name: 'SPhraseText'),
+    (Res: @SPhraseUsage; Name: 'SPhraseUsage'),
+    (Res: @SPhraseDomain; Name: 'SPhraseDomain'),
+    (Res: @SPhraseProject; Name: 'SPhraseProject'),
+    (Res: @SPhraseFormal; Name: 'SPhraseFormal'),
+    (Res: @SPhraseFriendly; Name: 'SPhraseFriendly'),
+    (Res: @SPhraseBrief; Name: 'SPhraseBrief'),
+    (Res: @SPhraseInsert; Name: 'SPhraseInsert'),
+    (Res: @SPhraseSetTone; Name: 'SPhraseSetTone'),
     (Res: @SSpellFound; Name: 'SSpellFound'),
     (Res: @SSpellUnavailable; Name: 'SSpellUnavailable'),
     (Res: @SOptionsSpelling; Name: 'SOptionsSpelling'),

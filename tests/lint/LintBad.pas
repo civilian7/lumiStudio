@@ -122,8 +122,16 @@ begin
   WriteLn;
 end;
 
+procedure Particles(const AName: string; ACount: Integer);
+begin
+  WriteLn(AName + '을 삭제하시겠습니까?'); // expect LUMI4020
+  WriteLn('"' + AName + '"은 이미 있습니다.'); // expect LUMI4020
+  WriteLn(Format('%s이 %d건 있습니다.', [AName, ACount])); // expect LUMI4020
+end;
+
 procedure RunBad;
 begin
+  Particles('a', 1);
   Conditions(1, 'b');
   Exceptions(1);
   var Kept: TKept := nil;

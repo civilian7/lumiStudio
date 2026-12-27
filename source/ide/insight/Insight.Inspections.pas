@@ -23,6 +23,7 @@ unit Insight.Inspections;
     unguarded     a lock (Enter, Lock, Acquire ...) whose release is not in a finally
     freedUse      an object used after its Free
     unreachable   a statement after Exit, Break, Continue or raise
+    josa          a Korean particle that depends on the value before it, written one way: Name + '을 ', Format('%s을')
     ignore        a "lumi:ignore" that ignores nothing
 
   A comment "// lumi:ignore LUMI4012 why" (codes or kinds, commas between) on the line, or alone on the line above,
@@ -33,7 +34,7 @@ unit Insight.Inspections;
 interface
 
 uses
-  SysUtils, Insight.Lexer, Insight.Syntax;
+  SysUtils, System.Hangul, Insight.Lexer, Insight.Syntax;
 
 type
   TInspection = record
@@ -59,9 +60,9 @@ function InspectionCode(const AKind: string): string;
 implementation
 
 const
-  KindNames: array[0..19] of string = ('ignore', 'with', 'except', 'finallyExit', 'destroy', 'boolean', 'self', 'empty',
+  KindNames: array[0..20] of string = ('ignore', 'with', 'except', 'finallyExit', 'destroy', 'boolean', 'self', 'empty',
     'raiseCast', 'format', 'result', 'inherited', 'loopCapture', 'sameCondition', 'sameBranches', 'notRaised', 'raiseAgain',
-    'unguarded', 'freedUse', 'unreachable');
+    'unguarded', 'freedUse', 'unreachable', 'josa');
   FirstCode = 4000;
   StyleKinds = '|with|destroy|boolean|';
   IgnoreMark = 'lumi:ignore';
@@ -84,6 +85,7 @@ type
     procedure Body(AFirst, ALast: Integer);
     function WaitsAt(ADo: Integer): Boolean;
     procedure CheckFormat(AIndex: Integer);
+    procedure CheckJosa;
     { the statements as a tree. An index of -1: not understood, what is around it is not looked at }
     function SameTokens(AFirst, ALast, BFirst, BLast: Integer): Boolean;
     function HasDirective(AFirst, ALast: Integer): Boolean;
@@ -421,6 +423,68 @@ begin
   end;
   if Wanted <> Elements then
     Add(AIndex, 'format', Format('Format: %d arguments for %d in its format', [Elements, Wanted]));
+end;
+
+{ 을 or 를, 이 or 가 ... after a value: right for some values only. Name + '을 ', and a place of a Format's literal }
+procedure TInspector.CheckJosa;
+const
+  Advice = '%s after a value fits some values only: JosaFormat or JosaBind (System.Hangul) chooses';
+var
+  Text: string;
+
+  { both written, 을(를): JosaFix may be around it }
+  function OneWay(APlace: Integer): Boolean;
+  begin
+    Result := JosaFollows(Text, APlace) and not Copy(Text, APlace, 8).Contains('(') and not Copy(Text, APlace, 8).Contains('|');
+  end;
+
+  { a new line: "이 파일" at its start is no particle }
+  function AfterBreak(AIndex: Integer): Boolean;
+  begin
+    Result := Word(AIndex - 2, 'sLineBreak') or (Word(AIndex - 2, ')') and Word(AIndex - 3, 'sLineBreak'));
+  end;
+
+begin
+  for var I := 1 to High(FTokens) do
+  begin
+    var Token := At(I);
+    if (Token.Kind <> tkString) or not Token.Text.StartsWith('''') then
+      Continue;
+    Text := Copy(Token.Text, 2, Length(Token.Text) - 2).Replace('''''', '''');
+
+    { a value and then the text; not a literal, and not a particle chosen already }
+    if Word(I - 1, '+') and (I > 1) and (At(I - 2).Kind <> tkString) and OneWay(1) and not AfterBreak(I) then
+    begin
+      Add(I, 'josa', Format(Advice, [Token.Text]));
+      Continue;
+    end;
+
+    if not Word(I - 1, '(') or not Word(I - 2, 'Format') then
+      Continue;
+    var Place := 1;
+    while Place < Length(Text) do
+    begin
+      if Text[Place] <> '%' then
+      begin
+        Inc(Place);
+        Continue;
+      end;
+      Inc(Place);
+      if Text[Place] = '%' then
+      begin
+        Inc(Place);
+        Continue;
+      end;
+      while (Place < Length(Text)) and CharInSet(Text[Place], ['0'..'9', '-', '.', ':', '*']) do
+        Inc(Place);
+      Inc(Place);
+      if OneWay(Place) then
+      begin
+        Add(I, 'josa', Format(Advice, [Token.Text]));
+        Break;
+      end;
+    end;
+  end;
 end;
 
 { "while Condition do ;" waits for it: meant, but not when a block follows }
@@ -1257,6 +1321,7 @@ begin
   var Inspector := TInspector.Create(AText);
   try
     Inspector.Run;
+    Inspector.CheckJosa;
     Inspector.Ignore;
     Result := Inspector.Found;
   finally

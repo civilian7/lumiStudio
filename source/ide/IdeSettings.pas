@@ -1661,10 +1661,10 @@ begin
     InspectBox.Checked := Shell.Options.Inspections;
     { the inspections each on or off }
     var InspectionKinds: TArray<string> := ['with', 'except', 'finallyExit', 'destroy', 'boolean', 'empty', 'raiseCast', 'self', 'format', 'result', 'inherited',
-      'loopCapture', 'sameCondition', 'sameBranches', 'notRaised', 'raiseAgain', 'unguarded', 'freedUse', 'unreachable'];
+      'loopCapture', 'sameCondition', 'sameBranches', 'notRaised', 'raiseAgain', 'unguarded', 'freedUse', 'unreachable', 'josa'];
     var InspectionTitles: TArray<string> := [SRes(@SInspectWith), SRes(@SInspectExcept), SRes(@SInspectFinallyExit), SRes(@SInspectDestroy), SRes(@SInspectBoolean), SRes(@SInspectEmpty), SRes(@SInspectRaiseCast), SRes(@SInspectSelf), SRes(@SInspectFormat), SRes(@SInspectResult), SRes(@SInspectInherited),
       SRes(@SInspectLoopCapture), SRes(@SInspectSameCondition), SRes(@SInspectSameBranches), SRes(@SInspectNotRaised),
-      SRes(@SInspectRaiseAgain), SRes(@SInspectUnguarded), SRes(@SInspectFreedUse), SRes(@SInspectUnreachable)];
+      SRes(@SInspectRaiseAgain), SRes(@SInspectUnguarded), SRes(@SInspectFreedUse), SRes(@SInspectUnreachable), SRes(@SInspectJosa)];
     var KindList := TListBox.Create(Dialog);
     KindList.Parent := Holder.Pages[2];
     KindList.ShowCheckBoxes := True;

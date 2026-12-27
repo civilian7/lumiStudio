@@ -283,6 +283,7 @@ resourcestring
   SCmdToolsTemplateLibraries = '템플릿 라이브러리(&T)...';
   SCmdToolsThemeEditor = '테마 편집기(&H)...';
   SCmdToolsLanguageEditor = '언어 편집기(&L)...';
+  SCmdToolsPhrases = '문구 사전(&P)...';
   SCmdToolsCompareFiles = '파일 비교(&F)';
   SCmdFileCompare = '디스크 파일과 비교(&K)';
   SCmdFileCompareWith = '다른 파일과 비교(&W)...';
@@ -353,7 +354,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..374] of TMenuEntry = (
+  MenuEntries: array[0..375] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -675,6 +676,7 @@ const
     (Level: 1; Id: 'tools.templateLibraries'; Title: @SCmdToolsTemplateLibraries; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.themeEditor'; Title: @SCmdToolsThemeEditor; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.languageEditor'; Title: @SCmdToolsLanguageEditor; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'tools.phrases'; Title: @SCmdToolsPhrases; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.compareFiles'; Title: @SCmdToolsCompareFiles; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.compare'; Title: @SCmdFileCompare; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
@@ -772,7 +774,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..223] of TMenuIcon = (
+  MenuIcons: array[0..224] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -985,6 +987,7 @@ const
     (Id: 'tools.serviceRoutes'; Icon: 'list-bullet'),
     (Id: 'tools.restartElevated'; Icon: 'shield'),
     (Id: 'tools.languageEditor'; Icon: 'globe-outline'),
+    (Id: 'tools.phrases'; Icon: 'list-bullet'),
     (Id: 'view.newEditWindow'; Icon: 'file-new'),
     (Id: 'window.next'; Icon: 'tab-next'),
     (Id: 'window.list'; Icon: 'list-bullet'),
@@ -1209,7 +1212,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..312] of TResStringItem = (
+  IdeMenuItems: array[0..313] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1479,6 +1482,7 @@ const
     (Res: @SCmdToolsTemplateLibraries; Name: 'SCmdToolsTemplateLibraries'),
     (Res: @SCmdToolsThemeEditor; Name: 'SCmdToolsThemeEditor'),
     (Res: @SCmdToolsLanguageEditor; Name: 'SCmdToolsLanguageEditor'),
+    (Res: @SCmdToolsPhrases; Name: 'SCmdToolsPhrases'),
     (Res: @SCmdToolsCompareFiles; Name: 'SCmdToolsCompareFiles'),
     (Res: @SCmdFileCompare; Name: 'SCmdFileCompare'),
     (Res: @SCmdFileCompareWith; Name: 'SCmdFileCompareWith'),

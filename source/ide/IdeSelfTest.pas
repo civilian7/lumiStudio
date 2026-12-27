@@ -31,7 +31,7 @@ uses
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
   Vcl.Events, IdePackageEditor, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
-  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdeNewProject;
+  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, IdeNewProject;
 {$ENDREGION}
 
 type
@@ -1683,6 +1683,37 @@ begin
     TDirectory.Delete(TermsFolder, True);
     Check('terms: words not to check', (TermsSeen = '3,0;3,0;') and TermsLine.EndsWith('// lumi:ignore LUMI4100') and
       TermsKept.Contains('"ignore"') and TermsKept.Contains('"단어"'), TermsSeen + ' ' + TermsLine + ' ' + TermsKept);
+
+    { the phrases: asked for, and one put in a source from the window }
+    Told := Answer('phrases.find', '{"words":"delete.confirm","tone":"friendly"}');
+    Check('phrases: find', Told.Contains('삭제할까요?') and Told.Contains('JosaBind('), Copy(Told, 1, 300));
+    ForceDirectories(TermsFolder);
+    TFile.WriteAllText(TermsFile, string.Join(sLineBreak, ['unit Texts;', 'interface', 'implementation', '']), TEncoding.UTF8);
+    TermsEditor := Shell.OpenFile(TermsFile);
+    TermsEditor.TextPosition := GetPosition(1, 3);
+    var Phrases := TPhraseWindow.Create(Shell);
+    try
+      Phrases.Dialog.Show;
+      Pump;
+      Phrases.Dialog.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'phrases.bmp');
+      Phrases.Search('재고 음수');
+      Told := IntToStr(Length(Phrases.Shown));
+      Phrases.Insert;
+      TermsEditor.Text := TermsEditor.Text + sLineBreak;
+      TermsEditor.TextPosition := GetPosition(1, TermsEditor.Lines.Count - 1);
+      Phrases.Search('delete.confirm');
+      Told := Told + ' ' + IntToStr(Length(Phrases.Shown));
+      Phrases.Insert;
+    finally
+      Phrases.Free;
+    end;
+    Told := Told + ' ' + TermsEditor.Text;
+    TermsEditor.SaveToFile(TermsFile);
+    ExecuteCommand('file.close');
+    TDirectory.Delete(TermsFolder, True);
+    Check('phrases: put in a source', Told.StartsWith('1 3 ') and Told.Contains('System.Hangul;') and
+      Told.Contains('JosaBind(''{name}{을|를} 삭제하시겠습니까?'', [''name'', AName])') and
+      Told.Contains('JosaBind(''{name}의 재고가 음수가 됩니다. 계속하시겠습니까?'', [''name'', AName])'), Told);
 
     { two items of one menu with one access key }
     Told := Answer('translation.setTexts', '{"language":"ja","texts":{"IdeMenus.SCmdEdit":"編集(&F)"}}');

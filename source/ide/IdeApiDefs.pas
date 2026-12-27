@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..681] of TApiMethod = (
+  Methods: array[0..683] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -682,6 +682,9 @@ const
     (Id: 'panel.setItems'; Schema: '{"type":"object","properties":{"id":{"type":"string"},"items":{"type":"array","items":{"type":"strin' +
       'g"}}},"required":["id","items"]}'),
     (Id: 'panel.show'; Schema: '{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}'),
+    (Id: 'phrases.find'; Schema: '{"type":"object","properties":{"words":{"type":"string","description":"all of them in the text, the ' +
+      'id or the search words; none: every phrase"},"domain":{"type":"string","description":"common, erp ..' +
+      '."},"tone":{"type":"string","description":"formal, friendly or brief; none: the project''s"}}}'),
     (Id: 'plugin.list'; Schema: ''),
     (Id: 'plugin.load'; Schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}'),
     (Id: 'plugin.unload'; Schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}'),
@@ -933,6 +936,7 @@ const
     (Id: 'tools.language.korean'; Schema: ''),
     (Id: 'tools.languageEditor'; Schema: ''),
     (Id: 'tools.options'; Schema: ''),
+    (Id: 'tools.phrases'; Schema: ''),
     (Id: 'tools.repository'; Schema: ''),
     (Id: 'tools.restartElevated'; Schema: ''),
     (Id: 'tools.serviceRoutes'; Schema: ''),

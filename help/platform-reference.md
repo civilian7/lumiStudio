@@ -1009,6 +1009,7 @@ ones marked *style*.
 | A lock (`Enter`, `Lock`, `Acquire` ...) released without `finally` | `unguarded` | `LUMI4017` |
 | An object used after its `Free` | `freedUse` | `LUMI4018` |
 | A statement after `Exit`, `Break`, `Continue` or `raise` | `unreachable` | `LUMI4019` |
+| A Korean particle that depends on the value before it, written one way (`Name + '을 '`, `Format('%s이 ...')`): `JosaFormat` chooses | `josa` | `LUMI4020` |
 
 `// lumi:ignore LUMI4012 why` on the line, or alone on the line above, leaves a finding out. For a project, by code or
 kind: `.lumiproj` `"lint": {"disable": ["empty"], "enable": ["with"], "errors": ["LUMI4015"]}` - never reported,
@@ -1051,6 +1052,42 @@ project, on that line, or for this user in every project (`%LOCALAPPDATA%\Lumi\t
 
 The IDE's editor marks the same words in a project that has a glossary, and its language editor in the IDE's own Korean
 texts. Other programs ask with `terms.find` and `terms.check` (`lumi ide call`, a tool of `lumi mcp`).
+
+### Phrases
+
+The sentences many screens share - a delete question, an empty list, an error - are kept by domain (`common`; `erp`, which
+has `common` below it), each in three tones for the kind of program it is:
+
+| `tone` | for | `delete.confirm` |
+|---|---|---|
+| `formal` (default) | business programs | `{name}{을\|를} 삭제하시겠습니까?` |
+| `friendly` | programs for anybody | `{name}{을\|를} 삭제할까요?` |
+| `brief` | tills and handheld devices | `{name} 삭제?` |
+
+- Tools > Phrase Dictionary: found by a word, put at the caret. In a Pascal source that is an expression -
+  `JosaBind('{name}{을|를} 삭제하시겠습니까?', ['name', AName])` - with `System.Hangul` in the uses; the variables in the
+  brackets are yours to fill in.
+- `System.Hangul`: `JosaBind` puts values in by name and fits the particle to each: 거래처를, 품목을. In the braces: with a
+  final consonant, then without; any pair (`{이에요|예요}`). `JosaFormat('%s{을|를} ...', [Name])` does it with `Format`'s
+  places, `JosaFix($'{Name}을(를) ...')` with an interpolated string.
+- `lumi phrases find [word] [--domain=erp] [--tone=friendly] [--code]`; `phrases.find` for other programs and an AI.
+- `lumi phrases tone [formal|friendly|brief]`: the project's tone, asked or set (`"tone"` of its `terms.ko.json`).
+- `lumi phrases check [file]`: a phrase with other values in braces than its Korean,
+  another tone's ending, a word the glossary avoids, no English (`LUMI4103`).
+
+A project adds its own, and replaces one by using its `id`:
+
+```json
+{
+  "extends": ["erp", "lumi"],
+  "tone": "friendly",
+  "phrases": [{"id": "repair.done", "kind": "info", "ko": "수리가 완료되었습니다.", "en": "The repair is done.",
+    "tones": {"friendly": "수리를 마쳤어요."}, "when": "수리 접수를 마감할 때", "words": ["AS"]}]
+}
+```
+
+A phrase without the program's tone is said in `ko`, the formal one. The tone chooses what is found and put in; texts already
+in a source do not change with it.
 
 ## Links to an application
 

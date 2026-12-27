@@ -278,6 +278,31 @@ begin
     end, 'editor', '', '', '', AShell);
 end;
 
+procedure RegisterPhraseCommands(AShell: TIdeShell);
+begin
+  RegisterCommand('phrases.find', function: string begin Result := 'The sentences screens share'; end,
+    procedure(ACall: TCommandCall)
+    begin
+      var Glossary := if AShell.FFolder <> '' then GlossaryOf(AShell.FFolder) else nil;
+      var Tone := ACall.ArgText('tone');
+      if Tone = '' then
+        Tone := if Assigned(Glossary) then Glossary.Tone else 'formal';
+      if not IsPhraseTone(Tone) then
+        raise ETerms.CreateFmt('no such tone: %s (formal, friendly, brief)', [Tone]);
+      var Domain := ACall.ArgText('domain');
+      var Items := TJsonArray.Create;
+      for var Phrase in FindPhrases(PhrasesFor(Glossary), ACall.ArgText('words')) do
+      begin
+        if (Domain <> '') and not SameText(Phrase.Domain, Domain) then
+          Continue;
+        var Binds: Boolean;
+        Items.Add(JsonObjectOf(['id', Phrase.Id, 'text', Phrase.Text(Tone), 'en', Phrase.English, 'kind', Phrase.Kind,
+          'when', Phrase.Usage, 'domain', Phrase.Domain, 'code', PhraseCode(Phrase.Text(Tone), Binds)]));
+      end;
+      ACall.ResultDoc := JsonObjectOf(['tone', Tone, 'phrases', Items]);
+    end, 'editor', '', '', '', AShell);
+end;
+
 procedure TIdeInsightApi.RegisterCommands;
 const
   RefactorKinds: array[0..17] of string = ('declareVariable', 'declareField', 'extractMethod', 'introduceVariable',
@@ -288,6 +313,7 @@ begin
   var Shell := Self.Shell;
   var Api := Self;
   RegisterTermCommands(Shell);
+  RegisterPhraseCommands(Shell);
 
   { code insight at a place }
   RegisterCommand('insight.complete', function: string begin Result := 'Completions at a place'; end,

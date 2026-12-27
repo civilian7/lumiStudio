@@ -397,6 +397,10 @@ type
     function List: WideString; safecall;
   end;
 
+  TPhraseServices = class(TInterfacedObject, IPhraseServices)
+    function Find(const AWords, ADomain, ATone: WideString): WideString; safecall;
+  end;
+
   TPluginServices = class(TInterfacedObject, IPluginServices)
     procedure Load(const APath: WideString); safecall;
     procedure Unload(const APath: WideString); safecall;
@@ -529,6 +533,7 @@ type
     FOptions: IOptionsServices;
     FPackages: IPackageServices;
     FPanels: IDockServices;
+    FPhrases: IPhraseServices;
     FPlugins: IPluginServices;
     FProject: IProjectServices;
     FRefactorings: IRefactorServices;
@@ -570,6 +575,7 @@ type
     function Options: IOptionsServices; safecall;
     function Packages: IPackageServices; safecall;
     function Panels: IDockServices; safecall;
+    function Phrases: IPhraseServices; safecall;
     function Plugins: IPluginServices; safecall;
     function Project: IProjectServices; safecall;
     function Refactorings: IRefactorServices; safecall;
@@ -4984,6 +4990,24 @@ begin
   Result := WideString(Answer);
 end;
 
+function TPhraseServices.Find(const AWords, ADomain, ATone: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AWords <> '' then
+      Args.S['words'] := string(AWords);
+    if ADomain <> '' then
+      Args.S['domain'] := string(ADomain);
+    if ATone <> '' then
+      Args.S['tone'] := string(ATone);
+    Answer := ExecuteCommand('phrases.find', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
 procedure TPluginServices.Load(const APath: WideString);
 begin
   var Args := TJsonObject.Create;
@@ -6052,6 +6076,11 @@ begin
   Result := FPanels;
 end;
 
+function TIdeServicesRoot.Phrases: IPhraseServices;
+begin
+  Result := FPhrases;
+end;
+
 function TIdeServicesRoot.Plugins: IPluginServices;
 begin
   Result := FPlugins;
@@ -6180,6 +6209,7 @@ begin
   Root.FOptions := TOptionsServices.Create;
   Root.FPackages := TPackageServices.Create;
   Root.FPanels := TDockServices.Create;
+  Root.FPhrases := TPhraseServices.Create;
   Root.FPlugins := TPluginServices.Create;
   Root.FProject := TProjectServices.Create;
   Root.FRefactorings := TRefactorServices.Create;

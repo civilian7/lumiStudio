@@ -739,6 +739,12 @@ type
     function List: WideString; safecall;
   end;
 
+  IPhraseServices = interface
+    ['{4E0E50AA-9C66-4D48-816D-1DF0DA1A6820}']
+    { phrases.find: The sentences a program's screens share (delete questions, empty lists, errors ...), in Korean in the program's tone, and in English: ask before writing one. The same as lumi phrases find }
+    function Find(const AWords, ADomain, ATone: WideString): WideString; safecall;
+  end;
+
   IPluginServices = interface
     ['{6F8BA2B0-5180-49AD-9097-EB90EF304579}']
     { plugin.load: Load a plugin (a library exporting IdePluginRegister and IdePluginApiVersion) }
@@ -961,6 +967,7 @@ type
     function Options: IOptionsServices; safecall;
     function Packages: IPackageServices; safecall;
     function Panels: IDockServices; safecall;
+    function Phrases: IPhraseServices; safecall;
     function Plugins: IPluginServices; safecall;
     function Project: IProjectServices; safecall;
     function Refactorings: IRefactorServices; safecall;

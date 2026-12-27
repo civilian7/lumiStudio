@@ -16,6 +16,8 @@
     lumi format [dir|file] [--check] [--json] the sources' white space (--check: only told, exit code 1)
     lumi terms find <word> | check [dir|file] [--changed] [--reference] [--unused] | ignore [word] | import <file.tbx> the words of the Korean
                                 screens: what to write for one, and texts with a word to avoid (terms.ko.json)
+    lumi phrases find [word] [--domain=erp] [--tone=friendly] [--code] | check [file] | tone [formal|friendly|brief] the
+                                sentences screens share, in the tone of the program
     lumi run   [dir]             build, then start the application (a service project: lumiserver with its package)
     lumi client [dir|openapi.json] [--out=file] the unit that calls a service, from what its routes say
     lumi test  [dir] [--json]    build app and test server, run the self-test
@@ -5636,6 +5638,7 @@ var
   UsesOutput: TJsonObject;
   { lumi terms' answer }
   TermsOutput: TJsonObject;
+  PhrasesOutput: TJsonObject;
   ManualResults: TJsonArray;
 
 procedure Report(const ACommand: string; AOk: Boolean);
@@ -5661,6 +5664,8 @@ begin
         O.O['uses'] := UsesOutput.Clone;
       if Assigned(TermsOutput) then
         O.O['terms'] := TermsOutput.Clone;
+      if Assigned(PhrasesOutput) then
+        O.O['phrases'] := PhrasesOutput.Clone;
       if Assigned(ManualResults) then
         O.A['results'] := ManualResults.Clone;
       A := O.A['diagnostics'];
@@ -6071,6 +6076,95 @@ begin
         WriteLn(Item.Word + (if Item.Within <> nil then '  (in ' + string.Join(', ', Item.Within) + ')' else '') +
           (if Item.Use <> '' then '  (not ' + Item.Use + ')' else ''));
     end;
+end;
+
+{ lumi phrases [find] [word] [--domain=erp] [--tone=friendly] [--code] | check [file] | tone [name]: the sentences a program's
+  screens share (Insight.Terms) }
+function PhrasesCommand: Boolean;
+begin
+  Result := True;
+  LumiGlossaryFile := ShippedGlossary;
+  var Action := LowerCase(ParamStr(2));
+  if (Action <> 'find') and (Action <> 'check') and (Action <> 'tone') then
+    raise ETerms.Create('lumi phrases find [word] [--domain=name] [--tone=name] [--code] | check [file] | tone [name]');
+  var Target := '';
+  var Domain := '';
+  var Tone := '';
+  var AsCode := False;
+  for var I := 3 to ParamCount do
+    if ParamStr(I).StartsWith('--domain=') then
+      Domain := Copy(ParamStr(I), 10, MaxInt)
+    else if ParamStr(I).StartsWith('--tone=') then
+      Tone := Copy(ParamStr(I), 8, MaxInt)
+    else if ParamStr(I) = '--code' then
+      AsCode := True
+    else if not ParamStr(I).StartsWith('--') then
+      Target := Trim(Target + ' ' + ParamStr(I));
+  var Glossary := GlossaryOf(GetCurrentDir);
+
+  if Action = 'tone' then
+  begin
+    if Target <> '' then
+    begin
+      if not IsPhraseTone(Target) then
+        raise ETerms.CreateFmt('no such tone: %s (formal, friendly, brief)', [Target]);
+      SetTone(if Assigned(Glossary) then Glossary.FileName else IncludeTrailingPathDelimiter(GetCurrentDir) + 'terms.ko.json',
+        LowerCase(Target));
+      Glossary := GlossaryOf(GetCurrentDir);
+    end;
+    PhrasesOutput := JsonObjectOf(['tone', if Assigned(Glossary) then Glossary.Tone else 'formal']);
+    if not JsonOut then
+      WriteLn(PhrasesOutput.S['tone']);
+    Exit;
+  end;
+
+  if Action = 'check' then
+  begin
+    var Files: TArray<string> := nil;
+    if Target <> '' then
+      Files := [ExpandFileName(Target)]
+    else if Assigned(Glossary) then
+      Files := [Glossary.FileName]
+    else
+      for var Name in PhraseDomains do
+        Files := Files + [LayerFile(Name)];
+    var Count := 0;
+    for var Name in Files do
+    begin
+      var Judged := GlossaryIn(Name);
+      if Judged = nil then
+        raise ETerms.CreateFmt('not found: %s', [Name]);
+      for var Phrase in Judged.Phrases do
+        if Phrase.Domain = '' then
+          Inc(Count);
+      for var Problem in Judged.PhraseProblems do
+        AddDiag(Name, 0, 0, 'error', 'LUMI4103', Problem);
+    end;
+    PhrasesOutput := JsonObjectOf(['phrases', Count]);
+    if not JsonOut then
+      WriteLn(Format('%d phrases', [Count]));
+    Exit;
+  end;
+
+  if (Tone <> '') and not IsPhraseTone(Tone) then
+    raise ETerms.CreateFmt('no such tone: %s (formal, friendly, brief)', [Tone]);
+  if Tone = '' then
+    Tone := if Assigned(Glossary) then Glossary.Tone else 'formal';
+  PhrasesOutput := JsonObjectOf(['tone', Tone]);
+  var Items := PhrasesOutput.A['phrases'];
+  for var Phrase in FindPhrases(PhrasesFor(Glossary), Target) do
+  begin
+    if (Domain <> '') and not SameText(Phrase.Domain, Domain) then
+      Continue;
+    var Binds: Boolean;
+    var Code := PhraseCode(Phrase.Text(Tone), Binds);
+    Items.Add(JsonObjectOf(['id', Phrase.Id, 'text', Phrase.Text(Tone), 'en', Phrase.English, 'kind', Phrase.Kind,
+      'when', Phrase.Usage, 'domain', Phrase.Domain, 'code', Code]));
+    if not JsonOut then
+      WriteLn(Phrase.Id + '  ' + (if AsCode then Code else Phrase.Text(Tone)));
+  end;
+  if not JsonOut and (Items.Count = 0) then
+    WriteLn('nothing for ' + Target);
 end;
 
 { lumi terms find <word> | check [folder|file] [--changed] [--reference] [--unused] | ignore [word] [--in=phrase]
@@ -9457,10 +9551,10 @@ begin
       Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
-  if (Command = 'lint') or (Command = 'format') or (Command = 'ci') or (Command = 'terms') then
+  if (Command = 'lint') or (Command = 'format') or (Command = 'ci') or (Command = 'terms') or (Command = 'phrases') then
   begin
     try
-      Ok := if Command = 'lint' then LintCommand else if Command = 'terms' then TermsCommand else if Command = 'ci' then (if SameText(ParamStr(2), 'run') then CiRunCommand else CiCommand) else FormatCommand;
+      Ok := if Command = 'lint' then LintCommand else if Command = 'terms' then TermsCommand else if Command = 'phrases' then PhrasesCommand else if Command = 'ci' then (if SameText(ParamStr(2), 'run') then CiRunCommand else CiCommand) else FormatCommand;
     except
       on E: Exception do
       begin

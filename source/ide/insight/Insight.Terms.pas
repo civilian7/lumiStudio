@@ -10,7 +10,16 @@ unit Insight.Terms;
   "ignore": words not to check in this project, whatever is said of them: ["표지", "인쇄 판", {"word": "판", "in": ["등사 판"]},
   {"word": "양식", "use": "서식"}] - the word everywhere (particles too), inside a phrase, or only one of the words to write
   for it. One text alone: // lumi:ignore LUMI4100 why, on its line or alone on the line before.
-  "extends": "lumi": the platform's glossary below the file's own entries; without it the file stands alone.
+  "extends": what lies below the file's own entries, one name or several, the nearest first: "lumi" is the platform's
+  glossary (the words of its IDE), another name a domain's (terms\erp.ko.json beside it); without it the file stands alone.
+
+  "phrases": the sentences a program's screens share, so that one thing is said one way:
+
+    {"id": "delete.confirm", "ko": "{name}{을|를} 삭제하시겠습니까?", "en": "Delete {name}?", "kind": "confirm",
+      "tones": {"friendly": "{name}{을|를} 삭제할까요?"}, "when": "...", "words": ["지우기"]}
+
+  "ko" is the formal one; "tone" of the project's file chooses another for the kind of program it is (friendly: for
+  anybody, brief: a till or a device with no time to read). A phrase without it is said formally.
 
   avoid: whole words, a particle may follow (판, 판을, 판입니다 - not 출판). A word to avoid is sure when the English
   text has one of "en", or the entry has no "en"; without the English beside it, it is only likely. A text that has the
@@ -44,6 +53,30 @@ type
     function Message: string;
   end;
 
+  TPhraseTone = record
+    Name, Text: string;
+  end;
+
+  { a sentence for the screen }
+  TPhrase = record
+    Id: string;
+    (* the formal one, with {name} for what is put in; the others in Tones *)
+    Korean, English: string;
+    { confirm, info, warning, error, empty, label, hint }
+    Kind: string;
+    { when it is said }
+    Usage: string;
+    { other words it is looked for by }
+    Words: TArray<string>;
+    Tones: TArray<TPhraseTone>;
+    { the glossary it is from: common, erp ..., '' the project's own }
+    Domain: string;
+    { in ATone, the formal one when it has none }
+    function Text(const ATone: string): string;
+    { the names in the braces of a text, in order, each once }
+    class function Values(const AText: string): TArray<string>; static;
+  end;
+
   { a word that is not checked }
   TTermIgnore = record
     Word: string;
@@ -60,8 +93,11 @@ type
     FFileName: string;
     FEntries: TArray<TTermEntry>;
     FIgnores: TArray<TTermIgnore>;
-    FExtends: Boolean;
+    FPhrases: TArray<TPhrase>;
+    FTone, FTitle: string;
+    FLayers: TArray<string>;
     procedure Extend(ABase: TGlossary);
+    function IndexOfPhrase(const AId: string): Integer;
     function Ignores(const AText: string; AColumn: Integer; const AFound, AUse: string): Boolean;
   public
     constructor Create(const AFileName: string);
@@ -76,8 +112,15 @@ type
     property Entries: TArray<TTermEntry> read FEntries;
     { its own words not checked, not those of the glossary it extends }
     property Ignored: TArray<TTermIgnore> read FIgnores;
-    { "extends": "lumi" }
-    property Extends: Boolean read FExtends;
+    { the files below it }
+    property Layers: TArray<string> read FLayers;
+    { what is wrong with its own phrases, "id: ..." each }
+    function PhraseProblems: TArray<string>;
+    property Phrases: TArray<TPhrase> read FPhrases;
+    { a domain's name in Korean }
+    property Title: string read FTitle;
+    { formal unless the file, or the nearest below it, says another }
+    function Tone: string;
   end;
 
   TReferenceTerm = record
@@ -114,6 +157,22 @@ type
 var
   { the platform's glossary, what "extends": "lumi" stands for: data\terms.ko.json beside the program unless it is set }
   LumiGlossaryFile: string;
+
+{ the file of what "extends" names }
+function LayerFile(const AName: string): string;
+{ the domains there are: common, erp ... }
+function PhraseDomains: TArray<string>;
+{ all to choose from: the ones of AGlossary (may be nil), then the domains' it does not have }
+function PhrasesFor(AGlossary: TGlossary): TArray<TPhrase>;
+{ the ones of APhrases that have all of AWords: in their text in any tone, their id or the words they are looked for by }
+function FindPhrases(const APhrases: TArray<TPhrase>; const AWords: string): TArray<TPhrase>;
+{ formal, friendly, brief }
+function IsPhraseTone(const AName: string): Boolean;
+(* a phrase as a Pascal expression: 'text', or JosaBind('{name}{을|를} ...', ['name', AName]) - the names have an A before
+  them, so that a form's own Name is not taken for one. ABinds: it is JosaBind (System.Hangul) *)
+function PhraseCode(const AText: string; out ABinds: Boolean): string;
+{ "tone" of a glossary file; the rest stays as it is written. A file that is not there is made, over lumi's }
+procedure SetTone(const AFileName, ATone: string);
 
 { the glossary for files in AFolder (nil: none above it either); kept, read again when its file changes }
 function GlossaryOf(const AFolder: string): TGlossary;
@@ -162,7 +221,8 @@ type
   end;
 
   TKeptGlossary = class
-    Age, BaseAge: TDateTime;
+    Age: TDateTime;
+    LayerAges: string;
     Glossary: TGlossary;
     destructor Destroy; override;
   end;
@@ -170,6 +230,8 @@ type
 var
   Glossaries: TObjectDictionary<string, TKeptGlossary>;
   EnglishOfFolder: TObjectDictionary<string, TEnglishTexts>;
+  { the files being read, one for the other's "extends" }
+  Reading: string = '|';
 
 constructor TEnglishTexts.Create;
 begin
@@ -267,13 +329,41 @@ constructor TGlossary.Create(const AFileName: string);
 begin
   inherited Create;
   FFileName := AFileName;
+  var Below: TArray<string> := nil;
   var Document := ParseJsonObject(TFile.ReadAllText(AFileName, TEncoding.UTF8));
   if Document = nil then
     raise ETerms.CreateFmt('not a glossary: %s', [AFileName]);
   try
-    var Extended := Document.S['extends'];
-    if (Extended <> '') and not SameText(Extended, 'lumi') then
-      raise ETerms.CreateFmt('%s: "extends" can be "lumi" only', [AFileName]);
+    Below := if Document.Types['extends'] = jdtArray then TextsOf(Document, 'extends') else [Document.S['extends']];
+    FTitle := Document.S['title'];
+    FTone := LowerCase(Document.S['tone']);
+    if (FTone <> '') and not IsPhraseTone(FTone) then
+      raise ETerms.CreateFmt('%s: "tone": formal, friendly or brief, not "%s"', [AFileName, FTone]);
+    var Sentences := Document.A['phrases'];
+    for var I := 0 to Sentences.Count - 1 do
+    begin
+      var Phrase := Default(TPhrase);
+      Phrase.Id := Sentences.O[I].S['id'];
+      Phrase.Korean := Sentences.O[I].S['ko'];
+      Phrase.English := Sentences.O[I].S['en'];
+      Phrase.Kind := Sentences.O[I].S['kind'];
+      Phrase.Usage := Sentences.O[I].S['when'];
+      Phrase.Words := TextsOf(Sentences.O[I], 'words');
+      if Sentences.O[I].Types['tones'] = jdtObject then
+      begin
+        var Tones := Sentences.O[I].O['tones'];
+        for var J := 0 to Tones.Count - 1 do
+        begin
+          var Tone := Default(TPhraseTone);
+          Tone.Name := Tones.Names[J];
+          Tone.Text := Tones.S[Tone.Name];
+          Phrase.Tones := Phrase.Tones + [Tone];
+        end;
+      end;
+      if (Phrase.Id = '') or (Phrase.Korean = '') then
+        raise ETerms.CreateFmt('%s: the phrase %d has no "id" or no "ko"', [AFileName, I + 1]);
+      FPhrases := FPhrases + [Phrase];
+    end;
     var Words := Document.A['ignore'];
     for var I := 0 to Words.Count - 1 do
     begin
@@ -303,16 +393,205 @@ begin
         raise ETerms.CreateFmt('%s: the entry %d has no "use"', [AFileName, I + 1]);
       FEntries := FEntries + [Entry];
     end;
-    FExtends := (Extended <> '') and not SameText(AFileName, LumiGlossaryFile);
   finally
     Document.Free;
   end;
-  if not FExtends then
+  for var Name in Below do
+  begin
+    if Name = '' then
+      Continue;
+    var Layer := LayerFile(Name);
+    if Reading.Contains('|' + LowerCase(Layer) + '|') or SameText(Layer, AFileName) then
+      raise ETerms.CreateFmt('%s: "extends" leads back to %s', [AFileName, Name]);
+    Reading := Reading + LowerCase(Layer) + '|';
+    var Base: TGlossary := nil;
+    try
+      Base := GlossaryIn(Layer);
+    finally
+      Reading := Copy(Reading, 1, Length(Reading) - Length(Layer) - 1);
+    end;
+    if Base = nil then
+      raise ETerms.CreateFmt('%s: "extends": no glossary "%s" (%s)', [AFileName, Name, Layer]);
+    FLayers := FLayers + [Layer] + Base.Layers;
+    Extend(Base);
+    if FTone = '' then
+      FTone := Base.FTone;
+    var Domain := if SameText(Name, 'lumi') then '' else LowerCase(Name);
+    for var Phrase in Base.FPhrases do
+    begin
+      if IndexOfPhrase(Phrase.Id) >= 0 then
+        Continue;
+      FPhrases := FPhrases + [Phrase];
+      if Phrase.Domain = '' then
+        FPhrases[High(FPhrases)].Domain := Domain;
+    end;
+  end;
+end;
+
+{ ---- phrases ---- }
+
+function TPhrase.Text(const ATone: string): string;
+begin
+  for var Tone in Tones do
+    if SameText(Tone.Name, ATone) and (Tone.Text <> '') then
+      Exit(Tone.Text);
+  Result := Korean;
+end;
+
+class function TPhrase.Values(const AText: string): TArray<string>;
+begin
+  Result := nil;
+  var Open := Pos('{', AText);
+  while Open > 0 do
+  begin
+    var Close := Pos('}', AText, Open);
+    if Close = 0 then
+      Exit;
+    var Name := Copy(AText, Open + 1, Close - Open - 1);
+    (* {을|를} is a particle *)
+    var Known := Name.Contains('|');
+    for var Value in Result do
+      Known := Known or (Value = Name);
+    if not Known then
+      Result := Result + [Name];
+    Open := Pos('{', AText, Close);
+  end;
+end;
+
+function TGlossary.Tone: string;
+begin
+  Result := if FTone = '' then 'formal' else FTone;
+end;
+
+function TGlossary.IndexOfPhrase(const AId: string): Integer;
+begin
+  for var I := 0 to High(FPhrases) do
+    if SameText(FPhrases[I].Id, AId) then
+      Exit(I);
+  Result := -1;
+end;
+
+function IsPhraseTone(const AName: string): Boolean;
+begin
+  Result := SameText(AName, 'formal') or SameText(AName, 'friendly') or SameText(AName, 'brief');
+end;
+
+function FindPhrases(const APhrases: TArray<TPhrase>; const AWords: string): TArray<TPhrase>;
+begin
+  Result := nil;
+  var Wanted := LowerCase(AWords).Split([' ']);
+  for var Phrase in APhrases do
+  begin
+    var Text := Phrase.Id + #10 + Phrase.Korean + #10 + Phrase.English + #10 + Phrase.Usage + #10 + string.Join(#10, Phrase.Words);
+    for var Tone in Phrase.Tones do
+      Text := Text + #10 + Tone.Text;
+    Text := LowerCase(Text);
+    var Fits := True;
+    for var Word in Wanted do
+      Fits := Fits and ((Word = '') or Text.Contains(Word));
+    if Fits then
+      Result := Result + [Phrase];
+  end;
+end;
+
+function TGlossary.PhraseProblems: TArray<string>;
+const
+  Kinds = '|confirm|info|warning|error|empty|label|hint|';
+
+  function SameValues(const AText, AOther: string): Boolean;
+  begin
+    var Mine := TPhrase.Values(AText);
+    var Others := TPhrase.Values(AOther);
+    Result := Length(Mine) = Length(Others);
+    for var Value in Mine do
+      Result := Result and AOther.Contains('{' + Value + '}');
+  end;
+
+begin
+  Result := nil;
+  var Seen := '|';
+  for var Phrase in FPhrases do
+  begin
+    if Phrase.Domain <> '' then
+      Continue;
+    if Seen.Contains('|' + LowerCase(Phrase.Id) + '|') then
+      Result := Result + [Phrase.Id + ': twice'];
+    Seen := Seen + LowerCase(Phrase.Id) + '|';
+    if not Kinds.Contains('|' + Phrase.Kind + '|') then
+      Result := Result + [Format('%s: no such kind "%s"', [Phrase.Id, Phrase.Kind])];
+    if Phrase.English = '' then
+      Result := Result + [Phrase.Id + ': no "en"']
+    else if not SameValues(Phrase.Korean, Phrase.English) then
+      Result := Result + [Phrase.Id + ': "en" has other values in braces than "ko"'];
+
+    var Formal := Default(TPhraseTone);
+    Formal.Name := 'formal';
+    Formal.Text := Phrase.Korean;
+    for var Tone in [Formal] + Phrase.Tones do
+    begin
+      var Place := Phrase.Id + ' (' + Tone.Name + ')';
+      if not SameValues(Phrase.Korean, Tone.Text) then
+        Result := Result + [Place + ': other values in braces than "ko"'];
+      var IsFormal := Tone.Text.Contains('니까?') or Tone.Text.Contains('십시오') or Tone.Text.Contains('니다');
+      var IsSoft := Tone.Text.Contains('까요?') or Tone.Text.Contains('세요') or Tone.Text.Contains('어요') or
+        Tone.Text.Contains('아요') or Tone.Text.Contains('해요') or Tone.Text.Contains('돼요');
+      if (SameText(Tone.Name, 'formal') and IsSoft) or (SameText(Tone.Name, 'friendly') and IsFormal) or
+        (SameText(Tone.Name, 'brief') and (IsSoft or IsFormal)) then
+        Result := Result + [Place + ': another tone''s ending'];
+      { (a domain has no words of its own: lumi's) }
+      var Judge := if (FEntries = nil) and FileExists(LumiGlossaryFile) then GlossaryIn(LumiGlossaryFile) else Self;
+      for var Finding in Judge.Check(Tone.Text, Phrase.English) do
+        if Finding.Sure then
+          Result := Result + [Place + ': ' + Finding.Message];
+    end;
+  end;
+end;
+
+function LayerFile(const AName: string): string;
+begin
+  if SameText(AName, 'lumi') then
+    Exit(LumiGlossaryFile);
+  for var Letter in AName do
+    if not (IsLatin(Letter) or CharInSet(Letter, ['0'..'9', '-', '_'])) then
+      raise ETerms.CreateFmt('"extends": not a name: %s', [AName]);
+  Result := ExtractFilePath(LumiGlossaryFile) + 'terms\' + LowerCase(AName) + '.ko.json';
+end;
+
+function PhrasesFor(AGlossary: TGlossary): TArray<TPhrase>;
+begin
+  Result := if Assigned(AGlossary) then Copy(AGlossary.Phrases) else nil;
+  var Seen := '|';
+  for var Phrase in Result do
+    Seen := Seen + LowerCase(Phrase.Id) + '|';
+  for var Domain in PhraseDomains do
+    for var Phrase in GlossaryIn(LayerFile(Domain)).Phrases do
+      if not Seen.Contains('|' + LowerCase(Phrase.Id) + '|') then
+      begin
+        Seen := Seen + LowerCase(Phrase.Id) + '|';
+        Result := Result + [Phrase];
+        if Phrase.Domain = '' then
+          Result[High(Result)].Domain := Domain;
+      end;
+end;
+
+function PhraseCode(const AText: string; out ABinds: Boolean): string;
+begin
+  var Values := '';
+  for var Name in TPhrase.Values(AText) do
+    Values := Values + (if Values <> '' then ', ' else '') + Name.QuotedString + ', A' + UpperCase(Copy(Name, 1, 1)) +
+      Copy(Name, 2, MaxInt);
+  ABinds := Values <> '';
+  Result := if ABinds then 'JosaBind(' + AText.QuotedString + ', [' + Values + '])' else AText.QuotedString;
+end;
+
+function PhraseDomains: TArray<string>;
+begin
+  Result := nil;
+  var Folder := ExtractFilePath(LumiGlossaryFile) + 'terms';
+  if not DirectoryExists(Folder) then
     Exit;
-  var Base := GlossaryIn(LumiGlossaryFile);
-  if Base = nil then
-    raise ETerms.CreateFmt('%s: lumi''s glossary is not here: %s', [AFileName, LumiGlossaryFile]);
-  Extend(Base);
+  for var Name in TDirectory.GetFiles(Folder, '*.ko.json') do
+    Result := Result + [ExtractFileName(Name).Replace('.ko.json', '')];
 end;
 
 { ABase's entries below its own: not those with an English word it has itself, and nothing it writes is avoided }
@@ -324,6 +603,10 @@ begin
     var Replaced := False;
     for var Word in Entry.English do
       Replaced := Replaced or (IndexOfEnglish(Word) >= 0);
+    { (two layers may stand on the same one) }
+    if Entry.English = nil then
+      for var Mine in FEntries do
+        Replaced := Replaced or ((Mine.English = nil) and (Mine.Use = Entry.Use));
     if Replaced then
       Continue;
     var Kept := Entry;
@@ -474,6 +757,17 @@ begin
   Result := -1;
 end;
 
+function AgesOf(const AFiles: TArray<string>): string;
+begin
+  Result := '';
+  for var Name in AFiles do
+  begin
+    var Age: TDateTime := 0;
+    FileAge(Name, Age);
+    Result := Result + FloatToStr(Age) + '|';
+  end;
+end;
+
 function GlossaryIn(const AFileName: string): TGlossary;
 begin
   var Age: TDateTime;
@@ -481,16 +775,14 @@ begin
     Exit(nil);
   var Kept: TKeptGlossary;
   var Key := LowerCase(AFileName);
-  { (one that extends lumi's holds what that had) }
-  var BaseAge: TDateTime := 0;
-  FileAge(LumiGlossaryFile, BaseAge);
-  if Glossaries.TryGetValue(Key, Kept) and (Kept.Age = Age) and (not Kept.Glossary.Extends or (Kept.BaseAge = BaseAge)) then
+  { (it holds what the files below it had) }
+  if Glossaries.TryGetValue(Key, Kept) and (Kept.Age = Age) and (Kept.LayerAges = AgesOf(Kept.Glossary.Layers)) then
     Exit(Kept.Glossary);
   Kept := TKeptGlossary.Create;
   Kept.Age := Age;
-  Kept.BaseAge := BaseAge;
   try
     Kept.Glossary := TGlossary.Create(AFileName);
+    Kept.LayerAges := AgesOf(Kept.Glossary.Layers);
   except
     Kept.Free;
     raise;
@@ -576,6 +868,39 @@ begin
     Inc(I);
   end;
   Result := False;
+end;
+
+procedure SetTone(const AFileName, ATone: string);
+begin
+  var IsNew := not FileExists(AFileName);
+  var Bytes: TBytes := if IsNew then nil else TFile.ReadAllBytes(AFileName);
+  var HasMark := (Length(Bytes) >= 3) and (Bytes[0] = $EF) and (Bytes[1] = $BB) and (Bytes[2] = $BF);
+  var Text := if IsNew then '{' + sLineBreak + '  "extends": "lumi"' + sLineBreak + '}' + sLineBreak
+    else TEncoding.UTF8.GetString(Bytes, if HasMark then 3 else 0, Length(Bytes) - (if HasMark then 3 else 0));
+  var Document := ParseJsonObject(Text);
+  if Document = nil then
+    raise ETerms.CreateFmt('not a glossary: %s', [AFileName]);
+  var IsEmpty := Document.Count = 0;
+  var HasTone := Document.Contains('tone');
+  Document.Free;
+
+  { the key of the file's own object: no phrase or term has one of this name }
+  var First := if HasTone then Pos('"tone"', Text) else 0;
+  if First > 0 then
+  begin
+    var Open := Pos('"', Text, Pos(':', Text, First) + 1);
+    var Close := Pos('"', Text, Open + 1);
+    Text := Copy(Text, 1, Open - 1) + JsonText(ATone) + Copy(Text, Close + 1, MaxInt);
+  end
+  else
+  begin
+    var LineEnd := if Text.Contains(#13#10) then #13#10 else #10;
+    var Open := Pos('{', Text);
+    Text := Copy(Text, 1, Open) + LineEnd + '  "tone": ' + JsonText(ATone) + (if IsEmpty then LineEnd else ',') +
+      Copy(Text, Open + 1, MaxInt);
+  end;
+  TAtomicFile.WriteAllBytes(AFileName, (if HasMark then TBytes.Create($EF, $BB, $BF) else nil) + TEncoding.UTF8.GetBytes(Text));
+  Glossaries.Remove(LowerCase(AFileName));
 end;
 
 function ChangeIgnored(const AFileName, AWord, AWithin: string; ARemove, AExtends: Boolean): Boolean;

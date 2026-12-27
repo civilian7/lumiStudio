@@ -18,7 +18,7 @@ uses
   IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeFileSync, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
-  IdeRepository;
+  IdeRepository, IdePhrases;
 {$ENDREGION}
 
 function MenuTemplateToJson(AItems: TMenuItems): string;
@@ -5300,6 +5300,7 @@ begin
     end);
   Router.Route('project.resources', procedure begin ProjectArea.ResourcesDialog; end);
   Router.Route('tools.languageEditor', procedure begin LanguageEditor.Show; end);
+  Router.Route('tools.phrases', procedure begin ShowPhrases(Self); end);
   Router.Route('tools.language.korean', procedure begin SetLanguage('ko'); end);
 
   Router.Route(['tools.keymap.default', 'tools.keymap.visualStudio'], procedure(const AId: string)

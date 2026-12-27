@@ -196,6 +196,8 @@ function Install-RuntimeData([string]$Dir) {
   Copy-Changed (Join-Path $Root 'source\ide\data\migrate') (Join-Path $Dir 'data\migrate')
   # the words of the Korean screens (lumi terms, the language editor)
   Copy-Item (Join-Path $Root 'source\terms.ko.json') (Join-Path $Dir 'data\terms.ko.json') -Force
+  # the phrases by domain (lumi phrases, Tools > Phrase Dictionary)
+  Copy-Changed (Join-Path $Root 'source\terms') (Join-Path $Dir 'data\terms')
   Copy-Item (Join-Path $Root 'source\ide\data\ide.css') (Join-Path $Dir 'data\ide.css') -Force
   # About's Acknowledgements: kept in docs (a document to read), copied where the IDE reads it
   Copy-Item (Join-Path $Root 'docs\acknowledgements.md') (Join-Path $Dir 'data\acknowledgements.md') -Force

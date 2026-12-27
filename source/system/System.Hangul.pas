@@ -97,7 +97,7 @@ function JongseongOf(const AText: string): TJongseong;
 /// </remarks>
 function Josa(const AWord, AParticle: string): string;
 
-/// <summary>이미 만들어진 문장의 «이(가)» 꼴 표기를 알맞은 조사 하나로 바꿉니다.</summary>
+/// <summary>이미 만들어진 문장의 «이(가)», «{이|가}» 꼴 표기를 알맞은 조사 하나로 바꿉니다.</summary>
 /// <param name="AText">«…이(가)…» 처럼 두 형태를 함께 적어 둔 문장</param>
 /// <returns>조사가 하나로 정해진 문장</returns>
 /// <example>
@@ -115,6 +115,42 @@ function Josa(const AWord, AParticle: string): string;
 ///   반반 확률로 찍는 것보다 «이(가)» 를 남기는 편이 낫습니다 — 지금보다 나빠지지 않습니다.
 /// </remarks>
 function JosaFix(const AText: string): string;
+
+/// <summary><c>Format</c> 과 같고, 끼워 넣은 값 바로 뒤의 조사를 그 값에 맞춥니다.</summary>
+/// <param name="AFormat">서식. 조사는 <c>'%s{을|를}'</c> 처럼 받침 있을 때와 없을 때를 적습니다. <c>'%s을'</c>, <c>'%s를'</c>,
+///   <c>'%s을(를)'</c> 도 같습니다.</param>
+/// <param name="AArgs">끼워 넣을 값</param>
+/// <example>
+///   <code>
+///   JosaFormat('%s{을|를} 삭제하시겠습니까?', ['거래처'])  // '거래처를 삭제하시겠습니까?'
+///   JosaFormat('없는 품목{이에요|예요}: %s', ['A1'])       // 조사 말고 어떤 짝이든 됩니다
+///   JosaFormat('"%s"은 %s로 옮겼습니다.', ['표', '서울'])  // '"표"는 서울로 옮겼습니다.'
+///   </code>
+/// </example>
+/// <remarks>
+///   한쪽만 적은 것은 이/가 · 은/는 · 을/를 · 과/와 · (으)로 · (으)로서 · (으)로써 · (으)로부터 만, 값에 바로 붙은 것만 압니다.
+///   주의: 그래서 「제%d과」(단원)도 조사로 봅니다. 그런 글은 <c>Format</c> 을 쓰십시오.
+///   값의 끝소리를 판정할 수 없으면 적힌 대로 둡니다.
+/// </remarks>
+function JosaFormat(const AFormat: string; const AArgs: array of const): string;
+
+/// <summary>글 안의 <c>{이름}</c> 에 값을 넣고, 뒤의 조사를 그 값에 맞춥니다.</summary>
+/// <param name="AText">글. 값은 <c>{name}</c>, 조사는 <c>{을|를}</c>. 중괄호 글자는 <c>{{</c>, <c>}}</c> 로 적습니다.</param>
+/// <param name="AValues">이름과 값의 짝. 이름은 대소문자를 가리지 않습니다.</param>
+/// <example>
+///   <code>
+///   JosaBind('{name}{을|를} {count}건 삭제하시겠습니까?', ['name', '거래처', 'count', 3])
+///   // '거래처를 3건 삭제하시겠습니까?'
+///   </code>
+/// </example>
+/// <remarks>
+///   차례가 아니라 이름으로 넣으므로 번역에서 순서가 바뀌어도 되고, 숫자와 글을 가려 적지 않습니다. 조사의 규칙은
+///   <c>JosaFormat</c> 과 같습니다. 글에 있는 이름의 값을 주지 않으면 <c>EArgumentException</c> 입니다.
+/// </remarks>
+function JosaBind(const AText: string; const AValues: array of const): string;
+
+/// <summary>APos 부터 앞말에 따라 바뀌는 조사가 오는가(<c>JosaFormat</c> 이 맞추는 것). 사이의 닫는 괄호와 따옴표는 건너뜁니다.</summary>
+function JosaFollows(const AText: string; APos: Integer): Boolean;
 
 /// <summary>낱말에 알맞은 조사만 돌려줍니다(앞말을 직접 조립할 때).</summary>
 /// <param name="AWord">앞말</param>
@@ -921,15 +957,15 @@ begin
 end;
 
 // 받침 갈래로 짝의 한쪽을 고른다.
-function PickJosa(APairIndex: Integer; AJong: TJongseong): string;
+function PickJosa(const APair: TJosaPair; AJong: TJongseong): string;
 begin
-  if (AJong = jsNone) or ((AJong = jsRieul) and JOSA_PAIRS[APairIndex].RieulTakesNo) then
+  if (AJong = jsNone) or ((AJong = jsRieul) and APair.RieulTakesNo) then
   begin
-    Result := JOSA_PAIRS[APairIndex].NoJong;
+    Result := APair.NoJong;
   end
   else
   begin
-    Result := JOSA_PAIRS[APairIndex].WithJong;
+    Result := APair.WithJong;
   end;
 end;
 
@@ -949,7 +985,7 @@ begin
     Exit;
   end;
 
-  Result := PickJosa(LPair, LJong);
+  Result := PickJosa(JOSA_PAIRS[LPair], LJong);
 end;
 
 function Josa(const AWord, AParticle: string): string;
@@ -975,6 +1011,11 @@ begin
       end;
 
       var LPattern := LHead + '(' + LTail + ')';
+      // '(으)로', '(이)나' — 받침 있는 쪽이 앞에 한 글자를 더 갖는 짝
+      if LSwapped and JOSA_PAIRS[I].WithJong.EndsWith(JOSA_PAIRS[I].NoJong) then
+      begin
+        LPattern := '(' + JOSA_PAIRS[I].WithJong[1] + ')' + JOSA_PAIRS[I].NoJong;
+      end;
       if Copy(AText, APos, Length(LPattern)) = LPattern then
       begin
         APair := I;
@@ -985,6 +1026,55 @@ begin
   end;
 
   Result := False;
+end;
+
+// APos 자리의 '{을|를}' — 받침이 있을 때와 없을 때의 글. 둘 다 한글일 때만이다.
+function MatchJosaChoice(const AText: string; APos: Integer; out AChoice: TJosaPair; out ALen: Integer): Boolean;
+
+  function IsHangulWord(const AWord: string): Boolean;
+  begin
+    Result := AWord <> '';
+    for var LCh in AWord do
+    begin
+      Result := Result and (LCh >= #$AC00) and (LCh <= #$D7A3);
+    end;
+  end;
+
+begin
+  Result := False;
+  if (APos > Length(AText)) or (AText[APos] <> '{') then
+  begin
+    Exit;
+  end;
+
+  var LClose := Pos('}', AText, APos);
+  var LBar := Pos('|', AText, APos);
+  if (LBar = 0) or (LClose < LBar) then
+  begin
+    Exit;
+  end;
+
+  AChoice.WithJong := Copy(AText, APos + 1, LBar - APos - 1);
+  AChoice.NoJong := Copy(AText, LBar + 1, LClose - LBar - 1);
+  AChoice.RieulTakesNo := False;
+  if not IsHangulWord(AChoice.WithJong) or not IsHangulWord(AChoice.NoJong) then
+  begin
+    Exit;
+  end;
+
+  // 아는 짝이면 뒤집어 적었어도 맞다({를|을}). 모르는 짝은 적은 차례대로다({이에요|예요}).
+  for var LPair in JOSA_PAIRS do
+  begin
+    if ((AChoice.WithJong = LPair.WithJong) and (AChoice.NoJong = LPair.NoJong)) or
+      ((AChoice.WithJong = LPair.NoJong) and (AChoice.NoJong = LPair.WithJong)) then
+    begin
+      AChoice := LPair;
+      Break;
+    end;
+  end;
+
+  ALen := LClose - APos + 1;
+  Result := True;
 end;
 
 function JosaFix(const AText: string): string;
@@ -1001,7 +1091,13 @@ begin
     begin
       var LPair := -1;
       var LLen := 0;
-      if not MatchJosaNotation(AText, I, LPair, LLen) then
+      var LChoice: TJosaPair;
+      if MatchJosaNotation(AText, I, LPair, LLen) then
+      begin
+        LChoice := JOSA_PAIRS[LPair];
+      end
+      else
+      if not MatchJosaChoice(AText, I, LChoice, LLen) then
       begin
         LBuilder.Append(AText[I]);
         Inc(I);
@@ -1023,7 +1119,7 @@ begin
         LBuilder.Length := LBuilder.Length - 1;
       end;
 
-      LBuilder.Append(PickJosa(LPair, LJong));
+      LBuilder.Append(PickJosa(LChoice, LJong));
       Inc(I, LLen);
     end;
 
@@ -1031,6 +1127,242 @@ begin
   finally
     LBuilder.Free;
   end;
+end;
+
+// APos 자리의 조사: 두 형태를 적은 것, 또는 한쪽만 적은 것(뒤에 한글이 이어지면 조사가 아니다).
+function MatchJosa(const AText: string; APos: Integer; out APair: TJosaPair; out ALen: Integer; out ABare: Boolean): Boolean;
+begin
+  ABare := False;
+  if MatchJosaChoice(AText, APos, APair, ALen) then
+  begin
+    Exit(True);
+  end;
+
+  var LIndex: Integer;
+  if MatchJosaNotation(AText, APos, LIndex, ALen) then
+  begin
+    APair := JOSA_PAIRS[LIndex];
+    Exit(True);
+  end;
+
+  for var I := Low(JOSA_PAIRS) to High(JOSA_PAIRS) do
+  begin
+    // 이여·이나·이란·이라·이랑·이며, 아/야 는 한쪽만 적으면 다른 말일 수 있다.
+    if (I in [4..9]) or (I = 14) then
+    begin
+      Continue;
+    end;
+
+    for var LWord in [JOSA_PAIRS[I].WithJong, JOSA_PAIRS[I].NoJong] do
+    begin
+      if Copy(AText, APos, Length(LWord)) <> LWord then
+      begin
+        Continue;
+      end;
+
+      var LNext := APos + Length(LWord);
+      if (LNext <= Length(AText)) and (AText[LNext] >= #$AC00) and (AText[LNext] <= #$D7A3) then
+      begin
+        Continue;
+      end;
+
+      APair := JOSA_PAIRS[I];
+      ALen := Length(LWord);
+      ABare := True;
+      Exit(True);
+    end;
+  end;
+
+  Result := False;
+end;
+
+function IsJosaCloser(AChar: Char): Boolean;
+begin
+  for var I := 3 to High(JOSA_SKIP) do
+  begin
+    if AChar = JOSA_SKIP[I] then
+    begin
+      Exit(True);
+    end;
+  end;
+
+  Result := False;
+end;
+
+function JosaFollows(const AText: string; APos: Integer): Boolean;
+begin
+  var LPos := APos;
+  while (LPos <= Length(AText)) and IsJosaCloser(AText[LPos]) do
+  begin
+    Inc(LPos);
+  end;
+
+  var LPair: TJosaPair;
+  var LLen: Integer;
+  var LBare: Boolean;
+  Result := MatchJosa(AText, LPos, LPair, LLen, LBare);
+end;
+
+const
+  // 값의 처음과 끝. 글에 쓰이지 않는 코드(비문자)다.
+  VALUE_START = #$FDD1;
+  VALUE_END = #$FDD0;
+
+// 값마다 VALUE_START, VALUE_END 로 싼 글의 조사를 맞춘다. 값 안의 글은 그대로 둔다.
+function FitJosa(const AText: string): string;
+begin
+  Result := '';
+  var I := 1;
+  while I <= Length(AText) do
+  begin
+    if AText[I] = VALUE_START then
+    begin
+      var LEnd := Pos(VALUE_END, AText, I);
+      Result := Result + Copy(AText, I + 1, LEnd - I - 1);
+      I := LEnd + 1;
+      while (I <= Length(AText)) and IsJosaCloser(AText[I]) do
+      begin
+        Result := Result + AText[I];
+        Inc(I);
+      end;
+
+      // 조사는 앞말에 붙여 쓴다 — '%s 을(를)' 의 빈칸은 거둔다. 한쪽만 적은 것은 붙어 있을 때만 조사다.
+      var LAt := I;
+      while (LAt <= Length(AText)) and (AText[LAt] = ' ') do
+      begin
+        Inc(LAt);
+      end;
+
+      var LPair: TJosaPair;
+      var LLen: Integer;
+      var LBare: Boolean;
+      if MatchJosa(AText, LAt, LPair, LLen, LBare) and not (LBare and (LAt > I)) then
+      begin
+        var LJong := JongseongOf(Result);
+        if LJong <> jsUnknown then
+        begin
+          Result := Result + PickJosa(LPair, LJong);
+          I := LAt + LLen;
+        end;
+      end;
+      Continue;
+    end;
+
+    // 값에 바로 붙지 않은 '%d건{을|를}' 도 앞 글에 맞춘다.
+    var LChoice: TJosaPair;
+    var LChoiceLen: Integer;
+    if MatchJosaChoice(AText, I, LChoice, LChoiceLen) then
+    begin
+      var LBefore := JongseongOf(Result);
+      Result := Result + (if LBefore = jsUnknown then Copy(AText, I, LChoiceLen) else PickJosa(LChoice, LBefore));
+      Inc(I, LChoiceLen);
+      Continue;
+    end;
+
+    Result := Result + AText[I];
+    Inc(I);
+  end;
+end;
+
+function JosaFormat(const AFormat: string; const AArgs: array of const): string;
+begin
+  var LFormat := '';
+  var I := 1;
+  while I <= Length(AFormat) do
+  begin
+    if (AFormat[I] <> '%') or (I = Length(AFormat)) then
+    begin
+      LFormat := LFormat + AFormat[I];
+      Inc(I);
+      Continue;
+    end;
+
+    if AFormat[I + 1] = '%' then
+    begin
+      LFormat := LFormat + '%%';
+      Inc(I, 2);
+      Continue;
+    end;
+
+    var LFirst := I;
+    Inc(I);
+    while (I < Length(AFormat)) and CharInSet(AFormat[I], ['0'..'9', '-', ':', '.', '*']) do
+    begin
+      Inc(I);
+    end;
+
+    LFormat := LFormat + VALUE_START + Copy(AFormat, LFirst, I - LFirst + 1) + VALUE_END;
+    Inc(I);
+  end;
+
+  Result := FitJosa(Format(LFormat, AArgs));
+end;
+
+function BoundText(const AValue: TVarRec): string;
+begin
+  case AValue.VType of
+    vtInteger: Result := IntToStr(AValue.VInteger);
+    vtInt64: Result := IntToStr(AValue.VInt64^);
+    vtQWord: Result := UIntToStr(AValue.VQWord^);
+    vtExtended: Result := FloatToStr(AValue.VExtended^);
+    vtCurrency: Result := CurrToStr(AValue.VCurrency^);
+  else
+    begin
+      var LOne: array[0..0] of TVarRec;
+      LOne[0] := AValue;
+      Result := Format('%s', LOne);
+    end;
+  end;
+end;
+
+function JosaBind(const AText: string; const AValues: array of const): string;
+begin
+  if Odd(Length(AValues)) then
+  begin
+    raise EArgumentException.Create('JosaBind: a name without a value');
+  end;
+
+  var LText := '';
+  var I := 1;
+  while I <= Length(AText) do
+  begin
+    // '{{' 와 '}}' 는 중괄호 글자다
+    if CharInSet(AText[I], ['{', '}']) and (Copy(AText, I + 1, 1) = AText[I]) then
+    begin
+      LText := LText + VALUE_START + AText[I] + VALUE_END;
+      Inc(I, 2);
+      Continue;
+    end;
+
+    var LClose := if AText[I] = '{' then Pos('}', AText, I) else 0;
+    var LName := Copy(AText, I + 1, LClose - I - 1);
+    if (LClose = 0) or LName.Contains('|') then
+    begin
+      LText := LText + AText[I];
+      Inc(I);
+      Continue;
+    end;
+
+    var LFound := False;
+    for var J := 0 to Length(AValues) div 2 - 1 do
+    begin
+      if SameText(BoundText(AValues[J * 2]), LName) then
+      begin
+        LText := LText + VALUE_START + BoundText(AValues[J * 2 + 1]) + VALUE_END;
+        LFound := True;
+        Break;
+      end;
+    end;
+
+    if not LFound then
+    begin
+      raise EArgumentException.CreateFmt('JosaBind: no value for {%s}', [LName]);
+    end;
+
+    I := LClose + 1;
+  end;
+
+  Result := FitJosa(LText);
 end;
 
 {$ENDREGION}

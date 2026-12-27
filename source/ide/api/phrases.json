@@ -1,0 +1,48 @@
+{
+  "service": "phrases",
+  "methods": {
+    "phrases.find": {
+      "description": "The sentences a program's screens share (delete questions, empty lists, errors ...), in Korean in the program's tone, and in English: ask before writing one. The same as lumi phrases find",
+      "args": {
+        "type": "object",
+        "properties": {
+          "words": {
+            "type": "string",
+            "description": "all of them in the text, the id or the search words; none: every phrase"
+          },
+          "domain": {
+            "type": "string",
+            "description": "common, erp ..."
+          },
+          "tone": {
+            "type": "string",
+            "description": "formal, friendly or brief; none: the project's"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "tone": {
+            "type": "string"
+          },
+          "phrases": {
+            "type": "array",
+            "description": "id, text, en, kind, when, domain, code (the Pascal expression)"
+          }
+        }
+      }
+    }
+  },
+  "interface": {
+    "name": "IPhraseServices",
+    "property": "Phrases",
+    "guid": "{4E0E50AA-9C66-4D48-816D-1DF0DA1A6820}",
+    "methods": [
+      [
+        "Find",
+        "phrases.find"
+      ]
+    ]
+  }
+}

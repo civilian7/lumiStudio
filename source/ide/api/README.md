@@ -538,6 +538,12 @@ Arguments: `name: type`, `?` when optional.
 |---|---|
 | `panel.itemActivated` | panel, index, text |
 
+## phrases
+
+| Method | Description | Arguments | Result |
+|---|---|---|---|
+| `phrases.find` | The sentences a program's screens share (delete questions, empty lists, errors ...), in Korean in the program's tone, and in English: ask before writing one. The same as lumi phrases find | words: string?, domain: string?, tone: string? | tone: string?, phrases: array? |
+
 ## plugin
 
 | Method | Description | Arguments | Result |
@@ -815,6 +821,7 @@ Arguments: `name: type`, `?` when optional.
 | `tools.language.korean` | Korean |  |  |
 | `tools.languageEditor` | Language Editor |  |  |
 | `tools.options` | Options |  |  |
+| `tools.phrases` | Phrase Dictionary |  |  |
 | `tools.repository` | Repository |  |  |
 | `tools.restartElevated` | Restart lumiStudio as administrator (UAC), its folder open again; changed files saved first |  |  |
 | `tools.serviceRoutes` | Show the routes of the open service project |  |  |

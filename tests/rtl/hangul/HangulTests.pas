@@ -34,6 +34,11 @@ type
     procedure Fuzzy_BestPlaceInTheText;
     procedure Fuzzy_ExactBeforeInitials;
     procedure Fuzzy_ConjoiningJamo;
+    procedure JosaFormat_ByTheValue;
+    procedure JosaFormat_LeavesTheRest;
+    procedure JosaFix_ShortNotation;
+    procedure JosaBind_ByName;
+    procedure JosaBind_WrongNames;
   end;
 
 implementation
@@ -404,6 +409,76 @@ begin
   AssertEquals('only the second syllable', '3,4,5', Places(#$1111#$1161#$110B#$1175#$11AF, '일'));
   AssertEquals('a query in conjoining initials', '1,2', Places('파일', #$1111#$110B));
   AssertEquals('a query spelled out', '1,2', Places('파일', #$1111#$1161#$110B#$1175#$11AF));
+end;
+
+procedure THangulTests.JosaFormat_ByTheValue;
+begin
+  for var Written in ['%s을 삭제', '%s를 삭제', '%s을(를) 삭제', '%s 을(를) 삭제', '%s{을|를} 삭제', '%s{를|을} 삭제'] do
+  begin
+    AssertEquals('거래처를 삭제', JosaFormat(Written, ['거래처']));
+    AssertEquals('품목을 삭제', JosaFormat(Written, ['품목']));
+  end;
+  AssertEquals('재고가', JosaFormat('%s이', ['재고']));
+  AssertEquals('상품이', JosaFormat('%s가', ['상품']));
+  AssertEquals('전표는, 마감은', JosaFormat('%s은, %s는', ['전표', '마감']));
+  AssertEquals('사과와 귤과 배', JosaFormat('%s과 %s와 %s', ['사과', '귤', '배']));
+  AssertEquals('서울로 부산으로 대구로', JosaFormat('%s으로 %s로 %s으로', ['서울', '부산', '대구']));
+  AssertEquals('서울로부터 부산으로부터', JosaFormat('%s으로부터 %s로부터', ['서울', '부산']));
+  AssertEquals('"표"는 (주)한국을', JosaFormat('"%s"은 %s를', ['표', '(주)한국']));
+  AssertEquals('본점(서울)을', JosaFormat('%s를', ['본점(서울)']));
+  AssertEquals('digits as they are read', '1을 2를 10을 5를', JosaFormat('%d를 %d을 %d를 %d을', [1, 2, 10, 5]));
+  AssertEquals('letters too', 'API를 HTML을', JosaFormat('%s을 %s를', ['API', 'HTML']));
+  AssertEquals('any pair', '거래처예요 품목이에요', JosaFormat('%s{이에요|예요} %s{이에요|예요}', ['거래처', '품목']));
+  AssertEquals('after more text', '3건을 서울로', JosaFormat('%d건{을|를} %s{으로|로}', [3, '서울']));
+  AssertEquals('by an index', '나무를 책이', JosaFormat('%1:s을 %0:s가', ['책', '나무']));
+end;
+
+procedure THangulTests.JosaFormat_LeavesTheRest;
+begin
+  AssertEquals('another word', '서울은행 3이하', JosaFormat('%s은행 %d이하', ['서울', 3]));
+  AssertEquals('a word of its own', '재고 이 파일', JosaFormat('%s 이 파일', ['재고']));
+  AssertEquals('a unit''s particle is written with it', '2건을', JosaFormat('%d건을', [2]));
+  AssertEquals('the value''s own text', '사과을 (를)을 삭제', JosaFormat('%s을 삭제', ['사과을 (를)']));
+  AssertEquals('the value''s notation', '이(가) 표를', JosaFormat('%s를', ['이(가) 표']));
+  AssertEquals('a choice in a value', '{을|를}은', JosaFormat('%s은', ['{을|를}']).Replace('는', '은'));
+  AssertEquals('unknown: as written', '???을(를) !을', JosaFormat('%s을(를) %s을', ['???', '!']));
+  AssertEquals('percent', '100% 재고를', JosaFormat('100%% %s을', ['재고']));
+  AssertEquals('none', '', JosaFormat('', []));
+end;
+
+procedure THangulTests.JosaFix_ShortNotation;
+begin
+  AssertEquals('서울로 부산으로 책이나 표나', JosaFix('서울(으)로 부산(으)로 책(이)나 표(이)나'));
+  AssertEquals('책을 표를', JosaFix('책을(를) 표를(을)'));
+  AssertEquals('책을 표예요', JosaFix('책{을|를} 표{이에요|예요}'));
+  AssertEquals('other braces', '책{a|b} {을} 표{을|}', JosaFix('책{a|b} {을} 표{을|}'));
+end;
+
+procedure THangulTests.JosaBind_ByName;
+begin
+  AssertEquals('거래처를 3건 삭제하시겠습니까?', JosaBind('{name}{을|를} {count}건 삭제하시겠습니까?', ['name', '거래처', 'count', 3]));
+  AssertEquals('품목을 0건 삭제하시겠습니까?', JosaBind('{name}{을|를} {count}건 삭제하시겠습니까?', ['COUNT', 0, 'Name', '품목']));
+  AssertEquals('Delete 3 of 품목?', JosaBind('Delete {count} of {name}?', ['name', '품목', 'count', 3]));
+  AssertEquals('twice, written one way', '표와 표를', JosaBind('{a}과 {a}을', ['a', '표']));
+  AssertEquals('numbers', '1.5를 9000000000을', JosaBind('{a}{을|를} {b}{을|를}', ['a', 1.5, 'b', Int64(9000000000)]));
+  AssertEquals('braces', '{a} 표', JosaBind('{{a}} {a}', ['a', '표']));
+  AssertEquals('a value is not read again', '{b}를', JosaBind('{a}를', ['a', '{b}', 'b', 'x']).Replace('을', '를'));
+  AssertEquals('an empty value', ' 없음', JosaBind('{a} 없음', ['a', '']));
+end;
+
+procedure THangulTests.JosaBind_WrongNames;
+begin
+  for var Text in ['{other}', '{a} {}'] do
+  begin
+    var Raised := False;
+    try
+      JosaBind(Text, ['a', 1]);
+    except
+      on EArgumentException do
+        Raised := True;
+    end;
+    AssertTrue(Text, Raised);
+  end;
 end;
 
 initialization

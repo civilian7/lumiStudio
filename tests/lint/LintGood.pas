@@ -10,7 +10,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.SyncObjs, System.Generics.Collections, System.Generics.Defaults;
+  System.SysUtils, System.Classes, System.SyncObjs, System.Generics.Collections, System.Generics.Defaults, System.Hangul;
 {$ENDREGION}
 
 type
@@ -139,8 +139,17 @@ begin
   WriteLn(Text);
 end;
 
+procedure Particles(const AName: string);
+begin
+  WriteLn(JosaFormat('%s{을|를} 삭제하시겠습니까?', [AName]));
+  WriteLn(JosaFix(AName + '이(가) 있습니다.'));
+  WriteLn(AName + sLineBreak + '이 파일');
+  WriteLn(AName + '은행 ' + Format('%s이하', [AName]));
+end;
+
 procedure RunGood;
 begin
+  Particles('a');
   Conditions(1, 'b');
   Exceptions;
   Objects;

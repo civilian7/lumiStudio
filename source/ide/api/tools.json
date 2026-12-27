@@ -95,6 +95,9 @@
     "tools.languageEditor": {
       "description": "Language Editor"
     },
+    "tools.phrases": {
+      "description": "Phrase Dictionary"
+    },
     "tools.keymap.default": {
       "description": "Default (Delphi)"
     },
