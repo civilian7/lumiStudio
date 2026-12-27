@@ -36,6 +36,10 @@ uses
   Vcl.PageControl,
   Vcl.FormFile.Design,
   Vcl.StatusBar,
+  Vcl.DateTimePicker,
+  Vcl.DataControls,
+  Vcl.DBGrids,
+  Vcl.Frame,
   Vcl.Styles,
   Vcl.Style,
   Vcl.Themes;
@@ -76,6 +80,7 @@ type
     procedure StyleSheet_IsUnderIt;
     procedure StateRule_StaysOverIt;
     procedure Panel_HasTheSameOrder;
+    procedure Panel_UnsetReadsAsItIsSeen;
     procedure Form_HasTheSameOrder;
     procedure FontColor_HasTheSameOrder;
     procedure Children_WithParentColor;
@@ -95,8 +100,8 @@ type
   TControlAccess = class(TCustomControl);
 
 const
-  Classes: array[0..10] of TCustomControlClass = (TEdit, TMemo, TListBox, TListView, TScrollBox, TCheckBox, TRadioButton,
-    TGroupBox, TRadioGroup, TProgressBar, TStatusBar);
+  Classes: array[0..12] of TCustomControlClass = (TEdit, TMemo, TListBox, TListView, TScrollBox, TCheckBox, TRadioButton,
+    TGroupBox, TRadioGroup, TProgressBar, TStatusBar, TDateTimePicker, TDBGrid);
 
 procedure TControlColorTests.SetUp;
 begin
@@ -291,6 +296,19 @@ begin
   SameColor(clYellow, Shown, 'the color');
   FControl.Style := 'background-color: #0000ff';
   SameColor(clBlue, Shown, 'its own style');
+end;
+
+{ a panel is painted with the theme's page background, whatever the form's Color is, and that is what it reads as. Delphi's
+  is clBtnFace: an application that wants it says so }
+procedure TControlColorTests.Panel_UnsetReadsAsItIsSeen;
+begin
+  FForm.Color := clAqua;
+  NewControl(TPanel);
+  SameColor(TPanel(FControl).Color, Shown, 'on a form with a color');
+  SameColor(Theme('bg'), Shown, 'the theme''s');
+  TPanel(FControl).Color := clBtnFace;
+  Chk.AreEqual(Integer(clBtnFace), Integer(TPanel(FControl).Color));
+  SameColor(clBtnFace, Shown, 'clBtnFace');
 end;
 
 procedure TControlColorTests.Form_HasTheSameOrder;
@@ -495,7 +513,8 @@ begin
   Text.Parent := FForm;
   Text.Name := 'Text';
   for var ControlClass in [TControlClass(TEdit), TMemo, TListBox, TComboBox, TListView, TTreeView, TPanel, TPageControl, TGroupBox, TScrollBox,
-    TPaintBox] do
+    TPaintBox, TRadioGroup, TCheckBox, TRadioButton, TStatusBar, TDateTimePicker, TFrame, TDBMemo, TDBListBox, TDBCheckBox,
+    TDBRadioGroup, TDBGrid] do
   begin
     if not Assigned(GetPropInfo(ControlClass, 'Color')) then
       Continue;
@@ -506,7 +525,8 @@ begin
     SetOrdProp(Control, 'Color', Integer(clYellow));
     Chk.IsTrue(IsStoredProp(Control, 'Color'), string(ControlClass.ClassName) + ' set');
   end;
-  for var ControlClass in [TControlClass(TEdit), TMemo, TListBox, TTreeView] do
+  for var ControlClass in [TControlClass(TEdit), TMemo, TListBox, TTreeView, TGroupBox, TRadioGroup, TCheckBox, TRadioButton, TScrollBox,
+    TListView, TStatusBar, TDateTimePicker, TFrame, TDBMemo, TDBListBox, TDBCheckBox, TDBRadioGroup, TDBGrid] do
     Chk.IsTrue(Assigned(GetPropInfo(ControlClass, 'Color')), string(ControlClass.ClassName) + ' has it published');
   Chk.IsFalse(IsStoredProp(Text, 'Color'), 'TLabel');
   Text.Color := clYellow;

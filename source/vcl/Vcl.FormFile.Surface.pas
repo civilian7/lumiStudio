@@ -8,7 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  SysUtils, Classes, Types, System.UITypes, Vcl.WinForms, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.WinControls, Vcl.FormFile, Vcl.Mdi.Background, Vcl.Styles, Vcl.Themes;
+  SysUtils, Classes, Types, System.UITypes, Vcl.WinForms, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.WinControls, Vcl.FormFile, Vcl.Mdi.Background, Vcl.Styles, Vcl.Themes, Vcl.Graphics, System.Lang;
 {$ENDREGION}
 
 type
@@ -16,6 +16,7 @@ type
   TFormSurface = class(Vcl.Base.Forms.TForm)
   private
     FAlphaBlend: Boolean;
+    FFont: Vcl.Graphics.TFont;
     FHelpKeyword: string;
     FOnCanResize: TCanResizeEvent;
     FOnConstrainedResize: TConstrainedResizeEvent;
@@ -37,7 +38,10 @@ type
     function MdiArea: TRectF;
     procedure PaddingChanged(ASender: TObject);
     function GetSurfaceColor: System.UITypes.TColor;
+    procedure FontChanged(ASender: TObject);
+    procedure SetSurfaceFont(AValue: Vcl.Graphics.TFont);
     function IsColorStored: Boolean;
+    function IsFontStored: Boolean;
     procedure SetBorderWidth(AValue: Integer);
     procedure SetSurfaceColor(AValue: System.UITypes.TColor);
     procedure SetMdiBackground(AValue: Vcl.Base.Graphics.TPicture);
@@ -56,6 +60,9 @@ type
     { Color, when it was set: the surface is painted as the form will be }
     function OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean; override;
     function HintShown: Boolean; override;
+    { what the children have on the form that runs, they have here }
+    function FontForChildren: TPersistent; override;
+    function FormFontForChildren: TPersistent; override;
   published
     { Delphi's form properties a form file may set: kept, the design surface does nothing with them }
     property BorderIcons: TBorderIcons read FBorderIcons write FBorderIcons default [biSystemMenu, biMinimize, biMaximize];
@@ -73,6 +80,8 @@ type
     property Padding: TPadding read FPadding write SetPadding;
     { and this one }
     property Color: System.UITypes.TColor read GetSurfaceColor write SetSurfaceColor stored IsColorStored;
+    { and this: the controls without a font of their own have it }
+    property Font: Vcl.Graphics.TFont read FFont write SetSurfaceFont stored IsFontStored;
     { an MDI main form's (Vcl.Forms): shown where the area of its children will be }
     property MDIBackground: Vcl.Base.Graphics.TPicture read GetMdiBackground write SetMdiBackground;
     property MDIBackgroundStyle: TMdiBackgroundStyle read GetMdiBackgroundStyle write SetMdiBackgroundStyle default mdbTile;
@@ -94,6 +103,9 @@ implementation
 
 constructor TFormSurface.Create(AOwner: TComponent);
 begin
+  FFont := Vcl.Graphics.TFont.Create;
+  FFont.Name := SLang('system.font');
+  FFont.OnChange := FontChanged;
   FPadding := TPadding.Create;
   FMdiBackground := TMdiBackground.Create;
   FAlphaBlendValue := 255;
@@ -108,6 +120,36 @@ begin
   inherited Destroy;
   FreeAndNil(FMdiBackground);
   FreeAndNil(FPadding);
+  FreeAndNil(FFont);
+end;
+
+{ as TCustomWinForm.IsFontOwn: what a new form has is not written }
+function TFormSurface.IsFontStored: Boolean;
+begin
+  Result := not (SameText(FFont.Name, SLang('system.font')) and (FFont.Size = 9) and (FFont.Style = []) and
+    (FFont.Color = clWindowText) and (FFont.Charset = 1 { DEFAULT_CHARSET }) and (FFont.Pitch = fpDefault) and
+    (FFont.Orientation = 0) and (FFont.Quality = fqDefault));
+end;
+
+procedure TFormSurface.FontChanged(ASender: TObject);
+begin
+  TellChildrenFont;
+  Invalidate;
+end;
+
+procedure TFormSurface.SetSurfaceFont(AValue: Vcl.Graphics.TFont);
+begin
+  FFont.Assign(AValue);
+end;
+
+function TFormSurface.FontForChildren: TPersistent;
+begin
+  Result := FFont;
+end;
+
+function TFormSurface.FormFontForChildren: TPersistent;
+begin
+  Result := if IsFontStored then FFont else nil;
 end;
 
 procedure TFormSurface.MdiBackgroundChanged(ASender: TObject);

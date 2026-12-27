@@ -89,7 +89,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Vcl.Base.Graphics, System.Lang;
+  Vcl.Base.Graphics, Vcl.Base.Controls, System.Lang;
 {$ENDREGION}
 
 type
@@ -172,6 +172,8 @@ type
   TFormWriter = class
     Output: TStringList;
     Root: TComponent;
+    { a control's font is being written, with what it has in common with a new one's }
+    WholeFont: Boolean;
     function Pad(AIndent: Integer): string;
     function TextLiteral(const AText: string; AIndent: Integer): string;
     function ScalarText(AInstance: TObject; AInfo: PPropInfo; AIndent: Integer): string;
@@ -250,6 +252,10 @@ function TFormWriter.SameValue(AInstance, APrototype: TObject; AInfo: PPropInfo)
 begin
   if not Assigned(APrototype) then
     Exit(False);
+  if WholeFont then
+    for var Part in ['Name', 'Size', 'Style', 'Color'] do
+      if SameText(string(AInfo^.Name), Part) then
+        Exit(False);
   var PrototypeInfo := GetPropInfo(APrototype, string(AInfo^.Name));
   if PrototypeInfo = nil then
     Exit(False);
@@ -463,7 +469,12 @@ begin
               end
               else if Value is TPersistent then
               begin
+                { set on a control where the form's font would be taken else: all of it, or it would come back with
+                  the form's name, or color }
+                WholeFont := SameText(Name, 'Font') and (AInstance is Vcl.Base.Controls.TControl) and
+                  Vcl.Base.Controls.TControl(AInstance).KeepsOwnFont;
                 var Inner := ObjectLines(Value, PrototypeValue, AIndent + 1);
+                WholeFont := False;
                 if Length(Inner) > 0 then
                 begin
                   Output.Add(Pad(AIndent) + Name + ' = {');

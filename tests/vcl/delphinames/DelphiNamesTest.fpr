@@ -25,6 +25,7 @@ uses
   BitmapGroundTests,
   ModalEventTests,
   FormMonitorTests,
+  FormFontTests,
   ParentLookTests,
   FormColorTests,
   ControlColorTests,

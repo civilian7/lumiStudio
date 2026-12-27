@@ -298,8 +298,7 @@ A key goes through these in order, and ends at the first that uses it:
 - **`ParentColor` and `ParentFont`** are protected members of `TControl`, so a control of your own can publish them. A control
   directly on `TControl` has no color or font of its own and looks as its parent does with either value.
 - **`ParentFont` and `ParentColor` set to True** take the parent's font and color, the form's too, and follow them. The controls
-  here begin with a font of their own and the theme's colors, so a form's new `Font` reaches only those with `ParentFont`
-  set.
+  here begin with a font of their own and the theme's colors.
 - **Which color holds:** `Color` and `Font.Color`, and the control's own `Style`, go over the application's and the form's
   style sheets, and those over the theme. It is the same for every control, a form included.
   - Of `Color` and a `background-color` in `Style`, and of `Font.Color` and a `color` in it, the one set last holds. A form
@@ -312,7 +311,8 @@ A key goes through these in order, and ends at the first that uses it:
   others the color of what they are on, a label included. So `Canvas.Brush.Color := Color` in a control that draws itself
   matches its surroundings.
   - A control on a scroll box or a page gets the color that is seen there, the theme's when the box has none of its own.
-  - A panel has the theme's background, and a form the color it is painted with, not `clBtnFace`.
+  - A panel has the theme's background, which is white with the light theme, whatever the form's color is, and a form the color
+    it is painted with. Neither is `clBtnFace`: a panel that is to look like Delphi's sets `Color = clBtnFace`.
   - On a `TCanvas` the system colors are those of Windows: `clWindow` is white with a dark theme too. `ThemedColor` in
     `Vcl.Themes` gives the theme's.
 - **`Color` of a form and a frame** is its background, in code and in the form file:
@@ -323,7 +323,10 @@ A key goes through these in order, and ends at the first that uses it:
     change with it. To follow the theme, use one of these or set nothing.
   - Controls on it follow with `ParentColor` set. The others keep the theme's colors.
 - **`Color` of a control** is its background too, in code: of an edit, a memo, a list box, a list view, a scroll box, a check box,
-  a radio button, a group box, a radio group, a progress bar (behind the bar), a status bar and a page control.
+  a radio button, a group box, a radio group, a progress bar (behind the bar), a status bar, a page control, a date picker and a
+  grid. The Object Inspector has it for these and for their database controls, except the progress bar and the page control; of
+  the grids it has it for `TDBGrid`.
+  - In a grid it is the color behind the cells, every second row too. A color in `Colors` goes over it.
   - What is not set stays the theme's. `Color := clDefault` takes a color away again.
   - A color stays when the theme changes and while the control is disabled. The border goes on showing the focus and an error.
   - `clWindow` on an edit, a memo, a list box and a list view is what they have without a color. The other system colors are the
@@ -331,16 +334,24 @@ A key goes through these in order, and ends at the first that uses it:
   - The pages of a page control take its color. A page with a `Color` of its own shows that.
   - A check box and a radio button show it without `Transparent := False`.
 - **`Color` of a label** shows only with `Transparent := False`, as in Delphi.
-- **`Font` of a form** is not in the Object Inspector: it reaches only the controls with `ParentFont` set. For all of a form's
-  text set `font-family` and `font-size` in its `Style`.
+- **`Font` of a form and a frame** is the font of every control on it whose own font was not set, as in Delphi: what is seen
+  and what `Font` reads, in the form file and in code, and already in `OnCreate`.
+  - A form whose `Font` is not set changes nothing: each control has the font it was made with, and the form file has no `Font`.
+    The font of a new form, written out, counts as not set.
+  - The color goes over the style sheets, as a control's own `Font.Color` does, and a control's `Style` goes over it.
+  - `font-family` and `font-size` in a style sheet go over `Font`, the form's and the control's own.
+  - A button takes the font but not its color, as in Delphi. Caption and menu bars, the status bar and the ribbon keep
+    Windows' font.
+  - A control that sets one part of `Font` keeps the rest it had, and no longer follows the form. `ParentFont := True` makes it
+    follow again. `ParentFont` itself reads `False` in a control that follows without having been asked to.
 - **`Font.Color` of a label** and of a `TDBText` is the color of its text. `TextColor` is the
-  library's own property for it, and the one set last holds. With `ParentFont`, or with `clWindowText`, the text has the
-  theme's color. A disabled label is dimmed.
+  library's own property for it, and the one set last holds. With `clWindowText` the text has the theme's color, and with
+  `ParentFont` the color set on the form, if one was. A disabled label is dimmed.
 - **`Font.Color` of the other controls** with a caption or a text of their own (an edit, a memo, a button, a check box, a panel,
   a combo box), and of the items of a list box, a list view and a tree view, is the color of that text. `ParentFont`,
   `clWindowText` and a disabled control are as for a label.
 - **`Font` of a group box** and of a radio group is its title's, unless `HeaderFont` has been set. With `ParentFont` its color
-  stays the theme's.
+  is the form's, if one was set there.
 - **A scroll box follows the focus**, as in Delphi, when Tab, an arrow key, Enter (`KeyEntry`) or `SetFocus` in code takes it to a
   field that is not fully in view.
   - If a panel or a group box around the field fits in the view, all of it is shown: the outermost one that fits. Of a field

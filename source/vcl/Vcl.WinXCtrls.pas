@@ -169,6 +169,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
     procedure ThemeChanged; override;
+    procedure ParentFontChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -1003,7 +1004,7 @@ begin
   var LPt := Round(MulDiv(TypeScaleSize(LScale, 96), 72, 96) * ZoomFactor);
   if Font.Size <> LPt then
   begin
-    Font.Size := LPt;
+    GiveFontSize(LPt);
     AdoptFontSizeAsDefault;
   end;
 end;
@@ -1926,6 +1927,17 @@ begin
   Result := FEdit.Text;
 end;
 
+procedure TSearchBox.ParentFontChanged;
+begin
+  var LTook := FontIsTaken;
+  inherited;
+  { 안의 편집 칸은 제 글꼴을 가진 것이라 폼의 글꼴을 스스로 받지 않는다 }
+  if Assigned(FEdit) and (LTook or FontIsTaken) then
+  begin
+    ThemeChanged;
+  end;
+end;
+
 procedure TSearchBox.ThemeChanged;
 begin
   GiveColor(Theme('bg.secondary'));
@@ -1937,7 +1949,7 @@ begin
   end;
 
   FEdit.Font.Color := Theme('text');
-  FEdit.Font.Name := SLang('system.font');
+  FEdit.Font.Name := if FontIsTaken then Font.Name else SLang('system.font');
   FEdit.Font.Size := Font.Size;
   FEdit.SyncBaseFontSize;   // 부모가 대입한 폰트를 FEdit 의 기준값으로 재씨앗(밀도 오인 방지)
   Invalidate;

@@ -912,6 +912,15 @@ type
     /// </summary>
     /// <remarks>MDI 메인 폼의 작업 영역은 제 색이 있다 — 그 둘레만 칠한다.</remarks>
     property Color;
+    /// <summary>
+    ///   폼의 글꼴. 정하면 글꼴을 정하지 않은 컨트롤이 모두 이 글꼴이 된다 — 보이는 것도, <c>Font</c> 를 읽은 값도. 색은 앱의 CSS
+    ///   보다 먼저고 컨트롤의 <c>Style</c> 이 그보다 먼저다. 정하지 않은 폼은 폼 파일에 적히지 않고 컨트롤은 저마다의 글꼴이다.
+    /// </summary>
+    /// <remarks>
+    ///   캡션 막대·메뉴 막대·상태 막대·리본은 Windows 의 글꼴 그대로고, 단추는 글꼴만 받고 색은 받지 않는다. 새 폼과 같은 글꼴을
+    ///   적으면 정하지 않은 것과 같다.
+    /// </remarks>
+    property Font stored IsFontOwn;
     /// <summary><c>ParentShowHint</c> 인 자식들이 따르는 힌트 여부.</summary>
     property ShowHint default False;
     /// <summary>The state the form is shown in. While designed it is only kept, as in Delphi.</summary>
@@ -3188,8 +3197,7 @@ begin
   FCommands := TCommandManager.Create(Self);
 
   FPrintScale := poProportional;
-  Font.Name := SLang('system.font');
-  Font.Size := 9;
+  GiveFont(SLang('system.font'), 9);
   Position := poDesigned;
   { 켜야 스크롤한다. 막대는 스스로 그린다 — 시스템 스크롤바의 번쩍임이 없다(CreateParams 의 WS_SCROLL 제거와 함께). }
   AutoScroll := False;
@@ -3955,7 +3963,10 @@ begin
   { 폼 배경(1px 마진이 테두리로 보임) = border-color 우선, 아니면 window.border.
     폼은 투명 무의미하므로 PickColor 로 단순 폴백. }
   FEdgeColor := PickColor(LStyle.BorderColor, Theme('window.border'));
-  Font.Color := Theme('text');
+  if not IsFontOwn then
+  begin
+    GiveFontColor(Theme('text'));
+  end;
 
   ApplyDwmTheme;
 

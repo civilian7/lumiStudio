@@ -860,6 +860,7 @@ type
     function  IsQuickAccessStored: Boolean;
     function  IsTabsStored: Boolean;
   protected
+    function  FollowsFormFont: Boolean; override;
     /// <summary>디자인 중 그 점의 탭·단추.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     /// <summary>디자인 중 탭을 누르면 그것으로 넘긴다.</summary>
@@ -2147,6 +2148,12 @@ end;
 {$ENDREGION}
 
 {$REGION 'TRibbon'}
+function TRibbon.FollowsFormFont: Boolean;
+begin
+  { 크기가 정해진 자리에 그린다 — Office 의 리본처럼 폼의 Font 를 따르지 않는다 }
+  Result := False;
+end;
+
 function TRibbon.IsTabsStored: Boolean;
 begin
   Result := Tabs.Count > 0;

@@ -183,6 +183,7 @@ type
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     procedure SetSize(AValue: TButtonSize);
   protected
+    function  PaintsFormFontColor: Boolean; override;
     function  ButtonState: TControlStyleState;
     procedure ApplySizeMetrics; virtual;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
@@ -1081,6 +1082,7 @@ type
     procedure SetSize(AValue: TButtonSize);
     function  IsItemsStored: Boolean;
   protected
+    function  PaintsFormFontColor: Boolean; override;
     procedure ApplySizeMetrics;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     /// <summary>화살표로 항목 사이를 옮기고 Home/End 로 양 끝으로 간다.</summary>
@@ -3159,6 +3161,11 @@ end;
 
 {$REGION 'TSegmentedButton'}
 
+function TSegmentedButton.PaintsFormFontColor: Boolean;
+begin
+  Result := False;
+end;
+
 function TSegmentedButton.IsItemsStored: Boolean;
 begin
   Result := Items.Count > 0;
@@ -3213,7 +3220,7 @@ begin
   FApplyingSize := True;
   try
     Height := MulDiv(LM.Height, FCurrentPPI, 96);
-    Font.Size := LM.FontSize;
+    GiveFontSize(LM.FontSize);
   finally
     FApplyingSize := False;
   end;
@@ -3854,7 +3861,7 @@ begin
   var LM := ButtonMetrics(FSize);
   FApplyingSize := True;
   try
-    Font.Size := LM.FontSize;
+    GiveFontSize(LM.FontSize);
   finally
     FApplyingSize := False;
   end;
@@ -4752,6 +4759,12 @@ end;
 
 {$REGION 'TButtonControl'}
 
+function TButtonControl.PaintsFormFontColor: Boolean;
+begin
+  { 제 바탕(강조색)이 있다. 델파이의 단추도 글자색은 Windows 의 것이다 }
+  Result := False;
+end;
+
 function TButtonControl.SetDisplayText(const AValue: string): Boolean;
 begin
   Caption := AValue;
@@ -4779,7 +4792,7 @@ begin
   FApplyingSize := True;
   try
     Height := MulDiv(LM.Height, FCurrentPPI, 96);
-    Font.Size := LM.FontSize;
+    GiveFontSize(LM.FontSize);
   finally
     FApplyingSize := False;
   end;

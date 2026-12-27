@@ -1011,6 +1011,9 @@ type
     ///   이 컨트롤의 <c>Font.Color</c> 를 앱이 정했는지. <c>Style</c>·CSS 와의 차례는 묻지 않는다.
     /// </summary>
     function HasFontColor: Boolean;
+    /// <summary>폼(프레임)의 <c>Font.Color</c> 를 받아 그 색으로 글자를 그리는지. 기본은 예 — 단추는 델파이처럼 제 색이다.</summary>
+    function PaintsFormFontColor: Boolean; virtual;
+    procedure ParentFontChanged; override;
     /// <summary>앱이 <c>Font</c> 의 이름·크기·모양을 바꿨는지 — 라이브러리가 넣어 둔 그대로면 False. 색은 보지 않는다.</summary>
     function FontIsChosen: Boolean;
     /// <summary>라이브러리가 <c>Color</c> 를 채운다 — 앱이 정한 것으로 치지 않는다.</summary>
@@ -3337,11 +3340,11 @@ begin
     FFontColorChosen := not FGivingFontColor and (FLastFontColor <> clNone) and (FLastFontColor <> clDefault) and
       (FLastFontColor <> clWindowText) and (FLastFontColor <> Theme('text'));
     { 부모에게서 받은 색은 이 컨트롤에 정한 것이 아니다 }
-    ColorSetByProgram(Vcl.Styles.spColor, FFontColorChosen and not ParentFont);
+    ColorSetByProgram(Vcl.Styles.spColor, FFontColorChosen and not FontIsTaken);
   end;
 
   { 부모의 글꼴을 받은 것은 앱이 정한 크기다 — 밀도가 제 크기로 되돌리지 않게 한다 }
-  if ParentFont then
+  if FontIsTaken then
   begin
     FBaseFontSize := 0;
   end;
@@ -3862,8 +3865,7 @@ begin
       그래서 <b>코드로 만든 컨트롤에서만</b> 드러난다.
     주의: <b><c>Size</c> 보다 먼저</b> 세워야 한다 — <c>Size</c> 세터가 이 값으로 <c>Height</c> 를 낸다. }
   Font.PixelsPerInch := 96;
-  Font.Name := SLang('system.font');
-  Font.Size := 9;
+  GiveFont(SLang('system.font'), 9);
   FBaseFontSize := Font.Size;
   { 주의: 96DPI <b>논리값</b>이다 — 쓰는 자리에서 <c>Sc()</c> 로 올린다.
     여기서 <c>Screen.PixelsPerInch</c> 로 올려 두면 두 가지가 틀린다:
@@ -4965,7 +4967,7 @@ end;
 
 function TCustomControl.IsSCFontStored: Boolean;
 begin
-  Result := FontNeedsStoring(Font, ParentFont, FDefaultFontSize);
+  Result := KeepsOwnFont or (not FontIsTaken and FontNeedsStoring(Font, ParentFont, FDefaultFontSize));
 end;
 
 procedure TCustomControl.AfterConstruction;
@@ -5572,7 +5574,7 @@ end;
 
 procedure TCustomControl.FontColorSetAgain;
 begin
-  if FFontColorChosen and not ParentFont then
+  if FFontColorChosen and not FontIsTaken then
   begin
     ColorSetByProgram(Vcl.Styles.spColor, True);
   end;
@@ -5633,7 +5635,7 @@ end;
 
 function TCustomControl.HasFontColor: Boolean;
 begin
-  Result := FFontColorChosen and not ParentFont;
+  Result := FFontColorChosen and FontColorCounts and (PaintsFormFontColor or not FontIsTaken);
 end;
 
 function TCustomControl.PaintsChosenText: Boolean;
@@ -5664,7 +5666,23 @@ begin
     end;
   end;
 
-  Result := Enabled and FFontColorChosen and not ParentFont and not CachedResolvedStyle('', AState).FgOverChosen;
+  Result := Enabled and HasFontColor and not CachedResolvedStyle('', AState).FgOverChosen;
+end;
+
+function TCustomControl.PaintsFormFontColor: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TCustomControl.ParentFontChanged;
+begin
+  var LTook := FontIsTaken;
+  inherited;
+  { 폼의 글꼴이 도로 비었다 — 크기를 다시 밀도가 정한다 }
+  if LTook and not FontIsTaken then
+  begin
+    FBaseFontSize := Font.Size;
+  end;
 end;
 
 function TCustomControl.FontIsChosen: Boolean;
@@ -5686,7 +5704,7 @@ procedure TCustomControl.GiveFontColor(AColor: TColor);
 begin
   FGivingFontColor := True;
   try
-    Font.Color := AColor;
+    inherited GiveFontColor(AColor);
   finally
     FGivingFontColor := False;
   end;
@@ -6117,7 +6135,7 @@ end;
 
 function TGraphicControl.IsSCFontStored: Boolean;
 begin
-  Result := FontNeedsStoring(Font, ParentFont);
+  Result := KeepsOwnFont or (not FontIsTaken and FontNeedsStoring(Font, ParentFont));
 end;
 
 
@@ -6213,8 +6231,7 @@ begin
       그래서 <b>코드로 만든 컨트롤에서만</b> 드러난다.
     주의: <b><c>Size</c> 보다 먼저</b> 세워야 한다 — <c>Size</c> 세터가 이 값으로 <c>Height</c> 를 낸다. }
   Font.PixelsPerInch := 96;
-  Font.Name := SLang('system.font');
-  Font.Size := 9;
+  GiveFont(SLang('system.font'), 9);
   FUseTheme := True;
   FStyleCache := TDictionary<TControlStyleState, TResolvedStyle>.Create;
   RegisterThemeObserver(Self);

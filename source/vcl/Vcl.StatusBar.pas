@@ -529,6 +529,7 @@ type
     procedure StartBlink(const AName: string; AColor: TColor; const AText: string = '');
     procedure StopBlink(const AName: string);
   protected
+    function  FollowsFormFont: Boolean; override;
     { 이벤트 디스패처 — 메서드 포인터판 먼저, 익명판 나중에 부른다(Vcl.ControlEvents 규약). }
     procedure DoMessageClick; virtual;
     // IAccessibleControl — UIA 상태표시줄(urStatusBar + 패널 urText 항목) 노출.
@@ -613,6 +614,9 @@ type
     property MessageCount: Integer read GetMessageCount;
 
   published
+    /// <summary>바탕색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
+    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    property Color;
     /// <summary>
     ///   메시지 패널을 클릭했을 때 발생합니다. 로그 뷰어를 여는 자리입니다 —
     ///   <see cref="MessageHistory"/> 를 그대로 넘겨 주면 됩니다.
@@ -852,6 +856,12 @@ end;
 function TStatusPanel.DrawsSeparator: Boolean;
 begin
   Result := FShowSeparator and (FBevel = pbLowered);
+end;
+
+function TCustomStatusBar.FollowsFormFont: Boolean;
+begin
+  { Windows 의 글꼴이다 — 폼의 Font 를 따르지 않는다(델파이도) }
+  Result := False;
 end;
 
 procedure TCustomStatusBar.DrawPanel(Panel: TStatusPanel; const Rect: TRect);
