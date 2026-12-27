@@ -130,6 +130,7 @@ end;
 - 숨긴 칸, 끈 칸, 읽기 전용 칸은 보지 않습니다.
 - 모달 폼은 코드에서 `ModalResult := mrOk`로 닫을 때도 같은 검사를 합니다.
 - 데이터에 이은 칸과 격자의 셀은 `Post` 때 한 번 더 봅니다. 읽지 못한 글이 남아 있으면 `EDatabaseError`가 나고 레코드는 편집 상태로 남습니다. 편집 중이 아닌 레코드의 셀에 치던 글은 `Post`나 `ApplyUpdates`가 알지 못하므로 `FinishInputs`를 먼저 부릅니다.
+- 필드의 `OnValidate`나 `CustomConstraint`가 받지 않은 값도 같습니다. `FinishInputs`가 그 칸과 까닭을 보이고 False를 돌려줍니다. 다른 칸을 고쳐 받을 수 있게 되었으면 통과합니다.
 - 남은 글을 `OnClick`에서 직접 다루던 폼은 `AllowsUnreadInput`을 켭니다. 켜면 단추와 `ModalResult`가 막지 않습니다.
 
 ## 키보드로 채우는 화면
@@ -447,6 +448,9 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // 반올림�
   3 이다.
 - PostgreSQL 의 `numeric(5,-2)` 와 Oracle 의 `number(5,-2)` 는 1234 를 1200 으로 저장한다. 이것도 예외로 알린다.
   `Field.ColumnRoundedDigits` 가 2 이고 `ColumnDecimals` 는 0 이다.
+- 조회할 때도 본다. `DECIMAL`·`NUMERIC` 값의 숫자가 필드에 다 들어가지 않으면 `Open` 에서 필드 이름과 값을 알리는 예외가 난다.
+  아래의 `EnableBCD` 를 켜면 나지 않는다. 자릿수를 모르는 열과 식은 소수 넷째 자리까지가 달라질 때만 알린다. `1/3` 은 끝이 없는
+  소수라 끝자리까지 견주면 나눗셈이 든 조회마다 예외가 나기 때문이다.
 - `TDatabase` 없이 쓰는 메모리 데이터셋은 `DataSet.RaiseOnDecimalLoss` 를 켠다. `TBCDField` 와 `TFMTBCDField` 의 `Size` 와 견준다.
 - 입력 칸에서 친 값이 예외를 내면 친 글은 그대로 남고, 포커스가 그 칸으로 돌아가 글 전체가 선택된다.
   격자(`TDBGrid`)의 셀에서 친 값은 취소되고 셀이 앞의 값으로 돌아간다.
@@ -479,8 +483,64 @@ Rate := Query.FieldByName('rate').AsDecimal;
 필드가 그 값을 그대로 담지 못하면 설정과 상관없이 예외가 난다. 정수 필드의 소수, `TBCDField` 의 소수 다섯째 자리가 그렇다.
 
 `TQuery` 는 `NUMERIC` 열을 `TFloatField` 로 만든다. `Currency` 의 범위(정수 15자리, 소수 넷째 자리) 안이면 그대로 읽힌다. 그보다 긴
-값을 읽을 열에는 필드 편집기에서 `TFMTBCDField` 를 만들어 둔다. MySQL 의 `BIGINT UNSIGNED` 도 `Int64` 를 넘는 값(9223372036854775807
-초과)이 있으면 오류가 나고 `TFMTBCDField` 를 쓰라고 알린다. 그 열에 만들어 두면 읽힌다.
+값은 `TDatabase.EnableBCD` 를 켜야 끝자리까지 읽힌다.
+
+```pascal
+Database.EnableBCD := True;
+Query.Open;
+Total := Query.FieldByName('total').AsDecimal;   // sum(amount): 123456789012345678.91
+```
+
+| 열 | 꺼짐 | 켜짐 |
+|---|---|---|
+| `numeric(12,2)` 처럼 15자리까지 | `TFloatField` | `TFloatField` |
+| `numeric(20,2)` 처럼 16자리부터 | `TFloatField` | `TFMTBCDField` |
+| 자릿수 없는 `numeric`, 자릿수를 모르는 식(`sum`, `avg`) | `TFloatField` | `TFMTBCDField` |
+| `real`, `double` | `TFloatField` | `TFloatField` |
+| 필드 편집기나 코드로 만들어 둔 필드 | 그 필드 | 그 필드 |
+
+- 있던 프로그램이 달라지지 않게 처음에는 꺼져 있다. 디자이너에서 폼에 새로 놓은 `TDatabase` 는 켜진 채로 시작한다. 폼 파일에
+  `EnableBCD = true` 로 적힌다.
+- 켜면 `TFloatField(Field)` 로 형을 바꾸는 코드는 고쳐야 한다. 값은 `AsDecimal`, `AsFloat`, `AsString` 으로 읽는다.
+- 디자이너의 필드 목록과 화면 만들기도 이 설정을 따른다.
+- Oracle 의 `count(*)` 와 `number` 열은 서버가 자릿수를 알리지 않아 `TFMTBCDField` 가 된다. `AsInteger` 로 읽으면 된다.
+- 이름은 델파이 ADO 데이터셋의 `EnableBCD` 와 같다. 델파이에서는 처음부터 켜져 있고 소수 넷째 자리까지인 `TBCDField` 를 만든다.
+- 드라이버 DLL 이 옛것이면 자릿수를 알 수 없어, 짧은 열도 `TFMTBCDField` 가 된다. 값은 정확하다.
+
+열 하나만 바꾸려면 필드 편집기에서 `TFMTBCDField` 를 만들어 둔다. MySQL 의 `BIGINT UNSIGNED` 도 `Int64` 를 넘는 값
+(9223372036854775807 초과)이 있으면 오류가 나고 `TFMTBCDField` 를 쓰라고 알린다. 그 열에 만들어 두면 읽힌다.
 
 SQLite 에는 십진수가 없다. 64비트 정수에 드는 수는 그대로 저장되지만, 유효 숫자가 15자리를 넘는 소수는 실수로 바뀌며 끝자리를 잃는다.
 `RaiseOnDecimalLoss` 를 켜면 이것도 예외로 알린다. 그런 값은 `TEXT` 열에 `AsString` 으로 저장한다.
+
+### 십진수 필드의 값으로 셈하기
+
+`TFMTBCDField` 의 `Value` 는 십진수가 든 `Variant` 다. 그대로 셈해도 숫자를 잃지 않는다. 형을 정해 두고 셈하려면 `AsDecimal` 이 낫다.
+
+```pascal
+Query['total'] := 2 * Query['total'] + 1;
+Total := Query.FieldByName('total').AsDecimal * 2 + 1;   // TDecimal
+```
+
+| 식 | 결과 |
+|---|---|
+| 정수, `Currency`, `Double`, 숫자로 읽히는 글자와의 `+` `-` `*` `/` (어느 쪽에 있어도) | 십진수 |
+| `Null` 과의 셈 | `Null` |
+| 날짜와의 셈 | 날짜 |
+| `div` `mod` `and` `or` `xor` `not` `shl` `shr` | `Int64` |
+| `-Value` | 십진수 |
+| `TDecimal` 과의 셈 | 컴파일 오류. `AsDecimal` 로 읽어 셈한다 |
+
+- `Double` 은 보이는 값(유효 숫자 15자리)으로 셈한다. 1.1 은 1.1 이다.
+- 나눗셈은 64자리까지 구하고 반올림한다. 0 으로 나누면 `EBCDException` 이다. `Double` 처럼 무한대가 되지 않는다.
+- 정수 변수에 넣으면 `Double` 과 같이 반올림한다. 딱 절반이면 짝수 쪽이다: 1.5 는 2, 2.5 도 2, -1.5 는 -2 다. 사사오입하려면
+  `AsDecimal.Round` 를 쓴다. `Integer` 나 `Int64` 에 들어가지 않는 수는 예외가 난다.
+- `VarIsNumeric` 은 True, `VarIsFloat` 는 False 다.
+
+### 엑셀과 피벗에서의 자릿수
+
+엑셀의 숫자 셀은 `Double` 이고 15자리까지만 보여 준다. 20자리 숫자를 치면 뒤의 다섯 자리가 0 이 된다. 그래서 `TXLReport` 는 유효 숫자가
+15자리를 넘는 십진수와 정수를 **글자 셀**로 적는다. 숫자는 그대로 보이지만 `SUM` 은 글자 셀을 더하지 않는다. 합계가 필요하면
+데이터에서 셈해 넣는다. 15자리까지는 숫자 셀이다. `TDataExport` 의 엑셀 내보내기도 같다.
+
+피벗 그리드는 `TFMTBCDField` 의 합계·최솟값·최댓값·누계를 끝자리까지 셈한다. 평균은 15자리까지, 값의 소수 자리가 더 길면 그 자리까지다.

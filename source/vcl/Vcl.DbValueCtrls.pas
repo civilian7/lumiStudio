@@ -372,6 +372,7 @@ type
     FEnteringEdit: Boolean;
     FUserOnChange: TNotifyEvent;
     FDelimiter: Char;
+    procedure BeginChange;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -382,6 +383,7 @@ type
     procedure SetDelimiter(AValue: Char);
     procedure UpdateData(ASender: TObject);
   protected
+    procedure TextTyped; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
@@ -445,6 +447,11 @@ type
   end;
 
 implementation
+
+{$REGION 'uses'}
+uses
+  System.Lang;
+{$ENDREGION}
 
 {$REGION 'TDBToggleButton'}
 
@@ -1412,6 +1419,7 @@ begin
         end;
       end;
 
+      DropPending;   // 앞 레코드에서 치던 글자
       Tags := LTags;
     finally
       LTags.Free;
@@ -1421,7 +1429,28 @@ begin
   end;
 end;
 
+procedure TDBTagEdit.TextTyped;
+begin
+  inherited TextTyped;
+
+  { 태그가 되기 전이라도 저장하면 함께 들어가게(UpdateData) }
+  if PendingText <> '' then
+  begin
+    BeginChange;
+  end;
+end;
+
 procedure TDBTagEdit.InternalOnChange(ASender: TObject);
+begin
+  BeginChange;
+
+  if Assigned(FUserOnChange) then
+  begin
+    FUserOnChange(Self);
+  end;
+end;
+
+procedure TDBTagEdit.BeginChange;
 begin
   if (not FUpdatingFromField) and FLink.Binding.IsBound then
   begin
@@ -1445,11 +1474,6 @@ begin
       DataChange(Self);
     end;
   end;
-
-  if Assigned(FUserOnChange) then
-  begin
-    FUserOnChange(Self);
-  end;
 end;
 
 procedure TDBTagEdit.SetDelimiter(AValue: Char);
@@ -1463,6 +1487,13 @@ end;
 
 procedure TDBTagEdit.UpdateData(ASender: TObject);
 begin
+  { 치던 글자도 태그로 넣는다. 받지 않으면(중복, 개수 제한, OnTagAdding) 빠뜨린 채 저장하지 않는다 }
+  CommitPending;
+  if PendingText <> '' then
+  begin
+    DatabaseError(SLangDef('grid.edit.invalid', '값이 올바르지 않습니다'));
+  end;
+
   if Tags.Count = 0 then
   begin
     FLink.Binding.Clear;

@@ -311,7 +311,6 @@ type
     FFieldName : String;
     FFieldNo : Longint;
     FFields : TFields;
-    FHasConstraints : Boolean;
     FImportedConstraint : String;
     FIsIndexField : Boolean;
     FKeyFields : String;
@@ -334,7 +333,10 @@ type
     FValidChars : TFieldChars;
     FValueBuffer : Pointer;
     FValidating : Boolean;
+    { OnValidate runs for a value the data set has put in place already }
+    FCheckingValue : Boolean;
     FVisible : Boolean;
+    function GetHasConstraints: Boolean;
     function GetIndex : longint;
     function GetLookup: Boolean;
     procedure SetAlignment(const AValue: TAlignMent);
@@ -512,7 +514,8 @@ type
     property DisplayWidth: Longint read GetDisplayWidth write SetDisplayWidth stored IsDisplayWidthStored;
     property FieldKind: TFieldKind read FFieldKind write FFieldKind;
     property FieldName: string read FFieldName write FFieldName;
-    property HasConstraints: Boolean read FHasConstraints;
+    { a CustomConstraint or an ImportedConstraint is set }
+    property HasConstraints: Boolean read GetHasConstraints;
     property Index: Longint read GetIndex write SetIndex;
     property ImportedConstraint: string read FImportedConstraint write FImportedConstraint;
     property KeyFields: string read FKeyFields write FKeyFields;
@@ -530,6 +533,8 @@ type
     property OnChange: TFieldNotifyEvent read FOnChange write FOnChange;
     property OnGetText: TFieldGetTextEvent read FOnGetText write FOnGetText;
     property OnSetText: TFieldSetTextEvent read FOnSetText write FOnSetText;
+    { A new value is about to come into the record being edited: an exception refuses it, and the field keeps what it had. The
+      field gives the new value here. OnChange comes after it. Not for a search key, nor for rows that are loaded. }
     property OnValidate: TFieldNotifyEvent read FOnValidate write FOnValidate;
   end;
 
@@ -1444,9 +1449,10 @@ type
     FErrorMessage : String;
     FFromDictionary : Boolean;
     FImportedConstraint : String;
+  protected
+    function GetDisplayName: string; override;
   public
     procedure Assign(Source: TPersistent); override;
-  //  function GetDisplayName: string; override;
   published
     property CustomConstraint: string read FCustomConstraint write FCustomConstraint;
     property ErrorMessage: string read FErrorMessage write FErrorMessage;
@@ -1458,6 +1464,7 @@ type
 
   TCheckConstraints = class(TCollection)
   Private
+   FOwner: TPersistent;
    Function GetItem(Index : Longint) : TCheckConstraint;
    Procedure SetItem(index : Longint; Value : TCheckConstraint);
   protected
@@ -1850,6 +1857,7 @@ type
     FCalcBuffer: TRecordBuffer;
     FCalcFieldsSize: Longint;
     FConstraints: TCheckConstraints;
+    FConstraintsOff: Integer;
     FDisableControlsCount : Integer;
     FDisableControlsState : TDatasetState;
     FCurrentRecord: Longint;
@@ -1886,6 +1894,7 @@ type
     Function  GetField (Index : Longint) : TField;
     Procedure RegisterDataSource(ADataSource : TDataSource);
     Procedure RemoveField (Field : TField);
+    function HasRecordConstraints: Boolean;
     procedure SetConstraints(Value: TCheckConstraints);
     Procedure SetField (Index : Longint;Value : TField);
     Procedure ShiftBuffersForward;
@@ -1973,6 +1982,7 @@ type
     procedure InternalRefresh; virtual;
     procedure OpenCursor(InfoQuery: Boolean); virtual;
     procedure OpenCursorcomplete; virtual;
+    { calls OnCalcFields for the row of Buffer with State = dsInternalCalc: only the fkInternalCalc fields are wanted }
     procedure RefreshInternalCalcFields(Buffer: TRecordBuffer); virtual;
     procedure RestoreState(const Value: TDataSetState);
     Procedure SetActive (Value : Boolean); virtual;
@@ -2003,7 +2013,10 @@ type
     property CalcBuffer: TRecordBuffer read FCalcBuffer;
     property CalcFieldsSize: Longint read FCalcFieldsSize;
     property InternalCalcFields: Boolean read FInternalCalcFields;
-    property Constraints: TCheckConstraints read FConstraints write SetConstraints;
+    { conditions of a record, asked by the data set at Post. TDataSet itself asks nothing }
+    property Constraints: TCheckConstraints read FConstraints write SetConstraints stored HasRecordConstraints;
+    { above 0 while defaults and stored rows are put in: no constraint is asked }
+    property ConstraintsOff: Integer read FConstraintsOff write FConstraintsOff;
     { the value of a TAggregateField; Null when the dataset keeps no totals }
     function GetAggregateValue(Field: TField): Variant; virtual;
     { a TAggregateField came, went or changed }
@@ -2081,6 +2094,9 @@ type
     function GetFieldCurrency(Field: TField; out Value: Currency): Boolean; virtual;
     { The same amount written: what SetFieldData does for the buffer. False: nothing was written, the Double is. }
     function SetFieldCurrency(Field: TField; const Value: Currency): Boolean; virtual;
+    { for a data set that keeps the row being edited itself: calls OnValidate of the field, whose new value is in that row
+      already. The data set takes it back when this raises. What OnValidate puts into the same field is not asked about again }
+    procedure ValidateNewValue(AField: TField);
     { Whether a number that would lose decimals raises: RaiseOnDecimalLoss, or that of what the data set belongs to }
     function ChecksDecimalLoss: Boolean; virtual;
     function PSUpdateRecord(UpdateKind: TUpdateKind; Delta: TDataSet)
@@ -3016,9 +3032,27 @@ end;
 { TCheckConstraint }
 
 procedure TCheckConstraint.Assign(Source: TPersistent);
-
 begin
-  //!! To be implemented
+  if not (Source is TCheckConstraint) then
+  begin
+    inherited Assign(Source);
+    Exit;
+  end;
+
+  var From := TCheckConstraint(Source);
+  FCustomConstraint := From.FCustomConstraint;
+  FErrorMessage := From.FErrorMessage;
+  FFromDictionary := From.FFromDictionary;
+  FImportedConstraint := From.FImportedConstraint;
+end;
+
+function TCheckConstraint.GetDisplayName: string;
+begin
+  Result := FCustomConstraint;
+  if Result = '' then
+    Result := FImportedConstraint;
+  if Result = '' then
+    Result := inherited GetDisplayName;
 end;
 
 
@@ -3028,39 +3062,36 @@ end;
 Function TCheckConstraints.GetItem(Index : Longint) : TCheckConstraint;
 
 begin
-  //!! To be implemented
-  Result := nil;
+  Result := TCheckConstraint(inherited GetItem(Index));
 end;
 
 
 Procedure TCheckConstraints.SetItem(index : Longint; Value : TCheckConstraint);
 
 begin
-  //!! To be implemented
+  inherited SetItem(Index, Value);
 end;
 
 
 function TCheckConstraints.GetOwner: TPersistent;
 
 begin
-  //!! To be implemented
-  Result := nil;
+  Result := FOwner;
 end;
 
 
 constructor TCheckConstraints.Create(AOwner: TPersistent);
 
 begin
-  //!! To be implemented
   inherited Create(TCheckConstraint);
+  FOwner := AOwner;
 end;
 
 
 function TCheckConstraints.Add: TCheckConstraint;
 
 begin
-  //!! To be implemented
-  Result := nil;
+  Result := TCheckConstraint(inherited Add);
 end;
 
 { TLookupList }
@@ -3434,8 +3465,9 @@ procedure TDataSet.DataEvent(Event: TDataEvent; Info: Ptrint);
     if State <> dsSetKey then begin
       if aField.FieldKind = fkData then begin
         if FInternalCalcFields then
-          RefreshInternalCalcFields(ActiveBuffer)
-        else if FAutoCalcFields and (FCalcFieldsSize <> 0) then
+          RefreshInternalCalcFields(ActiveBuffer);
+        { those of the row that is not stored may use the ones just calculated }
+        if FAutoCalcFields and (FCalcFieldsSize <> 0) then
           CalculateFields(ActiveBuffer);
       end;
 
@@ -3852,6 +3884,20 @@ begin
   Result := FRaiseOnDecimalLoss;
 end;
 
+procedure TDataSet.ValidateNewValue(AField: TField);
+begin
+  if AField.FCheckingValue or not Assigned(AField.OnValidate) or not (State in [dsEdit, dsInsert]) or
+    not (AField.FieldKind in [fkData, fkInternalCalc]) then
+    Exit;
+
+  AField.FCheckingValue := True;
+  try
+    AField.OnValidate(AField);
+  finally
+    AField.FCheckingValue := False;
+  end;
+end;
+
 function TDataSet.SetFieldCurrency(Field: TField; const Value: Currency): Boolean;
 begin
   Result := False;
@@ -3875,7 +3921,7 @@ begin
   // See notes from mantis bug-report 8204 for more information
   //    ftBytes                   : ;
   //    ftVarBytes                : ;
-      ftWideString              : StrCopy(PWideChar(aDest), PWideChar(aSource));
+      ftWideString              : StrLCopy(PWideChar(aDest), PWideChar(aSource), aField.DataSize div 2 - 1);
       end
     end
   else
@@ -3887,7 +3933,7 @@ begin
       ftFMTBCD                  : TBcd(aDest^) := TBcd(aSource^);
   //    ftBytes                   : ;
   //    ftVarBytes                : ;
-      ftWideString              : StrCopy(PWideChar(aDest), PWideChar(aSource));
+      ftWideString              : StrLCopy(PWideChar(aDest), PWideChar(aSource), aField.DataSize div 2 - 1);
       end
     end
 end;
@@ -4005,8 +4051,8 @@ begin
       begin
       GetMem(ADynBuffer,Field.DataSize);
       try
-        DataConvert(Field,Buffer,@AStatBuffer,True);
-        SetfieldData(Field, @AStatBuffer);
+        DataConvert(Field,Buffer,ADynBuffer,True);
+        SetfieldData(Field, ADynBuffer);
       finally
         FreeMem(ADynBuffer);
         end;
@@ -4320,9 +4366,20 @@ begin
 end;
 
 procedure TDataSet.RefreshInternalCalcFields(Buffer: TRecordBuffer);
-
 begin
-  //!! To be implemented
+  if FState = dsInternalCalc then
+    Exit;
+
+  var OldState := FState;
+  var OldBuffer := FCalcBuffer;
+  FCalcBuffer := Buffer;
+  FState := dsInternalCalc;
+  try
+    DoOnCalcFields;
+  finally
+    FState := OldState;
+    FCalcBuffer := OldBuffer;
+  end;
 end;
 
 function TDataSet.SetTempState(const Value: TDataSetState): TDataSetState;
@@ -5714,6 +5771,11 @@ begin
   //!! To be implemented
 end;
 
+function TDataSet.HasRecordConstraints: Boolean;
+begin
+  Result := FConstraints.Count > 0;
+end;
+
 procedure TDataSet.SetConstraints(Value: TCheckConstraints);
 begin
   FConstraints.Assign(Value);
@@ -6767,7 +6829,10 @@ begin
     begin
     result:=assigned(FValueBuffer);
     If Result and assigned(Buffer) then
-      Move (FValueBuffer^,Buffer^ ,DataSize);
+      if NativeFormat then
+        Move (FValueBuffer^,Buffer^ ,DataSize)
+      else
+        FDataSet.DataConvert(Self,FValueBuffer,Buffer,False);
     end
   else
     Result:=FDataset.GetFieldData(Self,Buffer,NativeFormat);
@@ -7041,6 +7106,11 @@ begin
   SetAsUnicodeString(AValue);
 end;
 
+
+function TField.GetHasConstraints: Boolean;
+begin
+  Result := (FCustomConstraint <> '') or (FImportedConstraint <> '');
+end;
 
 procedure TField.SetData(Buffer: Pointer);
 

@@ -721,6 +721,28 @@ it:
   without quotes, another field, a value that is too long, out of range or would be rounded
   raises `EDatabaseError` with the name of the field. `OnChange` is not called. A `TDataSet`
   of your own calls `AssignDefaultExpressions` (`Data.MemoryDataSet`) in `DoOnNewRecord`.
+- `TField.OnValidate` is called in `dsEdit` and `dsInsert` for `fkData` and `fkInternalCalc`
+  fields, memo and BLOB fields included (when the stream is freed), with the new value in the
+  field. An exception puts the old value back; `OnChange` comes only after an accepted value. A
+  value the handler gives the same field is not asked about again. `AppendRowsFrom` and
+  `UpdateRowsFrom` call it, loading and deltas do not; `FillWithoutValidation`
+  (`Data.MemoryDataSet`) fills a dataset without it. A `TDataSet` of your own calls
+  `ValidateNewValue` once the value is in its edit buffer, and restores the buffer when it raises.
+- `TField.CustomConstraint` (when a value is put in, after `OnValidate`, and at `Post`) and
+  `TDataSet.Constraints` (at `Post`) are conditions in the language of `Filter`: `x > 0 and x < 100`,
+  `x` any name that is no field. NULL passes, as with CHECK. `ConstraintErrorMessage` /
+  `ErrorMessage` is the text of the `EDatabaseError`; an expression that cannot be read raises
+  one too. Loading, defaults and deltas are not checked; `ImportedConstraint` is only kept. A
+  `TDataSet` of your own calls `CheckFieldConstraint` and `CheckRowConstraints`
+  (`Data.MemoryDataSet`).
+- `TJsonDataSet` and `TRestDataSet` check `Required` at `Post`. A field required by the contract
+  only (`FieldDef.Required`) passes when this edit did not touch it: it is left out of the JSON.
+- `fkInternalCalc` fields are a column of the rows, set in `OnCalcFields` while `State` is
+  `dsInternalCalc`; they can be sorted, filtered and summed, and are never sent. The JSON and
+  REST data sets have no calculated fields of any kind.
+- `Post` takes what is being typed in the data control that has the focus. When the field refuses
+  it, `Form.FinishInputs` is False and buttons that accept the form do not run, as for text that
+  is no value (`TControl.ValueRefused`).
 - An exception in `OnNewRecord` leaves the dataset in `dsBrowse` without the new row.
 - `ApplyUpdates` needs every column of the key in the row. With a part of the key only,
   the row fails and nothing is changed; before, the rest of the key found other rows too.
@@ -1008,12 +1030,12 @@ controls (derived from `TOleControl`) are another matter: import the control aga
 | No unit is in two packages of an application, or in the program and in a package | `LUMI0021` |
 | A package requires the packages whose units it uses, and contains every unit of its own | `LUMI0087` |
 | The packages a project names (`"packages"`, `"loadedPackages"`) can be built | `LUMI0088` |
-| A unit the main source names with its file is built from that file, not from another one `"paths"` finds first (a warning) | `LUMI0089` |
 
 Form files are checked when the application is built, not when a form opens.
 
-A unit the main source names with its file, `SalesU in 'sales\SalesU.pas'`, is found from the folder of that source: its
-folder does not have to be in `"paths"`.
+A unit named with its file, `SalesU in 'sales\SalesU.pas'`, in the main source or in a unit, is found from the folder of
+the source that names it: its folder does not have to be in `"paths"`, and another file of that name in `"paths"` is not
+taken for it.
 
 ## Service projects
 

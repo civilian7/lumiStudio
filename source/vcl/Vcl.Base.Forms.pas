@@ -73,6 +73,9 @@ type
     FInsideHost: TWinControl;
     FModalInside: TModalInside;
     FStartPosition: TFormStartPosition;
+    { where the window was made, when the form had not said (PlacedByWindows) }
+    FFirstPlace: TPoint;
+    FPlacedByWindows: Boolean;
     FDesignedLeft, FDesignedTop: Integer;
     { in a designer's area (PlaceInDesign): the Left and Top typed for the form, apart from where it is drawn }
     FInDesign: Boolean;
@@ -100,7 +103,6 @@ type
     function VisibleIsValue: Boolean;
     function HasStyleVisible: Boolean;
     procedure ShowInParent;
-    procedure ShowInactive;
     function GetFormLeft: Single;
     function GetFormTop: Single;
     procedure SetFormLeft(AValue: Single);
@@ -165,6 +167,9 @@ type
     { the window's styles and owner, from BorderStyle and FormStyle; override
       to change them (Delphi's CreateParams) }
     procedure CreateWindowParams(var AParams: TWindowParams); virtual;
+    function PlacedByWindows: Boolean;
+    { shown without taking the activation (ShowActivated = False) }
+    procedure ShowInactive; virtual;
     { the window exists now (Handle) - not shown yet }
     procedure HandleCreated; virtual;
     { Left, Top, Width or Height set on a form with a window: the window moves
@@ -201,6 +206,11 @@ type
       Left and Top in its client area (an IDE's designer in an editor tab) }
     procedure EmbedIn(AWindow: HWND);
     function EmbeddedIn: HWND;
+    { the space kept free inside the form's edges, around the aligned children (Delphi's BorderWidth) }
+    function EdgeWidth: Integer; virtual;
+    { AMargins of a title bar that is one of the aligned children: it stays at the window's edges, and the free space
+      begins below it }
+    function BarMargins(const AMargins: TRectF): TRectF;
     function AutomationKind: TAutomationKind; override;
     function AutomationName: string; override;
     constructor Create(AOwner: TComponent); override;
@@ -333,6 +343,8 @@ type
     { where they begin: the caption ends before it. The left of the window's buttons without any }
     FContentRight: Single;
   protected
+    { at the window's edge: the form's EdgeWidth is below it }
+    function AlignMargins: TRectF; override;
     procedure Paint(ACanvas: TCanvas); override;
     procedure LayoutChildren; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -1349,6 +1361,9 @@ begin
     DestroyWindow(FHandle);
     FHandle := 0;
   end;
+  { Delphi's: what asks for the main form afterwards does not get one that is gone }
+  if Assigned(Application) and (Application.FMainForm = Self) then
+    Application.FMainForm := nil;
   FreeAndNil(FUiCalls);
   FreeAndNil(FConstraints);
   inherited Destroy;
@@ -1490,6 +1505,14 @@ begin
   if Assigned(Application) and Application.Unattended and (FParentWindow = 0) then
     SetWindowPos(FHandle, 0, GetSystemMetrics(SM_XVIRTUALSCREEN) - (R.Right - R.Left) - 200,
       GetSystemMetrics(SM_YVIRTUALSCREEN), 0, 0, SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
+  FPlacedByWindows := (FParentWindow = 0) and (WantedLeft = 0) and (WantedTop = 0) and (FStartPosition <> spDesigned) and
+    not (Assigned(Application) and Application.Unattended);
+  if FPlacedByWindows then
+  begin
+    var Place: TRect;
+    GetWindowRect(FHandle, Place);
+    FFirstPlace := Place.TopLeft;
+  end;
   ApplyFrameScheme(FHandle);
   SetTimer(FHandle, CaretTimerId, 530, nil);
   AcceptDroppedFiles;
@@ -1525,6 +1548,24 @@ end;
 procedure TForm.EmbedIn(AWindow: HWND);
 begin
   FParentWindow := AWindow;
+end;
+
+function TForm.EdgeWidth: Integer;
+begin
+  Result := 0;
+end;
+
+function TForm.BarMargins(const AMargins: TRectF): TRectF;
+begin
+  var Edge := EdgeWidth;
+  Result := TRectF.Create(AMargins.Left - Edge, AMargins.Top - Edge, AMargins.Right - Edge, AMargins.Bottom + Edge);
+end;
+
+{ Windows chose where the window is (or spScreenCenter did), and nothing has moved it since }
+function TForm.PlacedByWindows: Boolean;
+begin
+  var Place: TRect;
+  Result := FPlacedByWindows and (FHandle <> 0) and GetWindowRect(FHandle, Place) and (Place.TopLeft = FFirstPlace);
 end;
 
 function TForm.EmbeddedIn: HWND;
@@ -2935,6 +2976,13 @@ end;
 
 const
   TitleIconSize = 16;
+
+function TTitleBar.AlignMargins: TRectF;
+begin
+  Result := inherited AlignMargins;
+  if Parent is TForm then
+    Result := TForm(Parent).BarMargins(Result);
+end;
 
 destructor TTitleBar.Destroy;
 begin

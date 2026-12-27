@@ -151,6 +151,8 @@ type
     procedure DoActivate; virtual;
     procedure DoDeactivate; virtual;
     procedure DoGetSuggestions(const APrefix: string; AItems: TStrings); virtual;
+    /// <summary>사용자가 글자를 고칠 때마다 바로 온다. <c>OnTextChanged</c> 는 <c>ChangeDelay</c> 만큼 모아서 온다.</summary>
+    procedure TextTyped; virtual;
     procedure DoSearch(const AText: string); virtual;
     procedure DoTextChanged(const AText: string); virtual;
     { 찾을 글자가 있고 듣는 쪽(OnSearch·OnSearchKeyDown)이 있으면 Enter 는 이 칸의 일이다 — 폼의 기본 단추보다 먼저.
@@ -1222,11 +1224,17 @@ begin
     Exit;   // SetText 로 프로그램적 설정 — OnTextChanged 발생 안 함(계약)
   end;
 
+  TextTyped;
+
   { 자동완성은 디바운스하지 않는다 — 목록이 200ms 늦게 뜨면 타이핑을 따라오지 못한 것처럼
     보인다. 후보 수집은 메모리 연산이라 매 입력마다 해도 부담이 없다. }
   UpdateSuggest;
 
   ScheduleChange;
+end;
+
+procedure TSearchBox.TextTyped;
+begin
 end;
 
 procedure TSearchBox.ScheduleChange;

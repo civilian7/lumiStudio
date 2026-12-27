@@ -471,7 +471,10 @@ type
     FStartLink: TDBFieldLink;
     FEndLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
+    FEnteringEdit: Boolean;   // 편집 상태로 들어가는 중. 그때 오는 통지에 필드의 옛 값으로 덮이지 않게
     FUserOnRangeChange: TDateRangeEvent;
+    procedure BeginChange;
+    procedure CheckRead;
     procedure DataChange(ASender: TObject);
     function  GetDataSource: TDataSource;
     function  GetEndDataField: string;
@@ -483,6 +486,7 @@ type
     procedure UpdateEnd(ASender: TObject);
     procedure UpdateStart(ASender: TObject);
   protected
+    procedure DoChange; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
@@ -1636,6 +1640,11 @@ end;
 
 procedure TDBDateRangePicker.DataChange(ASender: TObject);
 begin
+  if FEnteringEdit then
+  begin
+    Exit;
+  end;
+
   FUpdatingFromField := True;
   try
     var LStart: TDate := 0;
@@ -1676,7 +1685,38 @@ begin
   Result := FStartLink.DataField;
 end;
 
+procedure TDBDateRangePicker.DoChange;
+begin
+  inherited DoChange;
+
+  { 친 글은 기간이 되지 않는다. 그대로 저장되지 않게 고치는 중으로 둔다(UpdateStart) }
+  var LReason: string;
+  if not FUpdatingFromField and InputUnread(LReason) then
+  begin
+    BeginChange;
+  end;
+end;
+
+procedure TDBDateRangePicker.CheckRead;
+begin
+  var LReason: string;
+  if InputUnread(LReason) then
+  begin
+    DatabaseError(LReason);
+  end;
+end;
+
 procedure TDBDateRangePicker.InternalRangeChange(ASender: TObject);
+begin
+  BeginChange;
+
+  if Assigned(FUserOnRangeChange) then
+  begin
+    FUserOnRangeChange(Self);
+  end;
+end;
+
+procedure TDBDateRangePicker.BeginChange;
 begin
   if not FUpdatingFromField then
   begin
@@ -1684,7 +1724,13 @@ begin
 
     if FStartLink.Binding.IsBound then
     begin
-      LEditing := FStartLink.Binding.BeginEdit;
+      FEnteringEdit := True;
+      try
+        LEditing := FStartLink.Binding.BeginEdit;
+      finally
+        FEnteringEdit := False;
+      end;
+
       if LEditing then
       begin
         FStartLink.Binding.MarkModified;
@@ -1693,7 +1739,13 @@ begin
 
     if LEditing and FEndLink.Binding.IsBound then
     begin
-      LEditing := FEndLink.Binding.BeginEdit;
+      FEnteringEdit := True;
+      try
+        LEditing := FEndLink.Binding.BeginEdit;
+      finally
+        FEnteringEdit := False;
+      end;
+
       if LEditing then
       begin
         FEndLink.Binding.MarkModified;
@@ -1705,11 +1757,6 @@ begin
       // 편집할 수 없는 레코드다 — 화면 값을 필드 값으로 되돌린다.
       DataChange(Self);
     end;
-  end;
-
-  if Assigned(FUserOnRangeChange) then
-  begin
-    FUserOnRangeChange(Self);
   end;
 end;
 
@@ -1739,6 +1786,7 @@ end;
 
 procedure TDBDateRangePicker.UpdateEnd(ASender: TObject);
 begin
+  CheckRead;
   if EndDate = 0 then
   begin
     FEndLink.Binding.Clear;
@@ -1751,6 +1799,7 @@ end;
 
 procedure TDBDateRangePicker.UpdateStart(ASender: TObject);
 begin
+  CheckRead;
   if StartDate = 0 then
   begin
     FStartLink.Binding.Clear;

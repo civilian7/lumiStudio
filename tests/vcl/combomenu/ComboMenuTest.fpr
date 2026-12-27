@@ -1,7 +1,7 @@
 program ComboMenuTest;
 
-{ Delphi's owner-drawn combo box (csOwnerDrawFixed, csOwnerDrawVariable) and the functions of Vcl.Menus that make menus in
-  code (NewItem, NewLine ...). }
+{ Delphi's owner-drawn combo box and list box (csOwnerDrawFixed, lbOwnerDrawVariable, lbVirtual ...) and the functions of Vcl.Menus
+  that make menus in code (NewItem, NewLine ...). }
 
 {$APPTYPE CONSOLE}
 
@@ -9,6 +9,9 @@ program ComboMenuTest;
 uses
   LumiTests,
   OwnerDrawComboTests,
+  OwnerDrawListTests,
+  ListColumnsTests,
+  CalendarColorsTests,
   MenuFunctionTests;
 {$ENDREGION}
 

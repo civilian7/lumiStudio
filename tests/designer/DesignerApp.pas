@@ -100,9 +100,12 @@ begin
   var Clicked := Form.FindComponent('Database2') as TDatabase;
   Check(Added.RaiseOnDecimalLoss and (Pos(LossLine, AddedText) > 0) and Assigned(Clicked) and Clicked.RaiseOnDecimalLoss,
     'new component: a database put on starts with RaiseOnDecimalLoss, in the form file', AddedText.Replace(#10, ' / '));
+  Check(Added.EnableBCD and (Pos('EnableBCD = true', AddedText) > 0) and Assigned(Clicked) and Clicked.EnableBCD,
+    'new component: and with EnableBCD', AddedText.Replace(#10, ' / '));
 
   { an older form's database pasted, and its form opened: as they were }
   Added.RaiseOnDecimalLoss := False;
+  Added.EnableBCD := False;
   if Assigned(Clicked) then
     Clicked.RaiseOnDecimalLoss := False;
   Designer.Select(Designer.TileOf(Added));
@@ -116,6 +119,7 @@ begin
   var Read := Opened.FindComponent('Database1') as TDatabase;
   var InCode := TDatabase.Create(nil);
   Check(Pasted and Assigned(Copy) and not Copy.RaiseOnDecimalLoss and Assigned(Read) and not Read.RaiseOnDecimalLoss and
+    not Copy.EnableBCD and not Read.EnableBCD and not InCode.EnableBCD and
     (OpenedDesigner.Save = OldForm) and (Pos(LossLine, OldForm) = 0) and not InCode.RaiseOnDecimalLoss,
     'new component: one pasted, opened or made in code is left alone', Format('pasted=%s opened=%s', [BoolToStr(Assigned(Copy), True),
     BoolToStr(Assigned(Read), True)]));

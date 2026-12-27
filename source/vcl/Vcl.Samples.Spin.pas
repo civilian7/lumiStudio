@@ -84,7 +84,7 @@ type
     { 사람이 화살표·휠·단추로 값을 옮긴다 }
     procedure StepBy(ADelta: Double);
     { 친 글자를 값으로 확정하고 미뤄 둔 OnChange 를 낸다. 여러 번 불러도 같다 }
-    procedure FinishInput;
+    procedure FinishInput; virtual;
     /// <summary>우측 스핀 버튼 영역 예약 너비(device px). 베이스 GetEditContentRect 가
     ///   이 값을 텍스트 영역에서 제외합니다(Clear(X) 는 좌측 배치).</summary>
     function  RightReservedWidth: Integer; override;

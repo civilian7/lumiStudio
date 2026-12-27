@@ -195,6 +195,8 @@ type
     procedure UserChanged;
     procedure InternalSizeChange(ASender: TObject; ASize: Double);
   protected
+    /// <summary>글자를 고치는 즉시 편집을 시작한다. <c>OnSizeChange</c> 는 칸을 떠날 때 온다.</summary>
+    procedure DoChange; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
@@ -653,8 +655,7 @@ type
 
   /// <summary>검색 상자. 글자를 문자열 필드와 양방향으로 잇는다. 필드가 NULL 이면 칸을 비운다.</summary>
   /// <remarks>
-  ///   주의: 조상은 글자 변화를 <b>200ms 모아서</b> 알린다. 치자마자 그 안에 레코드를 저장하면 마지막 글자들은
-  ///   아직 편집으로 잡히지 않아 필드에 가지 않는다.
+  ///   <c>OnTextChanged</c> 는 글자 변화를 모아서 알리지만(<c>ChangeDelay</c>), 필드에는 친 글자가 바로 이어진다.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBSearchBox = class(TSearchBox)
@@ -674,6 +675,7 @@ type
     /// <summary>사용자가 바꾼 글자를 필드에 옮긴 뒤 조상의 통지(<c>OnTextChanged</c>)를 낸다.</summary>
     /// <param name="AText">바뀐 검색어.</param>
     procedure DoTextChanged(const AText: string); override;
+    procedure TextTyped; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
@@ -953,6 +955,11 @@ type
   end;
 
 implementation
+
+{$REGION 'uses'}
+uses
+  System.Lang;
+{$ENDREGION}
 
 resourcestring
   SCheckGroupValueNotStored = 'The value "%s" of the item "%s" cannot be stored in a list separated by "%s"';
@@ -1427,6 +1434,11 @@ end;
 
 procedure TDBFontSizeComboBox.UpdateData(ASender: TObject);
 begin
+  if (SelectedSize <= 0) and (string(Text).Trim <> '') then
+  begin
+    DatabaseError(SLangDef('grid.edit.invalid', '값이 올바르지 않습니다'));
+  end;
+
   if SelectedSize <= 0 then
   begin
     FLink.Binding.Clear;
@@ -1435,6 +1447,13 @@ begin
   begin
     FLink.Binding.SetAsFloat(SelectedSize);
   end;
+end;
+
+procedure TDBFontSizeComboBox.DoChange;
+begin
+  inherited DoChange;
+
+  UserChanged;
 end;
 
 procedure TDBFontSizeComboBox.UserChanged;
@@ -2958,9 +2977,21 @@ begin
   end;
 end;
 
+procedure TDBSearchBox.TextTyped;
+begin
+  inherited TextTyped;
+
+  { 모아서 알릴 때까지 기다리지 않는다. 치자마자 저장해도 필드에 들어가게 }
+  UserChanged;
+end;
+
 procedure TDBSearchBox.DoTextChanged(const AText: string);
 begin
-  UserChanged;
+  { 고른 제안과 지우기 단추. 모아서 늦게 온 것은 이미 저장된 글이니 레코드를 다시 고치지 않는다 }
+  if FLink.Binding.IsBound and (FLink.Binding.GetText <> AText) then
+  begin
+    UserChanged;
+  end;
 
   inherited DoTextChanged(AText);
 end;

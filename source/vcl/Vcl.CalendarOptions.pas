@@ -31,6 +31,44 @@ type
     dowSaturday
   );
 
+  /// <summary>델파이의 <c>TMonthCalColors</c> — 달력의 색 묶음(<c>CalColors</c>).</summary>
+  /// <remarks>
+  ///   기본은 모두 <c>clNone</c>(테마 색)이다. 준 색은 테마와 스타일시트보다 앞서고 어두운 테마에서도 그대로이니, 바탕을
+  ///   주었으면 글자색도 함께 준다. 주말·공휴일 색(<see cref="TCalendarWeekOptions"/>)과 고른 날의 강조는 이것과 별개다.
+  /// </remarks>
+  TMonthCalColors = class(TProperty)
+  private
+    FBackColor: TColor;
+    FMonthBackColor: TColor;
+    FTextColor: TColor;
+    FTitleBackColor: TColor;
+    FTitleTextColor: TColor;
+    FTrailingTextColor: TColor;
+    procedure SetBackColor(AValue: TColor);
+    procedure SetMonthBackColor(AValue: TColor);
+    procedure SetTextColor(AValue: TColor);
+    procedure SetTitleBackColor(AValue: TColor);
+    procedure SetTitleTextColor(AValue: TColor);
+    procedure SetTrailingTextColor(AValue: TColor);
+  public
+    constructor Create(AOwner: TPersistent = nil); reintroduce;
+
+    procedure Assign(ASource: TPersistent); override;
+  published
+    /// <summary>달력 전체의 바탕.</summary>
+    property BackColor: TColor read FBackColor write SetBackColor default clNone;
+    /// <summary>날짜와 요일, 맨 아래 "오늘"의 글자.</summary>
+    property TextColor: TColor read FTextColor write SetTextColor default clNone;
+    /// <summary>년·월 제목 줄의 바탕.</summary>
+    property TitleBackColor: TColor read FTitleBackColor write SetTitleBackColor default clNone;
+    /// <summary>년·월 제목 줄의 글자와 화살표.</summary>
+    property TitleTextColor: TColor read FTitleTextColor write SetTitleTextColor default clNone;
+    /// <summary>날짜가 놓인 자리의 바탕.</summary>
+    property MonthBackColor: TColor read FMonthBackColor write SetMonthBackColor default clNone;
+    /// <summary>앞뒤 달의 날짜 글자.</summary>
+    property TrailingTextColor: TColor read FTrailingTextColor write SetTrailingTextColor default clNone;
+  end;
+
   /// <summary>
   ///   주말·공휴일을 다른 색으로 표시하는 설정 묶음.
   /// </summary>
@@ -185,6 +223,94 @@ implementation
 uses
   Winapi.Windows,
   System.Holiday;
+{$ENDREGION}
+
+{$REGION 'TMonthCalColors'}
+constructor TMonthCalColors.Create(AOwner: TPersistent);
+begin
+  inherited Create(AOwner);
+
+  FBackColor := clNone;
+  FTextColor := clNone;
+  FTitleBackColor := clNone;
+  FTitleTextColor := clNone;
+  FMonthBackColor := clNone;
+  FTrailingTextColor := clNone;
+end;
+
+procedure TMonthCalColors.Assign(ASource: TPersistent);
+begin
+  if not (ASource is TMonthCalColors) then
+  begin
+    inherited;
+    Exit;
+  end;
+
+  var LSource := TMonthCalColors(ASource);
+  FBackColor := LSource.FBackColor;
+  FTextColor := LSource.FTextColor;
+  FTitleBackColor := LSource.FTitleBackColor;
+  FTitleTextColor := LSource.FTitleTextColor;
+  FMonthBackColor := LSource.FMonthBackColor;
+  FTrailingTextColor := LSource.FTrailingTextColor;
+
+  Change(pcRepaint);
+end;
+
+procedure TMonthCalColors.SetBackColor(AValue: TColor);
+begin
+  if FBackColor <> AValue then
+  begin
+    FBackColor := AValue;
+    Change(pcRepaint);
+  end;
+end;
+
+procedure TMonthCalColors.SetTextColor(AValue: TColor);
+begin
+  if FTextColor <> AValue then
+  begin
+    FTextColor := AValue;
+    Change(pcRepaint);
+  end;
+end;
+
+procedure TMonthCalColors.SetTitleBackColor(AValue: TColor);
+begin
+  if FTitleBackColor <> AValue then
+  begin
+    FTitleBackColor := AValue;
+    Change(pcRepaint);
+  end;
+end;
+
+procedure TMonthCalColors.SetTitleTextColor(AValue: TColor);
+begin
+  if FTitleTextColor <> AValue then
+  begin
+    FTitleTextColor := AValue;
+    Change(pcRepaint);
+  end;
+end;
+
+procedure TMonthCalColors.SetMonthBackColor(AValue: TColor);
+begin
+  if FMonthBackColor <> AValue then
+  begin
+    FMonthBackColor := AValue;
+    Change(pcRepaint);
+  end;
+end;
+
+procedure TMonthCalColors.SetTrailingTextColor(AValue: TColor);
+begin
+  if FTrailingTextColor <> AValue then
+  begin
+    FTrailingTextColor := AValue;
+    Change(pcRepaint);
+  end;
+end;
+
 {$ENDREGION}
 
 {$REGION 'TCalendarWeekOptions'}

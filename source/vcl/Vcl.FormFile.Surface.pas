@@ -8,7 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  SysUtils, Classes, Types, System.UITypes, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.WinControls, Vcl.FormFile, Vcl.Mdi.Background;
+  SysUtils, Classes, Types, System.UITypes, Vcl.WinForms, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.WinControls, Vcl.FormFile, Vcl.Mdi.Background;
 {$ENDREGION}
 
 type
@@ -20,9 +20,12 @@ type
     FAlphaBlend: Boolean;
     FAlphaBlendValue: Byte;
     FBorderIcons: TBorderIcons;
+    FBorderWidth: Integer;
+    FDefaultMonitor: TDefaultMonitor;
     FKeyPreview: Boolean;
     FMdiBackground: TMdiBackground;
     FPadding: TPadding;
+    FShowHint: Boolean;
     procedure MdiBackgroundChanged(ASender: TObject);
     function GetMdiBackground: Vcl.Base.Graphics.TPicture;
     function GetMdiBackgroundOpacity: Integer;
@@ -30,6 +33,7 @@ type
     function GetMdiBackgroundStyle: TMdiBackgroundStyle;
     function MdiArea: TRectF;
     procedure PaddingChanged(ASender: TObject);
+    procedure SetBorderWidth(AValue: Integer);
     procedure SetMdiBackground(AValue: Vcl.Base.Graphics.TPicture);
     procedure SetMdiBackgroundOpacity(AValue: Integer);
     procedure SetMdiBackgroundSaturation(AValue: Integer);
@@ -42,6 +46,8 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    function EdgeWidth: Integer; override;
+    function HintShown: Boolean; override;
     property Padding: TPadding read FPadding write SetPadding;
   published
     { Delphi's form properties a form file may set: kept, the design surface does nothing with them }
@@ -49,6 +55,10 @@ type
     property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
     property AlphaBlend: Boolean read FAlphaBlend write FAlphaBlend default False;
     property AlphaBlendValue: Byte read FAlphaBlendValue write FAlphaBlendValue default 255;
+    property DefaultMonitor: TDefaultMonitor read FDefaultMonitor write FDefaultMonitor default dmActiveForm;
+    property ShowHint: Boolean read FShowHint write FShowHint default False;
+    { this one shows: the space around the aligned children }
+    property BorderWidth: Integer read FBorderWidth write SetBorderWidth default 0;
     { an MDI main form's (Vcl.Forms): shown where the area of its children will be }
     property MDIBackground: Vcl.Base.Graphics.TPicture read GetMdiBackground write SetMdiBackground;
     property MDIBackgroundStyle: TMdiBackgroundStyle read GetMdiBackgroundStyle write SetMdiBackgroundStyle default mdbTile;
@@ -73,6 +83,7 @@ begin
   FPadding := TPadding.Create;
   FMdiBackground := TMdiBackground.Create;
   FAlphaBlendValue := 255;
+  FDefaultMonitor := dmActiveForm;
   inherited Create(AOwner);
   FPadding.OnChange := PaddingChanged;
   FMdiBackground.OnChange := MdiBackgroundChanged;
@@ -172,6 +183,27 @@ begin
   Invalidate;
 end;
 
+function TFormSurface.EdgeWidth: Integer;
+begin
+  Result := FBorderWidth;
+end;
+
+function TFormSurface.HintShown: Boolean;
+begin
+  Result := FShowHint;
+end;
+
+procedure TFormSurface.SetBorderWidth(AValue: Integer);
+begin
+  if AValue < 0 then
+    AValue := 0;
+  if FBorderWidth = AValue then
+    Exit;
+  FBorderWidth := AValue;
+  LayoutChildren;
+  Invalidate;
+end;
+
 procedure TFormSurface.SetPadding(AValue: TPadding);
 begin
   FPadding.Assign(AValue);
@@ -180,6 +212,7 @@ end;
 function TFormSurface.AlignRect: TRectF;
 begin
   Result := inherited AlignRect;
+  Result.Inflate(-FBorderWidth, -FBorderWidth);
   if Assigned(FPadding) then
   begin
     Result.Left := Result.Left + FPadding.Left;

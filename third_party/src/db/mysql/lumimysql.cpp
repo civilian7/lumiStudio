@@ -748,11 +748,19 @@ static void SetupStmtResultBinds(MySQLStmt* LSt)
 
         MYSQL_FIELD* LFields = mysql_fetch_fields(LSt->metaResult);
         LSt->colDecimals.assign(LSt->colCount, -1);
+        LSt->colPrecision.assign(LSt->colCount, 0);
         for (int i = 0; i < LSt->colCount; i++)
         {
             /* an expression has decimals too, but belongs to no table */
             if (LFields[i].type == MYSQL_TYPE_NEWDECIMAL && LFields[i].org_table_length > 0 && LFields[i].org_name_length > 0)
                 LSt->colDecimals[i] = (int)LFields[i].decimals;
+
+            /* the length counts the point and the sign too; a DECIMAL has 65 digits at most */
+            if (LFields[i].type == MYSQL_TYPE_NEWDECIMAL)
+            {
+                long LDigits = (long)LFields[i].length - (LFields[i].decimals > 0 ? 1 : 0) - ((LFields[i].flags & UNSIGNED_FLAG) ? 0 : 1);
+                LSt->colPrecision[i] = (LDigits > 0 && LDigits <= 65) ? (int)LDigits : 0;
+            }
 
             LSt->colNames[i] = Utf8ToWide(LFields[i].name, (int)LFields[i].name_length);
 
@@ -1144,6 +1152,14 @@ int __stdcall LumiMysql_ColumnDecimals(HMySQLStmt AStmt, int ACol)
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
     if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colDecimals.size()) return -1;
     return LSt->colDecimals[ACol];
+}
+
+int __stdcall LumiMysql_ColumnPrecision(HMySQLStmt AStmt, int ACol)
+{
+    if (!AStmt) return 0;
+    auto* LSt = static_cast<MySQLStmt*>(AStmt);
+    if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colPrecision.size()) return 0;
+    return LSt->colPrecision[ACol];
 }
 
 int64_t __stdcall LumiMysql_ColumnInt64(HMySQLStmt AStmt, int ACol)

@@ -165,6 +165,7 @@ type
   /// </summary>
   TSavedHint = record
     Hint: string;
+    ParentShowHint: Boolean;
     ShowHint: Boolean;
     Saved: Boolean;
   end;
@@ -2488,6 +2489,9 @@ end;
 {$ENDREGION}
 
 
+type
+  THintAccess = class(TCustomWinControl);
+
 procedure ApplyErrorHint(AControl: TControl; const AError: string; var ASaved: TSavedHint);
 begin
   if not Assigned(AControl) then
@@ -2501,6 +2505,7 @@ begin
     begin
       ASaved.Hint := AControl.Hint;
       ASaved.ShowHint := AControl.ShowHint;
+      ASaved.ParentShowHint := (AControl is TCustomWinControl) and THintAccess(AControl).ParentShowHint;
       ASaved.Saved := True;
     end;
 
@@ -2512,6 +2517,11 @@ begin
   begin
     AControl.Hint := ASaved.Hint;
     AControl.ShowHint := ASaved.ShowHint;
+    if ASaved.ParentShowHint then
+    begin
+      THintAccess(AControl).ParentShowHint := True;
+    end;
+
     ASaved.Saved := False;
   end;
 end;

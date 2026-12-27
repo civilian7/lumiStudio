@@ -16,6 +16,7 @@ unit StandInOci;
     select count(*) from all_objects       1 for a name in Objects
     select * from "..   the columns in TableColumns and one row, or none "where 1 = 0"
     select rounded N     a number(5,-2)
+    select digits        a number(20,2), a number(12,2) and a number without digits
     select dbms_lob.getlength or .substr, and      by the first letters of the rowid: GOOD has 40,000 bytes, HALF gives half
     select "column" (a text when it is "WORDS")    of them only, NONE is null, HUGE has 300 MB, BADR is no rowid for the
                                                    server, others are gone. Byte N, from 0, is N mod 251. DBMS_LOB.SUBSTR
@@ -354,6 +355,7 @@ begin
     'objects': AStatement.Types := [NumberType, NamedType];
     'cursors': AStatement.Types := [CursorType];
     'rounded': AStatement.Types := [NumberType];
+    'digits': AStatement.Types := [NumberType, NumberType, NumberType];
     'endless':
       begin
         AStatement.RowCount := MaxInt;
@@ -391,6 +393,11 @@ begin
   begin
     Column.Precision := 5;
     Column.Scale := -2;
+  end;
+  if AStatement.Text.StartsWith('select digits') then
+  begin
+    Column.Precision := if APosition = 1 then 20 else if APosition = 2 then 12 else 0;
+    Column.Scale := if APosition = 3 then -127 else 2;
   end;
   AColumn := Column;
   Result := Done;
