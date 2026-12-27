@@ -1391,6 +1391,8 @@ type
   published
     property Active;
     property CachedUpdates;
+    /// <summary>레코드가 지켜야 할 조건. Post 할 때, 서버에 보내기 전에 본다.</summary>
+    property Constraints;
     property Database;
     property MasterSource;
     property Description;
@@ -1452,6 +1454,8 @@ type
   published
     property Active;
     property CachedUpdates;
+    /// <summary>레코드가 지켜야 할 조건. Post 할 때, 서버에 보내기 전에 본다.</summary>
+    property Constraints;
     property Database;
     property MasterSource;
     property Description;
@@ -3814,12 +3818,19 @@ begin
   for var I := 0 to High(LFields) do
     LFields[I] := FindField(SchemaDefs[I].Name);
 
+  // 저장하는 계산 필드는 서버가 같은 이름의 열을 보내도 처리기의 값이다 — 열 때와 새로 고칠 때가 같게
+  var IsCalculatedHere: TFunc<TField, Boolean> :=
+    function(AField: TField): Boolean
+    begin
+      Result := (AField <> nil) and (AField.FieldKind = fkInternalCalc) and Assigned(OnCalcFields);
+    end;
+
   // 주의: 묶는다 — 정렬·필터가 켜진 채 새로 고침하면 행마다 뷰 전체를 다시 정렬했다(n² log n).
   BeginAppendBatch;
   try
     for var I := 0 to AQR.RowCount - 1 do
     begin
-      var LSchemaIdx := 0;
+      var LPlace := 0;
       for var J := 0 to High(AQR.Columns) do
       begin
         if SameText(AQR.Columns[J].Name, ROWID_HIDDEN_COL) then
@@ -3827,13 +3838,15 @@ begin
           Continue;
         end;
 
-        if LSchemaIdx > High(SchemaDefs) then
+        if LPlace > High(SchemaDefs) then
         begin
           Break;
         end;
 
+        var LSchemaIdx := LoadedFieldIndex(LPlace);
+
         LCell := AQR.Rows[I][J];
-        if LCell = NULL_MARKER then
+        if (LCell = NULL_MARKER) or IsCalculatedHere(LFields[LSchemaIdx]) then
           LValues[LSchemaIdx] := Null
         else
           case SchemaDefs[LSchemaIdx].DataType of
@@ -3876,7 +3889,7 @@ begin
           else
             LValues[LSchemaIdx] := LCell;
           end;
-        Inc(LSchemaIdx);
+        Inc(LPlace);
       end;
 
       AppendRow(LValues);
@@ -4704,12 +4717,13 @@ begin
       LDelta.Status := susDeleted;
   end;
 
-  LDelta.FieldNames := SchemaFieldNames;
-  LDelta.OriginalValues := CopyRowValues(AOldRow);
-  LDelta.CurrentValues := CopyRowValues(ANewRow);
+  // 저장하는 계산 필드(fkInternalCalc)는 끝에 있고, 서버에는 없다
+  LDelta.FieldNames := Copy(SchemaFieldNames, 0, SentFieldCount);
+  LDelta.OriginalValues := Copy(CopyRowValues(AOldRow), 0, SentFieldCount);
+  LDelta.CurrentValues := Copy(CopyRowValues(ANewRow), 0, SentFieldCount);
   if AKind = ckInsert then
   begin
-    LDelta.UnsetFields := UnsetInEdit;
+    LDelta.UnsetFields := Copy(UnsetInEdit, 0, SentFieldCount);
   end;
 
   var LConn := FConnection.Connection;
@@ -6743,6 +6757,7 @@ begin
     raise EDatabaseError.Create(SRes(@SRefreshRecordTableNameNotSpecified));
   end;
 
+  UpdateCursorPos;   // 막 연 데이터셋의 내부 커서는 화면이 서 있는 행이 아니라 읽어 둔 끝에 있다
   LRawIdx := CurrentRawRowIdx;
   if LRawIdx < 0 then
   begin

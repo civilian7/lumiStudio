@@ -49,6 +49,58 @@ OrdersQuery.FieldByName('due').DefaultExpression := 'CURRENT_DATE + 7';
 
 `TQuery`, `TTable`, `TMemTable`, `TRestDataSet`에서 모두 같습니다. 계산 필드와 룩업 필드의 식은 쓰지 않습니다.
 
+필드의 `OnValidate`에서는 새 값을 검사합니다. 값이 필드에 들어가기 전에 부르고, 예외를 내면 값은 바뀌지 않고 `OnChange`도 부르지 않습니다. 이벤트 안에서 읽는 필드 값은 새 값입니다.
+
+```pascal
+procedure TOrderForm.AmountValidate(Sender: TField);
+begin
+  if Sender.AsCurrency < 0 then
+    raise EDatabaseError.Create('금액은 0 이상이어야 합니다.');
+end;
+```
+
+식 하나로 되는 검사는 `CustomConstraint`에 적습니다. 디자이너에서도 적을 수 있습니다.
+
+```pascal
+OrdersQuery.FieldByName('discount').CustomConstraint := 'x >= 0 and x < 100';
+OrdersQuery.FieldByName('discount').ConstraintErrorMessage := '할인율은 0 이상 100 미만입니다.';
+
+var Period := OrdersQuery.Constraints.Add;      // 레코드 전체의 조건
+Period.CustomConstraint := 'ends_on >= starts_on';
+Period.ErrorMessage := '끝나는 날이 시작하는 날보다 빠릅니다.';
+```
+
+- 필드의 조건은 값을 넣을 때와 `Post`할 때 봅니다. `Constraints`의 조건은 `Post`할 때 봅니다.
+- 식은 `Filter`와 같습니다. 필드의 조건에서는 필드가 아닌 이름 하나(위의 `x`)가 그 필드의 값입니다.
+- SQL의 CHECK처럼, 비교하는 값이 NULL이면 통과합니다. 비우지 못하게 하려면 필드의 `Required`를 켜거나 `x IS NOT NULL`이라고 적습니다.
+- 읽지 못하는 식은 필드 이름과 식이 든 예외가 납니다. 검사하지 않고 넘어가지 않습니다.
+- 불러온 행은 검사하지 않습니다. 그 행을 고쳐 `Post`할 때 검사합니다.
+- `ImportedConstraint`는 서버의 SQL이라 보관만 하고 검사하지 않습니다.
+
+`Required`를 켠 필드가 비어 있으면 `Post`에서 예외가 납니다. `TRestDataSet`에서는 서버의 계약이 필수라고 한 필드라도 건드리지 않았으면 통과합니다. 번호나 기본값을 서버가 채우기 때문입니다. 값을 지웠으면 막습니다.
+
+## 저장하는 계산 필드
+
+`fkCalculated` 필드는 볼 때마다 셈하므로 정렬이나 합계에 쓸 수 없습니다. `FieldKind`를 `fkInternalCalc`로 하면 셈한 값을 행에 함께 둡니다. 정렬, 필터, `Aggregates`에 쓸 수 있습니다.
+
+```pascal
+procedure TOrderForm.LinesCalcFields(DataSet: TDataSet);
+begin
+  if DataSet.State = dsInternalCalc then
+    LinesTotal.AsCurrency := LinesPrice.AsCurrency * LinesQty.AsInteger;   // 저장하는 계산 필드
+end;
+```
+
+- `OnCalcFields`는 `State`가 `dsInternalCalc`일 때와 `dsCalcFields`일 때 따로 옵니다. 앞에서는 `fkInternalCalc` 필드만, 뒤에서는 `fkCalculated` 필드만 바꿀 수 있습니다.
+- 행의 필드가 바뀔 때, 행을 불러오거나 새로 고칠 때 다시 셈합니다.
+- 변경 사항이 아니므로 서버에 보내지 않습니다.
+- `TMemTable`, `TQuery`, `TTable`에서 씁니다. `TJsonDataSet`과 `TRestDataSet`에는 계산 필드가 없습니다.
+
+- 화면에서 고친 값과 프로그램에서 대입한 값, `Clear`를 모두 검사합니다. `DisableControls` 중에도 부르고, 메모와 BLOB 필드에서도 부릅니다.
+- 행을 불러오거나 `Data`, 델타를 넣을 때, 검색 키를 적을 때, `DefaultExpression`이 처음 값을 넣을 때는 부르지 않습니다. 계산 필드(`fkCalculated`)와 룩업 필드에서도 부르지 않습니다.
+- 데이터 컨트롤에서 거부되면 포커스와 친 글이 그 컨트롤에 남습니다. 격자에서는 셀이 열린 채로 남습니다. Esc를 누르면 필드의 값으로 돌아가고 다른 칸으로 갈 수 있습니다.
+- 여러 필드를 함께 보는 검사는 `BeforePost`에서 합니다.
+
 | 부르는 법 | 저장하지 못한 행이 있으면 |
 |---|---|
 | `ApplyUpdates` | 모두 되돌리고 예외를 냅니다. 변경은 그대로 남습니다. |
@@ -194,7 +246,8 @@ UnpaidTable.Filtered := True;
 
 ## 델파이와 다른 점
 
-- `FileName`, 델파이 XML 파일(`dfXML`)과 .cds 파일, `fkInternalCalc`, `DataSetField`(중첩 데이터셋)는 없습니다. 파일은 `LoadFromFile`과 `SaveToFile`로 직접 읽고 씁니다.
+- `FileName`, 델파이 XML 파일(`dfXML`)과 .cds 파일, `DataSetField`(중첩 데이터셋)는 없습니다. 파일은 `LoadFromFile`과 `SaveToFile`로 직접 읽고 씁니다.
+- `fkInternalCalc` 필드는 행의 필드가 바뀌면 언제나 다시 셈합니다. 데이터베이스가 같은 이름의 열을 보내도 `OnCalcFields`의 값이 먼저입니다.
 - `ProviderName`과 원격 서버 연결이 없습니다.
 - `Aggregates`의 항목은 `Active`가 True로 시작합니다. `AggregatesActive`는 델파이처럼 False로 시작합니다.
 - `DetailFields`를 비우면 `MasterFields`와 이름이 같은 필드로 잇고, 그런 필드가 없으면 지금 인덱스의 필드로 잇습니다.

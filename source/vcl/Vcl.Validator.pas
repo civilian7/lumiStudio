@@ -743,7 +743,8 @@ function FindUnreadInput(ARoot: TWinControl; out AReason: string): TWinControl;
       if (LChild is TWinControl) and Reachable(LChild) then
       begin
         Result := FindIn(TWinControl(LChild), AText);
-        if not Assigned(Result) and TWinControl(LChild).InputUnread(AText) then
+        if not Assigned(Result) and
+          (TWinControl(LChild).InputUnread(AText) or TWinControl(LChild).ValueRefused(AText)) then
         begin
           Result := TWinControl(LChild);
           AText := InputWithName(Result, AText);
@@ -803,12 +804,31 @@ begin
   end;
 
   var LForm := GetParentForm(ARoot);
-  if Assigned(LForm) and ARoot.HoldsControl(LForm.ActiveControl) and not LForm.FinishFocusedEdit then
+  if Assigned(LForm) and ARoot.HoldsControl(LForm.ActiveControl) then
   begin
-    Exit(False);
+    try
+      if not LForm.FinishFocusedEdit then
+      begin
+        Exit(False);
+      end;
+    except
+      { 필드가 받지 않은 값이면 아래에서 그 칸과 까닭을 보인다. 다른 오류는 그대로 알린다 }
+      var LReason: string;
+      if not Assigned(FindUnreadInput(ARoot, LReason)) then
+      begin
+        raise;
+      end;
+    end;
   end;
 
   Result := CheckInputsRead(ARoot);
+end;
+
+{ 포커스가 AControl 안의 다른 컨트롤에 있다 }
+function HoldsFocus(AControl: TWinControl): Boolean;
+begin
+  var LForm := GetParentForm(AControl);
+  Result := Assigned(LForm) and (LForm.ActiveControl <> AControl) and AControl.HoldsControl(LForm.ActiveControl);
 end;
 
 procedure TValidator.PresentFirst(const ARule: TValidationRule);
@@ -838,7 +858,8 @@ begin
     FBalloon.Style := BalloonStyle;
     FBalloon.Show(LRect, RuleMessage(ARule));
 
-    if ARule.MoveFocus and ARule.Ctrl.CanFocus then
+    { 안에서 고치는 중이면(그리드의 셀 편집기) 그대로 둔다 — 떠나게 하면 거부된 값을 또 넣으려 한다 }
+    if ARule.MoveFocus and ARule.Ctrl.CanFocus and not HoldsFocus(ARule.Ctrl) then
     begin
       ARule.Ctrl.SetFocus;
     end;

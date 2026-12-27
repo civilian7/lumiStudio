@@ -12830,14 +12830,33 @@ begin
       begin
         { 변경 추적 }
         LOldValue := GetCell(LCol, LDataRow);
-        if FChangeTracker <> nil then
-        begin
-          FChangeTracker.TrackCellChange(LCol, LDataRow, LOldValue, LNewValue);
-        end;
 
         BeginUndoBatch;
         try
-          SetCell(LCol, LDataRow, LNewValue);
+          { 값이 들어가지 않으면(필드의 OnValidate, 앱의 OnSetCellText) 검증이 거부했을 때처럼 편집기를 친 글과 함께
+            열어 둔다. 닫으면 친 것이 말없이 사라진다. }
+          try
+            SetCell(LCol, LDataRow, LNewValue);
+          except
+            on E: Exception do
+            begin
+              if (FEditSession = LSession) and (FActiveEditor = LEditor) and not (csDestroying in ComponentState) then
+              begin
+                FEditing := True;
+                FEditErrorText := E.Message;
+                RefocusEditor;
+                Invalidate;
+              end;
+
+              raise;
+            end;
+          end;
+
+          if FChangeTracker <> nil then
+          begin
+            FChangeTracker.TrackCellChange(LCol, LDataRow, LOldValue, LNewValue);
+          end;
+
           DoEditCommitted(LCol, LDataRow, LOldValue, LNewValue);
 
           { 주의: 자동 병합된 칸은 <b>범위의 모든 행</b>에 같은 값을 쓴다 — 앵커만 바꾸면 그 순간
@@ -24063,10 +24082,18 @@ end;
 
 function TCustomGrid.InputUnread(out AReason: string): Boolean;
 begin
-  { 거부된 편집기는 까닭과 함께 열려 있다. 아니면 치던 셀을 먼저 확정해 본다 }
-  if FEditing and not EditorHasPopup and (FEditErrorText = '') then
+  { 치던 셀을 먼저 확정해 본다. 거부된 셀도 다시 본다 — 그 사이에 고쳤을 수 있다 }
+  if FEditing and not EditorHasPopup then
   begin
-    FinishEdit;
+    try
+      FinishEdit;
+    except
+      { 셀에 들어가지 않으면(필드의 OnValidate) 편집기가 까닭과 함께 남는다 }
+      if not FEditing or (FEditErrorText = '') then
+      begin
+        raise;
+      end;
+    end;
   end;
 
   Result := FEditing and not EditorHasPopup;

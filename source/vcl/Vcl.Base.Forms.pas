@@ -1361,6 +1361,9 @@ begin
     DestroyWindow(FHandle);
     FHandle := 0;
   end;
+  { Delphi's: what asks for the main form afterwards does not get one that is gone }
+  if Assigned(Application) and (Application.FMainForm = Self) then
+    Application.FMainForm := nil;
   FreeAndNil(FUiCalls);
   FreeAndNil(FConstraints);
   inherited Destroy;
