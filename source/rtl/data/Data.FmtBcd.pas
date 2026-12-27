@@ -834,7 +834,7 @@ INTERFACE
 IMPLEMENTATION
 
   USES
-    classes {$ifopt r+}, sysconst {$endif};
+    classes, System.Decimals {$ifopt r+}, sysconst {$endif};
 
   type
     TFMTBcdFactory = CLASS(TPublishableVarianttype, IVarKeyComparer)
@@ -845,6 +845,8 @@ IMPLEMENTATION
     PUBLIC
       function LeftPromotion(const V: TVarData; const Operation: TVarOp; out RequiredVarType: TVarType): Boolean; override;
       procedure BinaryOp(var Left: TVarData; const Right: TVarData; const Operation: TVarOp); override;
+      procedure UnaryOp(var Right: TVarData; const Operation: TVarOp); override;
+      function IsNumeric(const V: TVarData): Boolean; override;
       procedure Clear(var V: TVarData); override;
       procedure Copy(var Dest: TVarData; const Source: TVarData; const Indirect: Boolean); override;
       function CompareOp(const Left, Right: TVarData; const Operation: TVarOp): Boolean; override;
@@ -2370,248 +2372,150 @@ writeln;
       BCDMultiply ( StrToBCD ( StringIn1 ), StrToBCD ( StringIn2 ), BCDout );
      end;
 
-  procedure BCDDivide ( const Dividend,
-                              Divisor : tBCD;
-                          var BCDout : tBCD );
+  { The quotient, rounded half up where it does not end within the digits of a TBCD: 64, 63 of them after the point.
+    Digit by digit, as on paper. The division this replaces lost digits when the divisor had a fraction (1000000 / 1.1 was
+    909091) and never ended for a zero that is written with a digit. }
+  procedure BCDDivide(const Dividend, Divisor: tBCD; var BCDout: tBCD);
+  const
+    MostDigits = MaxFmtBCDFractionSize;
+    MostPlaces = MaxFmtBCDFractionSize - 1;
+  var
+    { what is left over, one digit longer than the divisor }
+    Rest: array[0..MostDigits] of Integer;
+    Digits: array[0..MostDigits] of Byte;
+    First, Size, Scale, DivisorFirst, DivisorSize, DivisorScale: Integer;
+    { the digits of the quotient without the zeros before them, and how many of them follow the point }
+    Count, Places: Integer;
 
-    var
-      bh1 : ARRAY [ Boolean ] of tBCD_helper;
-      bh2,
-      bh : tBCD_helper;
-      p :     {$ifopt r+} low ( bh.FDig ) - high ( bh.FDig )..high ( bh.FDig ) - low ( bh.FDig ) {$else} Integer {$endif};
-      v1 :    {$ifopt r+} low ( bh.Singles[0] )..high ( bh.Singles[0] ) {$else} Integer {$endif};
-      v2 :    {$ifopt r+} low ( bh.Singles[0] )..high ( bh.Singles[0] ) {$else} Integer {$endif};
-      lFDig : {$ifopt r+} low ( bh.FDig )..high ( bh.FDig ) {$else} Integer {$endif};
-      d1 :    {$ifopt r+} low ( bh.LDig ) - high ( bh.FDig )..high ( bh.LDig ) - low ( bh.FDig ) {$else} Integer {$endif};
-      d2 :    {$ifopt r+} low ( bh.LDig ) - high ( bh.FDig )..high ( bh.LDig ) - low ( bh.FDig ) {$else} Integer {$endif};
-      d :     {$ifopt r+} low ( bh.LDig ) - high ( bh.FDig )..high ( bh.LDig ) - low ( bh.FDig ) {$else} Integer {$endif};
-      lLdig : {$ifopt r+} low ( lFDig ) + low ( d )..high ( lFDig ) + high ( d ) {$else} Integer {$endif};
-      tm :    {$ifopt r+} low ( lLdig ) - high ( bh2.Singles )..high ( lLdig ) - high ( bh2.Singles ) {$else} Integer {$endif};
-      i2 :    {$ifopt r+} low ( lFDig )..high ( lLdig ) {$else} Integer {$endif};
-      i3 :    {$ifopt r+} low ( lFDig )..high ( lLdig ) {$else} Integer {$endif};
-      ie :    {$ifopt r+} low ( lFDig )..high ( lLdig ) {$else} Integer {$endif};
-      i4 :    {$ifopt r+} low ( lFDig )..high ( lLdig ) {$else} Integer {$endif};
-      nFDig : {$ifopt r+} low ( i2 )..high ( i2 ) {$else} Integer {$endif};
-      nLDig : {$ifopt r+} low ( i2 )..high ( i2 ) {$else} Integer {$endif};
-      dd :    {$ifopt r+} 0..9 {$else} Integer {$endif};
-      Add :   {$ifopt r+} 0..99 {$else} Integer {$endif};
-      ue :    {$ifopt r+} 0..99 {$else} Integer {$endif};
-      v3 :    {$ifopt r+} low ( bh.Singles[0] ) - high ( bh2.singles[9] ) * high ( dd ) - high ( ue )..high ( bh.Singles[0] ) - low ( bh2.singles[9] ) * low ( dd ) - low ( ue ) {$else} Integer {$endif};
-      v4 :    {$ifopt r+} low ( bh.Singles[0] ) + low ( add )..high ( bh.Singles[0] ) + high ( add ) {$else} Integer {$endif};
-      FlipFlop,
-      nz,
-      sf,
-      sh,
-      fdset : Boolean;
-{
-      bh1p : ARRAY [ Boolean ] of ^ tBCD_helper;
-}
-
+    function RestIsZero: Boolean;
     begin
-{ test:
-      bh1p[false] := @ bh1[false];
-      bh1p[true] := @ bh1[true];
-      v := bh1[false].singles[0];
-      v := bh1[true].singles[0];
-      v := bh1p[false]^.singles[0];
-      v := bh1p[true]^.singles[0];
-      v := bh1[nz].singles[0];
-      v := bh1p[nz]^.singles[0];
-}
-      unpack_BCD ( Divisor, bh2 );
-      unpack_BCD ( Dividend, bh1[False] );
-      p := bh1[False].FDig - bh2.FDig;
-      _SELECT
-        _WHEN bh2.Prec = 0
-          _THEN RAISE eBCDException.create ( 'Division by zero' );
-        _WHEN bh1[False].Prec = 0
-          _THEN BCDout := NullBCD;
-        _WHEN p < low ( bh2.Singles )
-          _THEN RAISE eBCDOverflowException.create ( 'in BCDDivide' );
-        _WHENOTHER
-          bh := null_.bh;
-          bh.Neg := bh1[False].Neg XOR bh2.Neg;
-          if p <= high ( bh.Singles )
-            then begin
-              bh1[True] := null_.bh;
-              FlipFlop := False;
-              fdset := p > 0;
-              Add := 0;
-              nz := True;
-              while nz do
-                WITH bh1[FlipFlop] do
-                  begin
-{
-WriteLn('#####');
-dumpbh ( bh1[flipflop] );
-dumpbh ( bh2 );
-dumpbh ( bh );
-}
-                    if ( Singles[FDig] + bh2.Singles[bh2.FDig] ) = 0
-                      then begin
-                        if ( FDig >= LDig )
-                           OR ( bh2.FDig >= bh2.LDig )
-                          then nz := False
-                          else begin
-                            Inc ( FDig );
-                            Inc ( bh2.FDig );
-                           end;
-                       end
-                      else begin
-                        v1 := Singles[FDig];
-                        v2 := bh2.Singles[bh2.FDig];
-                        sh := v1 < v2;
-                        if ( v1 = v2 )
-                          then begin
-                            nz := False;
-                            i3 := Succ ( FDig );
-                            ie := LDig;
-                            while ( i3 <= ie ) AND ( NOT nz ) AND ( NOT sh ) do
-                              begin
-                                v1 := Singles[i3];
-                                v2 := bh2.Singles[i3 - p];
-                                if v1 <> v2
-                                  then begin
-                                    nz := True;
-                                    if v1 < v2
-                                      then sh := True;
-                                   end;
-                                Inc ( i3 );
-                               end;
-                           end;
-                        if NOT nz
-                          then Add := 1
-                          else begin
-                            if sh
-                              then begin
-                                Inc ( p );
-{
-if p > 3 then halt;
-}
-                                if p > high ( bh.Singles )
-                                  then nz := False
-                                  else Dec ( bh2.FDig );
-                               end
-                              else begin
-                                lFDig := FDig;
-                                d1 := LDig - FDig;
-                                d2 := bh2.LDig - bh2.FDig;
-                                if d1 > d2
-                                  then d := d1
-                                  else d := d2;
-                                lLdig := lFDig + d;
-                                if lLdig > high ( bh2.Singles )
-                                  then begin
-                                    tm := ( lLdig ) - high ( bh2.Singles );
-                                    d := d - tm;
-                                    lLdig := lLdig - tm;
-        {runden?}
-                                   end;
-                                sf := True;
-                                Add := 0;
-                                nFDig := 0;
-                                nLDig := 0;
-                                ue := 0;
-                                dd := Singles[lFDig] DIV ( bh2.Singles[lFDig - p] + 1 );
-                                if dd < 1
-                                  then dd := 1;
-{
-writeln ( 'p=', p, ' dd=', dd, ' lFdig=', lfdig, ' lldig=', lldig );
-}
+      for var I := 0 to DivisorSize do
+        if Rest[I] <> 0 then
+          Exit(False);
+      Result := True;
+    end;
 
-                                for i2 := lLdig DOWNTO lFDig do
-                                  begin
-                                    // Typecase needed on 64-bit because evaluation happens using qword...
-                                    v3 := Longint(Singles[i2]) - Longint(bh2.Singles[i2 - p] * dd) - Longint(ue);
-                                    ue := 0;
-                                    while v3 < 0 do
-                                      begin
-                                        Inc ( ue );;
-                                        v3 := v3 + 10;
-                                       end;
-{
-                                    if v3 <> 0
-                                      then begin
-}
-                                        bh1[NOT FlipFlop].Singles[i2] := v3;
-{
-                                        nFDig := i2;
-                                        if sf
-                                          then begin
-                                            nLDig := i2;
-                                            sf := False;
-                                           end;
-                                       end;
-}
-                                   end;
-                                sf := False;
-                                nFDig := lFDig;
-                                nLDig := lLDig;
-                                Inc ( Add, dd );
-                                if sf
-                                  then nz := False
-                                  else begin
-                                    FillChar ( bh1[FlipFlop], SizeOf ( bh1[FlipFlop] ), #0 );
-                                    FlipFlop := NOT FlipFlop;
-                                    WITH bh1[FlipFlop] do
-                                      begin
-                                        FDig := nFDig;
-                                        LDig := nLDig;
-                                       end;
-                                   end;
-                               end;
-                           end;
+    function DivisorFits: Boolean;
+    begin
+      if Rest[0] <> 0 then
+        Exit(True);
+      for var I := 0 to DivisorSize - 1 do
+      begin
+        var Difference := Rest[I + 1] - BcdValueDigit(Divisor, DivisorFirst + I);
+        if Difference <> 0 then
+          Exit(Difference > 0);
+      end;
+      Result := True;
+    end;
 
-                        if Add <> 0
-                          then begin
+    procedure TakeNext(ADigit: Integer);
+    begin
+      for var I := 0 to DivisorSize - 1 do
+        Rest[I] := Rest[I + 1];
+      Rest[DivisorSize] := ADigit;
 
-                            if NOT fdset
-                              then begin
-                                bh.FDig := p;
-                                fdset := True;
-                               end;
-                            if bh.LDig < p
-                              then begin
-                                bh.LDig := p;
-                                if ( bh.LDig - bh.FDig ) > Succ ( MaxFmtBCDFractionSize )
-                                  then nz := False;
-                               end;
+      var Times := 0;
+      while DivisorFits do
+      begin
+        var Borrow := 0;
+        for var I := DivisorSize downto 0 do
+        begin
+          var Left := Rest[I] - Borrow;
+          if I > 0 then
+            Dec(Left, BcdValueDigit(Divisor, DivisorFirst + I - 1));
+          Borrow := Ord(Left < 0);
+          Rest[I] := Left + 10 * Borrow;
+        end;
+        Inc(Times);
+      end;
 
-                            i4 := p;
-                            while ( Add <> 0 ) AND ( i4 >= bh.FDig ) do
-                              begin
-{
-writeln ( '> ', i4, ' ', bh.Singles[i4], ' ', Add );
-}
-                                v4 := bh.Singles[i4] + Add;
-                                Add := v4 DIV 10;
-                                bh.Singles[i4] := v4 MOD 10;
-                                Dec ( i4 );
-                               end;
-                            if Add <> 0
-                              then begin
-                                Dec ( bh.FDig );
-                                bh.Singles[bh.FDig] := Add;
-                                Add := 0;
-                               end;
-                           end;
-                       end;
-                   end;
-             end;
-          WITH bh do
-            begin
-              if LDig < 0
-                then LDig := 0;
-              if LDig > 0
-                then Plac := LDig
-                else Plac := 0;
-             end;
-          if NOT pack_BCD ( bh, BCDout )
-            then begin
-              RAISE eBCDOverflowException.create ( 'in BCDDivide' );
-             end;
-       _endSELECT
-     end;
+      if (Count = 0) and (Times = 0) then
+        Exit;
+      if Count > MostDigits then
+        raise eBCDOverflowException.Create('in BCDDivide');
+      Digits[Count] := Times;
+      Inc(Count);
+    end;
+
+  var
+    Answer: tBCD;
+  begin
+    BcdValueBounds(Dividend, First, Size, Scale);
+    BcdValueBounds(Divisor, DivisorFirst, DivisorSize, DivisorScale);
+    if DivisorSize = 0 then
+      raise eBCDException.Create('Division by zero');
+    if Size = 0 then
+    begin
+      BCDout := NullBCD;
+      Exit;
+    end;
+
+    FillChar(Rest, SizeOf(Rest), 0);
+    Count := 0;
+    Places := Scale - DivisorScale;
+    for var I := 0 to Size - 1 do
+      TakeNext(BcdValueDigit(Dividend, First + I));
+    { one digit more than there is room for, to round by }
+    while (Places < 0) or (not RestIsZero and (Count <= MostDigits) and (Places <= MostPlaces)) do
+    begin
+      TakeNext(0);
+      Inc(Places);
+    end;
+
+    if (Count > MostDigits) or (Places > MostPlaces) then
+    begin
+      if Places = 0 then
+        raise eBCDOverflowException.Create('in BCDDivide');
+      Dec(Places);
+      if Count > 0 then
+      begin
+        Dec(Count);
+        var Carry := Ord(Digits[Count] >= 5);
+        for var I := Count - 1 downto 0 do
+        begin
+          var Sum := Digits[I] + Carry;
+          Carry := Ord(Sum = 10);
+          Digits[I] := if Carry = 1 then 0 else Sum;
+        end;
+        { 99.9 has become 100: the digits after the 1 are zeros }
+        if Carry = 1 then
+        begin
+          Digits[0] := 1;
+          if Count < MostDigits then
+          begin
+            if Count > 0 then
+              Digits[Count] := 0;
+            Inc(Count);
+          end
+          else
+          if Places > 0 then
+            Dec(Places)
+          else
+            raise eBCDOverflowException.Create('in BCDDivide');
+        end;
+      end;
+    end;
+
+    while (Places > 0) and (Count > 0) and (Digits[Count - 1] = 0) do
+    begin
+      Dec(Count);
+      Dec(Places);
+    end;
+
+    Answer := NullBCD;
+    if Count > 0 then
+    begin
+      Answer.Precision := if Places > Count then Places else Count;
+      var Zeros := Answer.Precision - Count;
+      for var I := 0 to Count - 1 do
+      begin
+        var Place := Zeros + I;
+        Answer.Fraction[Place div 2] := Answer.Fraction[Place div 2] or (if Odd(Place) then Digits[I] else Digits[I] shl 4);
+      end;
+      Answer.SignSpecialPlaces := Places or (if IsBCDNegative(Dividend) <> IsBCDNegative(Divisor) then NegBit else 0);
+    end;
+    BCDout := Answer;
+  end;
 
   procedure BCDDivide ( const Dividend,
                               Divisor : FmtBCDStringtype;
@@ -4395,82 +4299,180 @@ function TFMTBcdFactory.GetInstance(const v : TVarData): tObject;
   end;
 
 
+{ a decimal with anything gives a decimal: a real number does not hold its digits }
 function TFMTBcdFactory.LeftPromotion(const V: TVarData; const Operation: TVarOp; out RequiredVarType: TVarType): Boolean;
-// mantis 38496
 begin
-   if v.vtype in FloatVarTypes then  // floats can accept full result of a mixed float-bcd operation
-     RequiredVarType := v.vtype
-   else
-     RequiredVarType := VarType;
-   result:=true;
+  RequiredVarType := VarType;
+  Result := True;
 end;
 
-procedure TFMTBcdFactory.BinaryOp(var Left: TVarData; const Right: TVarData; const Operation: TVarOp);
-  var l, r: TBCD;
-  begin
-    l:=VariantToBCD(Left);
-    r:=VariantToBCD(Right);
+{ A real number as people write it: 1.1 is 1.1 and not 1.1000000000000001, which would leave its tail in every product. As
+  FloatToDecimal of Data.DB: whole numbers and amounts to their last digit, the others with 15. }
+function RealToBcd(const AValue: Double): TBCD;
+const
+  LastWhole = 9007199254740992.0;
+var
+  Amount: Currency;
+begin
+  if (Abs(AValue) <= LastWhole) and (Frac(AValue) = 0) then
+    Exit(StrToBCD(IntToStr(Trunc(AValue)), TFormatSettings.Invariant));
+  if TryFloatToCurr(AValue, Amount) and (CurrToFloat(Amount) = AValue) then
+    Exit(StrToBCD(CurrToStr(Amount, TFormatSettings.Invariant), TFormatSettings.Invariant));
+  Result := StrToBCD(TDecimal.FromDouble(AValue).ToString, TFormatSettings.Invariant);
+end;
 
+function OperandToBcd(const AValue: TVarData): TBCD;
+begin
+  case AValue.VType of
+    varDouble: Result := RealToBcd(AValue.VDouble);
+    varDouble or varByRef: Result := RealToBcd(PDouble(AValue.VPointer)^);
+    { a Single has 7 digits }
+    varSingle: Result := StrToBCD(TDecimal.FromDouble(AValue.VSingle, 7).ToString, TFormatSettings.Invariant);
+    varSingle or varByRef: Result := StrToBCD(TDecimal.FromDouble(PSingle(AValue.VPointer)^, 7).ToString, TFormatSettings.Invariant);
+    varString, varOleStr, varUString:
+      if not TryStrToBCD(VarToStr(Variant(AValue)), Result) then
+        VarCastError(AValue.VType, varDouble);
+  else
+    Result := VariantToBCD(AValue);
+  end;
+end;
+
+{ Null with anything is Null, and what is no arithmetic of decimals goes the way a Double goes: a date and a number of days
+  is a date, div, mod and the operations on bits are for whole numbers. }
+procedure TFMTBcdFactory.BinaryOp(var Left: TVarData; const Right: TVarData; const Operation: TVarOp);
+
+  function IsOf(const AValue: TVarData; AType: TVarType): Boolean;
+  begin
+    Result := (AValue.VType and varTypeMask) = AType;
+  end;
+
+  function Converted(const AValue: TVarData; AType: TVarType): Variant;
+  begin
+    if AValue.VType = VarType then
+      VarDataCastTo(TVarData(Result), AValue, AType)
+    else
+      Result := Variant(AValue);
+  end;
+
+  procedure PutLeft(const AValue: Variant);
+  begin
+    VarDataClear(Left);
+    VarDataCopy(Left, TVarData(AValue));
+  end;
+
+begin
+  if IsOf(Left, varNull) or IsOf(Right, varNull) then
+  begin
+    PutLeft(Null);
+    Exit;
+  end;
+
+  if IsOf(Left, varDate) or IsOf(Right, varDate) then
+  begin
+    var First := Converted(Left, varDouble);
+    var Second := Converted(Right, varDouble);
     case Operation of
-      opAdd:
-        l:=l+r;
-      opSubtract:
-        l:=l-r;
-      opMultiply:
-        l:=l*r;
-      opDivide:
-        l:=l/r;
+      opAdd: PutLeft(First + Second);
+      opSubtract: PutLeft(First - Second);
+      opMultiply: PutLeft(First * Second);
+      opDivide: PutLeft(First / Second);
     else
       RaiseInvalidOp;
     end;
-
-    if Left.vType = VarType then
-      TFMTBcdVarData(Left.VPointer).BCD := l
-    else if Left.vType = varDouble then
-      Left.vDouble := l
-    else
-      RaiseInvalidOp;
+    Exit;
   end;
+
+  if Operation in [opIntDivide, opModulus, opShiftLeft, opShiftRight, opAnd, opOr, opXor] then
+  begin
+    var First := Converted(Left, varInt64);
+    var Second := Converted(Right, varInt64);
+    case Operation of
+      opIntDivide: PutLeft(First div Second);
+      opModulus: PutLeft(First mod Second);
+      opShiftLeft: PutLeft(First shl Second);
+      opShiftRight: PutLeft(First shr Second);
+      opAnd: PutLeft(First and Second);
+      opOr: PutLeft(First or Second);
+      opXor: PutLeft(First xor Second);
+    end;
+    Exit;
+  end;
+
+  var Answer := OperandToBcd(Left);
+  var Other := OperandToBcd(Right);
+  case Operation of
+    opAdd: Answer := Answer + Other;
+    opSubtract: Answer := Answer - Other;
+    opMultiply: Answer := Answer * Other;
+    opDivide: Answer := Answer / Other;
+  else
+    RaiseInvalidOp;
+  end;
+
+  if Left.VType = VarType then
+    TFMTBcdVarData(Left.VPointer).BCD := Answer
+  else
+  begin
+    VarDataClear(Left);
+    Left.VPointer := TFMTBcdVarData.Create(Answer);
+    Left.VType := VarType;
+  end;
+end;
+
+procedure TFMTBcdFactory.UnaryOp(var Right: TVarData; const Operation: TVarOp);
+var
+  First, Precision, Scale: Integer;
+begin
+  case Operation of
+    opNegate:
+      begin
+        var Answer := TFMTBcdVarData(Right.VPointer).BCD;
+        BcdValueBounds(Answer, First, Precision, Scale);
+        { there is no -0 }
+        if Precision > 0 then
+        begin
+          BCDNegate(Answer);
+          TFMTBcdVarData(Right.VPointer).BCD := Answer;
+        end;
+      end;
+    opNot:
+      begin
+        var Whole: Variant;
+        VarDataCastTo(TVarData(Whole), Right, varInt64);
+        VarDataClear(Right);
+        Whole := not Whole;
+        VarDataCopy(Right, TVarData(Whole));
+      end;
+  else
+    RaiseInvalidOp;
+  end;
+end;
+
+function TFMTBcdFactory.IsNumeric(const V: TVarData): Boolean;
+begin
+  Result := True;
+end;
 
 procedure TFMTBcdFactory.Compare(const Left, Right: TVarData; var Relationship: TVarCompareResult);
-  var l, r: TBCD;
-      CmpRes: integer;
-  begin
-    l:=VariantToBCD(Left);
-    r:=VariantToBCD(Right);
-
-    CmpRes := BCDCompare(l,r);
-    if CmpRes=0 then
-      Relationship := crEqual
-    else if CmpRes<0 then
-      Relationship := crLessThan
-    else
-      Relationship := crGreaterThan;
-  end;
+begin
+  var Order := BCDCompare(OperandToBcd(Left), OperandToBcd(Right));
+  Relationship := if Order = 0 then crEqual else if Order < 0 then crLessThan else crGreaterThan;
+end;
 
 function TFMTBcdFactory.CompareOp(const Left, Right: TVarData; const Operation: TVarOp): Boolean;
-  var l, r: TBCD;
-  begin
-    l:=VariantToBCD(Left);
-    r:=VariantToBCD(Right);
-
-    case Operation of
-      opCmpEq:
-        Result := l=r;
-      opCmpNe:
-        Result := l<>r;
-      opCmpLt:
-        Result := l<r;
-      opCmpLe:
-        Result := l<=r;
-      opCmpGt:
-        Result := l>r;
-      opCmpGe:
-        Result := l>=r;
-    else
-      RaiseInvalidOp;
-    end;
+begin
+  var Order := BCDCompare(OperandToBcd(Left), OperandToBcd(Right));
+  case Operation of
+    opCmpEq: Result := Order = 0;
+    opCmpNe: Result := Order <> 0;
+    opCmpLt: Result := Order < 0;
+    opCmpLe: Result := Order <= 0;
+    opCmpGt: Result := Order > 0;
+    opCmpGe: Result := Order >= 0;
+  else
+    RaiseInvalidOp;
   end;
+end;
 
 procedure TFMTBcdFactory.Clear(var V: TVarData);
   begin
@@ -4550,42 +4552,31 @@ begin
           end;
         varShortInt,varByte,varSmallInt,varWord,varInteger,varLongWord,varInt64,varQWord:
           begin
-            TextValue:=BCDToStr(BCD);
-            if not TryStrToInt64(TextValue,IntegerValue) then
-              RaiseCastError;
-            case aVarType of
-              varShortInt:
-                if (IntegerValue<Low(ShortInt)) or (IntegerValue>High(ShortInt)) then
-                  RaiseCastError;
-              varByte:
-                if (IntegerValue<Low(Byte)) or (IntegerValue>High(Byte)) then
-                  RaiseCastError;
-              varSmallInt:
-                if (IntegerValue<Low(SmallInt)) or (IntegerValue>High(SmallInt)) then
-                  RaiseCastError;
-              varWord:
-                if (IntegerValue<Low(Word)) or (IntegerValue>High(Word)) then
-                  RaiseCastError;
-              varInteger:
-                if (IntegerValue<Low(Integer)) or (IntegerValue>High(Integer)) then
-                  RaiseCastError;
-              varLongWord:
-                if (IntegerValue<Low(LongWord)) or (IntegerValue>High(LongWord)) then
-                  RaiseCastError;
-              varQWord:
-                if IntegerValue<0 then
-                  RaiseCastError;
-            end;
+            { a fraction is rounded as Double's is, the half to the even number, but from all the digits; what is too long
+              for the type is an error, as Double's is }
+            var Whole := TDecimal.Parse(string(BCDToStr(BCD, TFormatSettings.Invariant)), TFormatSettings.Invariant)
+              .Round(0, drHalfEven).ToString;
+            var Long: UInt64;
             VarDataInit(v);
-            v.vType:=varInt64;
-            v.vInt64:=IntegerValue;
+            if TryStrToInt64(Whole,IntegerValue) then
+              begin
+                v.vType:=varInt64;
+                v.vInt64:=IntegerValue;
+              end
+            else if (aVarType=varQWord) and TryStrToUInt64(Whole,Long) then
+              begin
+                v.vType:=varQWord;
+                v.vQWord:=Long;
+              end
+            else
+              VarOverflowError(varDouble,aVarType);
             VarDataCastTo(Dest,v,aVarType);
           end;
         varCurrency:
           begin
             { the digits themselves: a Double does not hold every amount }
             if not BCDToCurr(BCD,CurrencyValue) then
-              RaiseCastError;
+              VarOverflowError(varDouble,varCurrency);
             VarDataInit(v);
             v.vType:=varCurrency;
             v.vCurrency:=CurrencyValue;

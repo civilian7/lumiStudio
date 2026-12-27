@@ -12,7 +12,8 @@ uses
   AsDecimalTests,
   SqliteNumberTests,
   PersistentFieldTests,
-  DecimalLossTests;
+  DecimalLossTests,
+  BcdVariantTests;
 {$ENDREGION}
 
 begin
