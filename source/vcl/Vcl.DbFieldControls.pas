@@ -32,9 +32,9 @@ type
 
 /// <summary>필드에 맞는 SC 입력 컨트롤 정보를 고른다.</summary>
 /// <remarks>
-///   문자열 → <c>TDbEdit</c>, 정수 → <c>TDbSpinEdit</c>, 실수·금액 → <c>TDbNumberEdit</c>, 날짜·시각 → <c>TDbDateTimePicker</c>,
+///   문자열 → <c>TDbEdit</c>, 정수·실수·금액 → <c>TDbNumberEdit</c>, 날짜·시각 → <c>TDbDateTimePicker</c>,
 ///   논리 → <c>TDbCheckBox</c>, 메모 → <c>TDbMemo</c>, 그림 → <c>TDbImage</c>. 그 밖은 <c>TDbEdit</c>.
-///   주의: 정수라도 자동 증가·키처럼 읽기 전용이면 편집상자로 둔다 — 회전 단추가 쓸모없다.
+///   주의: 정수라도 자동 증가·키처럼 읽기 전용이면 편집상자로 둔다 — 번호에 쉼표가 붙지 않는다.
 /// </remarks>
 /// <param name="AField">필드.</param>
 /// <returns>컨트롤 정보.</returns>
@@ -89,7 +89,7 @@ begin
     ftBoolean:
       Result := Info(TDbCheckBox, 160, 23, True);
     ftSmallint, ftInteger, ftWord, ftLargeint, ftShortint, ftByte, ftLongWord:
-      Result := Info(TDbSpinEdit, 120, 23);
+      Result := Info(TDbNumberEdit, 120, 23);
     { 주의: ftSingle·ftExtended 는 System.TypInfo 의 TFloatType 에도 있어 단위 이름으로 한정한다. }
     ftFloat, ftCurrency, ftBCD, ftFMTBcd, Data.DB.ftExtended, Data.DB.ftSingle:
       Result := Info(TDbNumberEdit, 140, 23);
@@ -114,8 +114,9 @@ function FieldControlInfoEx(ADataType: TFieldType; ASize: Integer; AReadOnly: Bo
 begin
   Result := FieldControlInfoForType(ADataType);
 
-  { 읽기 전용 정수(자동 증가·키)는 편집상자 — 회전 단추가 쓸모없다. }
-  if (Result.ControlClass = TDbSpinEdit) and (AReadOnly or (ADataType = ftAutoInc)) then
+  { 읽기 전용 정수(키)는 편집상자 — 번호에 쉼표가 붙지 않는다. }
+  if AReadOnly and
+     (ADataType in [ftSmallint, ftInteger, ftWord, ftLargeint, ftShortint, ftByte, ftLongWord, ftAutoInc]) then
   begin
     Result := Info(TDbEdit, 120, 23);
   end;
