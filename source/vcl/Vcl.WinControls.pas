@@ -1365,16 +1365,31 @@ begin
     TCustomWinControl(Self).StyleElements := AValue;
 end;
 
-procedure CollectFocusable(AControl: Vcl.Base.Controls.TControl; ACheckTabStop: Boolean; AList: TList);
+{ in tab order, as Tab goes }
+procedure CollectFocusable(AControl: Vcl.Base.Controls.TControl; AList: TList);
 begin
-  for var Index := 0 to AControl.ControlCount - 1 do
-  begin
-    var Child := AControl.Controls[Index];
-    if not (Child.Visible and Child.Enabled) then
-      Continue;
-    if Child.CanFocus and (not ACheckTabStop or Child.TabStop) then
-      AList.Add(Child);
-    CollectFocusable(Child, ACheckTabStop, AList);
+  var Sorted := TList.Create;
+  try
+    for var I := 0 to AControl.ControlCount - 1 do
+    begin
+      var Child := AControl.Controls[I];
+      { an MDI child's controls are not those of the form around it }
+      if not (Child.Visible and Child.Enabled) or Child.KeepsTab then
+        Continue;
+      var Place := Sorted.Count;
+      while (Place > 0) and (Vcl.Base.Controls.TControl(Sorted[Place - 1]).TabOrder > Child.TabOrder) do
+        Dec(Place);
+      Sorted.Insert(Place, Child);
+    end;
+    for var I := 0 to Sorted.Count - 1 do
+    begin
+      var Child := Vcl.Base.Controls.TControl(Sorted[I]);
+      if Child.CanFocus then
+        AList.Add(Child);
+      CollectFocusable(Child, AList);
+    end;
+  finally
+    Sorted.Free;
   end;
 end;
 
@@ -1384,17 +1399,22 @@ begin
   Result := nil;
   var List := TList.Create;
   try
-    CollectFocusable(Self, ACheckTabStop, List);
-    if List.Count = 0 then
-      Exit;
+    CollectFocusable(Self, List);
+    { from ACurrent, though it is no tab stop itself; one that is not in the list is before the first and after the last }
     var Index := List.IndexOf(ACurrent);
-    if Index < 0 then
-      Index := if AGoForward then 0 else List.Count - 1
-    else if AGoForward then
-      Index := (Index + 1) mod List.Count
-    else
-      Index := (Index + List.Count - 1) mod List.Count;
-    Result := Vcl.Base.Controls.TControl(List[Index]);
+    if (Index < 0) and not AGoForward then
+      Index := List.Count;
+    for var I := 1 to List.Count do
+    begin
+      Index := if AGoForward then Index + 1 else Index - 1;
+      if Index >= List.Count then
+        Index := 0
+      else if Index < 0 then
+        Index := List.Count - 1;
+      var Candidate := Vcl.Base.Controls.TControl(List[Index]);
+      if (not ACheckTabStop or Candidate.TabStop) and (not ACheckParent or (Candidate.Parent = Self)) then
+        Exit(Candidate);
+    end;
   finally
     List.Free;
   end;
@@ -1602,7 +1622,7 @@ end;
 
 procedure TControlHelper.GetTabOrderList(AList: TList);
 begin
-  CollectFocusable(Self, False, AList);
+  CollectFocusable(Self, AList);
 end;
 
 function TControlHelper.GetWindowProc: TWndMethod;
