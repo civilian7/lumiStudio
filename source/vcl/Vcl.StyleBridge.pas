@@ -72,12 +72,14 @@ begin
     AStyle.Bg := ToTColor(Css.Background);
     AStyle.BgToken := '';
     AStyle.BgOverChosen := spBackground in OverChosen;
+    AStyle.BgAuthored := True;
   end;
   if (spColor in Authored) and (Css.Color.A > 0) then
   begin
     AStyle.Fg := ToTColor(Css.Color);
     AStyle.FgToken := '';
     AStyle.FgOverChosen := spColor in OverChosen;
+    AStyle.FgAuthored := True;
   end;
   if (spBorderColor in Authored) and (Css.BorderColor.A > 0) then
   begin

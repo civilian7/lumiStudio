@@ -619,12 +619,12 @@ uses
 {$ENDREGION}
 
 /// <summary>글꼴이 새로 만든 <c>TFont</c> 와 같은지 — 제목 글꼴의 <c>.dfm</c> 저장 판정.</summary>
-function FontIsFresh(AFont: TFont): Boolean;
+function FontIsFresh(AFont: TFont; ALookAtColor: Boolean = True): Boolean;
 begin
   var LFresh := TFont.Create;
   try
     Result := SameText(AFont.Name, LFresh.Name) and (AFont.Height = LFresh.Height)
-      and (AFont.Style = LFresh.Style) and (AFont.Color = LFresh.Color)
+      and (AFont.Style = LFresh.Style) and (not ALookAtColor or (AFont.Color = LFresh.Color))
       and (AFont.Charset = LFresh.Charset) and (AFont.Pitch = LFresh.Pitch)
       and (AFont.Orientation = LFresh.Orientation) and (AFont.Quality = LFresh.Quality);
   finally
@@ -888,7 +888,12 @@ begin
   var LBgCol: TColor;
   if ResolveStyleColor(LStyle.Bg, Theme('bg'), LBgCol) then
   begin
-    D2D.Clear(BackgroundColor(LBgCol));
+    { 앱의 CSS 가 준 바탕은 투명보다 먼저다 }
+    if not LStyle.BgAuthored then
+    begin
+      LBgCol := BackgroundColor(LBgCol);
+    end;
+    D2D.Clear(LBgCol);
   end
   else
   if Transparent then
@@ -1408,7 +1413,10 @@ begin
 
   if LBgDraw then
   begin
-    LBgCol := BackgroundColor(LBgCol);
+    if not LStyle.BgAuthored then
+    begin
+      LBgCol := BackgroundColor(LBgCol);
+    end;
 
     D2D.Clear(LBgCol);
   end
@@ -1882,6 +1890,13 @@ begin
       LStyle.Fg := LOwnText;
     end;
 
+    { 제목에만 준 색 — 상자의 Font.Color 와 앱의 CSS 보다 먼저, 자신의 Style 보다는 나중이다 }
+    if Enabled and not LStyle.FgOverChosen and (FHeaderFont.Color <> clNone) and (FHeaderFont.Color <> clDefault) and
+      (FHeaderFont.Color <> clWindowText) then
+    begin
+      LStyle.Fg := ThemedColor(FHeaderFont.Color);
+    end;
+
     var LTextDraw: Boolean;
     var LTextCol := StyleTextColor(LStyle, Theme('text'), LTextDraw);
     if LTextDraw then
@@ -1899,8 +1914,9 @@ begin
   Result.Style := FTitleStyle;
   Result.Alignment := FCaptionAlignment;
 
-  { 주의: 아무도 정하지 않은 제목은 HeaderFont 의 처음 값으로 그린다 — 컨트롤의 글꼴(system.font)과 다르다. }
-  if IsHeaderFontStored or not FontIsChosen then
+  { 주의: 아무도 정하지 않은 제목은 HeaderFont 의 처음 값으로 그린다 — 컨트롤의 글꼴(system.font)과 다르다.
+    색만 정했으면 글꼴은 상자의 것이다. }
+  if not FontIsFresh(FHeaderFont, False) or not FontIsChosen then
   begin
     Result.FontName := FHeaderFont.Name;
     Result.FontSize := FHeaderFont.Size;

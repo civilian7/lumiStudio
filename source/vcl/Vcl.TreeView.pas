@@ -5227,7 +5227,8 @@ begin
       var LBgCol: TColor;
       { 정한 Color 는 앱의 CSS 보다 먼저, 트리 자신의 Style 보다는 나중이다 }
       var LOwnColor := (PlainColor <> clNone) and (PlainColor <> clDefault) and (PlainColor <> clWindow) and (PlainColor <> clBtnFace);
-      if (LOwnColor and not LStyle.BgOverChosen) or not ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
+      if not ChosenBackground(ssNormal, LBgCol) and
+        ((LOwnColor and not LStyle.BgOverChosen) or not ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol)) then
       begin
         LBgCol := PlainColor;
         { [platform] clWindow and clBtnFace (the defaults, a parent's colour taken over) are the theme's background too - the

@@ -431,6 +431,7 @@ type
     FOpacity: Byte;                 { 컨트롤 전체 불투명도(255=불투명) }
     FTransparent: Boolean;          { 배경을 부모 색으로 칠한다 — 아래 Transparent 참조 }
     FFontColorChosen: Boolean;      { 앱이 Font.Color 를 정했다 — ChosenTextColor 참조 }
+    FGivingFontColor: Boolean;
     FLastFontColor: TColor;
     FColorChosen: Boolean;          { 앱이 Color 를 정했다 — 아래 ChosenColor 참조 }
     FColorGiven: Boolean;           { 라이브러리가 준 색이 있다(GiveColor) — 읽으면 그 값이다 }
@@ -979,6 +980,9 @@ type
     /// <summary>
     ///   앱이 정한 <c>Color</c>. 시스템 색은 테마의 것으로 바꿔 준다(<c>clWindow</c> 는 내용의 바탕). 정하지 않았으면 False.
     /// </summary>
+    /// <remarks>
+    ///   입력 칸과 목록처럼 제 바탕을 갖는 컨트롤에 <c>ParentColor := True</c> 를 직접 주면 부모의 색이 그것이다.
+    /// </remarks>
     function ChosenColor(out AColor: TColor): Boolean; virtual;
     /// <summary>
     ///   바탕으로 칠할 <see cref="ChosenColor"/>. 정하지 않았거나 <c>UseTheme</c> 이 False 면 False.
@@ -993,7 +997,11 @@ type
     ///   앱이 정한 <c>Font.Color</c> 가 글자색이 되는지. 비활성이거나 <c>ParentFont</c> 면 False. 차례는
     ///   <see cref="ChosenBackground"/> 와 같다.
     /// </summary>
-    /// <remarks>글꼴의 처음 색(<c>clWindowText</c>)과 그때 테마의 글자색은 정하지 않은 것으로 본다.</remarks>
+    /// <remarks>
+    ///   <para>글꼴의 처음 색(<c>clWindowText</c>)과 그때 테마의 글자색은 정하지 않은 것으로 본다.</para>
+    ///   <para>부분(<paramref name="APart"/> — 목록의 항목)을 물으면, 정한 글꼴색이 없을 때 앱의 CSS 가 컨트롤 자신에게 준
+    ///   <c>color</c> 도 답한다(CSS 의 상속). 부분에 따로 준 색이 있으면 그것이 먼저다.</para>
+    /// </remarks>
     function ChosenTextColor(AState: TControlStyleState; out AColor: TColor; const APart: string = ''): Boolean;
     /// <summary>
     ///   True(기본)면 <see cref="ResolvedStyle"/> 의 글자색 자리에 앱이 정한 <c>Font.Color</c> 를 넣는다.
@@ -1007,6 +1015,8 @@ type
     function FontIsChosen: Boolean;
     /// <summary>라이브러리가 <c>Color</c> 를 채운다 — 앱이 정한 것으로 치지 않는다.</summary>
     procedure GiveColor(AColor: TColor);
+    /// <summary>라이브러리가 <c>Font.Color</c> 를 채운다 — 앱이 정한 것으로 치지 않는다.</summary>
+    procedure GiveFontColor(AColor: TColor);
     function ColorForChildren: System.UITypes.TColor; override;
     /// <summary>
     ///   <b>그 자식 자리에</b> 실제로 칠한 배경색. 자식이 <see cref="ParentBgColor"/> 로 조회한다.
@@ -3324,7 +3334,7 @@ begin
   if Font.Color <> FLastFontColor then
   begin
     FLastFontColor := Font.Color;
-    FFontColorChosen := (FLastFontColor <> clNone) and (FLastFontColor <> clDefault) and
+    FFontColorChosen := not FGivingFontColor and (FLastFontColor <> clNone) and (FLastFontColor <> clDefault) and
       (FLastFontColor <> clWindowText) and (FLastFontColor <> Theme('text'));
     { 부모에게서 받은 색은 이 컨트롤에 정한 것이 아니다 }
     ColorSetByProgram(Vcl.Styles.spColor, FFontColorChosen and not ParentFont);
@@ -5555,11 +5565,8 @@ begin
   begin
     FColorGiven := False;
   end;
-  if AValue and FColorChosen then
-  begin
-    FColorChosen := False;
-    Invalidate;
-  end;
+  FColorChosen := FColorChosen and not AValue;
+  Invalidate;
   inherited;
 end;
 
@@ -5600,6 +5607,13 @@ function TCustomControl.ChosenColor(out AColor: TColor): Boolean;
 begin
   Result := FColorChosen;
   AColor := if Result then ThemedColor(PlainColor) else clNone;
+
+  { ParentColor := True 를 직접 주었다. 태어날 때의 True 는 세지 않는다 — 그때는 테마의 바탕이다 }
+  if not Result and FollowsParentColor and BornWindowColored then
+  begin
+    AColor := ThemedColor(Parent.ColorForChildren);
+    Result := AColor <> clNone;
+  end;
 end;
 
 function TCustomControl.ChosenBackground(AState: TControlStyleState; out AColor: TColor; const APart: string): Boolean;
@@ -5643,6 +5657,11 @@ begin
     begin
       Exit(ResolveStyleColor(LOwn.Fg, clNone, AColor));
     end;
+
+    if Enabled and LOwn.FgAuthored and not HasFontColor and not CachedResolvedStyle(APart, AState).FgAuthored then
+    begin
+      Exit(ResolveStyleColor(LOwn.Fg, clNone, AColor));
+    end;
   end;
 
   Result := Enabled and FFontColorChosen and not ParentFont and not CachedResolvedStyle('', AState).FgOverChosen;
@@ -5660,6 +5679,16 @@ begin
     Color := AColor;
   finally
     FGivingColor := False;
+  end;
+end;
+
+procedure TCustomControl.GiveFontColor(AColor: TColor);
+begin
+  FGivingFontColor := True;
+  try
+    Font.Color := AColor;
+  finally
+    FGivingFontColor := False;
   end;
 end;
 

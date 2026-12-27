@@ -21,6 +21,7 @@ uses
   Vcl.Direct2D,
   System.Lang,
   Vcl.PropertyTypes,
+  Vcl.ScrollContent,
   Vcl.ScrollControl,
   Vcl.Themes,
   Vcl.UIAProvider,
@@ -74,62 +75,7 @@ type
     property Mode: TScrollBgMode read GetMode write SetMode;
   end;
 
-  /// <summary>
-  ///   델파이 <c>TControlScrollBar</c> — 스크롤 상자의 한쪽 막대를 델파이 이름으로 다룬다
-  ///   (<c>VertScrollBar.Position</c>). 값을 따로 들지 않고 상자의 스크롤 상태를 그대로 읽고 쓴다.
-  /// </summary>
-  /// <remarks>
-  ///   상자 없이(<c>nil</c>) 만들면 값만 간직한다 — 폼의 <c>HorzScrollBar</c>·<c>VertScrollBar</c> 가 그렇다
-  ///   (폼은 스스로 스크롤하지 않는다. 내용을 굴리려면 <c>TScrollBox</c> 를 얹는다).
-  /// </remarks>
-  TControlScrollBar = class(TPersistent)
-  private
-    FBox: TScrollBox;
-    FVertical: Boolean;
-    FTracking: Boolean;
-    FSmooth: Boolean;
-    FMinRange: Integer;
-    FMargin: Integer;
-    { 상자가 없을 때 간직하는 값 }
-    FHeldPosition: Integer;
-    FHeldVisible: Boolean;
-    FHeldIncrement: Integer;
-    function  GetPosition: Integer;
-    procedure SetPosition(AValue: Integer);
-    function  GetRange: Integer;
-    procedure SetRange(AValue: Integer);
-    function  GetVisible: Boolean;
-    procedure SetVisible(AValue: Boolean);
-    function  GetIncrement: Integer;
-    procedure SetIncrement(AValue: Integer);
-    procedure SetMargin(AValue: Integer);
-  public
-    constructor Create(ABox: TScrollBox; AVertical: Boolean);
-    /// <summary>다른 막대의 값(범위·위치·보임·한 칸·Tracking·Smooth)을 가져온다.</summary>
-    procedure Assign(Source: TPersistent); override;
-    /// <summary>막대가 지금 보일 만큼 내용이 넘치는지.</summary>
-    function IsScrollBarVisible: Boolean;
-    /// <summary>스크롤 위치(px) — 상자의 <c>ScrollTop</c>·<c>ScrollLeft</c>.</summary>
-    property Position: Integer read GetPosition write SetPosition;
-    /// <summary>
-    ///   내용의 크기(px). 읽으면 지금의 크기이고, 쓰면 그 값이 최소 크기가 된다 — 자식이 그보다 멀리 있으면
-    ///   자식의 자리까지 넓어진다(델파이는 쓴 값 그대로다).
-    /// </summary>
-    property Range: Integer read GetRange write SetRange;
-    /// <summary>이 방향의 막대를 쓸지 — 상자의 <c>ScrollBarVisible</c>.</summary>
-    property Visible: Boolean read GetVisible write SetVisible;
-    /// <summary>한 칸의 크기(px) — 상자의 <c>ScrollStep</c>(두 방향이 함께 쓴다).</summary>
-    property Increment: Integer read GetIncrement write SetIncrement;
-    /// <summary>
-    ///   자식의 끝에 더하는 이 방향의 여백(px, 기본 0) — 끝까지 굴렸을 때와 <c>ScrollInView</c> 가 보인 컨트롤 옆에 남는
-    ///   빈자리다. 폼의 막대에서는 효과가 없다(폼은 스스로 굴리지 않는다).
-    /// </summary>
-    /// <remarks>상자의 <c>ContentMargin</c> 은 두 방향에 함께 더하고, 둘을 다 정하면 더해진다.</remarks>
-    property Margin: Integer read FMargin write SetMargin default 0;
-    /// <summary>값만 보관한다 — 끄는 동안에도 늘 따라 움직인다.</summary>
-    property Tracking: Boolean read FTracking write FTracking;
-    property Smooth: Boolean read FSmooth write FSmooth;
-  end;
+  TControlScrollBar = Vcl.ScrollContent.TControlScrollBar;
 
   /// <summary>
   ///   테마/다국어 지원 스크롤박스. TScrollControl(D2D) 을 상속하여 windowed 자식 컨트롤을
@@ -144,28 +90,15 @@ type
     FBgImage: string;
     FBgMode: TScrollBgMode;
     FLastDeviceGen: Cardinal;
-    FLastOffsetX: Integer;
-    FLastOffsetY: Integer;
+    FContent: TScrollContent;
     FHorzScrollBar: TControlScrollBar;
     FVertScrollBar: TControlScrollBar;
-    FContentMargin: Integer;
-    FAutoScroll: Boolean;
     FOnPaintContent: TScrollBoxPaintEvent;
-    FUpdatingContent: Boolean;
-    { 창이 생기기 전에 안쪽 칸이 포커스를 받았다 — 창이 생기면 그 칸을 보인다 }
-    FRevealLater: Boolean;
-    { 마지막으로 잰 자식들의 오른쪽·아래 끝(오프셋 0 기준, 여백 없이)과 그 끝을 정한 자식.
-      주의: 자식 포인터는 <b>비교만</b> 한다 — 이미 해제됐을 수 있다. }
-    FExtent: TSize;
-    FRightmost: TObject;
-    FLowest: TObject;
 
-    procedure ApplyExtent;
-    function  CountsAsContent(AChild: Vcl.Base.Controls.TControl): Boolean;
-    function  FollowsChildren: Boolean;
     procedure DrawBackgroundImage;
-    procedure RevealFocus;
+    function  GetContentMargin: Integer;
     procedure SetContentMargin(AValue: Integer);
+    function  GetAutoScroll: Boolean;
     procedure SetAutoScroll(AValue: Boolean);
     function  GetBorderStyle: TBorderStyle;
     procedure SetBgColor(AValue: TColor);
@@ -173,17 +106,8 @@ type
     procedure SetBgMode(AValue: TScrollBgMode);
     procedure SetBorderStyle(AValue: TBorderStyle);
   protected
-    procedure AdjustClientRect(var ARect: TRect); override;
-    procedure AlignControls(AControl: TControl; var ARect: TRect); override;
-    /// 정렬하지 않은 자식이 제 자리·크기를 바꾸면 내용 크기를 맞춘다(배치를 거치지 않는 길).
-    procedure ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl); override;
-    procedure ChildRemoved(AChild: Vcl.Base.Controls.TControl); override;
     procedure DoAfterCreateWnd; override;
-    /// <summary>글쇠나 코드로 포커스가 보이지 않는 칸에 가면 따라가 보인다. 마우스로 누른 칸은 그 자리에 둔다.</summary>
-    procedure FocusedInside(ATarget: Vcl.Base.Controls.TControl); override;
     procedure Loaded; override;
-    /// <summary>자식을 모두 훑어 내용이 어디서 끝나는지 잰다. 자식 하나가 움직였다고 매번 부르지 않는다.</summary>
-    procedure MeasureContent; virtual;
     function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
@@ -239,7 +163,7 @@ type
     ///   가장자리에 딱 붙어, 위·왼쪽에만 여백이 있고 아래·오른쪽에는 없는 모양이 된다.
     ///   종이·캔버스처럼 <b>둘레가 고르게</b> 비어야 하는 내용에서 이 값을 준다.
     /// </remarks>
-    property ContentMargin: Integer read FContentMargin write SetContentMargin default 0;
+    property ContentMargin: Integer read GetContentMargin write SetContentMargin default 0;
     /// <summary>델파이 이름의 막대 — <c>VertScrollBar.Position</c> 은 <c>ScrollTop</c> 이다.</summary>
     property HorzScrollBar: TControlScrollBar read FHorzScrollBar;
     property VertScrollBar: TControlScrollBar read FVertScrollBar;
@@ -263,7 +187,7 @@ type
     ///   <c>VertScrollBar.Range</c>·<c>HorzScrollBar.Range</c> 로 정한 범위만 굴린다.
     /// </summary>
     /// <remarks>델파이는 <c>Range</c> 를 코드로 쓰면 이 값을 끄지만 여기서는 그대로 둔다 — 자식이 닿지 않는 자리에 남지 않게.</remarks>
-    property AutoScroll: Boolean read FAutoScroll write SetAutoScroll default True;
+    property AutoScroll: Boolean read GetAutoScroll write SetAutoScroll default True;
     /// <summary>배경 색·이미지·표시모드 그룹.</summary>
     property Background: TScrollBackground read FBackground;
     /// <summary>
@@ -404,203 +328,40 @@ end;
 
 {$REGION 'TScrollBox'}
 
-constructor TControlScrollBar.Create(ABox: TScrollBox; AVertical: Boolean);
-begin
-  inherited Create;
+type
+  { 두 방향의 한 칸은 상자의 ScrollStep 하나다 }
+  TScrollBoxContent = class(TScrollContent)
+  protected
+    function  GetIncrement: Integer; override;
+    procedure SetIncrement(AValue: Integer); override;
+  end;
 
-  FBox := ABox;
-  FVertical := AVertical;
-  FTracking := True;
-  FHeldVisible := True;
-  FHeldIncrement := 8;
+function TScrollBoxContent.GetIncrement: Integer;
+begin
+  Result := TScrollBox(Owner).ScrollStep;
 end;
 
-procedure TControlScrollBar.Assign(Source: TPersistent);
+procedure TScrollBoxContent.SetIncrement(AValue: Integer);
 begin
-  if Source is TControlScrollBar then
-  begin
-    var LSource := TControlScrollBar(Source);
-
-    Visible := LSource.Visible;
-    Range := LSource.Range;
-    Position := LSource.Position;
-    Increment := LSource.Increment;
-    Margin := LSource.Margin;
-    FTracking := LSource.FTracking;
-    FSmooth := LSource.FSmooth;
-  end
-  else
-  begin
-    inherited Assign(Source);
-  end;
-end;
-
-function TControlScrollBar.GetPosition: Integer;
-begin
-  if not Assigned(FBox) then
-  begin
-    Exit(FHeldPosition);
-  end;
-
-  Result := if FVertical then FBox.ScrollTop else FBox.ScrollLeft;
-end;
-
-procedure TControlScrollBar.SetPosition(AValue: Integer);
-begin
-  if not Assigned(FBox) then
-  begin
-    { 범위 안에서만 — 범위가 0 이면 늘 0 이다(델파이도 굴릴 것이 없으면 0 에 머문다). }
-    FHeldPosition := EnsureRange(AValue, 0, FMinRange);
-    Exit;
-  end;
-
-  if FVertical then
-  begin
-    FBox.ScrollTop := AValue;
-  end
-  else
-  begin
-    FBox.ScrollLeft := AValue;
-  end;
-end;
-
-function TControlScrollBar.GetRange: Integer;
-begin
-  if not Assigned(FBox) then
-  begin
-    Exit(FMinRange);
-  end;
-
-  Result := if FVertical then FBox.ContentHeight else FBox.ContentWidth;
-end;
-
-procedure TControlScrollBar.SetRange(AValue: Integer);
-begin
-  AValue := Max(0, AValue);
-  if FMinRange <> AValue then
-  begin
-    FMinRange := AValue;
-    if not Assigned(FBox) then
-    begin
-      FHeldPosition := Min(FHeldPosition, FMinRange);
-    end
-    else
-    if not (csDestroying in FBox.ComponentState) then
-    begin
-      FBox.UpdateContentSize;
-    end;
-  end;
-end;
-
-function TControlScrollBar.GetVisible: Boolean;
-begin
-  if not Assigned(FBox) then
-  begin
-    Exit(FHeldVisible);
-  end;
-
-  var LShown := FBox.ScrollBarVisible;
-  Result := (LShown = sbvBoth) or (FVertical and (LShown = sbvVertical)) or (not FVertical and (LShown = sbvHorizontal));
-end;
-
-procedure TControlScrollBar.SetVisible(AValue: Boolean);
-begin
-  if not Assigned(FBox) then
-  begin
-    FHeldVisible := AValue;
-    Exit;
-  end;
-
-  if AValue = GetVisible then
-  begin
-    Exit;
-  end;
-
-  var LOtherShown := if FVertical then FBox.HorzScrollBar.Visible else FBox.VertScrollBar.Visible;
-  var LVertical := if FVertical then AValue else LOtherShown;
-  var LHorizontal := if FVertical then LOtherShown else AValue;
-
-  if LVertical and LHorizontal then
-  begin
-    FBox.ScrollBarVisible := sbvBoth;
-  end
-  else
-  if LVertical then
-  begin
-    FBox.ScrollBarVisible := sbvVertical;
-  end
-  else
-  if LHorizontal then
-  begin
-    FBox.ScrollBarVisible := sbvHorizontal;
-  end
-  else
-  begin
-    FBox.ScrollBarVisible := sbvNone;
-  end;
-end;
-
-function TControlScrollBar.GetIncrement: Integer;
-begin
-  if not Assigned(FBox) then
-  begin
-    Exit(FHeldIncrement);
-  end;
-
-  Result := FBox.ScrollStep;
-end;
-
-procedure TControlScrollBar.SetIncrement(AValue: Integer);
-begin
-  if not Assigned(FBox) then
-  begin
-    FHeldIncrement := AValue;
-    Exit;
-  end;
-
-  FBox.ScrollStep := AValue;
-end;
-
-procedure TControlScrollBar.SetMargin(AValue: Integer);
-begin
-  AValue := Max(0, AValue);
-  if FMargin <> AValue then
-  begin
-    FMargin := AValue;
-    if Assigned(FBox) then
-    begin
-      FBox.UpdateContentSize;
-    end;
-  end;
-end;
-
-function TControlScrollBar.IsScrollBarVisible: Boolean;
-begin
-  if not Assigned(FBox) then
-  begin
-    { 값만 든 막대는 화면에 없다 }
-    Exit(False);
-  end;
-
-  Result := GetVisible and (if FVertical then FBox.MaxScrollTop > 0 else FBox.MaxScrollLeft > 0);
+  TScrollBox(Owner).ScrollStep := AValue;
 end;
 
 constructor TScrollBox.Create(AOwner: TComponent);
 begin
   inherited;
 
-  FHorzScrollBar := TControlScrollBar.Create(Self, False);
-  FVertScrollBar := TControlScrollBar.Create(Self, True);
+  FContent := TScrollBoxContent.Create(Self, ScrollBars);
+  FHorzScrollBar := TControlScrollBar.Create(FContent, False);
+  FVertScrollBar := TControlScrollBar.Create(FContent, True);
+  FContent.Attach(FHorzScrollBar, FVertScrollBar);
+  ContentScroll := FContent;
 
   { windowed 자식을 담는다 — csAcceptsControls 는 WS_EX_CONTROLPARENT 를 좌우한다
     (WS_CLIPCHILDREN 은 베이스 CreateParams 가 무조건 부여). }
   ControlStyle := ControlStyle + [csAcceptsControls];
 
-  FAutoScroll := True;
   FBgColor := clNone;
   FBgMode := sbmNone;
-  FLastOffsetX := 0;
-  FLastOffsetY := 0;
 
   { 배경 그룹 서브객체 — F* 필드 초기화 뒤 생성(값은 박스 필드에 위임). }
   FBackground := TScrollBackground.Create(Self);
@@ -621,6 +382,8 @@ end;
 
 destructor TScrollBox.Destroy;
 begin
+  ContentScroll := nil;
+  FreeAndNil(FContent);
   FreeAndNil(FBackground);
   FreeAndNil(FHorzScrollBar);
   FreeAndNil(FVertScrollBar);
@@ -696,161 +459,11 @@ begin
   Invalidate;
 end;
 
-procedure TScrollBox.AdjustClientRect(var ARect: TRect);
-begin
-  inherited AdjustClientRect(ARect);
-
-  { 자식 배치 영역을 D2D 스크롤바 폭만큼 축소 — 자식이 바 영역을 덮지 않도록(오버레이 바 가시성 확보) }
-  if HasVScroll then
-  begin
-    Dec(ARect.Right, EffectiveScrollBarWidth);
-  end;
-
-  if HasHScroll then
-  begin
-    Dec(ARect.Bottom, EffectiveScrollBarWidth);
-  end;
-
-  { 주의: <b>배치 원점을 스크롤 위치만큼 올린다.</b> 이것이 없으면 <c>alTop</c> 같은
-    <b>정렬 자식은 스크롤되지 않는다</b> — Scrolled 가 Left/Top 을 밀어 놔도, 그 다음
-    Realign 이 클라이언트 top(=0)으로 <b>도로 붙여</b> 버린다. 그래서 스크롤바는 움직이는데
-    내용은 제자리이거나 튀는 모양이 된다.
-    정렬 자식은 <b>좌표계가 움직여야</b> 따라온다. 이렇게 두면 Realign 이 내는 좌표가
-    Scrolled 가 밀어 놓은 좌표와 <b>같아져서</b>, 둘이 싸우지 않고 콘텐츠 크기 계산
-    (UpdateContentSize 의 Inc(..., ScrollTop))도 정렬/비정렬 자식에 똑같이 성립한다.
-    오프셋 0 이면 아무 변화가 없다 — 스크롤하지 않는 화면에는 영향이 없다. }
-  OffsetRect(ARect, -ScrollLeft, -ScrollTop);
-end;
-
-procedure TScrollBox.AlignControls(AControl: TControl; var ARect: TRect);
-begin
-  inherited;
-
-  UpdateContentSize;
-end;
-
-function TScrollBox.CountsAsContent(AChild: Vcl.Base.Controls.TControl): Boolean;
-begin
-  { 스트립은 콘텐츠가 아니다. 포함시키면 오른쪽/아래 끝에 붙어 있는 스트립이 콘텐츠 크기를 매번 키워 스크롤 범위가
-    계속 늘어난다. 감춘 자식도 자리를 차지하지 않는다(델파이와 같다 — 디자이너에서는 보이므로 센다). }
-  Result := not (AChild is TScrollStrip) and (AChild.Visible or (csDesigning in ComponentState));
-end;
-
-function TScrollBox.FollowsChildren: Boolean;
-begin
-  { 배치를 멈춘 동안(DisableAlign, Scrolled 가 자식을 옮기는 동안)은 EnableAlign 이 부르는 배치가 한 번에 잰다.
-    폼을 읽는 동안은 Loaded 가 잰다. }
-  Result := (ComponentState * [csLoading, csDestroying] = []) and not FUpdatingContent and not AlignDisabled and
-    HandleAllocated;
-end;
-
-procedure TScrollBox.ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl);
-begin
-  inherited;
-
-  if not FollowsChildren or not CountsAsContent(AChild) then
-  begin
-    Exit;
-  end;
-
-  { 자식이 수백 개일 때 하나 움직일 때마다 모두 훑지 않는다: 끝을 정하던 자식이 물러났을 때만 다시 잰다. }
-  var LRight := Round(AChild.Left + AChild.Width) + FLastOffsetX;
-  var LBottom := Round(AChild.Top + AChild.Height) + FLastOffsetY;
-  if ((AChild = FRightmost) and (LRight < FExtent.cx)) or ((AChild = FLowest) and (LBottom < FExtent.cy)) then
-  begin
-    UpdateContentSize;
-    Exit;
-  end;
-
-  if (LRight <= FExtent.cx) and (LBottom <= FExtent.cy) then
-  begin
-    Exit;
-  end;
-
-  if LRight > FExtent.cx then
-  begin
-    FExtent.cx := LRight;
-    FRightmost := AChild;
-  end;
-
-  if LBottom > FExtent.cy then
-  begin
-    FExtent.cy := LBottom;
-    FLowest := AChild;
-  end;
-
-  FUpdatingContent := True;
-  try
-    ApplyExtent;
-  finally
-    FUpdatingContent := False;
-  end;
-end;
-
-procedure TScrollBox.ChildRemoved(AChild: Vcl.Base.Controls.TControl);
-begin
-  inherited;
-
-  if ((AChild = FRightmost) or (AChild = FLowest)) and FollowsChildren then
-  begin
-    UpdateContentSize;
-  end;
-end;
-
 procedure TScrollBox.DoAfterCreateWnd;
 begin
   inherited;
 
   UpdateContentSize;
-end;
-
-procedure TScrollBox.FocusedInside(ATarget: Vcl.Base.Controls.TControl);
-begin
-  inherited;
-
-  if PressedByMouse(ATarget) then
-  begin
-    Exit;
-  end;
-
-  if not HandleAllocated then
-  begin
-    { 내용의 크기를 아직 모른다 }
-    FRevealLater := True;
-    Exit;
-  end;
-
-  FRevealLater := False;
-  RevealInside(ATarget);
-end;
-
-procedure TScrollBox.RevealFocus;
-begin
-  FRevealLater := False;
-
-  var LWindow := WindowControl;
-  if not Assigned(LWindow) or not Assigned(LWindow.FocusedControl) then
-  begin
-    Exit;
-  end;
-
-  { 안에 있는 칸인가 }
-  var LTarget := LWindow.FocusedControl;
-  var LAround := LTarget;
-  while Assigned(LAround) and (LAround <> Self) do
-  begin
-    LAround := LAround.Parent;
-  end;
-
-  { 이 상자가 굴러 칸의 자리가 바뀌었으니 바깥 상자들도 다시 본다 }
-  while Assigned(LAround) do
-  begin
-    if LAround is TScrollBox then
-    begin
-      TScrollBox(LAround).FocusedInside(LTarget);
-    end;
-    LAround := LAround.Parent;
-  end;
 end;
 
 procedure TScrollBox.Loaded;
@@ -870,213 +483,45 @@ begin
 end;
 
 procedure TScrollBox.Scrolled;
-var
-  LDX: Integer;
-  LDY: Integer;
 begin
-  LDX := FLastOffsetX - ScrollLeft;
-  LDY := FLastOffsetY - ScrollTop;
-  FLastOffsetX := ScrollLeft;
-  FLastOffsetY := ScrollTop;
-
-  if (LDX = 0) and (LDY = 0) then
+  { inherited Create 도중과 소멸 중에는 없다 }
+  if Assigned(FContent) then
   begin
-    Exit;
+    FContent.Shift;
   end;
+end;
 
-  { 콘텐츠가 위로 올라가면 자식 Top 감소(오프셋 변화분을 반전 적용).
-    DisableAlign 로 이동 중 재정렬/재진입을 막는다. }
-  DisableAlign;
-  try
-    for var I := 0 to ControlCount - 1 do
-    begin
-      var LCtrl := Controls[I];
-      { 스크롤바 스트립은 뷰포트에 고정된 크롬이다 — 콘텐츠와 함께 움직이면 안 된다. }
-      if LCtrl is TScrollStrip then
-      begin
-        Continue;
-      end;
-
-      LCtrl.SetBounds(LCtrl.Left + LDX, LCtrl.Top + LDY, LCtrl.Width, LCtrl.Height);
-    end;
-  finally
-    EnableAlign;
-  end;
+function TScrollBox.GetContentMargin: Integer;
+begin
+  Result := FContent.ContentMargin;
 end;
 
 procedure TScrollBox.SetContentMargin(AValue: Integer);
 begin
-  if AValue < 0 then
-  begin
-    AValue := 0;
-  end;
+  FContent.ContentMargin := AValue;
+end;
 
-  if FContentMargin = AValue then
-  begin
-    Exit;
-  end;
-
-  FContentMargin := AValue;
-  UpdateContentSize;
+function TScrollBox.GetAutoScroll: Boolean;
+begin
+  Result := FContent.AutoScroll;
 end;
 
 procedure TScrollBox.SetAutoScroll(AValue: Boolean);
 begin
-  if FAutoScroll <> AValue then
-  begin
-    FAutoScroll := AValue;
-    UpdateContentSize;
-  end;
+  FContent.AutoScroll := AValue;
 end;
 
 procedure TScrollBox.ScrollInView(AControl: Vcl.Base.Controls.TControl);
-
-  { 한 방향으로 굴릴 만큼 }
-  function Delta(AStart, AEnd, AView: Integer): Integer;
-  begin
-    Result := if AStart < 0 then AStart else Min(AStart, Max(0, AEnd - AView));
-  end;
-
 begin
-  if not Assigned(AControl) or (AControl = Self) then
-  begin
-    Exit;
-  end;
-
-  { 막 놓은 자식까지 재고, 위치를 그 범위에 맞춘다 }
-  UpdateContentSize;
-
-  var LLeft := AControl.Left;
-  var LTop := AControl.Top;
-  var LHolder := AControl.Parent;
-  while Assigned(LHolder) and (LHolder <> Self) do
-  begin
-    LLeft := LLeft + LHolder.Left;
-    LTop := LTop + LHolder.Top;
-    LHolder := LHolder.Parent;
-  end;
-
-  if not Assigned(LHolder) then
-  begin
-    Exit;
-  end;
-
-  var LViewWidth := ClientWidth - (if HasVScroll then EffectiveScrollBarWidth else 0);
-  var LViewHeight := ClientHeight - (if HasHScroll then EffectiveScrollBarWidth else 0);
-  ScrollTop := ScrollTop + Delta(Floor(LTop) - FVertScrollBar.FMargin,
-    Ceil(LTop + AControl.Height) + FVertScrollBar.FMargin, LViewHeight);
-  ScrollLeft := ScrollLeft + Delta(Floor(LLeft) - FHorzScrollBar.FMargin,
-    Ceil(LLeft + AControl.Width) + FHorzScrollBar.FMargin, LViewWidth);
-end;
-
-procedure TScrollBox.MeasureContent;
-begin
-  FExtent := Default(TSize);
-  FRightmost := nil;
-  FLowest := nil;
-
-  for var I := 0 to ControlCount - 1 do
-  begin
-    var LCtrl: Vcl.Base.Controls.TControl := Controls[I];
-    if not CountsAsContent(LCtrl) then
-    begin
-      Continue;
-    end;
-
-    { 자식은 스크롤 오프셋만큼 이동돼 있으므로 오프셋 0 의 자리로 되돌려 잰다.
-      주의: 설계 계약: 자식의 자리는 델파이처럼 <b>지금 보이는 창 좌표</b>다 — 스크롤된 상태에서 자식을 (0, 0) 에 놓으면
-      내용의 맨 위가 아니라 지금 보이는 자리의 맨 위에 놓인다. 맨 위에 두려면 -ScrollTop 을 준다. }
-    var LRight := Round(LCtrl.Left + LCtrl.Width) + FLastOffsetX;
-    var LBottom := Round(LCtrl.Top + LCtrl.Height) + FLastOffsetY;
-
-    if LRight > FExtent.cx then
-    begin
-      FExtent.cx := LRight;
-      FRightmost := LCtrl;
-    end;
-
-    if LBottom > FExtent.cy then
-    begin
-      FExtent.cy := LBottom;
-      FLowest := LCtrl;
-    end;
-  end;
+  FContent.ScrollInView(AControl);
 end;
 
 procedure TScrollBox.UpdateContentSize;
 begin
-  if FUpdatingContent then
+  if Assigned(FContent) then
   begin
-    Exit;
+    FContent.Update;
   end;
-
-  if not HandleAllocated or (csDestroying in ComponentState) then
-  begin
-    Exit;
-  end;
-
-  FUpdatingContent := True;
-  try
-    { 뷰포트가 커지면 베이스가 오프셋만 말없이 당겨 놓았을 수 있다 — 자식을 그 자리로 먼저 옮기고 잰다. }
-    Scrolled;
-    MeasureContent;
-    ApplyExtent;
-  finally
-    FUpdatingContent := False;
-  end;
-
-  if FRevealLater then
-  begin
-    RevealFocus;
-  end;
-end;
-
-procedure TScrollBox.ApplyExtent;
-begin
-  var LContentW := FExtent.cx;
-  var LContentH := FExtent.cy;
-
-  { 주의: 자식 <b>바깥</b>으로 두를 여백. 콘텐츠 크기는 자식의 오른쪽·아래 끝에서 끝나므로,
-    끝까지 스크롤하면 자식이 창 가장자리에 딱 붙는다 — 종이처럼 둘레 여백이 있어야
-    하는 내용에서는 위·왼쪽에만 여백이 있고 아래·오른쪽에는 없는 모양이 된다. }
-  if Assigned(FRightmost) or Assigned(FLowest) then
-  begin
-    var LMargin := MulDiv(FContentMargin, CurrentPPI, 96);
-    Inc(LContentW, LMargin);
-    Inc(LContentH, LMargin);
-
-    if Assigned(FHorzScrollBar) and Assigned(FVertScrollBar) then
-    begin
-      Inc(LContentW, FHorzScrollBar.FMargin);
-      Inc(LContentH, FVertScrollBar.FMargin);
-    end;
-  end;
-
-  if not FAutoScroll then
-  begin
-    { 범위는 앱이 정한다(아래의 Range) }
-    LContentW := 0;
-    LContentH := 0;
-  end;
-
-  { 콘텐츠가 뷰포트보다 작으면 클라이언트 크기로 — 스크롤바 숨김 }
-  LContentW := Max(LContentW, ClientWidth);
-  LContentH := Max(LContentH, ClientHeight);
-
-  { 델파이 이름으로 정한 범위(VertScrollBar.Range)는 내용의 최소 크기다 }
-  if Assigned(FHorzScrollBar) and Assigned(FVertScrollBar) then
-  begin
-    LContentW := Max(LContentW, FHorzScrollBar.FMinRange);
-    LContentH := Max(LContentH, FVertScrollBar.FMinRange);
-  end;
-
-  SetContentSize(LContentW, LContentH);
-
-  { 콘텐츠 축소/리사이즈로 베이스가 스크롤 오프셋을 클램프했을 수 있다. Scrolled 를 호출해
-    자식 위치와 FLastOffsetX/Y 를 클램프된 오프셋에 재조정한다(다음 스크롤 시 델타 어긋나 자식이
-    튀는 것을 방지). 오프셋 변화가 없으면 Scrolled 는 즉시 Exit. }
-  Scrolled;
-  Invalidate;
 end;
 
 procedure TScrollBox.DrawBackgroundImage;
