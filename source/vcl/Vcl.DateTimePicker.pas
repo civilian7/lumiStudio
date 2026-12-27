@@ -107,6 +107,7 @@ type
     FDateMode:    TDTDateMode;
     FAllowEmpty:  Boolean;
     FFocusedSeg:  Integer;
+    FAutoTab:     Boolean;
     FFormat:      string;
     { 검증 — 사유가 있으면 테두리를 status.danger 로 그리고 힌트로 보인다. }
     FErrorText:   string;
@@ -194,6 +195,16 @@ type
     procedure TypeDigit(ACh: Char);
     { 친 숫자가 지금 칸에 설 수 있는 값인가. 연도는 자리를 다 채워야 한다 — 「20」 은 20년이 아니라 치다 만 것이다. }
     function  IsTypedValue(AValue, ADigits: Integer): Boolean;
+    { 지금 치는 것이 줄여 친 날짜일 수 있는가 — KeyEntry 를 켠 폼에서, 네 자리 연도로 시작하는 날짜의 연도 칸 }
+    function  TakesShortDate: Boolean;
+    function  SegOf(AKind: TDtSegmentKind): Integer;
+    { 달과 날만, 또는 날만 바꾼다. 없는 날이면 소리를 내고 False }
+    function  ApplyShort(AYear, AMonth, ADay, ANextSeg: Integer): Boolean;
+    { 비었으면 오늘 }
+    function  DateToStepFrom: TDate;
+    procedure SetToday;
+    { 연도 칸에 네 자리를 다 쳤다. True: 월일이거나 연월이라 여기서 끝났다 }
+    function  TakeFourDigits: Boolean;
     procedure CMSCUIAExpand(var AMessage: TMessage); message CM_SCUIA_EXPAND;
   protected
     /// <summary>다음 숫자를 기다리던 숫자를 값으로 확정한다. 칸을 떠나는 길은 모두 이것을 먼저 부른다.</summary>
@@ -397,6 +408,8 @@ type
     ///     한 화면에 입력 칸이 많아 Tab 을 여러 번 눌러야 하는 폼에서는 끄는 편이 낫습니다.
     /// </remarks>
     property TabMovesSegments: Boolean read FTabMovesSegments write FTabMovesSegments default True;
+    /// <summary>마지막 조각까지 다 치면 Enter 없이 다음 입력 칸으로 간다. 기본은 False.</summary>
+    property AutoTab: Boolean read FAutoTab write FAutoTab default False;
     /// <summary>읽기 전용. True이면 키보드/마우스 편집 불가.</summary>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
     /// <summary>True 면 Delete 키로 값을 비울 수 있다.</summary>
@@ -435,6 +448,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.Forms,          { UsesKeyEntry }
   System.Math,
   Vcl.ButtonRender,   { DrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }
   Vcl.Style,          { PickFloat — 테두리 두께 해석(FrameInset) }
@@ -1398,6 +1412,105 @@ begin
   Result := (AValue >= LSeg.Min) and (AValue <= LMax);
 end;
 
+function TDateTimePicker.SegOf(AKind: TDtSegmentKind): Integer;
+begin
+  for var I := 0 to FSegments.Count - 1 do
+  begin
+    if FSegments[I].Kind = AKind then
+    begin
+      Exit(I);
+    end;
+  end;
+
+  Result := -1;
+end;
+
+function TDateTimePicker.TakesShortDate: Boolean;
+begin
+  Result := (FFocusedSeg >= 0) and (FFocusedSeg < FSegments.Count) and (FFocusedSeg = FirstEditableSeg) and
+    (FSegments[FFocusedSeg].Kind = skYear) and (FSegments[FFocusedSeg].Width = 4) and
+    (SegOf(skMonth) >= 0) and (SegOf(skDay) >= 0) and UsesKeyEntry(Self);
+end;
+
+function TDateTimePicker.DateToStepFrom: TDate;
+begin
+  Result := if FIsEmpty then System.SysUtils.Date else System.DateUtils.DateOf(FDateTime);
+end;
+
+function TDateTimePicker.ApplyShort(AYear, AMonth, ADay, ANextSeg: Integer): Boolean;
+begin
+  DropTyped;
+
+  var LDate: TDateTime;
+  Result := System.SysUtils.TryEncodeDate(AYear, AMonth, ADay, LDate);
+  if not Result then
+  begin
+    MessageBeep(MB_ICONWARNING);
+
+    Exit;
+  end;
+
+  if FIsEmpty or (System.DateUtils.DateOf(FDateTime) <> LDate) then
+  begin
+    ApplyDateTime(LDate + System.DateUtils.TimeOf(FDateTime), True);
+    { 범위(MinDate·MaxDate) 때문에 다른 날이 되었으면 친 대로가 아니다 }
+    Result := System.DateUtils.DateOf(FDateTime) = LDate;
+  end;
+
+  FFocusedSeg := ANextSeg;
+  Invalidate;
+end;
+
+function TDateTimePicker.TakeFourDigits: Boolean;
+const
+  { 그 뒤의 해는 치다 만 여섯 자리 날짜로 본다 }
+  LAST_YEAR = 2100;
+  { 두 자리 연도가 이만큼 앞까지면 2000년대, 더 앞이면 1900년대(생년월일)다 }
+  YEARS_AHEAD = 20;
+begin
+  var LHigh := System.SysUtils.StrToInt(Copy(FTypeBuf, 1, 2));
+  var LLow := System.SysUtils.StrToInt(Copy(FTypeBuf, 3, 2));
+
+  { 0315 — 13세기까지의 해를 치는 일은 없으니 3월 15일이다 }
+  if LHigh <= 12 then
+  begin
+    if ApplyShort(System.DateUtils.YearOf(DateToStepFrom), LHigh, LLow, SegOf(skDay)) and FAutoTab and
+      (NextEditableSeg(FFocusedSeg) = FFocusedSeg) then
+    begin
+      LeaveFull;
+    end;
+
+    Exit(True);
+  end;
+
+  { 2603.. — 26년 3월. 이어서 날을 친다 }
+  Result := (LHigh * 100 + LLow > LAST_YEAR) and (LLow >= 1) and (LLow <= 12);
+  if Result then
+  begin
+    var LYear := 2000 + LHigh;
+    if LYear > System.DateUtils.YearOf(System.SysUtils.Date) + YEARS_AHEAD then
+    begin
+      Dec(LYear, 100);
+    end;
+
+    ApplyShort(LYear, LLow, System.Math.Min(System.DateUtils.DayOf(DateToStepFrom),
+      System.DateUtils.DaysInAMonth(LYear, LLow)), SegOf(skDay));
+  end;
+end;
+
+procedure TDateTimePicker.SetToday;
+begin
+  DropTyped;
+  if FKind = dtkTime then
+  begin
+    ApplyDateTime(System.DateUtils.DateOf(FDateTime) + System.DateUtils.TimeOf(System.SysUtils.Now), True);
+
+    Exit;
+  end;
+
+  ApplyDateTime(System.SysUtils.Date + System.DateUtils.TimeOf(FDateTime), True);
+end;
+
 procedure TDateTimePicker.DropTyped;
 begin
   if FTypeBuf <> '' then
@@ -1417,6 +1530,15 @@ begin
 
   var LDigits := Length(FTypeBuf);
   var LTyped := System.SysUtils.StrToInt(FTypeBuf);
+
+  { 5 — 보이는 달의 5일 }
+  if (LDigits <= 2) and not (csDestroying in ComponentState) and CanEditFields and TakesShortDate then
+  begin
+    var LFrom := DateToStepFrom;
+
+    Exit(ApplyShort(System.DateUtils.YearOf(LFrom), System.DateUtils.MonthOf(LFrom), LTyped, SegOf(skDay)));
+  end;
+
   DropTyped;
 
   if (csDestroying in ComponentState) or not CanEditFields or (FFocusedSeg < 0) or
@@ -1511,6 +1633,11 @@ begin
   // 확정 조건: 다음 자릿수 입력 시 Max 초과 OR 자릿수 꽉 참
   var LNeedCommit := (LN * 10 > LSeg.Max) or (Length(FTypeBuf) >= LSeg.Width);
 
+  if LNeedCommit and (Length(FTypeBuf) = 4) and TakesShortDate and TakeFourDigits then
+  begin
+    Exit;
+  end;
+
   if LNeedCommit then
   begin
     { 주의: 없는 값(13월, 2월 30일)을 가까운 값으로 바꾸지 않는다 — 잘못 친 날짜가 멀쩡한 다른 날짜로 남는다.
@@ -1532,6 +1659,11 @@ begin
     begin
       FFocusedSeg := LNext;
       Invalidate;
+    end
+    else
+    if FAutoTab then
+    begin
+      LeaveFull;
     end;
   end
   else
@@ -1743,6 +1875,15 @@ begin
     Exit;
   end;
 
+  { Ctrl+; 오늘 — 엑셀의 키. 입력기가 한글이어도 된다 }
+  if (Key = VK_OEM_1) and (Shift * [ssShift, ssCtrl, ssAlt] = [ssCtrl]) and CanEditFields and UsesKeyEntry(Self) then
+  begin
+    SetToday;
+    Key := 0;
+
+    Exit;
+  end;
+
   // Delete — 값을 비운다(AllowEmpty 일 때만. 입력 중인 숫자가 있으면 그것부터 버린다). 체크 상자가 있으면 그것을 끈다.
   if (Key = VK_DELETE) and FAllowEmpty and CanEditFields and (FTypeBuf = '') then
   begin
@@ -1868,6 +2009,71 @@ begin
   begin
     TypeDigit(Key);
     Key := #0;
+
+    Exit;
+  end;
+
+  if (FFocusedSeg = CHECKBOX_STOP) or not UsesKeyEntry(Self) then
+  begin
+    Exit;
+  end;
+
+  { 치던 숫자 뒤의 구분 글자 — 3-15, 3/15, 3.15 }
+  if (FTypeBuf <> '') and CharInSet(Key, ['-', '/', '.']) then
+  begin
+    Key := #0;
+    if TakesShortDate and (Length(FTypeBuf) <= 2) then
+    begin
+      var LFrom := DateToStepFrom;
+      var LMonth := System.SysUtils.StrToInt(FTypeBuf);
+      if (LMonth < 1) or (LMonth > 12) then
+      begin
+        DropTyped;
+        MessageBeep(MB_ICONWARNING);
+
+        Exit;
+      end;
+
+      ApplyShort(System.DateUtils.YearOf(LFrom), LMonth, System.Math.Min(System.DateUtils.DayOf(LFrom),
+        System.DateUtils.DaysInAMonth(System.DateUtils.YearOf(LFrom), LMonth)), SegOf(skDay));
+    end
+    else
+    if FinishTyping then
+    begin
+      FFocusedSeg := NextEditableSeg(FFocusedSeg);
+      Invalidate;
+    end;
+
+    Exit;
+  end;
+
+  { + 다음 날, - 앞 날 }
+  if CharInSet(Key, ['+', '-']) and (SegOf(skDay) >= 0) then
+  begin
+    var LStep := if Key = '+' then 1 else -1;
+    Key := #0;
+    if not FinishTyping then
+    begin
+      Exit;
+    end;
+
+    if FIsEmpty then
+    begin
+      SetToday;
+    end
+    else
+    begin
+      ApplyDateTime(System.DateUtils.IncDay(FDateTime, LStep), True);
+    end;
+
+    Exit;
+  end;
+
+  { 오늘 — 펼친 달력의 T 와 같다 }
+  if CharInSet(Key, ['t', 'T']) then
+  begin
+    Key := #0;
+    SetToday;
   end;
 end;
 

@@ -128,6 +128,41 @@ With `KeyEntry` a form is filled in without the mouse. Turn it on for the whole 
 - Tab in the last cell of a grid goes to the next field, Shift+Tab in the first cell to the field before.
 - The earlier `EnterMovesFocus` is another name for turning `KeyEntry` on and off.
 
+### Dates in a few keys
+
+A date box on a form with `KeyEntry` on takes these, when its format starts with a four-digit year. An empty box counts from today.
+
+| Typed | Gives |
+|---|---|
+| `5` Enter | the 5th of the month shown |
+| `0315`, `3-15` | March 15 of the year shown |
+| `260315` | March 15, 2026. Up to 20 years ahead is 20xx, later than that 19xx. |
+| `+`, `-` | the next day, the day before |
+| `T`, Ctrl+; | today |
+
+A date that does not exist beeps and the value before comes back.
+
+### Finding in a combo box
+
+The list of a combo box you type into is also filtered by Korean initials. One that only picks goes to an item by the letters typed and by the initials. `FindByValue` finds by the stored value (the code) too: type the whole code, leave with Enter or Tab, and the item is picked. An item with that very name comes first, and when two items have the code, the text stays as typed.
+
+### On when full
+
+With `AutoTab` on, a field goes on to the next one without Enter when `MaxLength` is reached, when the mask is filled, or when the last part of a date is typed. It is off at first. Correcting in the middle and pasting do not move on. Leave it off in fields for Korean text and in those read with a scanner that sends Enter.
+
+### The next cell of a grid
+
+A grid's `OnNextCell` comes just before Tab, or the Enter that ends an edit, moves on. Change `ACol` and `ARow` to go elsewhere; -1 leaves the grid for the next field. For Tab it comes only in a grid where Tab moves between cells (`TabNavigatesOut = False`).
+
+```pascal
+procedure TEntryForm.GridNextCell(Sender: TObject; AFromCol, AFromRow: Integer; ABackwards: Boolean;
+  var ACol, ARow: Integer);
+begin
+  if not ABackwards and (ACol = COL_AMOUNT) then
+    ACol := COL_NOTE;                    // the amount is calculated
+end;
+```
+
 ## Keys of your own
 
 Keys that mean something in your program, such as looking up a code or copying the line above, are written once in `Application.FieldKeys` instead of in the `OnKeyDown` of every screen. Those of one form go into its `FieldKeys`, which come first. They work on forms without `KeyEntry` too.

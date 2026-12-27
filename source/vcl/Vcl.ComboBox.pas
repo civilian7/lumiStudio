@@ -227,6 +227,7 @@ type
   TCustomComboBox = class(TDropdownEdit)
   private
     FAutoFilter: Boolean;
+    FFindByValue: Boolean;
     { cbsDropDownList 타입어헤드 — 누른 글자를 모아 두는 버퍼와 마지막 입력 시각.
       일정 시간이 지나면 버퍼를 버려 다음 타이핑이 새 검색이 되게 한다. }
     FTypeAhead: string;
@@ -265,6 +266,14 @@ type
     ///   친 글자를 그대로 둔다.
     /// </summary>
     procedure TakeListByKey;
+    /// <summary>고르기 전용에서 친 글자로 항목을 찾아간다. <paramref name="ADone"/> 이 False 면 입력기가 조합 중인 글자다.</summary>
+    procedure TypeAhead(const ATyped: string; ADone: Boolean);
+    /// <summary>그 항목의 이름(초성으로도)이나, <see cref="FindByValue"/> 면 저장값이 이렇게 시작하는가.</summary>
+    function  ItemStartsWith(AIndex: Integer; const APrefix: string): Boolean;
+    /// <summary>직접 친 글자가 저장값인 항목. 없거나 하나가 아니면 -1.</summary>
+    function  IndexOfTyped: Integer;
+    /// <summary>친 코드를 그 항목으로 바꾼다.</summary>
+    procedure TakeTypedCode;
     /// <summary>내장 목록에서 ESC — 팝업을 닫고 포커스를 돌려준다.</summary>
     procedure ListCancel(ASender: TObject);
     /// <summary>내장 목록의 그리기 요청을 <see cref="DrawComboItem"/> 으로 넘긴다.</summary>
@@ -391,6 +400,7 @@ type
     ///   이걸 하지 않으면 한글이 한 음절 확정될 때까지 목록이 따라오지 않습니다.
     /// </summary>
     procedure DoCompositionChange; override;
+    procedure DoExit; override;
     /// <summary>고르기 전용(<c>cbsDropDownList</c>)이면 편집을 막는다.</summary>
     /// <remarks>
     ///   주의: <c>ReadOnly</c> 를 대신 켜지 않는다 — 그러면 앱이 설정한 <c>ReadOnly</c> 와
@@ -595,6 +605,7 @@ type
     function UndoEdit: Boolean; override;
     /// <summary>목록이 열려 있으면 Enter 처럼 마친다(Alt+글자로 누른 단추). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
+    procedure InsertText(const AStr: string); override;
 
     /// <summary>
     ///   타이핑 시 목록 자동 필터링
@@ -637,6 +648,12 @@ type
     /// <summary>타이핑에 따라 목록을 걸러냅니다. <c>cbsDropDownList</c> 에서는 타이핑이
     ///   없으므로 의미가 없습니다.</summary>
     property AutoFilter: Boolean read FAutoFilter write FAutoFilter default True;
+    /// <summary>항목을 저장값(코드)으로도 찾는다. 기본은 False.</summary>
+    /// <remarks>
+    ///   101 을 치면 저장값이 101 로 시작하는 항목이 목록에 남고, 101 을 다 치고 떠나면 그 항목이 골라진다.
+    ///   저장값이 사람이 모르는 내부 번호인 콤보에서는 켜지 않는다.
+    /// </remarks>
+    property FindByValue: Boolean read FFindByValue write FFindByValue default False;
     /// <summary>
     ///   드롭다운을 <b>여러 칸</b>으로 나눠 그린다 — 한 줄에 하나씩 <b>컬럼 폭</b>(96DPI 논리 px)을
     ///   적는다. 비워 두면(기본) 한 칸으로 그린다.
@@ -706,6 +723,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Hangul,
   System.Math,
   Vcl.InputStyle,
   Vcl.Style,
@@ -1623,15 +1641,65 @@ begin
 end;
 
 procedure TCustomComboBox.KeyPress(var Key: Char);
-const
-  { 이 시간(ms) 이 지나면 모아 둔 글자를 버린다 — 윈도우 탐색기·콤보의 관용값. }
-  TYPEAHEAD_RESET_MS = 1000;
 begin
   { 편집 가능한 스타일은 타이핑이 곧 입력이다 — 건드리지 않는다. }
   if (not PicksOnly) or (Key < ' ') or (Count = 0) then
   begin
     inherited;
 
+    Exit;
+  end;
+
+  TypeAhead(Key, True);
+
+  { 우리가 소비했다 — 편집 칸으로 흘려보내지 않는다. }
+  Key := #0;
+end;
+
+procedure TCustomComboBox.InsertText(const AStr: string);
+begin
+  { 입력기가 마친 한글 — 고르기 전용이면 글자 키와 같다 }
+  if PicksOnly then
+  begin
+    if Focused then
+    begin
+      TypeAhead(AStr, True);
+    end;
+
+    Exit;
+  end;
+
+  inherited;
+end;
+
+function TCustomComboBox.ItemStartsWith(AIndex: Integer; const APrefix: string): Boolean;
+begin
+  var LName := Item[AIndex].Name;
+  if SameText(Copy(LName, 1, Length(APrefix)), APrefix) then
+  begin
+    Exit(True);
+  end;
+
+  if FFindByValue and SameText(Copy(Item[AIndex].Value, 1, Length(APrefix)), APrefix) then
+  begin
+    Exit(True);
+  end;
+
+  { 초성 — ㅎㄱ 은 현금, 조합 중인 혀 도 현금 }
+  Result := ContainsHangul(APrefix) and (Length(LName) >= Length(APrefix));
+  for var I := 1 to Length(APrefix) do
+  begin
+    Result := Result and (HangulCharMatch(UpCase(LName[I]), UpCase(APrefix[I]), I = Length(APrefix)) <> hcmNone);
+  end;
+end;
+
+procedure TCustomComboBox.TypeAhead(const ATyped: string; ADone: Boolean);
+const
+  { 이 시간(ms) 이 지나면 모아 둔 글자를 버린다 — 윈도우 탐색기·콤보의 관용값. }
+  TYPEAHEAD_RESET_MS = 1000;
+begin
+  if ReadOnly or (Count = 0) or (ATyped = '') then
+  begin
     Exit;
   end;
 
@@ -1643,14 +1711,16 @@ begin
 
   FTypeAheadTick := LNow;
 
-  var LPrefix := FTypeAhead + Key;
+  var LPrefix := FTypeAhead + ATyped;
   var LStart := 0;
 
   { 주의: 같은 글자를 거듭 누르면 그 글자로 시작하는 항목을 <b>차례로 돈다</b> — 'ㅅ' 로 시작하는
-    항목이 여럿일 때 첫 항목에만 머물면 나머지에 닿을 방법이 없다(윈도우 콤보와 같은 동작). }
-  if (Length(FTypeAhead) = 1) and SameText(FTypeAhead, string(Key)) then
+    항목이 여럿일 때 첫 항목에만 머물면 나머지에 닿을 방법이 없다(윈도우 콤보와 같은 동작).
+    코드로 찾는 콤보의 숫자는 돌지 않는다 — 11 은 1 이 둘이 아니라 코드 11 이다. }
+  if ADone and (Length(FTypeAhead) = 1) and SameText(FTypeAhead, ATyped) and
+    not (FFindByValue and CharInSet(ATyped[1], ['0'..'9'])) then
   begin
-    LPrefix := string(Key);
+    LPrefix := ATyped;
     LStart := ItemIndex + 1;
   end;
 
@@ -1658,9 +1728,7 @@ begin
   for var I := 0 to Count - 1 do
   begin
     var LIdx := (LStart + I) mod Count;
-    { StartsText(System.StrUtils) 를 쓰지 않고 직접 비교한다 — 이 유닛에 유닛 하나를 더
-      끌어들이지 않기 위해서다(대소문자 무시는 SameText 로 충분하다). }
-    if SameText(Copy(Item[LIdx].Name, 1, Length(LPrefix)), LPrefix) then
+    if GetItemEnabled(LIdx) and ItemStartsWith(LIdx, LPrefix) then
     begin
       LFound := LIdx;
 
@@ -1672,12 +1740,13 @@ begin
     빗나가지 않게 한다. }
   if LFound < 0 then
   begin
-    Key := #0;
-
     Exit;
   end;
 
-  FTypeAhead := LPrefix;
+  if ADone then
+  begin
+    FTypeAhead := LPrefix;
+  end;
 
   { 글자 키로 옮긴 것도 값이 바뀐 것이다 — StepItem 과 같은 규칙으로 알린다(그 주의 참조).
     알리지 않으면 칸에 보이는 값만 바뀌고 앱은 옛 값을 쓴다. }
@@ -1688,14 +1757,82 @@ begin
   finally
     EndUserChange;
   end;
+
+  { 열린 목록의 고른 줄도 따라간다 — 두면 Enter 가 앞의 줄로 되돌린다 }
+  if ListOpen then
+  begin
+    for var LLine := 0 to High(FDropSource) do
+    begin
+      if (FDropSource[LLine] = LFound) and (LLine < FListBox.Items.Count) then
+      begin
+        FListBox.SelectedIndex := LLine;
+      end;
+    end;
+  end;
+
   if LOldText <> Text then
   begin
     NotifyPicked;
     DoConfirm;
   end;
+end;
 
-  { 우리가 소비했다 — 편집 칸으로 흘려보내지 않는다. }
-  Key := #0;
+function TCustomComboBox.IndexOfTyped: Integer;
+begin
+  Result := -1;
+  if not FFindByValue or PicksOnly or not Modified or (Text = '') then
+  begin
+    Exit;
+  end;
+
+  { 코드가 이름이기도 하거나 둘에 있으면 어느 것인지 모른다 — 친 대로 둔다 }
+  for var I := 0 to Count - 1 do
+  begin
+    if SameText(Item[I].Name, Text) then
+    begin
+      Exit(-1);
+    end;
+
+    if SameText(Item[I].Value, Text) and GetItemEnabled(I) then
+    begin
+      if Result >= 0 then
+      begin
+        Exit(-1);
+      end;
+
+      Result := I;
+    end;
+  end;
+end;
+
+procedure TCustomComboBox.TakeTypedCode;
+begin
+  var LIndex := IndexOfTyped;
+  if LIndex < 0 then
+  begin
+    Exit;
+  end;
+
+  BeginUserChange;
+  try
+    ItemIndex := LIndex;
+  finally
+    EndUserChange;
+  end;
+
+  NotifyPicked;
+  DoConfirm;
+end;
+
+procedure TCustomComboBox.DoExit;
+begin
+  { OnExit 가 읽는 값에 들어 있도록 먼저 }
+  if not (csDestroying in ComponentState) then
+  begin
+    TakeTypedCode;
+  end;
+
+  inherited;
 end;
 
 procedure TCustomComboBox.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
@@ -1794,6 +1931,13 @@ end;
 procedure TCustomComboBox.DoCompositionChange;
 begin
   inherited;   { 앱이 지정한 OnCompositionChange 도 살린다 }
+
+  if PicksOnly and Focused and (Composition <> '') then
+  begin
+    TypeAhead(Composition, False);
+
+    Exit;
+  end;
 
   { 조합 중에는 <b>열려 있을 때만</b> 제자리 갱신한다. 조합 도중 팝업을 새로 열면
     모달 루프가 IME 조합 위에 얹혀 조작이 막힌다(B7 과 같은 함정). }
@@ -2262,7 +2406,8 @@ begin
   begin
     if FAutoFilter and FFilterOnShow and (LFilter <> '') then
     begin
-      if not FItems[I].ToLower.Contains(LFilter) then
+      if not FItems[I].ToLower.Contains(LFilter) and not (ContainsHangul(LFilter) and HangulMatch(FItems[I], LFilter)) and
+        not (FFindByValue and Item[I].Value.ToLower.StartsWith(LFilter)) then
       begin
         Continue;
       end;
@@ -2367,6 +2512,7 @@ begin
   else
   begin
     ListCancel(FListBox);
+    TakeTypedCode;
   end;
 end;
 
@@ -2417,6 +2563,7 @@ begin
     LeaveByKey;
   end;
 
+  TakeTypedCode;
   Result := inherited FinishEdit;
 end;
 

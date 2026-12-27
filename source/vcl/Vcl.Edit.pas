@@ -155,6 +155,7 @@ type
     FReadOnly: Boolean;
     FByProgram: Boolean;       { SelText·EM_REPLACESEL 이 바꾸는 중 — 읽기 전용이어도 된다 }
     FMaxLength: Integer;      // 0=무제한
+    FAutoTab: Boolean;
     FPasswordChar: Char;      // #0=일반
 
     { 가상 키보드 }
@@ -231,6 +232,10 @@ type
     ///   override 할 때 <c>inherited</c> 를 반드시 호출해 앱의 핸들러도 살린다.
     /// </remarks>
     procedure DoCompositionChange; virtual;
+    /// <summary>더 칠 자리가 없는가 — <see cref="AutoTab"/> 이 묻는다.</summary>
+    function IsFilled: Boolean; virtual;
+    /// <summary>입력기가 조합하고 있는 글자. 없으면 빈 글.</summary>
+    property Composition: string read FImeComp;
 
     function  GetImeComposing: Boolean;
     function  GetTextWithComposition: string;
@@ -742,6 +747,11 @@ type
     property ReadOnly: Boolean read FReadOnly write SetReadOnly default False;
     /// <summary>입력 가능한 최대 글자 수. 0(기본)이면 제한 없음.</summary>
     property MaxLength: Integer read FMaxLength write FMaxLength default 0;
+    /// <summary>
+    ///   <c>MaxLength</c> 까지(마스크 칸은 틀을 다) 치면 Enter 없이 다음 입력 칸으로 간다. 기본은 False.
+    /// </summary>
+    /// <remarks>숫자와 영문을 친 때만이다. 한글은 마지막 글자가 조합 중인지 끝났는지 알 수 없어 넘어가지 않는다.</remarks>
+    property AutoTab: Boolean read FAutoTab write FAutoTab default False;
     /// <summary>
     ///   비밀번호 가림 문자. <c>#0</c>(기본)이면 가리지 않습니다.
     /// </summary>
@@ -1433,7 +1443,8 @@ end;
 function TCustomEdit.DisplayText: string;
 begin
   var LShown := ShownText;
-  if FImeComp = '' then
+  { 고칠 수 없는 칸에는 조합하는 글자가 들어가지 않는다 }
+  if (FImeComp = '') or IsReadOnly then
   begin
     Result := LShown;
   end
@@ -1445,7 +1456,7 @@ end;
 
 function TCustomEdit.DisplayCaret: Integer;
 begin
-  Result := FCaret + Length(FImeComp);
+  Result := FCaret + (if IsReadOnly then 0 else Length(FImeComp));
 end;
 
 function TCustomEdit.MeasureUpTo(const AStr: string; ACount: Integer): Single;
@@ -2455,8 +2466,14 @@ begin
 
   if Key >= #32 then
   begin
+    var LBefore := FText;
     InsertText(Key);
     Key := #0;
+    if FAutoTab and (FText <> LBefore) and IsFilled then
+    begin
+      LeaveFull;
+    end;
+
     Exit;
   end;
 
@@ -3206,6 +3223,11 @@ begin
   { DisplayText 가 이미 '조합 문자열을 캐럿 위치에 끼운 표시용' 문자열을 만든다 —
     화면과 어긋나지 않도록 같은 것을 쓴다. }
   Result := DisplayText;
+end;
+
+function TCustomEdit.IsFilled: Boolean;
+begin
+  Result := (FMaxLength > 0) and (Length(FText) >= FMaxLength) and (FCaret = Length(FText));
 end;
 
 procedure TCustomEdit.DoCompositionChange;

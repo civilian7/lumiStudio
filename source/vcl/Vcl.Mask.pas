@@ -174,6 +174,7 @@ type
     /// <summary>마스크 모드에서 각 입력 문자를 현재 캐럿 슬롯부터 리터럴 자동 스킵 후
     ///   입력 슬롯에 overwrite 합니다. 마스크 미설정 시 베이스 삽입 동작.</summary>
     procedure InsertText(const AStr: string); override;
+    function  IsFilled: Boolean; override;
 
     /// <summary>마스크 모드에서 캐럿 이전 입력 슬롯을 채움문자로 되돌리고 캐럿을 그 슬롯으로
     ///   이동합니다. 이전 입력 슬롯이 없으면 무동작. 마스크 미설정 시 베이스 Backspace 동작.</summary>
@@ -1481,6 +1482,24 @@ begin
   EnsureCaretVisible;
   DoChange;
   Invalidate;
+end;
+
+function TCustomMaskEdit.IsFilled: Boolean;
+begin
+  { 정규식은 다 친 것 뒤에도 더 올 수 있어 끝을 알 수 없다 }
+  if IsRegexMasked or not IsMasked then
+  begin
+    Exit(inherited);
+  end;
+
+  Result := NextInputSlot(SelStart) < 0;
+  for var I := 0 to High(FMask.Slots) do
+  begin
+    if Result and (FMask.Slots[I].Kind <> mskLiteral) then
+    begin
+      Result := (I < Length(Text)) and (Text[I + 1] <> FMask.Blank);
+    end;
+  end;
 end;
 
 procedure TCustomMaskEdit.InsertText(const AStr: string);

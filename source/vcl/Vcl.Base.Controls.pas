@@ -378,6 +378,9 @@ type
       field that refuses the text raises.
       A control that holds typed text back overrides it (and calls the inherited one); so does one that edits inside. }
     function FinishEdit: Boolean; virtual;
+    { The field is full (its AutoTab): finished, and the focus on to the next one. Stays when there is none, or when what
+      was typed is no value }
+    procedure LeaveFull;
     { The focus is about to leave this control by Tab, Shift+Tab or Alt+letter: what it has open over itself (a list, a
       calculator, a popup it is in) takes what was chosen there, as by Enter, and closes at once.
       False: that was refused, the focus stays. }
@@ -1639,6 +1642,14 @@ function TControl.WantKeys: TWantKeys; begin Result := []; end;
 function TControl.TakesChildKey(AFrom: TControl; AKey: Word; AShift: TShiftState): Boolean; begin Result := False; end;
 function TControl.FinishEdit: Boolean; begin WriteValue; Result := True; end;
 function TControl.LeaveByKey: Boolean; begin Result := True; end;
+
+procedure TControl.LeaveFull;
+begin
+  var Window := WindowControl;
+  if Assigned(Window) and (Window.FocusedControl = Self) and LeaveByKey and FinishEdit and
+    (Window.FocusedControl = Self) then
+    Window.FocusNextEntry(False);
+end;
 function TControl.TakesEntry: Boolean; begin Result := True; end;
 function TControl.SharesStop(AOther: TControl): Boolean; begin Result := False; end;
 function TControl.ArrowsLeave: Boolean; begin Result := False; end;

@@ -653,6 +653,8 @@ type
   /// </remarks>
   TGridFillRangeEvent = procedure(Sender: TObject; const ASource, ATarget: TGridRange;
     AShift: TShiftState) of object;
+  TNextCellEvent = procedure(Sender: TObject; AFromCol, AFromRow: Integer; ABackwards: Boolean;
+    var ACol, ARow: Integer) of object;
   TCanEditEvent = procedure(Sender: TObject; ACol, ARow: Integer; var ACanEdit: Boolean) of object;
   /// <summary>체크 셀을 <b>이 행에서</b> 바꿀 수 있는지 묻는다. False 면 흐리게 그리고 클릭·머리글 전체 선택에서 뺀다.</summary>
   /// <param name="ADataRow"><b>데이터 행</b> 인덱스.</param>
@@ -1859,6 +1861,7 @@ type
     FOnCanCheck: TCanCheckEvent;
     FOnCheckChange: TGridCheckChangeEvent;
     FOnCanEdit: TCanEditEvent;
+    FOnNextCell: TNextCellEvent;
     FOnCellButtonClick: TCellButtonEvent;
     FOnCellClick: TCellClickEvent;
     FOnEdit: TEditEvent;
@@ -3217,8 +3220,12 @@ type
     /// <summary>Tab 이나 Shift+Tab 으로 그리드를 떠난다 — 칸 이동이 끝난 자리, 또는 Ctrl 을 함께 눌렀을 때.</summary>
     /// <returns>떠났으면 True. Ctrl 없이 끝에 닿은 것은 폼의 <c>KeyEntry</c> 가 켜져 있을 때만 떠난다.</returns>
     function  LeaveByTab(AShift: TShiftState): Boolean;
-    /// <summary>Tab 으로 더 갈 칸이 없는가.</summary>
-    function  AtTabEnd(ABackwards: Boolean): Boolean;
+    /// <summary>
+    ///   칸을 마친 키(Tab, 편집 뒤의 Enter)가 갈 칸. 앱의 <see cref="OnNextCell"/> 에 묻는다.
+    /// </summary>
+    /// <returns>False 면 갈 칸이 없다 — 나갈 자리였으면 이미 다음 입력 칸으로 나갔다.</returns>
+    function  NextCellByKey(AKey: Word; AShift: TShiftState; out ACol, ARow: Integer): Boolean;
+    procedure StepByKey(AKey: Word; AShift: TShiftState);
     /// <summary>F4·Alt+↓: 칸을 고치기 시작하고 그 편집기의 목록·달력·팔레트를 펼친다.</summary>
     function  OpenCellByKey: Boolean;
     /// <summary>지금 칸의 편집기가 펼칠 것을 가졌고 칸을 고칠 수 있는가.</summary>
@@ -4188,6 +4195,15 @@ type
     ///   셀 편집을 시작하기 <b>직전</b>에 발생합니다. <c>AAllow := False</c> 로 막을 수 있습니다.
     /// </summary>
     property OnCanEdit: TCanEditEvent read FOnCanEdit write FOnCanEdit;
+    /// <summary>
+    ///   Tab 이나 편집을 마친 Enter 로 다음 칸에 가기 직전. <c>ACol</c>, <c>ARow</c> 에 갈 칸이 들어 있고 바꿀 수 있다 —
+    ///   자동으로 계산되는 칸을 건너뛰거나, 마지막 열에서 다음 줄의 코드 칸으로 보낸다.
+    /// </summary>
+    /// <remarks>
+    ///   줄 번호는 <c>Row</c> 와 같은 <b>화면 줄</b>이다. 갈 칸이 없으면 -1 이 온다. -1 을 넣으면 그리드를 떠나 다음
+    ///   입력 칸으로 간다. 방향키와 마우스로 옮길 때는 나지 않는다.
+    /// </remarks>
+    property OnNextCell: TNextCellEvent read FOnNextCell write FOnNextCell;
     /// <summary>
     ///   체크 셀을 <b>이 행에서</b> 바꿀 수 있는지 묻습니다. False 로 두면 흐리게 그리고,
     ///   클릭해도 바뀌지 않으며, 머리글 전체 선택에서도 빠집니다.
@@ -10850,30 +10866,7 @@ begin
         Exit;
       end;
 
-      { 설정에 따른 커서 이동 }
-      case GridEditEnterAction of
-        eaRight:
-        begin
-          var LNextCol := DisplayedColFrom(FCol, 1);
-          if LNextCol >= 0 then
-          begin
-            SetCol(LNextCol);
-          end
-          else
-          if FRow < GetRowCount - 1 then
-          begin
-            SetCol(Max(0, DisplayedColFrom(-1, 1)));
-            SetRow(FRow + 1);
-          end;
-        end;
-
-        eaDown:
-        begin
-          if FRow < GetRowCount - 1 then
-            SetRow(FRow + 1);
-        end;
-      end;
-
+      StepByKey(VK_RETURN, Shift);
       Key := 0;
     end;
 
@@ -10945,36 +10938,7 @@ begin
         Exit;
       end;
 
-      if ssShift in Shift then
-      begin
-        var LPrevCol := DisplayedColFrom(FCol, -1);
-        if LPrevCol >= 0 then
-        begin
-          SetCol(LPrevCol);
-        end
-        else
-        begin
-          LeaveByTab(Shift);
-        end;
-      end
-      else
-      begin
-        var LNextCol := DisplayedColFrom(FCol, 1);
-        if LNextCol >= 0 then
-        begin
-          SetCol(LNextCol);
-        end
-        else
-        if FRow < GetRowCount - 1 then
-        begin
-          SetCol(Max(0, DisplayedColFrom(-1, 1)));
-          SetRow(FRow + 1);
-        end
-        else
-        begin
-          LeaveByTab(Shift);
-        end;
-      end;
+      StepByKey(VK_TAB, Shift);
       Key := 0;
     end;
   end;
@@ -17708,44 +17672,21 @@ begin
         { Tab을 다이얼로그 시스템에 전달하여 다음 컨트롤로 이동 }
       end
       else
-      if (LCtrl or AtTabEnd(LShift)) and LeaveByTab(Shift) then
+      if LCtrl or (FSelectionMode = smRow) then
       begin
+        { 행을 고르는 그리드에는 옆 칸이 없다 }
+        LeaveByTab(Shift);
         Key := 0;
 
         Exit;
       end
       else
       begin
-        if FSelectionMode <> smRow then
-        begin
-          if LShift then
-          begin
-            var LPrevCol := DisplayedColFrom(FCol, -1);
-            if LPrevCol >= 0 then
-            begin
-              LNewCol := LPrevCol;
-            end;
-          end
-          else
-          begin
-            var LNextCol := DisplayedColFrom(FCol, 1);
-            if LNextCol >= 0 then
-            begin
-              LNewCol := LNextCol;
-            end
-            else
-            if FRow < LRowCount - 1 then
-            begin
-              var LFirstCol := DisplayedColFrom(-1, 1);
-              if LFirstCol >= 0 then
-              begin
-                LNewCol := LFirstCol;
-              end;
-              LNewRow := FRow + 1;
-            end;
-          end;
-        end;
         Key := 0;
+        if not NextCellByKey(VK_TAB, Shift, LNewCol, LNewRow) then
+        begin
+          Exit;
+        end;
       end;
     end;
   end;
@@ -17917,16 +17858,79 @@ begin
   end;
 end;
 
-function TCustomGrid.AtTabEnd(ABackwards: Boolean): Boolean;
+function TCustomGrid.NextCellByKey(AKey: Word; AShift: TShiftState; out ACol, ARow: Integer): Boolean;
 begin
-  if FSelectionMode = smRow then
+  ACol := -1;
+  ARow := -1;
+  var LBackwards := (AKey = VK_TAB) and (ssShift in AShift);
+  var LAction := if AKey = VK_TAB then eaRight else GridEditEnterAction;
+  if LBackwards then
   begin
-    Exit(True);
+    { Shift+Tab 은 줄의 첫 칸에서 앞 줄로 넘어가지 않는다 }
+    ACol := DisplayedColFrom(FCol, -1);
+    ARow := FRow;
+  end
+  else
+  case LAction of
+    eaRight:
+    begin
+      ACol := DisplayedColFrom(FCol, 1);
+      ARow := FRow;
+      if (ACol < 0) and (FRow < GetRowCount - 1) then
+      begin
+        ACol := Max(0, DisplayedColFrom(-1, 1));
+        ARow := FRow + 1;
+      end;
+    end;
+
+    eaDown:
+      if FRow < GetRowCount - 1 then
+      begin
+        ACol := FCol;
+        ARow := FRow + 1;
+      end;
+  else
+    ACol := FCol;
+    ARow := FRow;
   end;
 
-  { Shift+Tab 은 줄의 첫 칸에서 앞 줄로 넘어가지 않는다 }
-  Result := if ABackwards then DisplayedColFrom(FCol, -1) < 0
-    else (DisplayedColFrom(FCol, 1) < 0) and (FRow >= GetRowCount - 1);
+  var LHadNext := ACol >= 0;
+  if not LHadNext then
+  begin
+    ARow := -1;
+  end;
+
+  if Assigned(FOnNextCell) then
+  begin
+    FOnNextCell(Self, FCol, FRow, LBackwards, ACol, ARow);
+  end;
+
+  Result := (ACol >= 0) and (ACol < FColumns.Count) and (ARow >= 0) and (ARow < GetRowCount);
+  if Result then
+  begin
+    Exit;
+  end;
+
+  { 앱이 갈 칸을 없앴으면 다음 입력 칸으로 나간다. 원래 없었으면 Tab 만 나간다 }
+  if LHadNext then
+  begin
+    LeaveByTab(AShift + [ssCtrl]);
+  end
+  else
+  if AKey = VK_TAB then
+  begin
+    LeaveByTab(AShift);
+  end;
+end;
+
+procedure TCustomGrid.StepByKey(AKey: Word; AShift: TShiftState);
+begin
+  var LCol, LRow: Integer;
+  if NextCellByKey(AKey, AShift, LCol, LRow) then
+  begin
+    SetCol(LCol);
+    SetRow(LRow);
+  end;
 end;
 
 function TCustomGrid.LeaveByTab(AShift: TShiftState): Boolean;
