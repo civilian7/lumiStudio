@@ -270,7 +270,6 @@ type
     FOnShow: TNotifyEvent;
     FTabVisible: Boolean;
 
-    procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure SetColorTag(AValue: TColor);
     procedure SetTabColor(AValue: TColor);
     procedure SetIconName(const AValue: string);
@@ -281,6 +280,8 @@ type
   protected
     FFilePath: string;
     FModified: Boolean;
+    procedure ColorApplied; override;
+    procedure CaptionChanged; override;
 
     procedure AdjustClientRect(var ARect: TRect); override;
     /// <summary>주의: 자식이 둥근 모서리 바깥을 메울 때 묻는 색입니다. <c>Paint</c> 와 같은
@@ -299,7 +300,6 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     function  IsDefaultColor(AValue: TColor): Boolean; override;
     function  ChosenColor(out AColor: TColor): Boolean; override;
-    procedure CMColorChanged(var AMessage: TMessage); message CM_COLORCHANGED;
     function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
@@ -995,7 +995,7 @@ type
     procedure AdjustClientRect(var Rect: TRect); override;
     function CreateTabSheet: TPageTabSheet; virtual;
     function  IsDefaultColor(AValue: TColor): Boolean; override;
-    procedure CMColorChanged(var AMessage: TMessage); message CM_COLORCHANGED;
+    procedure ColorApplied; override;
     function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
@@ -2078,7 +2078,7 @@ begin
   inherited;
 end;
 
-procedure TPageTabSheet.CMTextChanged(var AMsg: TMessage);
+procedure TPageTabSheet.CaptionChanged;
 begin
   inherited;
 
@@ -2239,7 +2239,7 @@ begin
   Result := inherited ChosenColor(AColor) or (Assigned(FPageControl) and FPageControl.ChosenColor(AColor));
 end;
 
-procedure TPageTabSheet.CMColorChanged(var AMessage: TMessage);
+procedure TPageTabSheet.ColorApplied;
 begin
   inherited;
 
@@ -7175,7 +7175,7 @@ begin
   Result := inherited IsDefaultColor(AValue) or (AValue = Theme('bg'));
 end;
 
-procedure TPageControl.CMColorChanged(var AMessage: TMessage);
+procedure TPageControl.ColorApplied;
 begin
   inherited;
 

@@ -255,12 +255,12 @@ type
     procedure PaintTexts;
     procedure ReadMaximumIsZero(AReader: TReader);
     procedure WriteMaximumIsZero(AWriter: TWriter);
-    procedure CMFontChanged(var AMessage: TMessage); message CM_FONTCHANGED;
     function  IsRangesStored: Boolean;
     function  IsMaximumStored: Boolean;
     function  IsTickLabelFormatStored: Boolean;
     function  IsValueFormatStored: Boolean;
   protected
+    procedure MetricsChanged; override;
     procedure Resize; override;
     function  UsesStyleFont: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
@@ -690,7 +690,7 @@ begin
   AWriter.WriteBoolean(True);
 end;
 
-procedure TGauge.CMFontChanged(var AMessage: TMessage);
+procedure TGauge.MetricsChanged;
 begin
   inherited;
 

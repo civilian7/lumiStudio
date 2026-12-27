@@ -396,7 +396,6 @@ type
     FTitleStyle: TGroupTitleStyle;
 
     procedure BorderChanged(ASender: TObject);
-    procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure RecalcCaptionHeight;
     procedure SetBorder(const AValue: TBorder);
@@ -416,6 +415,7 @@ type
     /// <summary>현재 상태를 공통 렌더러 파라미터로 옮긴다(색은 호출측이 덮어쓴다).</summary>
     function  TitleParams: TGroupTitleParams;
   protected
+    procedure MetricsChanged; override;
     procedure AdjustClientRect(var Rect: TRect); override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     /// <summary>주의: <b>자식이 둥근 모서리 바깥을 메울 때 묻는 색</b>입니다. <c>Paint</c> 와
@@ -2075,7 +2075,7 @@ begin
   end;
 end;
 
-procedure TCustomGroupBox.CMFontChanged(var AMsg: TMessage);
+procedure TCustomGroupBox.MetricsChanged;
 begin
   inherited;
   RecalcCaptionHeight;

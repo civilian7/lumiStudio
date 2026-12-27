@@ -351,6 +351,8 @@ type
     procedure Grid_ChecksRememberedByKey;
     { CM_TEXTCHANGED answered without inherited, as old components do: the caption is still theirs }
     procedure Caption_KnownWithoutTheMessage;
+    { the same for what is measured with the font or taken from the color }
+    procedure Metrics_KnownWithoutTheMessage;
     procedure Print_SavesAPdfWithoutADialog;
     procedure Dialog_ValidatesBeforeItAccepts;
     { a part's own Hint is its tooltip (2026-12-25) }
@@ -9524,9 +9526,10 @@ type
     Seen: string;
   end;
 
-  { takes CM_TEXTCHANGED for itself: the control does not hear of it }
+  { takes a CM_ message for itself: the control does not hear of it }
   TTextSwallower = class
   public
+    Swallowed: Cardinal;
     Taken: Integer;
     Rest: TWndMethod;
     procedure Take(var Message: TMessage);
@@ -9544,7 +9547,7 @@ end;
 
 procedure TTextSwallower.Take(var Message: TMessage);
 begin
-  if Message.Msg = CM_TEXTCHANGED then
+  if Message.Msg = Swallowed then
     Inc(Taken)
   else
     Rest(Message);
@@ -9584,6 +9587,7 @@ begin
       var Control := ControlClass.Create(Host);
       Control.Parent := Host;
       var Swallower := autofree TTextSwallower.Create;
+      Swallower.Swallowed := CM_TEXTCHANGED;
       Swallower.Rest := Control.WindowProc;
       Control.WindowProc := Swallower.Take;
       try
@@ -9597,6 +9601,58 @@ begin
       Chk.IsTrue((Accessible.UIAName = 'Shown text') or (Accessible.UIAValue = 'Shown text'),
         Control.ClassName + ': ' + Accessible.UIAName);
     end;
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Metrics_KnownWithoutTheMessage;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Heights: array[Boolean] of Integer;
+    var Widths: array[Boolean] of Integer;
+    for var Quiet := False to True do
+    begin
+      var Swallower := autofree TTextSwallower.Create;
+
+      var Box := TGroupBox.Create(Host);
+      Box.Parent := Host;
+      Swallower.Rest := Box.WindowProc;
+      Swallower.Swallowed := CM_FONTCHANGED;
+      if Quiet then
+        Box.WindowProc := Swallower.Take;
+      Box.Font.Size := 30;
+      Heights[Quiet] := Box.CaptionHeight;
+      Box.WindowProc := Swallower.Rest;
+      Chk.IsTrue(Quiet = (Swallower.Taken > 0), 'the message of the font');
+
+      var Pages := TPageControl.Create(Host);
+      Pages.Parent := Host;
+      var Sheet := Pages.AddTab('A');
+      Pages.GetTabWidth(0);
+      Swallower.Rest := Sheet.WindowProc;
+      Swallower.Swallowed := CM_TEXTCHANGED;
+      if Quiet then
+        Sheet.WindowProc := Swallower.Take;
+      Sheet.Caption := 'A much longer caption than the least width of a tab';
+      Widths[Quiet] := Pages.GetTabWidth(0);
+      Sheet.WindowProc := Swallower.Rest;
+    end;
+    Chk.AreEqual(Heights[False], Heights[True], 'the band of a group box');
+    Chk.AreEqual(Widths[False], Widths[True], 'the width of a tab');
+
+    { the color set in code is the label's text color }
+    var Shown := TLabel.Create(Host);
+    Shown.Parent := Host;
+    Shown.TextColor := clGreen;
+    var Taker := autofree TTextSwallower.Create;
+    Taker.Rest := Shown.WindowProc;
+    Taker.Swallowed := CM_FONTCHANGED;
+    Shown.WindowProc := Taker.Take;
+    Shown.Font.Color := clRed;
+    Shown.WindowProc := Taker.Rest;
+    Chk.IsTrue(Shown.TextColor = clNone, 'the later color holds');
   finally
     Host.Free;
   end;

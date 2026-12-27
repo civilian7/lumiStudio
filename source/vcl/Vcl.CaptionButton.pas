@@ -322,7 +322,6 @@ procedure TCaptionBarButton.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-
   { 글자가 곧 폭이다 — 다시 그린다. }
   Invalidate;
 end;

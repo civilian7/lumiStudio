@@ -413,6 +413,11 @@
     function OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean; override;
 {$ENDIF}
     procedure ParentFontChanged; override;
+    { the font is another one, before CM_FONTCHANGED tells so: what is measured with it is out of date, also for a
+      descendant that answers the message without inherited }
+    procedure FontApplied; virtual;
+    { Color is another one, before CM_COLORCHANGED tells so (as FontApplied) }
+    procedure ColorApplied; virtual;
     procedure ParentColorChanged; override;
     property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
     { right-to-left reading (data: the platform lays out left to right); public, as Delphi's }
@@ -847,9 +852,18 @@ begin
     FParentFont := False;
     FFollowsFont := False;
   end;
+  FontApplied;
   Perform(CM_FONTCHANGED, 0, 0);
   Invalidate;
   TellChildrenFont;
+end;
+
+procedure CONTROL_SURFACE_CLASS.FontApplied;
+begin
+end;
+
+procedure CONTROL_SURFACE_CLASS.ColorApplied;
+begin
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetFont(AValue: TFont);
@@ -877,6 +891,7 @@ begin
     Exit;
   FColorSet := IsSet;
   FColor := if IsSet then AValue else clBtnFace;
+  ColorApplied;
   Perform(CM_COLORCHANGED, 0, 0);
   Invalidate;
   TellChildrenColor;
@@ -903,6 +918,7 @@ begin
     FColor := AValue;
     FParentColor := False;
     FFollowsColor := False;
+    ColorApplied;
     Perform(CM_COLORCHANGED, 0, 0);
     Invalidate;
     TellChildrenColor;
@@ -967,6 +983,7 @@ begin
   if (ParentsColor = clNone) or (ParentsColor = FColor) then
     Exit;
   FColor := ParentsColor;
+  ColorApplied;
   Perform(CM_COLORCHANGED, 0, 0);
   Invalidate;
   TellChildrenColor;

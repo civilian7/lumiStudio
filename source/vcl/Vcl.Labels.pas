@@ -264,7 +264,6 @@ type
 
     { Font.Color set, or copied from another font: which of it and TextColor holds }
     procedure TakeFontColor;
-    procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
     procedure SetTextColor(AValue: TColor);
     { the text's color; False: a style sheet made it transparent }
     function  ShownTextColor(out AColor: TColor): Boolean;
@@ -314,6 +313,7 @@ type
     { IBlinkable }
     procedure BlinkTick(AVisible: Boolean);
   protected
+    procedure FontApplied; override;
     { ---- 델파이 TLabel 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
     /// <summary>
     ///   넘치는 글자를 줄이는 방식 — <see cref="Ellipsis"/> 의 델파이 이름. <c>epPathEllipsis</c> 는 <c>lePath</c>,
@@ -1336,7 +1336,7 @@ begin
     FTextColor := clNone;
 end;
 
-procedure TCustomLabel.CMFontChanged(var AMsg: TMessage);
+procedure TCustomLabel.FontApplied;
 begin
   TakeFontColor;
   inherited;
