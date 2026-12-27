@@ -2,9 +2,9 @@ unit System.Svg;
 
 { An SVG in the words Direct2D knows. Direct2D draws shapes, gradients, clip paths, nested <svg>s and <use xlink:href>,
   and reads style="" attributes; it does not know what most programs export: <style> with classes, href without xlink:,
-  <symbol>, <text>, CSS variables, hsl() and rgba(). A document that has any of these is read as XML and written anew:
-  the rules become attributes, each <use> what it points at, the letters outlines. One that has none stays as it is,
-  after one pass over its text.
+  <symbol>, <text>, <pattern>, <marker>, <mask>, CSS variables, hsl() and rgba(). A document that has any of these is read
+  as XML and written anew: the rules become attributes, each <use> what it points at, the letters outlines, a pattern
+  its tiles, and a mask with hard edges a clip path. One that has none stays as it is, after one pass over its text.
 
     Plain := SvgToPlain(Text, Width, Height);
     Missing := SvgNotDrawn(Text);           // ['filter'] - what is left out of the picture
@@ -35,8 +35,18 @@ type
     LetterSpacing: Double;
   end;
 
-  { AText as the data of a <path>, from (0, 0) on its base line to the right; AWidth: to where the next text begins }
-  TSvgTextOutline = function(const AText: string; const AFont: TSvgFont; out APath: string; out AWidth: Double): Boolean;
+  TSvgTextShape = record
+    { the data of a <path>: from (0, 0) on the base line to the right }
+    Path: string;
+    { to where the next text begins }
+    Width: Double;
+    { of the font, above and below the base line }
+    Ascent, Descent: Double;
+    { of a small x }
+    XHeight: Double;
+  end;
+
+  TSvgTextOutline = function(const AText: string; const AFont: TSvgFont; out AShape: TSvgTextShape): Boolean;
 
 var
   { whoever has the fonts of the system sets it (Vcl.Direct2D); nil: <text> is not drawn }
@@ -79,6 +89,8 @@ const
   MaxLength = 32 * 1024 * 1024;
   { of elements in each other: the recursion's end }
   MaxDepth = 200;
+  { of a <pattern> under one shape }
+  MaxTiles = 4000;
   { of <use>s that lead to one another }
   MaxUses = 32;
   { characters the entities of a DTD may add }
@@ -168,15 +180,48 @@ type
     { as they have been written: those inside have them already }
     WrittenFill, WrittenStroke: string;
     WrittenFillOpacity, WrittenStrokeOpacity: Double;
-    ClipRule: string;
+    ClipRule, FillRule: string;
     Hidden: Boolean;
     MarkerStart, MarkerMid, MarkerEnd: string;
     Font: TSvgFont;
     Anchor: string;
     KeepsSpace: Boolean;
+    StrokeWidth: Double;
+    { of the letters: 'middle', and how far above the line }
+    Baseline: string;
+    Raised: Double;
     Variables: TArray<TSvgVariable>;
     { of the nearest <svg>, what a percentage is of }
     Width, Height: Double;
+  end;
+
+  TSvgBounds = record
+    Left, Top, Right, Bottom: Double;
+    procedure Clear;
+    function IsEmpty: Boolean;
+    procedure Add(AX, AY: Double);
+    function Moved(const AMatrix: TSvgMatrix): TSvgBounds;
+  end;
+
+  { a part of a path as a curve, a line too }
+  TSvgCurve = record
+    { a new figure begins at X0, Y0 }
+    Begins: Boolean;
+    X0, Y0, X1, Y1, X2, Y2, X3, Y3: Double;
+  end;
+
+  { one letter of a <text> }
+  TSvgLetter = record
+    Letter: Char;
+    Run: Integer;
+    HasX, HasY, HasDX, HasDY: Boolean;
+    X, Y, DX, DY: Double;
+  end;
+
+  { the text of one <tspan> }
+  TSvgTextRun = record
+    Declared: TSvgDeclared;
+    Style: TSvgStyle;
   end;
 
   TSvgAttributeTest = record
@@ -218,9 +263,14 @@ type
     FCopies: Integer;
     FDepth: Integer;
     FDocument: TXmlDomDocument;
+    FFillIsClip: Boolean;
     FIds: TDictionary<string, TXmlDomNode>;
     FIndex: TObjectDictionary<string, TList<TSvgRule>>;
+    { what a <mask> is written as }
+    FMaskClips: TDictionary<TXmlDomNode, string>;
     FMissing: TList<string>;
+    { the names made up here }
+    FNamed: Integer;
     FNamespaces: TDictionary<string, string>;
     FOut: TStringBuilder;
     FRootFontSize: Double;
@@ -266,8 +316,26 @@ type
     procedure Attribute(const AName, AValue: string); overload;
     procedure Attribute(const AName: string; AValue: Double); overload;
     procedure WriteStyle(const ADeclared: TSvgDeclared; var AStyle: TSvgStyle; const AMatrix: TSvgMatrix);
+    procedure WriteGeometry(const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared; const AStyle: TSvgStyle);
     procedure WriteShape(const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared; var AStyle: TSvgStyle;
       const AMatrix: TSvgMatrix);
+    procedure WriteFresh(const AMatrix: TSvgMatrix; const AExtra: string);
+    function NewName: string;
+    function CurvesOf(const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared;
+      const AStyle: TSvgStyle): TArray<TSvgCurve>;
+    function BoundsOf(const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared;
+      const AStyle: TSvgStyle): TSvgBounds;
+    function StaysIn(ANode: TXmlDomNode; const AStyle: TSvgStyle; const AMatrix: TSvgMatrix; AWidth, AHeight: Double): Boolean;
+    function WritePattern(APattern: TXmlDomNode; const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared;
+      const AStyle: TSvgStyle): Boolean;
+    procedure WriteMarker(const AMarker: string; AX, AY, AAngle: Double; AStart: Boolean; const AStyle: TSvgStyle);
+    procedure WriteMarkers(const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared; const AStyle: TSvgStyle);
+    procedure CollectText(ANode: TXmlDomNode; const ADeclared: TSvgDeclared; const AStyle: TSvgStyle;
+      var ALetters: TArray<TSvgLetter>; var ACount: Integer; var ARuns: TArray<TSvgTextRun>);
+    procedure WriteText(ANode: TXmlDomNode; const ADeclared: TSvgDeclared; const AStyle: TSvgStyle;
+      const AMatrix: TSvgMatrix; AClip: Boolean);
+    function MaskIsClip(ANode: TXmlDomNode; const AOuter: TSvgStyle; AAlpha: Boolean; ADepth: Integer): Boolean;
+    procedure WriteMask(ANode: TXmlDomNode);
     procedure WriteChildren(ANode: TXmlDomNode; const AStyle: TSvgStyle);
     procedure WriteElement(ANode: TXmlDomNode; const AOuter: TSvgStyle);
     procedure WriteUse(ANode: TXmlDomNode; const ADeclared: TSvgDeclared; var AStyle: TSvgStyle);
@@ -277,7 +345,7 @@ type
     procedure WriteImage(ANode: TXmlDomNode; const ADeclared: TSvgDeclared; var AStyle: TSvgStyle);
     procedure WriteGradient(ANode: TXmlDomNode; const AKind: string);
     procedure WriteClip(ANode: TXmlDomNode);
-    procedure WriteClipPart(ANode: TXmlDomNode; const AOuter: TSvgStyle; const AMatrix: TSvgMatrix);
+    procedure WriteClipPart(ANode: TXmlDomNode; const AOuter: TSvgStyle; const AMatrix: TSvgMatrix; AGroups: Boolean);
   public
     constructor Create;
     destructor Destroy; override;
@@ -797,6 +865,245 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'paths'}
+procedure TSvgBounds.Clear;
+begin
+  Left := MaxDouble;
+  Top := MaxDouble;
+  Right := -MaxDouble;
+  Bottom := -MaxDouble;
+end;
+
+function TSvgBounds.IsEmpty: Boolean;
+begin
+  Result := (Right < Left) or (Bottom < Top);
+end;
+
+procedure TSvgBounds.Add(AX, AY: Double);
+begin
+  Left := Min(Left, AX);
+  Top := Min(Top, AY);
+  Right := Max(Right, AX);
+  Bottom := Max(Bottom, AY);
+end;
+
+function TSvgBounds.Moved(const AMatrix: TSvgMatrix): TSvgBounds;
+begin
+  Result.Clear;
+  for var I := 0 to 3 do
+  begin
+    var X := if Odd(I) then Right else Left;
+    var Y := if I >= 2 then Bottom else Top;
+    Result.Add(AMatrix.A * X + AMatrix.C * Y + AMatrix.E, AMatrix.B * X + AMatrix.D * Y + AMatrix.F);
+  end;
+end;
+
+type
+  { the d of a path as curves }
+  TSvgPathReader = record
+    Curves: TArray<TSvgCurve>;
+    Count: Integer;
+    X, Y: Double;
+    StartX, StartY: Double;
+    Begins: Boolean;
+    procedure Curve(AX1, AY1, AX2, AY2, AX3, AY3: Double);
+    procedure Line(AX, AY: Double);
+    procedure Arc(ARX, ARY, ATurn: Double; ALarge, ASweep: Boolean; AX, AY: Double);
+    procedure Read(const AData: string);
+  end;
+
+procedure TSvgPathReader.Curve(AX1, AY1, AX2, AY2, AX3, AY3: Double);
+begin
+  if Count = Length(Curves) then
+    SetLength(Curves, Max(16, Count * 2));
+  Curves[Count].Begins := Begins;
+  Curves[Count].X0 := X;
+  Curves[Count].Y0 := Y;
+  Curves[Count].X1 := AX1;
+  Curves[Count].Y1 := AY1;
+  Curves[Count].X2 := AX2;
+  Curves[Count].Y2 := AY2;
+  Curves[Count].X3 := AX3;
+  Curves[Count].Y3 := AY3;
+  Inc(Count);
+  Begins := False;
+  X := AX3;
+  Y := AY3;
+end;
+
+procedure TSvgPathReader.Line(AX, AY: Double);
+begin
+  Curve(X + (AX - X) / 3, Y + (AY - Y) / 3, X + (AX - X) * 2 / 3, Y + (AY - Y) * 2 / 3, AX, AY);
+end;
+
+{ SVG 1.1, F.6: from the ends of an arc to its middle, and a curve for each quarter }
+procedure TSvgPathReader.Arc(ARX, ARY, ATurn: Double; ALarge, ASweep: Boolean; AX, AY: Double);
+begin
+  var RX := Abs(ARX);
+  var RY := Abs(ARY);
+  if (RX = 0) or (RY = 0) or ((AX = X) and (AY = Y)) then
+  begin
+    Line(AX, AY);
+    Exit;
+  end;
+  var CosTurn := Cos(DegToRad(ATurn));
+  var SinTurn := Sin(DegToRad(ATurn));
+  var HalfX := (X - AX) / 2;
+  var HalfY := (Y - AY) / 2;
+  var FromX := CosTurn * HalfX + SinTurn * HalfY;
+  var FromY := CosTurn * HalfY - SinTurn * HalfX;
+  var Excess := Sqr(FromX / RX) + Sqr(FromY / RY);
+  if Excess > 1 then
+  begin
+    RX := RX * Sqrt(Excess);
+    RY := RY * Sqrt(Excess);
+  end;
+  var Part := Sqr(RX * FromY) + Sqr(RY * FromX);
+  var Factor := Sqrt(Max((Sqr(RX * RY) - Part) / Part, 0)) * (if ALarge = ASweep then -1 else 1);
+  var MiddleX := Factor * RX * FromY / RY;
+  var MiddleY := -Factor * RY * FromX / RX;
+  var CenterX := CosTurn * MiddleX - SinTurn * MiddleY + (X + AX) / 2;
+  var CenterY := SinTurn * MiddleX + CosTurn * MiddleY + (Y + AY) / 2;
+  var Angle := ArcTan2((FromY - MiddleY) / RY, (FromX - MiddleX) / RX);
+  var Sweep := ArcTan2((-FromY - MiddleY) / RY, (-FromX - MiddleX) / RX) - Angle;
+  if ASweep and (Sweep < 0) then
+    Sweep := Sweep + 2 * Pi
+  else if not ASweep and (Sweep > 0) then
+    Sweep := Sweep - 2 * Pi;
+
+  var Steps := Max(Ceil(Abs(Sweep) / (Pi / 2) - 0.001), 1);
+  var Step := Sweep / Steps;
+  var Reach := 4 / 3 * Tan(Step / 4);
+  for var I := 1 to Steps do
+  begin
+    var Next := Angle + Step;
+    var Points: array[0..2, 0..1] of Double;
+    Points[0, 0] := RX * (Cos(Angle) - Reach * Sin(Angle));
+    Points[0, 1] := RY * (Sin(Angle) + Reach * Cos(Angle));
+    Points[1, 0] := RX * (Cos(Next) + Reach * Sin(Next));
+    Points[1, 1] := RY * (Sin(Next) - Reach * Cos(Next));
+    Points[2, 0] := RX * Cos(Next);
+    Points[2, 1] := RY * Sin(Next);
+    for var J := 0 to 2 do
+    begin
+      var PointX := Points[J, 0];
+      Points[J, 0] := CosTurn * PointX - SinTurn * Points[J, 1] + CenterX;
+      Points[J, 1] := SinTurn * PointX + CosTurn * Points[J, 1] + CenterY;
+    end;
+    Curve(Points[0, 0], Points[0, 1], Points[1, 0], Points[1, 1], Points[2, 0], Points[2, 1]);
+    Angle := Next;
+  end;
+end;
+
+{ up to the first thing that is not right, as every reader of SVG }
+procedure TSvgPathReader.Read(const AData: string);
+const
+  Letters = 'MLHVCSQTAZ';
+  Needs: array[1..10] of Integer = (2, 2, 1, 1, 6, 4, 4, 2, 7, 0);
+begin
+  var Place := 1;
+  var Command: Char := #0;
+  { the last control point, for S and T }
+  var LastX: Double := 0;
+  var LastY: Double := 0;
+  var Before: Char := #0;
+  while True do
+  begin
+    SkipBlanks(AData, Place, True);
+    if Place > Length(AData) then
+      Exit;
+    if CharInSet(AData[Place], ['a'..'z', 'A'..'Z']) then
+    begin
+      Command := AData[Place];
+      Inc(Place);
+    end
+    else if CharInSet(Command, [#0, 'z', 'Z']) then
+      Exit;
+    var Upper := UpCase(Command);
+    var Which := Pos(Upper, Letters);
+    if Which = 0 then
+      Exit;
+    var Values: array[0..6] of Double;
+    for var I := 0 to Needs[Which] - 1 do
+    begin
+      SkipBlanks(AData, Place, True);
+      { the flags of an arc may stand together: 'a1 1 0 0110 10' }
+      if (Upper = 'A') and (I in [3, 4]) and (Place <= Length(AData)) and CharInSet(AData[Place], ['0', '1']) then
+      begin
+        Values[I] := Ord(AData[Place]) - Ord('0');
+        Inc(Place);
+      end
+      else if not ReadNumber(AData, Place, Values[I]) then
+        Exit;
+    end;
+    if (Command <> Upper) and (Upper <> 'Z') then
+      case Upper of
+        'H': Values[0] := Values[0] + X;
+        'V': Values[0] := Values[0] + Y;
+        'A':
+          begin
+            Values[5] := Values[5] + X;
+            Values[6] := Values[6] + Y;
+          end;
+      else
+        for var I := 0 to Needs[Which] - 1 do
+          Values[I] := Values[I] + (if Odd(I) then Y else X);
+      end;
+
+    var MirrorX := X;
+    var MirrorY := Y;
+    if ((Upper = 'S') and CharInSet(Before, ['C', 'S'])) or ((Upper = 'T') and CharInSet(Before, ['Q', 'T'])) then
+    begin
+      MirrorX := 2 * X - LastX;
+      MirrorY := 2 * Y - LastY;
+    end;
+    case Upper of
+      'M':
+        begin
+          X := Values[0];
+          Y := Values[1];
+          StartX := X;
+          StartY := Y;
+          Begins := True;
+          Command := if Command = 'm' then 'l' else 'L';
+        end;
+      'L': Line(Values[0], Values[1]);
+      'H': Line(Values[0], Y);
+      'V': Line(X, Values[0]);
+      'C':
+        begin
+          LastX := Values[2];
+          LastY := Values[3];
+          Curve(Values[0], Values[1], Values[2], Values[3], Values[4], Values[5]);
+        end;
+      'S':
+        begin
+          LastX := Values[0];
+          LastY := Values[1];
+          Curve(MirrorX, MirrorY, Values[0], Values[1], Values[2], Values[3]);
+        end;
+      'Q', 'T':
+        begin
+          LastX := if Upper = 'Q' then Values[0] else MirrorX;
+          LastY := if Upper = 'Q' then Values[1] else MirrorY;
+          var EndX := if Upper = 'Q' then Values[2] else Values[0];
+          var EndY := if Upper = 'Q' then Values[3] else Values[1];
+          Curve(X + (LastX - X) * 2 / 3, Y + (LastY - Y) * 2 / 3, EndX + (LastX - EndX) * 2 / 3, EndY + (LastY - EndY) * 2 / 3,
+            EndX, EndY);
+        end;
+      'A': Arc(Values[0], Values[1], Values[2], Values[3] <> 0, Values[4] <> 0, Values[5], Values[6]);
+      'Z':
+        begin
+          if (X <> StartX) or (Y <> StartY) then
+            Line(StartX, StartY);
+          Begins := True;
+        end;
+    end;
+    Before := Upper;
+  end;
+end;
+{$ENDREGION}
+
 {$REGION 'the DTD'}
 { ARoom: what may still be added. An entity made of others, each of others again, would otherwise have no end }
 procedure AppendExpanded(ATarget: TStringBuilder; const AText: string; AEntities: TDictionary<string, string>;
@@ -1067,6 +1374,7 @@ begin
   FRules := TObjectList<TSvgRule>.Create;
   FIndex := TObjectDictionary<string, TList<TSvgRule>>.Create([doOwnsValues]);
   FMissing := TList<string>.Create;
+  FMaskClips := TDictionary<TXmlDomNode, string>.Create;
   FUses := TList<TXmlDomNode>.Create;
   FAttributeNames := TDictionary<string, TSvgProperty>.Create;
   for var Prop := Succ(spNone) to High(TSvgProperty) do
@@ -1079,6 +1387,7 @@ begin
   FColors.Free;
   FAttributeNames.Free;
   FUses.Free;
+  FMaskClips.Free;
   FMissing.Free;
   FIndex.Free;
   FRules.Free;
@@ -1208,6 +1517,7 @@ begin
   Result.StrokeOpacity := 1;
   Result.Font.Size := 16;
   Result.Font.Weight := 400;
+  Result.StrokeWidth := 1;
   Result.Width := FViewWidth;
   Result.Height := FViewHeight;
   for var I := High(Chain) downto 0 do
@@ -1232,7 +1542,9 @@ begin
     if (Kind = 'linearGradient') or (Kind = 'radialGradient') then
       WriteGradient(Node, Kind)
     else if Kind = 'clipPath' then
-      WriteClip(Node);
+      WriteClip(Node)
+    else if Kind = 'mask' then
+      WriteMask(Node);
 
     if Node.FirstChild <> nil then
       Node := Node.FirstChild
@@ -1944,8 +2256,12 @@ begin
     ReadPaint(ADeclared[spStroke], Result.Stroke, Result.StrokeAlpha);
   Result.FillOpacity := FractionOf(ADeclared[spFillOpacity], Result.FillOpacity);
   Result.StrokeOpacity := FractionOf(ADeclared[spStrokeOpacity], Result.StrokeOpacity);
+  if ADeclared[spStrokeWidth] <> '' then
+    Result.StrokeWidth := Max(LengthOf(ADeclared[spStrokeWidth], Result, saBoth, 1), 0);
   if ADeclared[spClipRule] <> '' then
     Result.ClipRule := ADeclared[spClipRule];
+  if ADeclared[spFillRule] <> '' then
+    Result.FillRule := ADeclared[spFillRule];
   if ADeclared[spVisibility] <> '' then
     Result.Hidden := not SameText(ADeclared[spVisibility], 'visible');
   if ADeclared[spMarkerStart] <> '' then
@@ -2034,6 +2350,22 @@ begin
     AStyle.Anchor := LowerCase(Trim(ADeclared[spTextAnchor]));
   if ADeclared[spWhiteSpace] <> '' then
     AStyle.KeepsSpace := SameText(Copy(Trim(ADeclared[spWhiteSpace]), 1, 3), 'pre');
+  if ADeclared[spBaseline] <> '' then
+    AStyle.Baseline := LowerCase(Trim(ADeclared[spBaseline]));
+  if ADeclared[spBaselineAlt] <> '' then
+    AStyle.Baseline := LowerCase(Trim(ADeclared[spBaselineAlt]));
+  if ADeclared[spBaselineShift] <> '' then
+    case IndexText(Trim(ADeclared[spBaselineShift]), ['baseline', 'super', 'sub']) of
+      0: ;
+      1: AStyle.Raised := AStyle.Raised + AOuter.Font.Size * 0.33;
+      2: AStyle.Raised := AStyle.Raised - AOuter.Font.Size * 0.2;
+    else
+      if ADeclared[spBaselineShift].EndsWith('%') then
+        AStyle.Raised := AStyle.Raised + AStyle.Font.Size * FractionOf(ADeclared[spBaselineShift].Replace('-', ''), 0) *
+          (if ADeclared[spBaselineShift].StartsWith('-') then -1 else 1)
+      else
+        AStyle.Raised := AStyle.Raised + LengthOf(ADeclared[spBaselineShift], AStyle, saBoth, 0);
+    end;
   { a line under a <g> goes on under all in it, 'none' or not }
   var Lines := LowerCase(ADeclared[spDecoration] + ' ' + ADeclared[spDecorationLine]);
   if Lines.Contains('underline') then
@@ -2233,6 +2565,21 @@ begin
     var Style := Compute(ANode, AOuter, Declared);
     if SameText(Trim(Declared[spDisplay]), 'none') then
       Exit;
+    var Rest, MaskName: string;
+    var Mask := TargetOf('#' + LinkIn(Declared[spMask], Rest));
+    var Masked := (Mask <> nil) and FMaskClips.TryGetValue(Mask, MaskName);
+    if Masked then
+    begin
+      { an element has one clip-path, and this one may have its own }
+      FOut.Append('<g');
+      var Matrix := TransformOf(Declared, Style);
+      if not Matrix.IsIdentity then
+        Attribute('transform', Matrix.Text);
+      Attribute('clip-path', 'url(#' + MaskName + ')');
+      FOut.Append('>');
+      Declared[spTransform] := '';
+      Declared[spMask] := '';
+    end;
     case What of
       0, 1, 3:
         begin
@@ -2255,16 +2602,27 @@ begin
         WriteShape(Kind, ANode, Declared, Style, TransformOf(Declared, Style));
       12:
         WriteImage(ANode, Declared, Style);
+      13:
+        begin
+          FOut.Append('<g');
+          WriteStyle(Declared, Style, TransformOf(Declared, Style));
+          FOut.Append('>');
+          WriteText(ANode, Declared, Style, TSvgMatrix.Identity, False);
+          FOut.Append('</g>');
+        end;
     else
       Missing(Kind);
     end;
+    if Masked then
+      FOut.Append('</g>');
   finally
     Dec(FDepth);
   end;
 end;
 
-procedure TSvgRewriter.WriteShape(const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared;
-  var AStyle: TSvgStyle; const AMatrix: TSvgMatrix);
+{ where the shape is and how large }
+procedure TSvgRewriter.WriteGeometry(const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared;
+  const AStyle: TSvgStyle);
 
   procedure Place(AProperty: TSvgProperty; AAxis: TSvgAxis);
   begin
@@ -2279,8 +2637,6 @@ procedure TSvgRewriter.WriteShape(const AKind: string; ANode: TXmlDomNode; const
   end;
 
 begin
-  FOut.Append('<').Append(AKind);
-  WriteStyle(ADeclared, AStyle, AMatrix);
   case IndexStr(AKind, ['path', 'rect', 'circle', 'ellipse', 'line']) of
     0:
       begin
@@ -2322,16 +2678,34 @@ begin
     Attribute('points', ANode.GetAttr('points'));
   end;
   FOut.Append('/>');
+end;
 
-  if (PatternOf(AStyle.Fill) <> nil) or (PatternOf(AStyle.Stroke) <> nil) then
+procedure TSvgRewriter.WriteShape(const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared;
+  var AStyle: TSvgStyle; const AMatrix: TSvgMatrix);
+begin
+  var Pattern := PatternOf(AStyle.Fill);
+  if PatternOf(AStyle.Stroke) <> nil then
     Missing('pattern');
-  if (IndexStr(AKind, ['rect', 'circle', 'ellipse']) < 0) and (AStyle.MarkerStart + AStyle.MarkerMid + AStyle.MarkerEnd <> '') then
-    for var Marker in [AStyle.MarkerStart, AStyle.MarkerMid, AStyle.MarkerEnd] do
-    begin
-      var Rest: string;
-      if FIds.ContainsKey(LinkIn(Marker, Rest)) then
-        Missing('marker');
-    end;
+  var Marked := (AStyle.MarkerStart + AStyle.MarkerMid + AStyle.MarkerEnd <> '') and
+    (IndexStr(AKind, ['rect', 'circle', 'ellipse']) < 0);
+  if (Pattern = nil) and not Marked then
+  begin
+    FOut.Append('<').Append(AKind);
+    WriteStyle(ADeclared, AStyle, AMatrix);
+    WriteGeometry(AKind, ANode, ADeclared, AStyle);
+    Exit;
+  end;
+
+  FOut.Append('<g');
+  WriteStyle(ADeclared, AStyle, AMatrix);
+  FOut.Append('>');
+  if (Pattern <> nil) and not AStyle.Hidden and not WritePattern(Pattern, AKind, ANode, ADeclared, AStyle) then
+    Missing('pattern');
+  FOut.Append('<').Append(AKind);
+  WriteGeometry(AKind, ANode, ADeclared, AStyle);
+  if Marked and not AStyle.Hidden then
+    WriteMarkers(AKind, ANode, ADeclared, AStyle);
+  FOut.Append('</g>');
 end;
 
 procedure TSvgRewriter.WriteUse(ANode: TXmlDomNode; const ADeclared: TSvgDeclared; var AStyle: TSvgStyle);
@@ -2510,6 +2884,8 @@ begin
           Inc(Place, 2 + (Bytes[Place + 2] shl 8 or Bytes[Place + 3]));
         end;
       end;
+  else
+    Exit(False);
   end;
   Result := (AWidth > 0) and (AHeight > 0);
 end;
@@ -2645,14 +3021,15 @@ begin
   while Child <> nil do
   begin
     if Child.Kind = dkElement then
-      WriteClipPart(Child, Style, TSvgMatrix.Identity);
+      WriteClipPart(Child, Style, TSvgMatrix.Identity, False);
     Child := Child.Next;
   end;
   FOut.Append('</clipPath>');
 end;
 
 { a clip path holds shapes only: a <use> is its shape, moved }
-procedure TSvgRewriter.WriteClipPart(ANode: TXmlDomNode; const AOuter: TSvgStyle; const AMatrix: TSvgMatrix);
+procedure TSvgRewriter.WriteClipPart(ANode: TXmlDomNode; const AOuter: TSvgStyle; const AMatrix: TSvgMatrix;
+  AGroups: Boolean);
 begin
   var Kind := KindOf(ANode);
   var Declared: TSvgDeclared;
@@ -2676,7 +3053,7 @@ begin
     Style.MarkerEnd := '';
     for var Prop := spFill to spOpacity do
       Declared[Prop] := '';
-    Declared[spClipRule] := Style.ClipRule;
+    Declared[spClipRule] := if FFillIsClip then Style.FillRule else Style.ClipRule;
     WriteShape(Kind, ANode, Declared, Style, Matrix);
   end
   else if Kind = 'use' then
@@ -2688,13 +3065,668 @@ begin
     FUses.Add(Target);
     try
       WriteClipPart(Target, Style, Matrix.Times(TSvgMatrix.Move(LengthOf(Declared[spX], Style, saWidth, 0),
-        LengthOf(Declared[spY], Style, saHeight, 0))));
+        LengthOf(Declared[spY], Style, saHeight, 0))), AGroups);
     finally
       FUses.Delete(FUses.Count - 1);
     end;
   end
   else if Kind = 'text' then
+    WriteText(ANode, Declared, Style, Matrix, True)
+  { not in a clip path as it is written, but in a mask that has become one }
+  else if (Kind = 'g') and AGroups and (FDepth < MaxDepth) then
+  begin
+    Inc(FDepth);
+    var Child := ANode.FirstChild;
+    while Child <> nil do
+    begin
+      WriteClipPart(Child, Style, Matrix, True);
+      Child := Child.Next;
+    end;
+    Dec(FDepth);
+  end;
+end;
+
+{ only white in it (or, by its alpha, only what is not transparent), with hard edges: that is a clip path, which
+  Direct2D has. Figma writes most of its masks so }
+function TSvgRewriter.MaskIsClip(ANode: TXmlDomNode; const AOuter: TSvgStyle; AAlpha: Boolean; ADepth: Integer): Boolean;
+begin
+  Result := False;
+  if ADepth > MaxUses then
+    Exit;
+  var Child := ANode.FirstChild;
+  while Child <> nil do
+  begin
+    var Kind := KindOf(Child);
+    if MatchStr(Kind, ['g', 'use', 'path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'text', 'image', 'svg', 'a',
+      'line', 'switch', 'foreignObject']) then
+    begin
+      var Declared: TSvgDeclared;
+      var Style := Compute(Child, AOuter, Declared);
+      if not SameText(Trim(Declared[spDisplay]), 'none') then
+      begin
+        if (Declared[spClipPath] + Declared[spMask] + Declared[spFilter] <> '') or (FractionOf(Declared[spOpacity], 1) < 1) then
+          Exit;
+        if Kind = 'g' then
+        begin
+          if not MaskIsClip(Child, Style, AAlpha, ADepth + 1) then
+            Exit;
+        end
+        else if MatchStr(Kind, ['path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline']) then
+        begin
+          var Color: string;
+          if (PaintText(Style.Fill, Style.FillAlpha, Style.FillOpacity, Style, Color) < 1) or not Color.StartsWith('#') or
+            (Style.Stroke <> 'none') or (not AAlpha and (Color <> '#ffffff')) then
+            Exit;
+        end
+        else
+          Exit;
+      end;
+    end;
+    Child := Child.Next;
+  end;
+  Result := True;
+end;
+
+procedure TSvgRewriter.WriteMask(ANode: TXmlDomNode);
+begin
+  var Declared: TSvgDeclared;
+  var Style := Compute(ANode, StyleAt(ANode), Declared);
+  if not MaskIsClip(ANode, Style, SameText(Trim(Declared[spMaskType]), 'alpha'), 0) then
+    Exit;
+  var Name := NewName;
+  FMaskClips.Add(ANode, Name);
+  FOut.Append('<clipPath');
+  Attribute('id', Name);
+  if SameText(Trim(ANode.GetAttr('maskContentUnits')), 'objectBoundingBox') then
+    Attribute('clipPathUnits', 'objectBoundingBox');
+  FOut.Append('>');
+  { the fill rule is what a clip path calls its clip rule }
+  FFillIsClip := True;
+  var Child := ANode.FirstChild;
+  while Child <> nil do
+  begin
+    WriteClipPart(Child, Style, TSvgMatrix.Identity, True);
+    Child := Child.Next;
+  end;
+  FFillIsClip := False;
+  FOut.Append('</clipPath>');
+end;
+{$ENDREGION}
+
+{$REGION 'TSvgRewriter: patterns and markers'}
+function TSvgRewriter.NewName: string;
+begin
+  repeat
+    Inc(FNamed);
+    Result := 'lumi-' + FNamed.ToString;
+  until not FIds.ContainsKey(Result);
+end;
+
+{ a group that takes nothing over from the one it is drawn for: a pattern and a marker have the style of where they are }
+procedure TSvgRewriter.WriteFresh(const AMatrix: TSvgMatrix; const AExtra: string);
+begin
+  FOut.Append('<g').Append(AExtra);
+  if not AMatrix.IsIdentity then
+    Attribute('transform', AMatrix.Text);
+  FOut.Append(' fill="#000000" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-opacity="1" stroke-width="1"')
+    .Append(' stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="none"')
+    .Append(' stroke-dashoffset="0" visibility="visible" clip-rule="nonzero">');
+end;
+
+function TSvgRewriter.CurvesOf(const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared;
+  const AStyle: TSvgStyle): TArray<TSvgCurve>;
+begin
+  var Reader := Default(TSvgPathReader);
+  Reader.Begins := True;
+  if AKind = 'path' then
+    Reader.Read(ADeclared[spPath])
+  else if AKind = 'line' then
+  begin
+    Reader.X := LengthOf(ANode.GetAttr('x1'), AStyle, saWidth, 0);
+    Reader.Y := LengthOf(ANode.GetAttr('y1'), AStyle, saHeight, 0);
+    Reader.Line(LengthOf(ANode.GetAttr('x2'), AStyle, saWidth, 0), LengthOf(ANode.GetAttr('y2'), AStyle, saHeight, 0));
+  end
+  else
+  begin
+    var Points := NumbersOf(ANode.GetAttr('points'));
+    if Length(Points) >= 4 then
+    begin
+      Reader.X := Points[0];
+      Reader.Y := Points[1];
+      for var I := 1 to Length(Points) div 2 - 1 do
+        Reader.Line(Points[I * 2], Points[I * 2 + 1]);
+      if AKind = 'polygon' then
+        Reader.Line(Points[0], Points[1]);
+    end;
+  end;
+  Result := Copy(Reader.Curves, 0, Reader.Count);
+end;
+
+{ without its stroke }
+function TSvgRewriter.BoundsOf(const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared;
+  const AStyle: TSvgStyle): TSvgBounds;
+const
+  Steps = 16;
+begin
+  Result.Clear;
+  if AKind = 'rect' then
+  begin
+    var X := LengthOf(ADeclared[spX], AStyle, saWidth, 0);
+    var Y := LengthOf(ADeclared[spY], AStyle, saHeight, 0);
+    Result.Add(X, Y);
+    Result.Add(X + LengthOf(ADeclared[spWidth], AStyle, saWidth, 0), Y + LengthOf(ADeclared[spHeight], AStyle, saHeight, 0));
+  end
+  else if (AKind = 'circle') or (AKind = 'ellipse') then
+  begin
+    var X := LengthOf(ADeclared[spCX], AStyle, saWidth, 0);
+    var Y := LengthOf(ADeclared[spCY], AStyle, saHeight, 0);
+    var RX := if AKind = 'circle' then LengthOf(ADeclared[spR], AStyle, saBoth, 0) else LengthOf(ADeclared[spRX], AStyle, saWidth, 0);
+    var RY := if AKind = 'circle' then RX else LengthOf(ADeclared[spRY], AStyle, saHeight, 0);
+    Result.Add(X - RX, Y - RY);
+    Result.Add(X + RX, Y + RY);
+  end
+  else
+    for var Curve in CurvesOf(AKind, ANode, ADeclared, AStyle) do
+      for var I := 0 to Steps do
+      begin
+        var Along := I / Steps;
+        var Left := 1 - Along;
+        Result.Add(Left * Left * Left * Curve.X0 + 3 * Left * Left * Along * Curve.X1 + 3 * Left * Along * Along * Curve.X2 +
+          Along * Along * Along * Curve.X3, Left * Left * Left * Curve.Y0 + 3 * Left * Left * Along * Curve.Y1 +
+          3 * Left * Along * Along * Curve.Y2 + Along * Along * Along * Curve.Y3);
+      end;
+end;
+
+{ nothing in ANode goes over (0, 0)..(AWidth, AHeight): it needs no edge, which would show between two tiles }
+function TSvgRewriter.StaysIn(ANode: TXmlDomNode; const AStyle: TSvgStyle; const AMatrix: TSvgMatrix;
+  AWidth, AHeight: Double): Boolean;
+begin
+  Result := False;
+  var Child := ANode.FirstChild;
+  while Child <> nil do
+  begin
+    var Kind := KindOf(Child);
+    if MatchStr(Kind, ['g', 'use', 'image', 'text', 'svg', 'a', 'switch']) then
+      Exit;
+    if MatchStr(Kind, ['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon']) then
+    begin
+      var Declared: TSvgDeclared;
+      var Style := Compute(Child, AStyle, Declared);
+      var Bounds := BoundsOf(Kind, Child, Declared, Style);
+      if not Bounds.IsEmpty then
+      begin
+        var Half := if Style.Stroke = 'none' then 0.0 else Style.StrokeWidth;
+        Bounds.Left := Bounds.Left - Half;
+        Bounds.Top := Bounds.Top - Half;
+        Bounds.Right := Bounds.Right + Half;
+        Bounds.Bottom := Bounds.Bottom + Half;
+        Bounds := Bounds.Moved(AMatrix.Times(TransformOf(Declared, Style)));
+        if (Bounds.Left < -0.001) or (Bounds.Top < -0.001) or (Bounds.Right > AWidth + 0.001) or
+          (Bounds.Bottom > AHeight + 0.001) then
+          Exit;
+      end;
+    end;
+    Child := Child.Next;
+  end;
+  Result := True;
+end;
+
+{ the tiles under the shape, cut off by it. False: too many, or a pattern that is in itself }
+function TSvgRewriter.WritePattern(APattern: TXmlDomNode; const AKind: string; ANode: TXmlDomNode;
+  const ADeclared: TSvgDeclared; const AStyle: TSvgStyle): Boolean;
+begin
+  Result := True;
+  { a pattern takes what it does not say from the one it points at }
+  var Chain: TArray<TXmlDomNode> := nil;
+  var Content: TXmlDomNode := nil;
+  var Link := APattern;
+  while (Link <> nil) and (KindOf(Link) = 'pattern') and (Length(Chain) < MaxUses) do
+  begin
+    Chain := Chain + [Link];
+    if Content = nil then
+    begin
+      var Child := Link.FirstChild;
+      while (Child <> nil) and (Child.Kind <> dkElement) do
+        Child := Child.Next;
+      if Child <> nil then
+        Content := Link;
+    end;
+    Link := TargetOf(LinkOf(Link));
+  end;
+  if Content = nil then
+    Exit;
+  if FUses.Contains(Content) or (FUses.Count >= MaxUses) then
+    Exit(False);
+  var Said: TFunc<string, string> := function(AName: string): string
+    begin
+      Result := '';
+      for var Node in Chain do
+        if Node.AttrIndex(AName) >= 0 then
+          Exit(Trim(Node.GetAttr(AName)));
+    end;
+
+  var Bounds := BoundsOf(AKind, ANode, ADeclared, AStyle);
+  if Bounds.IsEmpty or (Bounds.Right = Bounds.Left) or (Bounds.Bottom = Bounds.Top) then
+    Exit;
+  var Outer := StyleAt(Content);
+  var Declared: TSvgDeclared;
+  var Style := Compute(Content, Outer, Declared);
+  var X, Y, Width, Height: Double;
+  if Said('patternUnits') = 'userSpaceOnUse' then
+  begin
+    X := LengthOf(Said('x'), AStyle, saWidth, 0);
+    Y := LengthOf(Said('y'), AStyle, saHeight, 0);
+    Width := LengthOf(Said('width'), AStyle, saWidth, 0);
+    Height := LengthOf(Said('height'), AStyle, saHeight, 0);
+  end
+  else
+  begin
+    { shares of the shape }
+    var Shares: array[0..3] of Double;
+    for var I := 0 to 3 do
+    begin
+      var Text := Said(case I of 0: 'x'; 1: 'y'; 2: 'width'; else 'height');
+      var Place := 1;
+      if not ReadNumber(Text, Place, Shares[I]) then
+        Shares[I] := 0;
+      if Text.EndsWith('%') then
+        Shares[I] := Shares[I] / 100;
+    end;
+    X := Bounds.Left + Shares[0] * (Bounds.Right - Bounds.Left);
+    Y := Bounds.Top + Shares[1] * (Bounds.Bottom - Bounds.Top);
+    Width := Shares[2] * (Bounds.Right - Bounds.Left);
+    Height := Shares[3] * (Bounds.Bottom - Bounds.Top);
+  end;
+  if (Width <= 0) or (Height <= 0) then
+    Exit;
+
+  var Inner := TSvgMatrix.Identity;
+  var Box := NumbersOf(Said('viewBox'));
+  if (Length(Box) = 4) and (Box[2] > 0) and (Box[3] > 0) then
+    Inner := BoxMatrix(Box, Width, Height, Said('preserveAspectRatio'))
+  else if Said('patternContentUnits') = 'objectBoundingBox' then
+    Inner := Scaling(Bounds.Right - Bounds.Left, Bounds.Bottom - Bounds.Top);
+
+  var Turn: TSvgMatrix;
+  if not ReadTransform(Said('patternTransform'), AStyle.Width, AStyle.Height, Turn) then
+    Turn := TSvgMatrix.Identity;
+  var Area := Turn.A * Turn.D - Turn.B * Turn.C;
+  if Abs(Area) < 1E-12 then
+    Exit;
+  var Back: TSvgMatrix;
+  Back.A := Turn.D / Area;
+  Back.B := -Turn.B / Area;
+  Back.C := -Turn.C / Area;
+  Back.D := Turn.A / Area;
+  Back.E := (Turn.C * Turn.F - Turn.D * Turn.E) / Area;
+  Back.F := (Turn.B * Turn.E - Turn.A * Turn.F) / Area;
+  var Seen := Bounds.Moved(Back);
+  var Columns := (Seen.Right - Seen.Left) / Width;
+  var Rows := (Seen.Bottom - Seen.Top) / Height;
+  if (Columns > MaxTiles) or (Rows > MaxTiles) or ((Columns + 2) * (Rows + 2) > MaxTiles) or Full then
+    Exit(False);
+  { the edges a thousandth in: a tile that only touches the shape is not in it }
+  var FirstColumn := Floor((Seen.Left - X) / Width + 0.001);
+  var LastColumn := Ceil((Seen.Right - X) / Width - 0.001) - 1;
+  var FirstRow := Floor((Seen.Top - Y) / Height + 0.001);
+  var LastRow := Ceil((Seen.Bottom - Y) / Height - 0.001) - 1;
+  Inc(FCopies, (LastColumn - FirstColumn + 1) * (LastRow - FirstRow + 1));
+
+  var Edge := NewName;
+  FOut.Append('<clipPath');
+  Attribute('id', Edge);
+  FOut.Append('><').Append(AKind);
+  if AStyle.FillRule <> '' then
+    Attribute('clip-rule', AStyle.FillRule);
+  WriteGeometry(AKind, ANode, ADeclared, AStyle);
+  FOut.Append('</clipPath><g');
+  Attribute('clip-path', 'url(#' + Edge + ')');
+  if AStyle.FillOpacity < 1 then
+    Attribute('opacity', AStyle.FillOpacity);
+  FOut.Append('>');
+
+  var Tile := NewName;
+  FOut.Append('<defs>');
+  WriteFresh(TSvgMatrix.Identity, ' id="' + Tile + '"');
+  FUses.Add(Content);
+  try
+    var Cut := not StaysIn(Content, Style, Inner, Width, Height);
+    if Cut then
+    begin
+      FOut.Append('<svg');
+      Attribute('width', Width);
+      Attribute('height', Height);
+      FOut.Append('>');
+    end;
+    FOut.Append('<g');
+    WriteStyle(Declared, Style, Inner);
+    FOut.Append('>');
+    if Length(Box) = 4 then
+    begin
+      Style.Width := Box[2];
+      Style.Height := Box[3];
+    end;
+    WriteChildren(Content, Style);
+    FOut.Append('</g>');
+    if Cut then
+      FOut.Append('</svg>');
+  finally
+    FUses.Delete(FUses.Count - 1);
+  end;
+  FOut.Append('</g></defs><g');
+  if not Turn.IsIdentity then
+    Attribute('transform', Turn.Text);
+  FOut.Append('>');
+  for var I := FirstRow to LastRow do
+    for var J := FirstColumn to LastColumn do
+    begin
+      FOut.Append('<use');
+      Attribute('xlink:href', '#' + Tile);
+      Attribute('x', X + J * Width);
+      Attribute('y', Y + I * Height);
+      FOut.Append('/>');
+    end;
+  FOut.Append('</g></g>');
+end;
+
+{ AAngle: of the line there, in degrees }
+procedure TSvgRewriter.WriteMarker(const AMarker: string; AX, AY, AAngle: Double; AStart: Boolean; const AStyle: TSvgStyle);
+begin
+  var Rest: string;
+  var Marker := TargetOf('#' + LinkIn(AMarker, Rest));
+  if (Marker = nil) or (KindOf(Marker) <> 'marker') or FUses.Contains(Marker) then
+    Exit;
+  if (FUses.Count >= MaxUses) or Full then
+  begin
+    Missing('marker');
+    Exit;
+  end;
+  Inc(FCopies);
+
+  var Declared: TSvgDeclared;
+  var Style := Compute(Marker, StyleAt(Marker), Declared);
+  var Width := LengthOf(Marker.GetAttr('markerWidth'), Style, saWidth, 3);
+  var Height := LengthOf(Marker.GetAttr('markerHeight'), Style, saHeight, 3);
+  if (Width <= 0) or (Height <= 0) then
+    Exit;
+  var Box := BoxOf(Marker);
+  var Inner := TSvgMatrix.Identity;
+  if Box <> nil then
+    Inner := BoxMatrix(Box, Width, Height, Marker.GetAttr('preserveAspectRatio'));
+
+  var Orient := Trim(Marker.GetAttr('orient'));
+  var Angle := AAngle;
+  if Orient = 'auto-start-reverse' then
+    Angle := AAngle + (if AStart then 180 else 0)
+  else if Orient <> 'auto' then
+  begin
+    var Place := 1;
+    if not ReadNumber(Orient, Place, Angle) then
+      Angle := 0;
+  end;
+  var Matrix := TSvgMatrix.Move(AX, AY);
+  var Turned: TSvgMatrix;
+  if ReadTransform('rotate(' + NumberText(Angle) + ')', 0, 0, Turned) then
+    Matrix := Matrix.Times(Turned);
+  if not SameText(Trim(Marker.GetAttr('markerUnits')), 'userSpaceOnUse') then
+    Matrix := Matrix.Times(Scaling(AStyle.StrokeWidth, AStyle.StrokeWidth));
+  var RefX := LengthOf(Marker.GetAttr('refX'), Style, saWidth, 0);
+  var RefY := LengthOf(Marker.GetAttr('refY'), Style, saHeight, 0);
+  Matrix := Matrix.Times(TSvgMatrix.Move(-(Inner.A * RefX + Inner.E), -(Inner.D * RefY + Inner.F)));
+
+  WriteFresh(Matrix, '');
+  FUses.Add(Marker);
+  try
+    for var Prop in [spX, spY, spWidth, spHeight, spTransform] do
+      Declared[Prop] := '';
+    WriteViewport(Marker, Declared, Style, 0, 0, Width, Height);
+  finally
+    FUses.Delete(FUses.Count - 1);
+  end;
+  FOut.Append('</g>');
+end;
+
+procedure TSvgRewriter.WriteMarkers(const AKind: string; ANode: TXmlDomNode; const ADeclared: TSvgDeclared;
+  const AStyle: TSvgStyle);
+
+  { the way a curve goes at its beginning, or at its end }
+  procedure Way(const ACurve: TSvgCurve; AAtEnd: Boolean; out AX, AY: Double);
+  begin
+    if AAtEnd then
+    begin
+      AX := ACurve.X3 - ACurve.X2;
+      AY := ACurve.Y3 - ACurve.Y2;
+    end
+    else
+    begin
+      AX := ACurve.X1 - ACurve.X0;
+      AY := ACurve.Y1 - ACurve.Y0;
+    end;
+    if (Abs(AX) < 1E-9) and (Abs(AY) < 1E-9) then
+    begin
+      AX := ACurve.X3 - ACurve.X0;
+      AY := ACurve.Y3 - ACurve.Y0;
+    end;
+    var Long := Hypot(AX, AY);
+    if Long > 0 then
+    begin
+      AX := AX / Long;
+      AY := AY / Long;
+    end;
+  end;
+
+begin
+  var Curves := CurvesOf(AKind, ANode, ADeclared, AStyle);
+  if Curves = nil then
+    Exit;
+  var InX, InY, OutX, OutY: Double;
+  Way(Curves[0], False, OutX, OutY);
+  if AStyle.MarkerStart <> '' then
+    WriteMarker(AStyle.MarkerStart, Curves[0].X0, Curves[0].Y0, RadToDeg(ArcTan2(OutY, OutX)), True, AStyle);
+  if AStyle.MarkerMid <> '' then
+    for var I := 1 to High(Curves) do
+    begin
+      { half way between the one that comes and the one that goes }
+      Way(Curves[I - 1], True, InX, InY);
+      Way(Curves[I], False, OutX, OutY);
+      WriteMarker(AStyle.MarkerMid, Curves[I].X0, Curves[I].Y0, RadToDeg(ArcTan2(InY + OutY, InX + OutX)), False, AStyle);
+    end;
+  Way(Curves[High(Curves)], True, InX, InY);
+  if AStyle.MarkerEnd <> '' then
+    WriteMarker(AStyle.MarkerEnd, Curves[High(Curves)].X3, Curves[High(Curves)].Y3, RadToDeg(ArcTan2(InY, InX)), False, AStyle);
+end;
+{$ENDREGION}
+
+{$REGION 'TSvgRewriter: text'}
+{ the letters of ANode, those of its <tspan>s among them; a place is told by the innermost that names it }
+procedure TSvgRewriter.CollectText(ANode: TXmlDomNode; const ADeclared: TSvgDeclared; const AStyle: TSvgStyle;
+  var ALetters: TArray<TSvgLetter>; var ACount: Integer; var ARuns: TArray<TSvgTextRun>);
+
+  { 'x', the list of ANode }
+  function Places(const AName: string; AAxis: TSvgAxis): TArray<Double>;
+  begin
+    Result := nil;
+    for var Part in ANode.GetAttr(AName).Replace(',', ' ').Split([' '], TStringSplitOptions.ExcludeEmpty) do
+      Result := Result + [LengthOf(Part, AStyle, AAxis, 0)];
+  end;
+
+begin
+  var First := ACount;
+  var OwnRun := -1;
+  var Child := ANode.FirstChild;
+  while Child <> nil do
+  begin
+    if Child.Kind in [dkPCData, dkCData] then
+    begin
+      if OwnRun < 0 then
+      begin
+        OwnRun := Length(ARuns);
+        SetLength(ARuns, OwnRun + 1);
+        ARuns[OwnRun].Declared := ADeclared;
+        ARuns[OwnRun].Style := AStyle;
+      end;
+      for var Letter in Child.Value do
+      begin
+        var Blank := Letter <= ' ';
+        if Blank and not AStyle.KeepsSpace and ((ACount = 0) or (ALetters[ACount - 1].Letter = ' ')) then
+          Continue;
+        if ACount = Length(ALetters) then
+          SetLength(ALetters, Max(32, ACount * 2));
+        ALetters[ACount] := Default(TSvgLetter);
+        ALetters[ACount].Letter := if Blank then ' ' else Letter;
+        ALetters[ACount].Run := OwnRun;
+        Inc(ACount);
+      end;
+    end
+    else if Child.Kind = dkElement then
+    begin
+      var Kind := KindOf(Child);
+      if Kind = 'textPath' then
+        Missing(Kind)
+      else if ((Kind = 'tspan') or (Kind = 'a')) and (FDepth < MaxDepth) then
+      begin
+        var Declared: TSvgDeclared;
+        var Style := Compute(Child, AStyle, Declared);
+        if not SameText(Trim(Declared[spDisplay]), 'none') then
+        begin
+          { the letters are not written inside of this one }
+          for var Prop := spFillRule to spOpacity do
+            if Declared[Prop] = '' then
+              Declared[Prop] := ADeclared[Prop];
+          if Declared[spVisibility] = '' then
+            Declared[spVisibility] := ADeclared[spVisibility];
+          for var Prop in [spClipPath, spMask, spFilter, spBlend, spTransform] do
+            Declared[Prop] := '';
+          Inc(FDepth);
+          CollectText(Child, Declared, Style, ALetters, ACount, ARuns);
+          Dec(FDepth);
+        end;
+      end;
+    end;
+    Child := Child.Next;
+  end;
+
+  var Values := Places('x', saWidth);
+  for var I := 0 to Min(High(Values), ACount - First - 1) do
+    if not ALetters[First + I].HasX then
+    begin
+      ALetters[First + I].HasX := True;
+      ALetters[First + I].X := Values[I];
+    end;
+  Values := Places('y', saHeight);
+  for var I := 0 to Min(High(Values), ACount - First - 1) do
+    if not ALetters[First + I].HasY then
+    begin
+      ALetters[First + I].HasY := True;
+      ALetters[First + I].Y := Values[I];
+    end;
+  Values := Places('dx', saWidth);
+  for var I := 0 to Min(High(Values), ACount - First - 1) do
+    if not ALetters[First + I].HasDX then
+    begin
+      ALetters[First + I].HasDX := True;
+      ALetters[First + I].DX := Values[I];
+    end;
+  Values := Places('dy', saHeight);
+  for var I := 0 to Min(High(Values), ACount - First - 1) do
+    if not ALetters[First + I].HasDY then
+    begin
+      ALetters[First + I].HasDY := True;
+      ALetters[First + I].DY := Values[I];
+    end;
+end;
+
+{ the letters as paths. AClip: in a clip path, that holds no groups }
+procedure TSvgRewriter.WriteText(ANode: TXmlDomNode; const ADeclared: TSvgDeclared; const AStyle: TSvgStyle;
+  const AMatrix: TSvgMatrix; AClip: Boolean);
+begin
+  if not Assigned(SvgTextOutline) then
+  begin
     Missing('text');
+    Exit;
+  end;
+  var Letters: TArray<TSvgLetter> := nil;
+  var Runs: TArray<TSvgTextRun> := nil;
+  var Count := 0;
+  { what the group around them says is not said again }
+  CollectText(ANode, Default(TSvgDeclared), AStyle, Letters, Count, Runs);
+  if (Count > 0) and (Letters[Count - 1].Letter = ' ') and not Runs[Letters[Count - 1].Run].Style.KeepsSpace then
+    Dec(Count);
+
+  var X: Double := 0;
+  var Y: Double := 0;
+  var First := 0;
+  while First < Count do
+  begin
+    { up to the next that has a place of its own: these are set at their start, middle or end }
+    var After := First + 1;
+    while (After < Count) and not Letters[After].HasX and not Letters[After].HasY do
+      Inc(After);
+    if Letters[First].HasX then
+      X := Letters[First].X;
+    if Letters[First].HasY then
+      Y := Letters[First].Y;
+
+    var Shapes: TArray<TSvgTextShape> := nil;
+    var Starts: TArray<Integer> := nil;
+    var Total: Double := 0;
+    var Place := First;
+    while Place < After do
+    begin
+      var Finish := Place + 1;
+      while (Finish < After) and (Letters[Finish].Run = Letters[Place].Run) and not Letters[Finish].HasDX and
+        not Letters[Finish].HasDY do
+        Inc(Finish);
+      var Text := '';
+      SetLength(Text, Finish - Place);
+      for var I := Place to Finish - 1 do
+        Text[I - Place + 1] := Letters[I].Letter;
+      var Shape := Default(TSvgTextShape);
+      var Run := Letters[Place].Run;
+      if (Runs[Run].Style.Font.Size > 0) and not SvgTextOutline(Text, Runs[Run].Style.Font, Shape) then
+        Missing('text');
+      Shapes := Shapes + [Shape];
+      Starts := Starts + [Place];
+      Total := Total + Shape.Width + Letters[Place].DX;
+      Place := Finish;
+    end;
+    var Anchor := Runs[Letters[First].Run].Style.Anchor;
+    if Anchor = 'middle' then
+      X := X - Total / 2
+    else if Anchor = 'end' then
+      X := X - Total;
+
+    for var I := 0 to High(Shapes) do
+    begin
+      X := X + Letters[Starts[I]].DX;
+      Y := Y + Letters[Starts[I]].DY;
+      var Run := Runs[Letters[Starts[I]].Run];
+      if (Shapes[I].Path <> '') and not (AClip and Run.Style.Hidden) then
+      begin
+        var Lower: Double := case IndexStr(Run.Style.Baseline, ['middle', 'central', 'hanging', 'text-before-edge', 'text-top',
+          'before-edge', 'text-after-edge', 'text-bottom', 'after-edge', 'ideographic']) of
+          0: Shapes[I].XHeight / 2;
+          1: (Shapes[I].Ascent - Shapes[I].Descent) / 2;
+          2: Shapes[I].Ascent * 0.8;
+          3..5: Shapes[I].Ascent;
+          6..9: -Shapes[I].Descent;
+        else
+          0;
+        if not AClip and ((PatternOf(Run.Style.Fill) <> nil) or (PatternOf(Run.Style.Stroke) <> nil)) then
+          Missing('pattern');
+        FOut.Append('<path');
+        var Matrix := AMatrix.Times(TSvgMatrix.Move(X, Y + Lower - Run.Style.Raised));
+        if AClip then
+          Attribute('transform', Matrix.Text)
+        else
+          WriteStyle(Run.Declared, Run.Style, Matrix);
+        Attribute('d', Shapes[I].Path);
+        FOut.Append('/>');
+      end;
+      X := X + Shapes[I].Width;
+    end;
+    First := After;
+  end;
 end;
 {$ENDREGION}
 

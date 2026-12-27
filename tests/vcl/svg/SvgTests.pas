@@ -62,6 +62,21 @@ type
     procedure Use_ExplosionEnds;
     procedure Use_InClipPath;
     procedure Switch_FirstThatCanBeDrawn;
+    procedure Text_IsDrawn;
+    procedure Text_Anchor;
+    procedure Text_SpansAndPlaces;
+    procedure Text_FontOfTheStyle;
+    procedure Text_FillAndLetterSpacing;
+    procedure Text_Baseline;
+    procedure Text_WhiteSpace;
+    procedure Text_HangulOfAnotherFont;
+    procedure Text_InClipPath;
+    procedure Pattern_Tiles;
+    procedure Pattern_ShareOfTheShape;
+    procedure Pattern_TooMany;
+    procedure Marker_Ends;
+    procedure Mask_HardEdges;
+    procedure Mask_OthersAreTold;
     procedure Doctype_EntitiesInside;
     procedure Doctype_ExplosionEnds;
     procedure Doctype_FilesAreNotRead;
@@ -432,6 +447,166 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'TSvgTests: text'}
+procedure TSvgTests.Text_IsDrawn;
+begin
+  Draw('<text x="10" y="50" font-family="Arial" font-size="40" fill="red">I</text>');
+  { the stem of the I, on the base line and 72 hundredths of the size high }
+  Dot(15, 40, 'ff0000');
+  Dot(15, 48, 'ff0000');
+  Dot(15, 53, '');
+  Dot(15, 18, '');
+  Dot(30, 40, '');
+end;
+
+procedure TSvgTests.Text_Anchor;
+begin
+  for var I := 0 to 2 do
+  begin
+    Draw('<text x="50" y="50" font-size="20" font-family="Arial" text-anchor="' + (case I of 0: 'start'; 1: 'middle'; else 'end') +
+      '">HHHH</text>');
+    var Left := Covered(0, 0, 50, 100);
+    var Right := Covered(50, 0, 100, 100);
+    case I of
+      0: Chk.IsTrue((Left = 0) and (Right > 100), 'start');
+      1: Chk.IsTrue((Left > 50) and (Abs(Left - Right) < 60), Format('middle: %d, %d', [Left, Right]));
+    else
+      Chk.IsTrue((Left > 100) and (Right = 0), 'end');
+    end;
+  end;
+end;
+
+procedure TSvgTests.Text_SpansAndPlaces;
+begin
+  Draw('<text font-family="Arial" font-size="20" y="20">' +
+    '<tspan x="10" fill="red">I</tspan><tspan x="10" dy="1em" fill="blue">I</tspan><tspan x="60 80" y="80">II</tspan></text>');
+  Dot(12, 15, 'ff0000');
+  Dot(12, 35, '0000ff');
+  Dot(62, 75, '000000');
+  Dot(82, 75, '000000');
+  Chk.AreEqual(0, Covered(66, 60, 80, 90), 'each letter at its own place');
+end;
+
+procedure TSvgTests.Text_FontOfTheStyle;
+begin
+  Draw('<style>.t{font:bold 40px "No Such Font",Arial}</style><text class="t" x="10" y="50">I</text>');
+  var Bold := Covered(0, 0, 100, 100);
+  Draw('<text x="10" y="50" style="font-family:Arial;font-size:40px">I</text>');
+  var Usual := Covered(0, 0, 100, 100);
+  Chk.IsTrue((Usual > 50) and (Bold > Usual * 1.2), Format('bold %d, usual %d', [Bold, Usual]));
+end;
+
+procedure TSvgTests.Text_FillAndLetterSpacing;
+begin
+  Draw('<text x="5" y="50" font-family="Arial" font-size="20" letter-spacing="30">II</text>');
+  Dot(7, 45, '000000');
+  Dot(43, 45, '000000');
+  Draw('<text x="5" y="50" font-family="Arial" font-size="60" font-weight="bold" fill="none" stroke="red">I</text>');
+  Dot(14, 30, '', 'only its edge');
+  Chk.IsTrue(Covered(0, 0, 100, 100) > 60, 'the edge');
+end;
+
+procedure TSvgTests.Text_Baseline;
+begin
+  Draw('<text x="5" y="50" font-family="Arial" font-size="40" dominant-baseline="central">I</text>');
+  var Above := Covered(0, 0, 100, 50);
+  var Below := Covered(0, 50, 100, 100);
+  Chk.IsTrue((Above > 20) and (Below > 20) and (Abs(Above - Below) < 25), Format('%d above, %d below', [Above, Below]));
+end;
+
+procedure TSvgTests.Text_WhiteSpace;
+begin
+  Draw('<text x="0" y="50" font-family="Arial" font-size="20">'#10'  I'#9'  I  '#10'</text>');
+  Dot(2, 45, '000000');
+  Chk.AreEqual(0, Covered(20, 0, 100, 100), 'one blank between them');
+  Draw('<text x="0" y="50" font-family="Arial" font-size="20" xml:space="preserve">    I</text>');
+  Chk.AreEqual(0, Covered(0, 0, 20, 100), 'four blanks before it');
+  Chk.IsTrue(Covered(20, 0, 40, 100) > 0, 'and the letter');
+end;
+
+procedure TSvgTests.Text_HangulOfAnotherFont;
+begin
+  Draw('<text x="5" y="60" font-family="Arial" font-size="50">'#$D55C'</text>');
+  { more than the frame of a missing letter: a circle with a stroke above it, and a vowel }
+  Chk.IsTrue(Covered(0, 0, 100, 100) > 250, Covered(0, 0, 100, 100).ToString);
+end;
+
+procedure TSvgTests.Text_InClipPath;
+begin
+  Draw('<clipPath id="c"><text x="10" y="50" font-family="Arial" font-size="40">I</text></clipPath>' +
+    '<rect width="100" height="100" fill="red" clip-path="url(#c)"/>');
+  Dot(15, 40, 'ff0000');
+  Dot(30, 40, '');
+end;
+{$ENDREGION}
+
+{$REGION 'TSvgTests: patterns, markers, masks'}
+procedure TSvgTests.Pattern_Tiles;
+begin
+  Draw('<pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="red"/>' +
+    '<rect x="10" y="10" width="40" height="10" fill="blue"/></pattern><g stroke-width="9">' +
+    '<path d="M0 0h60v60h-60z" fill="url(#p)"/></g>');
+  Dot(5, 5, 'ff0000');
+  Dot(45, 25, 'ff0000');
+  Dot(15, 5, '');
+  Dot(35, 35, '0000ff');
+  Dot(5, 15, '', 'cut off at its tile');
+  Dot(65, 5, '', 'and at the shape');
+  NotDrawn('', '<pattern id="p" width="1" height="1"><rect/></pattern><rect width="9" height="9" fill="url(#p)"/>');
+end;
+
+procedure TSvgTests.Pattern_ShareOfTheShape;
+begin
+  { as Figma writes a picture that fills a shape }
+  Draw('<defs><pattern id="p" patternContentUnits="objectBoundingBox" width="1" height="1"><use href="#i" transform="scale(.5 1)"/>' +
+    '</pattern><image id="i" width="2" height="1" preserveAspectRatio="none" href="' + TwoDots + '"/></defs>' +
+    '<rect x="20" y="20" width="60" height="60" fill="url(#p)"/>');
+  Dot(25, 50, 'ff0000');
+  Dot(75, 50, '0000ff');
+  Dot(10, 50, '');
+end;
+
+procedure TSvgTests.Pattern_TooMany;
+const
+  Tiny = '<pattern id="p" width=".01" height=".01" patternUnits="userSpaceOnUse"><rect width="1" height="1"/></pattern>' +
+    '<rect width="100" height="100" fill="url(#p)"/>';
+begin
+  Draw(Tiny);
+  NotDrawn('pattern', Tiny);
+end;
+
+procedure TSvgTests.Marker_Ends;
+begin
+  Draw('<marker id="m" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto"><rect width="4" height="2" fill="red"/></marker>' +
+    '<path d="M20 20H60V80" fill="none" stroke="blue" stroke-width="5" marker-start="url(#m)" marker-end="url(#m)"/>');
+  { 20 x 10 above the line at its beginning, turned to its right at its end }
+  Dot(14, 13, 'ff0000');
+  Dot(14, 25, '');
+  Dot(66, 74, 'ff0000');
+  Dot(53, 74, '');
+  Dot(40, 20, '0000ff');
+end;
+
+procedure TSvgTests.Mask_HardEdges;
+begin
+  Draw('<mask id="m" style="mask-type:alpha"><g><rect x="20" y="20" width="20" height="20" fill="#d9d9d9"/></g></mask>' +
+    '<g mask="url(#m)"><rect width="100" height="100" fill="red"/></g>' +
+    '<mask id="w" fill="white"><path fill-rule="evenodd" d="M50 50h50v50h-50zM60 60h30v30h-30z"/></mask>' +
+    '<rect x="50" y="50" width="50" height="50" fill="blue" mask="url(#w)"/>');
+  Dot(30, 30, 'ff0000');
+  Dot(10, 10, '');
+  Dot(55, 55, '0000ff');
+  Dot(75, 75, '');
+end;
+
+procedure TSvgTests.Mask_OthersAreTold;
+begin
+  NotDrawn('mask', '<mask id="m"><rect width="9" height="9" fill="gray"/></mask><rect mask="url(#m)"/>');
+  NotDrawn('', '<mask id="m"><rect width="9" height="9" fill="gray"/></mask><rect/>');
+  NotDrawn('', '<mask id="m"><rect width="9" height="9" fill="white"/></mask><rect mask="url(#m)"/>');
+end;
+{$ENDREGION}
+
 {$REGION 'TSvgTests: the document'}
 procedure TSvgTests.Doctype_EntitiesInside;
 begin
@@ -502,6 +677,8 @@ begin
   NotDrawn('', '<filter id="f"><feGaussianBlur/></filter><rect/>');
   NotDrawn('foreignObject', '<foreignObject width="9" height="9"/>');
   NotDrawn('style', '<style>rect + rect{fill:red}</style><rect/>');
+  NotDrawn('', '<text>a</text><text x="1"><tspan>b</tspan></text>');
+  NotDrawn('textPath', '<path id="p" d="M0 0h9"/><text><textPath href="#p">a</textPath></text>');
   NotDrawn('mix-blend-mode', '<rect style="mix-blend-mode:multiply"/>');
 end;
 
@@ -572,6 +749,7 @@ begin
   Lines.Add(Format('an icon with a style sheet rewritten: %.2f us', [Each(Rounds, procedure begin SvgToPlain(Styled); end)]));
   var Drawn := Each(500, procedure begin DrawText(Icon, 24, 24); end);
   Lines.Add(Format('a plain icon drawn: %.1f us', [Drawn]));
+  Lines.Add(Format('ten words of text rewritten: %.1f us', [Each(500, procedure begin SvgToPlain('<svg><text>one two three four five six seven eight nine ten</text></svg>'); end)]));
   Lines.Add(Format('an icon with a style sheet drawn: %.1f us', [Each(500, procedure begin DrawText(Styled, 24, 24); end)]));
 
   var Large := autofree TStringBuilder.Create;

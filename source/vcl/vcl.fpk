@@ -38,6 +38,7 @@ contains
   Vcl.ControlEvents,
   Vcl.WinControls,
   Vcl.Direct2D,
+  Vcl.SvgText,
   Vcl.Events,
   Vcl.FormFile,
   Vcl.FormFile.Check,

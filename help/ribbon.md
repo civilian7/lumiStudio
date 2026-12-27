@@ -44,7 +44,7 @@ SvgIcons.RegisterFromFile('paste', PasteFileName);    // 파일 하나
 SvgIcons.AddSvg('paste', PasteSvg);                   // SVG 내용이 든 문자열
 ```
 
-이미지 목록에서는 항목의 `SvgText`에 SVG 내용을 넣습니다.
+이미지 목록에서는 항목의 `SvgText`에 SVG 내용을 넣습니다. SVG에서 그려지는 요소는 [SVG 그림](svg.md)에 있습니다.
 
 SVG에 적힌 색은 테마가 바뀌어도 그대로입니다. 어두운 테마에서 묻히는 윤곽선은 색 대신 `currentColor`로 적어 두면 그 부분만 글자색을 따라갑니다. 맨 바깥 `<svg>`에 `color`를 정해 두면 따라가지 않습니다.
 

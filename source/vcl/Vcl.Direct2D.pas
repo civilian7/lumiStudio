@@ -2256,7 +2256,7 @@ resourcestring
 /// </summary>
 /// <remarks>
 ///   Windows 의 Direct2D SVG(ID2D1SvgDocument, Windows 10 1703+)로 그린다 — 외부 DLL 없이 실행 파일만으로 돈다.
-///   D2D 가 읽지 않는 것(style 요소의 CSS, symbol, xlink: 없는 href 등)은 System.Svg 가 아는 꼴로 바꿔 넘긴다.
+///   D2D 가 읽지 않는 것(style 요소의 CSS, symbol, text, xlink: 없는 href 등)은 System.Svg 가 아는 꼴로 바꿔 넘긴다.
 ///   그래도 그려지지 않는 것(filter 등)의 이름은 <c>SvgNotDrawn</c>(System.Svg)이 알려 준다.
 ///   메인 스레드 전용(TD2DBitmapCanvas 와 같다).
 /// </remarks>
@@ -2321,6 +2321,7 @@ uses
   System.NetEncoding,
   // TNetEncoding.Base64 — data: URI 페이로드 디코드
   System.Win.ComObj,
+  Vcl.SvgText,
   Vcl.AnimTypes,
   // LerpColor — 반투명 컨트롤의 배경 혼합
   // Winapi.ActiveX 는 이제 interface 절 uses 로 이동(CreateBitmapFromWicStream 의 IStream 파라미터).
@@ -11493,6 +11494,7 @@ var
   Direct2DResStrings: array[0..54] of TResStringItem;
 
 initialization
+  SvgTextOutline := OutlineSvgText;
   Direct2DResStrings[0].Res := @SBitmapCanvasSizeInvalid; Direct2DResStrings[0].Name := 'SBitmapCanvasSizeInvalid';
   Direct2DResStrings[1].Res := @SWicFactoryCreateFailed; Direct2DResStrings[1].Name := 'SWicFactoryCreateFailed';
   Direct2DResStrings[2].Res := @SWicBitmapCreateFailed; Direct2DResStrings[2].Name := 'SWicBitmapCreateFailed';
@@ -11559,6 +11561,7 @@ initialization
 
 finalization
   { Vcl.Direct2D }
+  SvgTextOutline := nil;
 
   FreeAndNil(GMeasureCanvas);
   GMeasureLockLive := False;

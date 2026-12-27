@@ -44,7 +44,7 @@ SvgIcons.RegisterFromFile('paste', PasteFileName);    // a single file
 SvgIcons.AddSvg('paste', PasteSvg);                   // a string holding the SVG
 ```
 
-In an image list, put the SVG in the item's `SvgText`.
+In an image list, put the SVG in the item's `SvgText`. [SVG pictures](svg.md) tells which elements are drawn.
 
 Colors written in the SVG stay the same in every theme. For an outline that would disappear on a dark theme, write `currentColor` instead of a color, and that part follows the text color. It does not follow if the outermost `<svg>` sets a `color` of its own.
 
