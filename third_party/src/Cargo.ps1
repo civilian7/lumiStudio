@@ -8,9 +8,10 @@ function Build-Crate([string]$Name) {
     $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
     $before = $env:CARGO_TARGET_DIR, $env:CARGO_ENCODED_RUSTFLAGS
     $env:CARGO_TARGET_DIR = $target
+    # crt-static: the CRT linked in (C sources of the crates too), so that a computer without the Visual C++ runtime loads it
     # the panic messages carry source paths: not this machine's
     $sysroot = (& rustc --print sysroot).Trim()
-    $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$sysroot=rust",
+    $env:CARGO_ENCODED_RUSTFLAGS = '-Ctarget-feature=+crt-static', "--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$sysroot=rust",
         "--remap-path-prefix=$root=lumi" -join [char]0x1f
     Push-Location (Join-Path $PSScriptRoot $Name)
     try {

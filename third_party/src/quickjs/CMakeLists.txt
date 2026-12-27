@@ -7,6 +7,8 @@ project(lumiquickjs LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+# the static CRT, so that a computer without the Visual C++ runtime loads it (what the API allocates it frees itself)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_compile_definitions(QUICKJS_NG_BUILD _GNU_SOURCE WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601)
 add_compile_options(/utf-8)
