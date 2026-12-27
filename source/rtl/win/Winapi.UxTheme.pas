@@ -18,6 +18,23 @@ type
   TMargins = MARGINS;
   PMargins = ^MARGINS;
 
+  { a buffer of BeginBufferedPaint: what the generated functions take and answer }
+  HPAINTBUFFER = NativeInt;
+
+{ Uxtheme.h's macro: the buffer (or prc of it) opaque, whatever GDI left in its fourth byte }
+function BufferedPaintMakeOpaque(hBufferedPaint: HPAINTBUFFER; prc: PRect): HRESULT; overload;
+function BufferedPaintMakeOpaque(hBufferedPaint: HPAINTBUFFER; const prc: TRect): HRESULT; overload;
+
 implementation
+
+function BufferedPaintMakeOpaque(hBufferedPaint: HPAINTBUFFER; prc: PRect): HRESULT;
+begin
+  Result := BufferedPaintSetAlpha(hBufferedPaint, prc, 255);
+end;
+
+function BufferedPaintMakeOpaque(hBufferedPaint: HPAINTBUFFER; const prc: TRect): HRESULT;
+begin
+  Result := BufferedPaintSetAlpha(hBufferedPaint, @prc, 255);
+end;
 
 end.
