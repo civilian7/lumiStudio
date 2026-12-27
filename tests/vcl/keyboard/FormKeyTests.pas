@@ -35,7 +35,9 @@ type
   private
     FData: TMemoryDataSet;
     FSource: TDataSource;
+    FRefused: string;
     FExits: Integer;
+    procedure NoteRefused(Sender: TObject; E: Exception);
     function  Edit(ARow: Integer): TEdit;
     procedure UseData;
     procedure Exited(Sender: TObject);
@@ -442,6 +444,11 @@ begin
 end;
 
 { a value the field does not take: said, and nothing is saved }
+procedure TFormKeyTests.NoteRefused(Sender: TObject; E: Exception);
+begin
+  FRefused := E.ClassName;
+end;
+
 procedure TFormKeyTests.Ok_RefusedFieldIsNotSaved;
 begin
   UseData;
@@ -453,17 +460,20 @@ begin
   Field.SetFocus;
   Field.SelectAll;
   Field.SelText := 'abc';
-  var Raised := False;
+
+  { the application shows what the field says of it }
+  FRefused := '';
+  Application.OnException := NoteRefused;
   try
     SendMessage(Form.Handle, WM_KEYDOWN, VK_RETURN, 1);
-  except
-    Raised := True;
+  finally
+    Application.OnException := nil;
   end;
-  if FData.State = dsEdit then
-  begin
-    Chk.AreEqual(0, Oks, 'raised: ' + BoolToStr(Raised, True));
-    Chk.IsTrue(Field.Focused);
-  end;
+
+  Chk.AreEqual('EDatabaseError', FRefused);
+  Chk.AreEqual(0, Oks);
+  Chk.IsTrue(FData.State = dsEdit);
+  Chk.IsTrue(Field.Focused);
 end;
 
 procedure TFormKeyTests.Memo_EnterIsALine;
