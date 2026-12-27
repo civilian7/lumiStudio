@@ -783,6 +783,12 @@ function ErrorSymbol(AAddress: CodePointer): string;
 function ShowErrorReport(E: TObject; AAddress: CodePointer; AFrameCount: Integer; AFrames: PCodePointer;
   AFatal: Boolean): Boolean;
 
+{ E keeps a command from running: the field being typed into refuses its value. AHint says how to take that back. The
+  error window adds it; E.Message stays as it is. An OnException that shows a window of its own can ask for it with
+  RefusalHint: '' for any other error }
+procedure SetRefusalHint(E: TObject; const AHint: string);
+function RefusalHint(E: TObject): string;
+
 { Unattended runs: what happened to the foreground (for self-test reports). }
 function UnattendedDiagnostics: string;
 
@@ -4104,6 +4110,22 @@ begin
   end;
 end;
 
+var
+  { the exception is only compared, never used: it is gone after it was handled }
+  GRefusal: TObject;
+  GRefusalHint: string;
+
+procedure SetRefusalHint(E: TObject; const AHint: string);
+begin
+  GRefusal := E;
+  GRefusalHint := AHint;
+end;
+
+function RefusalHint(E: TObject): string;
+begin
+  Result := if Assigned(E) and (E = GRefusal) then GRefusalHint else '';
+end;
+
 function ShowErrorReport(E: TObject; AAddress: CodePointer; AFrameCount: Integer; AFrames: PCodePointer;
   AFatal: Boolean): Boolean;
 begin
@@ -4211,6 +4233,9 @@ begin
     var WideCause := UnicodeString(Cause);
     { where, then the exception; its call stack in the box below, always there - no Details toggle (user: toggled
       over and over the window went wrong; the call stack has to be seen anyway) }
+    var WayBack := RefusalHint(E);
+    if WayBack <> '' then
+      Kind := Kind + sLineBreak + WayBack;
     var WideWhere := UnicodeString(Where + #10 + Kind + StringOfChar(#10, ErrorFramesLines) + #$00A0);  { a last character: trailing empty lines are not dropped }
     GErrorFramesText := UnicodeString(Frames.Text.TrimRight);
     GErrorFramesBox := 0;
@@ -4273,35 +4298,39 @@ begin
   { Abort: the silent end of what was going on, nobody's error (Delphi) }
   if E is EAbort then
     Exit;
-  { where it happened, so that a tool can map it to a symbol }
-  ModName[0] := #0;
-  if GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS or GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, PWideChar(ExceptAddr), Module) then
-    GetModuleFileNameW(Module, ModName, 260)
-  else
-    Module := 0;
-  FLastError := Format('%s: %s at %p in %s (base %p)', [string(E.ClassName), E.Message, ExceptAddr,
-    ExtractFileName(string(UnicodeString(PWideChar(@ModName[0])))), Pointer(Module)]);
-  var Handled := Assigned(FOnException);
-  if Assigned(FOnException) then
-    FOnException(Self, E);
-  for var Events in ApplicationEventsSnapshot do
-    if Assigned(Events.FOnException) then
+  try
+    { where it happened, so that a tool can map it to a symbol }
+    ModName[0] := #0;
+    if GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS or GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, PWideChar(ExceptAddr), Module) then
+      GetModuleFileNameW(Module, ModName, 260)
+    else
+      Module := 0;
+    FLastError := Format('%s: %s at %p in %s (base %p)', [string(E.ClassName), E.Message, ExceptAddr,
+      ExtractFileName(string(UnicodeString(PWideChar(@ModName[0])))), Pointer(Module)]);
+    var Handled := Assigned(FOnException);
+    if Assigned(FOnException) then
+      FOnException(Self, E);
+    for var Events in ApplicationEventsSnapshot do
+      if Assigned(Events.FOnException) then
+      begin
+        Handled := True;
+        Events.FOnException(Self, E);
+      end;
+    if not Handled and Assigned(ApplicationExceptionTaker) and ApplicationExceptionTaker(E, ExceptAddr) then
     begin
-      Handled := True;
-      Events.FOnException(Self, E);
+      EndModalLoops;
+      Exit;
     end;
-  if not Handled and Assigned(ApplicationExceptionTaker) and ApplicationExceptionTaker(E, ExceptAddr) then
-  begin
-    EndModalLoops;
-    Exit;
+    { nobody listens: the exception report (the project's option), then the error window, as Delphi's
+      Application.ShowException - but saying what and where }
+    if not Handled then
+      WriteExceptionReport(E, ExceptAddr, ExceptFrameCount, ExceptFrames);
+    if not Handled and not FUnattended then
+      if not ShowErrorReport(E, ExceptAddr, ExceptFrameCount, ExceptFrames, False) then
+        Halt(1);
+  finally
+    SetRefusalHint(nil, '');
   end;
-  { nobody listens: the exception report (the project's option), then the error window, as Delphi's
-    Application.ShowException - but saying what and where }
-  if not Handled then
-    WriteExceptionReport(E, ExceptAddr, ExceptFrameCount, ExceptFrames);
-  if not Handled and not FUnattended then
-    if not ShowErrorReport(E, ExceptAddr, ExceptFrameCount, ExceptFrames, False) then
-      Halt(1);
 end;
 
 procedure TApplication.ShowException(E: Exception);

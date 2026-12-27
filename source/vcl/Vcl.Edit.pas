@@ -320,6 +320,7 @@ type
     procedure ClearRuleError;
     { 소리와 말풍선으로 까닭을 알린다. 손을 멈추게 하지 않는다 }
     procedure TellReason(const AText: string);
+    property Balloon: TBalloonTip read FBalloon;
     property  RuleError: string read FRuleError;
     { Undo 나 Redo 가 글을 되돌리는 중 }
     property  Restoring: Boolean read FRestoring;
@@ -362,6 +363,7 @@ type
     function FinishEdit: Boolean; override;
     /// <summary>이 칸에 온 뒤 고친 것을 고치기 전으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
     function UndoEdit: Boolean; override;
+    function TellWayBack(const AHint: string): Boolean; override;
     procedure KeepEdit; override;
     function ArrowsLeave: Boolean; override;
     /// <summary><see cref="SpecialKeys"/> 로 받은 Enter·Esc 를 아무도 쓰지 않았으면 폼에 돌려준다.</summary>
@@ -1277,6 +1279,21 @@ begin
   ReplaceTextByUser(FBeforeText);
   FModified := LModified;
   SelectAll;
+end;
+
+function TCustomEdit.TellWayBack(const AHint: string): Boolean;
+begin
+  var LReason := FRuleError;
+  if LReason = '' then
+  begin
+    InputUnread(LReason);
+  end;
+
+  Result := (LReason <> '') and HandleAllocated;
+  if Result then
+  begin
+    ShowWarning(LReason + ' ' + AHint, CReasonTime);
+  end;
 end;
 
 function TCustomEdit.ArrowsLeave: Boolean;

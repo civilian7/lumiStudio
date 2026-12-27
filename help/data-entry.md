@@ -155,6 +155,7 @@ end;
 - 고친 것이 없으면 아무것도 하지 않습니다. 레코드가 편집 상태가 되지 않습니다.
 - 취소하는 단추(`Cancel`, `mrCancel`)와 `TDBNavigator`의 취소와 삭제, 잘라내기, 복사, 붙여넣기, 실행 취소, 찾기, 스크롤, 확대 액션은 확정하지 않습니다.
 - `DataSet.Cancel`을 부르는 `TSpeedButton`처럼 직접 만든 취소에서는 단추나 항목의 `FinishesEdit`를 끄세요. 라이브러리는 그것이 취소인지 알지 못하므로, 끄지 않으면 필드가 받지 않는 값을 치던 중에는 눌리지 않습니다. 액션과 명령에도 `FinishesEdit`가 있습니다.
+- 값이 막혀 명령이 돌지 않았으면 Esc가 그 칸을 앞의 값으로 되돌리고, 그 뒤에는 명령이 돕니다. `KeyEntry`를 켜지 않은 폼과 취소 단추(`Cancel`)가 있는 폼에서도 첫 Esc는 칸의 것입니다. 까닭 옆에 이 방법이 함께 보입니다. `OnException`에서 직접 창을 띄우면 `Vcl.Base.Forms`의 `RefusalHint(E)`로 같은 글을 얻습니다. 막힌 값이 있어도 X, Alt+F4, `Close`로 폼을 닫을 수 있습니다.
 - 앱 전체에서 끄려면 `Application.FinishBeforeCommands := False`로 둡니다.
 - 타이머가 부른 `Click`은 확정하지 않습니다. 사용자는 아직 치는 중입니다.
 - `TDBTextEditor`는 이때 필드에 쓰지 않습니다. 떠날 때와 `Post` 때 씁니다.

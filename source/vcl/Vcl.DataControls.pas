@@ -2203,7 +2203,7 @@ end;
 
 procedure TDBComboBox.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
-  if (AKey in [VK_SPACE, VK_F4, VK_UP, VK_DOWN]) and (FLink.Binding.IsBound) and (not FLink.Binding.BeginEdit) then
+  if (AKey in [VK_SPACE, VK_F4, VK_UP, VK_DOWN]) and not ((AKey = VK_F4) and (ssAlt in AShift)) and (FLink.Binding.IsBound) and (not FLink.Binding.BeginEdit) then
   begin
     AKey := 0;
     Exit;

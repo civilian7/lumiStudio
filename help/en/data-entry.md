@@ -155,6 +155,7 @@ A button that cancels (`Cancel` is on, or its `ModalResult` is `mrCancel`, `mrCl
 - Nothing happens when nothing was changed. The record does not go into edit.
 - Buttons that cancel (`Cancel`, `mrCancel`), Cancel and Delete of `TDBNavigator`, and the cut, copy, paste, undo, find, scroll and zoom actions do not finish the field.
 - Turn `FinishesEdit` off on a cancel button or item of your own, such as a `TSpeedButton` that calls `DataSet.Cancel`. The library cannot tell that it cancels, so otherwise it does not run while a refused value is being typed. Actions and commands have `FinishesEdit` too.
+- When a refused value kept a command from running, Esc puts the value before back into the field, and the command runs again. The first Esc is the field's even on a form without `KeyEntry` and on one with a `Cancel` button. The reason shown says so. An `OnException` that shows a window of its own gets the same text from `RefusalHint(E)` of `Vcl.Base.Forms`. A refused value does not keep X, Alt+F4 or `Close` from closing the form.
 - `Application.FinishBeforeCommands := False` turns this off for the whole program.
 - A `Click` made by a timer does not finish the field. The person is still typing.
 - `TDBTextEditor` does not write its field then. It does when it is left and on `Post`.

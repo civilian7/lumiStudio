@@ -1719,6 +1719,8 @@ type
     FEditing: Boolean;
     { OnValidateEdit 가 거부한 사유 — 편집기 아래에 그려 둔다. 다음 확정 시도·취소에서 비운다. }
     FEditErrorText: string;
+    { 까닭 뒤에 덧붙여 보이는 말: 어떻게 되돌리는가. 까닭을 묻는 쪽에는 주지 않는다 }
+    FEditErrorHint: string;
     { 편집기를 연 직후의 값 — 닫을 때 이것과 같으면 손대지 않은 편집이다(HideEditor 참조). }
     FEditInitialValue: string;
     FEditInitialKnown: Boolean;
@@ -3225,6 +3227,7 @@ type
     procedure RecordCancelled;
     { 고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다. }
     function FinishEdit: Boolean; override;
+    function TellWayBack(const AHint: string): Boolean; override;
     /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
     function InputUnread(out AReason: string): Boolean; override;
     constructor Create(AOwner: TComponent); override;
@@ -7872,8 +7875,9 @@ begin
 
   var LCell := CellRect(FEditCol, FEditRow);
   var LPad := Sc96(PAD_SM_96);
-  var LH := D2D.TextHeight(FEditErrorText) + 2 * LPad;
-  var LW := Max(LCell.Width, D2D.TextWidth(FEditErrorText) + 2 * LPad);
+  var LText := if FEditErrorHint = '' then FEditErrorText else FEditErrorText + ' ' + FEditErrorHint;
+  var LH := D2D.TextHeight(LText) + 2 * LPad;
+  var LW := Max(LCell.Width, D2D.TextWidth(LText) + 2 * LPad);
 
   { 편집기 바로 아래. 오른쪽·아래로 넘치면 안쪽으로 밀어 넣는다 — 잘리면 사유를 못 읽는다. }
   var LLeft := Min(LCell.Left, ClientWidth - LW);
@@ -7886,7 +7890,7 @@ begin
   var LBox := Rect(Max(0, LLeft), LTop, Max(0, LLeft) + LW, LTop + LH);
   D2D.FillRect(LBox, FColors.Background);
   D2D.DrawRect(LBox, clRed, 1.0, Sc96(LINE_W_96));
-  D2D.DrawTextRect(LBox, FEditErrorText, taLeftJustify, clRed, 1.0, LPad);
+  D2D.DrawTextRect(LBox, LText, taLeftJustify, clRed, 1.0, LPad);
 end;
 
 function TCustomGrid.FindAutoMerge(ACol, ARow: Integer; out AMerge: TMergeRange): Boolean;
@@ -13476,6 +13480,8 @@ begin
     FEditEnded := FEditEnded or not FEditing;
     Exit;
   end;
+
+  FEditErrorHint := '';
 
   FEditEnded := False;
 
@@ -24718,6 +24724,16 @@ begin
   if Result then
   begin
     AReason := if FEditErrorText <> '' then FEditErrorText else SLangDef('grid.edit.invalid', '값이 올바르지 않습니다');
+  end;
+end;
+
+function TCustomGrid.TellWayBack(const AHint: string): Boolean;
+begin
+  Result := FEditing and (FEditErrorText <> '');
+  if Result then
+  begin
+    FEditErrorHint := AHint;
+    Invalidate;
   end;
 end;
 

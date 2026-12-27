@@ -473,6 +473,9 @@ type
     function UndoEdit: Boolean; virtual;
     { What is in it now counts as the value UndoEdit puts back: it was just saved }
     procedure KeepEdit; virtual;
+    { A command did not run because of what is typed here, and AHint says how to take it back: shows it with the reason,
+      where the control shows one. False: it shows none }
+    function TellWayBack(const AHint: string): Boolean; virtual;
     { Puts the control's value where it is kept - a data control's into its field. Set by what binds the control;
       called by FinishEdit and when the focus leaves, before OnExit }
     property ValueWriter: TNotifyEvent read FValueWriter write FValueWriter;
@@ -863,6 +866,9 @@ var
     edited, and nothing is touched that the person did not change. Set around FinishEdit for a command on a form without
     KeyEntry }
   FinishingInPlace: Boolean;
+  { the control whose refused text kept a command from running: the next Esc takes that back, on every form. Only to be
+    compared: the control may be gone meanwhile }
+  RefusedField: TControl;
   { the message the program's message loop is handling now; 0 outside it }
   DispatchedMessage: Cardinal;
 
@@ -1904,6 +1910,7 @@ begin
     Result := FValueRestorer(Result) or Result;
 end;
 procedure TControl.KeepEdit; begin end;
+function TControl.TellWayBack(const AHint: string): Boolean; begin Result := False; end;
 
 function TControl.ValueRefused(out AReason: string): Boolean;
 begin
