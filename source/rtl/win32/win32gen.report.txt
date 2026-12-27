@@ -1,5 +1,5 @@
-win32gen: 99 units, 25336 types, 17360 functions, 55537 constants, metadata 71.0.45-preview
-ANSI functions beside their W ones: 442
+win32gen: 99 units, 25360 types, 17695 functions, 55537 constants, metadata 71.0.45-preview
+ANSI functions beside their W ones: 636
 renamed type ACMDRIVERDETAILSW -> ACMDRIVERDETAILSW_ (a constant or function has the same name)
 renamed type ACMFORMATTAGDETAILSW -> ACMFORMATTAGDETAILSW_ (a constant or function has the same name)
 renamed type ACMFORMATCHOOSEW -> ACMFORMATCHOOSEW_ (a constant or function has the same name)
@@ -31,7 +31,13 @@ renamed type CONSOLEENDTASK -> CONSOLEENDTASK_ (a constant or function has the s
 renamed type CONSOLESETFOREGROUND -> CONSOLESETFOREGROUND_ (a constant or function has the same name)
 renamed type ABORTPATH -> ABORTPATH_ (a constant or function has the same name)
 renamed type VK_F -> VK_F_ (a constant or function has the same name)
+renamed type FINDTEXTA -> FINDTEXTA_ (a function of another unit has the same name)
 renamed type FINDTEXTW -> FINDTEXTW_ (a function of another unit has the same name)
+renamed type CHOOSECOLORA -> CHOOSECOLORA_ (a constant or function has the same name)
+renamed type CHOOSEFONTA -> CHOOSEFONTA_ (a constant or function has the same name)
+renamed type PRINTDLGA -> PRINTDLGA_ (a constant or function has the same name)
+renamed type PRINTDLGEXA -> PRINTDLGEXA_ (a constant or function has the same name)
+renamed type PAGESETUPDLGA -> PAGESETUPDLGA_ (a constant or function has the same name)
 renamed type SYMADDSOURCESTREAM -> SYMADDSOURCESTREAM_ (a function of another unit has the same name)
 renamed type tcp_keepalive -> tcp_keepalive_ (a constant or function has the same name)
 renamed type WSASENDMSG -> WSASENDMSG_ (a constant or function has the same name)
@@ -96,6 +102,8 @@ varargs skipped: AuthzInitializeObjectAccessAuditEvent
 varargs skipped: AuthzInitializeObjectAccessAuditEvent2
 varargs skipped: AuthzReportSecurityEvent
 varargs skipped: wsprintfW
+varargs skipped: ShellMessageBoxA
+varargs skipped: wnsprintfA
 varargs skipped: wsprintfA
 delphi: TBITMAP not made (declared already)
 delphi: TBidiRequestContainer not made (declared already)
@@ -132,5 +140,5 @@ delphi: tagACTCTXW -> ACTCTXW: no such structure
 delphi: tagACTCTX_SECTION_KEYED_DATA_2600 -> ACTCTX_SECTION_KEYED_DATA_2600: no such structure
 delphi: tagACTCTX_SECTION_KEYED_DATA_ASSEMBLY_METADATA -> ACTCTX_SECTION_KEYED_DATA_ASSEMBLY_METADATA: no such structure
 delphi: tagACTCTX_SECTION_KEYED_DATA -> ACTCTX_SECTION_KEYED_DATA: no such structure
-delphi: 14427 type names, 10314 functions, 794 not made
+delphi: 14438 type names, 10457 functions, 795 not made
 shared types (Win32.Core.Shell): Win32.Data.Xml.MsXml, Win32.Graphics.DirectComposition, Win32.NetworkManagement.IpHelper, Win32.Networking.WinSock, Win32.Storage.FileSystem, Win32.System.Com, Win32.System.Com.StructuredStorage, Win32.System.Com.Urlmon, Win32.System.Console, Win32.System.Diagnostics.Debug, Win32.System.Kernel, Win32.System.Ole, Win32.System.Search, Win32.System.SystemInformation, Win32.System.SystemServices, Win32.System.Threading, Win32.System.Variant, Win32.UI.Controls, Win32.UI.Controls.Dialogs, Win32.UI.Input.Pointer, Win32.UI.Shell, Win32.UI.Shell.Common, Win32.UI.Shell.PropertiesSystem, Win32.UI.WindowsAndMessaging

@@ -132,7 +132,9 @@
     "Windows.Win32.System.DataExchange", "Windows.Win32.System.Time",
     "Windows.Win32.System.Environment", "Windows.Win32.System.LibraryLoader", "Windows.Win32.System.Services",
     "Windows.Win32.System.EventLog", "Windows.Win32.System.Pipes", "Windows.Win32.System.WindowsProgramming",
-    "Windows.Win32.System.StationsAndDesktops" ],
+    "Windows.Win32.System.StationsAndDesktops",
+    // and Winapi.ShellAPI's, Winapi.CommDlg's
+    "Windows.Win32.UI.Shell", "Windows.Win32.UI.Controls.Dialogs" ],
   // the ANSI ones without an A: the names are the W ones' ("unsuffixed"; the RTL declares the function it calls itself)
   "exclude": [ "PROCESSENTRY32", "MODULEENTRY32", "GetEnvironmentStrings",
     // Task Scheduler 1.0, which lumi does not use (its DAILY and WEEKLY would be in Winapi.Windows)
@@ -239,7 +241,7 @@
   // Delphi's field names where its headers renamed the SDK's (a property each)
   "fieldAliases": {
     "CHARFORMAT2A": { "lid": "lcid", "bReserved1": "bUnderlineColor" }, "CHARFORMAT2W": { "lid": "lcid", "bReserved1": "bUnderlineColor" },
-    "NOTIFYICONDATAW": { "Wnd": "hWnd" },
+    "NOTIFYICONDATAA": { "Wnd": "hWnd" }, "NOTIFYICONDATAW": { "Wnd": "hWnd" },
     "MULTI_QI": { "IID": "pIID", "Itf": "pItf" },
     "EXCEPINFO": { "Source": "bstrSource", "Description": "bstrDescription", "HelpFile": "bstrHelpFile" } },
   // POINTER_32 members (the 32-bit interop structures of iphlpapi): 4 bytes, the metadata has a pointer;

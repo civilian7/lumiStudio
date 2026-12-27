@@ -1307,13 +1307,19 @@ type
   WSC_PROVIDER_INFO_TYPE = Integer;
   eWINDOW_ADVANCE_METHOD = Integer;
   socklen_t = Integer;
+  PPRINTDLGA_ = ^PRINTDLGA_;
   PPRINTDLGW_ = ^PRINTDLGW_;
+  PCHOOSEFONTA_ = ^CHOOSEFONTA_;
   PCHOOSEFONTW_ = ^CHOOSEFONTW_;
+  PFINDREPLACEA = ^FINDREPLACEA;
   PFINDREPLACEW = ^FINDREPLACEW;
+  PPRINTDLGEXA_ = ^PRINTDLGEXA_;
   PPRINTDLGEXW_ = ^PRINTDLGEXW_;
+  PCHOOSECOLORA_ = ^CHOOSECOLORA_;
   PCHOOSECOLORW_ = ^CHOOSECOLORW_;
   POPENFILENAMEA = ^OPENFILENAMEA;
   POPENFILENAMEW = ^OPENFILENAMEW;
+  PPAGESETUPDLGA_ = ^PAGESETUPDLGA_;
   PPAGESETUPDLGW_ = ^PAGESETUPDLGW_;
   PPRINTPAGERANGE = ^PRINTPAGERANGE;
   PCOORD = ^COORD;
@@ -1650,12 +1656,15 @@ type
   PAPPBARDATA = ^APPBARDATA;
   PIShellItem = ^IShellItem;
   POPENASINFO = ^OPENASINFO;
+  PPARSEDURLA = ^PARSEDURLA;
   PPARSEDURLW = ^PARSEDURLW;
   PSFV_CREATE = ^SFV_CREATE;
   PSORTCOLUMN = ^SORTCOLUMN;
+  PBROWSEINFOA = ^BROWSEINFOA;
   PBROWSEINFOW = ^BROWSEINFOW;
   PEXTRASEARCH = ^EXTRASEARCH;
   PSHELLSTATEA = ^SHELLSTATEA;
+  PSHFILEINFOA = ^SHFILEINFOA;
   PSHFILEINFOW = ^SHFILEINFOW;
   PSYNCMGRITEM = ^SYNCMGRITEM;
   PTHUMBBUTTON = ^THUMBBUTTON;
@@ -1663,6 +1672,7 @@ type
   PCABINETSTATE = ^CABINETSTATE;
   PIShellFolder = ^IShellFolder;
   PITravelEntry = ^ITravelEntry;
+  PPROFILEINFOA = ^PROFILEINFOA;
   PPROFILEINFOW = ^PROFILEINFOW;
   PPTOOLBARITEM = ^PTOOLBARITEM;
   PIAssocHandler = ^IAssocHandler;
@@ -1677,7 +1687,9 @@ type
   PWTS_CACHEFLAGS = ^WTS_CACHEFLAGS;
   PAPPCATEGORYINFO = ^APPCATEGORYINFO;
   PITravelLogEntry = ^ITravelLogEntry;
+  PNOTIFYICONDATAA = ^NOTIFYICONDATAA;
   PNOTIFYICONDATAW = ^NOTIFYICONDATAW;
+  PSHFILEOPSTRUCTA = ^SHFILEOPSTRUCTA;
   PSHFILEOPSTRUCTW = ^SHFILEOPSTRUCTW;
   PSHSTOCKICONINFO = ^SHSTOCKICONINFO;
   PWTS_THUMBNAILID = ^WTS_THUMBNAILID;
@@ -1686,6 +1698,7 @@ type
   PISyncMgrConflict = ^ISyncMgrConflict;
   PISyncMgrSyncItem = ^ISyncMgrSyncItem;
   PBASEBROWSERDATALH = ^BASEBROWSERDATALH;
+  PSHELLEXECUTEINFOA = ^SHELLEXECUTEINFOA;
   PSHELLEXECUTEINFOW = ^SHELLEXECUTEINFOW;
   PASSOCIATIONELEMENT = ^ASSOCIATIONELEMENT;
   PIShellMenuCallback = ^IShellMenuCallback;
@@ -2636,7 +2649,7 @@ type
   IUrlMon = interface;
   IWaitMultiple = interface;
   LPCCHOOKPROC = function(param0: HWND; param1: Cardinal; param2: WPARAM; param3: LPARAM): NativeUInt; stdcall;
-  CHOOSECOLORA = record
+  CHOOSECOLORA_ = record
     lStructSize: Cardinal;
     hwndOwner: HWND;
     hInstance: HWND;
@@ -2659,7 +2672,7 @@ type
     lpTemplateName: PWSTR;
   end;
   LPCFHOOKPROC = function(param0: HWND; param1: Cardinal; param2: WPARAM; param3: LPARAM): NativeUInt; stdcall;
-  CHOOSEFONTA = record
+  CHOOSEFONTA_ = record
     lStructSize: Cardinal;
     hwndOwner: HWND;
     hDC: HDC;
@@ -2854,7 +2867,7 @@ type
     lpfnHook: LPOFNHOOKPROC;
     lpTemplateName: PWSTR;
   end;
-  PAGESETUPDLGA = record
+  PAGESETUPDLGA_ = record
     lStructSize: Cardinal;
     hwndOwner: HWND;
     hDevMode: HGLOBAL;
@@ -2886,7 +2899,7 @@ type
     lpPageSetupTemplateName: PWSTR;
     hPageSetupTemplate: HGLOBAL;
   end;
-  PRINTDLGA = record
+  PRINTDLGA_ = record
     lStructSize: Cardinal;
     hwndOwner: HWND;
     hDevMode: HGLOBAL;
@@ -2907,7 +2920,7 @@ type
     hPrintTemplate: HGLOBAL;
     hSetupTemplate: HGLOBAL;
   end;
-  PRINTDLGEXA = record
+  PRINTDLGEXA_ = record
     lStructSize: Cardinal;
     hwndOwner: HWND;
     hDevMode: HGLOBAL;
@@ -15494,6 +15507,7 @@ type
     hBalloonIcon: HICON;
     property uTimeout: Cardinal read Anonymous.uTimeout write Anonymous.uTimeout;
     property uVersion: Cardinal read Anonymous.uVersion write Anonymous.uVersion;
+    property Wnd: HWND read hWnd write hWnd;
   end;
   NOTIFYICONDATAW_Anonymous_e__Union = record
     case Integer of

@@ -8,6 +8,7 @@ uses
   Winapi.Windows,
   Winapi.TlHelp32,
   Winapi.CommDlg,
+  Winapi.ShellAPI,
   Winapi.RichEdit,
   Winapi.ShlObj,
   Win32.Graphics.DirectWrite,
@@ -47,6 +48,11 @@ type
     procedure AnsiWindows;
     procedure AnsiRegistry;
     procedure AnsiProcess;
+    { ShellExecuteA, DragQueryFileA, SHGetPathFromIDListA, GetOpenFileNameA: the same (2026-12-27) }
+    procedure AnsiShell;
+    procedure AnsiDroppedFiles;
+    { these would start a program or show a dialog: they only have to compile }
+    procedure AnsiWithAWindow_Compiles;
     { the name without a letter is the W function's still }
     procedure PlainNamesAreWide;
   end;
@@ -219,6 +225,78 @@ begin
   Startup.cb := SizeOf(Startup);
   var Process: TProcessInformation;
   Chk.IsFalse(CreateProcessA('no such program', nil, nil, nil, False, 0, nil, nil, Startup, Process), 'CreateProcessA');
+end;
+
+procedure TWin32NamesTests.AnsiShell;
+begin
+  var Folder: array[0..MAX_PATH] of AnsiChar;
+  Chk.IsTrue(GetWindowsDirectoryA(Folder, MAX_PATH) > 0, 'GetWindowsDirectoryA');
+  var Items := ILCreateFromPathA(Folder);
+  Chk.IsTrue(Items <> nil, 'ILCreateFromPathA');
+  try
+    var Path: array[0..MAX_PATH] of AnsiChar;
+    Chk.IsTrue(SHGetPathFromIDListA(Items, Path), 'SHGetPathFromIDListA');
+    Chk.AreEqual(LowerCase(string(AnsiString(Folder))), LowerCase(string(AnsiString(Path))), 'the same folder');
+  finally
+    ILFree(Items);
+  end;
+
+  var Info: TSHFileInfoA;
+  Chk.IsTrue(SHGetFileInfoA('a.txt', FILE_ATTRIBUTE_NORMAL, Info, SizeOf(Info), SHGFI_TYPENAME or SHGFI_USEFILEATTRIBUTES) <> 0,
+    'SHGetFileInfoA');
+  Chk.IsTrue(Info.szTypeName[0] <> #0, 'the type''s name');
+
+  var Title: array[0..MAX_PATH] of AnsiChar;
+  Chk.AreEqual(0, Integer(GetFileTitleA('C:\folder\a.txt', Title, MAX_PATH)), 'GetFileTitleA');
+  Chk.IsTrue(AnsiString(Title).StartsWith('a'), 'the title');
+end;
+
+procedure TWin32NamesTests.AnsiDroppedFiles;
+const
+  Names: AnsiString = 'C:\one.txt'#0'C:\two.txt'#0#0;
+begin
+  { what WM_DROPFILES brings: the names as ANSI text behind the structure }
+  var Memory := GlobalAlloc(GHND, SizeOf(TDropFiles) + Length(Names));
+  var Drop: PDropFiles := GlobalLock(Memory);
+  Drop.pFiles := SizeOf(TDropFiles);
+  Drop.fWide := False;
+  Move(Names[1], (PByte(Drop) + SizeOf(TDropFiles))^, Length(Names));
+  GlobalUnlock(Memory);
+  try
+    Chk.AreEqual(2, Integer(DragQueryFileA(Memory, $FFFFFFFF, nil, 0)), 'their number: nil');
+    var Name: array[0..MAX_PATH] of AnsiChar;
+    Chk.AreEqual(10, Integer(DragQueryFileA(Memory, 1, Name, MAX_PATH)), 'the length');
+    Chk.AreEqual('C:\two.txt', string(AnsiString(Name)), 'DragQueryFileA');
+  finally
+    GlobalFree(Memory);
+  end;
+end;
+
+procedure TWin32NamesTests.AnsiWithAWindow_Compiles;
+begin
+  var Execute := Default(TShellExecuteInfoA);
+  Execute.cbSize := SizeOf(Execute);
+  Execute.lpFile := 'none';
+  var Open := Default(TOpenFilenameA);
+  Open.lStructSize := SizeOf(Open);
+  var Color := Default(TChooseColorA);
+  var Icon := Default(TNotifyIconDataA);
+  Icon.Wnd := 0;
+  Chk.AreEqual(SizeOf(TShellExecuteInfoW), SizeOf(Execute), 'TShellExecuteInfoA');
+  Chk.AreEqual(SizeOf(TOpenFilenameW), SizeOf(Open), 'TOpenFilenameA');
+  Chk.AreEqual(SizeOf(TChooseColorW), SizeOf(Color), 'TChooseColorA');
+
+  { never }
+  if Execute.cbSize <> 0 then
+    Exit;
+  ShellExecuteA(0, 'open', 'none', nil, nil, SW_SHOWNORMAL);
+  ShellExecuteExA(Execute);
+  ShellExecuteExA(@Execute);
+  GetOpenFileNameA(Open);
+  GetOpenFileNameA(@Open);
+  GetSaveFileNameA(Open);
+  ChooseColorA(Color);
+  Shell_NotifyIconA(NIM_ADD, @Icon);
 end;
 
 procedure TWin32NamesTests.PlainNamesAreWide;

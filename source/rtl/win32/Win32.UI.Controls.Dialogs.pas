@@ -24,18 +24,24 @@ type
   OPEN_FILENAME_FLAGS_EX = Win32.Core.Shell.OPEN_FILENAME_FLAGS_EX;
   PAGESETUPDLG_FLAGS = Win32.Core.Shell.PAGESETUPDLG_FLAGS;
   PRINTDLGEX_FLAGS = Win32.Core.Shell.PRINTDLGEX_FLAGS;
+  PPRINTDLGA_ = Win32.Core.Shell.PPRINTDLGA_;
   PPRINTDLGW_ = Win32.Core.Shell.PPRINTDLGW_;
+  PCHOOSEFONTA_ = Win32.Core.Shell.PCHOOSEFONTA_;
   PCHOOSEFONTW_ = Win32.Core.Shell.PCHOOSEFONTW_;
+  PFINDREPLACEA = Win32.Core.Shell.PFINDREPLACEA;
   PFINDREPLACEW = Win32.Core.Shell.PFINDREPLACEW;
+  PPRINTDLGEXA_ = Win32.Core.Shell.PPRINTDLGEXA_;
   PPRINTDLGEXW_ = Win32.Core.Shell.PPRINTDLGEXW_;
+  PCHOOSECOLORA_ = Win32.Core.Shell.PCHOOSECOLORA_;
   PCHOOSECOLORW_ = Win32.Core.Shell.PCHOOSECOLORW_;
   POPENFILENAMEA = Win32.Core.Shell.POPENFILENAMEA;
   POPENFILENAMEW = Win32.Core.Shell.POPENFILENAMEW;
+  PPAGESETUPDLGA_ = Win32.Core.Shell.PPAGESETUPDLGA_;
   PPAGESETUPDLGW_ = Win32.Core.Shell.PPAGESETUPDLGW_;
   PPRINTPAGERANGE = Win32.Core.Shell.PPRINTPAGERANGE;
-  CHOOSECOLORA = Win32.Core.Shell.CHOOSECOLORA;
+  CHOOSECOLORA_ = Win32.Core.Shell.CHOOSECOLORA_;
   CHOOSECOLORW_ = Win32.Core.Shell.CHOOSECOLORW_;
-  CHOOSEFONTA = Win32.Core.Shell.CHOOSEFONTA;
+  CHOOSEFONTA_ = Win32.Core.Shell.CHOOSEFONTA_;
   CHOOSEFONTW_ = Win32.Core.Shell.CHOOSEFONTW_;
   DEVNAMES = Win32.Core.Shell.DEVNAMES;
   FINDREPLACEA = Win32.Core.Shell.FINDREPLACEA;
@@ -56,10 +62,10 @@ type
   OPENFILENAMEW = Win32.Core.Shell.OPENFILENAMEW;
   OPENFILENAME_NT4A = Win32.Core.Shell.OPENFILENAME_NT4A;
   OPENFILENAME_NT4W = Win32.Core.Shell.OPENFILENAME_NT4W;
-  PAGESETUPDLGA = Win32.Core.Shell.PAGESETUPDLGA;
+  PAGESETUPDLGA_ = Win32.Core.Shell.PAGESETUPDLGA_;
   PAGESETUPDLGW_ = Win32.Core.Shell.PAGESETUPDLGW_;
-  PRINTDLGA = Win32.Core.Shell.PRINTDLGA;
-  PRINTDLGEXA = Win32.Core.Shell.PRINTDLGEXA;
+  PRINTDLGA_ = Win32.Core.Shell.PRINTDLGA_;
+  PRINTDLGEXA_ = Win32.Core.Shell.PRINTDLGEXA_;
   PRINTDLGEXW_ = Win32.Core.Shell.PRINTDLGEXW_;
   PRINTDLGW_ = Win32.Core.Shell.PRINTDLGW_;
   PRINTPAGERANGE = Win32.Core.Shell.PRINTPAGERANGE;
@@ -359,6 +365,16 @@ function PrintDlgW(var pPD: PRINTDLGW_): BOOL; overload; stdcall; external 'comd
 function PrintDlgExW(var pPD: PRINTDLGEXW_): HRESULT; overload; stdcall; external 'comdlg32.dll' name 'PrintDlgExW';
 function CommDlgExtendedError: COMMON_DLG_ERRORS; overload; stdcall; external 'comdlg32.dll' name 'CommDlgExtendedError';
 function PageSetupDlgW(var param0: PAGESETUPDLGW_): BOOL; overload; stdcall; external 'comdlg32.dll' name 'PageSetupDlgW';
+function GetOpenFileNameA(var param0: OPENFILENAMEA): BOOL; overload; stdcall; external 'comdlg32.dll' name 'GetOpenFileNameA';
+function GetSaveFileNameA(var param0: OPENFILENAMEA): BOOL; overload; stdcall; external 'comdlg32.dll' name 'GetSaveFileNameA';
+function GetFileTitleA(param0: PSTR; Buf: PSTR; cchSize: Word): SmallInt; overload; stdcall; external 'comdlg32.dll' name 'GetFileTitleA';
+function ChooseColorA(var param0: CHOOSECOLORA_): BOOL; overload; stdcall; external 'comdlg32.dll' name 'ChooseColorA';
+function FindTextA(var param0: FINDREPLACEA): HWND; overload; stdcall; external 'comdlg32.dll' name 'FindTextA';
+function ReplaceTextA(var param0: FINDREPLACEA): HWND; overload; stdcall; external 'comdlg32.dll' name 'ReplaceTextA';
+function ChooseFontA(var param0: CHOOSEFONTA_): BOOL; overload; stdcall; external 'comdlg32.dll' name 'ChooseFontA';
+function PrintDlgA(var pPD: PRINTDLGA_): BOOL; overload; stdcall; external 'comdlg32.dll' name 'PrintDlgA';
+function PrintDlgExA(var pPD: PRINTDLGEXA_): HRESULT; overload; stdcall; external 'comdlg32.dll' name 'PrintDlgExA';
+function PageSetupDlgA(var param0: PAGESETUPDLGA_): BOOL; overload; stdcall; external 'comdlg32.dll' name 'PageSetupDlgA';
 
 implementation
 

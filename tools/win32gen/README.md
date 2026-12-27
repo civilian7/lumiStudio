@@ -69,8 +69,8 @@ that uses both - `Winapi.Windows` passes them all on - calls the function.
 `_ENDDOC`, `_MOUSE_EVENT`).
 
 `ansiNamespaces` lists the namespaces whose W functions bring their A function
-with them (`DeleteFileA` beside `DeleteFileW`), as Delphi's `Winapi.Windows`
-declares them; elsewhere name the A function in `include`. An A function gets the
+with them (`DeleteFileA` beside `DeleteFileW`), as Delphi's `Winapi.Windows`,
+`Winapi.ShellAPI` and `Winapi.CommDlg` declare them; elsewhere name the A function in `include`. An A function gets the
 same Delphi forms as its W one (`GetTextExtentPoint32A` with `out TSize` and with
 `PSize`). The name without a letter is the W function always.
 

@@ -256,7 +256,7 @@ type
   end;
   {$PACKRECORDS C}
   {$PACKRECORDS 4}
-  FINDTEXTA = record
+  FINDTEXTA_ = record
     chrg: CHARRANGE;
     lpstrText: PSTR;
   end;
