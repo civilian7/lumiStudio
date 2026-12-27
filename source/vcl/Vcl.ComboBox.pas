@@ -249,6 +249,8 @@ type
     FStyle: TComboStyle;
 
     FOwnerDraw: Boolean;
+    { 열린 목록에서 화살표로 줄을 옮겼는가 — 그 줄은 사람이 고른 것이다 }
+    FLineMoved: Boolean;
 
     FOnOwnerDrawItem: TDrawItemEvent;
     FOnMeasureItem: TMeasureItemEvent;
@@ -256,6 +258,11 @@ type
 
     /// <summary>내장 목록에서 고른 항목을 에디트에 적고 팝업을 닫는다.</summary>
     procedure ListSelect(ASender: TObject; AIndex: Integer);
+    /// <summary>
+    ///   Enter, Tab 처럼 키로 목록을 마친다. 직접 치는 콤보에는 화살표로 고른 줄이나 친 글자와 똑같은 줄만 넣고, 아니면
+    ///   친 글자를 그대로 둔다.
+    /// </summary>
+    procedure TakeListByKey;
     /// <summary>내장 목록에서 ESC — 팝업을 닫고 포커스를 돌려준다.</summary>
     procedure ListCancel(ASender: TObject);
     /// <summary>내장 목록의 그리기 요청을 <see cref="DrawComboItem"/> 으로 넘긴다.</summary>
@@ -1495,10 +1502,7 @@ begin
   if ListOpen and ((Key = VK_F4) or ((Key in [VK_DOWN, VK_UP]) and (ssAlt in Shift))) then
   begin
     Key := 0;
-    if FListBox.SelectedIndex >= 0 then
-      ListSelect(FListBox, FListBox.SelectedIndex)
-    else
-      ListCancel(FListBox);
+    TakeListByKey;
 
     Exit;
   end;
@@ -1528,7 +1532,10 @@ begin
             VK_END: Line := LineFrom(FListBox.Items.Count, -1);
           end;
           if Line >= 0 then
+          begin
             FListBox.SelectedIndex := Line;
+            FLineMoved := True;
+          end;
           Key := 0;
 
           Exit;
@@ -1536,10 +1543,7 @@ begin
       VK_RETURN:
         begin
           Key := 0;
-          if FListBox.SelectedIndex >= 0 then
-            ListSelect(FListBox, FListBox.SelectedIndex)
-          else
-            ListCancel(FListBox);
+          TakeListByKey;
 
           Exit;
         end;
@@ -2276,6 +2280,7 @@ begin
 
   { the current value's line shown chosen (Windows' combo): the arrow keys go on from it }
   FListBox.SelectedIndex := -1;
+  FLineMoved := False;
   var LCurrent := CurrentItemIndex;
   for var LLine := 0 to High(FDropSource) do
     if (FDropSource[LLine] = LCurrent) and (LLine < FListBox.Items.Count) then
@@ -2283,9 +2288,6 @@ begin
       FListBox.SelectedIndex := LLine;
       Break;
     end;
-  { 쳐서 한 줄만 남았으면 그 줄이 고른 줄이다 — Enter 가 그것을 고른다(친 글자를 그대로 두려면 Esc). }
-  if FFilterOnShow and (LCurrent < 0) and (FListBox.Items.Count = 1) and FListBox.Items[0].Enabled then
-    FListBox.SelectedIndex := 0;
   Result := True;
 end;
 
@@ -2329,6 +2331,20 @@ begin
   { 선택 확정 통지 — 타이핑 중에는 호출되지 않고, 목록에서 값을 고른 시점에만 호출된다 }
   DoConfirm;
   DoListPicked;
+end;
+
+procedure TCustomComboBox.TakeListByKey;
+begin
+  var LLine := FListBox.SelectedIndex;
+  if (LLine >= 0) and (LLine < FListBox.Items.Count) and
+    (PicksOnly or FLineMoved or (FListBox.Items[LLine].Caption = Text)) then
+  begin
+    ListSelect(FListBox, LLine);
+  end
+  else
+  begin
+    ListCancel(FListBox);
+  end;
 end;
 
 procedure TCustomComboBox.ListCancel(ASender: TObject);

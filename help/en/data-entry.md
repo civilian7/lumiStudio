@@ -92,7 +92,7 @@ The field gets Enter and Esc first. When it has no use for them, they go to the 
 | a search box | searches, when there is text and `OnSearch` or `OnSearchKeyDown` is set | the cancel button; without one, clears the text (`EscClears`) |
 | a tag box | makes the text a tag. So does leaving the box | the cancel button |
 | a memo | a new line. With `WantReturns` off it goes to the default button, and Ctrl+Enter makes the line | the cancel button |
-| a combo box you can type into | picks the line when typing has left only one. To keep the text as typed, press Esc first | closes the list |
+| a combo box with its list open | takes the line chosen with the arrow keys. In a combo box you can type into, the text stays as typed when no arrow key was used; text that is exactly an item is that item | closes the list |
 
 When Enter or Alt+letter presses the default button, the field being typed into is finished before `OnClick`: blanks are trimmed, `raClamp` brings a number into its range, and a data control writes to its field. The focus stays, so there is no `OnExit`. A Save on a toolbar or a shortcut calls `FinishFocusedEdit` itself and does not save when it returns False.
 
