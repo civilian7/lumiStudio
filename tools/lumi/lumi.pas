@@ -2484,11 +2484,13 @@ end;
 
 procedure DeleteAddedPackage(const APackage: TAddedPackage);
 begin
+  { the resources and strings too: lib\win64 goes into the installer whole }
   for var UnitName in PackageUnits(APackage.Source) do
-    for var Extension in ['.ppu', '.o'] do
+    for var Extension in ['.ppu', '.o', '.rsj', '.res', '.obj'] do
       DeleteFile(LibDir + UnitName + Extension);
-  for var Extension in ['.fcp', '.a', '.o', '.ppu', '_all.o', '_all.ppu'] do
+  for var Extension in ['.fcp', '.a', '.o', '.ppu', '.rsj', '.res', '.obj', '_all.o', '_all.ppu'] do
     DeleteFile(LibDir + APackage.Name + Extension);
+  DeleteFile(LibDir + 'libimp' + APackage.Name + '.a');
   for var Folder in [RedistDir, RuntimeDir] do
     for var Extension in ['.fpl', '.dbg'] do
       DeleteFile(Folder + ChangeFileExt(FplName(APackage.Name), Extension));

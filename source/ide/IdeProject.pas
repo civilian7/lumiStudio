@@ -2296,8 +2296,13 @@ begin
     Shell.Log(SRes(@SLogBuildFailed, [Length(Shell.FDiagnostics)]), okError);
   Shell.Notify(if Shell.LastBuildOk then SRes(@SLogBuildOk) else SRes(@SLogBuildFailed, [Length(Shell.FDiagnostics)]));
   MarkDiagnostics;
-  { a failed build brings the error list forward (Delphi's Messages slide out) }
-  if not Shell.LastBuildOk then
+  { a failed build brings the error list forward (Delphi's Messages slide out), and a package made that some Windows
+    does not start (LUMI0044): it is given to others, and nothing else says so }
+  var IsForSomeWindows := False;
+  for var Diagnostic in Shell.FDiagnostics do
+    if Diagnostic.Code = 'LUMI0044' then
+      IsForSomeWindows := True;
+  if not Shell.LastBuildOk or IsForSomeWindows then
     Shell.ShowBottomPanel('errors');
   EmitEvent('build.finished', ['project', Shell.FFolder, 'ok', Shell.LastBuildOk, 'diagnostics', Length(Shell.FDiagnostics),
     'output', Shell.LastOutput]);
