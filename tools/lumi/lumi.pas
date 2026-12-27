@@ -2959,6 +2959,48 @@ begin
   end;
 end;
 
+{ Drops the compiled units of out\dcu whose source is in none of ASourceDirs any more (deleted, renamed): the compiler
+  would take them for units delivered without source, and link code that is gone. What lumi makes itself has its source
+  in out\dcu; the units a library delivers without source are in the library's folder, not here. }
+procedure DropGoneUnits(const ASourceDirs: array of string);
+begin
+  var Sources := autofree TStringList.Create;
+  Sources.CaseSensitive := False;
+  Sources.Sorted := True;
+  Sources.Duplicates := dupIgnore;
+  var Found: TSearchRec;
+  for var I := -1 to High(ASourceDirs) do
+  begin
+    var Folder := if I < 0 then DcuDir else IncludeTrailingPathDelimiter(ASourceDirs[I]);
+    if FindFirst(Folder + '*', faAnyFile, Found) <> 0 then
+      Continue;
+    try
+      repeat
+        { a main source too: a package's is compiled to a unit }
+        match LowerCase(ExtractFileExt(Found.Name)) of
+          '.pas', '.pp', '.p', '.fpr', '.fpk', '.lpr', '.dpr', '.dpk': Sources.Add(ChangeFileExt(Found.Name, ''));
+          _: ;
+        end;
+      until FindNext(Found) <> 0;
+    finally
+      FindClose(Found);
+    end;
+  end;
+  if FindFirst(DcuDir + '*.ppu', faAnyFile, Found) <> 0 then
+    Exit;
+  try
+    repeat
+      if Sources.IndexOf(ChangeFileExt(Found.Name, '')) < 0 then
+      begin
+        DeleteFile(DcuDir + Found.Name);
+        DeleteFile(DcuDir + ChangeFileExt(Found.Name, '.o'));
+      end;
+    until FindNext(Found) <> 0;
+  finally
+    FindClose(Found);
+  end;
+end;
+
 procedure PrepareDcu(const ASourceDirs: array of string);
 var
   StampFile, Old, D, F, Embedded, Ppu: string;
@@ -4797,6 +4839,8 @@ begin
   if not SyntaxOnly and not RunBuildEvents('preBuild', Main) then
     Exit(False);
   PrepareDcu(SourcePaths);
+  { the folder of the main source: the compiler looks there too }
+  DropGoneUnits(SourcePaths + [ExtractFilePath(ExpandFileName(Main))]);
   { units of the packages of its own from an earlier build, when they were the project's: the packages' are used }
   for var Package in OwnPackages do
     if not SameText(Package.Source, ExpandFileName(Main)) then
