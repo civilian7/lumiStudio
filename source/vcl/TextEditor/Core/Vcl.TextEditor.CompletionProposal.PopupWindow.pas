@@ -591,7 +591,7 @@ begin
 
   { 주의: <b>D2D 로 그린다</b> — 필드 주석 참조. 열지 못하면 아무것도 그리지 않고 물러난다:
     반쯤 그린 화면을 남기는 것보다 다음 페인트를 기다리는 편이 낫다. }
-  if not FD2D.BeginDraw(Canvas.Handle, ClientRect) then
+  if not FD2D.BeginDraw(Canvas, ClientRect) then
   begin
     Exit;
   end;

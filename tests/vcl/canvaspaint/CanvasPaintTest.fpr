@@ -1,0 +1,15 @@
+program CanvasPaintTest;
+
+{ Drawing with GDI on a control's Canvas: in Paint, mixed with Direct2D, and outside Paint. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  CanvasPaintTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

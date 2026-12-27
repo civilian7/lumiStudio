@@ -26,7 +26,7 @@ uses
   Winapi.Windows, Winapi.Messages, SysUtils, Classes, Types,
   Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.Graphics.Dxgi.Common, Vcl.Base.Graphics, Vcl.Base.Controls,
   { after Vcl.Base.Graphics: TColor is Delphi's }
-  System.UITypes, Vcl.Graphics, Vcl.ActnList,
+  System.UITypes, Vcl.Graphics, Vcl.CanvasFrame, Vcl.ActnList,
   Win32.Foundation, Vcl.WinControls, export Vcl.Base.Forms;
 
 type
@@ -2305,7 +2305,13 @@ begin
   Result := CallNextHookEx(HoverHook, ACode, AWParam, ALParam);
 end;
 
+function GroundOfForm(AForm: Vcl.Base.Controls.TControl): TControlGround;
+begin
+  Result := if AForm is TCustomWinForm then TCustomWinForm(AForm).CanvasGround else nil;
+end;
+
 initialization
+  FormCanvasGround := GroundOfForm;
   HoverHook := SetWindowsHookEx(WH_MOUSE, @HoverHookProc, 0, GetCurrentThreadId);
   Screen := TScreen.Create;
   AddStyleListener(ReadScreenFonts);

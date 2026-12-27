@@ -254,10 +254,23 @@ type
 
   TGraphic = class;
 
+  TCanvas = class;
+
+  { who has something for a canvas to draw on when it draws (a control's: what its form's frame shows there). A canvas
+    without one draws on its device context as it is }
+  TCanvasGround = class
+  protected
+    { before ACanvas draws, and before its Handle is given out }
+    procedure Prepare(ACanvas: TCanvas); virtual; abstract;
+    { before ACanvas puts its font, brush and pen on the device context, which others may share }
+    procedure Take(ACanvas: TCanvas); virtual; abstract;
+  end;
+
   { a GDI device context with Delphi's drawing methods }
   TCanvas = class(TPersistent)
   private
     FHandle: HDC;
+    FGround: TCanvasGround;
     FFont: TFont;
     FBrush: TBrush;
     FPen: TPen;
@@ -283,7 +296,12 @@ type
     { Delphi's: a canvas without a device context is asked for one when it is first needed (a TControlCanvas
       makes its own); the base has none to give }
     procedure CreateHandle; virtual;
+    { to draw: Ground is ready, and Font, Brush and Pen are on the device context }
     procedure RequiredState;
+    { the latter alone: to measure }
+    procedure SelectObjects;
+    { Font, Brush and Pen off the device context, and to be put on again }
+    procedure ReleaseObjects;
     procedure ReleaseFont;
     { off the device context, before their GDI objects go }
     procedure TakeBrushOff;
@@ -291,6 +309,9 @@ type
     { the device context as it is, without Font, Brush and Pen put on it: for who swaps it, compares it or copies
       pictures }
     function DeviceContext: HDC;
+    { the same, Ground being ready: to draw on or to read from }
+    function DrawnContext: HDC;
+    property Ground: TCanvasGround read FGround write FGround;
     { something was drawn (Delphi): a bitmap tells who holds it, through its own OnChange }
     procedure Changed; virtual;
   public
@@ -599,6 +620,15 @@ function GetDIB(Bitmap: HBITMAP; Palette: HPALETTE; var BitmapInfo; var Bits): B
 procedure SetPaintFrame(ADC: HDC; const ATarget: IUnknown);
 function PaintFrameNow(out ADC: HDC): IUnknown;
 function PaintFrameFor(ADC: HDC; out ATarget: IUnknown): Boolean;
+
+var
+  { how many controls' canvases have drawn something with GDI that is not on the frame yet (Vcl.CanvasFrame). Who draws
+    on a frame with Direct2D has it put there first, when this is not 0: SettleCanvasFrames(Pointer(Target)), Target
+    being the ID2D1RenderTarget }
+  CanvasFramesPending: Integer = 0;
+  SettleCanvasFrames: procedure(ATarget: Pointer) = nil;
+  { how many Direct2D layers are open: in one, a target whose alpha is ignored has alpha }
+  LayersOpen: Integer = 0;
 
 implementation
 
@@ -1428,11 +1458,16 @@ procedure TCanvas.SetHandle(AValue: HDC);
 begin
   if FHandle <> AValue then
   begin
-    ReleaseFont;
-    TakeBrushOff;
-    TakePenOff;
+    ReleaseObjects;
     FHandle := AValue;
   end;
+end;
+
+procedure TCanvas.ReleaseObjects;
+begin
+  ReleaseFont;
+  TakeBrushOff;
+  TakePenOff;
 end;
 
 procedure TCanvas.CreateHandle;
@@ -1444,6 +1479,15 @@ begin
   if FHandle = 0 then
     CreateHandle;
   Result := FHandle;
+end;
+
+function TCanvas.DrawnContext: HDC;
+begin
+  if FHandle = 0 then
+    CreateHandle;
+  if Assigned(FGround) then
+    FGround.Prepare(Self);
+  Result := DeviceContext;
 end;
 
 function TCanvas.GetHandle: HDC;
@@ -1484,8 +1528,18 @@ begin
   FPen.Assign(AValue);
 end;
 
-{ the GDI objects of Font, Brush and Pen selected into the DC: those that changed }
 procedure TCanvas.RequiredState;
+begin
+  { making the device context may bring a ground }
+  if FHandle = 0 then
+    CreateHandle;
+  if Assigned(FGround) then
+    FGround.Prepare(Self);
+  SelectObjects;
+end;
+
+{ the GDI objects of Font, Brush and Pen selected into the DC: those that changed }
+procedure TCanvas.SelectObjects;
 const
   Modes: array[TPenMode] of Integer = (R2_BLACK, R2_WHITE, R2_NOP, R2_NOT, R2_COPYPEN, R2_NOTCOPYPEN, R2_MERGEPENNOT,
     R2_MASKPENNOT, R2_MERGENOTPEN, R2_MASKNOTPEN, R2_MERGEPEN, R2_NOTMERGEPEN, R2_MASKPEN, R2_NOTMASKPEN, R2_XORPEN,
@@ -1495,6 +1549,8 @@ var
 begin
   if FHandle = 0 then
     CreateHandle;
+  if Assigned(FGround) then
+    FGround.Take(Self);
   if FHandle = 0 then
     Exit;
   if (FFontHandle = 0) and (FFont.Height = -12) and (FFont.Style = []) and (FFont.Charset = DEFAULT_CHARSET) and
@@ -1762,7 +1818,7 @@ end;
 function TCanvas.TextExtent(const AText: string): TSize;
 begin
   Result := Default(TSize);
-  RequiredState;
+  SelectObjects;
   if FHandle <> 0 then
     Winapi.Windows.GetTextExtentPoint32W(FHandle, PWideChar(AText), Length(AText), Result);
 end;
@@ -1793,26 +1849,26 @@ end;
 
 procedure TCanvas.CopyRect(const ADest: TRect; ASource: TCanvas; const ASourceRect: TRect);
 begin
-  Winapi.Windows.StretchBlt(DeviceContext, ADest.Left, ADest.Top, ADest.Width, ADest.Height,
-    ASource.DeviceContext, ASourceRect.Left, ASourceRect.Top, ASourceRect.Width, ASourceRect.Height, DWORD(FCopyMode));
+  Winapi.Windows.StretchBlt(DrawnContext, ADest.Left, ADest.Top, ADest.Width, ADest.Height,
+    ASource.DrawnContext, ASourceRect.Left, ASourceRect.Top, ASourceRect.Width, ASourceRect.Height, DWORD(FCopyMode));
   Changed;
 end;
 
 function TCanvas.GetClipRect: TRect;
 begin
   Result := Default(TRect);
-  if DeviceContext <> 0 then
+  if DrawnContext <> 0 then
     GetClipBox(FHandle, Result);
 end;
 
 function TCanvas.GetPixel(X, Y: Integer): TColor;
 begin
-  Result := TColor(Winapi.Windows.GetPixel(DeviceContext, X, Y));
+  Result := TColor(Winapi.Windows.GetPixel(DrawnContext, X, Y));
 end;
 
 procedure TCanvas.SetPixel(X, Y: Integer; AValue: TColor);
 begin
-  Winapi.Windows.SetPixel(DeviceContext, X, Y, ColorToRGB(AValue));
+  Winapi.Windows.SetPixel(DrawnContext, X, Y, ColorToRGB(AValue));
   Changed;
 end;
 
@@ -2116,7 +2172,7 @@ procedure TBitmap.Draw(ACanvas: TCanvas; const ARect: TRect);
 var
   Blend: TBlendFunction;
 begin
-  if (FDC = 0) or (ACanvas.DeviceContext = 0) then
+  if (FDC = 0) or (ACanvas.DrawnContext = 0) then
     Exit;
   if FPixelFormat = pf1bit then
   begin
@@ -2622,7 +2678,7 @@ end;
 
 procedure TIcon.Draw(ACanvas: TCanvas; const ARect: TRect);
 begin
-  if (FHandle <> 0) and (ACanvas.DeviceContext <> 0) then
+  if (FHandle <> 0) and (ACanvas.DrawnContext <> 0) then
     DrawIconEx(ACanvas.DeviceContext, ARect.Left, ARect.Top, FHandle, ARect.Width, ARect.Height, 0, 0, DI_NORMAL);
 end;
 

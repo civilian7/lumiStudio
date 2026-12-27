@@ -522,6 +522,8 @@ type
   TWinControl = class(TControl)
   private
     FTarget: ID2D1HwndRenderTarget;
+    { FTarget has a whole frame }
+    FFramePainted: Boolean;
     FCanvas: TCanvas;
     FFocused: TControl;
     { the innermost control told that the focus came into it (it and those around it are entered); the one told that the
@@ -612,6 +614,10 @@ type
       onto a device context, ABounds being AControl's coordinates and the device context's too. Also while the window is
       painted. False: nothing was drawn, the window has not been painted yet }
     function PaintGroundTo(AControl: TControl; ADC: HDC; const ABounds: TRect): Boolean;
+    { the target this window is painted on, with its last frame: nil before the first and while it is painted }
+    function PaintedTarget: ID2D1RenderTarget;
+    { ATarget is this window's own, not a bitmap's (PaintControlTo) }
+    function PaintsOn(const ATarget: ID2D1RenderTarget): Boolean;
     { device pixels per control unit (DPI / 96) }
     function Scale: Single;
     { The design host's hook; nil in an application. }
@@ -2784,6 +2790,16 @@ begin
   end;
 end;
 
+function TWinControl.PaintedTarget: ID2D1RenderTarget;
+begin
+  Result := if FRendering or not FFramePainted then nil else FTarget;
+end;
+
+function TWinControl.PaintsOn(const ATarget: ID2D1RenderTarget): Boolean;
+begin
+  Result := Pointer(ATarget) = Pointer(FTarget);
+end;
+
 { the window onto its screen; with AOnly, that control onto ADC instead }
 procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
 
@@ -2945,6 +2961,7 @@ begin
     HProps.pixelSize.width := R.Right - R.Left;
     HProps.pixelSize.height := R.Bottom - R.Top;
     HProps.presentOptions := D2D1_PRESENT_OPTIONS_NONE;
+    FFramePainted := False;
     HR := D2DFactory.CreateHwndRenderTarget(Props, HProps, FTarget);
     if Failed(HR) then
     begin
@@ -3006,6 +3023,7 @@ begin
     finally
       FRendering := False;
       HR := FTarget.EndDraw(nil, nil);
+      FFramePainted := Succeeded(HR);
     end;
   finally
     UIUnlock;

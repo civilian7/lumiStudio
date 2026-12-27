@@ -5197,7 +5197,7 @@ begin
   end;
 
   InitD2D;
-  if (D2D <> nil) and D2D.BeginDraw(Canvas.Handle, ClientRect) then
+  if (D2D <> nil) and D2D.BeginDraw(Canvas, ClientRect) then
   begin
     try
       { 주의: <b>배율까지 함께 세운다</b>(PrepareCanvasFont) — 여기는 BeginD2DPaint 를 거치지 않아,
