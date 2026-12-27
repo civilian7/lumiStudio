@@ -169,6 +169,7 @@ type
     procedure Loaded; override;
     /// <summary>자식을 모두 훑어 내용이 어디서 끝나는지 잰다. 자식 하나가 움직였다고 매번 부르지 않는다.</summary>
     procedure MeasureContent; virtual;
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
     /// 스크롤바 띠 배경 — 박스 배경색(clNone 이면 테마색)과 같게 칠한다.
@@ -968,6 +969,11 @@ begin
   begin
     D2D.DrawBitmap(FBgBitmap, LDest);
   end;
+end;
+
+function TScrollBox.PaintsChosenColor: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TScrollBox.DoPaintD2D(ACanvas: TD2DCanvas);

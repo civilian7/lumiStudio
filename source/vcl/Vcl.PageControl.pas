@@ -299,6 +299,10 @@ type
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    function  IsDefaultColor(AValue: TColor): Boolean; override;
+    function  ChosenColor(out AColor: TColor): Boolean; override;
+    procedure CMColorChanged(var AMessage: TMessage); message CM_COLORCHANGED;
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
     procedure ThemeChanged; override;
@@ -992,6 +996,9 @@ type
     procedure ApplyContentPadding(var ARect: TRect);
     procedure AdjustClientRect(var Rect: TRect); override;
     function CreateTabSheet: TPageTabSheet; virtual;
+    function  IsDefaultColor(AValue: TColor): Boolean; override;
+    procedure CMColorChanged(var AMessage: TMessage); message CM_COLORCHANGED;
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -2225,6 +2232,33 @@ begin
   end;
 end;
 
+function TPageTabSheet.IsDefaultColor(AValue: TColor): Boolean;
+begin
+  { 테마 바탕을 넣는 것은 새 시트가 가진 값 그대로다 — 테마를 계속 따른다 }
+  Result := inherited IsDefaultColor(AValue) or (AValue = Theme('bg'));
+end;
+
+function TPageTabSheet.ChosenColor(out AColor: TColor): Boolean;
+begin
+  Result := inherited ChosenColor(AColor) or (Assigned(FPageControl) and FPageControl.ChosenColor(AColor));
+end;
+
+procedure TPageTabSheet.CMColorChanged(var AMessage: TMessage);
+begin
+  inherited;
+
+  { 돌려놓는 값이다 — 이 컨트롤은 정하지 않았을 때 Color 가 곧 칠하는 테마 바탕이다 }
+  if (Color = clNone) or (Color = clDefault) then
+  begin
+    GiveColor(Theme('bg'));
+  end;
+end;
+
+function TPageTabSheet.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TPageTabSheet.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 시트 콘텐츠 배경 box — 미지정 시 기존 Color 폴백 = 회귀 0 }
@@ -2245,7 +2279,11 @@ end;
 
 procedure TPageTabSheet.ThemeChanged;
 begin
-  Color := Theme('bg');
+  var LChosen: TColor;
+  if not inherited ChosenColor(LChosen) then
+  begin
+    GiveColor(Theme('bg'));
+  end;
   inherited;
 end;
 
@@ -7136,6 +7174,27 @@ begin
   ThemeChanged;
 end;
 
+function TPageControl.IsDefaultColor(AValue: TColor): Boolean;
+begin
+  Result := inherited IsDefaultColor(AValue) or (AValue = Theme('bg'));
+end;
+
+procedure TPageControl.CMColorChanged(var AMessage: TMessage);
+begin
+  inherited;
+
+  { 돌려놓는 값이다 — 이 컨트롤은 정하지 않았을 때 Color 가 곧 칠하는 테마 바탕이다 }
+  if (Color = clNone) or (Color = clDefault) then
+  begin
+    GiveColor(Theme('bg'));
+  end;
+end;
+
+function TPageControl.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TPageControl.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 배경 (탭 시트 영역) — 컨테이너 box(미지정 시 기존 Color 폴백 = 회귀 0).
@@ -8004,14 +8063,19 @@ end;
 
 function TPageControl.IsColorStored: Boolean;
 begin
-  Result := Color <> Theme('bg');
+  var LChosen: TColor;
+  Result := ChosenColor(LChosen);
 end;
 
 procedure TPageControl.ThemeChanged;
 var
   I: Integer;
 begin
-  Color := Theme('bg');
+  var LChosen: TColor;
+  if not ChosenColor(LChosen) then
+  begin
+    GiveColor(Theme('bg'));
+  end;
 
   for I := 0 to FTabs.Count - 1 do
     FTabs[I].ThemeChanged;

@@ -271,6 +271,16 @@ A key goes through these in order, and ends at the first that uses it:
   - A color stays when the theme changes. `clBtnFace`, `clWindow` and the other system colors are the theme's own, so they
     change with it. To follow the theme, use one of these or set nothing.
   - Controls on it follow with `ParentColor` set. The others keep the theme's colors.
+- **`Color` of a control** is its background too, in code: of an edit, a memo, a list box, a list view, a scroll box, a check box,
+  a radio button, a group box, a radio group, a progress bar (behind the bar), a status bar and a page control.
+  - What is not set stays the theme's. `Color := clDefault` takes a color away again.
+  - A color stays when the theme changes and while the control is disabled. The border goes on showing the focus and an error.
+  - `clWindow` on an edit, a memo, a list box and a list view is what they have without a color. The other system colors are the
+    theme's own.
+  - A `background-color` in a style sheet or in `Style` goes over it, other than on a form.
+  - The pages of a page control take its color. A page with a `Color` of its own shows that.
+  - A check box and a radio button show it without `Transparent := False`.
+- **`Color` of a label** shows only with `Transparent := False`, as in Delphi.
 - **`Font` of a form** is not in the Object Inspector: it reaches only the controls with `ParentFont` set. For all of a form's
   text set `font-family` and `font-size` in its `Style`.
 - **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it

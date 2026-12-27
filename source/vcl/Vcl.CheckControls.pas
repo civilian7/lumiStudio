@@ -99,6 +99,7 @@ type
     /// <summary>Windows 처럼 마우스를 <b>안에서 떼는</b> 때와 Space 의 KeyUp 에서 토글한다(끌어서 벗어나면 취소). Enter 는 토글하지 않는다.</summary>
     procedure DoClick; override;
     function  PressesOnEnter: Boolean; override;
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
   public
@@ -266,6 +267,7 @@ type
     /// <summary>Windows 처럼 마우스를 <b>안에서 떼는</b> 때와 Space 의 KeyUp 에서 토글한다(끌어서 벗어나면 취소). Enter 는 토글하지 않는다.</summary>
     procedure DoClick; override;
     function  PressesOnEnter: Boolean; override;
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     /// <summary>방향키로 같은 그룹의 이웃 라디오로 옮기며 <b>곧바로 선택</b>한다(끝에서 순환, 비활성·숨김은 건너뜀) — Windows 라디오 그룹과 같다.</summary>
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -432,6 +434,7 @@ type
     ///   반지름은 그대로라 <c>FrameRadius</c> 를 재도 값이 같아 <b>실측으로는 잡히지 않는다</b>
     ///   — 목측으로만 드러난다(<c>TScrollBox</c> 도 같은 이유로 재정의한다).</remarks>
     function  PaintedBgColor: TColor; override;
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
     procedure ThemeChanged; override;
@@ -852,6 +855,11 @@ end;
 procedure TCustomCheckBox.ThemeChanged;
 begin
   Invalidate;
+end;
+
+function TCustomCheckBox.PaintsChosenColor: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TCustomCheckBox.DoPaintD2D(ACanvas: TD2DCanvas);
@@ -1366,6 +1374,11 @@ begin
   Invalidate;
 end;
 
+function TRadioButton.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TRadioButton.DoPaintD2D(ACanvas: TD2DCanvas);
 var
   LCX, LCY, LR: Integer;
@@ -1796,6 +1809,11 @@ begin
     { 투명 — 내가 칠하지 않으니 내 부모가 칠한 색이 그대로 보인다. }
     Result := ParentBgColor;
   end;
+end;
+
+function TCustomGroupBox.PaintsChosenColor: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TCustomGroupBox.DoPaintD2D(ACanvas: TD2DCanvas);

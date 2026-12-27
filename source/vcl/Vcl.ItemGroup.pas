@@ -102,6 +102,7 @@ type
     procedure UIAElementInvoke(const AId: Integer); override;
     procedure UIAElementSelect(const AId: Integer); override;
 
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -662,6 +663,11 @@ begin
   begin
     Result := LIdx;
   end;
+end;
+
+function TCustomItemGroup.PaintsChosenColor: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TCustomItemGroup.DoPaintD2D(ACanvas: TD2DCanvas);

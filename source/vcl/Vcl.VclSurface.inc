@@ -319,8 +319,8 @@
 {$IFDEF CONTROL_SURFACE_FORM}
     function IsColorStored: Boolean;
 {$ELSE}
-    { Color is set, to what it was too: before anything else happens }
-    procedure ColorAssigned; virtual;
+    { Color is set to AValue, which may be what it was: before anything else happens }
+    procedure ColorAssigned(AValue: TColor); virtual;
 {$ENDIF}
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); overload; virtual;
     { VCL's two-argument form (a ported control overrides it): the three-argument one calls it }
@@ -835,13 +835,13 @@ begin
     AColor := Default(Vcl.Styles.TStyleColor);
 end;
 {$ELSE}
-procedure CONTROL_SURFACE_CLASS.ColorAssigned;
+procedure CONTROL_SURFACE_CLASS.ColorAssigned(AValue: TColor);
 begin
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetColor(AValue: TColor);
 begin
-  ColorAssigned;
+  ColorAssigned(AValue);
   if FColor <> AValue then
   begin
     FColor := AValue;

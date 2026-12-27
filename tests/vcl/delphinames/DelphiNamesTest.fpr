@@ -23,6 +23,7 @@ uses
   FormMonitorTests,
   ParentLookTests,
   FormColorTests,
+  ControlColorTests,
   ThemeDrawTests,
   OverriddenDrawTests,
   GridEditorTests,

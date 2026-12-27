@@ -124,6 +124,7 @@ type
   protected
     procedure CreateWnd; override;
     procedure DestroyWnd; override;
+    function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
   public
@@ -1488,6 +1489,11 @@ begin
     D2D.SetFont(Font.Name, Font.Size);
     D2D.DrawTextRect(ARect, AText, taCenter, LRingTextFg);
   end;
+end;
+
+function TProgressBar.PaintsChosenColor: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TProgressBar.DoPaintD2D(ACanvas: TD2DCanvas);
