@@ -15,6 +15,7 @@ uses
   System.Generics.Collections,
   Winapi.Windows,
   Winapi.Messages,
+  Vcl.Base.Controls,
   Vcl.WinControls,
   Vcl.Controls,
   Vcl.Direct2D,
@@ -73,6 +74,7 @@ type
     function  CloseRectOf(const ATagRect: TRect): TRect;
     procedure EditKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
     procedure EditKeyPress(ASender: TObject; var AKey: Char);
+    procedure EditExit(ASender: TObject);
     function  GetTagCount: Integer;
     function  GetTag(AIndex: Integer): string;
     procedure EnsureLayout;
@@ -132,9 +134,14 @@ type
     procedure UIARangeSetValue(const AValue: Double);
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
+    { 글자가 있으면 Enter 는 이 칸의 일(태그 확정)이다 — 비었으면 폼의 기본 단추로 간다. }
+    function  TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+
+    /// <summary>치던 글을 태그로 확정한다. False 면 태그가 되지 못한 글(중복 등)이 남았다.</summary>
+    function  FinishEdit: Boolean; override;
 
     /// <summary>
     ///   태그를 추가합니다. 앞뒤 공백은 제거되며, 빈 문구·중복(<see cref="AllowDuplicates"/>
@@ -273,6 +280,7 @@ begin
   FEdit.BorderStyle := blsNone;
   FEdit.OnKeyDown := EditKeyDown;
   FEdit.OnKeyPress := EditKeyPress;
+  FEdit.OnExit := EditExit;
 
   LayoutTags;
 end;
@@ -586,6 +594,39 @@ begin
   if AddTag(FEdit.Text) then
   begin
     FEdit.Text := '';
+  end;
+end;
+
+function TTagEdit.FinishEdit: Boolean;
+begin
+  if not FReadOnly then
+  begin
+    CommitPending;
+    if FEdit.Text.Trim <> '' then
+    begin
+      MessageBeep(MB_ICONWARNING);
+      Exit(False);
+    end;
+  end;
+
+  Result := inherited FinishEdit;
+end;
+
+procedure TTagEdit.EditExit(ASender: TObject);
+begin
+  { 친 글자가 태그가 되지 않은 채 남으면, 저장한 뒤에야 빠진 것을 안다. }
+  if not FReadOnly and not (csDestroying in ComponentState) then
+  begin
+    CommitPending;
+  end;
+end;
+
+function TTagEdit.TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean;
+begin
+  Result := (AKey = VK_RETURN) and (AFrom = FEdit) and not FReadOnly and (FEdit.Text.Trim <> '');
+  if Result then
+  begin
+    CommitPending;
   end;
 end;
 

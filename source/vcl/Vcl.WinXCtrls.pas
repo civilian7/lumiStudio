@@ -16,6 +16,7 @@ uses
   System.Classes,
   Winapi.Windows,
   Winapi.Messages,
+  Vcl.Base.Controls,
   Vcl.WinControls,
   Vcl.ExtCtrls,
   Vcl.WinForms,
@@ -149,6 +150,9 @@ type
     procedure DoGetSuggestions(const APrefix: string; AItems: TStrings); virtual;
     procedure DoSearch(const AText: string); virtual;
     procedure DoTextChanged(const AText: string); virtual;
+    { 찾을 글자가 있고 듣는 쪽(OnSearch·OnSearchKeyDown)이 있으면 Enter 는 이 칸의 일이다 — 폼의 기본 단추보다 먼저.
+      비었거나, 치는 대로 거르기만 하는 칸(OnTextChanged)의 Enter 는 기본 단추로 간다. }
+    function  TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
     procedure ApplyDensity(ADensity: TDensity); override;
     procedure Click; override;
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
@@ -1361,6 +1365,22 @@ begin
   if Assigned(FSuggestView) then
   begin
     FSuggestView.HidePopup;
+  end;
+end;
+
+function TSearchBox.TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean;
+begin
+  if (AKey <> VK_RETURN) or (AFrom <> FEdit) then
+  begin
+    Exit(False);
+  end;
+
+  Result := (Assigned(FSuggestView) and FSuggestView.Visible) or
+    ((FEdit.Text.Trim <> '') and (Assigned(FOnSearch) or Assigned(FOnKeyDown)));
+  if Result then
+  begin
+    var LKey := AKey;
+    DoEditKeyDown(FEdit, LKey, AShift);
   end;
 end;
 

@@ -9,7 +9,8 @@ program KeyboardTest;
 uses
   LumiTests,
   DatePickerKeyTests,
-  CellEditorKeyTests;
+  CellEditorKeyTests,
+  SearchTagKeyTests;
 {$ENDREGION}
 
 begin
