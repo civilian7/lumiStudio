@@ -3302,7 +3302,8 @@ type
 implementation
 
 uses
-  sysconst;
+  sysconst,
+  System.Internal.FloatText;
 
 {$DEFINE HAS_TTHREAD_GETSYSTEMTIMES}
 function WinGetSystemTimes(IdleTime, KernelTime, UserTime: PQWord): LongBool; stdcall;
@@ -7044,11 +7045,15 @@ end;
 
 Function TParser.TokenFloat: Extended;
 
-var errcode : word;
+var
+  Text: UnicodeString;
+  Value: Double;
 
 begin
-  Val(fLastTokenStr,Result,errcode);
-  if errcode<>0 then
+  Text:=UnicodeString(fLastTokenStr);
+  if TextToDouble(PWideChar(Text),Length(Text),'.',0,Value) then
+    Result:=Value
+  else
     ErrorFmt(SParInvalidFloat,[fLastTokenStr]);
 end;
 
