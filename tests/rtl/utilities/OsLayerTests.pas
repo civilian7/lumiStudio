@@ -17,8 +17,6 @@ uses
   System.Json,
   System.JsonHelpers,
   System.AtomicFile,
-  System.IOUtilsExt,
-  System.DateUtilsExt,
   System.SyncObjsExt,
   System.Log,
   System.Random,
@@ -37,9 +35,6 @@ type
   published
     procedure AtomicFile_ReplacesAndLeavesNoTemp;
     procedure JsonSave_ReplacesExisting;
-    procedure FileTimes_LocalTimeRoundTrips;
-    procedure FileTime_ToLocalTime;
-    procedure Move_ReplacesTarget;
     procedure LogFile_NewFileStartsWithBom;
     procedure Condition_TimesOut;
     procedure Random_AutoSeedsDiffer;
@@ -89,43 +84,6 @@ begin
     Loaded.Free;
   end;
   Chk.IsFalse(TFile.Exists(Path + '.tmp'), 'no temporary file is left');
-end;
-
-procedure TOsLayerTests.FileTimes_LocalTimeRoundTrips;
-begin
-  var Path := TPath.Combine(FDir, 't.txt');
-  TFile.WriteAllText(Path, 'x');
-  { a summer and a winter date: the local time is taken by the rules of its own date }
-  for var Stamp in [EncodeDateTime(2024, 7, 15, 10, 30, 0, 0), EncodeDateTime(2024, 1, 15, 10, 30, 0, 0)] do
-  begin
-    Chk.IsTrue(TFileUtils.SetLastWriteTime(Path, Stamp), 'set');
-    Chk.IsTrue(Abs(SecondsBetween(TFile.GetLastWriteTime(Path), Stamp)) <= 1,
-      'read back as it was set: ' + DateTimeToStr(TFile.GetLastWriteTime(Path)));
-  end;
-  { a folder too }
-  Chk.IsTrue(TFileUtils.SetLastWriteTime(FDir, EncodeDateTime(2023, 3, 1, 8, 0, 0, 0)), 'a folder');
-end;
-
-procedure TOsLayerTests.FileTime_ToLocalTime;
-begin
-  { 2024-01-01 00:00 UTC: 133485408000000000 ticks of 100 ns since 1601 }
-  var Ticks: UInt64 := 133485408000000000;
-  var FileTime: TFileTime;
-  FileTime.dwLowDateTime := Cardinal(Ticks);
-  FileTime.dwHighDateTime := Cardinal(Ticks shr 32);
-  Chk.IsTrue(SameDateTime(EncodeDateTime(2024, 1, 1, 0, 0, 0, 0), TTimeZone.Local.ToUniversalTime(TDateTime.Create(FileTime))),
-    'a FILETIME is UTC, given as local time');
-end;
-
-procedure TOsLayerTests.Move_ReplacesTarget;
-begin
-  var Source := TPath.Combine(FDir, 's.txt');
-  var Target := TPath.Combine(FDir, 'd.txt');
-  TFile.WriteAllText(Source, 'new');
-  TFile.WriteAllText(Target, 'old');
-  Chk.IsTrue(TFileUtils.Move(Source, Target), 'moved');
-  Chk.AreEqual('new', TFile.ReadAllText(Target), 'the target is replaced');
-  Chk.IsFalse(TFile.Exists(Source), 'the source is gone');
 end;
 
 procedure TOsLayerTests.LogFile_NewFileStartsWithBom;

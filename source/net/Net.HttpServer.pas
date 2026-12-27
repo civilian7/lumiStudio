@@ -37,12 +37,9 @@ uses
   Net.HttpCompress,
   Net.HttpParser,
 
-  System.IOUtilsExt,
   System.Hash,
-  System.RegExExt,
+  System.RegularExpressionsCore,
   System.SyncObjsExt,
-  System.ArrayUtils,
-  System.DateUtilsExt,
   Net.HttpServer.Base;
 type
 
@@ -522,7 +519,7 @@ type
     FRouterProc: THttpRouterProc;
     FMethodPattern, FPathPattern: string;
     FPathParamKeys: TArray<string>;
-    FMethodRegEx, FPathRegEx: IRegEx;
+    FMethodRegEx, FPathRegEx: TPerlRegEx;
     FRegExLock: ILockable;
     // 무락 세그먼트 매처(정규식 제약 없는 :param/catch-all 경로). 불가하면 정규식 폴백.
     FFastSegs: TArray<TSeg>;
@@ -541,6 +538,7 @@ type
     function GetPath: string;
   public
     constructor Create(const AMethod, APath: string; const ARouterProc: THttpRouterProc);
+    destructor Destroy; override;
 
     /// <summary>메서드와 경로가 모두 맞는지 본다. 맞으면 경로 매개변수를 <c>ARequest.Params</c> 에 채운다.</summary>
     function IsMatch(const ARequest: IHttpRequest): Boolean;
@@ -710,15 +708,68 @@ begin
   FPath := APath;
   FRouterProc := ARouterProc;
 
-  FMethodRegEx := TRegExExt.Create;
-  FMethodRegEx.Options := [roIgnoreCase];
+  FMethodRegEx := TPerlRegEx.Create;
+  FMethodRegEx.Options := [preCaseLess];
 
-  FPathRegEx := TRegExExt.Create;
-  FPathRegEx.Options := [roIgnoreCase];
+  FPathRegEx := TPerlRegEx.Create;
+  FPathRegEx.Options := [preCaseLess];
 
   FRegExLock := TSafeObject.Create;
 
   RemakePattern;
+end;
+
+destructor THttpRouter.Destroy;
+begin
+  FMethodRegEx.Free;
+  FPathRegEx.Free;
+  inherited;
+end;
+
+{ a * that is not already the end of .* stands for any text }
+function ExpandWildcards(const APattern: string): string;
+begin
+  Result := '';
+  for var I := 1 to Length(APattern) do
+    if (APattern[I] = '*') and ((I = 1) or (APattern[I - 1] <> '.')) then
+      Result := Result + '.*'
+    else
+      Result := Result + APattern[I];
+end;
+
+{ :name and :name(expression) become named groups; their names are added to AKeys }
+function ExpandParameters(const APattern: string; var AKeys: TArray<string>): string;
+begin
+  Result := '';
+  var Position := 1;
+  while Position <= Length(APattern) do
+  begin
+    var Stop := Position + 1;
+    if APattern[Position] = ':' then
+      while (Stop <= Length(APattern)) and CharInSet(APattern[Stop], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+        Inc(Stop);
+    if Stop = Position + 1 then
+    begin
+      Result := Result + APattern[Position];
+      Inc(Position);
+      Continue;
+    end;
+
+    var Key := Copy(APattern, Position + 1, Stop - Position - 1);
+    var Capture := '([^\/\?]+)';
+    Position := Stop;
+    if (Position <= Length(APattern)) and (APattern[Position] = '(') then
+    begin
+      var Closing := Pos(')', APattern, Position);
+      if Closing > 0 then
+      begin
+        Capture := Copy(APattern, Position, Closing - Position + 1);
+        Position := Closing + 1;
+      end;
+    end;
+    Result := Result + '(?P<' + Key + '>' + Capture + ')';
+    AKeys := AKeys + [Key];
+  end;
 end;
 
 function THttpRouter.MakeMethodPattern(const AMethod: string): string;
@@ -728,7 +779,7 @@ begin
   LPattern := AMethod;
 
   // 와일드카드 *를 정규식으로 변환
-  LPattern := TRegExExt.Replace(LPattern, '(?<!\.)\*', '.*');
+  LPattern := ExpandWildcards(LPattern);
 
   if not LPattern.StartsWith('^', True) then
     LPattern := '^' + LPattern;
@@ -750,38 +801,17 @@ begin
   LPattern := '(?:' + LPattern + ')';
 
   // /( 를 /(?: 로 치환
-  LPattern := TRegExExt.Replace(LPattern, '\/\(', '/(?:');
+  LPattern := LPattern.Replace('/(', '/(?:');
 
   // /. 를 \/\. 로 치환
-  LPattern := TRegExExt.Replace(LPattern, '([\/\.])', '\\$1');
+  LPattern := LPattern.Replace('/', '\/').Replace('.', '\.');
 
   // :keyname 형태의 매개변수 이름을 추출
   // 매개변수 뒤에 정규식 한정자를 추가할 수 있습니다 :number(\d+), :word(\w+)
-  LPattern := TRegExExt.Replace(LPattern, ':(\w+)(\(.*?\))?',
-    function(const AMatch: TMatch): string
-    var
-      LKey, LCapture: string;
-    begin
-      if not AMatch.Success then Exit('');
-
-      if (AMatch.Groups.Count > 1) then
-        LKey := AMatch.Groups[1].Value
-      else
-        LKey := '';
-      if (AMatch.Groups.Count > 2) then
-        LCapture := AMatch.Groups[2].Value
-      else
-        LCapture := '';
-
-      if (LCapture = '') then
-        LCapture := '[^\/\?]+';
-      Result := '(?P<' + LKey + '>' + LCapture + ')';
-
-      LKeys := LKeys + [LKey];
-    end);
+  LPattern := ExpandParameters(LPattern, LKeys);
 
   // 와일드카드 *를 정규식으로 변환
-  LPattern := TRegExExt.Replace(LPattern, '(?<!\.)\*', '.*');
+  LPattern := ExpandWildcards(LPattern);
 
   if not LPattern.StartsWith('^', True) then
     LPattern := '^' + LPattern;
@@ -948,8 +978,8 @@ begin
 
   FRegExLock.Enter;
   try
-    FMethodRegEx.Pattern := FMethodPattern;
-    FPathRegEx.Pattern := FPathPattern;
+    FMethodRegEx.RegEx := FMethodPattern;
+    FPathRegEx.RegEx := FPathPattern;
   finally
     FRegExLock.Leave;
   end;
@@ -1034,7 +1064,7 @@ begin
     // Path의 매개변수를 파싱하여 Request.Params에 저장
     for LParamName in FPathParamKeys do
     begin
-      LParamIndex := FPathRegEx.GetGroupIndex(LParamName);
+      LParamIndex := FPathRegEx.NamedGroup(LParamName);
       if (LParamIndex >= 0) then
         ARequest.Params[LParamName] := FPathRegEx.Groups[LParamIndex];
     end;

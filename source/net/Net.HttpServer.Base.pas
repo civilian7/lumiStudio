@@ -37,13 +37,12 @@ uses
   Net.HttpCompress,
   Net.HttpParser,
 
-  System.IOUtilsExt,
+  System.IOUtils,
   System.Hash.Crypto,
   System.Hash.IO,
   System.SyncObjsExt,
-  System.ArrayUtils,
-  System.TimerQueue,
-  System.DateUtilsExt;
+  System.TimerQueue;
+
 const
   HTTP_SERVER_NAME = 'SCHttpServer/3.0';
   MIN_COMPRESS_SIZE = 512;
@@ -4115,8 +4114,8 @@ begin
             // FPC 컴파일러는 Linux에서 버그가 있습니다(FPC 3.3.1)
             // 함수가 반환한 바이트 배열을 다른 바이트 배열과 더하기 연산자로 직접 연결할 수 없습니다
             // 실제로 더하기 연산자로 바이트 배열을 연결하면 그 외에도 여러 가지 예외가 발생합니다
-            // 그래서 직접 만든 TArrayUtils.Concat을 사용하여 연결합니다
-            LChunkHeader := TArrayUtils<Byte>.Concat([
+            // 그래서 TArrayHelper.Concat을 사용하여 연결합니다
+            LChunkHeader := TArrayHelper<Byte>.Concat([
               LChunkHeader,
               TEncoding.ANSI.GetBytes(IntToHex(LChunkSize, 0)),
               [13, 10]
@@ -4294,9 +4293,8 @@ begin
 
   try
     LRequest := GetRequest as THttpRequest;
-    // 주의: 파일 시각은 지역 시각이다 — HTTP 날짜는 GMT 이므로 UTC 로 바꿔 적고 비교한다.
-    //   그대로 쓰면 시차만큼 틀린 Last-Modified 가 나가고 If-Modified-Since 비교가 어긋난다.
-    LLastModified := TTimeZone.Local.ToUniversalTime(TFileUtils.GetLastWriteTime(AFileName));
+    // HTTP 날짜는 GMT 다: 파일 시각을 UTC 로 읽어 적고 비교한다.
+    LLastModified := TFile.GetLastWriteTimeUtc(AFileName);
     LLastModifiedStr := THttpUtils.RFC1123_DateToStr(LLastModified);
     LETag := '"' + TUtils.BytesToHex(THashIO.DigestString(daMD5, AFileName + LLastModifiedStr)) + '"';
 
@@ -4328,7 +4326,7 @@ begin
       Exit;
     end;
 
-    LStream := TFileUtils.OpenRead(AFileName);
+    LStream := TBufferedFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
   except
     on e: Exception do
     begin

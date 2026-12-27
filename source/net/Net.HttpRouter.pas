@@ -65,7 +65,7 @@ uses
   Net.HttpRouterDirUtils,
   Net.HttpUtils,
 
-  System.IOUtilsExt;
+  System.IOUtils;
 
 { TNetRouter }
 
@@ -84,7 +84,7 @@ begin
 
   // 기준 디렉터리도 정규 절대 경로로 변환 후 후행 구분자를 강제하여
   // '/baseEvil' 이 '/base' 에 매칭되는 prefix 오탐을 방지합니다.
-  LBase := TPathUtils.GetFullPath(ABaseDir);
+  LBase := ExpandFileName(ABaseDir);
   if (LBase = '') then Exit(False);
 
   LBase := IncludeTrailingPathDelimiter(LBase);
@@ -130,12 +130,12 @@ begin
       begin
         for LDefMainFile in LDefIndexFiles do
         begin
-          LFile := TPathUtils.GetFullPath(THttpUtils.CombinePath(LPath, LDefMainFile));
+          LFile := ExpandFileName(THttpUtils.CombinePath(LPath, LDefMainFile));
           // 경로 탈출(디렉터리 트래버설) 차단
           if not IsPathInsideBase(LFile, LPath) then
             Continue;
 
-          if TFileUtils.Exists(LFile) then
+          if FileExists(LFile) then
           begin
             AResponse.SendFile(LFile);
             AHandled := True;
@@ -144,7 +144,7 @@ begin
         end;
       end else
       begin
-        LFile := TPathUtils.GetFullPath(THttpUtils.CombinePath(LPath, LFile));
+        LFile := ExpandFileName(THttpUtils.CombinePath(LPath, LFile));
         // 경로 탈출(디렉터리 트래버설) 차단
         if not IsPathInsideBase(LFile, LPath) then
         begin
@@ -152,7 +152,7 @@ begin
           Exit;
         end;
 
-        if TFileUtils.Exists(LFile) then
+        if FileExists(LFile) then
         begin
           AResponse.SendFile(LFile);
           AHandled := True;
@@ -189,7 +189,7 @@ begin
         AHandled := False;
         Exit;
       end;
-      LFile := TPathUtils.GetFullPath(LFile);
+      LFile := ExpandFileName(LFile);
 
       // 경로 탈출(디렉터리 트래버설) 차단: 해석된 경로가 ALocalDir 내부에 있어야 함
       if not IsPathInsideBase(LFile, ALocalDir) then
@@ -200,7 +200,7 @@ begin
 
       // 파일이 없으면 폴스루(미들웨어 의미론): 다음 미들웨어/라우터가 처리하도록.
       // Index 와 동일하게 동작하며, 정적+동적 라우트를 같은 경로 프리픽스에 혼용 가능.
-      if not TFileUtils.Exists(LFile) then
+      if not FileExists(LFile) then
       begin
         AHandled := False;
         Exit;
@@ -236,7 +236,7 @@ begin
         Exit;
       end;
 
-      LFile := TPathUtils.GetFullPath(LFile);
+      LFile := ExpandFileName(LFile);
 
       // 경로 탈출(디렉터리 트래버설) 차단: 해석된 경로가 ALocalDir 내부에 있어야 함
       if not IsPathInsideBase(LFile, ALocalDir) then
@@ -245,9 +245,9 @@ begin
         Exit;
       end;
 
-      if (TDirectoryUtils.Exists(LFile)) then
+      if (DirectoryExists(LFile)) then
         AResponse.Send(BuildDirList(LFile, ARequest.Path, APath))
-      else if TFileUtils.Exists(LFile) then
+      else if FileExists(LFile) then
         AResponse.SendFile(LFile)
       else
         AHandled := False;

@@ -10,7 +10,7 @@ uses
   Net.Socket.Base,
   Net.Socket,
 
-  System.IOUtilsExt;
+  System.IOUtils;
 
 type
   /// <summary>SSL 이 적용된 연결 인터페이스.</summary>
@@ -185,7 +185,7 @@ end;
 
 procedure TSslSocketBase.SetCertificateFile(const ACertFile: string);
 begin
-  SetCertificate(TFileUtils.ReadAllBytes(ACertFile));
+  SetCertificate(TFile.ReadAllBytes(ACertFile));
 end;
 
 procedure TSslSocketBase.SetPrivateKey(const APKeyBytes: TBytes);
@@ -201,7 +201,7 @@ end;
 
 procedure TSslSocketBase.SetPrivateKeyFile(const APKeyFile: string);
 begin
-  SetPrivateKey(TFileUtils.ReadAllBytes(APKeyFile));
+  SetPrivateKey(TFile.ReadAllBytes(APKeyFile));
 end;
 
 { TSslConnectionBase }

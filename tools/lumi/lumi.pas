@@ -7395,7 +7395,7 @@ begin
     Exit(3);
   { a name Delphi has too means Delphi's: TListItem is a list view's, TWindowState a form's, TMatch the one of
     RegularExpressions, TBevelKind a control's }
-  for var Second in ['System.Settings', 'System.AnsiStrings', 'System.RegExExt', 'System.IOUtilsExt', 'System.DateUtilsExt', 'Vcl.ListBox', 'Vcl.DropDownButton',
+  for var Second in ['System.Settings', 'System.AnsiStrings', 'Vcl.ListBox', 'Vcl.DropDownButton',
     'Vcl.FormContainer', 'Vcl.Bevel', 'Vcl.TabStyleRenderer', 'Vcl.GridDataBinder'] do
     if SameText(AUnit, Second) then
       Exit(2);

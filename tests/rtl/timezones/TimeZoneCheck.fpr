@@ -1,7 +1,7 @@
 program TimeZoneCheck;
 
-{ System.DateUtilsExt's TTimeZoneExt reads the time zones Windows knows without TRegistry (System.Win.Registry is in
-  rtlwinx, above rtl, where DateUtilsExt is): its ids, lookups and names must be what the registry holds, read here
+{ System.DateTypes's TTimeZoneExt reads the time zones Windows knows without TRegistry (System.Win.Registry is in
+  rtlwinx, above rtl, where DateTypes is): its ids, lookups and names must be what the registry holds, read here
   through TRegistry. Plus the offsets of two zones. One line a check, "ok <name>" or "FAIL <name>: <why>"; the exit
   code is 1 when one failed.
 
@@ -14,7 +14,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.DateUtils,
-  System.DateUtilsExt,
+  System.DateTypes,
   System.Win.Registry,
   Winapi.Windows;
 {$ENDREGION}

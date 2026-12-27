@@ -27,9 +27,7 @@ uses
   Net.HttpUtils,
   Net.HttpParser,
 
-  System.IOUtilsExt,
   System.SyncObjsExt,
-  System.ArrayUtils,
   System.Utils;
 
 const
@@ -1756,7 +1754,6 @@ uses
   System.Diagnostics,
   System.Generics.Defaults,
   Net.HttpCompress,
-  System.DateUtilsExt,   // 인라인 THttpUtils.RFC1123_DateToStr 이 펼쳐지려면 여기 있어야 한다(H2443)
   System.Log,
   System.Base64,
   Winapi.Windows;
@@ -2290,8 +2287,8 @@ begin
             // FPC 컴파일러는 Linux 에서 BUG 가 있음(FPC 3.3.1)
             // 함수가 반환한 바이트 배열을 다른 바이트 배열과 더하기 연산으로 직접 연결할 수 없음
             // 실제로 더하기 연산으로 바이트 배열을 연결하면 그 외에도 여러 가지 이상이 발생함
-            // 그래서 TArrayUtils.Concat 을 사용하여 연결하도록 변경함
-            LChunkHeader := TArrayUtils<Byte>.Concat([
+            // 그래서 TArrayHelper.Concat 을 사용하여 연결하도록 변경함
+            LChunkHeader := TArrayHelper<Byte>.Concat([
               LChunkHeader,
               TEncoding.ANSI.GetBytes(IntToHex(LChunkSize, 0)),
               [13, 10]

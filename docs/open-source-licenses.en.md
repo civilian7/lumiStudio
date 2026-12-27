@@ -11,6 +11,7 @@ The open-source software in lumiStudio and its licenses. The full texts are besi
 | [Unicode Character Database (case pairs)](https://www.unicode.org/license.txt) | 5.1 (System.RegularExpressionsCore) | Unicode-3.0 | rtl.fpl | unicode.txt |
 | [JsonDataObjects](https://github.com/ahausladen/JsonDataObjects) | System.Json | MIT | rtl.fpl | jsondataobjects.txt |
 | [Delphi-Cross-Socket (WiNDDRiVER)](https://github.com/winddriver/Delphi-Cross-Socket) | Net.* (source\net) | LGPL-3.0 | net.fpl, nettls.fpl, nethttp.fpl, netserver.fpl, netapiclient.fpl | delphi-cross-socket-LGPL-3.0.txt |
+| [Indy (Internet Direct)](https://github.com/IndySockets/Indy) | Net.Winsock2, Net.Wship6 | BSD-3-Clause (Indy Modified BSD) OR MPL-1.1 | net.fpl | indy-BSD.txt |
 | [TTextEditor](https://github.com/TextEditorPro/TTextEditor) | fork (Vcl.TextEditor.*) | MIT | vcleditor*.fpl | texteditor.txt |
 | [HashLib4Pascal](https://github.com/Xor-el/HashLib4Pascal) | 465c0c7 (System.Hash.*) | MIT | rtl.fpl | hashlib4pascal.txt |
 | [brotli](https://github.com/google/brotli) | 1.1.0 | MIT | lumicompress.dll | brotli.txt |

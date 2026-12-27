@@ -377,8 +377,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
-  System.Generics.Defaults,
-  System.DateUtilsExt;   // 인라인 THttpUtils.RFC1123_DateToStr 이 펼쳐지려면 여기 있어야 한다(H2443)
+  System.Generics.Defaults;
 {$ENDREGION}
 
 /// <summary><c>Vary</c> 에 필드 이름을 하나 <b>더한다</b>(덮어쓰지 않는다).</summary>
@@ -948,7 +947,7 @@ begin
       //   표현되므로 어딘가에서 초로 줄여야 하는데, 그 방식이 헤더를 만들 때와 비교할 때
       //   <b>서로 다르면 최대 1초가 어긋난다</b> — 어긋나는 방향에 따라 바뀐 자원에 304 를
       //   주거나(갱신이 영영 전달되지 않는다) 안 바뀐 자원에 200 을 준다(캐시가 무의미해진다).
-      //   여기서 따로 <c>Trunc</c> 로 자르면 그것이 맞는지는 <c>ToRFC1123</c> 의
+      //   여기서 따로 <c>Trunc</c> 로 자르면 그것이 맞는지는 <c>RFC1123_DateToStr</c> 의
       //   구현에 <b>우연히</b> 달린다. 보낸 문자열을 되읽어 비교하면 포맷터가 자르든
       //   반올림하든 <b>정의상 일치한다</b> — 우연에 기대지 않는다.
       // 주의: <c>Round</c> 다 — 파싱 결과는 정수 초지만 부동소수라 <c>Trunc</c> 는 1초 밀릴 수 있다.

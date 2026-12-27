@@ -17,19 +17,16 @@ uses
   testregistry,
   TestChk,
   Winapi.Windows,
-  System.ArrayUtils,
   System.Base64,
   System.CrashReport,
   System.Csv,
   System.EmailAddress,
   System.GeoJson,
-  System.IOUtilsExt,
   System.Json,
   System.JsonHelpers,
   System.JsonMapper,
   System.Manifest,
   System.Process,
-  System.RegExExt,
   System.Utils,
   System.Xml.Dom;
 {$ENDREGION}
@@ -58,15 +55,12 @@ type
     procedure Xml_PathIndexBeyondInteger;
     procedure Xml_LongNumber;
     procedure Base64_PaddingInTheMiddle;
-    procedure RegEx_ManyMatchesInALongText;
     procedure GeoJson_PartsOfAnotherKind;
     procedure Mapper_NullObject;
     procedure Mapper_TooDeep;
     procedure Json_FloatBeyondInteger;
     procedure Email_SpecialCharacters;
     procedure Manifest_OutsideTheRoot;
-    procedure Copy_OntoTheSameFileUnderAnotherName;
-    procedure RemoveItem_ManyEqual;
     procedure FormatEx_ArgumentWithAPlaceholder;
     procedure SqlToHtml_Escapes;
     procedure Bytes_OutOfRange;
@@ -256,15 +250,6 @@ begin
     end, EBase64Error, 'the error of a worker is the same class');
 end;
 
-{ the text was copied for every match }
-procedure TOutsideInputTests.RegEx_ManyMatchesInALongText;
-begin
-  var Text := string.Create('a', 200000).Replace('aaaa', 'aaa,');
-  var Watch := TStopwatch.StartNew;
-  Chk.AreEqual(50001, Integer(Length(TRegExExt.Split(Text, ','))));
-  Chk.IsTrue(Watch.ElapsedMilliseconds < 1500, Format('took %d ms', [Watch.ElapsedMilliseconds]));
-end;
-
 procedure TOutsideInputTests.GeoJson_PartsOfAnotherKind;
 begin
   var Geo := TGeoJson.Create('{"type":"FeatureCollection","features":[7,' +
@@ -347,33 +332,6 @@ begin
   for var Change in TManifest.CompareJson('[' + Rows.Substring(1) + ']', Root) do
     Names := Names + ' ' + Change.RelPath.Replace('/', '\');
   Chk.AreEqual(' in.txt sub\..\new.txt ..name.txt', Names);
-end;
-
-procedure TOutsideInputTests.Copy_OntoTheSameFileUnderAnotherName;
-begin
-  var First := TPath.Combine(FFolder, 'first.txt');
-  var Second := TPath.Combine(FFolder, 'second.txt');
-  TFile.WriteAllText(First, 'content');
-  Chk.IsTrue(CreateHardLink(PChar(Second), PChar(First), nil), 'a hard link');
-  Chk.IsTrue(TFileUtils.Copy(First, Second));
-  Chk.AreEqual('content', TFile.ReadAllText(First));
-end;
-
-procedure TOutsideInputTests.RemoveItem_ManyEqual;
-begin
-  var Values: TArray<Integer>;
-  SetLength(Values, 200000);
-  for var I := 0 to High(Values) do
-    Values[I] := I mod 2;
-  var Watch := TStopwatch.StartNew;
-  TArrayUtils<Integer>.RemoveItem(Values, 1);
-  Chk.AreEqual(100000, Integer(Length(Values)));
-  Chk.AreEqual(0, Values[99999]);
-  Chk.IsTrue(Watch.ElapsedMilliseconds < 1000, Format('took %d ms', [Watch.ElapsedMilliseconds]));
-
-  var Words: TArray<string> := ['a', 'b', 'a', 'c'];
-  TArrayUtils<string>.RemoveItem(Words, 'a');
-  Chk.AreEqual('b,c', string.Join(',', Words));
 end;
 
 procedure TOutsideInputTests.FormatEx_ArgumentWithAPlaceholder;
