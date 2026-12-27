@@ -277,6 +277,9 @@ begin
       else
         Result.Bg := LBase;
       end;
+      { 상태색은 어두운 테마에서 밝다(초록·붉은색). 흰 글자가 읽히지 않으면 짙은 글자로. }
+      if Theme('text.inverse') = clWhite then
+        Result.Fg := TextColorOn(LBase);
       // Bg 확정 후 Border 에 복사
       Result.Border := Result.Bg;
     end;
@@ -317,6 +320,9 @@ begin
       else
         Result.Bg := LBase;
       end;
+      { 상태색은 어두운 테마에서 밝다(초록·붉은색). 흰 글자가 읽히지 않으면 짙은 글자로. }
+      if Theme('text.inverse') = clWhite then
+        Result.Fg := TextColorOn(LBase);
       // Bg 확정 후 Border 에 복사
       Result.Border := Result.Bg;
     end;

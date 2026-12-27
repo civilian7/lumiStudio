@@ -322,6 +322,7 @@ type
     function  IsKeyVisible(const ADef: TVKeyDef): Boolean;
     function  KeyAtPos(AX, AY: Integer): Integer;
     function  KeyFace(const ADef: TVKeyDef): TColor;
+    function  IsToggledOn(const ADef: TVKeyDef): Boolean;
     function  KeyLabel(AIndex: Integer): string;
     function  KeyRowsUnits: Single;
     function  KeyClientRect(AIndex: Integer): TRect;
@@ -1526,8 +1527,15 @@ begin
     LLabelPx := FUnitPx * 0.20;
   end;
 
+  { 켜진 키는 강조색 위에 글자가 놓인다. 글자색을 정해 두었으면 그대로 둔다. }
+  var LLabelColor := FrKeyText;
+  if IsToggledOn(ADef) and (FrKeyText = Theme('text')) then
+  begin
+    LLabelColor := TextColorOn(FrToggled);
+  end;
+
   D2D.SetFont(PickFont(ADef.Cap), FontPt(LLabelPx));
-  D2D.DrawTextRect(ARect, EscapeAmp(ADef.Cap), taCenter, FrKeyText, 1.0, 0);
+  D2D.DrawTextRect(ARect, EscapeAmp(ADef.Cap), taCenter, LLabelColor, 1.0, 0);
 end;
 
 // 현재 옵션/레이아웃에서 가시 키를 필터링하고 유닛→px 스케일 메트릭을 산출한다
@@ -1878,6 +1886,13 @@ begin
   end;
 end;
 
+// 켜져 있는 Shift·Caps·한영 키인지
+function TVirtualKeyboard.IsToggledOn(const ADef: TVKeyDef): Boolean;
+begin
+  Result := ((ADef.Kind = vkkShift) and FShift) or ((ADef.Kind = vkkCaps) and FCapsLock) or
+    ((ADef.Kind = vkkHanEng) and FKorean);
+end;
+
 // 키의 현재 면 색상: 문자키=밝은 그레이, 특수/모디파이어=짙은 그레이(투톤), 토글=강조색
 function TVirtualKeyboard.KeyFace(const ADef: TVKeyDef): TColor;
 begin
@@ -1890,9 +1905,7 @@ begin
     Result := FrSpecial;
   end;
 
-  if ((ADef.Kind = vkkShift) and FShift) or
-     ((ADef.Kind = vkkCaps) and FCapsLock) or
-     ((ADef.Kind = vkkHanEng) and FKorean) then
+  if IsToggledOn(ADef) then
   begin
     Result := FrToggled;
   end;

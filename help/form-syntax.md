@@ -85,7 +85,7 @@ form OrderForm: TOrderForm extends TBaseEditForm {
 | 인코딩 | UTF-8. 한글 등 글자는 그대로 쓴다 |
 | 문자열 이스케이프 | `\"` `\\` `\n` `\t` `\u{AC00}` 만 |
 | 여러 줄 문자열 | `"""` 블록. 닫는 `"""` 의 들여쓰기만큼 각 줄 앞을 걷어낸다 |
-| 식별자 값의 뜻 | 프로퍼티 형이 정한다: 열거값(`alClient`), 컴포넌트 참조(`Orders`), 이벤트 처리기(`SaveClick`) |
+| 식별자 값의 뜻 | 프로퍼티 형이 정한다: 열거값(`alClient`), 컴포넌트 참조(`Orders`), 이벤트 처리기(`SaveClick`), 색·커서·글꼴 문자 집합의 이름(`clRed`·`clBtnFace`·`clWebOrange`, `crHourGlass`, `HANGEUL_CHARSET`). 색·커서·문자 집합은 숫자로도 적을 수 있고, 디자이너는 숫자로 저장한다 |
 | 이름 | 프로퍼티·형·열거값은 코드에 선언된 그대로(`alClient`, `TButton`) |
 | 묶음 | `Bounds`, `ClientSize` 같은 묶음 프로퍼티는 개별 프로퍼티(`Left`…)와 같이 쓰지 않는다 |
 | 상속 | `extends` 한 폼 파일은 기준 폼과 **다른 것만** 쓴다. 기준 폼의 컴포넌트는 `inherited 이름 { }` 으로 고친다. 지우거나 이름을 바꿀 수 없다(숨기려면 `Visible = false`) |
@@ -100,7 +100,7 @@ form OrderForm: TOrderForm extends TBaseEditForm {
 | LUMI1001 | 알 수 없는 컴포넌트 클래스 |
 | LUMI1002 | 그 클래스에 없는 프로퍼티 |
 | LUMI1003 | 값의 꼴이 프로퍼티 형과 맞지 않음. `true`·`false` 는 소문자로만 적는다 |
-| LUMI1004 | 열거·집합에 없는 값 |
+| LUMI1004 | 열거·집합에 없는 값. 없는 색·커서·문자 집합 이름도 같다 |
 | LUMI1005 | 없는 이벤트 처리기(빌드 검사) |
 | LUMI1021 | 이벤트 처리기의 매개변수가 이벤트와 다름(빌드 검사) |
 | LUMI1022 | 자리를 스스로 정하는 컨테이너(`TFieldPanel`, `TFieldBox`) 안의 컨트롤에 `Bounds`·`Left`·`Top`·`Width`·`Height`·`Align` 이 있음(경고, 빌드는 됨) |

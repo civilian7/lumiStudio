@@ -13119,7 +13119,8 @@ begin
       ResolveStyleColor(LNavBarStyle.Fg, ThemeColorOr('grid.navbar.fg', $AAAAAA), FColors.NavBarText);
       ResolveStyleColor(LNullStyle.Bg, ThemeColorOr('grid.cell.null.bg', $3333CC), FColors.NullBg);
       ResolveStyleColor(LNullStyle.Fg, ThemeColorOr('grid.cell.null.fg', $AAAAFF), FColors.NullFont);
-      FColors.HintFont := ThemeColorOr('text.secondary', $808080);
+      { 앱의 테마가 밝은데 그리드만 어두우면 앱의 흐린 글자색은 이 바탕에서 읽히지 않는다 }
+      FColors.HintFont := if IsThemeStored then TColor($9A9A9A) else ThemeColorOr('text.secondary', $808080);
       ResolveStyleColor(LScrollStyle.Fg, ThemeColorOr('scrollbar.thumb', $555555), FColors.ScrollThumb);
       ResolveStyleColor(LScrollHoverStyle.Fg, ThemeColorOr('scrollbar.thumb.hover', $777777), FColors.ScrollThumbHover);
       ResolveStyleColor(LScrollStyle.Bg, ThemeColorOr('scrollbar.track', $383838), FColors.ScrollTrack);
@@ -13148,7 +13149,7 @@ begin
       ResolveStyleColor(LNavBarStyle.Fg, ThemeColorOr('grid.navbar.fg', $444444), FColors.NavBarText);
       ResolveStyleColor(LNullStyle.Bg, ThemeColorOr('grid.cell.null.bg', $8080FF), FColors.NullBg);
       ResolveStyleColor(LNullStyle.Fg, ThemeColorOr('grid.cell.null.fg', $0000CC), FColors.NullFont);
-      FColors.HintFont := ThemeColorOr('text.secondary', $6E6E6E);
+      FColors.HintFont := if IsThemeStored then TColor($6E6E6E) else ThemeColorOr('text.secondary', $6E6E6E);
       ResolveStyleColor(LScrollStyle.Fg, ThemeColorOr('scrollbar.thumb', $BBBBBB), FColors.ScrollThumb);
       ResolveStyleColor(LScrollHoverStyle.Fg, ThemeColorOr('scrollbar.thumb.hover', $999999), FColors.ScrollThumbHover);
       ResolveStyleColor(LScrollStyle.Bg, ThemeColorOr('scrollbar.track', $E0E0E0), FColors.ScrollTrack);

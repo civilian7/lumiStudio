@@ -10,10 +10,14 @@ uses
   System.Classes,
   System.IOUtils,
   System.Diagnostics,
+  System.Math,
+  System.Types,
   System.Svg,
   Winapi.Windows,
   Winapi.ActiveX,
+  Vcl.Color,
   Vcl.Direct2D,
+  Vcl.Svg,
   fpcunit,
   testregistry,
   TestChk;
@@ -78,6 +82,7 @@ type
     procedure Mask_HardEdges;
     procedure Mask_OthersAreTold;
     procedure Doctype_EntitiesInside;
+    procedure Icons_KeepTheirHoles;
     procedure Doctype_ExplosionEnds;
     procedure Doctype_FilesAreNotRead;
     procedure Transform_Css;
@@ -765,6 +770,70 @@ begin
   Chk.IsTrue(Look < Drawn / 10, 'looking costs next to nothing: ' + Lines.Text);
 end;
 {$ENDREGION}
+
+{ a path that is filled: an inner figure that turns the way of the outer one is no hole, and the icon is a black box }
+procedure TSvgTests.Icons_KeepTheirHoles;
+const
+  Side = 96;
+  { drawn full on purpose: more than 6 tenths of the box they fill }
+  Full: array of string = ['bookmark', 'bookmark-0', 'bookmark-1', 'bookmark-2', 'bookmark-3', 'bookmark-4', 'bookmark-5',
+    'bookmark-6', 'bookmark-7', 'bookmark-8', 'bookmark-9', 'border-outer', 'bug', 'database', 'datachat', 'field-password',
+    'file-xlsx', 'folder', 'format-bold', 'heart', 'lightbulb', 'minimap', 'msg-confirm', 'msg-error', 'msg-info', 'mssql',
+    'plugin', 'record', 'terminal', 'window-minimize'];
+  { figures that lie over one another on purpose }
+  Overlapping: array of string = ['border-top', 'border-right', 'border-left', 'border-bottom', 'border-all', 'border-none',
+    'center-vertical', 'center-horizontal', 'intersect'];
+
+  { the painted part of the box around the picture }
+  function InkOf(AIcon: TSvgIcon): Double;
+  begin
+    var Points: TArray<Cardinal>;
+    if not AIcon.RenderBuffer(Side, clBlack, Points) then
+      Exit(0);
+
+    var Box := TRect.Create(Side, Side, -1, -1);
+    var Ink := 0;
+    for var Y := 0 to Side - 1 do
+      for var X := 0 to Side - 1 do
+      begin
+        var Alpha := Integer(Points[Y * Side + X] shr 24);
+        Inc(Ink, Alpha);
+        if Alpha > 40 then
+          Box := TRect.Create(Min(Box.Left, X), Min(Box.Top, Y), Max(Box.Right, X + 1), Max(Box.Bottom, Y + 1));
+      end;
+    Result := if Box.Right <= Box.Left then 0 else Ink / 255 / (Box.Width * Box.Height);
+  end;
+
+  function IsIn(const AName: string; const ANames: array of string): Boolean;
+  begin
+    Result := False;
+    for var Known in ANames do
+      Result := Result or (Known = AName);
+  end;
+
+begin
+  var Found := '';
+  var Count := 0;
+  for var IconName in TSvgIconRegistry.Names do
+  begin
+    var Icon := TSvgIconRegistry.Get(IconName);
+    if (Icon.PathData = '') or (Icon.StrokeWidth > 0) or IconName.StartsWith('segoe:') then
+      Continue;
+
+    Inc(Count);
+    var Ink := InkOf(Icon);
+    if (Ink > 0.6) and not IsIn(IconName, Full) then
+      Found := Found + Format('%s fills %.0f%% of its box; ', [IconName, Ink * 100]);
+
+    { the same with every inner figure a hole }
+    var Pierced := autofree TSvgIcon.CreateFromSvg(Format('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d">' +
+      '<path fill-rule="evenodd" d="%s"/></svg>', [Round(Icon.ViewBoxW), Round(Icon.ViewBoxH), Icon.PathData]));
+    if (Ink - InkOf(Pierced) > 0.04) and not IsIn(IconName, Overlapping) then
+      Found := Found + IconName + ' has an inner figure that is no hole; ';
+  end;
+  Chk.IsTrue(Count > 100, 'the icons are there');
+  Chk.AreEqual('', Found);
+end;
 
 initialization
   RegisterTest(TSvgTests);

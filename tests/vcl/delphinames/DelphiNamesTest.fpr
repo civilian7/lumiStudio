@@ -21,6 +21,7 @@ uses
   CheckBoxTests,
   BrushBitmapTests,
   BrushColorTests,
+  ShapeBrushTests,
   BitmapGroundTests,
   ModalEventTests,
   FormMonitorTests,

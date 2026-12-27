@@ -944,6 +944,13 @@ begin
         begin
           LSelFg := Theme('text');
         end;
+        { 알약은 강조색 위에 글자가 놓인다. 기본 시트의 글자색(본문색)은 정한 색으로 보지 않는다. }
+        if (FTabStyle = tsPill) and (LSelFg = Theme('text')) then
+        begin
+          var LPill: TColor;
+          ResolveStyleColor(HotPartStyle('tab', I, True).Bg, Theme('accent'), LPill);
+          LSelFg := TextColorOn(LPill);
+        end;
         D2D.DrawTextRect(LRect, FItems[I].Caption, taCenter, LSelFg, 1.0, 0, True);
 
         { 활성 표시 — 플랫/도크는 바, 밑줄형은 밑줄. 배경으로 활성을 나타내는 스타일에서는

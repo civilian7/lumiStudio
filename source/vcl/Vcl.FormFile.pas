@@ -921,7 +921,26 @@ begin
     tkInteger, tkInt64, tkQWord, tkChar, tkWChar:
       begin
         var IntValue: Int64;
-        if (AProp.Kind <> vkNumber) or not TryStrToInt64(AProp.Value, IntValue) then
+        var Known := False;
+        if (AProp.Kind = vkIdent) and (TypeData^.Kind = tkInteger) then
+        begin
+          { clRed, crHourGlass, HANGEUL_CHARSET: the names registered for the type (RegisterIntegerConsts) }
+          var ValueOfName := FindIdentToInt(TypeData);
+          if Assigned(ValueOfName) then
+          begin
+            var Named: Longint;
+            if not ValueOfName(AProp.Value, Named) then
+            begin
+              Error(AProp.Line, AProp.Col, 'LUMI1004', Format('%s.%s: "%s" is not a name of %s, and not a number',
+                [Owner, AName, AProp.Value, string(TypeData^.Name)]));
+              Exit;
+            end;
+            IntValue := Named;
+            Known := True;
+          end;
+        end;
+
+        if not Known and ((AProp.Kind <> vkNumber) or not TryStrToInt64(AProp.Value, IntValue)) then
           Error(AProp.Line, AProp.Col, 'LUMI1003', Format('%s.%s expects an integer, got %s %s',
             [Owner, AName, ValueKindNames[AProp.Kind], AProp.Value]))
         else if Apply and Assigned(AInstance) then

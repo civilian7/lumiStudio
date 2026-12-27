@@ -5320,6 +5320,12 @@ begin
   { 프로퍼티가 지정돼 있으면 시트/테마보다 우선한다(프로퍼티 > 시트 > 테마).
     활성 탭의 기본값은 <b>페이지 배경</b>이다 — 토큰을 그대로 쓰면 앱이 Color 를 바꿨을 때
     탭과 본문이 갈라져 '이어진 느낌' 이 사라진다. }
+  if LIsActive and (FTabOptions.FStyle = tsPill) then
+  begin
+    { 알약은 본문과 이어지지 않는다. 강조색 위에 떠 있고, 색을 정한 때만 그 색이다. }
+    LTabOverlay.Bg := if FActiveTabColor <> clNone then FActiveTabColor else FTabs[AIndex].TabColor;
+  end
+  else
   if LIsActive then
   begin
     { 본문이 탭까지 이어져 보이게: 탭에 정한 색, 없으면 페이지를 채운 컨트롤의 바탕색(차트는 흰색이 아니다) }
@@ -5382,7 +5388,7 @@ begin
   if LIsActive then
   begin
     if FTabOptions.FStyle = tsPill then
-      LTextColor := $FFFFFF
+      LTextColor := TextColorOn(if LTabOverlay.Bg <> clNone then LTabOverlay.Bg else Theme('accent'))
     else
       ResolveStyleColor(LTabOverlay.Fg, Theme('text'), LTextColor);
   end

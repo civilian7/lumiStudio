@@ -2210,6 +2210,10 @@ procedure RegisterDefaultIcons;
 begin
 
   { Material Design Icons (24x24 viewBox) }
+  { 주의: 채우는 그림에서 안쪽 부경로는 바깥과 <b>반대로</b> 돌아야 구멍이 된다(nonzero). 선만 있는 그림은 SVG_ICON_STROKE 를
+    준다. 구멍이 막힌 그림은 tests\vcl\svg 의 Icons_KeepTheirHoles 가 찾는다.
+    여기서 새로 그린 것(Material 이 아님): field-checkbox, field-date, field-number, field-email, field-label,
+    field-select, field-radio, paragraph. }
 
   { 주의: <b>파일·편집 아이콘은 <u>선</u>으로 그린다</b>. 이 레지스트리는 대부분
     <b>채움</b>(<c>AStrokeWidth</c> 기본값 0)인데, 채움판에서 선처럼 보이는 것은 path 에 두께가
@@ -2567,7 +2571,7 @@ begin
   TSvgIconRegistry.Add('terminal',
     'M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2z' +
     'M7.5 16.5L6 15l3-3-3-3 1.5-1.5L12 12z' +
-    'M13 16h5v-2h-5z');
+    'M13 14h5v2h-5z');
   TSvgIconRegistry.Add('history',
     'M13 3a9 9 0 00-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0013 21a9 9 0 000-18z' +
     'M12 8v5l4.28 2.54.72-1.21-3.5-2.08V8H12z');
@@ -2655,17 +2659,15 @@ begin
   TSvgIconRegistry.Add('code-outline',
     'M9 7l-5 5 5 5 M15 7l5 5-5 5', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('field-label',
-    'M3 6h14l4 6-4 6H3V6z M6 9l3 3-3 3 M11 9l3 3-3 3');
+    'M3 6h14l4 6-4 6H3z M6 9l3 3-3 3 M11 9l3 3-3 3', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('field-memo',
     'M3 5h18v2H3V5z M3 9h18v2H3V9z M3 13h18v2H3v-2z M3 17h12v2H3v-2z');
   TSvgIconRegistry.Add('field-radio',
-    'M7 5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6z '
-    + 'M7 8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z '
-    + 'M19 9c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z');
+    'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('field-section',
     'M3 11h18v2H3v-2z M3 7h6v2H3V7z');
   TSvgIconRegistry.Add('field-select',
-    'M3 7h18v3H3V7z M17 8.5l-2-2h4l-2 2z');
+    'M3 7h18v10H3z M14 11l2.5 2.5L19 11', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('fill-color-pick',
     'M16.56 8.94L7.62 0 6.21 1.41l2.38 2.38-5.15 5.15c-.59.59-.59 1.54 0 2.12l5.5 5.5'
     + 'c.29.29.68.44 1.06.44s.77-.15 1.06-.44l5.5-5.5c.59-.58.59-1.53 0-2.12z'
@@ -2916,7 +2918,7 @@ begin
     'M4 4h16v2H4V4zm0 6h10v2H4v-2zm0 6h16v2H4v-2z' +
     'M18 9l4 3-4 3V9z');
   TSvgIconRegistry.Add('field-email',
-    'M3 6h18v12H3V6z M3 6l9 7 9-7 M3 6l9 7 M21 6l-9 7');
+    'M3 6h18v12H3z M3 6l9 7 9-7', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('file-sql',
     'M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6z' +
     'M6 4h7v5h5v11H6V4zM13 4l5 5h-5V4z' +
@@ -2989,7 +2991,7 @@ begin
   TSvgIconRegistry.Add('file-xlsx',
     'M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6z' +
     'M13 3.5L18.5 9H13V3.5z' +
-    'M8 12l1.5 2.5L8 17h2l1-1.7 1 1.7h2l-1.5-2.5L14 12h-2l-1 1.7-1-1.7H8z');
+    'M8 12h2l1 1.7 1-1.7h2l-1.5 2.5L14 17h-2l-1-1.7-1 1.7H8l1.5-2.5z');
   TSvgIconRegistry.Add('eye',
     'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('layout',
@@ -3124,11 +3126,11 @@ begin
     + 'M9 8V6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9z '
     + 'M10 14c0-1.1.9-2 2-2s2 .9 2 2-.9 2-2 2-2-.9-2-2z');
   TSvgIconRegistry.Add('field-number',
-    'M5 4l-1 6h4l-1 6 M11 4l-1 6h4l-1 6 M2 9h11 M3 15h11');
+    'M9 4L7 20 M17 4l-2 16 M4 9h16 M3 15h16', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('field-date',
-    'M5 4h14v16H5V4z M5 8h14 M8 2v4 M16 2v4 M8 12h2v2H8v-2z M14 12h2v2h-2v-2z M8 16h2v2H8v-2z M14 16h2v2h-2v-2z');
+    'M5 4h14v16H5z M5 8h14 M8 2v4 M16 2v4 M8 12h2 M14 12h2 M8 16h2 M14 16h2', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('field-checkbox',
-    'M3 5h18v14H3V5z M5 7h14v10H5V7z M8 11l3 3 5-5');
+    'M4 5h16v14H4z M8 12l3 3 5-6', 24, 24, SVG_ICON_STROKE);
 
   { undo / redo (alias) — toolbar 에서 단축 명칭 사용 시 대비.
     주의: <b>거울상이다</b> — 두 아이콘이 나란히 서므로 굽은 정도·화살촉 크기가 같아야 한다.
@@ -3211,10 +3213,7 @@ begin
       칸만</b> 한글로 남는다. 그림에는 말이 없다.
     주의: 필크로를 고른 까닭: 워드·구글 문서가 같은 뜻(단락)에 쓰는 기호라 새로 배울 것이 없다. }
   TSvgIconRegistry.Add('paragraph',
-    'M11.5 4v9a4.5 4.5 0 0 0 0-9z'
-    + 'M11 4h7v2h-7z'
-    + 'M11.5 4h2v16h-2z'
-    + 'M15 4h2v16h-2z');
+    'M10 4a5 5 0 0 0 0 10h1v6h2V6h2v14h2V6h2V4z');
 
   { 목록 — 표식(점/숫자)과 줄을 함께 그린다. 주의: 줄만 그리면 align-* 아이콘과 구별되지 않는다. }
   TSvgIconRegistry.Add('list-bullet',
