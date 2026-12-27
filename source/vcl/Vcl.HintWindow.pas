@@ -76,6 +76,8 @@ type
     /// <summary>폼 안 오버레이로 뜰 때 폼 프레임에 얹어 그리는 캔버스.</summary>
     FOverlayCanvas: TD2DCanvas;
     function RichContent(const AHint: string): string;
+    /// <summary>앱이 힌트 색을 정했으면(<c>Application.HintColor</c>·<c>OnShowHint</c>) 그 색과 그 위에서 읽히는 글자색.</summary>
+    function OwnColors(var ABack, AText: TColor): Boolean;
     /// <summary>현재 캡션을 레이어드 표면에 그리고 화면에 올린다.</summary>
     procedure RenderSurface;
     /// <summary>그림자·본문·내용을 그린다 — 레이어드 표면(창)과 폼 프레임(오버레이)이 함께 쓴다.</summary>
@@ -760,6 +762,8 @@ begin
   var LActivateStyle := TStyleManager.Instance.Resolve(THintWindow, '', ssNormal, nil, 0, '');
   var LActivateBg: TColor;
   ResolveStyleColor(LActivateStyle.Bg, Theme('bg'), LActivateBg);
+  var LActivateFg: TColor := clNone;
+  OwnColors(LActivateBg, LActivateFg);
   Color := LActivateBg;
   Caption := AHint;
 
@@ -1013,6 +1017,18 @@ begin
     end);
 end;
 
+function THintWindow.OwnColors(var ABack, AText: TColor): Boolean;
+begin
+  Result := (BackColor <> clInfoBk) and (BackColor <> clNone) and (BackColor <> clDefault);
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  ABack := ColorToRGB(ThemedColor(BackColor));
+  AText := if TColorArgb.FromColor(ABack).IsDark then clWhite else clBlack;
+end;
+
 procedure THintWindow.DrawHint(AD2D: TD2DCanvas);
 var
   LBg: TColor;
@@ -1030,6 +1046,7 @@ begin
   ResolveStyleColor(LStyle.Bg, Theme('bg'), LBg);
   ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorder);
   ResolveStyleColor(LStyle.Fg, Theme('text'), LFg);
+  OwnColors(LBg, LFg);
   ResolveHintFont(LFontName, LFontSize);
 
   var LRightBottom: Integer;
