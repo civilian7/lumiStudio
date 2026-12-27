@@ -3761,6 +3761,28 @@ begin
   Check('of 400 reports', Wrong = 0, Format('%d are wrong', [Wrong]));
 end;
 
+{ a font by the name it has in either language, whatever the language of this Windows }
+procedure CheckFontNames;
+const
+  Pairs: array[0..3, 0..1] of string = (('맑은 고딕', 'Malgun Gothic'), ('바탕', 'Batang'), ('굴림', 'Gulim'), ('돋움', 'Dotum'));
+begin
+  for var I := 0 to High(Pairs) do
+  begin
+    var Fonts := autofree TReportFonts.Create;
+    var Korean := Fonts.Face(Pairs[I, 0], False, False).PostScriptName;
+    var English := Fonts.Face(Pairs[I, 1], False, False).PostScriptName;
+    { a Windows without the font has neither }
+    Check(Pairs[I, 1], Korean = English, Korean + ', ' + English);
+    Check(Pairs[I, 1] + ' asked for twice', Fonts.Substituted.Count in [0, 2], Fonts.Substituted.CommaText);
+  end;
+
+  var Fonts := autofree TReportFonts.Create;
+  Check('a font there is', Fonts.Face('Malgun Gothic', True, False) <> nil);
+  Check('is not replaced', Fonts.Substituted.Count = 0, Fonts.Substituted.CommaText);
+  Fonts.Face('No Such Font', False, False);
+  Check('one there is not', Fonts.Substituted.CommaText = '"No Such Font"', Fonts.Substituted.CommaText);
+end;
+
 { where a line of text may end }
 procedure CheckLineEnds;
 
@@ -4103,6 +4125,7 @@ begin
   Section('tags in files', CheckTagsInFiles);
   Section('pdf archive', CheckPdfArchive);
   Section('signature', CheckSignature);
+  Section('font names', CheckFontNames);
   Section('help', CheckHelp);
   WriteLn(if Failures = 0 then 'PASS' else Format('%d FAILED', [Failures]));
   ExitCode := Failures;

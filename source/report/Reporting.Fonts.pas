@@ -113,7 +113,8 @@ implementation
 uses
   System.Lang,
   System.Math,
-  Winapi.Windows;
+  Winapi.Windows,
+  Win32.Graphics.DirectWrite;
 {$ENDREGION}
 
 resourcestring
@@ -492,32 +493,81 @@ end;
 {$ENDREGION}
 
 {$REGION 'TReportFontSource'}
+{ every name the family AFamily has, in any language (맑은 고딕, Malgun Gothic); nil: there is no such family }
+function NamesOfFamily(const AFamily: string): TArray<string>;
+begin
+  Result := nil;
+  var Factory: IDWriteFactory;
+  var Families: IDWriteFontCollection;
+  var Family: IDWriteFontFamily;
+  var Names: IDWriteLocalizedStrings;
+  var Place: Cardinal;
+  var IsThere: BOOL;
+  if Failed(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, IDWriteFactory, Factory)) or
+    Failed(Factory.GetSystemFontCollection(Families, False)) or
+    Failed(Families.FindFamilyName(PWideChar(AFamily), Place, IsThere)) or not IsThere or
+    Failed(Families.GetFontFamily(Place, Family)) or Failed(Family.GetFamilyNames(Names)) then
+    Exit;
+
+  for var I := 0 to Integer(Names.GetCount) - 1 do
+  begin
+    var Size: Cardinal;
+    if Failed(Names.GetStringLength(I, Size)) then
+      Continue;
+    { the last character is the zero }
+    var Text: TArray<Char>;
+    SetLength(Text, Size + 1);
+    if Succeeded(Names.GetString(I, PWideChar(@Text[0]), Size + 1)) then
+      Result := Result + [string(PChar(@Text[0]))];
+  end;
+end;
+
+{ a font of GDI's, chosen by one of ANames; what GDI chose must be one of them. 0: it has none }
+function FontNamed(ASurface: HDC; const ANames: TArray<string>; ABold, AItalic: Boolean): HFONT;
+begin
+  for var Asked in ANames do
+  begin
+    var Description := Default(LOGFONTW);
+    Description.lfHeight := -1000;
+    Description.lfWeight := if ABold then 700 else 400;
+    Description.lfItalic := Ord(AItalic);
+    Description.lfCharSet := DEFAULT_CHARSET;
+    Description.lfOutPrecision := OUT_TT_ONLY_PRECIS;
+    var FaceName := Copy(Asked, 1, 31);
+    if FaceName <> '' then
+      Move(FaceName[1], Description.lfFaceName, Length(FaceName) * SizeOf(Char));
+
+    Result := CreateFontIndirect(@Description);
+    var Before := SelectObject(ASurface, Result);
+    { GDI answers a missing family with another: the name it chose tells }
+    var Chosen: array[0..63] of Char;
+    FillChar(Chosen, SizeOf(Chosen), 0);
+    GetTextFace(ASurface, 64, @Chosen[0]);
+    SelectObject(ASurface, Before);
+    for var Known in ANames do
+      if SameText(string(PChar(@Chosen[0])), Copy(Known, 1, 31)) then
+        Exit;
+    DeleteObject(Result);
+  end;
+  Result := 0;
+end;
+
 function TReportFontSource.LoadTables(const AFamily: string; ABold, AItalic: Boolean): TDictionary<string, TBytes>;
 begin
   Result := nil;
-  var Description: LOGFONTW;
-  FillChar(Description, SizeOf(Description), 0);
-  Description.lfHeight := -1000;
-  Description.lfWeight := if ABold then 700 else 400;
-  Description.lfItalic := Ord(AItalic);
-  Description.lfCharSet := DEFAULT_CHARSET;
-  Description.lfOutPrecision := OUT_TT_ONLY_PRECIS;
-  var FaceName := Copy(AFamily, 1, 31);
-  if FaceName <> '' then
-    Move(FaceName[1], Description.lfFaceName, Length(FaceName) * SizeOf(Char));
-
   var Surface := CreateCompatibleDC(0);
-  var Font := CreateFontIndirect(@Description);
+  var Font := FontNamed(Surface, [AFamily], ABold, AItalic);
+  { a family has a name in more than one language, and it depends on Windows' own which GDI knows and gives back }
+  if Font = 0 then
+    Font := FontNamed(Surface, NamesOfFamily(AFamily), ABold, AItalic);
+  if Font = 0 then
+  begin
+    DeleteDC(Surface);
+    Exit;
+  end;
+
   var Before := SelectObject(Surface, Font);
   try
-    { GDI answers a missing family with another: the name it chose tells. A family has two names (맑은 고딕, Malgun
-      Gothic) and GDI gives back the one asked for }
-    var Chosen: array[0..63] of Char;
-    FillChar(Chosen, SizeOf(Chosen), 0);
-    GetTextFace(Surface, 64, @Chosen[0]);
-    if not SameText(string(PChar(@Chosen[0])), FaceName) then
-      Exit;
-
     Result := TDictionary<string, TBytes>.Create;
     for var Tag in TArray<string>.Create('head', 'hhea', 'hmtx', 'maxp', 'cmap', 'glyf', 'loca', 'OS/2', 'name', 'cvt ',
       'fpgm', 'prep') do
