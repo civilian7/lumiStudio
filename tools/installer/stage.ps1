@@ -147,5 +147,9 @@ $ConfigFiles = Get-ChildItem (Join-Path $Out 'lib'), (Join-Path $Out 'toolchain'
 $LocalPaths = $ConfigFiles | Select-String -Pattern '^(?:[^#].*|#INCLUDE\s+)[A-Za-z]:(?:\\|/(?!/))'
 if ($LocalPaths) { throw "configuration files with paths of this PC:`n$(($LocalPaths | ForEach-Object { "$($_.Path)($($_.LineNumber)): $($_.Line)" }) -join "`n")" }
 
+# nothing may need a DLL that is neither here nor on every Windows (vcruntime140.dll: this PC has it, a clean one does not)
+$Missing = & (Join-Path $Root 'bin\lumi.exe') imports $Out
+if ($LASTEXITCODE -ne 0) { throw "files that a clean Windows does not load:`n$($Missing -join "`n")" }
+
 $Size = (Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum
 'staged {0:N0} MB in {1}' -f ($Size / 1MB), $Out

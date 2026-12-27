@@ -218,6 +218,7 @@ IdeStrings.SRuntimeFound=Found
 IdeStrings.SRuntimeNotFound=Not found
 IdeStrings.SRuntimeOnDemand=Found (loaded when used)
 IdeStrings.SRuntimeMismatch=Version mismatch (%d)
+IdeStrings.SRuntimeSomeWindows=Not on every Windows
 IdeStrings.SRuntimeShowWindows=Show Windows system DLLs
 IdeStrings.SRuntimeWithPackages=Built with runtime packages
 IdeStrings.SRuntimeStatic=Built without packages

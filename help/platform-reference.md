@@ -1250,7 +1250,15 @@ makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
   that is not found, or was built from other sources, stops `lumi package`
   (`LUMI0040`). `package.files` adds more (`"data\*.json"`),
   `package.exclude` leaves some out, `package.loads` names modules it loads by
-  name.
+  name. The Visual C++ runtime (`vcruntime140.dll`, `msvcp140.dll`) counts as not
+  found when it is not beside the program or in `package.files`, though this
+  computer has it: a clean Windows does not (`vc_redist.x64.exe` in
+  `package.files` does too, for a script of your own that runs it). A DLL of
+  Windows that some Windows lacks (`wlanapi.dll` on Windows Server) and that is
+  imported at the start gives a warning, `LUMI0044`: declare its functions
+  `delayed`. `lumi imports <folder>` checks a folder made in another way: exit
+  code 1 when a program or library there imports what is neither beside it nor
+  on every Windows.
 - **The script**: made from the project file - `title`, `icon` (an `.ico`),
   `versionInfo` (`version`, `CompanyName`), and `package`'s `name`, `id`,
   `publisher`, `url`, `startMenu`, `desktopIcon`, `perMachine`, `languages`.
