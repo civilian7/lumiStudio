@@ -22,7 +22,7 @@ uses
 {$ENDREGION}
 
 type
-  TDbListValueTests = class(TTestCase)
+  TDBListValueTests = class(TTestCase)
   private
     FHost: TForm;
     FTable: TMemoryDataSet;
@@ -45,7 +45,7 @@ type
 
 implementation
 
-procedure TDbListValueTests.SetUp;
+procedure TDBListValueTests.SetUp;
 begin
   FHost := TForm.CreateNew(nil);
   FHost.SetBounds(-20000, 0, 500, 400);
@@ -59,26 +59,26 @@ begin
   FSource.DataSet := FTable;
 end;
 
-procedure TDbListValueTests.TearDown;
+procedure TDBListValueTests.TearDown;
 begin
   FreeAndNil(FHost);
 end;
 
 { as a person presses it }
-procedure TDbListValueTests.Key(AControl: TWinControl; AKey: Word);
+procedure TDBListValueTests.Key(AControl: TWinControl; AKey: Word);
 begin
   SendMessage(AControl.Handle, WM_KEYDOWN, AKey, 0);
   SendMessage(AControl.Handle, WM_KEYUP, AKey, 0);
 end;
 
-function TDbListValueTests.Field: string;
+function TDBListValueTests.Field: string;
 begin
   Result := FTable.Fields[0].AsString;
 end;
 
-procedure TDbListValueTests.List_TextStandsForTheValue;
+procedure TDBListValueTests.List_TextStandsForTheValue;
 begin
-  var List := TDbListBox.Create(FHost);
+  var List := TDBListBox.Create(FHost);
   List.Parent := FHost;
   List.SetBounds(0, 0, 100, 200);
   List.Strings.CommaText := 'red,green,blue';
@@ -94,9 +94,9 @@ begin
   Chk.AreEqual(-1, List.SelectedIndex, 'purple is no item');
 end;
 
-procedure TDbListValueTests.List_ValuesAndTextsTogether;
+procedure TDBListValueTests.List_ValuesAndTextsTogether;
 begin
-  var List := TDbListBox.Create(FHost);
+  var List := TDBListBox.Create(FHost);
   List.Parent := FHost;
   List.AddItem('blue', 'B');
   List.Items.Add('B');
@@ -111,9 +111,9 @@ begin
   Chk.AreEqual(-1, List.SelectedIndex, 'an empty field is no item without a value');
 end;
 
-procedure TDbListValueTests.List_EmptyValueIsAValue;
+procedure TDBListValueTests.List_EmptyValueIsAValue;
 begin
-  var List := TDbListBox.Create(FHost);
+  var List := TDBListBox.Create(FHost);
   List.Parent := FHost;
   List.SetBounds(0, 0, 100, 200);
   List.AddItem('(none)', '');
@@ -130,9 +130,9 @@ begin
   Chk.AreEqual('', Field, 'not "(none)"');
 end;
 
-procedure TDbListValueTests.List_HeadersAreNoValues;
+procedure TDBListValueTests.List_HeadersAreNoValues;
 begin
-  var List := TDbListBox.Create(FHost);
+  var List := TDBListBox.Create(FHost);
   List.Parent := FHost;
   List.AddGroupHeader('green');
   List.AddSeparator;
@@ -142,9 +142,9 @@ begin
   Chk.AreEqual(2, List.SelectedIndex);
 end;
 
-procedure TDbListValueTests.Radio_TextStandsForTheValue;
+procedure TDBListValueTests.Radio_TextStandsForTheValue;
 begin
-  var Group := TDbRadioGroup.Create(FHost);
+  var Group := TDBRadioGroup.Create(FHost);
   Group.Parent := FHost;
   Group.Items.Add('red');
   Group.Items.Add('green');
@@ -165,9 +165,9 @@ begin
   Chk.AreEqual('red', Field);
 end;
 
-procedure TDbListValueTests.Combo_TextStandsForTheValue;
+procedure TDBListValueTests.Combo_TextStandsForTheValue;
 begin
-  var Combo := TDbComboBox.Create(FHost);
+  var Combo := TDBComboBox.Create(FHost);
   Combo.Parent := FHost;
   Combo.Items.Add('green');
   Combo.AddItem('blue', 'B');
@@ -183,9 +183,9 @@ begin
   Chk.AreEqual('', Combo.Text, 'only the list is for choosing: purple is not shown');
 end;
 
-procedure TDbListValueTests.Combo_TypedTextIsWritten;
+procedure TDBListValueTests.Combo_TypedTextIsWritten;
 begin
-  var Combo := TDbComboBox.Create(FHost);
+  var Combo := TDBComboBox.Create(FHost);
   Combo.Parent := FHost;
   Combo.Style := cbsDropDown;
   Combo.AutoFilter := False;
@@ -207,14 +207,14 @@ begin
   Chk.AreEqual('B', Field, 'the text of an item is the item');
 end;
 
-procedure TDbListValueTests.Form_KeepsAnEmptyValue;
+procedure TDBListValueTests.Form_KeepsAnEmptyValue;
 begin
-  var List := TDbListBox.Create(FHost);
+  var List := TDBListBox.Create(FHost);
   List.Parent := FHost;
   List.AddItem('(none)', '');
   List.AddItem('blue', 'B');
   List.Items.Add('green');
-  var Group := TDbRadioGroup.Create(FHost);
+  var Group := TDBRadioGroup.Create(FHost);
   Group.Parent := FHost;
   Group.Items.Add('(none)').Value := '';
   Group.Items.Add('green');
@@ -227,7 +227,7 @@ begin
   Chk.AreEqual(1, Length(Text.DataString.Split(['HasValue = True'])) - 1, 'written where Value does not say it');
 
   Binary.Position := 0;
-  var Copied := TDbListBox.Create(FHost);
+  var Copied := TDBListBox.Create(FHost);
   Copied.Parent := FHost;
   Binary.ReadComponent(Copied);
   Chk.AreEqual('', Copied.Items[0].StoredValue);
@@ -237,7 +237,7 @@ begin
   Binary.Clear;
   Binary.WriteComponent(Group);
   Binary.Position := 0;
-  var CopiedGroup := TDbRadioGroup.Create(FHost);
+  var CopiedGroup := TDBRadioGroup.Create(FHost);
   CopiedGroup.Parent := FHost;
   Binary.ReadComponent(CopiedGroup);
   Chk.AreEqual('', CopiedGroup.Items[0].StoredValue);
@@ -245,6 +245,6 @@ begin
 end;
 
 initialization
-  RegisterTests([TDbListValueTests]);
+  RegisterTests([TDBListValueTests]);
 
 end.

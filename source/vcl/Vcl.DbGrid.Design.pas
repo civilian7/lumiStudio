@@ -1,6 +1,6 @@
 unit Vcl.DbGrid.Design;
 
-{ TDbGrid's component editor, in the design package dclvcldb: the grid's verbs, then the columns made from the data
+{ TDBGrid's component editor, in the design package dclvcldb: the grid's verbs, then the columns made from the data
   set's fields (those it has no column for yet), then the data set's screen wizard and field list. }
 
 interface
@@ -11,7 +11,7 @@ uses
 {$ENDREGION}
 
 type
-  TDbGridEditor = class(TGridEditor)
+  TDBGridEditor = class(TGridEditor)
   public
     function GetVerbCount: Integer; override;
     function GetVerb(AIndex: Integer): string; override;
@@ -54,12 +54,12 @@ begin
   Result := Chars * 8 + 16;
 end;
 
-function TDbGridEditor.GetVerbCount: Integer;
+function TDBGridEditor.GetVerbCount: Integer;
 begin
   Result := inherited GetVerbCount + 1 + DataSetVerbCount;
 end;
 
-function TDbGridEditor.GetVerb(AIndex: Integer): string;
+function TDBGridEditor.GetVerb(AIndex: Integer): string;
 begin
   var Own := inherited GetVerbCount;
   if AIndex < Own then
@@ -70,7 +70,7 @@ begin
     Result := DataSetVerbName(AIndex - Own - 1);
 end;
 
-function TDbGridEditor.GetVerbIcon(AIndex: Integer): string;
+function TDBGridEditor.GetVerbIcon(AIndex: Integer): string;
 begin
   var Own := inherited GetVerbCount;
   if AIndex < Own then
@@ -81,7 +81,7 @@ begin
     Result := DataSetVerbIcon(AIndex - Own - 1);
 end;
 
-procedure TDbGridEditor.ExecuteVerb(AIndex: Integer);
+procedure TDBGridEditor.ExecuteVerb(AIndex: Integer);
 begin
   var Own := inherited GetVerbCount;
   if AIndex < Own then

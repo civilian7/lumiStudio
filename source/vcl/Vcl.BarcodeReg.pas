@@ -27,7 +27,7 @@ resourcestring
   SBarcodeDescription = '1차원, 2차원 바코드(QR 코드 포함)를 그립니다.';
   SBarcodeReaderDescription = '그림 파일, 비트맵, 클립보드에서 바코드와 QR 코드를 읽습니다.';
   SBarcodeScannerDescription = '바코드 스캐너(키보드, 직렬 포트, 네트워크, POS)로 찍은 값을 포커스와 관계없이 받습니다.';
-  SDbBarcodeDescription = '필드 값을 바코드로 보여 줍니다.';
+  SDBBarcodeDescription = '필드 값을 바코드로 보여 줍니다.';
 
 var
   Descriptions: array[0..3] of TResStringItem;
@@ -39,24 +39,24 @@ var
 procedure Register;
 begin
   RegisterComponents('Additional', [Vcl.Barcode.TBarcode, System.Barcode.Reader.TBarcodeReader, Vcl.BarcodeScanner.TBarcodeScanner]);
-  RegisterComponents('Data Controls', [Vcl.DbBarcode.TDbBarcode]);
+  RegisterComponents('Data Controls', [Vcl.DbBarcode.TDBBarcode]);
 
   RegisterFormClassIcon(Vcl.Barcode.TBarcode, DecodeEmbedded(ImageIcon));
   RegisterFormClassIcon(System.Barcode.Reader.TBarcodeReader, DecodeEmbedded(BarcodeReaderIcon));
   RegisterFormClassIcon(Vcl.BarcodeScanner.TBarcodeScanner, DecodeEmbedded(BarcodeScannerIcon));
-  RegisterFormClassIcon(Vcl.DbBarcode.TDbBarcode, DecodeEmbedded(ImageIcon));
+  RegisterFormClassIcon(Vcl.DbBarcode.TDBBarcode, DecodeEmbedded(ImageIcon));
 
   RegisterComponentDescription(Vcl.Barcode.TBarcode, @SBarcodeDescription);
   RegisterComponentDescription(System.Barcode.Reader.TBarcodeReader, @SBarcodeReaderDescription);
   RegisterComponentDescription(Vcl.BarcodeScanner.TBarcodeScanner, @SBarcodeScannerDescription);
-  RegisterComponentDescription(Vcl.DbBarcode.TDbBarcode, @SDbBarcodeDescription);
+  RegisterComponentDescription(Vcl.DbBarcode.TDBBarcode, @SDBBarcodeDescription);
 end;
 
 initialization
   Descriptions[0].Res := @SBarcodeDescription; Descriptions[0].Name := 'SBarcodeDescription';
   Descriptions[1].Res := @SBarcodeReaderDescription; Descriptions[1].Name := 'SBarcodeReaderDescription';
   Descriptions[2].Res := @SBarcodeScannerDescription; Descriptions[2].Name := 'SBarcodeScannerDescription';
-  Descriptions[3].Res := @SDbBarcodeDescription; Descriptions[3].Name := 'SDbBarcodeDescription';
+  Descriptions[3].Res := @SDBBarcodeDescription; Descriptions[3].Name := 'SDBBarcodeDescription';
   RegisterLangStrings('Vcl.BarcodeReg', Descriptions);
 
 finalization
@@ -64,7 +64,7 @@ finalization
   UnregisterComponentDescription(Vcl.Barcode.TBarcode);
   UnregisterComponentDescription(System.Barcode.Reader.TBarcodeReader);
   UnregisterComponentDescription(Vcl.BarcodeScanner.TBarcodeScanner);
-  UnregisterComponentDescription(Vcl.DbBarcode.TDbBarcode);
+  UnregisterComponentDescription(Vcl.DbBarcode.TDBBarcode);
   UnregisterLangStrings(Descriptions);
 
 end.

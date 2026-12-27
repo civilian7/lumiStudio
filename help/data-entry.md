@@ -43,7 +43,7 @@ if not edtPrice.IsEmpty then             // 빈 칸은 0을 넣은 칸과 다릅
 
 **읽은 글.** `ReadingLabel`에 라벨을 정하면 금액을 `일백이십삼만 사천오백원`으로 적어 줍니다. `ReadingHint`는 힌트로 보입니다.
 
-`TDbNumberEdit`는 같은 칸을 필드에 연결한 것입니다. 팔레트의 **Data Controls**에 있습니다. 종류와 소수 자릿수, 범위를 필드에서 가져오고, 칸에 직접 정한 것이 있으면 그것을 씁니다. NULL은 빈 칸입니다.
+`TDBNumberEdit`는 같은 칸을 필드에 연결한 것입니다. 팔레트의 **Data Controls**에 있습니다. 종류와 소수 자릿수, 범위를 필드에서 가져오고, 칸에 직접 정한 것이 있으면 그것을 씁니다. NULL은 빈 칸입니다.
 
 숫자를 받는 컨트롤은 여럿입니다. 새 화면에는 `TNumberEdit`를 쓰십시오.
 
@@ -272,7 +272,7 @@ dtpDue.Checked := False;                // 날짜 없음. dtpDue.IsEmpty = True
 
 상자는 클릭이나 Space로 켜고 끕니다. 꺼져 있는 동안 날짜는 흐리게 보이고 키, 휠, 위/아래 단추로 바뀌지 않습니다. 달력에서 날짜를 고르거나 코드로 날짜를 넣으면 켜집니다. 사용자가 바꾸면 `OnChange`가 나고, 코드로 바꾸면 나지 않습니다.
 
-`TDbDateTimePicker`에서는 끈 상자가 필드의 NULL입니다. NULL인 레코드에서는 상자가 꺼지고 칸이 줄표로 보입니다.
+`TDBDateTimePicker`에서는 끈 상자가 필드의 NULL입니다. NULL인 레코드에서는 상자가 꺼지고 칸이 줄표로 보입니다.
 
 `DateMode`가 `dmUpDown`이면 달력 단추 대신 위/아래 단추로 고른 칸(연, 월, 일)을 올리고 내립니다. `Kind`가 `dtkTime`이면 원래 달력이 없으므로 `DateMode`는 아무것도 바꾸지 않습니다.
 
@@ -386,7 +386,7 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // 반올림�
   `Field.ColumnRoundedDigits` 가 2 이고 `ColumnDecimals` 는 0 이다.
 - `TDatabase` 없이 쓰는 메모리 데이터셋은 `DataSet.RaiseOnDecimalLoss` 를 켠다. `TBCDField` 와 `TFMTBCDField` 의 `Size` 와 견준다.
 - 입력 칸에서 친 값이 예외를 내면 친 글은 그대로 남고, 포커스가 그 칸으로 돌아가 글 전체가 선택된다.
-  격자(`TDbGrid`)의 셀에서 친 값은 취소되고 셀이 앞의 값으로 돌아간다.
+  격자(`TDBGrid`)의 셀에서 친 값은 취소되고 셀이 앞의 값으로 돌아간다.
 
 `ExecSQL` 의 파라미터는 어느 열에 들어가는지 알 수 없다. 자릿수를 적은 것만 본다.
 

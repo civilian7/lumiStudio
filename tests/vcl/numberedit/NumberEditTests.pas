@@ -1,5 +1,5 @@
 ﻿{ TNumberEdit: what typing, pasting, stepping and leaving do to the text, the caret and the value. The field's own edit,
-  TDbNumberEdit, beside the types of field it takes its rules from. }
+  TDBNumberEdit, beside the types of field it takes its rules from. }
 unit NumberEditTests;
 
 interface
@@ -858,7 +858,7 @@ begin
   Data.AppendRecord([70]);
   var Source := TDataSource.Create(FHost);
   Source.DataSet := Data;
-  var Edit := TDbNumberEdit.Create(FHost);
+  var Edit := TDBNumberEdit.Create(FHost);
   Edit.Parent := FHost;
   Edit.SetBounds(0, 60, 220, 30);
   Edit.DataSource := Source;
@@ -873,10 +873,10 @@ begin
   Data.Post;
   Chk.AreEqual(70, Data.Fields[0].AsInteger);
 
-  var Spin := TDbSpinEdit.Create(FHost);
+  var Spin := TDBSpinEdit.Create(FHost);
   Spin.DataSource := Source;
   Spin.DataField := 'Amount';
-  var Calc := TDbCalcEdit.Create(FHost);
+  var Calc := TDBCalcEdit.Create(FHost);
   Calc.DecimalPlaces := 0;
   Calc.DataSource := Source;
   Calc.DataField := 'Amount';
@@ -1739,7 +1739,7 @@ begin
   Data.AppendRecord([70]);
   var Source := TDataSource.Create(FHost);
   Source.DataSet := Data;
-  var Edit := TDbNumberEdit.Create(FHost);
+  var Edit := TDBNumberEdit.Create(FHost);
   Edit.Parent := FHost;
   Edit.SetBounds(0, 60, 220, 30);
   Edit.DataSource := Source;
@@ -1964,7 +1964,7 @@ begin
   var Table := Numbers(FHost);
   var Source := TDataSource.Create(FHost);
   Source.DataSet := Table;
-  var Edit := TDbNumberEdit.Create(FHost);
+  var Edit := TDBNumberEdit.Create(FHost);
   Edit.Parent := FHost;
   Edit.DataSource := Source;
 
@@ -1991,7 +1991,7 @@ begin
   var Table := Numbers(FHost);
   var Source := TDataSource.Create(FHost);
   Source.DataSet := Table;
-  var Edit := TDbNumberEdit.Create(FHost);
+  var Edit := TDBNumberEdit.Create(FHost);
   Edit.Parent := FHost;
   Edit.DataSource := Source;
   Edit.DataField := 'Large';
@@ -2033,7 +2033,7 @@ begin
   Table.Post;
   var Source := TDataSource.Create(FHost);
   Source.DataSet := Table;
-  var Edit := TDbNumberEdit.Create(FHost);
+  var Edit := TDBNumberEdit.Create(FHost);
   Edit.Parent := FHost;
   Edit.DecimalPlaces := 0;
   Edit.DataSource := Source;
@@ -2055,7 +2055,7 @@ begin
   var Table := Numbers(FHost);
   var Source := TDataSource.Create(FHost);
   Source.DataSet := Table;
-  var Edit := TDbNumberEdit.Create(FHost);
+  var Edit := TDBNumberEdit.Create(FHost);
   Edit.Parent := FHost;
   Edit.DataSource := Source;
   Edit.DataField := 'Whole';
@@ -2076,7 +2076,7 @@ begin
   Table.FieldByName('Real').ColumnDecimals := 2;
   var Source := TDataSource.Create(FHost);
   Source.DataSet := Table;
-  var Edit := TDbNumberEdit.Create(FHost);
+  var Edit := TDBNumberEdit.Create(FHost);
   Edit.Parent := FHost;
   Edit.DataSource := Source;
   Edit.DataField := 'Real';

@@ -2,7 +2,7 @@
 ///   <c>TDataSource</c> 바인딩 <b>밴드</b> 그리드. 컬럼을 밴드로 묶으면서 데이터셋을 붙인다.
 /// </summary>
 /// <remarks>
-///   주의: <c>TDbGrid</c> 와 이 클래스는 상속 계보가 갈라져 있다 — 각각 <c>TGrid</c>·
+///   주의: <c>TDBGrid</c> 와 이 클래스는 상속 계보가 갈라져 있다 — 각각 <c>TGrid</c>·
 ///   <c>TBandGrid</c> 를 상속한다. 단일 상속으로는 DB 배선을 나눠 가질 수 없으므로
 ///   배선을 <c>TGridDataBinder</c> 로 떼어 두 그리드가 <b>가지고</b> 쓴다.
 ///   두 클래스의 재정의가 서로 베낀 것처럼 보이는 이유이며, 실제 규칙은 바인더 한 곳에만 있다.
@@ -37,18 +37,18 @@ uses
 type
   /// <summary>TDataSource 바인딩 밴드 그리드.</summary>
   /// <remarks>
-  ///   주의: <b>헤더 정렬(<c>goSorting</c>)의 함정은 <see cref="TDbGrid"/> 와 같다</b> —
+  ///   주의: <b>헤더 정렬(<c>goSorting</c>)의 함정은 <see cref="TDBGrid"/> 와 같다</b> —
   ///   재정의가 없어 켜면 <b>페치된 버퍼만</b> 문자열로 정렬된다. 정렬은
   ///   <see cref="TCustomGrid.OnSortRows"/> 로 데이터셋에 넘긴다. 예제는 그쪽 문서에.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
-  TDbBandGrid = class(TBandGrid)
+  TDBBandGrid = class(TBandGrid)
   strict private
     FBinder: TGridDataBinder;
     function  GetDataSource: TDataSource;
-    function  GetDbOptions: TDbGridOptions;
+    function  GetDbOptions: TDBGridOptions;
     procedure SetDataSource(AValue: TDataSource);
-    procedure SetDbOptions(AValue: TDbGridOptions);
+    procedure SetDbOptions(AValue: TDBGridOptions);
   protected
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -67,7 +67,7 @@ type
     /// <summary>바인딩할 TDataSource. 설정 시 데이터셋 레코드가 격자에 표시됩니다.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
     /// <summary>data-aware 동작 옵션.</summary>
-    property DbOptions: TDbGridOptions read GetDbOptions write SetDbOptions
+    property DbOptions: TDBGridOptions read GetDbOptions write SetDbOptions
       default [dgEditing, dgConfirmDelete];
     /// <summary>데이터 배선이 가상 모드로 둔다(<see cref="TGridDataBinder"/>).</summary>
     property DataMode default gdmVirtual;
@@ -79,8 +79,8 @@ type
 
 type
   /// <summary>data-aware 그리드 동작 옵션. 정의는 <c>Vcl.GridDataBinder</c> 에 있다.</summary>
-  TDbGridOption = Vcl.GridDataBinder.TDbGridOption;
-  TDbGridOptions = Vcl.GridDataBinder.TDbGridOptions;
+  TDBGridOption = Vcl.GridDataBinder.TDBGridOption;
+  TDBGridOptions = Vcl.GridDataBinder.TDBGridOptions;
 
   /// <summary>TDataSource 바인딩 data-aware 그리드.</summary>
   /// <remarks>
@@ -122,9 +122,9 @@ type
   strict private
     FBinder: TGridDataBinder;
     function  GetDataSource: TDataSource;
-    function  GetDbOptions: TDbGridOptions;
+    function  GetDbOptions: TDBGridOptions;
     procedure SetDataSource(AValue: TDataSource);
-    procedure SetDbOptions(AValue: TDbGridOptions);
+    procedure SetDbOptions(AValue: TDBGridOptions);
   protected
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     /// <summary>
@@ -169,14 +169,14 @@ type
     property DataSource: TDataSource read GetDataSource write SetDataSource;
     /// <summary>data-aware 동작 옵션. (상속된 TGrid.Options 렌더링 옵션과 이름 충돌을
     ///   피하기 위해 DbOptions 로 명명.)</summary>
-    property DbOptions: TDbGridOptions read GetDbOptions write SetDbOptions
+    property DbOptions: TDBGridOptions read GetDbOptions write SetDbOptions
       default [dgEditing, dgConfirmDelete];
     /// <summary>행을 데이터셋에서 읽으므로 기본이 가상 모드다.</summary>
     property DataMode default gdmVirtual;
   end;
 
   [ComponentPlatforms(pfidWindows)]
-  TDbGrid = class(TCustomDBGrid)
+  TDBGrid = class(TCustomDBGrid)
   end;
 
 
@@ -184,7 +184,7 @@ type
 
 
 type
-  TDbTreeList = class;
+  TDBTreeList = class;
 
   /// <summary>계층 판별 방식.</summary>
   TTreeListHierarchyMode = (
@@ -193,39 +193,39 @@ type
   );
 
   /// <summary>data-aware 트리 리스트 동작 옵션.</summary>
-  TDbTreeListOption = (
+  TDBTreeListOption = (
     dtEditing,
     dtConfirmDelete
   );
-  /// <summary><see cref="TDbTreeListOption"/> 의 집합.</summary>
-  TDbTreeListOptions = set of TDbTreeListOption;
+  /// <summary><see cref="TDBTreeListOption"/> 의 집합.</summary>
+  TDBTreeListOptions = set of TDBTreeListOption;
 
-  /// <summary>데이터셋 이벤트를 TDbTreeList 로 위임하는 내부 TDataLink.</summary>
-  TDbTreeListDataLink = class(TDataLink)
+  /// <summary>데이터셋 이벤트를 TDBTreeList 로 위임하는 내부 TDataLink.</summary>
+  TDBTreeListDataLink = class(TDataLink)
   strict private
-    FTreeList: TDbTreeList;
+    FTreeList: TDBTreeList;
   protected
     procedure ActiveChanged; override;
     procedure DataSetChanged; override;
     procedure DataSetScrolled(ADistance: Integer); override;
     procedure LayoutChanged; override;
   public
-    constructor Create(ATreeList: TDbTreeList);
+    constructor Create(ATreeList: TDBTreeList);
   end;
 
   /// <summary>TDataSource 바인딩 data-aware 트리 리스트.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbTreeList = class(TTreeList)
+  TDBTreeList = class(TTreeList)
   strict private
     FAutoColumns: Boolean;
     { 마지막 구축 때의 레코드 수(-1 = 구축 안 됨) — 달라지면 추가·삭제·필터로 구조가 바뀐 것이다. }
     FBuiltCount: Integer;
-    FDataLink: TDbTreeListDataLink;
+    FDataLink: TDBTreeListDataLink;
     FHierarchyMode: TTreeListHierarchyMode;
     FKeyField: string;
     FLevelField: string;
     FNodeKeys: TDictionary<TTreeListNode, string>;   // 노드 → KeyField 값(재구축 시 상태 복원의 열쇠)
-    FOptions: TDbTreeListOptions;
+    FOptions: TDBTreeListOptions;
     FParentField: string;
     FRootValue: Variant;
     /// <summary>노드 하나를 만들어 Tag(RecNo)와 키(FNodeKeys)를 적는다.</summary>
@@ -297,7 +297,7 @@ type
     /// <summary>계층 판별 방식.</summary>
     property HierarchyMode: TTreeListHierarchyMode read FHierarchyMode write FHierarchyMode default hmSelfRef;
     /// <summary>data-aware 동작 옵션(상속 Options 렌더 옵션과 이름 충돌 회피).</summary>
-    property DbOptions: TDbTreeListOptions read FOptions write FOptions default [dtEditing, dtConfirmDelete];
+    property DbOptions: TDBTreeListOptions read FOptions write FOptions default [dtEditing, dtConfirmDelete];
   end;
 
 
@@ -305,12 +305,12 @@ type
 
 
 type
-  TDbVerticalGrid = class;
+  TDBVerticalGrid = class;
 
-  /// <summary>데이터셋 이벤트를 <see cref="TDbVerticalGrid"/> 로 위임하는 내부 링크.</summary>
-  TDbVertGridDataLink = class(TDataLink)
+  /// <summary>데이터셋 이벤트를 <see cref="TDBVerticalGrid"/> 로 위임하는 내부 링크.</summary>
+  TDBVertGridDataLink = class(TDataLink)
   strict private
-    FGrid: TDbVerticalGrid;
+    FGrid: TDBVerticalGrid;
   protected
     procedure ActiveChanged; override;
     procedure DataSetChanged; override;
@@ -320,18 +320,18 @@ type
   public
     /// <summary>링크를 만든다.</summary>
     /// <param name="AGrid">통지를 받을 그리드.</param>
-    constructor Create(AGrid: TDbVerticalGrid);
+    constructor Create(AGrid: TDBVerticalGrid);
   end;
 
   /// <summary>데이터셋에 바인딩되는 세로 그리드.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbVerticalGrid = class(TVerticalGrid)
+  TDBVerticalGrid = class(TVerticalGrid)
   strict private
     FAutoRows: Boolean;
     FCursor: IDataCursor;
     /// 커서가 만들어질 때의 데이터셋(바뀌면 커서를 다시 만든다)
     FCursorDataSet: TDataSet;
-    FDataLink: TDbVertGridDataLink;
+    FDataLink: TDBVertGridDataLink;
     /// <summary>
     ///   셀을 읽으려고 커서를 옮기는 중인지.
     /// </summary>
@@ -398,33 +398,33 @@ uses
 { ---- SCDbBandGrid ---- }
 
 
-{$REGION 'TDbBandGrid'}
+{$REGION 'TDBBandGrid'}
 
-constructor TDbBandGrid.Create(AOwner: TComponent);
+constructor TDBBandGrid.Create(AOwner: TComponent);
 begin
   inherited;
 
   FBinder := TGridDataBinder.Create(Self);
 end;
 
-destructor TDbBandGrid.Destroy;
+destructor TDBBandGrid.Destroy;
 begin
   FreeAndNil(FBinder);
 
   inherited;
 end;
 
-function TDbBandGrid.GetDataSource: TDataSource;
+function TDBBandGrid.GetDataSource: TDataSource;
 begin
   Result := FBinder.DataSource;
 end;
 
-function TDbBandGrid.GetDbOptions: TDbGridOptions;
+function TDBBandGrid.GetDbOptions: TDBGridOptions;
 begin
   Result := FBinder.Options;
 end;
 
-procedure TDbBandGrid.KeyDown(var Key: Word; Shift: TShiftState);
+procedure TDBBandGrid.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   if FBinder.HandleKeyDown(Key, Shift) then
   begin
@@ -436,21 +436,21 @@ begin
   FBinder.SyncDataSetToRow;
 end;
 
-procedure TDbBandGrid.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+procedure TDBBandGrid.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
 
   FBinder.SyncDataSetToRow;
 end;
 
-procedure TDbBandGrid.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+procedure TDBBandGrid.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
 
   FBinder.SyncDataSetToRow;
 end;
 
-procedure TDbBandGrid.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBBandGrid.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
@@ -460,7 +460,7 @@ begin
   end;
 end;
 
-procedure TDbBandGrid.Paint;
+procedure TDBBandGrid.Paint;
 begin
   var LWasReading: Boolean;
 
@@ -478,17 +478,17 @@ begin
   end;
 end;
 
-procedure TDbBandGrid.SetDataSource(AValue: TDataSource);
+procedure TDBBandGrid.SetDataSource(AValue: TDataSource);
 begin
   FBinder.DataSource := AValue;
 end;
 
-procedure TDbBandGrid.SetDbOptions(AValue: TDbGridOptions);
+procedure TDBBandGrid.SetDbOptions(AValue: TDBGridOptions);
 begin
   FBinder.Options := AValue;
 end;
 
-procedure TDbBandGrid.SetRow(AValue: Integer);
+procedure TDBBandGrid.SetRow(AValue: Integer);
 begin
   FBinder.BeforeRowChange;
 
@@ -497,7 +497,7 @@ begin
   FBinder.SyncDataSetToRow;
 end;
 
-function TDbBandGrid.UIACellEditable(const ARow, ACol: Integer): Boolean;
+function TDBBandGrid.UIACellEditable(const ARow, ACol: Integer): Boolean;
 begin
   Result := inherited UIACellEditable(ARow, ACol);
 
@@ -516,7 +516,7 @@ end;
    // TMemoryDataSet - registered with the grid (the form file's Data Access)
 {$ENDREGION}
 
-{$REGION 'TDbGrid'}
+{$REGION 'TDBGrid'}
 
 constructor TCustomDBGrid.Create(AOwner: TComponent);
 begin
@@ -578,7 +578,7 @@ begin
   Result := FBinder.DataSource;
 end;
 
-function TCustomDBGrid.GetDbOptions: TDbGridOptions;
+function TCustomDBGrid.GetDbOptions: TDBGridOptions;
 begin
   Result := FBinder.Options;
 end;
@@ -644,7 +644,7 @@ begin
   FBinder.DataSource := AValue;
 end;
 
-procedure TCustomDBGrid.SetDbOptions(AValue: TDbGridOptions);
+procedure TCustomDBGrid.SetDbOptions(AValue: TDBGridOptions);
 begin
   FBinder.Options := AValue;
 end;
@@ -724,21 +724,21 @@ end;
 
 {$ENDREGION}
 
-{$REGION 'TDbTreeListDataLink'}
+{$REGION 'TDBTreeListDataLink'}
 
-constructor TDbTreeListDataLink.Create(ATreeList: TDbTreeList);
+constructor TDBTreeListDataLink.Create(ATreeList: TDBTreeList);
 begin
   inherited Create;
 
   FTreeList := ATreeList;
 end;
 
-procedure TDbTreeListDataLink.ActiveChanged;
+procedure TDBTreeListDataLink.ActiveChanged;
 begin
   FTreeList.DataLinkActiveChanged;
 end;
 
-procedure TDbTreeListDataLink.DataSetChanged;
+procedure TDBTreeListDataLink.DataSetChanged;
 begin
   if IsScanEcho(DataSet) then
   begin
@@ -748,22 +748,22 @@ begin
   FTreeList.DataLinkChanged;
 end;
 
-procedure TDbTreeListDataLink.DataSetScrolled(ADistance: Integer);
+procedure TDBTreeListDataLink.DataSetScrolled(ADistance: Integer);
 begin
   // 주의: 조상은 스크롤을 DataSetChanged 로 넘긴다 — 트리는 현재 레코드를 표시하지 않으므로
   //   커서가 움직였다고 다시 읽거나 그릴 것이 없다. 다른 그리드가 스크롤할 때마다 트리 전체를 그렸다.
 end;
 
-procedure TDbTreeListDataLink.LayoutChanged;
+procedure TDBTreeListDataLink.LayoutChanged;
 begin
   FTreeList.DataLinkLayoutChanged;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbTreeList'}
+{$REGION 'TDBTreeList'}
 
-constructor TDbTreeList.Create(AOwner: TComponent);
+constructor TDBTreeList.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -773,10 +773,10 @@ begin
   FBuiltCount := -1;
   FNodeKeys := TDictionary<TTreeListNode, string>.Create;
 
-  FDataLink := TDbTreeListDataLink.Create(Self);
+  FDataLink := TDBTreeListDataLink.Create(Self);
 end;
 
-destructor TDbTreeList.Destroy;
+destructor TDBTreeList.Destroy;
 begin
   FreeAndNil(FDataLink);
   FreeAndNil(FNodeKeys);
@@ -784,7 +784,7 @@ begin
   inherited;
 end;
 
-function TDbTreeList.AddNodeWithValues(AParent: TTreeListNode; const AValues: TArray<string>;
+function TDBTreeList.AddNodeWithValues(AParent: TTreeListNode; const AValues: TArray<string>;
   ARecNo: Integer; AHasKey: Boolean; const ANodeKey: string): TTreeListNode;
 begin
   if AParent = nil then
@@ -806,7 +806,7 @@ begin
   end;
 end;
 
-function TDbTreeList.AllNodes: TArray<TTreeListNode>;
+function TDBTreeList.AllNodes: TArray<TTreeListNode>;
 begin
   var LResult := TList<TTreeListNode>.Create;
   var LStack := TList<TTreeListNode>.Create;
@@ -834,7 +834,7 @@ begin
   end;
 end;
 
-function TDbTreeList.ResolveColumnFields: TArray<TField>;
+function TDBTreeList.ResolveColumnFields: TArray<TField>;
 begin
   var LDs := FDataLink.DataSet;
   SetLength(Result, Columns.Count);
@@ -848,7 +848,7 @@ begin
   end;
 end;
 
-function TDbTreeList.ReadRowValues(const AFields: TArray<TField>): TArray<string>;
+function TDBTreeList.ReadRowValues(const AFields: TArray<TField>): TArray<string>;
 begin
   SetLength(Result, Length(AFields));
   for var I := 0 to High(AFields) do
@@ -860,7 +860,7 @@ begin
   end;
 end;
 
-function TDbTreeList.CaptureKeys(AChecked: Boolean): TArray<string>;
+function TDBTreeList.CaptureKeys(AChecked: Boolean): TArray<string>;
 begin
   Result := nil;
   if FNodeKeys.Count = 0 then
@@ -895,7 +895,7 @@ begin
   end;
 end;
 
-function TDbTreeList.CaptureExpandedKeys: TArray<string>;
+function TDBTreeList.CaptureExpandedKeys: TArray<string>;
 begin
   Result := nil;
   if FNodeKeys.Count = 0 then
@@ -920,12 +920,12 @@ begin
   end;
 end;
 
-function TDbTreeList.CheckedKeys: TArray<string>;
+function TDBTreeList.CheckedKeys: TArray<string>;
 begin
   Result := CaptureKeys(True);
 end;
 
-procedure TDbTreeList.RestoreKeys(const ACheckedKeys, ASelectedKeys, AExpandedKeys: TArray<string>);
+procedure TDBTreeList.RestoreKeys(const ACheckedKeys, ASelectedKeys, AExpandedKeys: TArray<string>);
 begin
   if (Length(ACheckedKeys) = 0) and (Length(ASelectedKeys) = 0) and (Length(AExpandedKeys) = 0) then
   begin
@@ -997,7 +997,7 @@ begin
   Invalidate;
 end;
 
-procedure TDbTreeList.AssignFieldFromText(AField: TField; AColumnType: TColumnType; const AText: string);
+procedure TDBTreeList.AssignFieldFromText(AField: TField; AColumnType: TColumnType; const AText: string);
 begin
   // ctBoolean 은 빈값을 NULL 이 아니라 False 로 저장(체크박스 미체크 = False).
   if AColumnType = ctBoolean then
@@ -1029,7 +1029,7 @@ begin
   end;
 end;
 
-procedure TDbTreeList.AutoCreateColumns;
+procedure TDBTreeList.AutoCreateColumns;
 begin
   var LDs := FDataLink.DataSet;
   if LDs = nil then
@@ -1078,7 +1078,7 @@ begin
   end;
 end;
 
-procedure TDbTreeList.BuildTree;
+procedure TDBTreeList.BuildTree;
 begin
   FBuiltCount := -1;
 
@@ -1152,7 +1152,7 @@ begin
   RestoreKeys(LCheckedKeys, LSelectedKeys, LExpandedKeys);
 end;
 
-procedure TDbTreeList.BuildTreeLevel;
+procedure TDBTreeList.BuildTreeLevel;
 begin
   var LDs := FDataLink.DataSet;
 
@@ -1228,7 +1228,7 @@ begin
   end;
 end;
 
-procedure TDbTreeList.BuildTreeSelfRef;
+procedure TDBTreeList.BuildTreeSelfRef;
 begin
   var LDs := FDataLink.DataSet;
 
@@ -1393,7 +1393,7 @@ begin
   end;
 end;
 
-procedure TDbTreeList.DataLinkActiveChanged;
+procedure TDBTreeList.DataLinkActiveChanged;
 begin
   if FDataLink.Active then
   begin
@@ -1415,7 +1415,7 @@ begin
   Invalidate;
 end;
 
-function TDbTreeList.SeekNodeRecord(ANode: TTreeListNode): Boolean;
+function TDBTreeList.SeekNodeRecord(ANode: TTreeListNode): Boolean;
 begin
   Result := False;
 
@@ -1455,7 +1455,7 @@ begin
   end;
 end;
 
-procedure TDbTreeList.DataLinkChanged;
+procedure TDBTreeList.DataLinkChanged;
 begin
   var LDs := FDataLink.DataSet;
 
@@ -1478,7 +1478,7 @@ begin
   Invalidate;
 end;
 
-procedure TDbTreeList.DataLinkLayoutChanged;
+procedure TDBTreeList.DataLinkLayoutChanged;
 begin
   if FDataLink.Active then
   begin
@@ -1489,13 +1489,13 @@ begin
   Invalidate;
 end;
 
-function TDbTreeList.GetDataSource: TDataSource;
+function TDBTreeList.GetDataSource: TDataSource;
 begin
   Result := FDataLink.DataSource;
 end;
 
 
-procedure TDbTreeList.KeyDown(var Key: Word; Shift: TShiftState);
+procedure TDBTreeList.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   var LDs := FDataLink.DataSet;
 
@@ -1529,7 +1529,7 @@ begin
   inherited;
 end;
 
-procedure TDbTreeList.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBTreeList.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
@@ -1539,7 +1539,7 @@ begin
   end;
 end;
 
-function TDbTreeList.ReadCell(ANode: TTreeListNode; ACol: Integer): string;
+function TDBTreeList.ReadCell(ANode: TTreeListNode; ACol: Integer): string;
 begin
   // ANode 가 nil 이면 inherited(ANode.Cells 접근)로 위임 시 AV 이므로 즉시 빈 문자열 반환.
   if ANode = nil then
@@ -1583,7 +1583,7 @@ begin
   Result := inherited ReadCell(ANode, ACol);
 end;
 
-procedure TDbTreeList.RefreshCurrentNode;
+procedure TDBTreeList.RefreshCurrentNode;
 begin
   var LDs := FDataLink.DataSet;
   if LDs.IsEmpty then
@@ -1607,12 +1607,12 @@ begin
   end;
 end;
 
-function TDbTreeList.IsRootValueStored: Boolean;
+function TDBTreeList.IsRootValueStored: Boolean;
 begin
   Result := not VarIsNull(FRootValue);
 end;
 
-procedure TDbTreeList.SetDataSource(AValue: TDataSource);
+procedure TDBTreeList.SetDataSource(AValue: TDataSource);
 begin
   FDataLink.DataSource := AValue;
 
@@ -1622,7 +1622,7 @@ begin
   end;
 end;
 
-procedure TDbTreeList.SetLevelField(const AValue: string);
+procedure TDBTreeList.SetLevelField(const AValue: string);
 begin
   if FLevelField = AValue then
   begin
@@ -1638,7 +1638,7 @@ begin
   end;
 end;
 
-procedure TDbTreeList.SetKeyField(const AValue: string);
+procedure TDBTreeList.SetKeyField(const AValue: string);
 begin
   if FKeyField = AValue then
   begin
@@ -1653,7 +1653,7 @@ begin
   end;
 end;
 
-procedure TDbTreeList.SetParentField(const AValue: string);
+procedure TDBTreeList.SetParentField(const AValue: string);
 begin
   if FParentField = AValue then
   begin
@@ -1668,7 +1668,7 @@ begin
   end;
 end;
 
-procedure TDbTreeList.WriteCell(ANode: TTreeListNode; ACol: Integer; const AText: string);
+procedure TDBTreeList.WriteCell(ANode: TTreeListNode; ACol: Integer; const AText: string);
 begin
   if not (dtEditing in FOptions) then
   begin
@@ -1725,21 +1725,21 @@ end;
 { ---- SCDbVerticalGrid ---- }
 
 
-{$REGION 'TDbVertGridDataLink'}
+{$REGION 'TDBVertGridDataLink'}
 
-constructor TDbVertGridDataLink.Create(AGrid: TDbVerticalGrid);
+constructor TDBVertGridDataLink.Create(AGrid: TDBVerticalGrid);
 begin
   inherited Create;
 
   FGrid := AGrid;
 end;
 
-procedure TDbVertGridDataLink.ActiveChanged;
+procedure TDBVertGridDataLink.ActiveChanged;
 begin
   FGrid.DataLinkActiveChanged;
 end;
 
-procedure TDbVertGridDataLink.DataSetChanged;
+procedure TDBVertGridDataLink.DataSetChanged;
 begin
   if IsScanEcho(DataSet) then
   begin
@@ -1749,33 +1749,33 @@ begin
   FGrid.DataLinkChanged;
 end;
 
-procedure TDbVertGridDataLink.DataSetScrolled(ADistance: Integer);
+procedure TDBVertGridDataLink.DataSetScrolled(ADistance: Integer);
 begin
   FGrid.DataLinkScrolled;
 end;
 
-procedure TDbVertGridDataLink.LayoutChanged;
+procedure TDBVertGridDataLink.LayoutChanged;
 begin
   FGrid.DataLinkLayoutChanged;
 end;
 
-procedure TDbVertGridDataLink.RecordChanged(AField: TField);
+procedure TDBVertGridDataLink.RecordChanged(AField: TField);
 begin
   FGrid.DataLinkRecordChanged(AField);
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbVerticalGrid'}
+{$REGION 'TDBVerticalGrid'}
 
-constructor TDbVerticalGrid.Create(AOwner: TComponent);
+constructor TDBVerticalGrid.Create(AOwner: TComponent);
 begin
   inherited;
 
-  FDataLink := TDbVertGridDataLink.Create(Self);
+  FDataLink := TDBVertGridDataLink.Create(Self);
 end;
 
-destructor TDbVerticalGrid.Destroy;
+destructor TDBVerticalGrid.Destroy;
 begin
   { 커서를 먼저 놓는다 — 링크가 사라진 뒤에 커서가 데이터셋을 만지는 일이 없게. }
   ReleaseCursor;
@@ -1785,13 +1785,13 @@ begin
   inherited;
 end;
 
-procedure TDbVerticalGrid.ReleaseCursor;
+procedure TDBVerticalGrid.ReleaseCursor;
 begin
   FCursor := nil;
   FCursorDataSet := nil;
 end;
 
-function TDbVerticalGrid.Cursor: IDataCursor;
+function TDBVerticalGrid.Cursor: IDataCursor;
 begin
   var LDs := FDataLink.DataSet;
   if (LDs = nil) or not FDataLink.Active then
@@ -1810,7 +1810,7 @@ begin
   Result := FCursor;
 end;
 
-function TDbVerticalGrid.FieldIndexOfRow(ARow: Integer): Integer;
+function TDBVerticalGrid.FieldIndexOfRow(ARow: Integer): Integer;
 begin
   Result := -1;
 
@@ -1829,7 +1829,7 @@ begin
   Result := LCursor.IndexOfField(LRow.DataField);
 end;
 
-procedure TDbVerticalGrid.AutoCreateRows;
+procedure TDBVerticalGrid.AutoCreateRows;
 begin
   var LDs := FDataLink.DataSet;
   if LDs = nil then
@@ -1880,7 +1880,7 @@ begin
   end;
 end;
 
-procedure TDbVerticalGrid.RefreshRecordCount;
+procedure TDBVerticalGrid.RefreshRecordCount;
 begin
   { 단일 모드는 값 열이 언제나 하나다 — 레코드 수를 따라갈 이유가 없다. }
   if LayoutStyle = vlsSingleRecord then
@@ -1899,7 +1899,7 @@ begin
   RecordCount := LCursor.RecordCount;
 end;
 
-function TDbVerticalGrid.GetCellText(ARow, ARecord: Integer): string;
+function TDBVerticalGrid.GetCellText(ARow, ARecord: Integer): string;
 begin
   var LCursor := Cursor;
   if LCursor = nil then
@@ -1945,7 +1945,7 @@ begin
   end;
 end;
 
-procedure TDbVerticalGrid.SetCellText(ARow, ARecord: Integer; const AText: string);
+procedure TDBVerticalGrid.SetCellText(ARow, ARecord: Integer; const AText: string);
 begin
   var LCursor := Cursor;
   if LCursor = nil then
@@ -2007,7 +2007,7 @@ begin
   end;
 end;
 
-procedure TDbVerticalGrid.Paint;
+procedure TDBVerticalGrid.Paint;
 begin
   var LCursor := Cursor;
   if LCursor = nil then
@@ -2029,7 +2029,7 @@ begin
   end;
 end;
 
-procedure TDbVerticalGrid.DataLinkActiveChanged;
+procedure TDBVerticalGrid.DataLinkActiveChanged;
 begin
   if FDataLink.Active then
   begin
@@ -2051,7 +2051,7 @@ begin
   Invalidate;
 end;
 
-procedure TDbVerticalGrid.DataLinkChanged;
+procedure TDBVerticalGrid.DataLinkChanged;
 begin
   if FReadingCells then
   begin
@@ -2062,7 +2062,7 @@ begin
   Invalidate;
 end;
 
-procedure TDbVerticalGrid.DataLinkLayoutChanged;
+procedure TDBVerticalGrid.DataLinkLayoutChanged;
 begin
   if FReadingCells then
   begin
@@ -2078,7 +2078,7 @@ begin
   Invalidate;
 end;
 
-procedure TDbVerticalGrid.DataLinkRecordChanged(AField: TField);
+procedure TDBVerticalGrid.DataLinkRecordChanged(AField: TField);
 begin
   if FReadingCells then
   begin
@@ -2088,7 +2088,7 @@ begin
   Invalidate;
 end;
 
-procedure TDbVerticalGrid.DataLinkScrolled;
+procedure TDBVerticalGrid.DataLinkScrolled;
 begin
   if FReadingCells then
   begin
@@ -2099,7 +2099,7 @@ begin
   Invalidate;
 end;
 
-procedure TDbVerticalGrid.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBVerticalGrid.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
@@ -2109,12 +2109,12 @@ begin
   end;
 end;
 
-function TDbVerticalGrid.GetDataSource: TDataSource;
+function TDBVerticalGrid.GetDataSource: TDataSource;
 begin
   Result := FDataLink.DataSource;
 end;
 
-procedure TDbVerticalGrid.SetDataSource(AValue: TDataSource);
+procedure TDBVerticalGrid.SetDataSource(AValue: TDataSource);
 begin
   { 소스가 갈리면 커서를 먼저 놓는다 — 어댑터가 옛 데이터셋을 붙들고 있게 두지 않는다. }
   ReleaseCursor;
@@ -2138,7 +2138,7 @@ initialization
 
   { the form file finds them by name (the palette's Data Controls page; the data source and the in-memory dataset
     they are bound to: Data Access) }
-  RegisterClasses([TDataSource, TMemoryDataSet, TDbGrid]);
+  RegisterClasses([TDataSource, TMemoryDataSet, TDBGrid]);
 
 
 end.

@@ -301,7 +301,7 @@ begin
   Table.First;
   var Source := TDataSource.Create(FHost);
   Source.DataSet := Table;
-  var Bound := TDbDateTimePicker.Create(FHost);
+  var Bound := TDBDateTimePicker.Create(FHost);
   Bound.ShowCheckbox := True;
   Show(Bound);
   Bound.DataSource := Source;

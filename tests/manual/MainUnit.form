@@ -160,7 +160,7 @@ form MainForm: TMainForm extends TBaseForm {
       }
     }
   }
-  OrderGrid: TDbGrid {
+  OrderGrid: TDBGrid {
     Bounds = (16, 330, 660, 100)
     DataSource = DataUnitModule.OrderSource
     PopupMenu = DataUnitModule.GridMenu

@@ -235,7 +235,7 @@ static bool FindSqlServerTable(OdbcDB* ADB, const wchar_t* ATable, std::vector<T
     return true;
 }
 
-/* [schema].[table], as TDbProviderHelper.TableReference writes it (a ] is doubled). Any other name is the table's, dots and all. */
+/* [schema].[table], as TDBProviderHelper.TableReference writes it (a ] is doubled). Any other name is the table's, dots and all. */
 static TablePlace PlaceOf(const wchar_t* AText)
 {
     TablePlace LResult;

@@ -115,7 +115,7 @@ type
     /// <summary>BLOB(<c>ectBinary</c>) 리터럴 꼴(기본 <c>sbsHexString</c>). 대상 DB 에 맞춘다.</summary>
     BinaryStyle: TSqlBinaryStyle;
     /// <summary>
-    ///   True(기본)면 <c>TDbExport</c> 가 연결의 방언으로 <c>QuoteChar</c>·<c>BackslashEscape</c>·<c>BinaryStyle</c>·
+    ///   True(기본)면 <c>TDBExport</c> 가 연결의 방언으로 <c>QuoteChar</c>·<c>BackslashEscape</c>·<c>BinaryStyle</c>·
     ///   <c>BeginStatement</c> 를 채운다. 호출자가 기본값에서 바꿔 둔 항목은 건드리지 않는다.
     /// </summary>
     /// <remarks>

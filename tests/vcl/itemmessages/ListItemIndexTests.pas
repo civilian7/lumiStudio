@@ -28,7 +28,7 @@ type
     procedure MoveTo(AItem: Integer);
   end;
 
-  TPortedDbList = class(TDbListBox)
+  TPortedDbList = class(TDBListBox)
   public
     function Current: Integer;
     procedure MoveTo(AItem: Integer);

@@ -407,7 +407,7 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
   // 주의: 아래는 published 여야 한다 — public 이면 클래식 RTTI 가 없어 DFM 스트리밍이 안 되고,
-  // 폼 디자이너에서 Caption 을 지정한 TLabel(파생 TDbText 포함)이 EReadError 로 폼 생성에 실패한다.
+  // 폼 디자이너에서 Caption 을 지정한 TLabel(파생 TDBText 포함)이 EReadError 로 폼 생성에 실패한다.
   published
     /// <summary>True 면 <see cref="TBlinkManager"/> 의 전역 공용 주기에 맞춰 캡션을 깜빡입니다.</summary>
     /// <remarks>

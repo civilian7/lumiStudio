@@ -171,7 +171,7 @@ end;
 procedure TFollowedGroupItemsTests.DbRadioGroup_FollowsAndWritesNothing;
 begin
   OpenTable;
-  var Group := TDbRadioGroup.Create(FHost);
+  var Group := TDBRadioGroup.Create(FHost);
   Group.Parent := FHost;
   for var Text in TArray<string>.Create('a', 'b', 'c') do
     Group.Items.Add(Text);
@@ -194,7 +194,7 @@ end;
 procedure TFollowedGroupItemsTests.DbRadioGroup_ItemsAfterTheRecord;
 begin
   OpenTable;
-  var Group := TDbRadioGroup.Create(FHost);
+  var Group := TDBRadioGroup.Create(FHost);
   Group.Parent := FHost;
   Group.DataField := 'Color';
   Group.DataSource := FSource;

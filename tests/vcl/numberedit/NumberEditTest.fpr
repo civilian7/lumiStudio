@@ -1,6 +1,6 @@
 program NumberEditTest;
 
-{ TNumberEdit and TDbNumberEdit, and the calculator's engine behind them. }
+{ TNumberEdit and TDBNumberEdit, and the calculator's engine behind them. }
 
 {$APPTYPE CONSOLE}
 

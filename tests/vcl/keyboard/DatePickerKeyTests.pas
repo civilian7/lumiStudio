@@ -314,7 +314,7 @@ begin
   Data.AppendRecord([EncodeDate(2026, 5, 15)]);
   var Source := TDataSource.Create(Form);
   Source.DataSet := Data;
-  var Picker := TDbDateTimePicker.Create(Form);
+  var Picker := TDBDateTimePicker.Create(Form);
   Use(Picker, 2026, 5, 15);
   Picker.DataSource := Source;
   Picker.DataField := 'Day';
@@ -333,7 +333,7 @@ begin
   Data.AppendRecord([EncodeDate(2026, 5, 15)]);
   var Source := TDataSource.Create(Form);
   Source.DataSet := Data;
-  var Picker := TDbDateTimePicker.Create(Form);
+  var Picker := TDBDateTimePicker.Create(Form);
   Use(Picker, 2026, 5, 15);
   Picker.DataSource := Source;
   Picker.DataField := 'Day';

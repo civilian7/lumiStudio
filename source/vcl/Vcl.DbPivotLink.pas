@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   데이터셋과 피벗 그리드를 잇는 컴포넌트(<see cref="TDbPivotLink"/>). Vcl.DbBoardCtrls 에서 떼어 왔다 — 피벗
+///   데이터셋과 피벗 그리드를 잇는 컴포넌트(<see cref="TDBPivotLink"/>). Vcl.DbBoardCtrls 에서 떼어 왔다 — 피벗
 ///   패키지(vclpivot)에 두어, 보드 컨트롤을 쓰는 앱이 피벗을 끌고 가지 않게.
 /// </summary>
 unit Vcl.DbPivotLink;
@@ -15,12 +15,12 @@ uses
 {$ENDREGION}
 
 type
-  TDbPivotLink = class;
+  TDBPivotLink = class;
 
-  /// <summary>데이터셋 통지를 <see cref="TDbPivotLink"/> 로 넘기는 링크.</summary>
-  TDbPivotDataLink = class(TDataLink)
+  /// <summary>데이터셋 통지를 <see cref="TDBPivotLink"/> 로 넘기는 링크.</summary>
+  TDBPivotDataLink = class(TDataLink)
   strict private
-    FOwner: TDbPivotLink;
+    FOwner: TDBPivotLink;
   protected
     procedure ActiveChanged; override;
     procedure DataSetChanged; override;
@@ -30,7 +30,7 @@ type
   public
     /// <summary>링크를 만든다.</summary>
     /// <param name="AOwner">통지를 받을 컴포넌트. 소유하지 않는다.</param>
-    constructor Create(AOwner: TDbPivotLink);
+    constructor Create(AOwner: TDBPivotLink);
   end;
 
   /// <summary>데이터셋과 피벗 그리드를 잇는다 — 데이터셋이 열리거나 바뀌면 피벗의 원본을 다시 읽힌다.</summary>
@@ -42,10 +42,10 @@ type
   ///   알아챌 수 없으니 <see cref="Reload"/> 를 직접 부른다.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
-  TDbPivotLink = class(TComponent)
+  TDBPivotLink = class(TComponent)
   strict private
     FDirty: Boolean;
-    FLink: TDbPivotDataLink;
+    FLink: TDBPivotDataLink;
     FLoadCount: Integer;
     FLoadedRecords: Integer;
     FPivotGrid: TPivotGrid;
@@ -88,21 +88,21 @@ uses
   Vcl.PivotDataSetSource;
 {$ENDREGION}
 
-{$REGION 'TDbPivotDataLink'}
+{$REGION 'TDBPivotDataLink'}
 
-constructor TDbPivotDataLink.Create(AOwner: TDbPivotLink);
+constructor TDBPivotDataLink.Create(AOwner: TDBPivotLink);
 begin
   inherited Create;
 
   FOwner := AOwner;
 end;
 
-procedure TDbPivotDataLink.ActiveChanged;
+procedure TDBPivotDataLink.ActiveChanged;
 begin
   FOwner.Reload;
 end;
 
-procedure TDbPivotDataLink.DataSetChanged;
+procedure TDBPivotDataLink.DataSetChanged;
 begin
   if IsScanEcho(DataSet) then
   begin
@@ -112,46 +112,46 @@ begin
   FOwner.LinkDataChanged;
 end;
 
-procedure TDbPivotDataLink.DataSetScrolled(ADistance: Integer);
+procedure TDBPivotDataLink.DataSetScrolled(ADistance: Integer);
 begin
   { 피벗에는 현재 레코드가 없다 — 조상처럼 DataSetChanged 로 넘기면 스크롤마다 전 레코드를 다시 읽는다. }
 end;
 
-procedure TDbPivotDataLink.LayoutChanged;
+procedure TDBPivotDataLink.LayoutChanged;
 begin
   FOwner.Reload;
 end;
 
-procedure TDbPivotDataLink.RecordChanged(AField: TField);
+procedure TDBPivotDataLink.RecordChanged(AField: TField);
 begin
   FOwner.LinkRecordChanged;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbPivotLink'}
+{$REGION 'TDBPivotLink'}
 
-constructor TDbPivotLink.Create(AOwner: TComponent);
+constructor TDBPivotLink.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLoadedRecords := -1;
-  FLink := TDbPivotDataLink.Create(Self);
+  FLink := TDBPivotDataLink.Create(Self);
 end;
 
-destructor TDbPivotLink.Destroy;
+destructor TDBPivotLink.Destroy;
 begin
   FreeAndNil(FLink);
 
   inherited;
 end;
 
-function TDbPivotLink.GetDataSource: TDataSource;
+function TDBPivotLink.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-procedure TDbPivotLink.LinkDataChanged;
+procedure TDBPivotLink.LinkDataChanged;
 begin
   { 주의: 스냅숏 원본은 읽는 동안 스스로 DisableControls·EnableControls 를 하고, 그 끝의 통지가 여기로 온다.
     그것에 다시 읽으면 끝나지 않는다. }
@@ -173,12 +173,12 @@ begin
   end;
 end;
 
-procedure TDbPivotLink.LinkRecordChanged;
+procedure TDBPivotLink.LinkRecordChanged;
 begin
   FDirty := True;
 end;
 
-procedure TDbPivotLink.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBPivotLink.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
@@ -198,7 +198,7 @@ begin
   end;
 end;
 
-procedure TDbPivotLink.Reload;
+procedure TDBPivotLink.Reload;
 begin
   if (csDestroying in ComponentState) or FReading or (FPivotGrid = nil) or
      (csDestroying in FPivotGrid.ComponentState) then
@@ -240,7 +240,7 @@ begin
   FPivotGrid.Refresh;
 end;
 
-procedure TDbPivotLink.SetDataSource(AValue: TDataSource);
+procedure TDBPivotLink.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 
@@ -250,7 +250,7 @@ begin
   end;
 end;
 
-procedure TDbPivotLink.SetPivotGrid(AValue: TPivotGrid);
+procedure TDBPivotLink.SetPivotGrid(AValue: TPivotGrid);
 begin
   if FPivotGrid = AValue then
   begin

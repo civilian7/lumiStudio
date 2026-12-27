@@ -395,8 +395,8 @@ begin
     (Table.FieldByName('FullName').Description = 'Full legal name') and (Table.FieldByName('Active').Description = ''),
     'field def: the description is kept', Table.FieldByName('FullName').Description);
   Vcl.Db.Design.MakeScreen(Designer, Source, stMasterDetail, ['FullName', 'Active'], True, 1);
-  var WizardGrid := Designer.Form.FindComponent('grdCustomers') as TDbGrid;
-  var WizardNavigator := Designer.Form.FindComponent('navCustomers') as TDbNavigator;
+  var WizardGrid := Designer.Form.FindComponent('grdCustomers') as TDBGrid;
+  var WizardNavigator := Designer.Form.FindComponent('navCustomers') as TDBNavigator;
   var NameInput := Designer.Form.FindComponent('fldFullName') as TControl;
   var ActiveInput := Designer.Form.FindComponent('fldActive') as TControl;
   var NameLabel := Designer.Form.FindComponent('lblFullName') as TLabel;
@@ -454,7 +454,7 @@ begin
   TableEditor.Free;
   { a grid on the data source: its columns from the fields (once), cleared again }
   WizardGrid.Columns.Clear;
-  var GridEditor := TDbGridEditor.Create(WizardGrid, Designer);
+  var GridEditor := TDBGridEditor.Create(WizardGrid, Designer);
   GridEditor.ExecuteVerb(2);
   var MadeColumns := WizardGrid.Columns.Count;
   GridEditor.ExecuteVerb(2);

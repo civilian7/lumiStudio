@@ -261,14 +261,14 @@ end;
 
 function TOdbcConnection.DbmsName: string;
 type
-  TDbmsName = function(ADatabase: HOdbcDB): PWideChar; stdcall;
+  TDBMSName = function(ADatabase: HOdbcDB): PWideChar; stdcall;
 begin
   Result := '';
   if (FDatabase = nil) or (FDatabase.Handle = nil) then
     Exit;
 
   { a DLL from before this function does not have it }
-  var Ask: TDbmsName;
+  var Ask: TDBMSName;
   @Ask := GetProcAddress(GetModuleHandle(PChar(OdbcDll)), 'LumiOdbc_DbmsName');
   if Assigned(Ask) then
     Result := Ask(FDatabase.Handle);

@@ -257,7 +257,7 @@ begin
   Rows.Open;
   var Source := TDataSource.Create(FForm);
   Source.DataSet := Rows;
-  var Box := TDbCheckBox.Create(FForm);
+  var Box := TDBCheckBox.Create(FForm);
   Place(Box);
   Box.DataSource := Source;
   Box.DataField := 'IsPaid';

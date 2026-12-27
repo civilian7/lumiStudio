@@ -1,7 +1,7 @@
 package vclbarcode;
 
 { Barcodes, made and read through lumibarcode.dll (zint, zxing-cpp; third_party\src\barcode), and the
-  data-aware one (TDbBarcode): its own package, as it has a native library of its own - an application that requires
+  data-aware one (TDBBarcode): its own package, as it has a native library of its own - an application that requires
   it ships that library, one that does not ships none. }
 
 {$I package.inc}

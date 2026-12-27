@@ -491,7 +491,7 @@ type
     /// <remarks>
     ///   주의: 조상 <c>TCustomControl</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
     ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다.
-    ///   파생 <c>TDbSlider</c> 가 이것을 상속한다.
+    ///   파생 <c>TDBSlider</c> 가 이것을 상속한다.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
     // IAccessibleControl — 슬라이더는 UIA RangeValue 패턴(값 조정 가능)을 지원.

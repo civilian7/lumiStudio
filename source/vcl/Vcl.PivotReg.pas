@@ -25,7 +25,7 @@ uses
 resourcestring
   SPivotGridDescription = '피벗 표입니다. 행, 열, 값 영역에 필드를 놓아 집계합니다.';
   SPivotFieldListDescription = '피벗 표의 필드 목록입니다. 필드를 끌어 행, 열, 값 영역에 놓습니다.';
-  SDbPivotLinkDescription = '데이터셋을 피벗 표에 잇습니다. 데이터셋이 바뀌면 피벗을 다시 계산합니다.';
+  SDBPivotLinkDescription = '데이터셋을 피벗 표에 잇습니다. 데이터셋이 바뀌면 피벗을 다시 계산합니다.';
 
 var
   Descriptions: array[0..2] of TResStringItem;
@@ -37,28 +37,28 @@ var
 procedure Register;
 begin
   RegisterComponents('Pivot', [Vcl.PivotGrid.TPivotGrid, Vcl.PivotFieldList.TPivotFieldList]);
-  RegisterComponents('Data Controls', [Vcl.DbPivotLink.TDbPivotLink]);
+  RegisterComponents('Data Controls', [Vcl.DbPivotLink.TDBPivotLink]);
 
   RegisterFormClassIcon(Vcl.PivotGrid.TPivotGrid, DecodeEmbedded(GridIcon));
   RegisterFormClassIcon(Vcl.PivotFieldList.TPivotFieldList, DecodeEmbedded(ListBoxIcon));
-  RegisterFormClassIcon(Vcl.DbPivotLink.TDbPivotLink, DecodeEmbedded(DataSourceIcon));
+  RegisterFormClassIcon(Vcl.DbPivotLink.TDBPivotLink, DecodeEmbedded(DataSourceIcon));
 
   RegisterComponentDescription(Vcl.PivotGrid.TPivotGrid, @SPivotGridDescription);
   RegisterComponentDescription(Vcl.PivotFieldList.TPivotFieldList, @SPivotFieldListDescription);
-  RegisterComponentDescription(Vcl.DbPivotLink.TDbPivotLink, @SDbPivotLinkDescription);
+  RegisterComponentDescription(Vcl.DbPivotLink.TDBPivotLink, @SDBPivotLinkDescription);
 end;
 
 initialization
   Descriptions[0].Res := @SPivotGridDescription; Descriptions[0].Name := 'SPivotGridDescription';
   Descriptions[1].Res := @SPivotFieldListDescription; Descriptions[1].Name := 'SPivotFieldListDescription';
-  Descriptions[2].Res := @SDbPivotLinkDescription; Descriptions[2].Name := 'SDbPivotLinkDescription';
+  Descriptions[2].Res := @SDBPivotLinkDescription; Descriptions[2].Name := 'SDBPivotLinkDescription';
   RegisterLangStrings('Vcl.PivotReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.PivotGrid.TPivotGrid);
   UnregisterComponentDescription(Vcl.PivotFieldList.TPivotFieldList);
-  UnregisterComponentDescription(Vcl.DbPivotLink.TDbPivotLink);
+  UnregisterComponentDescription(Vcl.DbPivotLink.TDBPivotLink);
   UnregisterLangStrings(Descriptions);
 
 end.

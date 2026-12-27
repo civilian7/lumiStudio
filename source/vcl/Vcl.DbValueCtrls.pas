@@ -34,9 +34,9 @@ uses
 type
   /// <summary>토글 단추. <c>Checked</c> 를 불리언 필드와 양방향으로 잇는다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbToggleButton = class(TToggleButton)
+  TDBToggleButton = class(TToggleButton)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     FEnteringEdit: Boolean;
     FUserOnChange: TNotifyEvent;
@@ -72,9 +72,9 @@ type
 
   /// <summary>세그먼트 단추. 고른 칸의 번호(<c>SelectedIndex</c>)를 정수 필드와 양방향으로 잇는다. 필드가 NULL 이면 첫 칸을 보인다(이 단추는 고르지 않은 상태가 없다).</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbSegmentedButton = class(TSegmentedButton)
+  TDBSegmentedButton = class(TSegmentedButton)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     FEnteringEdit: Boolean;
     FUserOnChange: TNotifyEvent;
@@ -110,9 +110,9 @@ type
 
   /// <summary>노브. <c>Position</c> 을 숫자 필드와 양방향으로 잇는다. 값은 <c>Min</c>~<c>Max</c> 로 가둔다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbKnob = class(TKnob)
+  TDBKnob = class(TKnob)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     FEnteringEdit: Boolean;
     FUserOnChange: TNotifyEvent;
@@ -148,9 +148,9 @@ type
 
   /// <summary>증감 단추. <c>Value</c> 를 숫자 필드와 양방향으로 잇는다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbStepper = class(TStepper)
+  TDBStepper = class(TStepper)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     FEnteringEdit: Boolean;
     FUserOnChange: TNotifyEvent;
@@ -186,9 +186,9 @@ type
 
   /// <summary>볼륨 조절. <c>Volume</c>(0~100)을 숫자 필드와 양방향으로 잇는다. 음소거 여부는 잇지 않는다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbVolumeControl = class(TVolumeControl)
+  TDBVolumeControl = class(TVolumeControl)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     FEnteringEdit: Boolean;
     FUserOnChange: TNotifyEvent;
@@ -224,9 +224,9 @@ type
 
   /// <summary>인증코드 입력. <c>Text</c> 를 문자열 필드와 양방향으로 잇는다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbOtpInput = class(TOtpInput)
+  TDBOtpInput = class(TOtpInput)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     FEnteringEdit: Boolean;
     FUserOnChange: TNotifyEvent;
@@ -262,9 +262,9 @@ type
 
   /// <summary>단축키 입력. <c>Shortcut</c> 글자(예: 'Ctrl+Shift+K')를 문자열 필드와 양방향으로 잇는다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbKeyCaptureEdit = class(TKeyCaptureEdit)
+  TDBKeyCaptureEdit = class(TKeyCaptureEdit)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     FEnteringEdit: Boolean;
     FUserOnChange: TNotifyEvent;
@@ -300,9 +300,9 @@ type
 
   /// <summary>진행 막대. 숫자 필드의 값을 <c>Position</c> 으로 <b>보여 주기만</b> 한다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbProgressBar = class(TProgressBar)
+  TDBProgressBar = class(TProgressBar)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -331,9 +331,9 @@ type
 
   /// <summary>물결 진행 표시. 숫자 필드의 값을 <c>Position</c> 으로 <b>보여 주기만</b> 한다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbWaveProgressBar = class(TWaveProgressBar)
+  TDBWaveProgressBar = class(TWaveProgressBar)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -365,9 +365,9 @@ type
   /// </summary>
   /// <remarks>주의: 태그 글자에 구분자가 들어 있으면 읽을 때 둘로 갈린다 — 태그에 쓰지 않는 글자를 구분자로 고른다.</remarks>
   [ComponentPlatforms(pfidWindows)]
-  TDbTagEdit = class(TTagEdit)
+  TDBTagEdit = class(TTagEdit)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     FEnteringEdit: Boolean;
     FUserOnChange: TNotifyEvent;
@@ -410,10 +410,10 @@ type
   /// </summary>
   /// <remarks>두 필드는 같은 데이터 소스에 있어야 한다. 한쪽 필드만 정해도 된다 — 그쪽만 잇는다.</remarks>
   [ComponentPlatforms(pfidWindows)]
-  TDbRangeSlider = class(TRangeSlider)
+  TDBRangeSlider = class(TRangeSlider)
   strict private
-    FLowLink: TDbFieldLink;
-    FHighLink: TDbFieldLink;
+    FLowLink: TDBFieldLink;
+    FHighLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     FEnteringEdit: Boolean;
     FUserOnChange: TNotifyEvent;
@@ -446,9 +446,9 @@ type
 
 implementation
 
-{$REGION 'TDbToggleButton'}
+{$REGION 'TDBToggleButton'}
 
-constructor TDbToggleButton.Create(AOwner: TComponent);
+constructor TDBToggleButton.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -457,7 +457,7 @@ begin
   FLink.Setup(Self, DataChange, UpdateData);
 end;
 
-procedure TDbToggleButton.DataChange(ASender: TObject);
+procedure TDBToggleButton.DataChange(ASender: TObject);
 begin
   if FEnteringEdit then
   begin
@@ -480,7 +480,7 @@ begin
   end;
 end;
 
-procedure TDbToggleButton.InternalOnChange(ASender: TObject);
+procedure TDBToggleButton.InternalOnChange(ASender: TObject);
 begin
   if (not FUpdatingFromField) and FLink.Binding.IsBound then
   begin
@@ -511,12 +511,12 @@ begin
   end;
 end;
 
-procedure TDbToggleButton.UpdateData(ASender: TObject);
+procedure TDBToggleButton.UpdateData(ASender: TObject);
 begin
   FLink.Binding.SetAsBoolean(Checked);
 end;
 
-procedure TDbToggleButton.BindTo(const ABinding: IFieldBinding);
+procedure TDBToggleButton.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -524,43 +524,43 @@ begin
   DataChange(Self);
 end;
 
-function TDbToggleButton.GetDataField: string;
+function TDBToggleButton.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbToggleButton.GetDataSource: TDataSource;
+function TDBToggleButton.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbToggleButton.GetField: TField;
+function TDBToggleButton.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbToggleButton.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBToggleButton.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbToggleButton.SetDataField(const AValue: string);
+procedure TDBToggleButton.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbToggleButton.SetDataSource(AValue: TDataSource);
+procedure TDBToggleButton.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbSegmentedButton'}
+{$REGION 'TDBSegmentedButton'}
 
-constructor TDbSegmentedButton.Create(AOwner: TComponent);
+constructor TDBSegmentedButton.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -569,7 +569,7 @@ begin
   FLink.Setup(Self, DataChange, UpdateData);
 end;
 
-procedure TDbSegmentedButton.DataChange(ASender: TObject);
+procedure TDBSegmentedButton.DataChange(ASender: TObject);
 begin
   if FEnteringEdit then
   begin
@@ -592,7 +592,7 @@ begin
   end;
 end;
 
-procedure TDbSegmentedButton.InternalOnChange(ASender: TObject);
+procedure TDBSegmentedButton.InternalOnChange(ASender: TObject);
 begin
   if (not FUpdatingFromField) and FLink.Binding.IsBound then
   begin
@@ -623,12 +623,12 @@ begin
   end;
 end;
 
-procedure TDbSegmentedButton.UpdateData(ASender: TObject);
+procedure TDBSegmentedButton.UpdateData(ASender: TObject);
 begin
   FLink.Binding.SetAsInteger(SelectedIndex);
 end;
 
-procedure TDbSegmentedButton.BindTo(const ABinding: IFieldBinding);
+procedure TDBSegmentedButton.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -636,43 +636,43 @@ begin
   DataChange(Self);
 end;
 
-function TDbSegmentedButton.GetDataField: string;
+function TDBSegmentedButton.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbSegmentedButton.GetDataSource: TDataSource;
+function TDBSegmentedButton.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbSegmentedButton.GetField: TField;
+function TDBSegmentedButton.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbSegmentedButton.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBSegmentedButton.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbSegmentedButton.SetDataField(const AValue: string);
+procedure TDBSegmentedButton.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbSegmentedButton.SetDataSource(AValue: TDataSource);
+procedure TDBSegmentedButton.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbKnob'}
+{$REGION 'TDBKnob'}
 
-constructor TDbKnob.Create(AOwner: TComponent);
+constructor TDBKnob.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -681,7 +681,7 @@ begin
   FLink.Setup(Self, DataChange, UpdateData);
 end;
 
-procedure TDbKnob.DataChange(ASender: TObject);
+procedure TDBKnob.DataChange(ASender: TObject);
 begin
   if FEnteringEdit then
   begin
@@ -704,7 +704,7 @@ begin
   end;
 end;
 
-procedure TDbKnob.InternalOnChange(ASender: TObject);
+procedure TDBKnob.InternalOnChange(ASender: TObject);
 begin
   if (not FUpdatingFromField) and FLink.Binding.IsBound then
   begin
@@ -735,7 +735,7 @@ begin
   end;
 end;
 
-procedure TDbKnob.UpdateData(ASender: TObject);
+procedure TDBKnob.UpdateData(ASender: TObject);
 begin
   if FLink.Binding.FieldInfo.DataType = dtInteger then
   begin
@@ -747,7 +747,7 @@ begin
   end;
 end;
 
-procedure TDbKnob.BindTo(const ABinding: IFieldBinding);
+procedure TDBKnob.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -755,43 +755,43 @@ begin
   DataChange(Self);
 end;
 
-function TDbKnob.GetDataField: string;
+function TDBKnob.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbKnob.GetDataSource: TDataSource;
+function TDBKnob.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbKnob.GetField: TField;
+function TDBKnob.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbKnob.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBKnob.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbKnob.SetDataField(const AValue: string);
+procedure TDBKnob.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbKnob.SetDataSource(AValue: TDataSource);
+procedure TDBKnob.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbStepper'}
+{$REGION 'TDBStepper'}
 
-constructor TDbStepper.Create(AOwner: TComponent);
+constructor TDBStepper.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -800,7 +800,7 @@ begin
   FLink.Setup(Self, DataChange, UpdateData);
 end;
 
-procedure TDbStepper.DataChange(ASender: TObject);
+procedure TDBStepper.DataChange(ASender: TObject);
 begin
   if FEnteringEdit then
   begin
@@ -823,7 +823,7 @@ begin
   end;
 end;
 
-procedure TDbStepper.InternalOnChange(ASender: TObject);
+procedure TDBStepper.InternalOnChange(ASender: TObject);
 begin
   if (not FUpdatingFromField) and FLink.Binding.IsBound then
   begin
@@ -854,7 +854,7 @@ begin
   end;
 end;
 
-procedure TDbStepper.UpdateData(ASender: TObject);
+procedure TDBStepper.UpdateData(ASender: TObject);
 begin
   if FLink.Binding.FieldInfo.DataType = dtInteger then
   begin
@@ -866,7 +866,7 @@ begin
   end;
 end;
 
-procedure TDbStepper.BindTo(const ABinding: IFieldBinding);
+procedure TDBStepper.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -874,43 +874,43 @@ begin
   DataChange(Self);
 end;
 
-function TDbStepper.GetDataField: string;
+function TDBStepper.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbStepper.GetDataSource: TDataSource;
+function TDBStepper.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbStepper.GetField: TField;
+function TDBStepper.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbStepper.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBStepper.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbStepper.SetDataField(const AValue: string);
+procedure TDBStepper.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbStepper.SetDataSource(AValue: TDataSource);
+procedure TDBStepper.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbVolumeControl'}
+{$REGION 'TDBVolumeControl'}
 
-constructor TDbVolumeControl.Create(AOwner: TComponent);
+constructor TDBVolumeControl.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -919,7 +919,7 @@ begin
   FLink.Setup(Self, DataChange, UpdateData);
 end;
 
-procedure TDbVolumeControl.DataChange(ASender: TObject);
+procedure TDBVolumeControl.DataChange(ASender: TObject);
 begin
   if FEnteringEdit then
   begin
@@ -942,7 +942,7 @@ begin
   end;
 end;
 
-procedure TDbVolumeControl.InternalOnChange(ASender: TObject);
+procedure TDBVolumeControl.InternalOnChange(ASender: TObject);
 begin
   if (not FUpdatingFromField) and FLink.Binding.IsBound then
   begin
@@ -973,7 +973,7 @@ begin
   end;
 end;
 
-procedure TDbVolumeControl.UpdateData(ASender: TObject);
+procedure TDBVolumeControl.UpdateData(ASender: TObject);
 begin
   if FLink.Binding.FieldInfo.DataType = dtInteger then
   begin
@@ -985,7 +985,7 @@ begin
   end;
 end;
 
-procedure TDbVolumeControl.BindTo(const ABinding: IFieldBinding);
+procedure TDBVolumeControl.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -993,43 +993,43 @@ begin
   DataChange(Self);
 end;
 
-function TDbVolumeControl.GetDataField: string;
+function TDBVolumeControl.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbVolumeControl.GetDataSource: TDataSource;
+function TDBVolumeControl.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbVolumeControl.GetField: TField;
+function TDBVolumeControl.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbVolumeControl.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBVolumeControl.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbVolumeControl.SetDataField(const AValue: string);
+procedure TDBVolumeControl.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbVolumeControl.SetDataSource(AValue: TDataSource);
+procedure TDBVolumeControl.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbOtpInput'}
+{$REGION 'TDBOtpInput'}
 
-constructor TDbOtpInput.Create(AOwner: TComponent);
+constructor TDBOtpInput.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -1038,7 +1038,7 @@ begin
   FLink.Setup(Self, DataChange, UpdateData);
 end;
 
-procedure TDbOtpInput.DataChange(ASender: TObject);
+procedure TDBOtpInput.DataChange(ASender: TObject);
 begin
   if FEnteringEdit then
   begin
@@ -1061,7 +1061,7 @@ begin
   end;
 end;
 
-procedure TDbOtpInput.InternalOnChange(ASender: TObject);
+procedure TDBOtpInput.InternalOnChange(ASender: TObject);
 begin
   if (not FUpdatingFromField) and FLink.Binding.IsBound then
   begin
@@ -1092,12 +1092,12 @@ begin
   end;
 end;
 
-procedure TDbOtpInput.UpdateData(ASender: TObject);
+procedure TDBOtpInput.UpdateData(ASender: TObject);
 begin
   FLink.Binding.SetText(Text);
 end;
 
-procedure TDbOtpInput.BindTo(const ABinding: IFieldBinding);
+procedure TDBOtpInput.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1105,43 +1105,43 @@ begin
   DataChange(Self);
 end;
 
-function TDbOtpInput.GetDataField: string;
+function TDBOtpInput.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbOtpInput.GetDataSource: TDataSource;
+function TDBOtpInput.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbOtpInput.GetField: TField;
+function TDBOtpInput.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbOtpInput.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBOtpInput.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbOtpInput.SetDataField(const AValue: string);
+procedure TDBOtpInput.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbOtpInput.SetDataSource(AValue: TDataSource);
+procedure TDBOtpInput.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbKeyCaptureEdit'}
+{$REGION 'TDBKeyCaptureEdit'}
 
-constructor TDbKeyCaptureEdit.Create(AOwner: TComponent);
+constructor TDBKeyCaptureEdit.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -1150,7 +1150,7 @@ begin
   FLink.Setup(Self, DataChange, UpdateData);
 end;
 
-procedure TDbKeyCaptureEdit.DataChange(ASender: TObject);
+procedure TDBKeyCaptureEdit.DataChange(ASender: TObject);
 begin
   if FEnteringEdit then
   begin
@@ -1173,7 +1173,7 @@ begin
   end;
 end;
 
-procedure TDbKeyCaptureEdit.InternalOnChange(ASender: TObject);
+procedure TDBKeyCaptureEdit.InternalOnChange(ASender: TObject);
 begin
   if (not FUpdatingFromField) and FLink.Binding.IsBound then
   begin
@@ -1204,12 +1204,12 @@ begin
   end;
 end;
 
-procedure TDbKeyCaptureEdit.UpdateData(ASender: TObject);
+procedure TDBKeyCaptureEdit.UpdateData(ASender: TObject);
 begin
   FLink.Binding.SetText(Shortcut);
 end;
 
-procedure TDbKeyCaptureEdit.BindTo(const ABinding: IFieldBinding);
+procedure TDBKeyCaptureEdit.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1217,50 +1217,50 @@ begin
   DataChange(Self);
 end;
 
-function TDbKeyCaptureEdit.GetDataField: string;
+function TDBKeyCaptureEdit.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbKeyCaptureEdit.GetDataSource: TDataSource;
+function TDBKeyCaptureEdit.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbKeyCaptureEdit.GetField: TField;
+function TDBKeyCaptureEdit.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbKeyCaptureEdit.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBKeyCaptureEdit.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbKeyCaptureEdit.SetDataField(const AValue: string);
+procedure TDBKeyCaptureEdit.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbKeyCaptureEdit.SetDataSource(AValue: TDataSource);
+procedure TDBKeyCaptureEdit.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbProgressBar'}
+{$REGION 'TDBProgressBar'}
 
-constructor TDbProgressBar.Create(AOwner: TComponent);
+constructor TDBProgressBar.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, nil);
 end;
 
-procedure TDbProgressBar.DataChange(ASender: TObject);
+procedure TDBProgressBar.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound and not FLink.Binding.IsNull then
   begin
@@ -1272,7 +1272,7 @@ begin
   end;
 end;
 
-procedure TDbProgressBar.BindTo(const ABinding: IFieldBinding);
+procedure TDBProgressBar.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1280,50 +1280,50 @@ begin
   DataChange(Self);
 end;
 
-function TDbProgressBar.GetDataField: string;
+function TDBProgressBar.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbProgressBar.GetDataSource: TDataSource;
+function TDBProgressBar.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbProgressBar.GetField: TField;
+function TDBProgressBar.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbProgressBar.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBProgressBar.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbProgressBar.SetDataField(const AValue: string);
+procedure TDBProgressBar.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbProgressBar.SetDataSource(AValue: TDataSource);
+procedure TDBProgressBar.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbWaveProgressBar'}
+{$REGION 'TDBWaveProgressBar'}
 
-constructor TDbWaveProgressBar.Create(AOwner: TComponent);
+constructor TDBWaveProgressBar.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, nil);
 end;
 
-procedure TDbWaveProgressBar.DataChange(ASender: TObject);
+procedure TDBWaveProgressBar.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound and not FLink.Binding.IsNull then
   begin
@@ -1335,7 +1335,7 @@ begin
   end;
 end;
 
-procedure TDbWaveProgressBar.BindTo(const ABinding: IFieldBinding);
+procedure TDBWaveProgressBar.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1343,43 +1343,43 @@ begin
   DataChange(Self);
 end;
 
-function TDbWaveProgressBar.GetDataField: string;
+function TDBWaveProgressBar.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbWaveProgressBar.GetDataSource: TDataSource;
+function TDBWaveProgressBar.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbWaveProgressBar.GetField: TField;
+function TDBWaveProgressBar.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbWaveProgressBar.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBWaveProgressBar.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbWaveProgressBar.SetDataField(const AValue: string);
+procedure TDBWaveProgressBar.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbWaveProgressBar.SetDataSource(AValue: TDataSource);
+procedure TDBWaveProgressBar.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbTagEdit'}
+{$REGION 'TDBTagEdit'}
 
-constructor TDbTagEdit.Create(AOwner: TComponent);
+constructor TDBTagEdit.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -1389,7 +1389,7 @@ begin
   FLink.Setup(Self, DataChange, UpdateData);
 end;
 
-procedure TDbTagEdit.DataChange(ASender: TObject);
+procedure TDBTagEdit.DataChange(ASender: TObject);
 begin
   if FEnteringEdit then
   begin
@@ -1421,7 +1421,7 @@ begin
   end;
 end;
 
-procedure TDbTagEdit.InternalOnChange(ASender: TObject);
+procedure TDBTagEdit.InternalOnChange(ASender: TObject);
 begin
   if (not FUpdatingFromField) and FLink.Binding.IsBound then
   begin
@@ -1452,7 +1452,7 @@ begin
   end;
 end;
 
-procedure TDbTagEdit.SetDelimiter(AValue: Char);
+procedure TDBTagEdit.SetDelimiter(AValue: Char);
 begin
   if FDelimiter <> AValue then
   begin
@@ -1461,7 +1461,7 @@ begin
   end;
 end;
 
-procedure TDbTagEdit.UpdateData(ASender: TObject);
+procedure TDBTagEdit.UpdateData(ASender: TObject);
 begin
   if Tags.Count = 0 then
   begin
@@ -1472,7 +1472,7 @@ begin
   FLink.Binding.SetText(string.Join(FDelimiter, Tags.ToStringArray));
 end;
 
-procedure TDbTagEdit.BindTo(const ABinding: IFieldBinding);
+procedure TDBTagEdit.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1480,43 +1480,43 @@ begin
   DataChange(Self);
 end;
 
-function TDbTagEdit.GetDataField: string;
+function TDBTagEdit.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbTagEdit.GetDataSource: TDataSource;
+function TDBTagEdit.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbTagEdit.GetField: TField;
+function TDBTagEdit.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbTagEdit.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBTagEdit.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbTagEdit.SetDataField(const AValue: string);
+procedure TDBTagEdit.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbTagEdit.SetDataSource(AValue: TDataSource);
+procedure TDBTagEdit.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbRangeSlider'}
+{$REGION 'TDBRangeSlider'}
 
-constructor TDbRangeSlider.Create(AOwner: TComponent);
+constructor TDBRangeSlider.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -1526,7 +1526,7 @@ begin
   FHighLink.Setup(Self, DataChange, UpdateHigh);
 end;
 
-procedure TDbRangeSlider.DataChange(ASender: TObject);
+procedure TDBRangeSlider.DataChange(ASender: TObject);
 begin
   if FEnteringEdit then
   begin
@@ -1565,22 +1565,22 @@ begin
   end;
 end;
 
-function TDbRangeSlider.GetDataSource: TDataSource;
+function TDBRangeSlider.GetDataSource: TDataSource;
 begin
   Result := FLowLink.DataSource;
 end;
 
-function TDbRangeSlider.GetHighDataField: string;
+function TDBRangeSlider.GetHighDataField: string;
 begin
   Result := FHighLink.DataField;
 end;
 
-function TDbRangeSlider.GetLowDataField: string;
+function TDBRangeSlider.GetLowDataField: string;
 begin
   Result := FLowLink.DataField;
 end;
 
-procedure TDbRangeSlider.InternalOnChange(ASender: TObject);
+procedure TDBRangeSlider.InternalOnChange(ASender: TObject);
 begin
   if not FUpdatingFromField then
   begin
@@ -1622,7 +1622,7 @@ begin
   end;
 end;
 
-procedure TDbRangeSlider.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBRangeSlider.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
@@ -1630,23 +1630,23 @@ begin
   FHighLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbRangeSlider.SetDataSource(AValue: TDataSource);
+procedure TDBRangeSlider.SetDataSource(AValue: TDataSource);
 begin
   FLowLink.DataSource := AValue;
   FHighLink.DataSource := AValue;
 end;
 
-procedure TDbRangeSlider.SetHighDataField(const AValue: string);
+procedure TDBRangeSlider.SetHighDataField(const AValue: string);
 begin
   FHighLink.DataField := AValue;
 end;
 
-procedure TDbRangeSlider.SetLowDataField(const AValue: string);
+procedure TDBRangeSlider.SetLowDataField(const AValue: string);
 begin
   FLowLink.DataField := AValue;
 end;
 
-procedure TDbRangeSlider.UpdateHigh(ASender: TObject);
+procedure TDBRangeSlider.UpdateHigh(ASender: TObject);
 begin
   if FHighLink.Binding.FieldInfo.DataType = dtInteger then
   begin
@@ -1658,7 +1658,7 @@ begin
   end;
 end;
 
-procedure TDbRangeSlider.UpdateLow(ASender: TObject);
+procedure TDBRangeSlider.UpdateLow(ASender: TObject);
 begin
   if FLowLink.Binding.FieldInfo.DataType = dtInteger then
   begin

@@ -1730,576 +1730,576 @@
   ]
  },
  {
-  "sc": "TDbBadge",
-  "name": "TDbBadge",
+  "sc": "TDBBadge",
+  "name": "TDBBadge",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "TBadge",
   "delphiUnit": null
  },
  {
-  "sc": "TDbBandGrid",
-  "name": "TDbBandGrid",
+  "sc": "TDBBandGrid",
+  "name": "TDBBandGrid",
   "scUnit": "SCDbBandGrid",
   "path": "source\\sc\\controls\\SCDbBandGrid.pas",
   "parent": "TBandGrid",
   "delphiUnit": null
  },
  {
-  "sc": "TDbBarcode",
-  "name": "TDbBarcode",
+  "sc": "TDBBarcode",
+  "name": "TDBBarcode",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TBarcode",
   "delphiUnit": null
  },
  {
-  "sc": "TDbBoardBinder",
-  "name": "TDbBoardBinder",
+  "sc": "TDBBoardBinder",
+  "name": "TDBBoardBinder",
   "scUnit": "SCDbBoardCtrls",
   "path": "source\\sc\\controls\\SCDbBoardCtrls.pas",
   "parent": "TObject",
   "delphiUnit": null
  },
  {
-  "sc": "TDbBoardDataLink",
-  "name": "TDbBoardDataLink",
+  "sc": "TDBBoardDataLink",
+  "name": "TDBBoardDataLink",
   "scUnit": "SCDbBoardCtrls",
   "path": "source\\sc\\controls\\SCDbBoardCtrls.pas",
   "parent": "TDataLink",
   "delphiUnit": null
  },
  {
-  "sc": "TDbBrushComboBox",
-  "name": "TDbBrushComboBox",
+  "sc": "TDBBrushComboBox",
+  "name": "TDBBrushComboBox",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TBrushComboBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbButtonEdit",
-  "name": "TDbButtonEdit",
+  "sc": "TDBButtonEdit",
+  "name": "TDBButtonEdit",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TButtonEdit",
   "delphiUnit": null
  },
  {
-  "sc": "TDbCalcEdit",
-  "name": "TDbCalcEdit",
+  "sc": "TDBCalcEdit",
+  "name": "TDBCalcEdit",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "TCalcEdit",
   "delphiUnit": null
  },
  {
-  "sc": "TDbCardView",
-  "name": "TDbCardView",
+  "sc": "TDBCardView",
+  "name": "TDBCardView",
   "scUnit": "SCDbListCtrls",
   "path": "source\\sc\\controls\\SCDbListCtrls.pas",
   "parent": "TCardView",
   "delphiUnit": null
  },
  {
-  "sc": "TDbCheckBox",
-  "name": "TDbCheckBox",
+  "sc": "TDBCheckBox",
+  "name": "TDBCheckBox",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TSCCheckBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbCheckGroup",
-  "name": "TDbCheckGroup",
+  "sc": "TDBCheckGroup",
+  "name": "TDBCheckGroup",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TCheckGroup",
   "delphiUnit": null
  },
  {
-  "sc": "TDbColorButton",
-  "name": "TDbColorButton",
+  "sc": "TDBColorButton",
+  "name": "TDBColorButton",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TColorButton",
   "delphiUnit": null
  },
  {
-  "sc": "TDbColorPalette",
-  "name": "TDbColorPalette",
+  "sc": "TDBColorPalette",
+  "name": "TDBColorPalette",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TColorPalette",
   "delphiUnit": null
  },
  {
-  "sc": "TDbComboBox",
-  "name": "TDbComboBox",
+  "sc": "TDBComboBox",
+  "name": "TDBComboBox",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TComboBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbComboEdit",
-  "name": "TDbComboEdit",
+  "sc": "TDBComboEdit",
+  "name": "TDBComboEdit",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TComboBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbDateRangePicker",
-  "name": "TDbDateRangePicker",
+  "sc": "TDBDateRangePicker",
+  "name": "TDBDateRangePicker",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "TDateRangePicker",
   "delphiUnit": null
  },
  {
-  "sc": "TDbDateTimePicker",
-  "name": "TDbDateTimePicker",
+  "sc": "TDBDateTimePicker",
+  "name": "TDBDateTimePicker",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TDateTimePicker",
   "delphiUnit": null
  },
  {
-  "sc": "TDbDirectoryEdit",
-  "name": "TDbDirectoryEdit",
+  "sc": "TDBDirectoryEdit",
+  "name": "TDBDirectoryEdit",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "TDirectoryEdit",
   "delphiUnit": null
  },
  {
-  "sc": "TDbDropDownCheckBoxButton",
-  "name": "TDbDropDownCheckBoxButton",
+  "sc": "TDBDropDownCheckBoxButton",
+  "name": "TDBDropDownCheckBoxButton",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TDropDownCheckBoxButton",
   "delphiUnit": null
  },
  {
-  "sc": "TDbDropDownTreeViewButton",
-  "name": "TDbDropDownTreeViewButton",
+  "sc": "TDBDropDownTreeViewButton",
+  "name": "TDBDropDownTreeViewButton",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TDropDownTreeViewButton",
   "delphiUnit": null
  },
  {
-  "sc": "TDbDualListBox",
-  "name": "TDbDualListBox",
+  "sc": "TDBDualListBox",
+  "name": "TDBDualListBox",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TDualListBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbEdit",
-  "name": "TDbEdit",
+  "sc": "TDBEdit",
+  "name": "TDBEdit",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TSCEdit",
   "delphiUnit": null
  },
  {
-  "sc": "TDbFileEdit",
-  "name": "TDbFileEdit",
+  "sc": "TDBFileEdit",
+  "name": "TDBFileEdit",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "TFileEdit",
   "delphiUnit": null
  },
  {
-  "sc": "TDbFlapDisplay",
-  "name": "TDbFlapDisplay",
+  "sc": "TDBFlapDisplay",
+  "name": "TDBFlapDisplay",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "TFlapDisplay",
   "delphiUnit": null
  },
  {
-  "sc": "TDbFontComboBox",
-  "name": "TDbFontComboBox",
+  "sc": "TDBFontComboBox",
+  "name": "TDBFontComboBox",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TFontComboBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbFontSizeComboBox",
-  "name": "TDbFontSizeComboBox",
+  "sc": "TDBFontSizeComboBox",
+  "name": "TDBFontSizeComboBox",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TFontSizeComboBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbFontStyleGroup",
-  "name": "TDbFontStyleGroup",
+  "sc": "TDBFontStyleGroup",
+  "name": "TDBFontStyleGroup",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TFontStyleGroup",
   "delphiUnit": null
  },
  {
-  "sc": "TDbGantt",
-  "name": "TDbGantt",
+  "sc": "TDBGantt",
+  "name": "TDBGantt",
   "scUnit": "SCDbBoardCtrls",
   "path": "source\\sc\\controls\\SCDbBoardCtrls.pas",
   "parent": "TGantt",
   "delphiUnit": null
  },
  {
-  "sc": "TDbGauge",
-  "name": "TDbGauge",
+  "sc": "TDBGauge",
+  "name": "TDBGauge",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TGauge",
   "delphiUnit": null
  },
  {
-  "sc": "TDbGrid",
-  "name": "TDbGrid",
+  "sc": "TDBGrid",
+  "name": "TDBGrid",
   "scUnit": "SCDbGrid",
   "path": "source\\sc\\controls\\SCDbGrid.pas",
   "parent": "TSCGrid",
   "delphiUnit": null
  },
  {
-  "sc": "TDbHexViewer",
-  "name": "TDbHexViewer",
+  "sc": "TDBHexViewer",
+  "name": "TDBHexViewer",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "THexViewer",
   "delphiUnit": null
  },
  {
-  "sc": "TDbHtmlViewer",
-  "name": "TDbHtmlViewer",
+  "sc": "TDBHtmlViewer",
+  "name": "TDBHtmlViewer",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "THtmlViewer",
   "delphiUnit": null
  },
  {
-  "sc": "TDbImage",
-  "name": "TDbImage",
+  "sc": "TDBImage",
+  "name": "TDBImage",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TImageBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbKanban",
-  "name": "TDbKanban",
+  "sc": "TDBKanban",
+  "name": "TDBKanban",
   "scUnit": "SCDbBoardCtrls",
   "path": "source\\sc\\controls\\SCDbBoardCtrls.pas",
   "parent": "TKanban",
   "delphiUnit": null
  },
  {
-  "sc": "TDbKeyCaptureEdit",
-  "name": "TDbKeyCaptureEdit",
+  "sc": "TDBKeyCaptureEdit",
+  "name": "TDBKeyCaptureEdit",
   "scUnit": "SCDbValueCtrls",
   "path": "source\\sc\\controls\\SCDbValueCtrls.pas",
   "parent": "TKeyCaptureEdit",
   "delphiUnit": null
  },
  {
-  "sc": "TDbKnob",
-  "name": "TDbKnob",
+  "sc": "TDBKnob",
+  "name": "TDBKnob",
   "scUnit": "SCDbValueCtrls",
   "path": "source\\sc\\controls\\SCDbValueCtrls.pas",
   "parent": "TKnob",
   "delphiUnit": null
  },
  {
-  "sc": "TDbLineStyleComboBox",
-  "name": "TDbLineStyleComboBox",
+  "sc": "TDBLineStyleComboBox",
+  "name": "TDBLineStyleComboBox",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TLineStyleComboBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbLineWidthComboBox",
-  "name": "TDbLineWidthComboBox",
+  "sc": "TDBLineWidthComboBox",
+  "name": "TDBLineWidthComboBox",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TLineWidthComboBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbLinkLabel",
-  "name": "TDbLinkLabel",
+  "sc": "TDBLinkLabel",
+  "name": "TDBLinkLabel",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "TLinkLabel",
   "delphiUnit": null
  },
  {
-  "sc": "TDbListBox",
-  "name": "TDbListBox",
+  "sc": "TDBListBox",
+  "name": "TDBListBox",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TListBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbListButton",
-  "name": "TDbListButton",
+  "sc": "TDBListButton",
+  "name": "TDBListButton",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TListButton",
   "delphiUnit": null
  },
  {
-  "sc": "TDbListLink",
-  "name": "TDbListLink",
+  "sc": "TDBListLink",
+  "name": "TDBListLink",
   "scUnit": "SCDbListCtrls",
   "path": "source\\sc\\controls\\SCDbListCtrls.pas",
   "parent": "TDataLink",
   "delphiUnit": null
  },
  {
-  "sc": "TDbListView",
-  "name": "TDbListView",
+  "sc": "TDBListView",
+  "name": "TDBListView",
   "scUnit": "SCDbListCtrls",
   "path": "source\\sc\\controls\\SCDbListCtrls.pas",
   "parent": "TListView",
   "delphiUnit": null
  },
  {
-  "sc": "TDbLookupCombo",
-  "name": "TDbLookupCombo",
+  "sc": "TDBLookupCombo",
+  "name": "TDBLookupCombo",
   "scUnit": "SCDbLookupCombo",
   "path": "source\\sc\\controls\\SCDbLookupCombo.pas",
-  "parent": "TDbComboBox",
+  "parent": "TDBComboBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbMarkdownEditor",
-  "name": "TDbMarkdownEditor",
+  "sc": "TDBMarkdownEditor",
+  "name": "TDBMarkdownEditor",
   "scUnit": "SCDbMarkdownEditor",
   "path": "source\\sc\\controls\\SCDbMarkdownEditor.pas",
   "parent": "TMarkdownEditor",
   "delphiUnit": null
  },
  {
-  "sc": "TDbMaskEdit",
-  "name": "TDbMaskEdit",
+  "sc": "TDBMaskEdit",
+  "name": "TDBMaskEdit",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TMaskEdit",
   "delphiUnit": null
  },
  {
-  "sc": "TDbMemo",
-  "name": "TDbMemo",
+  "sc": "TDBMemo",
+  "name": "TDBMemo",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TMemo",
   "delphiUnit": null
  },
  {
-  "sc": "TDbMiniChart",
-  "name": "TDbMiniChart",
+  "sc": "TDBMiniChart",
+  "name": "TDBMiniChart",
   "scUnit": "SCDbListCtrls",
   "path": "source\\sc\\controls\\SCDbListCtrls.pas",
   "parent": "TMiniChart",
   "delphiUnit": null
  },
  {
-  "sc": "TDbMonthCalendar",
-  "name": "TDbMonthCalendar",
+  "sc": "TDBMonthCalendar",
+  "name": "TDBMonthCalendar",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TMonthCalendar",
   "delphiUnit": null
  },
  {
-  "sc": "TDbOrgChart",
-  "name": "TDbOrgChart",
+  "sc": "TDBOrgChart",
+  "name": "TDBOrgChart",
   "scUnit": "SCDbBoardCtrls",
   "path": "source\\sc\\controls\\SCDbBoardCtrls.pas",
   "parent": "TOrgChart",
   "delphiUnit": null
  },
  {
-  "sc": "TDbOtpInput",
-  "name": "TDbOtpInput",
+  "sc": "TDBOtpInput",
+  "name": "TDBOtpInput",
   "scUnit": "SCDbValueCtrls",
   "path": "source\\sc\\controls\\SCDbValueCtrls.pas",
   "parent": "TOtpInput",
   "delphiUnit": null
  },
  {
-  "sc": "TDbPasswordEdit",
-  "name": "TDbPasswordEdit",
+  "sc": "TDBPasswordEdit",
+  "name": "TDBPasswordEdit",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "TPasswordEdit",
   "delphiUnit": null
  },
  {
-  "sc": "TDbPivotDataLink",
-  "name": "TDbPivotDataLink",
+  "sc": "TDBPivotDataLink",
+  "name": "TDBPivotDataLink",
   "scUnit": "SCDbBoardCtrls",
   "path": "source\\sc\\controls\\SCDbBoardCtrls.pas",
   "parent": "TDataLink",
   "delphiUnit": null
  },
  {
-  "sc": "TDbPivotLink",
-  "name": "TDbPivotLink",
+  "sc": "TDBPivotLink",
+  "name": "TDBPivotLink",
   "scUnit": "SCDbBoardCtrls",
   "path": "source\\sc\\controls\\SCDbBoardCtrls.pas",
   "parent": "TComponent",
   "delphiUnit": null
  },
  {
-  "sc": "TDbProgressBar",
-  "name": "TDbProgressBar",
+  "sc": "TDBProgressBar",
+  "name": "TDBProgressBar",
   "scUnit": "SCDbValueCtrls",
   "path": "source\\sc\\controls\\SCDbValueCtrls.pas",
   "parent": "TProgressBar",
   "delphiUnit": null
  },
  {
-  "sc": "TDbRadioButton",
-  "name": "TDbRadioButton",
+  "sc": "TDBRadioButton",
+  "name": "TDBRadioButton",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TSCRadioButton",
   "delphiUnit": null
  },
  {
-  "sc": "TDbRadioGroup",
-  "name": "TDbRadioGroup",
+  "sc": "TDBRadioGroup",
+  "name": "TDBRadioGroup",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TRadioButtonGroup",
   "delphiUnit": null
  },
  {
-  "sc": "TDbRangeSlider",
-  "name": "TDbRangeSlider",
+  "sc": "TDBRangeSlider",
+  "name": "TDBRangeSlider",
   "scUnit": "SCDbValueCtrls",
   "path": "source\\sc\\controls\\SCDbValueCtrls.pas",
   "parent": "TRangeSlider",
   "delphiUnit": null
  },
  {
-  "sc": "TDbRating",
-  "name": "TDbRating",
+  "sc": "TDBRating",
+  "name": "TDBRating",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TRating",
   "delphiUnit": null
  },
  {
-  "sc": "TDbScheduler",
-  "name": "TDbScheduler",
+  "sc": "TDBScheduler",
+  "name": "TDBScheduler",
   "scUnit": "SCDbBoardCtrls",
   "path": "source\\sc\\controls\\SCDbBoardCtrls.pas",
   "parent": "TScheduler",
   "delphiUnit": null
  },
  {
-  "sc": "TDbScrollBar",
-  "name": "TDbScrollBar",
+  "sc": "TDBScrollBar",
+  "name": "TDBScrollBar",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TScrollBar",
   "delphiUnit": null
  },
  {
-  "sc": "TDbScrollText",
-  "name": "TDbScrollText",
+  "sc": "TDBScrollText",
+  "name": "TDBScrollText",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TScrollText",
   "delphiUnit": null
  },
  {
-  "sc": "TDbSearchBox",
-  "name": "TDbSearchBox",
+  "sc": "TDBSearchBox",
+  "name": "TDBSearchBox",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TSearchBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbSegmentedButton",
-  "name": "TDbSegmentedButton",
+  "sc": "TDBSegmentedButton",
+  "name": "TDBSegmentedButton",
   "scUnit": "SCDbValueCtrls",
   "path": "source\\sc\\controls\\SCDbValueCtrls.pas",
   "parent": "TSegmentedButton",
   "delphiUnit": null
  },
  {
-  "sc": "TDbShellTreeComboBox",
-  "name": "TDbShellTreeComboBox",
+  "sc": "TDBShellTreeComboBox",
+  "name": "TDBShellTreeComboBox",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TShellTreeComboBox",
   "delphiUnit": null
  },
  {
-  "sc": "TDbSignaturePad",
-  "name": "TDbSignaturePad",
+  "sc": "TDBSignaturePad",
+  "name": "TDBSignaturePad",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "TSignaturePad",
   "delphiUnit": null
  },
  {
-  "sc": "TDbSlider",
-  "name": "TDbSlider",
+  "sc": "TDBSlider",
+  "name": "TDBSlider",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TSlider",
   "delphiUnit": null
  },
  {
-  "sc": "TDbSpinEdit",
-  "name": "TDbSpinEdit",
+  "sc": "TDBSpinEdit",
+  "name": "TDBSpinEdit",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TSpinEdit",
   "delphiUnit": null
  },
  {
-  "sc": "TDbStepper",
-  "name": "TDbStepper",
+  "sc": "TDBStepper",
+  "name": "TDBStepper",
   "scUnit": "SCDbValueCtrls",
   "path": "source\\sc\\controls\\SCDbValueCtrls.pas",
   "parent": "TStepper",
   "delphiUnit": null
  },
  {
-  "sc": "TDbSwitch",
-  "name": "TDbSwitch",
+  "sc": "TDBSwitch",
+  "name": "TDBSwitch",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TSwitch",
   "delphiUnit": null
  },
  {
-  "sc": "TDbTagEdit",
-  "name": "TDbTagEdit",
+  "sc": "TDBTagEdit",
+  "name": "TDBTagEdit",
   "scUnit": "SCDbValueCtrls",
   "path": "source\\sc\\controls\\SCDbValueCtrls.pas",
   "parent": "TTagEdit",
   "delphiUnit": null
  },
  {
-  "sc": "TDbText",
-  "name": "TDbText",
+  "sc": "TDBText",
+  "name": "TDBText",
   "scUnit": "SCDbCtrls",
   "path": "source\\sc\\controls\\SCDbCtrls.pas",
   "parent": "TSCLabel",
@@ -2314,104 +2314,104 @@
   "delphiUnit": null
  },
  {
-  "sc": "TDbTextViewer",
-  "name": "TDbTextViewer",
+  "sc": "TDBTextViewer",
+  "name": "TDBTextViewer",
   "scUnit": "SCDbExtraCtrls",
   "path": "source\\sc\\controls\\SCDbExtraCtrls.pas",
   "parent": "TTextViewer",
   "delphiUnit": null
  },
  {
-  "sc": "TDbThumbView",
-  "name": "TDbThumbView",
+  "sc": "TDBThumbView",
+  "name": "TDBThumbView",
   "scUnit": "SCDbListCtrls",
   "path": "source\\sc\\controls\\SCDbListCtrls.pas",
   "parent": "TThumbView",
   "delphiUnit": null
  },
  {
-  "sc": "TDbTimeLine",
-  "name": "TDbTimeLine",
+  "sc": "TDBTimeLine",
+  "name": "TDBTimeLine",
   "scUnit": "SCDbListCtrls",
   "path": "source\\sc\\controls\\SCDbListCtrls.pas",
   "parent": "TTimeLine",
   "delphiUnit": null
  },
  {
-  "sc": "TDbToggleButton",
-  "name": "TDbToggleButton",
+  "sc": "TDBToggleButton",
+  "name": "TDBToggleButton",
   "scUnit": "SCDbValueCtrls",
   "path": "source\\sc\\controls\\SCDbValueCtrls.pas",
   "parent": "TToggleButton",
   "delphiUnit": null
  },
  {
-  "sc": "TDbTreeList",
-  "name": "TDbTreeList",
+  "sc": "TDBTreeList",
+  "name": "TDBTreeList",
   "scUnit": "SCDbTreeList",
   "path": "source\\sc\\controls\\SCDbTreeList.pas",
   "parent": "TTreeList",
   "delphiUnit": null
  },
  {
-  "sc": "TDbTreeListDataLink",
-  "name": "TDbTreeListDataLink",
+  "sc": "TDBTreeListDataLink",
+  "name": "TDBTreeListDataLink",
   "scUnit": "SCDbTreeList",
   "path": "source\\sc\\controls\\SCDbTreeList.pas",
   "parent": "TDataLink",
   "delphiUnit": null
  },
  {
-  "sc": "TDbTreeView",
-  "name": "TDbTreeView",
+  "sc": "TDBTreeView",
+  "name": "TDBTreeView",
   "scUnit": "SCDbBoardCtrls",
   "path": "source\\sc\\controls\\SCDbBoardCtrls.pas",
   "parent": "TTreeView",
   "delphiUnit": null
  },
  {
-  "sc": "TDbUpDown",
-  "name": "TDbUpDown",
+  "sc": "TDBUpDown",
+  "name": "TDBUpDown",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TUpDown",
   "delphiUnit": null
  },
  {
-  "sc": "TDbValueListEditor",
-  "name": "TDbValueListEditor",
+  "sc": "TDBValueListEditor",
+  "name": "TDBValueListEditor",
   "scUnit": "SCDbMoreCtrls",
   "path": "source\\sc\\controls\\SCDbMoreCtrls.pas",
   "parent": "TValueListEditor",
   "delphiUnit": null
  },
  {
-  "sc": "TDbVertGridDataLink",
-  "name": "TDbVertGridDataLink",
+  "sc": "TDBVertGridDataLink",
+  "name": "TDBVertGridDataLink",
   "scUnit": "SCDbVerticalGrid",
   "path": "source\\sc\\controls\\SCDbVerticalGrid.pas",
   "parent": "TDataLink",
   "delphiUnit": null
  },
  {
-  "sc": "TDbVerticalGrid",
-  "name": "TDbVerticalGrid",
+  "sc": "TDBVerticalGrid",
+  "name": "TDBVerticalGrid",
   "scUnit": "SCDbVerticalGrid",
   "path": "source\\sc\\controls\\SCDbVerticalGrid.pas",
   "parent": "TVerticalGrid",
   "delphiUnit": null
  },
  {
-  "sc": "TDbVolumeControl",
-  "name": "TDbVolumeControl",
+  "sc": "TDBVolumeControl",
+  "name": "TDBVolumeControl",
   "scUnit": "SCDbValueCtrls",
   "path": "source\\sc\\controls\\SCDbValueCtrls.pas",
   "parent": "TVolumeControl",
   "delphiUnit": null
  },
  {
-  "sc": "TDbWaveProgressBar",
-  "name": "TDbWaveProgressBar",
+  "sc": "TDBWaveProgressBar",
+  "name": "TDBWaveProgressBar",
   "scUnit": "SCDbValueCtrls",
   "path": "source\\sc\\controls\\SCDbValueCtrls.pas",
   "parent": "TWaveProgressBar",
@@ -6447,7 +6447,7 @@
  },
  {
   "sc": "TSCDbCatalog",
-  "name": "TDbCatalog",
+  "name": "TDBCatalog",
   "scUnit": "SCDbTemplate",
   "path": "source\\sc\\excel\\SCDbTemplate.pas",
   "parent": "TObject",
@@ -6455,7 +6455,7 @@
  },
  {
   "sc": "TSCDbSchemaExtractor",
-  "name": "TDbSchemaExtractor",
+  "name": "TDBSchemaExtractor",
   "scUnit": "SCDbSchemaExtractor",
   "path": "source\\sc\\excel\\SCDbSchemaExtractor.pas",
   "parent": "TObject",
@@ -6463,7 +6463,7 @@
  },
  {
   "sc": "TSCDbTemplateApplier",
-  "name": "TDbTemplateApplier",
+  "name": "TDBTemplateApplier",
   "scUnit": "SCDbTemplate",
   "path": "source\\sc\\excel\\SCDbTemplate.pas",
   "parent": "TObject",

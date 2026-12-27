@@ -1041,7 +1041,7 @@ type
     ///   이 컬럼이 담는 값의 종류. 정렬 비교와 기본 정렬(맞춤)이 여기에 따릅니다.
     /// </summary>
     property ColumnType: TColumnType read FColumnType write SetColumnType default ctText;
-    /// <summary>바인딩할 데이터셋 필드명(TDbGrid 전용). 비워두면 비바운드(계산) 컬럼.</summary>
+    /// <summary>바인딩할 데이터셋 필드명(TDBGrid 전용). 비워두면 비바운드(계산) 컬럼.</summary>
     property DataField: string read FDataField write SetDataField;
     /// <summary>
     ///   표시 형식 (FormatFloat/FormatDateTime 패턴). 비어있으면 원본 텍스트 사용.

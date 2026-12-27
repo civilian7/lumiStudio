@@ -555,7 +555,7 @@ begin
 
   if ANavigator then
   begin
-    var Navigator := NewControl(ADesigner, TDbNavigator, Form, 'nav' + Ident, 0, 0, Form.ClientWidth, 32) as TDbNavigator;
+    var Navigator := NewControl(ADesigner, TDBNavigator, Form, 'nav' + Ident, 0, 0, Form.ClientWidth, 32) as TDBNavigator;
     Navigator.Align := alTop;
     Navigator.DataSource := ASource;
     Inc(Top, 32);
@@ -564,7 +564,7 @@ begin
   case ATemplate of
     stGrid:
       begin
-        var Grid := NewControl(ADesigner, TDbGrid, Form, 'grd' + Ident, 0, Top, Form.ClientWidth, 300) as TDbGrid;
+        var Grid := NewControl(ADesigner, TDBGrid, Form, 'grd' + Ident, 0, Top, Form.ClientWidth, 300) as TDBGrid;
         Grid.Align := alClient;
         Grid.DataSource := ASource;
       end;
@@ -576,7 +576,7 @@ begin
       end;
     stMasterDetail:
       begin
-        var Grid := NewControl(ADesigner, TDbGrid, Form, 'grd' + Ident, 0, Top, Form.ClientWidth, 240) as TDbGrid;
+        var Grid := NewControl(ADesigner, TDBGrid, Form, 'grd' + Ident, 0, Top, Form.ClientWidth, 240) as TDBGrid;
         Grid.Align := alTop;
         Grid.DataSource := ASource;
         var Divider := NewControl(ADesigner, TSplitter, Form, 'spl' + Ident, 0, Top + 240, Form.ClientWidth, 5);

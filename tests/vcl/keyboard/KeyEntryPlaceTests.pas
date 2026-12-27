@@ -197,18 +197,18 @@ begin
   var Tested := Bound(AClass, 0, AField);
   FAfter := TEdit.Create(Form);
   Place(FAfter, 3);
-  if Tested is TDbComboBox then
-    TDbComboBox(Tested).Items.CommaText := 'a,b';
+  if Tested is TDBComboBox then
+    TDBComboBox(Tested).Items.CommaText := 'a,b';
   Start(Tested);
-  if Tested is TDbMemo then
-    TDbMemo(Tested).SelectAll;
+  if Tested is TDBMemo then
+    TDBMemo(Tested).SelectAll;
   Say(ATyped);
   Press(VK_ESCAPE);
   Chk.AreEqual(0, Cancels, 'Esc is the field''s first');
   Chk.IsTrue(Tested.Focused);
   Chk.AreEqual(AWas, Value(AField), 'nothing in the field');
-  if Tested is TDbMemo then
-    TDbMemo(Tested).SelectAll;
+  if Tested is TDBMemo then
+    TDBMemo(Tested).SelectAll;
   Say(ATyped);
   Press(VK_RETURN);
   Chk.IsTrue(FAfter.Focused, 'on to the next');
@@ -219,44 +219,44 @@ end;
 
 procedure TKeyEntryPlaceTests.Data_Edit;
 begin
-  CheckField(TDbEdit, 'Name', 'xy', 'a', 'xy');
+  CheckField(TDBEdit, 'Name', 'xy', 'a', 'xy');
 end;
 
 procedure TKeyEntryPlaceTests.Data_Number;
 begin
-  CheckField(TDbNumberEdit, 'Amount', '25', '1', '25');
+  CheckField(TDBNumberEdit, 'Amount', '25', '1', '25');
 end;
 
 procedure TKeyEntryPlaceTests.Data_Spin;
 begin
-  CheckField(TDbSpinEdit, 'Amount', '25', '1', '25');
+  CheckField(TDBSpinEdit, 'Amount', '25', '1', '25');
 end;
 
 procedure TKeyEntryPlaceTests.Data_Date;
 begin
-  CheckField(TDbDateTimePicker, 'Day', '20270811', '2026-03-10', '2027-08-11');
+  CheckField(TDBDateTimePicker, 'Day', '20270811', '2026-03-10', '2027-08-11');
 end;
 
 procedure TKeyEntryPlaceTests.Data_Combo;
 begin
   { a list to choose from: the letter finds the line }
-  CheckField(TDbComboBox, 'Name', 'b', 'a', 'b');
+  CheckField(TDBComboBox, 'Name', 'b', 'a', 'b');
 end;
 
 procedure TKeyEntryPlaceTests.Data_ComboEdit;
 begin
-  CheckField(TDbComboEdit, 'Name', 'xy', 'a', 'xy');
+  CheckField(TDBComboEdit, 'Name', 'xy', 'a', 'xy');
 end;
 
 procedure TKeyEntryPlaceTests.Data_Mask;
 begin
-  CheckField(TDbMaskEdit, 'Name', 'xy', 'a', 'xy');
+  CheckField(TDBMaskEdit, 'Name', 'xy', 'a', 'xy');
 end;
 
 procedure TKeyEntryPlaceTests.Data_CheckBox;
 begin
   UseData;
-  var Check := Bound(TDbCheckBox, 0, 'Name') as TDbCheckBox;
+  var Check := Bound(TDBCheckBox, 0, 'Name') as TDBCheckBox;
   Check.ValueChecked := 'y';
   Check.ValueUnchecked := 'a';
   FAfter := TEdit.Create(Form);
@@ -274,7 +274,7 @@ procedure TKeyEntryPlaceTests.Data_LeavingWrites;
 begin
   Form.KeyEntry := keOff;
   UseData;
-  var Combo := Bound(TDbComboBox, 0, 'Name') as TDbComboBox;
+  var Combo := Bound(TDBComboBox, 0, 'Name') as TDBComboBox;
   Combo.Items.CommaText := 'a,b';
   FAfter := TEdit.Create(Form);
   Place(FAfter, 3);
@@ -295,7 +295,7 @@ procedure TKeyEntryPlaceTests.Data_Memo;
 begin
   { Enter is a line there }
   UseData;
-  var Memo := Bound(TDbMemo, 0, 'Name') as TDbMemo;
+  var Memo := Bound(TDBMemo, 0, 'Name') as TDBMemo;
   Start(Memo);
   Memo.SelectAll;
   Say('xy');
@@ -314,8 +314,8 @@ end;
 procedure TKeyEntryPlaceTests.Data_EscIsOnlyThisField;
 begin
   UseData;
-  var Name := Bound(TDbEdit, 0, 'Name');
-  var Amount := Bound(TDbNumberEdit, 1, 'Amount') as TDbNumberEdit;
+  var Name := Bound(TDBEdit, 0, 'Name');
+  var Amount := Bound(TDBNumberEdit, 1, 'Amount') as TDBNumberEdit;
   Start(Name);
   Say('xy');
   Press(VK_RETURN);
@@ -339,8 +339,8 @@ procedure TKeyEntryPlaceTests.Data_RefusedStays;
 begin
   UseData;
   Application.OnException := Failed;
-  var Amount := Bound(TDbEdit, 0, 'Amount') as TDbEdit;
-  Bound(TDbEdit, 1, 'Name');
+  var Amount := Bound(TDBEdit, 0, 'Amount') as TDBEdit;
+  Bound(TDBEdit, 1, 'Name');
   Start(Amount);
   Say('no');
   Press(VK_RETURN);
@@ -377,7 +377,7 @@ end;
 procedure TKeyEntryPlaceTests.Data_SavePosts;
 begin
   UseData;
-  var Name := Bound(TDbEdit, 0, 'Name') as TDbEdit;
+  var Name := Bound(TDBEdit, 0, 'Name') as TDBEdit;
   FRead := function: string
     begin
       FData.Post;
@@ -396,7 +396,7 @@ end;
 procedure TKeyEntryPlaceTests.Data_NextRecordHasItsOwn;
 begin
   UseData;
-  var Name := Bound(TDbEdit, 0, 'Name') as TDbEdit;
+  var Name := Bound(TDBEdit, 0, 'Name') as TDBEdit;
   Start(Name);
   { the same text as the next record's: nothing changes on the screen when it comes }
   Say('b');
@@ -413,7 +413,7 @@ end;
 procedure TKeyEntryPlaceTests.Data_NewRecordHasItsOwn;
 begin
   UseData;
-  var Name := Bound(TDbEdit, 0, 'Name') as TDbEdit;
+  var Name := Bound(TDBEdit, 0, 'Name') as TDBEdit;
   Start(Name);
   Name.SelectAll;
   Press(VK_DELETE);
@@ -599,7 +599,7 @@ begin
   Ribbon.Parent := Form;
   var Item := Ribbon.Tabs.Add('Home').Groups.Add('File').Items.AddButton('Save it', 'save', risLarge);
   Item.OnClick := Ran;
-  var Name := Bound(TDbEdit, 6, 'Name');
+  var Name := Bound(TDBEdit, 6, 'Name');
   FRead := function: string
     begin
       Result := Value('Name');
@@ -629,7 +629,7 @@ begin
   var Item := Tab.Groups.Add('File').Items.AddButton('Save it', 'save', risLarge);
   Item.KeyTip := 'S';
   Item.OnClick := Ran;
-  var Name := Bound(TDbEdit, 6, 'Name');
+  var Name := Bound(TDBEdit, 6, 'Name');
   FRead := function: string
     begin
       Result := Value('Name');
@@ -680,7 +680,7 @@ end;
 procedure TKeyEntryPlaceTests.Popup_FindsTheValue;
 begin
   UseData;
-  var Name := Bound(TDbEdit, 0, 'Name');
+  var Name := Bound(TDBEdit, 0, 'Name');
   FRead := function: string
     begin
       Result := Value('Name');
@@ -695,7 +695,7 @@ end;
 procedure TKeyEntryPlaceTests.Popup_NoValueDoesNotRun;
 begin
   UseData;
-  var Day := Bound(TDbDateTimePicker, 0, 'Day');
+  var Day := Bound(TDBDateTimePicker, 0, 'Day');
   Start(Day);
   Say('202');
   PopupAndPick;

@@ -55,7 +55,7 @@ lumi has no rich text control of its own. With `--adapters`, a project that uses
 - The style sheet does not reach it. `Font` and `Color` do.
 - It does not print. `OnProtectChange` is not called.
 
-`TDBRichEdit` is not covered: its text has no formats here (`TDbMemo`).
+`TDBRichEdit` is not covered: its text has no formats here (`TDBMemo`).
 
 ## Delphi's TImage
 
@@ -142,7 +142,7 @@ the items of a menu bar it has no effect. There is no `Handle`: a menu here is n
 `Style` takes `csOwnerDrawFixed` and `csOwnerDrawVariable`. In a form file they are written `cbsOwnerDrawFixed` and
 `cbsOwnerDrawVariable`. The handler draws on `Canvas` in `Rect`, as in Delphi:
 
-- **The event:** on `TComboBox` and `TDbComboBox` Delphi's `OnDrawItem` is called `OnOwnerDrawItem`. `OnDrawItem` there is
+- **The event:** on `TComboBox` and `TDBComboBox` Delphi's `OnDrawItem` is called `OnOwnerDrawItem`. `OnDrawItem` there is
   lumi's, which draws with Direct2D and comes first when both are set. A class of your own on `TCustomComboBox` has
   `OnDrawItem` with Delphi's parameters, and overrides `DrawItem`, `MeasureItem`, `SetStyle`, `DropDown` and
   `AdjustDropDown`.
@@ -369,21 +369,21 @@ A project that has a unit of one of these names itself keeps its own. New code d
 
 | Delphi | lumi | | |
 |---|---|---|---|
-| TDBGrid | TDbGrid | automatic |  |
-| TDBNavigator | TDbNavigator | automatic |  |
-| TDBText | TDbText | automatic |  |
-| TDBEdit | TDbEdit | automatic |  |
-| TDBMemo | TDbMemo | automatic |  |
-| TDBImage | TDbImage | automatic |  |
-| TDBListBox | TDbListBox | automatic |  |
-| TDBComboBox | TDbComboBox | automatic |  |
-| TDBCheckBox | TDbCheckBox | automatic |  |
-| TDBRadioGroup | TDbRadioGroup | automatic |  |
-| TDBLookupListBox | Vcl.DbLookupCombo.TDbLookupCombo | by hand | TDbLookupCombo: there is no list of it |
-| TDBLookupComboBox | TDbLookupCombo | automatic |  |
-| TDBRichEdit | Vcl.DataControls.TDbMemo | by hand | TDbMemo for plain text; there is no rich text |
-| TDBLabeledEdit | Vcl.DataControls.TDbEdit | by hand | a TLabel and a TDbEdit |
-| TDBCtrlGrid | Vcl.DbListCtrls.TDbCardView | by hand | TDbCardView, made in code |
+| TDBGrid | TDBGrid | automatic |  |
+| TDBNavigator | TDBNavigator | automatic |  |
+| TDBText | TDBText | automatic |  |
+| TDBEdit | TDBEdit | automatic |  |
+| TDBMemo | TDBMemo | automatic |  |
+| TDBImage | TDBImage | automatic |  |
+| TDBListBox | TDBListBox | automatic |  |
+| TDBComboBox | TDBComboBox | automatic |  |
+| TDBCheckBox | TDBCheckBox | automatic |  |
+| TDBRadioGroup | TDBRadioGroup | automatic |  |
+| TDBLookupListBox | Vcl.DbLookupCombo.TDBLookupCombo | by hand | TDBLookupCombo: there is no list of it |
+| TDBLookupComboBox | TDBLookupCombo | automatic |  |
+| TDBRichEdit | Vcl.DataControls.TDBMemo | by hand | TDBMemo for plain text; there is no rich text |
+| TDBLabeledEdit | Vcl.DataControls.TDBEdit | by hand | a TLabel and a TDBEdit |
+| TDBCtrlGrid | Vcl.DbListCtrls.TDBCardView | by hand | TDBCardView, made in code |
 
 ## FireDAC
 

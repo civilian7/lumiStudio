@@ -1,13 +1,13 @@
 ﻿/// <summary>
 ///   Delphi 표준 TDataSource/TDataSet 패턴 지원을 위한 디자인타임 DB 컴포넌트.
-///     TDbPool       — DSN/구성 디자인타임 설정 + Manager.GetOrCreatePool 위임
-///     TDbConnection — TDbPool 의 lease 자동 획득(또는 직접 URI)
+///     TDBPool       — DSN/구성 디자인타임 설정 + Manager.GetOrCreatePool 위임
+///     TDBConnection — TDBPool 의 lease 자동 획득(또는 직접 URI)
 ///     TQuery      — TMemoryDataSet 자손. SQL + Connection 으로 Active:=True 실행.
 ///                       Mapper(TMapper) 서브프로퍼티로 MyBatis 매퍼 3모드(고전 SQL /
 ///                       인라인 Xml / 전역 StatementId) 통합 실행 지원
 ///   사용자 코드 0 줄 워크플로:
-///     1) 폼에 TDbPool 드롭 → URI/Dialect/Password 설정
-///     2) TDbConnection 드롭 → Pool 지정
+///     1) 폼에 TDBPool 드롭 → URI/Dialect/Password 설정
+///     2) TDBConnection 드롭 → Pool 지정
 ///     3) TQuery 드롭 → Connection 지정, SQL.Lines 입력
 ///     4) TDataSource → DataSet := SCDbQuery
 ///     5) TDBGrid → DataSource := DataSource
@@ -107,7 +107,7 @@ type
   ///     실제 풀은 첫 Acquire 호출 시 <c>Manager.GetOrCreatePool</c> 으로 위임.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbPool = class(TComponent)
+  TDBPool = class(TComponent)
   strict private
     FURI: string;
     FDialect: string;
@@ -198,8 +198,8 @@ type
   end;
 
   /// <summary>
-  ///   연결 내장 풀링 옵션(UniDAC/FireDAC 스타일). TDatabase/TDbConnection 의
-  ///   Pooling 프로퍼티로 노출 — 별도 TDbPool 컴포넌트 없이 풀 config 를 지정한다.
+  ///   연결 내장 풀링 옵션(UniDAC/FireDAC 스타일). TDatabase/TDBConnection 의
+  ///   Pooling 프로퍼티로 노출 — 별도 TDBPool 컴포넌트 없이 풀 config 를 지정한다.
   ///   풀은 (URI, Dialect) 로 Manager 에 공유되므로 같은 URI 를 여는 첫 연결의 옵션이
   ///   풀 생성 config 가 되고 이후 연결은 그 풀을 공유한다(UniDAC 과 동일 semantics).
   ///   Enabled=False 이면 MaxPoolSize=1 로 강제해 사실상 단일 연결로 동작한다.
@@ -261,7 +261,7 @@ type
 
   /// <summary>
   ///   풀 lease 를 보유하는 connection 컴포넌트.
-  ///     Pool 프로퍼티 지정 시 그 풀(TDbPool 컴포넌트)에서 lease 획득.
+  ///     Pool 프로퍼티 지정 시 그 풀(TDBPool 컴포넌트)에서 lease 획득.
   ///     Pool 미지정 시 URI/Dialect/Password + 내장 Pooling 옵션으로 (URI별 공유) 풀 lease 획득.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
@@ -282,7 +282,7 @@ type
     FPort: Integer;
     FServer: string;
     FUserName: string;
-    FPool: TDbPool;
+    FPool: TDBPool;
     FPooling: TPoolingOptions;
     FRaiseOnDecimalLoss: Boolean;
     // DFM 스트리밍 중 지연된 Active 값 — 모든 프로퍼티 로드 후 Loaded 에서 실제 활성화.
@@ -306,7 +306,7 @@ type
     procedure SetActive(AValue: Boolean);
     procedure SetCommandTimeoutMs(AValue: Integer);
     procedure SetParams(AValue: TStrings);
-    procedure SetPool(AValue: TDbPool);
+    procedure SetPool(AValue: TDBPool);
     procedure SetPooling(AValue: TPoolingOptions);
   protected
     procedure DoClose; virtual;
@@ -386,7 +386,7 @@ type
     ///   그 연결은 버려집니다(다음에 열 때 새 연결). 오래 걸리는 정상 쿼리도 끊기므로 가장 긴 쿼리보다 크게
     ///   잡으십시오. SQLite 는 해당이 없습니다. 열려 있는 동안 바꾸면 바로 적용됩니다.
     ///   열려 있는 동안 읽으면 지금 쓰는 연결에 실제로 걸린 값입니다 — 값을 넣지 않았으면 풀
-    ///   (<c>TDbPool.CommandTimeoutMs</c>, <c>TConnectionPoolConfig.CommandTimeoutMs</c>)이 건 값이 나옵니다.
+    ///   (<c>TDBPool.CommandTimeoutMs</c>, <c>TConnectionPoolConfig.CommandTimeoutMs</c>)이 건 값이 나옵니다.
     ///   0 을 넣으면 풀이 건 제한도 이 컴포넌트가 쓰는 동안은 풀립니다(오래 걸리는 작업용). 연결을 돌려주면 풀이
     ///   제 값으로 되돌리므로 다른 대여자에게는 번지지 않습니다.
     ///   Open·QueryResult 처럼 행을 읽을 때는 전체 시간이 아니라 <b>다음 행이 올 때까지</b>의 시간입니다 — 행이 계속
@@ -422,7 +422,7 @@ type
     /// </remarks>
     property Password: string read FPassword write FPassword;
     /// <summary>명시적 공유 풀 컴포넌트. 지정 시 내장 Pooling 옵션 대신 이 풀을 사용.</summary>
-    property Pool: TDbPool read FPool write SetPool;
+    property Pool: TDBPool read FPool write SetPool;
     /// <summary>내장 풀링 옵션(Pool 미지정 시 사용). Enabled/MaxPoolSize/… 로 URI별 공유 풀 구성.</summary>
     property Pooling: TPoolingOptions read FPooling write SetPooling;
     /// <summary>서버의 포트. 0 이면 드라이버의 기본 포트.</summary>
@@ -993,7 +993,7 @@ type
     ///     부른다. 주의: savepoint 가 없는 데이터베이스(ODBC)에서는 앞의 행이 남으므로 <c>Rollback</c> 해야 한다.
     ///   </para>
     ///   <para>
-    ///     주의: 사용자 트랜잭션(<c>TDbConnection.StartTransaction</c>) 참여 중 성공하면 메모리 변경
+    ///     주의: 사용자 트랜잭션(<c>TDBConnection.StartTransaction</c>) 참여 중 성공하면 메모리 변경
     ///     로그는 즉시 병합(<c>MergeChangeLog</c>)된다 — 이후 사용자가 <c>Rollback</c> 하면 DB 는
     ///     되돌아가지만 메모리는 병합된 상태로 남고 델타도 소실되어 재적용할 수 없다. 사용자
     ///     트랜잭션 안에서 <c>ApplyUpdates</c> 를 호출했다면 반드시 <c>Commit</c> 하거나, <c>Rollback</c>
@@ -1984,14 +1984,14 @@ end;
 
 {$ENDREGION}
 
-{$REGION 'TDbPool'}
+{$REGION 'TDBPool'}
 
-function TDbPool.IsDialectStored: Boolean;
+function TDBPool.IsDialectStored: Boolean;
 begin
   Result := FDialect <> 'sqlite';
 end;
 
-constructor TDbPool.Create(AOwner: TComponent);
+constructor TDBPool.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -2005,12 +2005,12 @@ begin
   FDialect := 'sqlite';
 end;
 
-destructor TDbPool.Destroy;
+destructor TDBPool.Destroy;
 begin
   // 생성 시 캡처한 키로 매니저에 반납한다(이후 URI/Dialect 가 바뀌어도 원본 풀 정확히 지목).
   //   주의: 풀은 (URI,Dialect) 로 매니저에 공유되므로 여기서 직접 Free 하지 않고 참조만 돌려준다
   //     (AcquirePoolRef 와 짝). 실제 파괴는 마지막 참조가 돌아가고 빌려 간 연결도 없을 때만 일어난다.
-  //     전에는 DestroyPool 을 불러, 같은 주소를 쓰는 다른 TDbPool·TDatabase 가 해제된 풀을 쥐었다.
+  //     전에는 DestroyPool 을 불러, 같은 주소를 쓰는 다른 TDBPool·TDatabase 가 해제된 풀을 쥐었다.
   if (FPool <> nil) and (FCreatedURI <> '') then
   begin
     TDatabaseManager.Instance.ReleasePoolRef(FCreatedURI, FCreatedDialect);
@@ -2021,12 +2021,12 @@ begin
   inherited;
 end;
 
-procedure TDbPool.SetInitSQL(AValue: TStrings);
+procedure TDBPool.SetInitSQL(AValue: TStrings);
 begin
   FInitSQL.Assign(AValue);
 end;
 
-function TDbPool.BuildConfig: TConnectionPoolConfig;
+function TDBPool.BuildConfig: TConnectionPoolConfig;
 begin
   Result := TConnectionPoolConfig.Default;
   Result.MinIdle := FMinIdle;
@@ -2042,10 +2042,10 @@ begin
     Result.InitSQL[I] := FInitSQL[I];
 end;
 
-function TDbPool.Acquire: IDbLease;
+function TDBPool.Acquire: IDbLease;
 begin
   if FURI = '' then
-    raise Exception.Create('TDbPool.URI is empty');
+    raise Exception.Create('TDBPool.URI is empty');
 
   if FPool = nil then
   begin
@@ -2058,7 +2058,7 @@ begin
   Result := FPool.Acquire;
 end;
 
-function TDbPool.Stats: TConnectionPoolStats;
+function TDBPool.Stats: TConnectionPoolStats;
 begin
   if FPool <> nil then
     Result := FPool.Stats
@@ -2068,7 +2068,7 @@ end;
 
 {$ENDREGION}
 
-{$REGION 'TDbConnection'}
+{$REGION 'TDBConnection'}
 
 constructor TDatabase.Create(AOwner: TComponent);
 begin
@@ -2192,7 +2192,7 @@ begin
   // 즉시 반영이 필요하면 Active 를 껐다 켜면 된다.
 end;
 
-procedure TDatabase.SetPool(AValue: TDbPool);
+procedure TDatabase.SetPool(AValue: TDBPool);
 begin
   if FPool <> AValue then
   begin
@@ -2296,7 +2296,7 @@ begin
     end;
   end;
 
-  { 주의: 풀은 (URI, Dialect) 로 공유된다 — 먼저 연 쪽의 설정으로 만들어진 풀이나 TDbPool 의 풀에서 받은 연결에도
+  { 주의: 풀은 (URI, Dialect) 로 공유된다 — 먼저 연 쪽의 설정으로 만들어진 풀이나 TDBPool 의 풀에서 받은 연결에도
     이 컴포넌트의 제한 시간을 건다(풀은 돌려받을 때 제 값으로 되돌린다). 걸지 못하면 연결을 돌려주고 알린다.
     값을 넣은 적이 없으면 풀이 건 값을 그대로 쓴다. }
   try

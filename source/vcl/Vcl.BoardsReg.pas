@@ -33,11 +33,11 @@ resourcestring
   SSchedulerDescription = '일, 주, 월 단위로 일정을 보여 주고 고칩니다.';
   SOrgChartDescription = '조직도처럼 계층을 상자와 선으로 그립니다.';
   SGraphViewDescription = '노드와 연결선으로 된 그래프를 배치해 그립니다.';
-  SDbGanttDescription = '데이터셋의 레코드를 간트 차트의 작업으로 보여 줍니다.';
-  SDbKanbanDescription = '데이터셋의 레코드를 칸반 카드로 보여 줍니다. 카드를 옮기면 상태 필드에 씁니다.';
-  SDbSchedulerDescription = '데이터셋의 레코드를 일정으로 보여 줍니다.';
-  SDbOrgChartDescription = '데이터셋의 레코드를 부모 키로 이어 조직도로 그립니다.';
-  SDbTreeViewDescription = '데이터셋의 레코드를 부모 키로 이어 트리로 보여 줍니다.';
+  SDBGanttDescription = '데이터셋의 레코드를 간트 차트의 작업으로 보여 줍니다.';
+  SDBKanbanDescription = '데이터셋의 레코드를 칸반 카드로 보여 줍니다. 카드를 옮기면 상태 필드에 씁니다.';
+  SDBSchedulerDescription = '데이터셋의 레코드를 일정으로 보여 줍니다.';
+  SDBOrgChartDescription = '데이터셋의 레코드를 부모 키로 이어 조직도로 그립니다.';
+  SDBTreeViewDescription = '데이터셋의 레코드를 부모 키로 이어 트리로 보여 줍니다.';
 
 var
   Descriptions: array[0..9] of TResStringItem;
@@ -51,18 +51,18 @@ var
 procedure Register;
 begin
   RegisterComponents('Boards', [Vcl.Gantt.TGantt, Vcl.Kanban.TKanban, Vcl.Scheduler.TScheduler, Vcl.OrgChart.TOrgChart, Vcl.GraphView.TGraphView]);
-  RegisterComponents('Data Controls', [Vcl.DbBoardCtrls.TDbGantt, Vcl.DbBoardCtrls.TDbKanban, Vcl.DbBoardCtrls.TDbScheduler, Vcl.DbBoardCtrls.TDbOrgChart, Vcl.DbBoardCtrls.TDbTreeView]);
+  RegisterComponents('Data Controls', [Vcl.DbBoardCtrls.TDBGantt, Vcl.DbBoardCtrls.TDBKanban, Vcl.DbBoardCtrls.TDBScheduler, Vcl.DbBoardCtrls.TDBOrgChart, Vcl.DbBoardCtrls.TDBTreeView]);
 
   RegisterFormClassIcon(Vcl.Gantt.TGantt, DecodeEmbedded(GridIcon));
   RegisterFormClassIcon(Vcl.Kanban.TKanban, DecodeEmbedded(ListViewIcon));
   RegisterFormClassIcon(Vcl.Scheduler.TScheduler, DecodeEmbedded(MonthCalendarIcon));
   RegisterFormClassIcon(Vcl.OrgChart.TOrgChart, DecodeEmbedded(TreeViewIcon));
   RegisterFormClassIcon(Vcl.GraphView.TGraphView, DecodeEmbedded(PaintBoxIcon));
-  RegisterFormClassIcon(Vcl.DbBoardCtrls.TDbGantt, DecodeEmbedded(GridIcon));
-  RegisterFormClassIcon(Vcl.DbBoardCtrls.TDbKanban, DecodeEmbedded(ListViewIcon));
-  RegisterFormClassIcon(Vcl.DbBoardCtrls.TDbScheduler, DecodeEmbedded(MonthCalendarIcon));
-  RegisterFormClassIcon(Vcl.DbBoardCtrls.TDbOrgChart, DecodeEmbedded(TreeViewIcon));
-  RegisterFormClassIcon(Vcl.DbBoardCtrls.TDbTreeView, DecodeEmbedded(TreeViewIcon));
+  RegisterFormClassIcon(Vcl.DbBoardCtrls.TDBGantt, DecodeEmbedded(GridIcon));
+  RegisterFormClassIcon(Vcl.DbBoardCtrls.TDBKanban, DecodeEmbedded(ListViewIcon));
+  RegisterFormClassIcon(Vcl.DbBoardCtrls.TDBScheduler, DecodeEmbedded(MonthCalendarIcon));
+  RegisterFormClassIcon(Vcl.DbBoardCtrls.TDBOrgChart, DecodeEmbedded(TreeViewIcon));
+  RegisterFormClassIcon(Vcl.DbBoardCtrls.TDBTreeView, DecodeEmbedded(TreeViewIcon));
 
   RegisterComponentEditor(Vcl.Scheduler.TScheduler, Vcl.Std.Design.TCalendarEditor);
 
@@ -71,11 +71,11 @@ begin
   RegisterComponentDescription(Vcl.Scheduler.TScheduler, @SSchedulerDescription);
   RegisterComponentDescription(Vcl.OrgChart.TOrgChart, @SOrgChartDescription);
   RegisterComponentDescription(Vcl.GraphView.TGraphView, @SGraphViewDescription);
-  RegisterComponentDescription(Vcl.DbBoardCtrls.TDbGantt, @SDbGanttDescription);
-  RegisterComponentDescription(Vcl.DbBoardCtrls.TDbKanban, @SDbKanbanDescription);
-  RegisterComponentDescription(Vcl.DbBoardCtrls.TDbScheduler, @SDbSchedulerDescription);
-  RegisterComponentDescription(Vcl.DbBoardCtrls.TDbOrgChart, @SDbOrgChartDescription);
-  RegisterComponentDescription(Vcl.DbBoardCtrls.TDbTreeView, @SDbTreeViewDescription);
+  RegisterComponentDescription(Vcl.DbBoardCtrls.TDBGantt, @SDBGanttDescription);
+  RegisterComponentDescription(Vcl.DbBoardCtrls.TDBKanban, @SDBKanbanDescription);
+  RegisterComponentDescription(Vcl.DbBoardCtrls.TDBScheduler, @SDBSchedulerDescription);
+  RegisterComponentDescription(Vcl.DbBoardCtrls.TDBOrgChart, @SDBOrgChartDescription);
+  RegisterComponentDescription(Vcl.DbBoardCtrls.TDBTreeView, @SDBTreeViewDescription);
 end;
 
 initialization
@@ -84,11 +84,11 @@ initialization
   Descriptions[2].Res := @SSchedulerDescription; Descriptions[2].Name := 'SSchedulerDescription';
   Descriptions[3].Res := @SOrgChartDescription; Descriptions[3].Name := 'SOrgChartDescription';
   Descriptions[4].Res := @SGraphViewDescription; Descriptions[4].Name := 'SGraphViewDescription';
-  Descriptions[5].Res := @SDbGanttDescription; Descriptions[5].Name := 'SDbGanttDescription';
-  Descriptions[6].Res := @SDbKanbanDescription; Descriptions[6].Name := 'SDbKanbanDescription';
-  Descriptions[7].Res := @SDbSchedulerDescription; Descriptions[7].Name := 'SDbSchedulerDescription';
-  Descriptions[8].Res := @SDbOrgChartDescription; Descriptions[8].Name := 'SDbOrgChartDescription';
-  Descriptions[9].Res := @SDbTreeViewDescription; Descriptions[9].Name := 'SDbTreeViewDescription';
+  Descriptions[5].Res := @SDBGanttDescription; Descriptions[5].Name := 'SDBGanttDescription';
+  Descriptions[6].Res := @SDBKanbanDescription; Descriptions[6].Name := 'SDBKanbanDescription';
+  Descriptions[7].Res := @SDBSchedulerDescription; Descriptions[7].Name := 'SDBSchedulerDescription';
+  Descriptions[8].Res := @SDBOrgChartDescription; Descriptions[8].Name := 'SDBOrgChartDescription';
+  Descriptions[9].Res := @SDBTreeViewDescription; Descriptions[9].Name := 'SDBTreeViewDescription';
   RegisterLangStrings('Vcl.BoardsReg', Descriptions);
 
 finalization
@@ -98,11 +98,11 @@ finalization
   UnregisterComponentDescription(Vcl.Scheduler.TScheduler);
   UnregisterComponentDescription(Vcl.OrgChart.TOrgChart);
   UnregisterComponentDescription(Vcl.GraphView.TGraphView);
-  UnregisterComponentDescription(Vcl.DbBoardCtrls.TDbGantt);
-  UnregisterComponentDescription(Vcl.DbBoardCtrls.TDbKanban);
-  UnregisterComponentDescription(Vcl.DbBoardCtrls.TDbScheduler);
-  UnregisterComponentDescription(Vcl.DbBoardCtrls.TDbOrgChart);
-  UnregisterComponentDescription(Vcl.DbBoardCtrls.TDbTreeView);
+  UnregisterComponentDescription(Vcl.DbBoardCtrls.TDBGantt);
+  UnregisterComponentDescription(Vcl.DbBoardCtrls.TDBKanban);
+  UnregisterComponentDescription(Vcl.DbBoardCtrls.TDBScheduler);
+  UnregisterComponentDescription(Vcl.DbBoardCtrls.TDBOrgChart);
+  UnregisterComponentDescription(Vcl.DbBoardCtrls.TDBTreeView);
   UnregisterLangStrings(Descriptions);
 
 end.

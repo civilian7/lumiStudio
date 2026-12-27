@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   현재 DB 의 스키마를 TDbTemplate 으로 추출 — Phase 4 사용자 정의 템플릿용.
+///   현재 DB 의 스키마를 TDBTemplate 으로 추출 — Phase 4 사용자 정의 템플릿용.
 /// </summary>
 unit Data.Excel.DbSchemaExtractor;
 
@@ -15,16 +15,16 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>활성 DB 스키마를 <c>TDbTemplate</c> 으로 바꾸는 도우미. 클래스 메서드로만 쓴다.</summary>
-  TDbSchemaExtractor = class
+  /// <summary>활성 DB 스키마를 <c>TDBTemplate</c> 으로 바꾸는 도우미. 클래스 메서드로만 쓴다.</summary>
+  TDBSchemaExtractor = class
   public
     /// <summary>
-    ///   활성 DB → TDbTemplate 변환. 사용자가 이름/설명 수정 가능하도록
+    ///   활성 DB → TDBTemplate 변환. 사용자가 이름/설명 수정 가능하도록
     ///   기본값만 채움.
     /// </summary>
     /// <remarks>서버의 시스템 뷰(sys, INFORMATION_SCHEMA)는 뺀다. 여러 스키마에 있는 이름은 <c>스키마_이름</c> 이 된다.</remarks>
     class function Extract(AProvider: IDatabaseProvider;
-      const ATemplateName, ADescription: string): TDbTemplate; static;
+      const ATemplateName, ADescription: string): TDBTemplate; static;
   end;
 
 implementation
@@ -34,9 +34,9 @@ uses
   System.StrUtils;
 {$ENDREGION}
 
-{ TDbSchemaExtractor }
+{ TDBSchemaExtractor }
 
-{$REGION 'TDbSchemaExtractor'}
+{$REGION 'TDBSchemaExtractor'}
 function IsSystemSchema(const ASchema: string): Boolean;
 begin
   Result := SameText(ASchema, 'sys') or SameText(ASchema, 'INFORMATION_SCHEMA');
@@ -52,18 +52,18 @@ begin
   Result := Count > 1;
 end;
 
-class function TDbSchemaExtractor.Extract(AProvider: IDatabaseProvider;
-  const ATemplateName, ADescription: string): TDbTemplate;
+class function TDBSchemaExtractor.Extract(AProvider: IDatabaseProvider;
+  const ATemplateName, ADescription: string): TDBTemplate;
 var
   LTables: TArray<TNavTableInfo>;
   LCols: TArray<TNavColumnInfo>;
-  LTblList: TList<TDbTplTable>;
-  LColList: TList<TDbTplColumn>;
-  LTbl: TDbTplTable;
-  LCol: TDbTplColumn;
+  LTblList: TList<TDBTplTable>;
+  LColList: TList<TDBTplColumn>;
+  LTbl: TDBTplTable;
+  LCol: TDBTplColumn;
   LSafeId: string;
 begin
-  Result := Default(TDbTemplate);
+  Result := Default(TDBTemplate);
   if AProvider = nil then
   begin
     Exit;
@@ -89,7 +89,7 @@ begin
   Result.Icon := '⭐';
   Result.Description := ADescription;
 
-  LTblList := TList<TDbTplTable>.Create;
+  LTblList := TList<TDBTplTable>.Create;
   try
     LTables := AProvider.GetTables;
     for var TInfo in LTables do
@@ -97,17 +97,17 @@ begin
       if IsSystemSchema(TInfo.SchemaName) then
         Continue;
 
-      LTbl := Default(TDbTplTable);
+      LTbl := Default(TDBTplTable);
       LTbl.Name := TInfo.Name;
       if (TInfo.SchemaName <> '') and IsRepeated(LTables, TInfo.Name) then
         LTbl.Name := TInfo.SchemaName + '_' + TInfo.Name;
 
-      LColList := TList<TDbTplColumn>.Create;
+      LColList := TList<TDBTplColumn>.Create;
       try
-        LCols := AProvider.GetColumns(TDbProviderHelper.TableReference(TInfo));
+        LCols := AProvider.GetColumns(TDBProviderHelper.TableReference(TInfo));
         for var CInfo in LCols do
         begin
-          LCol := Default(TDbTplColumn);
+          LCol := Default(TDBTplColumn);
           LCol.Name := CInfo.Name;
           LCol.DbType := UpperCase(CInfo.ColType);
           { 표준 타입으로 정규화 }

@@ -865,7 +865,7 @@ begin
       { a view that no longer works is completed without its columns, and the rest with theirs }
       var Columns: TArray<TNavColumnInfo> := nil;
       try
-        Columns := Provider.GetColumns(TDbProviderHelper.TableReference(Tables[I]));
+        Columns := Provider.GetColumns(TDBProviderHelper.TableReference(Tables[I]));
       except
         on Failure: Exception do
           if Unread = '' then
@@ -1037,7 +1037,7 @@ begin
     for var I := 0 to FDatabase.Owner.ComponentCount - 1 do
     begin
       var Candidate := FDatabase.Owner.Components[I];
-      if (Candidate is TDbPool) and (Candidate.Name <> '') then
+      if (Candidate is TDBPool) and (Candidate.Name <> '') then
         FPool.Items.AddObject(Candidate.Name, Candidate);
     end;
   var PoolIndex := FPool.Items.IndexOfObject(FDatabase.Pool);
@@ -1215,7 +1215,7 @@ begin
     for var Line in OptionLines do
       Result.Params.Add(Line);
     if FPool.ItemIndex > 0 then
-      Result.Pool := TDbPool(FPool.Items.Objects[FPool.ItemIndex]);
+      Result.Pool := TDBPool(FPool.Items.Objects[FPool.ItemIndex]);
     Result.Pooling.Enabled := FUsePooling.Checked;
     Result.Pooling.MinPoolSize := ReadNumber(dfMinPool, 0, MaxInt);
     Result.Pooling.MaxPoolSize := ReadNumber(dfMaxPool, 1, MaxInt);

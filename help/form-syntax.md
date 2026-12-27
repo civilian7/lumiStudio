@@ -26,7 +26,7 @@ form OrderForm: TOrderForm extends TBaseEditForm {
     Caption = "주문 저장"
   }
 
-  Grid: TDbGrid {
+  Grid: TDBGrid {
     Align = alClient
     DataSource = OrderSource
   }

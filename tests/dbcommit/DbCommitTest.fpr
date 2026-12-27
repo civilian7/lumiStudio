@@ -1005,7 +1005,7 @@ begin
     begin
       var Name := AName + ', lent again' + (if WithInit then ' with InitSQL' else '') + (if Validate then ' and validated' else '');
       var Tidy := '(session: ' + ATidy + (if WithInit then 'set x to y; ' else '') + AEnd + ')';
-      var Pool := TDbPool.Create(nil);
+      var Pool := TDBPool.Create(nil);
       try
         Pool.URI := AAddress;
         Pool.Dialect := ADialect;
@@ -1855,7 +1855,7 @@ begin
   for var WithInit in [False, True] do
   begin
     var Name := AName + (if WithInit then ', lent again with InitSQL' else ', lent again');
-    var Pool := TDbPool.Create(nil);
+    var Pool := TDBPool.Create(nil);
     try
       Pool.URI := AAddress;
       Pool.Dialect := ADialect;
@@ -1933,7 +1933,7 @@ begin
         CheckStalled(AServer, Name + ' and validated', ADialect, AAddress, Pool.InitSQL.ToStringArray, 'insert a');
         Lease := nil;
         FreeAndNil(Pool);
-        Pool := TDbPool.Create(nil);
+        Pool := TDBPool.Create(nil);
         Pool.URI := AAddress;
         Pool.Dialect := ADialect;
         Pool.InitSQL.Text := 'set language korean';
@@ -2350,7 +2350,7 @@ begin
   Check(Told = 'shelf,box', AName + ': the key of a row is not that of another schema''s table', Told);
 
   Told := '';
-  for var Table in TDbSchemaExtractor.Extract(Provider, 'copy', '').Tables do
+  for var Table in TDBSchemaExtractor.Extract(Provider, 'copy', '').Tables do
   begin
     Told := Told + Table.Name;
     for var Column in Table.Columns do

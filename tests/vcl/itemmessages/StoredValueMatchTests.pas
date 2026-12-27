@@ -30,9 +30,9 @@ type
     FHost: TForm;
     FTable: TMemoryDataSet;
     FSource: TDataSource;
-    FList: TDbListBox;
-    FRadio: TDbRadioGroup;
-    FCombo: TDbComboBox;
+    FList: TDBListBox;
+    FRadio: TDBRadioGroup;
+    FCombo: TDBComboBox;
     procedure Bind(const AValues, ACodes: TArray<string>);
     { the item each of the three shows }
     procedure Shows(AIndex: Integer; const AWhat: string);
@@ -83,12 +83,12 @@ begin
   FSource := TDataSource.Create(FHost);
   FSource.DataSet := FTable;
 
-  FList := TDbListBox.Create(FHost);
+  FList := TDBListBox.Create(FHost);
   FList.Parent := FHost;
   FList.SetBounds(0, 0, 100, 200);
-  FRadio := TDbRadioGroup.Create(FHost);
+  FRadio := TDBRadioGroup.Create(FHost);
   FRadio.Parent := FHost;
-  FCombo := TDbComboBox.Create(FHost);
+  FCombo := TDBComboBox.Create(FHost);
   FCombo.Parent := FHost;
   FCombo.SetBounds(0, 210, 100, 24);
   FCombo.Style := cbsDropDownList;
@@ -186,7 +186,7 @@ end;
 procedure TStoredValueMatchTests.TypedComboShowsTheFieldsLetters;
 begin
   Bind(['Green', 'red  '], ['a']);
-  var Combo := TDbComboBox.Create(FHost);
+  var Combo := TDBComboBox.Create(FHost);
   Combo.Parent := FHost;
   Combo.Style := cbsDropDown;
   Combo.Items.CommaText := 'red,green';

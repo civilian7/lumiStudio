@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   숫자 필드에 묶은 숫자 입력 칸 <see cref="TDbNumberEdit"/> 와, 숫자 칸을 필드에 잇는 <see cref="TDbNumberLink"/>.
+///   숫자 필드에 묶은 숫자 입력 칸 <see cref="TDBNumberEdit"/> 와, 숫자 칸을 필드에 잇는 <see cref="TDBNumberLink"/>.
 /// </summary>
 unit Vcl.DbNumberEdit;
 
@@ -26,10 +26,10 @@ type
   ///   <para>값은 필드의 타입 그대로 옮긴다: <c>Largeint</c>·<c>Currency</c>·<c>TBcd</c> 는 <c>Double</c> 을 거치지
   ///   않는다.</para>
   /// </remarks>
-  TDbNumberLink = class
+  TDBNumberLink = class
   private
     FEdit: TCustomNumberEdit;
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
 
     procedure ActiveChange(ASender: TObject);
     procedure DataChange(ASender: TObject);
@@ -74,10 +74,10 @@ type
   ///   <c>MaxValue</c> 를 직접 정하면 그것이 우선합니다.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
-  TDbNumberEdit = class(TNumberEdit)
+  TDBNumberEdit = class(TNumberEdit)
   private
     FKindGiven: Boolean;
-    FLink: TDbNumberLink;
+    FLink: TDBNumberLink;
 
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -178,9 +178,9 @@ begin
   end;
 end;
 
-{$REGION 'TDbNumberLink'}
+{$REGION 'TDBNumberLink'}
 
-constructor TDbNumberLink.Create(AEdit: TCustomNumberEdit);
+constructor TDBNumberLink.Create(AEdit: TCustomNumberEdit);
 begin
   inherited Create;
 
@@ -188,7 +188,7 @@ begin
   FLink.Setup(AEdit, DataChange, UpdateData, ActiveChange);
 end;
 
-function TDbNumberLink.Kind: TNumberKind;
+function TDBNumberLink.Kind: TNumberKind;
 begin
   Result := nkInteger;
 
@@ -214,7 +214,7 @@ begin
   end;
 end;
 
-function TDbNumberLink.Places: Integer;
+function TDBNumberLink.Places: Integer;
 begin
   Result := -1;
 
@@ -231,7 +231,7 @@ begin
   end;
 end;
 
-function TDbNumberLink.Range(out AMin, AMax: TDecimal): Boolean;
+function TDBNumberLink.Range(out AMin, AMax: TDecimal): Boolean;
 
   procedure Take(const AFrom, ATo: TDecimal);
   begin
@@ -289,12 +289,12 @@ begin
   Result := not (AMin.IsZero and AMax.IsZero);
 end;
 
-procedure TDbNumberLink.ActiveChange(ASender: TObject);
+procedure TDBNumberLink.ActiveChange(ASender: TObject);
 begin
   UpdateReadOnly;
 end;
 
-procedure TDbNumberLink.Bind(const ABinding: IFieldBinding);
+procedure TDBNumberLink.Bind(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -302,7 +302,7 @@ begin
   DataChange(Self);
 end;
 
-procedure TDbNumberLink.DataChange(ASender: TObject);
+procedure TDBNumberLink.DataChange(ASender: TObject);
 begin
   var LEdit := TNumberEditAccess(FEdit);
   var LBinding := FLink.Binding;
@@ -336,7 +336,7 @@ begin
   UpdateReadOnly;
 end;
 
-procedure TDbNumberLink.UpdateData(ASender: TObject);
+procedure TDBNumberLink.UpdateData(ASender: TObject);
 begin
   var LBinding := FLink.Binding;
 
@@ -361,7 +361,7 @@ begin
   end;
 end;
 
-procedure TDbNumberLink.Changed;
+procedure TDBNumberLink.Changed;
 begin
   var LBinding := FLink.Binding;
   if LBinding.IsBound and LBinding.BeginEdit then
@@ -370,7 +370,7 @@ begin
   end;
 end;
 
-procedure TDbNumberLink.Commit;
+procedure TDBNumberLink.Commit;
 begin
   if not FLink.Binding.IsEditing then
   begin
@@ -386,49 +386,49 @@ begin
   end;
 end;
 
-procedure TDbNumberLink.Notify(AComponent: TComponent; AOperation: TOperation);
+procedure TDBNumberLink.Notify(AComponent: TComponent; AOperation: TOperation);
 begin
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbNumberLink.UpdateReadOnly;
+procedure TDBNumberLink.UpdateReadOnly;
 begin
   var LBinding := FLink.Binding;
   TNumberEditAccess(FEdit).SetReadOnly(FLink.ReadOnly or
     ((FLink.DataSource <> nil) and ((LBinding = nil) or not LBinding.CanModify)));
 end;
 
-function TDbNumberLink.GetDataField: string;
+function TDBNumberLink.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-procedure TDbNumberLink.SetDataField(const AValue: string);
+procedure TDBNumberLink.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-function TDbNumberLink.GetDataSource: TDataSource;
+function TDBNumberLink.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-procedure TDbNumberLink.SetDataSource(AValue: TDataSource);
+procedure TDBNumberLink.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
-function TDbNumberLink.GetField: TField;
+function TDBNumberLink.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-function TDbNumberLink.GetReadOnly: Boolean;
+function TDBNumberLink.GetReadOnly: Boolean;
 begin
   Result := FLink.ReadOnly;
 end;
 
-procedure TDbNumberLink.SetReadOnly(AValue: Boolean);
+procedure TDBNumberLink.SetReadOnly(AValue: Boolean);
 begin
   FLink.ReadOnly := AValue;
   UpdateReadOnly;
@@ -436,29 +436,29 @@ end;
 
 {$ENDREGION}
 
-{$REGION 'TDbNumberEdit'}
+{$REGION 'TDBNumberEdit'}
 
-constructor TDbNumberEdit.Create(AOwner: TComponent);
+constructor TDBNumberEdit.Create(AOwner: TComponent);
 begin
   { 조상의 생성자가 이미 종류와 자릿수를 묻는다 }
-  FLink := TDbNumberLink.Create(Self);
+  FLink := TDBNumberLink.Create(Self);
 
   inherited;
 end;
 
-destructor TDbNumberEdit.Destroy;
+destructor TDBNumberEdit.Destroy;
 begin
   inherited;
 
   FreeAndNil(FLink);
 end;
 
-function TDbNumberEdit.EffectiveKind: TNumberKind;
+function TDBNumberEdit.EffectiveKind: TNumberKind;
 begin
   Result := if FKindGiven or (FLink = nil) or (FLink.Field = nil) then inherited EffectiveKind else FLink.Kind;
 end;
 
-function TDbNumberEdit.DefinedPlaces: Integer;
+function TDBNumberEdit.DefinedPlaces: Integer;
 begin
   Result := inherited DefinedPlaces;
   if (Result < 0) and (FLink <> nil) then
@@ -467,43 +467,43 @@ begin
   end;
 end;
 
-function TDbNumberEdit.LowerBound(out AValue: TDecimal): Boolean;
+function TDBNumberEdit.LowerBound(out AValue: TDecimal): Boolean;
 begin
   var LOther: TDecimal;
   Result := inherited LowerBound(AValue) or ((FLink <> nil) and FLink.Range(AValue, LOther));
 end;
 
-function TDbNumberEdit.UpperBound(out AValue: TDecimal): Boolean;
+function TDBNumberEdit.UpperBound(out AValue: TDecimal): Boolean;
 begin
   var LOther: TDecimal;
   Result := inherited UpperBound(AValue) or ((FLink <> nil) and FLink.Range(LOther, AValue));
 end;
 
-function TDbNumberEdit.IsValueTextStored: Boolean;
+function TDBNumberEdit.IsValueTextStored: Boolean;
 begin
   { 값은 필드의 것이다 }
   Result := False;
 end;
 
-procedure TDbNumberEdit.BindTo(const ABinding: IFieldBinding);
+procedure TDBNumberEdit.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.Bind(ABinding);
 end;
 
-procedure TDbNumberEdit.DoChange;
+procedure TDBNumberEdit.DoChange;
 begin
   inherited;
 
   FLink.Changed;
 end;
 
-function TDbNumberEdit.FinishEdit: Boolean;
+function TDBNumberEdit.FinishEdit: Boolean;
 begin
   Result := inherited FinishEdit;
   FLink.Commit;
 end;
 
-procedure TDbNumberEdit.DoExit;
+procedure TDBNumberEdit.DoExit;
 begin
   { 다듬은 값(범위에 맞추기 등)이 필드에 가도록 먼저 마무리한다 }
   FinishInput;
@@ -512,7 +512,7 @@ begin
   inherited;
 end;
 
-procedure TDbNumberEdit.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBNumberEdit.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
@@ -522,49 +522,49 @@ begin
   end;
 end;
 
-function TDbNumberEdit.GetDataField: string;
+function TDBNumberEdit.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-procedure TDbNumberEdit.SetDataField(const AValue: string);
+procedure TDBNumberEdit.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-function TDbNumberEdit.GetDataSource: TDataSource;
+function TDBNumberEdit.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-procedure TDbNumberEdit.SetDataSource(AValue: TDataSource);
+procedure TDBNumberEdit.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
-function TDbNumberEdit.GetField: TField;
+function TDBNumberEdit.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-function TDbNumberEdit.GetNumberKind: TNumberKind;
+function TDBNumberEdit.GetNumberKind: TNumberKind;
 begin
   Result := EffectiveKind;
 end;
 
-procedure TDbNumberEdit.SetNumberKind(AValue: TNumberKind);
+procedure TDBNumberEdit.SetNumberKind(AValue: TNumberKind);
 begin
   FKindGiven := True;
   inherited NumberKind := AValue;
   RulesChanged;
 end;
 
-function TDbNumberEdit.GetReadOnly: Boolean;
+function TDBNumberEdit.GetReadOnly: Boolean;
 begin
   Result := FLink.ReadOnly;
 end;
 
-procedure TDbNumberEdit.SetDbReadOnly(AValue: Boolean);
+procedure TDBNumberEdit.SetDbReadOnly(AValue: Boolean);
 begin
   FLink.ReadOnly := AValue;
 end;
@@ -586,6 +586,6 @@ end;
 {$ENDREGION}
 
 initialization
-  RegisterClasses([TDbNumberEdit]);
+  RegisterClasses([TDBNumberEdit]);
 
 end.

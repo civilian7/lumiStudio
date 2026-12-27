@@ -359,7 +359,7 @@ type
     /// <summary>고르기 전용인가 — <c>cbsDropDown</c> 이 아닌 모든 방식.</summary>
     function  PicksOnly: Boolean;
   protected
-    { 공개하는 클래스가 OnDrawItem 이라는 이름으로 낸다(TComboBox, TDbComboBox) }
+    { 공개하는 클래스가 OnDrawItem 이라는 이름으로 낸다(TComboBox, TDBComboBox) }
     FOnPaintItem: TComboDrawItemEvent;
     { ---- 델파이 TComboBox 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
     /// <summary>목록 한 줄의 높이 — <see cref="DropDownItemHeight"/> 의 델파이 이름(96DPI 논리 px, 0 = 기본).</summary>
@@ -519,7 +519,7 @@ type
     /// <summary>WM_SETTEXT — 목록에서만 고르는 콤보는 이름이 같은 항목을 고른다.</summary>
     procedure SetMessageText(const AValue: string); override;
     /// <summary><see cref="LoadFromJson"/> 이 목록을 바꿀 때 칸의 글을 그대로 둘지. <c>AItemIndex</c> 는 바꾸기 전에 고른 항목이다.</summary>
-    /// <remarks>기본은 <c>cbsDropDown</c> 에 직접 친 글만 그대로 둔다. 글이 곧 값인 파생(<c>TDbComboEdit</c>)이 재정의한다.</remarks>
+    /// <remarks>기본은 <c>cbsDropDown</c> 에 직접 친 글만 그대로 둔다. 글이 곧 값인 파생(<c>TDBComboEdit</c>)이 재정의한다.</remarks>
     function  KeepsTextOnReload(AItemIndex: Integer): Boolean; virtual;
     /// <summary><see cref="LoadFromJson"/> 이 목록과 선택을 바꾼 뒤에 불립니다. 기본은 no-op.</summary>
     procedure ItemsReloaded; virtual;

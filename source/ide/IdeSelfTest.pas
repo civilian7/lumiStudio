@@ -4054,7 +4054,7 @@ begin
   var EditorStage := 'add';
   try
     var VerbsSeen := '';
-    for var EditedClass in ['TPageControl', 'TToolBar', 'TStatusBar', 'TTreeView', 'TListView', 'TGrid', 'TDbGrid',
+    for var EditedClass in ['TPageControl', 'TToolBar', 'TStatusBar', 'TTreeView', 'TListView', 'TGrid', 'TDBGrid',
       'TMemTable', 'TQuery', 'TDatabase'] do
     begin
       EditorStage := EditedClass;
@@ -4092,7 +4092,7 @@ begin
       Pump;
     end;
     Check('component editors: the standard components', VerbsSeen = 'TPageControl 3; TToolBar 9; items 0 controls 2 divider True; ' +
-      'TStatusBar 1; window True; TTreeView 1; TListView 2; TGrid 2; TDbGrid 5; TMemTable 3; TQuery 5; TDatabase 1; ',
+      'TStatusBar 1; window True; TTreeView 1; TListView 2; TGrid 2; TDBGrid 5; TMemTable 3; TQuery 5; TDatabase 1; ',
       VerbsSeen);
 
     EditorStage := 'pages';
@@ -4375,11 +4375,11 @@ begin
   { a data control: its data source a reference in the form file, read again (undo, redo) as the same link }
   var SourceAdded := ExecuteCommand('designer.add', '{"class":"TDataSource","x":380,"y":16}');
   var SourceComponent := NewDesign.Designer.ComponentOf(NewDesign.Designer.Selected);
-  var DbEditAdded := ExecuteCommand('designer.add', '{"class":"TDbEdit","x":16,"y":240}');
+  var DbEditAdded := ExecuteCommand('designer.add', '{"class":"TDBEdit","x":16,"y":240}');
   var DbEditComponent := NewDesign.Designer.ComponentOf(NewDesign.Designer.Selected);
   { the data source by its name and RTTI: the IDE program does not use Data.DB - its own copy of the unit (not the
     packages' dbrtl) would make another TDataSource class }
-  if Assigned(SourceComponent) and (SourceComponent.ClassName = 'TDataSource') and (DbEditComponent is TDbEdit) then
+  if Assigned(SourceComponent) and (SourceComponent.ClassName = 'TDataSource') and (DbEditComponent is TDBEdit) then
   begin
     var SourceName := SourceComponent.Name;
     var DbEditName := DbEditComponent.Name;
@@ -4394,7 +4394,7 @@ begin
     end;
     Check('data source: the screen wizard and field list verbs', SourceVerbs = '화면 만들기...|필드 목록...|', SourceVerbs);
     SetObjectProp(DbEditComponent, 'DataSource', SourceComponent);
-    TDbEdit(DbEditComponent).DataField := 'Name';
+    TDBEdit(DbEditComponent).DataField := 'Name';
     NewDesign.Designer.Modified;
     var DataFormText := NewDesign.Designer.Save;
     var DataDesignFile := NewDesign.FileName;
@@ -4404,7 +4404,7 @@ begin
     for var Open in Shell.FormDesigner.Designs do if SameText(Open.FileName, DataDesignFile) then NewDesign := Open;
     var ReadEdit := NewDesign.Surface.FindComponent(DbEditName);
     Check('data controls: a data source linked', DataFormText.Contains('DataSource = ' + SourceName) and
-      DataFormText.Contains('DataField = "Name"') and (ReadEdit is TDbEdit) and
+      DataFormText.Contains('DataField = "Name"') and (ReadEdit is TDBEdit) and
       (GetObjectProp(ReadEdit, 'DataSource') = NewDesign.Surface.FindComponent(SourceName)), DataFormText.Replace(#10, ' / '));
     for var Step := 1 to 3 do
     begin
@@ -10020,8 +10020,8 @@ begin
     var PaletteFolded := string.Join(',', Shell.Palette.VisibleNames);
     Shell.Palette.FoldPage('Standard', False);
     Check('tool palette', PaletteAll.StartsWith('[Standard],TMenuBar,TPopupMenu,TLabel,TEdit,TMemo,TButton') and (Pos('<path', FormClassIcon(Vcl.Buttons.TButton)) > 0) and
-      PaletteFiltered.StartsWith('TEdit') and (PaletteMasked = 'TCheckBox,TListBox,TComboBox,TGroupBox,TScrollBox,TPaintBox,TSearchBox,TShellTreeComboBox,TDbListBox,' +
-        'TDbComboBox,TDbCheckBox') and
+      PaletteFiltered.StartsWith('TEdit') and (PaletteMasked = 'TCheckBox,TListBox,TComboBox,TGroupBox,TScrollBox,TPaintBox,TSearchBox,TShellTreeComboBox,TDBListBox,' +
+        'TDBComboBox,TDBCheckBox') and
       not PaletteFolded.Contains('TLabel') and PaletteFolded.StartsWith('[Standard],[Additional]'),
       PaletteAll + ' | ' + PaletteFiltered + ' | ' + PaletteMasked + ' | ' + PaletteFolded);
     Check('VCL component base classes',
@@ -10041,8 +10041,8 @@ begin
       'TFlowPanel=TCustomFlowPanel', 'TGridPanel=TCustomGridPanel', 'TStatusBar=TCustomStatusBar',
       'TUpDown=TCustomUpDown', 'TSpeedButton=TCustomSpeedButton', 'TLinkLabel=TCustomLinkLabel',
       'TLabel=TCustomLabel', 'TMaskEdit=TCustomMaskEdit', 'TTaskDialog=TCustomTaskDialog',
-      'TDbCheckBox=TCustomCheckBox', 'TDbComboBox=TCustomComboBox', 'TDbGrid=TCustomDBGrid',
-      'TDbListBox=TCustomListBox', 'TDbMemo=TCustomMemo', 'TDbNavigator=TBaseNavigator', 'TDbText=TCustomLabel'] do
+      'TDBCheckBox=TCustomCheckBox', 'TDBComboBox=TCustomComboBox', 'TDBGrid=TCustomDBGrid',
+      'TDBListBox=TCustomListBox', 'TDBMemo=TCustomMemo', 'TDBNavigator=TBaseNavigator', 'TDBText=TCustomLabel'] do
     begin
       var Pair := Entry.Split(['=']);
       var Registered := GetClass(Pair[0]);

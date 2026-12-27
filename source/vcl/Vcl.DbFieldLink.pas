@@ -1,6 +1,6 @@
 ﻿unit Vcl.DbFieldLink;
 
-// TDbFieldLink — TFieldDataLink 소유·배선·해제를 캡슐화하는 managed record.
+// TDBFieldLink — TFieldDataLink 소유·배선·해제를 캡슐화하는 managed record.
 // 10개 TDb* 데이터연동 컨트롤이 공통으로 필요로 하는 DataField/DataSource/Field 접근과
 // DataSource 제거 시 정리 로직을 한 곳에 모은다.
 
@@ -20,7 +20,7 @@ type
   /// <summary>TFieldDataLink 소유·배선·해제를 캡슐화하는 managed record.
   ///   Finalize 연산자가 내부 TFieldDataLink 를 자동 해제하므로, 이 레코드를 필드로 갖는
   ///   클래스는 별도의 FreeAndNil 호출이 필요 없습니다.</summary>
-  TDbFieldLink = record
+  TDBFieldLink = record
   strict private
     FDataLink: TFieldDataLink;
     { 어댑터는 한 번 만들어 재사용한다 — 접근할 때마다 만들면 인터페이스 참조가
@@ -42,8 +42,8 @@ type
     procedure SetReadOnly(AValue: Boolean);
     procedure SetDataSource(AValue: TDataSource);
   public
-    class operator Initialize(out ADest: TDbFieldLink);
-    class operator Finalize(var ADest: TDbFieldLink);
+    class operator Initialize(out ADest: TDBFieldLink);
+    class operator Finalize(var ADest: TDBFieldLink);
 
     /// <summary>내부 TFieldDataLink 를 생성하고 컨트롤·이벤트를 배선합니다. 호스트 컨트롤의
     ///   생성자에서 inherited 호출 직후 한 번 호출해야 합니다. AOnActiveChange 는
@@ -116,13 +116,13 @@ uses
 {$REGION 'TValueWriter'}
 
 type
-  PDbFieldLink = ^TDbFieldLink;
+  PDBFieldLink = ^TDBFieldLink;
 
   { 컨트롤을 확정하거나 떠날 때 고친 값을 필드에 넣는다. 레코드의 메서드는 이벤트가 될 수 없어 따로 둔다 — 레코드는
     컨트롤의 필드라 자리가 바뀌지 않는다. }
   TValueWriter = class
   private
-    FLink: PDbFieldLink;
+    FLink: PDBFieldLink;
   public
     procedure Write(ASender: TObject);
   end;
@@ -134,9 +134,9 @@ end;
 
 {$ENDREGION}
 
-{$REGION 'TDbFieldLink'}
+{$REGION 'TDBFieldLink'}
 
-class operator TDbFieldLink.Initialize(out ADest: TDbFieldLink);
+class operator TDBFieldLink.Initialize(out ADest: TDBFieldLink);
 begin
   ADest.FDataLink := nil;
   ADest.FBinding := nil;
@@ -147,7 +147,7 @@ begin
   ADest.FWriter := nil;
 end;
 
-class operator TDbFieldLink.Finalize(var ADest: TDbFieldLink);
+class operator TDBFieldLink.Finalize(var ADest: TDBFieldLink);
 begin
   { 주의: 어댑터를 먼저 놓는다 — 링크를 참조하고 있으므로 순서가 뒤집히면 해제된 링크를
     가리킨 채 남는다(어댑터는 링크를 소유하지 않는다). }
@@ -165,7 +165,7 @@ begin
   FreeAndNil(ADest.FWriter);
 end;
 
-procedure TDbFieldLink.SetExternalBinding(const ABinding: IFieldBinding);
+procedure TDBFieldLink.SetExternalBinding(const ABinding: IFieldBinding);
 begin
   { 먼저 이전 소스에서 뗀다 — 남겨 두면 해제된 컨트롤로 통지가 간다. }
   if (FExternal <> nil) and (FObserver <> nil) then
@@ -193,7 +193,7 @@ begin
   FExternal.AddObserver(FObserver);
 end;
 
-function TDbFieldLink.GetBinding: IFieldBinding;
+function TDBFieldLink.GetBinding: IFieldBinding;
 begin
   { 외부 소스가 지정돼 있으면 그쪽이 이긴다. }
   if FExternal <> nil then
@@ -209,27 +209,27 @@ begin
   Result := FBinding;
 end;
 
-function TDbFieldLink.GetDataField: string;
+function TDBFieldLink.GetDataField: string;
 begin
   Result := FDataLink.FieldName;
 end;
 
-function TDbFieldLink.GetDataSource: TDataSource;
+function TDBFieldLink.GetDataSource: TDataSource;
 begin
   Result := FDataLink.DataSource;
 end;
 
-function TDbFieldLink.GetField: TField;
+function TDBFieldLink.GetField: TField;
 begin
   Result := FDataLink.Field;
 end;
 
-function TDbFieldLink.GetReadOnly: Boolean;
+function TDBFieldLink.GetReadOnly: Boolean;
 begin
   Result := (FDataLink <> nil) and FDataLink.ReadOnly;
 end;
 
-procedure TDbFieldLink.SetReadOnly(AValue: Boolean);
+procedure TDBFieldLink.SetReadOnly(AValue: Boolean);
 begin
   if FDataLink <> nil then
   begin
@@ -237,7 +237,7 @@ begin
   end;
 end;
 
-procedure TDbFieldLink.FinishEdit;
+procedure TDBFieldLink.FinishEdit;
 begin
   var LBinding := Binding;
   if (LBinding <> nil) and LBinding.IsEditing then
@@ -246,7 +246,7 @@ begin
   end;
 end;
 
-procedure TDbFieldLink.Notify(AComponent: TComponent; AOperation: TOperation);
+procedure TDBFieldLink.Notify(AComponent: TComponent; AOperation: TOperation);
 begin
   if (AOperation = opRemove) and (FDataLink <> nil) and (AComponent = FDataLink.DataSource) then
   begin
@@ -254,12 +254,12 @@ begin
   end;
 end;
 
-procedure TDbFieldLink.SetDataField(const AValue: string);
+procedure TDBFieldLink.SetDataField(const AValue: string);
 begin
   FDataLink.FieldName := AValue;
 end;
 
-procedure TDbFieldLink.SetDataSource(AValue: TDataSource);
+procedure TDBFieldLink.SetDataSource(AValue: TDataSource);
 begin
   FDataLink.DataSource := AValue;
 
@@ -269,7 +269,7 @@ begin
   end;
 end;
 
-procedure TDbFieldLink.Setup(AControl: TComponent; AOnDataChange, AOnUpdateData: TNotifyEvent;
+procedure TDBFieldLink.Setup(AControl: TComponent; AOnDataChange, AOnUpdateData: TNotifyEvent;
   AOnActiveChange: TNotifyEvent);
 begin
   { 외부 소스 경로에서 같은 핸들러를 다시 부르기 위해 보관한다. }

@@ -9,7 +9,7 @@ type
   TBadForm = class(TForm)
   published
     Ok, Cancel: TButton;
-    Grid: TDbGrid;
+    Grid: TDBGrid;
     Typed: TPanel;
     { no component of this name in BadForm.form: LUMI1012 }
     Orphan: TButton;

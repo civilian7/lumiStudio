@@ -116,7 +116,7 @@ type
     procedure ManyItems;
   end;
 
-  TDbJsonTests = class(TControlTests)
+  TDBJsonTests = class(TControlTests)
   private
     FTable: TMemoryDataSet;
     FSource: TDataSource;
@@ -753,8 +753,8 @@ begin
 end;
 {$ENDREGION}
 
-{$REGION 'TDbJsonTests'}
-procedure TDbJsonTests.SetUp;
+{$REGION 'TDBJsonTests'}
+procedure TDBJsonTests.SetUp;
 begin
   inherited SetUp;
   FTable := TMemoryDataSet.Create(FHost);
@@ -766,9 +766,9 @@ begin
   FSource.DataSet := FTable;
 end;
 
-procedure TDbJsonTests.Combo_ListAfterTheRecord;
+procedure TDBJsonTests.Combo_ListAfterTheRecord;
 begin
-  var Combo := TDbComboBox.Create(FHost);
+  var Combo := TDBComboBox.Create(FHost);
   Combo.Parent := FHost;
   Combo.DataSource := FSource;
   Combo.DataField := 'Code';
@@ -778,9 +778,9 @@ begin
   Chk.IsTrue(FTable.State = dsBrowse, 'the record is not being edited');
 end;
 
-procedure TDbJsonTests.Combo_ValueGoneFromTheList;
+procedure TDBJsonTests.Combo_ValueGoneFromTheList;
 begin
-  var Combo := TDbComboBox.Create(FHost);
+  var Combo := TDBComboBox.Create(FHost);
   Combo.Parent := FHost;
   Combo.DataSource := FSource;
   Combo.DataField := 'Code';
@@ -793,9 +793,9 @@ begin
   Chk.AreEqual('2', FTable.FieldByName('Code').AsString);
 end;
 
-procedure TDbJsonTests.ComboEdit_TextIsTheField;
+procedure TDBJsonTests.ComboEdit_TextIsTheField;
 begin
-  var Combo := TDbComboEdit.Create(FHost);
+  var Combo := TDBComboEdit.Create(FHost);
   Combo.Parent := FHost;
   Combo.LoadFromJson('["1","2"]');
   Combo.DataSource := FSource;
@@ -805,9 +805,9 @@ begin
   Chk.AreEqual('2', Combo.Text);
 end;
 
-procedure TDbJsonTests.ListBox_ListAfterTheRecord;
+procedure TDBJsonTests.ListBox_ListAfterTheRecord;
 begin
-  var List := TDbListBox.Create(FHost);
+  var List := TDBListBox.Create(FHost);
   List.Parent := FHost;
   List.DataSource := FSource;
   List.DataField := 'Code';
@@ -818,6 +818,6 @@ end;
 {$ENDREGION}
 
 initialization
-  RegisterTests([TParseTests, TComboJsonTests, TComboLinesTests, TListJsonTests, TDbJsonTests]);
+  RegisterTests([TParseTests, TComboJsonTests, TComboLinesTests, TListJsonTests, TDBJsonTests]);
 
 end.

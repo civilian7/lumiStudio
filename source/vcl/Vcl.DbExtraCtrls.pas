@@ -32,9 +32,9 @@ uses
 type
   /// <summary>비밀번호 입력 칸. 글자를 문자열 필드와 양방향으로 잇는다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbPasswordEdit = class(TPasswordEdit)
+  TDBPasswordEdit = class(TPasswordEdit)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     procedure ActiveChange(ASender: TObject);
     procedure DataChange(ASender: TObject);
@@ -82,9 +82,9 @@ type
 
   /// <summary>파일 경로 입력 칸. 경로를 문자열 필드와 양방향으로 잇는다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbFileEdit = class(TFileEdit)
+  TDBFileEdit = class(TFileEdit)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure ActiveChange(ASender: TObject);
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
@@ -131,9 +131,9 @@ type
 
   /// <summary>폴더 경로 입력 칸. 경로를 문자열 필드와 양방향으로 잇는다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbDirectoryEdit = class(TDirectoryEdit)
+  TDBDirectoryEdit = class(TDirectoryEdit)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure ActiveChange(ASender: TObject);
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
@@ -179,13 +179,13 @@ type
   end;
 
   /// <summary>계산기 입력 칸. <c>Value</c> 를 숫자 필드와 양방향으로 잇는다. 빈 칸은 NULL. 새 화면에는
-  ///   <c>TDbNumberEdit</c>(<c>Vcl.DbNumberEdit</c>)를 쓴다.</summary>
+  ///   <c>TDBNumberEdit</c>(<c>Vcl.DbNumberEdit</c>)를 쓴다.</summary>
   [ComponentPlatforms(pfidWindows)]
   {$WARN SYMBOL_DEPRECATED OFF}
-  TDbCalcEdit = class(TCalcEdit)
+  TDBCalcEdit = class(TCalcEdit)
   {$WARN SYMBOL_DEPRECATED ON}
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure ActiveChange(ASender: TObject);
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
@@ -228,13 +228,13 @@ type
     /// <summary>사용자가 설정한 읽기전용 의도(FDataLink.ReadOnly 에 위임). 실제 편집 가능 여부는
     ///   여기에 데이터셋/필드의 CanModify 상태까지 결합해 상속 ReadOnly 에 반영된다.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
-  end deprecated 'TDbNumberEdit 를 쓰십시오';
+  end deprecated 'TDBNumberEdit 를 쓰십시오';
 
   /// <summary>배지. 필드 값을 <c>Caption</c> 으로 <b>보여 주기만</b> 한다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbBadge = class(TBadge)
+  TDBBadge = class(TBadge)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -263,9 +263,9 @@ type
 
   /// <summary>링크 라벨. 필드 값을 <c>Caption</c> 으로 <b>보여 주기만</b> 한다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbLinkLabel = class(TLinkLabel)
+  TDBLinkLabel = class(TLinkLabel)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -294,9 +294,9 @@ type
 
   /// <summary>플랩 표시판. 필드 값을 <c>Text</c> 로 <b>보여 주기만</b> 한다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbFlapDisplay = class(TFlapDisplay)
+  TDBFlapDisplay = class(TFlapDisplay)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -325,9 +325,9 @@ type
 
   /// <summary>텍스트 뷰어. 문자열·메모 필드의 내용을 <b>보여 주기만</b> 한다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbTextViewer = class(TTextViewer)
+  TDBTextViewer = class(TTextViewer)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -359,9 +359,9 @@ type
 
   /// <summary>HTML 뷰어. 문자열·메모 필드의 HTML 을 <b>보여 주기만</b> 한다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbHtmlViewer = class(THtmlViewer)
+  TDBHtmlViewer = class(THtmlViewer)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -390,9 +390,9 @@ type
 
   /// <summary>헥스 뷰어. BLOB 필드의 바이트를 <b>보여 주기만</b> 한다.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbHexViewer = class(THexViewer)
+  TDBHexViewer = class(THexViewer)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -426,9 +426,9 @@ type
   ///   서명판. 그린 서명을 BLOB 필드와 양방향으로 잇는다(서명판 자체의 저장 형식 그대로). 빈 서명은 NULL.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbSignaturePad = class(TSignaturePad)
+  TDBSignaturePad = class(TSignaturePad)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     FUserOnChange: TNotifyEvent;
     procedure DataChange(ASender: TObject);
@@ -466,10 +466,10 @@ type
   /// </summary>
   /// <remarks>두 필드는 같은 데이터 소스에 있어야 한다.</remarks>
   [ComponentPlatforms(pfidWindows)]
-  TDbDateRangePicker = class(TDateRangePicker)
+  TDBDateRangePicker = class(TDateRangePicker)
   strict private
-    FStartLink: TDbFieldLink;
-    FEndLink: TDbFieldLink;
+    FStartLink: TDBFieldLink;
+    FEndLink: TDBFieldLink;
     FUpdatingFromField: Boolean;
     FUserOnRangeChange: TDateRangeEvent;
     procedure DataChange(ASender: TObject);
@@ -501,21 +501,21 @@ type
 
 implementation
 
-{$REGION 'TDbPasswordEdit'}
+{$REGION 'TDBPasswordEdit'}
 
-constructor TDbPasswordEdit.Create(AOwner: TComponent);
+constructor TDBPasswordEdit.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, UpdateData, ActiveChange);
 end;
 
-procedure TDbPasswordEdit.ActiveChange(ASender: TObject);
+procedure TDBPasswordEdit.ActiveChange(ASender: TObject);
 begin
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbPasswordEdit.BindTo(const ABinding: IFieldBinding);
+procedure TDBPasswordEdit.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -523,7 +523,7 @@ begin
   DataChange(Self);
 end;
 
-procedure TDbPasswordEdit.DataChange(ASender: TObject);
+procedure TDBPasswordEdit.DataChange(ASender: TObject);
 begin
   // 필드 값을 옮기는 동안의 변경은 사용자 입력이 아니다 — DoChange 가 편집으로 치지 않게 표시한다.
   FUpdatingFromField := True;
@@ -548,7 +548,7 @@ begin
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbPasswordEdit.DoChange;
+procedure TDBPasswordEdit.DoChange;
 begin
   inherited DoChange;
 
@@ -566,13 +566,13 @@ begin
   end;
 end;
 
-function TDbPasswordEdit.FinishEdit: Boolean;
+function TDBPasswordEdit.FinishEdit: Boolean;
 begin
   Result := inherited FinishEdit;
   FLink.FinishEdit;
 end;
 
-procedure TDbPasswordEdit.DoExit;
+procedure TDBPasswordEdit.DoExit;
 begin
   if FLink.Binding.IsEditing then
   begin
@@ -588,55 +588,55 @@ begin
   inherited DoExit;
 end;
 
-function TDbPasswordEdit.GetDataField: string;
+function TDBPasswordEdit.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbPasswordEdit.GetDataSource: TDataSource;
+function TDBPasswordEdit.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbPasswordEdit.GetField: TField;
+function TDBPasswordEdit.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-function TDbPasswordEdit.GetReadOnly: Boolean;
+function TDBPasswordEdit.GetReadOnly: Boolean;
 begin
   Result := FLink.ReadOnly;
 end;
 
-procedure TDbPasswordEdit.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBPasswordEdit.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbPasswordEdit.SetDataField(const AValue: string);
+procedure TDBPasswordEdit.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbPasswordEdit.SetDataSource(AValue: TDataSource);
+procedure TDBPasswordEdit.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
-procedure TDbPasswordEdit.SetDbReadOnly(AValue: Boolean);
+procedure TDBPasswordEdit.SetDbReadOnly(AValue: Boolean);
 begin
   FLink.ReadOnly := AValue;
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbPasswordEdit.UpdateData(ASender: TObject);
+procedure TDBPasswordEdit.UpdateData(ASender: TObject);
 begin
   FLink.Binding.SetText(Text);
 end;
 
-procedure TDbPasswordEdit.UpdateEffectiveReadOnly;
+procedure TDBPasswordEdit.UpdateEffectiveReadOnly;
 begin
   if FLink.DataSource = nil then
   begin
@@ -645,31 +645,31 @@ begin
     Exit;
   end;
 
-  { 주의: 사용자 의도를 섞는 이유는 TDbEdit.UpdateEffectiveReadOnly 참조.
+  { 주의: 사용자 의도를 섞는 이유는 TDBEdit.UpdateEffectiveReadOnly 참조.
     Binding 검사는 방어다 — 이 경로에서는 실제로 nil 이 아니다. GetDataSource 가
     FDataLink.DataSource 를 읽으므로 위의 DataSource 검사를 통과했다면 FDataLink 가 있고,
-    그러면 GetBinding 이 FBinding 을 만들어 돌려준다. TDbEdit 과 형태를 맞춰 둔다. }
+    그러면 GetBinding 이 FBinding 을 만들어 돌려준다. TDBEdit 과 형태를 맞춰 둔다. }
   var LBinding := FLink.Binding;
   SetReadOnly(FLink.ReadOnly or (LBinding = nil) or not LBinding.CanModify);
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbFileEdit'}
+{$REGION 'TDBFileEdit'}
 
-constructor TDbFileEdit.Create(AOwner: TComponent);
+constructor TDBFileEdit.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, UpdateData, ActiveChange);
 end;
 
-procedure TDbFileEdit.ActiveChange(ASender: TObject);
+procedure TDBFileEdit.ActiveChange(ASender: TObject);
 begin
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbFileEdit.BindTo(const ABinding: IFieldBinding);
+procedure TDBFileEdit.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -677,7 +677,7 @@ begin
   DataChange(Self);
 end;
 
-procedure TDbFileEdit.DataChange(ASender: TObject);
+procedure TDBFileEdit.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound then
   begin
@@ -696,7 +696,7 @@ begin
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbFileEdit.DoChange;
+procedure TDBFileEdit.DoChange;
 begin
   inherited DoChange;
 
@@ -709,13 +709,13 @@ begin
   end;
 end;
 
-function TDbFileEdit.FinishEdit: Boolean;
+function TDBFileEdit.FinishEdit: Boolean;
 begin
   Result := inherited FinishEdit;
   FLink.FinishEdit;
 end;
 
-procedure TDbFileEdit.DoExit;
+procedure TDBFileEdit.DoExit;
 begin
   if FLink.Binding.IsEditing then
   begin
@@ -731,55 +731,55 @@ begin
   inherited DoExit;
 end;
 
-function TDbFileEdit.GetDataField: string;
+function TDBFileEdit.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbFileEdit.GetDataSource: TDataSource;
+function TDBFileEdit.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbFileEdit.GetField: TField;
+function TDBFileEdit.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-function TDbFileEdit.GetReadOnly: Boolean;
+function TDBFileEdit.GetReadOnly: Boolean;
 begin
   Result := FLink.ReadOnly;
 end;
 
-procedure TDbFileEdit.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBFileEdit.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbFileEdit.SetDataField(const AValue: string);
+procedure TDBFileEdit.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbFileEdit.SetDataSource(AValue: TDataSource);
+procedure TDBFileEdit.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
-procedure TDbFileEdit.SetDbReadOnly(AValue: Boolean);
+procedure TDBFileEdit.SetDbReadOnly(AValue: Boolean);
 begin
   FLink.ReadOnly := AValue;
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbFileEdit.UpdateData(ASender: TObject);
+procedure TDBFileEdit.UpdateData(ASender: TObject);
 begin
   FLink.Binding.SetText(Text);
 end;
 
-procedure TDbFileEdit.UpdateEffectiveReadOnly;
+procedure TDBFileEdit.UpdateEffectiveReadOnly;
 begin
   if FLink.DataSource = nil then
   begin
@@ -788,31 +788,31 @@ begin
     Exit;
   end;
 
-  { 주의: 사용자 의도를 섞는 이유는 TDbEdit.UpdateEffectiveReadOnly 참조.
+  { 주의: 사용자 의도를 섞는 이유는 TDBEdit.UpdateEffectiveReadOnly 참조.
     Binding 검사는 방어다 — 이 경로에서는 실제로 nil 이 아니다. GetDataSource 가
     FDataLink.DataSource 를 읽으므로 위의 DataSource 검사를 통과했다면 FDataLink 가 있고,
-    그러면 GetBinding 이 FBinding 을 만들어 돌려준다. TDbEdit 과 형태를 맞춰 둔다. }
+    그러면 GetBinding 이 FBinding 을 만들어 돌려준다. TDBEdit 과 형태를 맞춰 둔다. }
   var LBinding := FLink.Binding;
   SetReadOnly(FLink.ReadOnly or (LBinding = nil) or not LBinding.CanModify);
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbDirectoryEdit'}
+{$REGION 'TDBDirectoryEdit'}
 
-constructor TDbDirectoryEdit.Create(AOwner: TComponent);
+constructor TDBDirectoryEdit.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, UpdateData, ActiveChange);
 end;
 
-procedure TDbDirectoryEdit.ActiveChange(ASender: TObject);
+procedure TDBDirectoryEdit.ActiveChange(ASender: TObject);
 begin
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbDirectoryEdit.BindTo(const ABinding: IFieldBinding);
+procedure TDBDirectoryEdit.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -820,7 +820,7 @@ begin
   DataChange(Self);
 end;
 
-procedure TDbDirectoryEdit.DataChange(ASender: TObject);
+procedure TDBDirectoryEdit.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound then
   begin
@@ -839,7 +839,7 @@ begin
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbDirectoryEdit.DoChange;
+procedure TDBDirectoryEdit.DoChange;
 begin
   inherited DoChange;
 
@@ -852,13 +852,13 @@ begin
   end;
 end;
 
-function TDbDirectoryEdit.FinishEdit: Boolean;
+function TDBDirectoryEdit.FinishEdit: Boolean;
 begin
   Result := inherited FinishEdit;
   FLink.FinishEdit;
 end;
 
-procedure TDbDirectoryEdit.DoExit;
+procedure TDBDirectoryEdit.DoExit;
 begin
   if FLink.Binding.IsEditing then
   begin
@@ -874,55 +874,55 @@ begin
   inherited DoExit;
 end;
 
-function TDbDirectoryEdit.GetDataField: string;
+function TDBDirectoryEdit.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbDirectoryEdit.GetDataSource: TDataSource;
+function TDBDirectoryEdit.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbDirectoryEdit.GetField: TField;
+function TDBDirectoryEdit.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-function TDbDirectoryEdit.GetReadOnly: Boolean;
+function TDBDirectoryEdit.GetReadOnly: Boolean;
 begin
   Result := FLink.ReadOnly;
 end;
 
-procedure TDbDirectoryEdit.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBDirectoryEdit.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbDirectoryEdit.SetDataField(const AValue: string);
+procedure TDBDirectoryEdit.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbDirectoryEdit.SetDataSource(AValue: TDataSource);
+procedure TDBDirectoryEdit.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
-procedure TDbDirectoryEdit.SetDbReadOnly(AValue: Boolean);
+procedure TDBDirectoryEdit.SetDbReadOnly(AValue: Boolean);
 begin
   FLink.ReadOnly := AValue;
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbDirectoryEdit.UpdateData(ASender: TObject);
+procedure TDBDirectoryEdit.UpdateData(ASender: TObject);
 begin
   FLink.Binding.SetText(Text);
 end;
 
-procedure TDbDirectoryEdit.UpdateEffectiveReadOnly;
+procedure TDBDirectoryEdit.UpdateEffectiveReadOnly;
 begin
   if FLink.DataSource = nil then
   begin
@@ -931,31 +931,31 @@ begin
     Exit;
   end;
 
-  { 주의: 사용자 의도를 섞는 이유는 TDbEdit.UpdateEffectiveReadOnly 참조.
+  { 주의: 사용자 의도를 섞는 이유는 TDBEdit.UpdateEffectiveReadOnly 참조.
     Binding 검사는 방어다 — 이 경로에서는 실제로 nil 이 아니다. GetDataSource 가
     FDataLink.DataSource 를 읽으므로 위의 DataSource 검사를 통과했다면 FDataLink 가 있고,
-    그러면 GetBinding 이 FBinding 을 만들어 돌려준다. TDbEdit 과 형태를 맞춰 둔다. }
+    그러면 GetBinding 이 FBinding 을 만들어 돌려준다. TDBEdit 과 형태를 맞춰 둔다. }
   var LBinding := FLink.Binding;
   SetReadOnly(FLink.ReadOnly or (LBinding = nil) or not LBinding.CanModify);
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbCalcEdit'}
+{$REGION 'TDBCalcEdit'}
 
-constructor TDbCalcEdit.Create(AOwner: TComponent);
+constructor TDBCalcEdit.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, UpdateData, ActiveChange);
 end;
 
-procedure TDbCalcEdit.ActiveChange(ASender: TObject);
+procedure TDBCalcEdit.ActiveChange(ASender: TObject);
 begin
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbCalcEdit.BindTo(const ABinding: IFieldBinding);
+procedure TDBCalcEdit.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -963,7 +963,7 @@ begin
   DataChange(Self);
 end;
 
-procedure TDbCalcEdit.DataChange(ASender: TObject);
+procedure TDBCalcEdit.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound then
   begin
@@ -990,7 +990,7 @@ begin
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbCalcEdit.DoChange;
+procedure TDBCalcEdit.DoChange;
 begin
   inherited DoChange;
 
@@ -1003,7 +1003,7 @@ begin
   end;
 end;
 
-function TDbCalcEdit.FinishEdit: Boolean;
+function TDBCalcEdit.FinishEdit: Boolean;
 begin
   Result := inherited FinishEdit;
   if Result then
@@ -1012,7 +1012,7 @@ begin
   end;
 end;
 
-procedure TDbCalcEdit.DoExit;
+procedure TDBCalcEdit.DoExit;
 begin
   if FLink.Binding.IsEditing then
   begin
@@ -1028,50 +1028,50 @@ begin
   inherited DoExit;
 end;
 
-function TDbCalcEdit.GetDataField: string;
+function TDBCalcEdit.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbCalcEdit.GetDataSource: TDataSource;
+function TDBCalcEdit.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbCalcEdit.GetField: TField;
+function TDBCalcEdit.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-function TDbCalcEdit.GetReadOnly: Boolean;
+function TDBCalcEdit.GetReadOnly: Boolean;
 begin
   Result := FLink.ReadOnly;
 end;
 
-procedure TDbCalcEdit.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBCalcEdit.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbCalcEdit.SetDataField(const AValue: string);
+procedure TDBCalcEdit.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbCalcEdit.SetDataSource(AValue: TDataSource);
+procedure TDBCalcEdit.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
-procedure TDbCalcEdit.SetDbReadOnly(AValue: Boolean);
+procedure TDBCalcEdit.SetDbReadOnly(AValue: Boolean);
 begin
   FLink.ReadOnly := AValue;
   UpdateEffectiveReadOnly;
 end;
 
-procedure TDbCalcEdit.UpdateData(ASender: TObject);
+procedure TDBCalcEdit.UpdateData(ASender: TObject);
 begin
   if not CheckTyped(False) then
   begin
@@ -1088,7 +1088,7 @@ begin
   end;
 end;
 
-procedure TDbCalcEdit.UpdateEffectiveReadOnly;
+procedure TDBCalcEdit.UpdateEffectiveReadOnly;
 begin
   if FLink.DataSource = nil then
   begin
@@ -1097,26 +1097,26 @@ begin
     Exit;
   end;
 
-  { 주의: 사용자 의도를 섞는 이유는 TDbEdit.UpdateEffectiveReadOnly 참조.
+  { 주의: 사용자 의도를 섞는 이유는 TDBEdit.UpdateEffectiveReadOnly 참조.
     Binding 검사는 방어다 — 이 경로에서는 실제로 nil 이 아니다. GetDataSource 가
     FDataLink.DataSource 를 읽으므로 위의 DataSource 검사를 통과했다면 FDataLink 가 있고,
-    그러면 GetBinding 이 FBinding 을 만들어 돌려준다. TDbEdit 과 형태를 맞춰 둔다. }
+    그러면 GetBinding 이 FBinding 을 만들어 돌려준다. TDBEdit 과 형태를 맞춰 둔다. }
   var LBinding := FLink.Binding;
   SetReadOnly(FLink.ReadOnly or (LBinding = nil) or not LBinding.CanModify);
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbBadge'}
+{$REGION 'TDBBadge'}
 
-constructor TDbBadge.Create(AOwner: TComponent);
+constructor TDBBadge.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, nil);
 end;
 
-procedure TDbBadge.DataChange(ASender: TObject);
+procedure TDBBadge.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound and not FLink.Binding.IsNull then
   begin
@@ -1128,7 +1128,7 @@ begin
   end;
 end;
 
-procedure TDbBadge.BindTo(const ABinding: IFieldBinding);
+procedure TDBBadge.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1136,50 +1136,50 @@ begin
   DataChange(Self);
 end;
 
-function TDbBadge.GetDataField: string;
+function TDBBadge.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbBadge.GetDataSource: TDataSource;
+function TDBBadge.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbBadge.GetField: TField;
+function TDBBadge.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbBadge.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBBadge.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbBadge.SetDataField(const AValue: string);
+procedure TDBBadge.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbBadge.SetDataSource(AValue: TDataSource);
+procedure TDBBadge.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbLinkLabel'}
+{$REGION 'TDBLinkLabel'}
 
-constructor TDbLinkLabel.Create(AOwner: TComponent);
+constructor TDBLinkLabel.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, nil);
 end;
 
-procedure TDbLinkLabel.DataChange(ASender: TObject);
+procedure TDBLinkLabel.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound and not FLink.Binding.IsNull then
   begin
@@ -1191,7 +1191,7 @@ begin
   end;
 end;
 
-procedure TDbLinkLabel.BindTo(const ABinding: IFieldBinding);
+procedure TDBLinkLabel.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1199,50 +1199,50 @@ begin
   DataChange(Self);
 end;
 
-function TDbLinkLabel.GetDataField: string;
+function TDBLinkLabel.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbLinkLabel.GetDataSource: TDataSource;
+function TDBLinkLabel.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbLinkLabel.GetField: TField;
+function TDBLinkLabel.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbLinkLabel.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBLinkLabel.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbLinkLabel.SetDataField(const AValue: string);
+procedure TDBLinkLabel.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbLinkLabel.SetDataSource(AValue: TDataSource);
+procedure TDBLinkLabel.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbFlapDisplay'}
+{$REGION 'TDBFlapDisplay'}
 
-constructor TDbFlapDisplay.Create(AOwner: TComponent);
+constructor TDBFlapDisplay.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, nil);
 end;
 
-procedure TDbFlapDisplay.DataChange(ASender: TObject);
+procedure TDBFlapDisplay.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound and not FLink.Binding.IsNull then
   begin
@@ -1254,7 +1254,7 @@ begin
   end;
 end;
 
-procedure TDbFlapDisplay.BindTo(const ABinding: IFieldBinding);
+procedure TDBFlapDisplay.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1262,55 +1262,55 @@ begin
   DataChange(Self);
 end;
 
-function TDbFlapDisplay.GetDataField: string;
+function TDBFlapDisplay.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbFlapDisplay.GetDataSource: TDataSource;
+function TDBFlapDisplay.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbFlapDisplay.GetField: TField;
+function TDBFlapDisplay.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbFlapDisplay.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBFlapDisplay.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbFlapDisplay.SetDataField(const AValue: string);
+procedure TDBFlapDisplay.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbFlapDisplay.SetDataSource(AValue: TDataSource);
+procedure TDBFlapDisplay.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbTextViewer'}
+{$REGION 'TDBTextViewer'}
 
-constructor TDbTextViewer.Create(AOwner: TComponent);
+constructor TDBTextViewer.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, nil);
 end;
 
-function TDbTextViewer.IsLinesStored: Boolean;
+function TDBTextViewer.IsLinesStored: Boolean;
 begin
   Result := (GetDataSource = nil) and inherited IsLinesStored;
 end;
 
-procedure TDbTextViewer.DataChange(ASender: TObject);
+procedure TDBTextViewer.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound and not FLink.Binding.IsNull then
   begin
@@ -1322,7 +1322,7 @@ begin
   end;
 end;
 
-procedure TDbTextViewer.BindTo(const ABinding: IFieldBinding);
+procedure TDBTextViewer.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1330,50 +1330,50 @@ begin
   DataChange(Self);
 end;
 
-function TDbTextViewer.GetDataField: string;
+function TDBTextViewer.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbTextViewer.GetDataSource: TDataSource;
+function TDBTextViewer.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbTextViewer.GetField: TField;
+function TDBTextViewer.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbTextViewer.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBTextViewer.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbTextViewer.SetDataField(const AValue: string);
+procedure TDBTextViewer.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbTextViewer.SetDataSource(AValue: TDataSource);
+procedure TDBTextViewer.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbHtmlViewer'}
+{$REGION 'TDBHtmlViewer'}
 
-constructor TDbHtmlViewer.Create(AOwner: TComponent);
+constructor TDBHtmlViewer.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, nil);
 end;
 
-procedure TDbHtmlViewer.DataChange(ASender: TObject);
+procedure TDBHtmlViewer.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound and not FLink.Binding.IsNull then
   begin
@@ -1385,7 +1385,7 @@ begin
   end;
 end;
 
-procedure TDbHtmlViewer.BindTo(const ABinding: IFieldBinding);
+procedure TDBHtmlViewer.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1393,55 +1393,55 @@ begin
   DataChange(Self);
 end;
 
-function TDbHtmlViewer.GetDataField: string;
+function TDBHtmlViewer.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbHtmlViewer.GetDataSource: TDataSource;
+function TDBHtmlViewer.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbHtmlViewer.GetField: TField;
+function TDBHtmlViewer.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbHtmlViewer.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBHtmlViewer.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbHtmlViewer.SetDataField(const AValue: string);
+procedure TDBHtmlViewer.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbHtmlViewer.SetDataSource(AValue: TDataSource);
+procedure TDBHtmlViewer.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbHexViewer'}
+{$REGION 'TDBHexViewer'}
 
-constructor TDbHexViewer.Create(AOwner: TComponent);
+constructor TDBHexViewer.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, nil);
 end;
 
-function TDbHexViewer.IsDataStored: Boolean;
+function TDBHexViewer.IsDataStored: Boolean;
 begin
   Result := (GetDataSource = nil) and inherited IsDataStored;
 end;
 
-procedure TDbHexViewer.DataChange(ASender: TObject);
+procedure TDBHexViewer.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound and not FLink.Binding.IsNull then
   begin
@@ -1453,7 +1453,7 @@ begin
   end;
 end;
 
-procedure TDbHexViewer.BindTo(const ABinding: IFieldBinding);
+procedure TDBHexViewer.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1461,43 +1461,43 @@ begin
   DataChange(Self);
 end;
 
-function TDbHexViewer.GetDataField: string;
+function TDBHexViewer.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbHexViewer.GetDataSource: TDataSource;
+function TDBHexViewer.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbHexViewer.GetField: TField;
+function TDBHexViewer.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbHexViewer.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBHexViewer.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbHexViewer.SetDataField(const AValue: string);
+procedure TDBHexViewer.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbHexViewer.SetDataSource(AValue: TDataSource);
+procedure TDBHexViewer.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbSignaturePad'}
+{$REGION 'TDBSignaturePad'}
 
-constructor TDbSignaturePad.Create(AOwner: TComponent);
+constructor TDBSignaturePad.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -1506,7 +1506,7 @@ begin
   FLink.Setup(Self, DataChange, UpdateData);
 end;
 
-procedure TDbSignaturePad.DataChange(ASender: TObject);
+procedure TDBSignaturePad.DataChange(ASender: TObject);
 begin
   // 필드 값을 화면에 옮기는 중임을 표시한다 — InternalOnChange 가 사용자 조작으로 보고 되쓰지 않게.
   FUpdatingFromField := True;
@@ -1542,7 +1542,7 @@ begin
   end;
 end;
 
-procedure TDbSignaturePad.InternalOnChange(ASender: TObject);
+procedure TDBSignaturePad.InternalOnChange(ASender: TObject);
 begin
   if (not FUpdatingFromField) and FLink.Binding.IsBound then
   begin
@@ -1563,7 +1563,7 @@ begin
   end;
 end;
 
-procedure TDbSignaturePad.UpdateData(ASender: TObject);
+procedure TDBSignaturePad.UpdateData(ASender: TObject);
 begin
   if IsEmpty then
   begin
@@ -1580,7 +1580,7 @@ begin
   end;
 end;
 
-procedure TDbSignaturePad.BindTo(const ABinding: IFieldBinding);
+procedure TDBSignaturePad.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -1588,43 +1588,43 @@ begin
   DataChange(Self);
 end;
 
-function TDbSignaturePad.GetDataField: string;
+function TDBSignaturePad.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbSignaturePad.GetDataSource: TDataSource;
+function TDBSignaturePad.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbSignaturePad.GetField: TField;
+function TDBSignaturePad.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbSignaturePad.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBSignaturePad.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbSignaturePad.SetDataField(const AValue: string);
+procedure TDBSignaturePad.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbSignaturePad.SetDataSource(AValue: TDataSource);
+procedure TDBSignaturePad.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;
 
 {$ENDREGION}
 
-{$REGION 'TDbDateRangePicker'}
+{$REGION 'TDBDateRangePicker'}
 
-constructor TDbDateRangePicker.Create(AOwner: TComponent);
+constructor TDBDateRangePicker.Create(AOwner: TComponent);
 begin
   inherited;
 
@@ -1634,7 +1634,7 @@ begin
   FEndLink.Setup(Self, DataChange, UpdateEnd);
 end;
 
-procedure TDbDateRangePicker.DataChange(ASender: TObject);
+procedure TDBDateRangePicker.DataChange(ASender: TObject);
 begin
   FUpdatingFromField := True;
   try
@@ -1661,22 +1661,22 @@ begin
   end;
 end;
 
-function TDbDateRangePicker.GetDataSource: TDataSource;
+function TDBDateRangePicker.GetDataSource: TDataSource;
 begin
   Result := FStartLink.DataSource;
 end;
 
-function TDbDateRangePicker.GetEndDataField: string;
+function TDBDateRangePicker.GetEndDataField: string;
 begin
   Result := FEndLink.DataField;
 end;
 
-function TDbDateRangePicker.GetStartDataField: string;
+function TDBDateRangePicker.GetStartDataField: string;
 begin
   Result := FStartLink.DataField;
 end;
 
-procedure TDbDateRangePicker.InternalRangeChange(ASender: TObject);
+procedure TDBDateRangePicker.InternalRangeChange(ASender: TObject);
 begin
   if not FUpdatingFromField then
   begin
@@ -1713,7 +1713,7 @@ begin
   end;
 end;
 
-procedure TDbDateRangePicker.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBDateRangePicker.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
@@ -1721,23 +1721,23 @@ begin
   FEndLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbDateRangePicker.SetDataSource(AValue: TDataSource);
+procedure TDBDateRangePicker.SetDataSource(AValue: TDataSource);
 begin
   FStartLink.DataSource := AValue;
   FEndLink.DataSource := AValue;
 end;
 
-procedure TDbDateRangePicker.SetEndDataField(const AValue: string);
+procedure TDBDateRangePicker.SetEndDataField(const AValue: string);
 begin
   FEndLink.DataField := AValue;
 end;
 
-procedure TDbDateRangePicker.SetStartDataField(const AValue: string);
+procedure TDBDateRangePicker.SetStartDataField(const AValue: string);
 begin
   FStartLink.DataField := AValue;
 end;
 
-procedure TDbDateRangePicker.UpdateEnd(ASender: TObject);
+procedure TDBDateRangePicker.UpdateEnd(ASender: TObject);
 begin
   if EndDate = 0 then
   begin
@@ -1749,7 +1749,7 @@ begin
   end;
 end;
 
-procedure TDbDateRangePicker.UpdateStart(ASender: TObject);
+procedure TDBDateRangePicker.UpdateStart(ASender: TObject);
 begin
   if StartDate = 0 then
   begin

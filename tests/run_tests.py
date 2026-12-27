@@ -206,7 +206,7 @@ check(code == 0 and result.get('ok') and not result.get('diagnostics'),
       str([d['message'] for d in result.get('diagnostics', [])]))
 run = subprocess.run([str(TEST_OUT / 'bundle' / 'BundleApp.exe')], capture_output=True, timeout=60,
                      creationflags=FLAGS)
-check(run.stdout.decode().strip() == 'ok TDbGrid 1 TForm', 'bundle: re-exported names and qualified names work',
+check(run.stdout.decode().strip() == 'ok TDBGrid 1 TForm', 'bundle: re-exported names and qualified names work',
       run.stdout.decode().strip())
 # 2e'''. the database components (package dbsql): TDatabase, TQuery, TTable on SQLite (no server), the driver
 #       DLLs from third_party\win64

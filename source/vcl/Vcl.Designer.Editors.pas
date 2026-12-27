@@ -13,7 +13,7 @@ uses
 {$ENDREGION}
 
 type
-  { TGrid's and TDbGrid's }
+  { TGrid's and TDBGrid's }
   TColumnsEditor = class(TComponentEditor)
   public
     function GetVerbCount: Integer; override;

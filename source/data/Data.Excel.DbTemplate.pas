@@ -17,7 +17,7 @@ uses
 
 type
   /// <summary>DB 설계 마법사 질문 하나 — 사용자가 고르거나 입력하는 값.</summary>
-  TDbTplQuestion = record
+  TDBTplQuestion = record
     Id: string;
     Caption: string;
     Kind: string;          // 'yesno' / 'multi' / 'text' / 'number'
@@ -26,7 +26,7 @@ type
   end;
 
   /// <summary>테이블 컬럼 하나의 정의.</summary>
-  TDbTplColumn = record
+  TDBTplColumn = record
     Name: string;
     DbType: string;
     NotNull: Boolean;
@@ -40,39 +40,39 @@ type
   end;
 
   /// <summary>조건이 참일 때 컬럼이나 테이블을 더하는 규칙.</summary>
-  TDbTplConditional = record
+  TDBTplConditional = record
     IfExpression: string;       // 예: "groups=true"
     AddColumnEnabled: Boolean;
-    AddColumn: TDbTplColumn;
+    AddColumn: TDBTplColumn;
     AddTable: string;            // 새 테이블 추가하라는 이름
     AddFK: string;               // 부모에 FK 컬럼 추가
   end;
 
   /// <summary>템플릿에 속한 테이블 하나 — 컬럼과 조건부 규칙을 담는다.</summary>
-  TDbTplTable = record
+  TDBTplTable = record
     Name: string;
     Comment: string;
     IfQuestion: string;          // 비어있지 않으면 조건부 테이블
-    Columns: TArray<TDbTplColumn>;
-    Conditional: TArray<TDbTplConditional>;
+    Columns: TArray<TDBTplColumn>;
+    Conditional: TArray<TDBTplConditional>;
   end;
 
   /// <summary>DB 설계 마법사 템플릿 하나 — 질문과 테이블 정의.</summary>
-  TDbTemplate = record
+  TDBTemplate = record
     Id: string;
     Name: string;
     Category: string;
     Icon: string;
     Description: string;
     Keywords: TArray<string>;
-    Questions: TArray<TDbTplQuestion>;
-    Tables: TArray<TDbTplTable>;
+    Questions: TArray<TDBTplQuestion>;
+    Tables: TArray<TDBTplTable>;
     IsUserDefined: Boolean;     // True: userdata/db-templates/ 에서 로드
     SourceFile: string;         // 사용자 템플릿의 파일 경로
   end;
 
   /// <summary>템플릿 분류 하나 — ID·이름·아이콘.</summary>
-  TDbCategory = record
+  TDBCategory = record
     Id: string;
     Name: string;
     Icon: string;
@@ -82,34 +82,34 @@ type
   /// <remarks>
   ///   프로세스에 하나뿐인 인스턴스는 <c>Instance</c> 로 쓴다.
   /// </remarks>
-  TDbCatalog = class
+  TDBCatalog = class
   strict private
-    class var FInstance: TDbCatalog;
+    class var FInstance: TDBCatalog;
     class constructor Create;
     class destructor Destroy;
   private
-    FTemplates: TArray<TDbTemplate>;
-    FCategories: TArray<TDbCategory>;
+    FTemplates: TArray<TDBTemplate>;
+    FCategories: TArray<TDBCategory>;
     FLoaded: Boolean;
     procedure DoLoad;
-    function ParseColumn(AObj: TJsonObject): TDbTplColumn;
-    function ParseTable(AObj: TJsonObject): TDbTplTable;
-    function ParseTemplate(AObj: TJsonObject): TDbTemplate;
+    function ParseColumn(AObj: TJsonObject): TDBTplColumn;
+    function ParseTable(AObj: TJsonObject): TDBTplTable;
+    function ParseTemplate(AObj: TJsonObject): TDBTemplate;
   public
     /// <summary>프로세스 전체에서 쓰는 카탈로그 하나. 클래스 생성자에서 만든다.</summary>
-    class property Instance: TDbCatalog read FInstance;
+    class property Instance: TDBCatalog read FInstance;
     /// <summary>아직 읽지 않았으면 템플릿을 읽는다.</summary>
     procedure EnsureLoaded;
     /// <summary>전체 템플릿 목록. 처음 부르면 읽는다.</summary>
-    function Templates: TArray<TDbTemplate>;
+    function Templates: TArray<TDBTemplate>;
     /// <summary>전체 분류 목록. 처음 부르면 읽는다.</summary>
-    function Categories: TArray<TDbCategory>;
+    function Categories: TArray<TDBCategory>;
     /// <summary>Id 가 같은 템플릿을 돌려준다. 대소문자는 무시하며, 없으면 빈 레코드다.</summary>
-    function FindById(const AId: string): TDbTemplate;
+    function FindById(const AId: string): TDBTemplate;
     /// <summary>
     ///   키워드/이름 fuzzy 매칭. 점수순 상위 결과.
     /// </summary>
-    function &Match(const AQuery: string; AMaxResults: Integer = 5): TArray<TDbTemplate>;
+    function &Match(const AQuery: string; AMaxResults: Integer = 5): TArray<TDBTemplate>;
     /// <summary>
     ///   강제 재로드 (사용자 템플릿 변경 후).
     /// </summary>
@@ -121,7 +121,7 @@ type
     /// <summary>
     ///   새 사용자 템플릿 저장 (또는 기존 ID 덮어쓰기). True 시 성공.
     /// </summary>
-    function SaveUserTemplate(const ATemplate: TDbTemplate): Boolean;
+    function SaveUserTemplate(const ATemplate: TDBTemplate): Boolean;
     /// <summary>
     ///   사용자 템플릿 삭제 (파일 삭제). 시스템 템플릿은 거부.
     /// </summary>
@@ -140,12 +140,12 @@ type
   /// <summary>
   ///   템플릿 + 사용자 답변 → DDL 후보 (Excel Import 의 TImportPlan).
   /// </summary>
-  TDbTemplateApplier = class
+  TDBTemplateApplier = class
   public
     /// <summary>
     ///   AAnswers: { questionId: 'true'/'false'/'text' }.
     /// </summary>
-    class function Apply(const ATemplate: TDbTemplate;
+    class function Apply(const ATemplate: TDBTemplate;
       const AAnswers: TDictionary<string, string>;
       const ATargetDialect: string = 'sqlite'): TImportPlan; static;
   end;
@@ -162,20 +162,20 @@ uses
   System.Utils;
 {$ENDREGION}
 
-{ TDbCatalog }
+{ TDBCatalog }
 
-{$REGION 'TDbCatalog'}
-class constructor TDbCatalog.Create;
+{$REGION 'TDBCatalog'}
+class constructor TDBCatalog.Create;
 begin
-  FInstance := TDbCatalog.Create;
+  FInstance := TDBCatalog.Create;
 end;
 
-class destructor TDbCatalog.Destroy;
+class destructor TDBCatalog.Destroy;
 begin
   FreeAndNil(FInstance);
 end;
 
-procedure TDbCatalog.EnsureLoaded;
+procedure TDBCatalog.EnsureLoaded;
 begin
   if not FLoaded then
   begin
@@ -184,9 +184,9 @@ begin
 
 end;
 
-function TDbCatalog.ParseColumn(AObj: TJsonObject): TDbTplColumn;
+function TDBCatalog.ParseColumn(AObj: TJsonObject): TDBTplColumn;
 begin
-  Result := Default(TDbTplColumn);
+  Result := Default(TDBTplColumn);
   Result.Name := AObj.S['name'];
   Result.DbType := AObj.S['type'];
   if AObj.Contains('notnull') then
@@ -231,9 +231,9 @@ begin
 
 end;
 
-function TDbCatalog.ParseTable(AObj: TJsonObject): TDbTplTable;
+function TDBCatalog.ParseTable(AObj: TJsonObject): TDBTplTable;
 begin
-  Result := Default(TDbTplTable);
+  Result := Default(TDBTplTable);
   Result.Name := AObj.S['name'];
   if AObj.Contains('comment') then
   begin
@@ -259,7 +259,7 @@ begin
     for var I := 0 to LArr.Count - 1 do
     begin
       var LCObj := LArr.O[I];
-      Result.Conditional[I] := Default(TDbTplConditional);
+      Result.Conditional[I] := Default(TDBTplConditional);
       Result.Conditional[I].IfExpression := LCObj.S['if'];
       if LCObj.Contains('addColumn') then
       begin
@@ -280,9 +280,9 @@ begin
   end;
 end;
 
-function TDbCatalog.ParseTemplate(AObj: TJsonObject): TDbTemplate;
+function TDBCatalog.ParseTemplate(AObj: TJsonObject): TDBTemplate;
 begin
-  Result := Default(TDbTemplate);
+  Result := Default(TDBTemplate);
   Result.Id := AObj.S['id'];
   Result.Name := AObj.S['name'];
   Result.Category := AObj.S['category'];
@@ -328,17 +328,17 @@ begin
   end;
 end;
 
-procedure TDbCatalog.DoLoad;
+procedure TDBCatalog.DoLoad;
 var
   LPath: string;
   LRoot, LObj: TJsonObject;
   LArr: TJsonArray;
-  LList: TList<TDbTemplate>;
+  LList: TList<TDBTemplate>;
 begin
   FLoaded := True;
   SetLength(FTemplates, 0);
   SetLength(FCategories, 0);
-  LList := TList<TDbTemplate>.Create;
+  LList := TList<TDBTemplate>.Create;
   try
     { 1) 시스템 카탈로그 (data/db-templates.json) }
     LPath := TPath.Combine(TAppInfo.Paths.Resources, 'db-templates.json');
@@ -429,12 +429,12 @@ begin
   end;
 end;
 
-function TDbCatalog.UserDir: string;
+function TDBCatalog.UserDir: string;
 begin
   Result := TPath.Combine(TAppInfo.Paths.Data, 'db-templates');
 end;
 
-function TDbCatalog.SaveUserTemplate(const ATemplate: TDbTemplate): Boolean;
+function TDBCatalog.SaveUserTemplate(const ATemplate: TDBTemplate): Boolean;
 var
   LRoot, LTblObj, LColObj, LQObj: TJsonObject;
   LTblArr, LColArr, LQArr, LKwArr: TJsonArray;
@@ -550,7 +550,7 @@ begin
   end;
 end;
 
-function TDbCatalog.DeleteUserTemplate(const AId: string): Boolean;
+function TDBCatalog.DeleteUserTemplate(const AId: string): Boolean;
 var
   LPath: string;
 begin
@@ -580,11 +580,11 @@ begin
   end;
 end;
 
-function TDbCatalog.ImportFromFile(const AFilePath: string;
+function TDBCatalog.ImportFromFile(const AFilePath: string;
   out AImportedId: string): Boolean;
 var
   LRoot: TJsonObject;
-  LTpl: TDbTemplate;
+  LTpl: TDBTemplate;
 begin
   Result := False;
   AImportedId := '';
@@ -624,9 +624,9 @@ begin
   end;
 end;
 
-function TDbCatalog.ExportToFile(const AId, ADestPath: string): Boolean;
+function TDBCatalog.ExportToFile(const AId, ADestPath: string): Boolean;
 var
-  LTpl: TDbTemplate;
+  LTpl: TDBTemplate;
 begin
   Result := False;
   LTpl := FindById(AId);
@@ -664,25 +664,25 @@ begin
   end;
 end;
 
-procedure TDbCatalog.Reload;
+procedure TDBCatalog.Reload;
 begin
   FLoaded := False;
   DoLoad;
 end;
 
-function TDbCatalog.Templates: TArray<TDbTemplate>;
+function TDBCatalog.Templates: TArray<TDBTemplate>;
 begin
   EnsureLoaded;
   Result := FTemplates;
 end;
 
-function TDbCatalog.Categories: TArray<TDbCategory>;
+function TDBCatalog.Categories: TArray<TDBCategory>;
 begin
   EnsureLoaded;
   Result := FCategories;
 end;
 
-function TDbCatalog.FindById(const AId: string): TDbTemplate;
+function TDBCatalog.FindById(const AId: string): TDBTemplate;
 begin
   EnsureLoaded;
   for var T in FTemplates do
@@ -691,7 +691,7 @@ begin
       Exit(T);
     end;
 
-  Result := Default(TDbTemplate);
+  Result := Default(TDBTemplate);
 end;
 
 type
@@ -700,8 +700,8 @@ type
     Idx: Integer;
   end;
 
-function TDbCatalog.Match(const AQuery: string;
-  AMaxResults: Integer): TArray<TDbTemplate>;
+function TDBCatalog.Match(const AQuery: string;
+  AMaxResults: Integer): TArray<TDBTemplate>;
 var
   LScores: TList<TScorePair>;
   LPair: TScorePair;
@@ -767,12 +767,12 @@ begin
   end;
 end;
 
-{ TDbTemplateApplier }
+{ TDBTemplateApplier }
 
 {$ENDREGION}
 
-{$REGION 'TDbTemplateApplier'}
-class function TDbTemplateApplier.Apply(const ATemplate: TDbTemplate;
+{$REGION 'TDBTemplateApplier'}
+class function TDBTemplateApplier.Apply(const ATemplate: TDBTemplate;
   const AAnswers: TDictionary<string, string>;
   const ATargetDialect: string): TImportPlan;
 
@@ -792,7 +792,7 @@ class function TDbTemplateApplier.Apply(const ATemplate: TDbTemplate;
       Result := SameText(LVal.Trim, LParts[1].Trim);
   end;
 
-  function ToInferredColumn(const AC: TDbTplColumn): TInferredColumn;
+  function ToInferredColumn(const AC: TDBTplColumn): TInferredColumn;
   begin
     Result := Default(TInferredColumn);
     Result.Name := AC.Name;

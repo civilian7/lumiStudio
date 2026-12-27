@@ -10,7 +10,7 @@ uses
   System.Classes, Vcl.Controls, Vcl.DataControls;
 
 type
-  TDelphiDBCheckBox = class(TDbCheckBox)
+  TDelphiDBCheckBox = class(TDBCheckBox)
   private
     FClicksDisabled: Boolean;
   protected

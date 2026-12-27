@@ -44,7 +44,7 @@ type
     NoteMemo: TMemo;
     HiddenTab: TPageTabSheet;
     HiddenButton: TButton;
-    OrderGrid: TDbGrid;
+    OrderGrid: TDBGrid;
     procedure OpenExecute(ASender: TObject);
     procedure PrintExecute(ASender: TObject);
     procedure AboutExecute(ASender: TObject);

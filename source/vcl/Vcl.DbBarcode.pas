@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   필드 값을 바코드로 보여 주는 컨트롤(<see cref="TDbBarcode"/>). Vcl.DbMoreCtrls 에서 떼어 왔다 — 바코드는
+///   필드 값을 바코드로 보여 주는 컨트롤(<see cref="TDBBarcode"/>). Vcl.DbMoreCtrls 에서 떼어 왔다 — 바코드는
 ///   네이티브 라이브러리(lumibarcode.dll)를 쓰므로 자기 패키지(vclbarcodedb)에 두어, 다른 데이터 컨트롤을 쓰는 앱이
 ///   그 DLL 을 함께 싣지 않게.
 /// </summary>
@@ -21,9 +21,9 @@ type
   /// <summary>바코드. 필드 값을 <c>Data</c> 로 인코딩해 <b>보여 주기만</b> 한다. 필드가 NULL 이면 <c>Data</c> 를 비운다.</summary>
   /// <remarks>규격에 맞지 않는 값은 예외가 아니라 조상의 <c>ErrorText</c> 로 드러난다.</remarks>
   [ComponentPlatforms(pfidWindows)]
-  TDbBarcode = class(TBarcode)
+  TDBBarcode = class(TBarcode)
   strict private
-    FLink: TDbFieldLink;
+    FLink: TDBFieldLink;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -52,16 +52,16 @@ type
 
 implementation
 
-{$REGION 'TDbBarcode'}
+{$REGION 'TDBBarcode'}
 
-constructor TDbBarcode.Create(AOwner: TComponent);
+constructor TDBBarcode.Create(AOwner: TComponent);
 begin
   inherited;
 
   FLink.Setup(Self, DataChange, nil);
 end;
 
-procedure TDbBarcode.BindTo(const ABinding: IFieldBinding);
+procedure TDBBarcode.BindTo(const ABinding: IFieldBinding);
 begin
   FLink.SetExternalBinding(ABinding);
 
@@ -69,7 +69,7 @@ begin
   DataChange(Self);
 end;
 
-procedure TDbBarcode.DataChange(ASender: TObject);
+procedure TDBBarcode.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound and not FLink.Binding.IsNull then
   begin
@@ -81,34 +81,34 @@ begin
   end;
 end;
 
-function TDbBarcode.GetDataField: string;
+function TDBBarcode.GetDataField: string;
 begin
   Result := FLink.DataField;
 end;
 
-function TDbBarcode.GetDataSource: TDataSource;
+function TDBBarcode.GetDataSource: TDataSource;
 begin
   Result := FLink.DataSource;
 end;
 
-function TDbBarcode.GetField: TField;
+function TDBBarcode.GetField: TField;
 begin
   Result := FLink.Field;
 end;
 
-procedure TDbBarcode.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBBarcode.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
 
   FLink.Notify(AComponent, AOperation);
 end;
 
-procedure TDbBarcode.SetDataField(const AValue: string);
+procedure TDBBarcode.SetDataField(const AValue: string);
 begin
   FLink.DataField := AValue;
 end;
 
-procedure TDbBarcode.SetDataSource(AValue: TDataSource);
+procedure TDBBarcode.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
 end;

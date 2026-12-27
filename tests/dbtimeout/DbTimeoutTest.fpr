@@ -632,7 +632,7 @@ var
   Limit: IDbCommandTimeout;
 begin
   var Server := TStandInServer.Create(ASessionClass);
-  var Pool := TDbPool.Create(nil);
+  var Pool := TDBPool.Create(nil);
   var Database := TDatabase.Create(nil);
   var Other := TDatabase.Create(nil);
   try
@@ -756,7 +756,7 @@ begin
   end;
 
   { the pool's limit and the component's value, without a server: read, lifted with 0, back when returned }
-  var Pool := TDbPool.Create(nil);
+  var Pool := TDBPool.Create(nil);
   var Borrower := TDatabase.Create(nil);
   try
     { an address of its own: a pool is shared by its address, and ':memory:' already has one from the check above }

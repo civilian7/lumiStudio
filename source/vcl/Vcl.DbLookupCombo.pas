@@ -3,7 +3,7 @@
 ///   공통코드 콤보(성별·진료과·처방 구분 …)가 업무 화면에서 가장 흔하다.
 /// </summary>
 /// <remarks>
-///   <c>TDbComboBox</c>(필드 ↔ 선택, 저장값 기준 <c>SelectByValue</c>) 위에 목록만 더한다.
+///   <c>TDBComboBox</c>(필드 ↔ 선택, 저장값 기준 <c>SelectByValue</c>) 위에 목록만 더한다.
 ///   <list type="bullet">
 ///     <item>목록은 <c>ListSource</c> 데이터셋이 열리거나 바뀔 때(<c>Open</c>·<c>Refresh</c>·서비스 재조회) 다시 채운다.
 ///       화면은 공통코드 서비스를 <c>TServiceDataSet</c> 로 받아 그대로 꽂으면 된다.</item>
@@ -26,24 +26,24 @@ uses
 {$ENDREGION}
 
 type
-  TDbLookupCombo = class;
+  TDBLookupCombo = class;
 
   /// <summary>목록 데이터셋 변화를 듣는 링크(내부용).</summary>
   TLookupListLink = class(TDataLink)
   strict private
-    FOwner: TDbLookupCombo;
+    FOwner: TDBLookupCombo;
   protected
     procedure ActiveChanged; override;
     procedure DataSetChanged; override;
     procedure DataSetScrolled(ADistance: Integer); override;
     procedure LayoutChanged; override;
   public
-    constructor Create(AOwner: TDbLookupCombo);
+    constructor Create(AOwner: TDBLookupCombo);
   end;
 
   /// <summary>목록 데이터셋에서 <c>KeyField</c> 값을 필드에 저장하고 <c>ListField</c> 를 보여 주는 데이터 인지 콤보.</summary>
   [ComponentPlatforms(pfidWindows)]
-  TDbLookupCombo = class(TDbComboBox)
+  TDBLookupCombo = class(TDBComboBox)
   strict private
     FKeyField: string;
     FListField: string;
@@ -80,7 +80,7 @@ uses
 {$ENDREGION}
 
 {$REGION 'TLookupListLink'}
-constructor TLookupListLink.Create(AOwner: TDbLookupCombo);
+constructor TLookupListLink.Create(AOwner: TDBLookupCombo);
 begin
   inherited Create;
   FOwner := AOwner;
@@ -114,25 +114,25 @@ begin
 end;
 {$ENDREGION}
 
-{$REGION 'TDbLookupCombo'}
-constructor TDbLookupCombo.Create(AOwner: TComponent);
+{$REGION 'TDBLookupCombo'}
+constructor TDBLookupCombo.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FListLink := TLookupListLink.Create(Self);
 end;
 
-destructor TDbLookupCombo.Destroy;
+destructor TDBLookupCombo.Destroy;
 begin
   FreeAndNil(FListLink);
   inherited;
 end;
 
-function TDbLookupCombo.GetListSource: TDataSource;
+function TDBLookupCombo.GetListSource: TDataSource;
 begin
   Result := FListLink.DataSource;
 end;
 
-procedure TDbLookupCombo.SetListSource(AValue: TDataSource);
+procedure TDBLookupCombo.SetListSource(AValue: TDataSource);
 begin
   if FListLink.DataSource = AValue then
     Exit;
@@ -144,7 +144,7 @@ begin
   RebuildList;
 end;
 
-procedure TDbLookupCombo.SetKeyField(const AValue: string);
+procedure TDBLookupCombo.SetKeyField(const AValue: string);
 begin
   if FKeyField <> AValue then
   begin
@@ -153,7 +153,7 @@ begin
   end;
 end;
 
-procedure TDbLookupCombo.SetListField(const AValue: string);
+procedure TDBLookupCombo.SetListField(const AValue: string);
 begin
   if FListField <> AValue then
   begin
@@ -162,20 +162,20 @@ begin
   end;
 end;
 
-procedure TDbLookupCombo.Loaded;
+procedure TDBLookupCombo.Loaded;
 begin
   inherited;
   RebuildList;
 end;
 
-procedure TDbLookupCombo.Notification(AComponent: TComponent; AOperation: TOperation);
+procedure TDBLookupCombo.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
   if (AOperation = opRemove) and (FListLink <> nil) and (AComponent = FListLink.DataSource) then
     FListLink.DataSource := nil;
 end;
 
-procedure TDbLookupCombo.RebuildList;
+procedure TDBLookupCombo.RebuildList;
 var
   LKey, LShow: TField;
 begin
@@ -232,7 +232,7 @@ begin
   end;
 end;
 
-function TDbLookupCombo.DisplayOf(const AKey: string): string;
+function TDBLookupCombo.DisplayOf(const AKey: string): string;
 begin
   Result := '';
   var LDataSet := FListLink.DataSet;
@@ -249,6 +249,6 @@ end;
 
 initialization
   { the form file finds them by name (the palette's Data Controls page) }
-  RegisterClasses([TDbLookupCombo]);
+  RegisterClasses([TDBLookupCombo]);
 
 end.

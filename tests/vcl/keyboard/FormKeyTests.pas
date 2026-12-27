@@ -375,7 +375,7 @@ end;
 procedure TFormKeyTests.Cancel_CommitsNothing;
 begin
   UseData;
-  var Field := TDbEdit.Create(Form);
+  var Field := TDBEdit.Create(Form);
   Place(Field, 0);
   Field.DataSource := FSource;
   Field.DataField := 'Name';
@@ -390,7 +390,7 @@ end;
 procedure TFormKeyTests.Ok_FieldHasTheText;
 begin
   UseData;
-  var Field := TDbEdit.Create(Form);
+  var Field := TDBEdit.Create(Form);
   Field.TrimMode := etrAll;
   Place(Field, 0);
   Field.DataSource := FSource;
@@ -409,7 +409,7 @@ end;
 procedure TFormKeyTests.Ok_FieldHasTheNumber;
 begin
   UseData;
-  var Field := TDbNumberEdit.Create(Form);
+  var Field := TDBNumberEdit.Create(Form);
   Field.MaxValue := '100';
   Field.RangeAction := raClamp;
   Place(Field, 0);
@@ -428,7 +428,7 @@ end;
 procedure TFormKeyTests.Ok_FieldHasTheMemo;
 begin
   UseData;
-  var Field := TDbMemo.Create(Form);
+  var Field := TDBMemo.Create(Form);
   Field.WantReturns := False;
   Place(Field, 0);
   Field.DataSource := FSource;
@@ -452,7 +452,7 @@ end;
 procedure TFormKeyTests.Ok_RefusedFieldIsNotSaved;
 begin
   UseData;
-  var Field := TDbEdit.Create(Form);
+  var Field := TDBEdit.Create(Form);
   Place(Field, 0);
   Field.DataSource := FSource;
   Field.DataField := 'Amount';

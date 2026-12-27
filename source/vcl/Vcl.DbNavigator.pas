@@ -4,7 +4,7 @@
 /// </summary>
 /// <remarks>
 ///   단추는 내비게이터가 소유한다(폼 소유가 아니다) — 폼 파일에는 내비게이터 하나만 저장되고, 보일 단추는
-///   <see cref="TDbNavigator.VisibleButtons"/> 로 고른다. 힌트는 언어 파일의 nav.* 키다.
+///   <see cref="TDBNavigator.VisibleButtons"/> 로 고른다. 힌트는 언어 파일의 nav.* 키다.
 /// </remarks>
 unit Vcl.DbNavigator;
 
@@ -77,7 +77,7 @@ type
     property OnClick: TNavClick read FOnClick write FOnClick;
   end;
 
-  TDbNavigator = class(TBaseNavigator)
+  TDBNavigator = class(TBaseNavigator)
   end;
 
 implementation
@@ -120,7 +120,7 @@ end;
 
 {$ENDREGION}
 
-{$REGION 'TDbNavigator'}
+{$REGION 'TDBNavigator'}
 
 constructor TBaseNavigator.Create(AOwner: TComponent);
 begin
@@ -324,6 +324,6 @@ end;
 {$ENDREGION}
 
 initialization
-  RegisterClasses([TDbNavigator]);
+  RegisterClasses([TDBNavigator]);
 
 end.

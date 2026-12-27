@@ -781,7 +781,7 @@ type
     function GetTables: TArray<TNavTableInfo>;
     /// <summary>지정한 테이블의 컬럼 이름, 타입, 키와 기본값 등 스키마 정보를 반환한다.</summary>
     /// <remarks>스키마를 적지 않은 이름은 접속한 사용자의 기본 스키마(SQL Server 는 그다음 dbo)의 테이블이다. SQL Server 와 ODBC 에서
-    /// 기본 스키마에는 없고 다른 여러 스키마에 있는 이름은 <c>EDatabaseError</c> 이다(<c>TDbProviderHelper.TableReference</c> 를 쓰면 가려진다). 테이블을 받는 다른 목록도 같다.</remarks>
+    /// 기본 스키마에는 없고 다른 여러 스키마에 있는 이름은 <c>EDatabaseError</c> 이다(<c>TDBProviderHelper.TableReference</c> 를 쓰면 가려진다). 테이블을 받는 다른 목록도 같다.</remarks>
     function GetColumns(const ATable: string): TArray<TNavColumnInfo>;
     /// <summary>지정한 테이블의 인덱스 이름, 구성 컬럼과 고유 여부를 반환한다.</summary>
     /// <remarks>컬럼은 키 컬럼만이다(INCLUDE 로 딸린 컬럼은 뺀다). SQL Server, PostgreSQL 과 MySQL 에서는 기본 키의 색인이 빠진다.</remarks>
@@ -1032,7 +1032,7 @@ type
   ///   인터페이스에 메서드를 추가하지 않고 호출자 측에서 필터링. TableType 비교는
   ///   case-insensitive.
   /// </summary>
-  TDbProviderHelper = class
+  TDBProviderHelper = class
   public
     /// <summary><c>GetTables</c> 가 준 테이블을 <c>GetColumns</c>, <c>GetIndexes</c> 같은 목록에 넘길 때 쓰는 이름.</summary>
     /// <returns>스키마가 있으면 <c>[스키마].[테이블]</c> 이다. 여러 스키마에 같은 이름이 있어도 그 테이블만 가리킨다.</returns>
@@ -1936,14 +1936,14 @@ begin
     LTrimmed.StartsWith('REVOKE ');
 end;
 
-class function TDbProviderHelper.TableReference(const ATable: TNavTableInfo): string;
+class function TDBProviderHelper.TableReference(const ATable: TNavTableInfo): string;
 begin
   Result := ATable.Name;
   if ATable.SchemaName <> '' then
     Result := '[' + ATable.SchemaName.Replace(']', ']]') + '].[' + ATable.Name.Replace(']', ']]') + ']';
 end;
 
-class function TDbProviderHelper.FilterTables(const AAll: TArray<TNavTableInfo>): TArray<TNavTableInfo>;
+class function TDBProviderHelper.FilterTables(const AAll: TArray<TNavTableInfo>): TArray<TNavTableInfo>;
 begin
   var LList := TList<TNavTableInfo>.Create;
   try
@@ -1956,7 +1956,7 @@ begin
   end;
 end;
 
-class function TDbProviderHelper.FilterViews(const AAll: TArray<TNavTableInfo>): TArray<TNavTableInfo>;
+class function TDBProviderHelper.FilterViews(const AAll: TArray<TNavTableInfo>): TArray<TNavTableInfo>;
 begin
   var LList := TList<TNavTableInfo>.Create;
   try
@@ -1970,7 +1970,7 @@ begin
   end;
 end;
 
-class function TDbProviderHelper.FilterMaterializedViews(const AAll: TArray<TNavTableInfo>): TArray<TNavTableInfo>;
+class function TDBProviderHelper.FilterMaterializedViews(const AAll: TArray<TNavTableInfo>): TArray<TNavTableInfo>;
 begin
   var LList := TList<TNavTableInfo>.Create;
   try
@@ -1985,7 +1985,7 @@ begin
   end;
 end;
 
-class function TDbProviderHelper.FilterPartitionedTables(const AAll: TArray<TNavTableInfo>): TArray<TNavTableInfo>;
+class function TDBProviderHelper.FilterPartitionedTables(const AAll: TArray<TNavTableInfo>): TArray<TNavTableInfo>;
 begin
   var LList := TList<TNavTableInfo>.Create;
   try

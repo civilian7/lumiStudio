@@ -122,7 +122,7 @@ type
     /// <summary>
     ///   풀에 대한 공유 참조를 등록하고 풀 인스턴스를 반환합니다(없으면 생성).
     ///   이미 참조 중이면 참조 카운트만 증가시키고 기존 풀을 반환합니다.
-    ///   TDbPool 같은 장기 소유 컴포넌트가 사용 — 마지막 <see cref="ReleasePoolRef"/>
+    ///   TDBPool 같은 장기 소유 컴포넌트가 사용 — 마지막 <see cref="ReleasePoolRef"/>
     ///   호출 시에만 실제로 풀이 파괴됩니다. AcquireLease/GetOrCreatePool 로 얻은
     ///   풀은 참조 카운트에 잡히지 않으므로(비대칭), 명시적 소유가 필요한 호출자만
     ///   AcquirePoolRef/ReleasePoolRef 쌍으로 사용하세요.

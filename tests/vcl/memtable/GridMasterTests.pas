@@ -22,7 +22,7 @@ uses
 {$ENDREGION}
 
 type
-  TGridAccess = class(TDbGrid);
+  TGridAccess = class(TDBGrid);
 
   TGridMasterTests = class(TTestCase)
   private

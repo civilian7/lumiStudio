@@ -113,7 +113,7 @@ type
     property Category: string read FCategory write SetCategory;
     /// <summary>표시·편집에 쓸 논리 타입.</summary>
     property ColumnType: TColumnType read FColumnType write FColumnType default ctText;
-    /// <summary>바인딩할 데이터셋 필드명(<c>TDbVerticalGrid</c> 전용).</summary>
+    /// <summary>바인딩할 데이터셋 필드명(<c>TDBVerticalGrid</c> 전용).</summary>
     property DataField: string read FDataField write FDataField;
     /// <summary>표시 형식(FormatFloat/FormatDateTime 패턴). 비어 있으면 원본 텍스트.</summary>
     property DisplayFormat: string read FDisplayFormat write FDisplayFormat;

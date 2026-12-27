@@ -32,8 +32,8 @@ type
 
 /// <summary>필드에 맞는 SC 입력 컨트롤 정보를 고른다.</summary>
 /// <remarks>
-///   문자열 → <c>TDbEdit</c>, 정수·실수·금액 → <c>TDbNumberEdit</c>, 날짜·시각 → <c>TDbDateTimePicker</c>,
-///   논리 → <c>TDbCheckBox</c>, 메모 → <c>TDbMemo</c>, 그림 → <c>TDbImage</c>. 그 밖은 <c>TDbEdit</c>.
+///   문자열 → <c>TDBEdit</c>, 정수·실수·금액 → <c>TDBNumberEdit</c>, 날짜·시각 → <c>TDBDateTimePicker</c>,
+///   논리 → <c>TDBCheckBox</c>, 메모 → <c>TDBMemo</c>, 그림 → <c>TDBImage</c>. 그 밖은 <c>TDBEdit</c>.
 ///   주의: 정수라도 자동 증가·키처럼 읽기 전용이면 편집상자로 둔다 — 번호에 쉼표가 붙지 않는다.
 /// </remarks>
 /// <param name="AField">필드.</param>
@@ -87,21 +87,21 @@ function FieldControlInfoForType(ADataType: TFieldType): TFieldControlInfo;
 begin
   case ADataType of
     ftBoolean:
-      Result := Info(TDbCheckBox, 160, 23, True);
+      Result := Info(TDBCheckBox, 160, 23, True);
     ftSmallint, ftInteger, ftWord, ftLargeint, ftShortint, ftByte, ftLongWord:
-      Result := Info(TDbNumberEdit, 120, 23);
+      Result := Info(TDBNumberEdit, 120, 23);
     { 주의: ftSingle·ftExtended 는 System.TypInfo 의 TFloatType 에도 있어 단위 이름으로 한정한다. }
     ftFloat, ftCurrency, ftBCD, ftFMTBcd, Data.DB.ftExtended, Data.DB.ftSingle:
-      Result := Info(TDbNumberEdit, 140, 23);
+      Result := Info(TDBNumberEdit, 140, 23);
     { (the platform's Data.DB has no ftTimeStampOffset) }
     ftDate, ftTime, ftDateTime, ftTimeStamp:
-      Result := Info(TDbDateTimePicker, 140, 23);
+      Result := Info(TDBDateTimePicker, 140, 23);
     ftMemo, ftWideMemo, ftFmtMemo:
-      Result := Info(TDbMemo, 320, 80);
+      Result := Info(TDBMemo, 320, 80);
     ftGraphic, ftBlob:
-      Result := Info(TDbImage, 160, 120);
+      Result := Info(TDBImage, 160, 120);
   else
-    Result := Info(TDbEdit, 200, 23);
+    Result := Info(TDBEdit, 200, 23);
   end;
 end;
 
@@ -118,11 +118,11 @@ begin
   if AReadOnly and
      (ADataType in [ftSmallint, ftInteger, ftWord, ftLargeint, ftShortint, ftByte, ftLongWord, ftAutoInc]) then
   begin
-    Result := Info(TDbEdit, 120, 23);
+    Result := Info(TDBEdit, 120, 23);
   end;
 
   { 문자열은 길이에 맞춰 폭을 정한다 — 두 글자짜리 코드에 200 픽셀은 화면을 낭비한다. }
-  if (Result.ControlClass = TDbEdit) and (ADataType in [ftString, ftWideString, ftFixedChar, ftFixedWideChar]) and
+  if (Result.ControlClass = TDBEdit) and (ADataType in [ftString, ftWideString, ftFixedChar, ftFixedWideChar]) and
      (ASize > 0) then
   begin
     var LWidth := ASize * 8 + 16;

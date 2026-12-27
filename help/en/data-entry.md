@@ -43,7 +43,7 @@ if not edtPrice.IsEmpty then             // an empty box is not a box with 0
 
 **The amount in words.** A label set as `ReadingLabel` shows the amount read in Korean; `ReadingHint` shows it as a hint.
 
-`TDbNumberEdit` is the same box bound to a field, on the **Data Controls** page. It takes the kind, the decimals and the range from the field; what is set on the box comes first. NULL is an empty box.
+`TDBNumberEdit` is the same box bound to a field, on the **Data Controls** page. It takes the kind, the decimals and the range from the field; what is set on the box comes first. NULL is an empty box.
 
 There are several boxes for numbers. Use `TNumberEdit` on a new screen.
 
@@ -272,7 +272,7 @@ dtpDue.Checked := False;                // no date: dtpDue.IsEmpty is True
 
 A click or Space turns the box on and off. While it is off the date is dimmed, and the keys, the wheel and the up/down buttons do not change it. Picking a day in the calendar, or setting the date in code, turns it on. `OnChange` comes for what the user changes, not for what code changes.
 
-In a `TDbDateTimePicker` a box that is off is NULL in the field. On a record with NULL the box is off and the fields show dashes.
+In a `TDBDateTimePicker` a box that is off is NULL in the field. On a record with NULL the box is off and the fields show dashes.
 
 With `DateMode` set to `dmUpDown`, up/down buttons take the place of the calendar button and step the selected field (year, month, day). A picker with `Kind` set to `dtkTime` has no calendar, so `DateMode` changes nothing there.
 
@@ -391,7 +391,7 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // the code sa
 - For a memory data set without a `TDatabase`, turn on `DataSet.RaiseOnDecimalLoss`. It goes by the `Size` of a `TBCDField` and a
   `TFMTBCDField`.
 - When a value typed in a box raises, the text stays, and the box gets the focus back with all of it selected.
-  In a cell of a `TDbGrid` the edit is cancelled and the cell shows the value it had.
+  In a cell of a `TDBGrid` the edit is cancelled and the cell shows the value it had.
 
 The column a parameter of `ExecSQL` ends in is not known. Only one with a scale is checked.
 

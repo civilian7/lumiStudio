@@ -1011,7 +1011,7 @@ begin
   end;
 end;
 
-{ the class in the form files' schema whatever its case (TDBEdit is TDbEdit); AName: as it is spelled there }
+{ the class in the form files' schema whatever its case (TDBEdit is TDBEdit); AName: as it is spelled there }
 function TMigrateRules.SchemaOf(const AClass: string; out AName: string): TJsonObject;
 begin
   AName := AClass;
@@ -2527,7 +2527,7 @@ begin
     FLines.Add(Pad(AIndent) + 'inherited ' + Name + ' {')
   else
     FLines.Add(Pad(AIndent) + Name + ': ' + Canonical + ' {');
-  FIsNumber := (Assigned(FAdapter) or not FOwn) and IsIn(FChain[High(FChain)], ['TNumberEdit', 'TDbNumberEdit']) and not IsIn(AObject.TypeName, ['TNumberEdit', 'TDbNumberEdit', 'TNumberBox']);
+  FIsNumber := (Assigned(FAdapter) or not FOwn) and IsIn(FChain[High(FChain)], ['TNumberEdit', 'TDBNumberEdit']) and not IsIn(AObject.TypeName, ['TNumberEdit', 'TDBNumberEdit', 'TNumberBox']);
   if AObject.Kind <> doInherited then
     AddDefaults(AObject);
   Normalize(AObject, Schema);

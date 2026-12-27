@@ -2,7 +2,7 @@
 ///   그리드를 <c>TDataSource</c> 에 붙이는 배선. 그리드 클래스에서 떼어 낸 것이다.
 /// </summary>
 /// <remarks>
-///   주의: <c>TDbGrid</c>(평면)와 <c>TDbBandGrid</c>(밴드)는 상속 계보가 갈라져 있어
+///   주의: <c>TDBGrid</c>(평면)와 <c>TDBBandGrid</c>(밴드)는 상속 계보가 갈라져 있어
 ///   — 각각 <c>TGrid</c>·<c>TBandGrid</c> 를 상속한다 — 단일 상속으로는 DB 배선을
 ///   나눠 가질 수 없다. 그래서 배선을 <b>가지고 있는 것</b>으로 둔다. 그리드는 얇은
 ///   껍데기가 되어 재정의 몇 개만 이쪽으로 넘긴다.
@@ -47,20 +47,20 @@ type
   end;
 
   /// <summary>data-aware 그리드 동작 옵션.</summary>
-  TDbGridOption = (
+  TDBGridOption = (
     dgEditing,        // 인셀 편집 허용
     dgConfirmDelete,  // 삭제 확인 대화상자
     dgCancelOnExit    // 빈 삽입행에서 이탈 시 자동 Cancel
   );
   /// <summary>셀 편집 허용, 레코드 삭제 확인, 빈 삽입행 이탈 시 자동 취소를 정하는 옵션 집합.</summary>
-  TDbGridOptions = set of TDbGridOption;
+  TDBGridOptions = set of TDBGridOption;
 
   /// <summary>그리드와 데이터셋을 잇는 배선 일체.</summary>
   TGridDataBinder = class
   strict private
     FGrid: TCustomGrid;
     FDataLink: TGridBinderDataLink;
-    FOptions: TDbGridOptions;
+    FOptions: TDBGridOptions;
     FAutoColumns: Boolean;
     /// 선택 행 → 데이터셋 이동 중인지(스크롤 알림이 되돌아와 무한 반복하는 것을 막는다)
     FSyncingRow: Boolean;
@@ -185,7 +185,7 @@ type
     /// <summary>바인딩할 TDataSource.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
     /// <summary>data-aware 동작 옵션.</summary>
-    property Options: TDbGridOptions read FOptions write FOptions;
+    property Options: TDBGridOptions read FOptions write FOptions;
   end;
 
 /// <summary>자동 생성 열의 폭(픽셀). 필드의 DisplayWidth 글자만큼이되, 정하지 않은 문자열 폭(필드 크기 그대로,

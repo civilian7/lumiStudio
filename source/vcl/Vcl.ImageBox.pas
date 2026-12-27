@@ -5,7 +5,7 @@
 /// </summary>
 /// <remarks>
 ///   과거엔 내부에 VCL TImage 를 두는 편법이었으나 ID2D1Bitmap 정식 렌더로 교체.
-///   원본 바이트(Data)를 보존하므로 DB 바인딩(TDbImage)·원본 저장이 그대로 동작한다.
+///   원본 바이트(Data)를 보존하므로 DB 바인딩(TDBImage)·원본 저장이 그대로 동작한다.
 /// </remarks>
 unit Vcl.ImageBox;
 
@@ -162,7 +162,7 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>모든 로드(불러오기/지우기/붙여넣기)가 거치는 지점. 파생(TDbImage)이 재정의해 DB 반영.</summary>
+    /// <summary>모든 로드(불러오기/지우기/붙여넣기)가 거치는 지점. 파생(TDBImage)이 재정의해 DB 반영.</summary>
     procedure SetImageData(const ABytes: TBytes); virtual;
 
     /// <summary>

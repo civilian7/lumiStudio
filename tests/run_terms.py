@@ -236,7 +236,7 @@ form MainForm: TMainForm {
     SQL = "select 낱말 from t"
     Filter = "낱말 = 1"
   }
-  Grid1: TDbGrid {
+  Grid1: TDBGrid {
     DataField = "낱말"
     Columns = [
       {

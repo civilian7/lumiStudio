@@ -812,15 +812,15 @@ const
       'TLottieButton'),
     (Kind: mkInput; Classes: 'TEdit TCustomEdit TMemo TCustomMemo TMaskEdit TCustomMaskEdit TSpinEdit TDateTimePicker ' +
       'TMonthCalendar TSearchBox TButtonEdit TPasswordEdit TSlider TStepper TRating TTagEdit TColorButton ' +
-      'TValueListEditor TTextEditor TCodeEditor TDbEdit TDbMemo TDbMaskEdit TDbButtonEdit TDbSpinEdit ' +
-      'TDbDateTimePicker TDbMonthCalendar TDbSlider TDbRating TDbColorButton TDBTextEditor'),
+      'TValueListEditor TTextEditor TCodeEditor TDBEdit TDBMemo TDBMaskEdit TDBButtonEdit TDBSpinEdit ' +
+      'TDBDateTimePicker TDBMonthCalendar TDBSlider TDBRating TDBColorButton TDBTextEditor'),
     (Kind: mkChoice; Classes: 'TComboBox TCustomComboBox TRadioGroup TCustomRadioGroup TRadioButtonGroup TCheckGroup ' +
-      'TSegmentedButton TDbComboBox TDbLookupCombo TDbComboEdit TDbRadioGroup TShellTreeComboBox'),
-    (Kind: mkCheck; Classes: 'TCheckBox TCustomCheckBox TRadioButton TSwitch TDbCheckBox TDbSwitch TDbRadioButton'),
+      'TSegmentedButton TDBComboBox TDBLookupCombo TDBComboEdit TDBRadioGroup TShellTreeComboBox'),
+    (Kind: mkCheck; Classes: 'TCheckBox TCustomCheckBox TRadioButton TSwitch TDBCheckBox TDBSwitch TDBRadioButton'),
     (Kind: mkGroup; Classes: 'TGroupBox TCustomGroupBox TPageTabSheet TTabSheet'),
-    (Kind: mkGrid; Classes: 'TGrid TCustomGrid TDbGrid TCustomDBGrid TPivotGrid'),
-    (Kind: mkList; Classes: 'TListView TCustomListView TTreeView TCustomTreeView TListBox TCustomListBox TDbListBox ' +
-      'TDbListView TDbTreeView TShellTreeView TShellListView'),
+    (Kind: mkGrid; Classes: 'TGrid TCustomGrid TDBGrid TCustomDBGrid TPivotGrid'),
+    (Kind: mkList; Classes: 'TListView TCustomListView TTreeView TCustomTreeView TListBox TCustomListBox TDBListBox ' +
+      'TDBListView TDBTreeView TShellTreeView TShellListView'),
     (Kind: mkPopup; Classes: 'TPopupMenu'),
     (Kind: mkAction; Classes: 'TAction TBasicAction TContainedAction TCustomAction'),
     (Kind: mkText; Classes: 'TLabel TCustomLabel TFieldHeading'),
@@ -831,9 +831,9 @@ const
     (Kind: ckMenuBar; Classes: 'TMenuBar'),
     (Kind: ckActionList; Classes: 'TActionList TCustomActionList'),
     (Kind: ckDecoration; Classes: 'TImage TImageBox TShape TBevel TDivider TProgressBar TStatusBar TCustomStatusBar ' +
-      'TEditorStatusBar TScrollBar TPaintBox TDbText TDbImage TBarcode TDbBarcode'),
+      'TEditorStatusBar TScrollBar TPaintBox TDBText TDBImage TBarcode TDBBarcode'),
     (Kind: ckNonVisual; Classes: 'TTimer TDataSource TImageList TDataSet TMemTable TQuery TTable TDatabase TMapper ' +
-      'TRestConnection TRestDataSet TPrintDialog TTaskDialog TDialog TFormScript TDbPivotLink TTrayIcon ' +
+      'TRestConnection TRestDataSet TPrintDialog TTaskDialog TDialog TFormScript TDBPivotLink TTrayIcon ' +
       'TTextEditorMacroRecorder THighlighterLibrary TField'));
 
 type

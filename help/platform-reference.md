@@ -3,7 +3,7 @@
 Data-centric business screens on Win64 (Windows 10+), PowerBuilder-style:
 a screen is a declarative form file plus business rules in code; data comes
 from REST services through data sets (`TRestDataSet`) shown by data-aware
-controls (`TDbGrid`).
+controls (`TDBGrid`).
 
 Everything runs from the command line, for people and AI agents alike.
 
@@ -555,7 +555,7 @@ database stay. `RedactConnectionString` takes a text that is one address whole,
 
 ## Command timeout
 
-`TDatabase.CommandTimeoutMs`, `TDbPool.CommandTimeoutMs` and
+`TDatabase.CommandTimeoutMs`, `TDBPool.CommandTimeoutMs` and
 `TConnectionPoolConfig.CommandTimeoutMs` end a statement the server does not
 answer in that many milliseconds; 0 is no limit. While a `TDatabase` is open the
 property reads the limit on the connection it holds, the pool's when the
@@ -940,7 +940,7 @@ with a callback for its own values. `Value` uses the values stored in the expres
   `TMyBatisRegistry.Instance.LoadFolder('sql')` loads it.
 
 - **One name for the platform.** `uses Lumi;` brings forms, controls,
-  styles, settings, the command line, `Data.DB` and `TDbGrid`: unit `Lumi` passes
+  styles, settings, the command line, `Data.DB` and `TDBGrid`: unit `Lumi` passes
   them on with `uses export` (MoonCompiler, unleashed mode). Its units keep
   their own names (`Vcl.Base.Forms.TForm`).
 - **Project-wide uses.** `.lumiproj` `"uses": ["Lumi"]` gives every unit of
@@ -1521,7 +1521,7 @@ its text with it. The open API has the same as `manual.*` commands.
 | `rtlwinx.fpl` | `System.Win.Registry`, `System.Win.RegistryExt`, `System.Win.ComObj`, `System.Win.StdVCL`, `Winapi.ActiveX`, `Winapi.ShlObj`, `System.Win.WinRT`, `System.Services`, `System.NetConnections`, `System.EventLog`, `System.FolderMonitor`, `System.ScheduledTasks`, `System.NetworkMonitor`, `System.DeviceMonitor`, `System.ProcessMonitor`, `System.PerfCounters`, `System.Wmi`, `System.SecurityStatus`, `System.Firewall`, `System.Startup`, `System.WindowsUpdates`, `System.Wifi`, `System.Shares`, `System.Bluetooth` | the Windows-only units over rtl's classes; `vcl` requires it |
 | `ui.fpl` | `Vcl.Base.Graphics` (`TCanvas`, colors), `Vcl.Base.Controls` (`TControl`, `TWinControl`), `Vcl.Base.Forms` (`TForm`, `TApplication`, `Application`), `Vcl.Base.StdCtrls` (`TLabel`, `TButton`, `TEdit`), `Vcl.Grid` (`TGrid`), `Vcl.FormFile` | windowless controls, one HWND per form, Direct2D + DirectWrite |
 | `dbrest.fpl` | `Data.Rest.Connection` (`TRestConnection`), `Data.Rest.DataSet` (`TRestDataSet`) | a data set over REST: open (async), edit, track changes, save the changed rows |
-| `dclvcl.fpl` (design time) | `Vcl.Reg` | registers the components for the IDE's palette: Standard (TLabel, TButton, TEdit), Data (TGrid, TDbGrid) |
+| `dclvcl.fpl` (design time) | `Vcl.Reg` | registers the components for the IDE's palette: Standard (TLabel, TButton, TEdit), Data (TGrid, TDBGrid) |
 
 Control properties may be read and written from any thread; painting and
 input run on the form's UI thread. Long work uses the language's
