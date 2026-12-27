@@ -93,6 +93,9 @@ type
     /// <param name="AKey">누를 키.</param>
     procedure PressKey(AKey: TCalcKey);
 
+    /// <summary>키를 본래 크기로 놓는 폭. 새로 만든 판의 폭이다.</summary>
+    function  PreferredWidth: Integer;
+
     /// <summary>글자 하나를 단추를 누른 것처럼 넣습니다. <c>=</c> 과 Enter 는 드롭다운을 확정합니다.</summary>
     /// <returns>계산기가 아는 글자면 True.</returns>
     /// <remarks>포커스가 입력 칸에 남아 있는 드롭다운이 친 글자를 넘길 때 씁니다.</remarks>
@@ -209,6 +212,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Types,
   System.Lang,
   Vcl.Themes;
 {$ENDREGION}
@@ -234,6 +238,13 @@ const
   );
 
 /// <summary>키의 화면 글자.</summary>
+type
+  { 판의 키 }
+  TCalculatorKey = class(TButton)
+  protected
+    function ContentPadding: TRect; override;
+  end;
+
 function KeyCaption(AKey: TCalcKey): string;
 begin
   case AKey of
@@ -292,6 +303,12 @@ begin
   ACanvas.DrawRect(ClientRect, Theme('border.focus'), 1.0, Sc(1.5));
 end;
 
+function TCalculatorKey.ContentPadding: TRect;
+begin
+  { 글자 하나둘이 좁은 키를 채운다. 대화상자 단추의 여백을 두면 CE 가 들어가지 않는다. }
+  Result := TRect.Empty;
+end;
+
 constructor TCalculator.Create(AOwner: TComponent);
 begin
   inherited;
@@ -301,7 +318,7 @@ begin
   { 키보드를 받아야 한다 — 드롭다운으로 열렸을 때 손이 자판에 있다. }
   TabStop := True;
 
-  Width := ScaleValue(PAD * 2 + KEY_COLS * KEY_W + (KEY_COLS - 1) * KEY_GAP);
+  Width := PreferredWidth;
   Height := DropdownPreferredHeight;
 end;
 
@@ -317,7 +334,7 @@ end;
 
 function TCalculator.AddKey(const ACaption: string; AKey: TCalcKey): TButton;
 begin
-  Result := TButton.Create(Self);
+  Result := TCalculatorKey.Create(Self);
   Result.Parent := Self;              { 주의: Parent 먼저 — 핸들이 있어야 배치가 선다 }
   Result.Caption := ACaption;
   Result.Tag := Ord(AKey);
@@ -376,6 +393,11 @@ begin
   begin
     FOnValueChanged(Self);
   end;
+end;
+
+function TCalculator.PreferredWidth: Integer;
+begin
+  Result := ScaleValue(PAD * 2 + KEY_COLS * KEY_W + (KEY_COLS - 1) * KEY_GAP);
 end;
 
 function TCalculator.DropdownPreferredHeight: Integer;

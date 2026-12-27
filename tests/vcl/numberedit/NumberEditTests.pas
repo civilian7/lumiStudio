@@ -1,4 +1,4 @@
-{ TNumberEdit: what typing, pasting, stepping and leaving do to the text, the caret and the value. The field's own edit,
+﻿{ TNumberEdit: what typing, pasting, stepping and leaving do to the text, the caret and the value. The field's own edit,
   TDbNumberEdit, beside the types of field it takes its rules from. }
 unit NumberEditTests;
 
@@ -10,10 +10,12 @@ uses
   System.Classes,
   System.Decimals,
   System.Hangul,
+  System.Math,
   System.UITypes,
   System.Variants,
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.D2D1,
   Data.DB,
   Data.FmtBcd,
   Data.MemoryDataSet,
@@ -21,8 +23,12 @@ uses
   testregistry,
   TestChk,
   OwnDesktop,
+  Vcl.Graphics,
   Vcl.WinControls,
   Vcl.Controls,
+  Vcl.Buttons,
+  Vcl.Calculator,
+  Vcl.Direct2D,
   Vcl.Forms,
   Vcl.Edit,
   Vcl.Labels,
@@ -116,6 +122,7 @@ type
     procedure Calculator_TakesAndGives;
     procedure Calculator_WithoutItsButton;
     procedure Calculator_InAWindowOfItsOwn;
+    procedure Calculator_KeysShowAllOfTheirCaption;
     procedure Shown_WhenLeft;
     procedure Empty_IsNotZero;
     procedure Form_KeepsTheValue;
@@ -159,7 +166,7 @@ const
     'Typing_DeletesOverACommaAndAPoint,Typing_DecimalPlaces,Typing_TheSign,Typing_OverASelection,Typing_Units,' +
     'Typing_FullWidth,Typing_UndoAndRedo,Locale_German,Locale_French,Locale_ChangedWhileShown,Paste_WhatIsANumber,' +
     'Paste_WhatIsNotOne,Paste_RoundsAsAsked,Paste_InTheMiddle,Copy_WithoutSeparators,Leaving_PadsWithoutAChange,' +
-    'Range_ShownAsAnError,Range_Clamped,Range_ZeroIsALimit,Steps,Steps_ArrowsOnlyWithTheButtons,Steps_FromEmpty,Calculator_TakesAndGives,Calculator_WithoutItsButton,Calculator_InAWindowOfItsOwn,Shown_WhenLeft,' +
+    'Range_ShownAsAnError,Range_Clamped,Range_ZeroIsALimit,Steps,Steps_ArrowsOnlyWithTheButtons,Steps_FromEmpty,Calculator_TakesAndGives,Calculator_WithoutItsButton,Calculator_InAWindowOfItsOwn,Calculator_KeysShowAllOfTheirCaption,Shown_WhenLeft,' +
     'Expression_EnterMakesItTheValue,Expression_ExactAndRounded,Expression_ValueWaitsForTheEnd,Expression_WrongOneStays,' +
     'Expression_LeavingAndEsc,Expression_StartsOnlyAFreshEntry,Expression_EditingItsText,Expression_Locale,' +
     'Expression_RangeSignAndSize,Expression_PasteAndCopy,Expression_UndoAndRedo,Expression_StepsAndCalculator,' +
@@ -805,6 +812,101 @@ begin
   FEdit.SetRange(10, 100);
   Chk.AreEqual('10', First(VK_UP));
   Chk.AreEqual('10', First(VK_DOWN));
+end;
+
+type
+  TKeyAccess = class(TButton);
+
+procedure TNumberEditTests.Calculator_KeysShowAllOfTheirCaption;
+var
+  Key: TKeyAccess;
+
+  { how much ink the caption is and how wide, the key drawn at a scale of APercent }
+  procedure Measure(APercent: Integer; out AInk, AWide: Integer);
+  begin
+    var Wide := MulDiv(Key.Width, APercent, 100);
+    var High := MulDiv(Key.Height, APercent, 100);
+    var Shot := TBitmap.Create;
+    var Frame := TD2DCanvas.Create;
+    try
+      Shot.PixelFormat := pf32bit;
+      Shot.SetSize(Wide, High);
+      Chk.IsTrue(Frame.BeginDraw(Shot.Canvas.Handle, Rect(0, 0, Wide, High)), 'a bitmap to draw on');
+      { as the form lets a control draw into its frame }
+      var Scale := TD2D1Matrix3x2F.Scale(APercent / 100, APercent / 100);
+      Frame.SetTransform(Scale);
+      Key.D2D.AttachSharedFrame(Frame.RenderTarget, Scale);
+      Chk.IsTrue(Key.D2D.BeginDraw, 'the key draws');
+      Key.DoPaintD2D(Key.D2D);
+      Key.D2D.EndDraw;
+      Key.D2D.DetachSharedFrame;
+      Frame.EndDraw;
+      AInk := 0;
+      var First := Wide;
+      var Last := -1;
+      { without the border }
+      var Ground := Shot.Canvas.Pixels[5, 5];
+      for var X := 4 to Wide - 5 do
+        for var Y := 4 to High - 5 do
+        begin
+          var Difference := Abs(GetGValue(Shot.Canvas.Pixels[X, Y]) - GetGValue(Ground));
+          Inc(AInk, Difference);
+          if Difference > 40 then
+          begin
+            First := Min(First, X);
+            Last := X;
+          end;
+        end;
+      AWide := Last - First + 1;
+    finally
+      Frame.Free;
+      Shot.Free;
+    end;
+  end;
+
+begin
+  var Calculator := TCalculator.Create(FHost);
+  Calculator.Parent := FHost;
+  FHost.ClientHeight := 400;
+  Application.ProcessMessages;
+  FHost.Update;
+  var Seen := 0;
+  for var I := 0 to Calculator.ControlCount - 1 do
+    if Calculator.Controls[I] is TButton then
+    begin
+      Key := TKeyAccess(Calculator.Controls[I]);
+      Chk.IsTrue(Assigned(Key.D2D), 'drawn once');
+      for var Percent in [100, 125, 150] do
+      begin
+        var Ink, Wide, RoomyInk, RoomyWide: Integer;
+        Measure(Percent, Ink, Wide);
+        Key.Width := Key.Width + 40;
+        Measure(Percent, RoomyInk, RoomyWide);
+        Key.Width := Key.Width - 40;
+        Chk.IsTrue(RoomyInk > 0, Format('%s at %d%%: something is drawn', [Key.Caption, Integer(Percent)]));
+        Chk.IsTrue((Abs(Wide - RoomyWide) <= 1) and (Abs(Ink - RoomyInk) * 10 <= RoomyInk),
+          Format('%s at %d%%: %d wide, ink %d; with more room %d, %d', [Key.Caption, Integer(Percent), Wide, Ink, RoomyWide,
+          RoomyInk]));
+      end;
+      Inc(Seen);
+    end;
+  Chk.AreEqual(20, Seen);
+
+  { opened from the field: the same pad each time }
+  var Widths := '';
+  for var I := 1 to 2 do
+  begin
+    TThread.ForceQueue(nil,
+      procedure
+      begin
+        for var J := 0 to FEdit.ComponentCount - 1 do
+          if FEdit.Components[J] is TCalculator then
+            Widths := Widths + IntToStr(TCalculator(FEdit.Components[J]).Width) + ';';
+        Press(VK_ESCAPE);
+      end);
+    Press(VK_F4);
+  end;
+  Chk.AreEqual(Format('%0:d;%0:d;', [Calculator.Width]), Widths);
 end;
 
 procedure TNumberEditTests.Calculator_WithoutItsButton;

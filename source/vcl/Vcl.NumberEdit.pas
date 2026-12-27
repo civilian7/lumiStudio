@@ -2850,8 +2850,7 @@ begin
   var LAlive := FAlive;
   var LPopup := TPopupControl.CreatePopup(nil);
   try
-    { 판의 기본 폭에서는 CE 가 잘린다. 키는 판의 폭을 나눠 갖는다. }
-    LPopup.Width := FCalculator.Width * 5 div 4;
+    LPopup.Width := FCalculator.PreferredWidth;
     LPopup.Height := LContent.DropdownPreferredHeight;
     FCalculator.Parent := LPopup;
     FCalculator.Align := alClient;

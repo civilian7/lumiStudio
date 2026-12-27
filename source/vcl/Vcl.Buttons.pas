@@ -330,6 +330,10 @@ type
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
+    /// <summary>글과 테두리 사이의 여백(픽셀). 기본은 <see cref="Size"/> 의 값이다.</summary>
+    /// <remarks>스타일시트의 <c>padding</c> 이 있으면 그것이 앞선다. 그리는 쪽과 재는 쪽(<see cref="PreferredWidth"/>)이
+    ///   함께 쓴다.</remarks>
+    function  ContentPadding: TRect; virtual;
     /// <summary>
     ///   연결된 액션의 <c>ImageIndex</c> 를 이 버튼으로 옮깁니다.
     /// </summary>
@@ -5278,10 +5282,18 @@ begin
     Caption := SLang(FLangKey);
 end;
 
-function TCustomButton.PreferredWidth: Integer;
+function TCustomButton.ContentPadding: TRect;
 begin
   var LM := ButtonMetrics(Size);
   var LPadH := MulDiv(LM.PadH, FCurrentPPI, 96);
+  var LPadV := MulDiv(LM.PadV, FCurrentPPI, 96);
+  Result := Rect(LPadH, LPadV, LPadH, LPadV);
+end;
+
+function TCustomButton.PreferredWidth: Integer;
+begin
+  var LM := ButtonMetrics(Size);
+  var LPad := ContentPadding;
 
   { 주의: 자기 D2D 는 <b>화면에 붙기 전에는 없다</b>. 그때 현재 Width 로 물러나면 "폭을 물어봤는데
     지금 폭을 그대로 돌려주는" 셈이라 아무것도 고쳐지지 않는다 — 실제로 그렇게 조용히
@@ -5305,7 +5317,7 @@ begin
     Result := MeasureButtonContentWidth(LCanvas, FDisplay, FIconName, FCaption,
       MulDiv(LM.IconSize, FCurrentPPI, 96),
       MulDiv(LM.Gap, FCurrentPPI, 96),
-      Rect(PickInt(MulDiv(LStyle.PadLeft, FCurrentPPI, 96), LPadH), 0, PickInt(MulDiv(LStyle.PadRight, FCurrentPPI, 96), LPadH), 0),
+      Rect(PickInt(MulDiv(LStyle.PadLeft, FCurrentPPI, 96), LPad.Left), 0, PickInt(MulDiv(LStyle.PadRight, FCurrentPPI, 96), LPad.Right), 0),
       PickStr(LStyle.FontName, Font.Name), PickInt(LStyle.FontSize, Font.Size),
       LStyle.FontStyleSet and (fsBold in LStyle.FontStyle));
 
@@ -5615,9 +5627,7 @@ begin
   begin
     var LIconSz := MulDiv(LM.IconSize, FCurrentPPI, 96);
     var LGap := MulDiv(LM.Gap, FCurrentPPI, 96);
-    var LPadH := MulDiv(LM.PadH, FCurrentPPI, 96);
-    var LPadV := MulDiv(LM.PadV, FCurrentPPI, 96);
-    var LPad := Rect(LPadH, LPadV, LPadH, LPadV);
+    var LPad := ContentPadding;
     { 스타일시트의 padding(미지정인 쪽은 크기 프리셋의 값) }
     if LStyle.PadLeft >= 0 then LPad.Left := MulDiv(LStyle.PadLeft, FCurrentPPI, 96);
     if LStyle.PadTop >= 0 then LPad.Top := MulDiv(LStyle.PadTop, FCurrentPPI, 96);
