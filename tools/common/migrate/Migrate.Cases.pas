@@ -10,7 +10,7 @@ implementation
 uses
   Migrate.Objects.Menu, Migrate.Objects.ToolBar,
   Migrate.Source.MenuItem, Migrate.Source.ProgramBody, Migrate.Source.WinControl, Migrate.Source.OldDirectives,
-  Migrate.Source.StyleHook, Migrate.Source.MdiClient, Migrate.Source.BevelKind, Migrate.Source.DelphiSpelling;
+  Migrate.Source.StyleHook, Migrate.Source.MdiClient, Migrate.Source.BevelKind, Migrate.Source.VclStyles, Migrate.Source.DelphiSpelling;
 {$ENDREGION}
 
 end.

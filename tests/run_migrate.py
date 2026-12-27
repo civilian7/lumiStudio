@@ -882,6 +882,25 @@ def shared_name_checks():
         check(subprocess.run([next((WORK / 'shared-names-out').rglob('Names.exe'))], timeout=30).returncode == 42, 'names two units have: the values are the ones Delphi means')
 
 
+# the user chooses a VCL style: a theme here
+@side_by_side
+def vcl_styles_checks():
+    code, result = lumi('migrate', source('styles', {
+        'Skins.dpr': "program Skins; uses Forms, Vcl.Themes, Vcl.Styles, Main in 'Main.pas' {MainForm}; begin Application.Initialize; TStyleManager.TrySetStyle('Carbon'); Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm', '  object Choice: TComboBox\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 21\n  end\n'),
+        'Main.pas': 'unit Main;\ninterface\nuses Classes, SysUtils, Controls, Forms, StdCtrls, Vcl.Themes;\ntype\n  TMainForm = class(TForm)\n    Choice: TComboBox;\n  public\n    function Value: Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
+                    "function TMainForm.Value: Integer;\nvar\n  I: Integer;\n  Name: string;\nbegin\n  Result := 1;\n  for I := 0 to Length(TStyleManager.StyleNames) - 1 do\n    Choice.Items.Add(TStyleManager.StyleNames[I]);\n"
+                    "  for Name in TStyleManager.StyleNames do\n    if Choice.Items.IndexOf(Name) < 0 then\n      Exit;\n  TStyleManager.SetStyle('Windows10 Dark');\n  TStyleManager.SetStyle(Choice.Items[0]);\n  if TStyleManager.ActiveStyle.Name <> Choice.Items[0] then\n    Exit;\n"
+                    '  TStyleManager.TrySetStyle(Choice.Items[Choice.Items.Count - 1]);\n  if (Choice.Items.Count > 1) and (TStyleManager.ActiveStyle.Name = Choice.Items[Choice.Items.Count - 1]) then\n    Result := 42;\nend;\nend.\n'}),
+        '--adapters', f'--out={WORK / "styles-out"}')
+    text = (WORK / 'styles-out/Main.pas').read_text('utf-8-sig')
+    check('TStyleManager.SetStyle' in str(subjects(result, 'check')) and "{ migrate: TStyleManager.SetStyle('Windows10 Dark') }" in text, 'VCL styles: one of Delphi\'s by name is out', (result, text))
+    code, result = lumi('build', WORK / 'styles-out')
+    check(code == 0, 'VCL styles: the project builds', (result['diagnostics'], text))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'styles-out').rglob('Skins.exe'))], timeout=30).returncode == 42, 'VCL styles: the themes are there to choose from')
+
+
 # an MDI main form: what the code asked Windows about the window of the children, the children, a combo box drawn by hand
 @side_by_side
 def mdi_checks():
