@@ -713,6 +713,8 @@ type
     FAggregatesActive: Boolean;                // True 면 RebuildView/편집 커밋마다 RecalcAggregates 자동 실행
     FFieldTotals: TAggregates;                 // TAggregateField 마다 하나 — Aggregates 에는 나타나지 않는다
     FFieldTotalsStale: Boolean;                // TAggregateField 가 붙거나 바뀌었다
+    FInternalCalcCount: Integer;               // FSchema 끝에 선 fkInternalCalc 열의 수 — 저장되지만 서버로 가지 않는다
+    FMovedTo: TArray<Integer>;                 // 그 열을 끝으로 옮겼으면 처음 자리 → 지금 자리(nil = 그대로)
     FTotalsStale: Boolean;                     // 세던 중에 예외가 났다 — 읽을 때 다시 센다
     FRowChanging: Boolean;                     // BeginRowChange 와 EndRowChange 사이
     FTotalsCounted: Int64;                     // 처음부터 다시 센 횟수
@@ -766,6 +768,17 @@ type
     function  VisiblePlaceOf(ARawRowIdx: Integer): Integer;
     // 넣거나 고친 행 하나를 보기의 제자리에 둔다(AOldPlace 는 있던 자리, 새 행이면 -1)
     procedure PlaceRow(ARawRowIdx, AOldPlace: Integer);
+    { fkInternalCalc 필드의 열을 FSchema 끝에 둔다 — 없으면 만들고, 가운데 있으면 옮긴다. 바꾸었으면 True }
+    function  PlaceInternalCalcFields: Boolean;
+    procedure FieldDefsOfSchema;
+    { 이 행들의 fkInternalCalc 필드를 OnCalcFields(State = dsInternalCalc)로 셈한다. 변경으로 세지 않는다 }
+    procedure CalcInternalRows(AFirst, ALast: Integer; AOnlyBlank: Boolean);
+    { 고치거나 받은 행 하나 — 닫혀 있으면 비워 두어 열 때 셈하게 한다 }
+    procedure RecalcInternalRow(ARawRowIdx: Integer);
+    { 편집 중인 행 — 바뀐 필드를 알리지 않는다 }
+    procedure CalcInternalOfEdit;
+    procedure StoreInternalCalc(AFieldIdx: Integer; const AValue: Variant);
+    function  SchemaOfField(AField: TField): TMemoryFieldDef;
     // 계산 필드를 읽고 쓸 버퍼 — 계산 중이면 계산 중인 행, 필터 평가 중이면 그 행, 그 밖에는 현재 행
     function  CalcFieldBuffer: TRecBuf;
     { 유일 인덱스 — 정의와 값은 데이터를 가진 원본의 것이다. 클론으로 고쳐도 원본의 인덱스가 막는다 }
@@ -841,9 +854,9 @@ type
     procedure SortRows(ARows: TList<Integer>);
     procedure WriteSnapshot(AStream: TStream; AIncludeDelta: Boolean; ARows: TSaveRows);
     // 값을 넣지 않은 필드(CFlagUnset). APlaces: 쓴 자리와 행
-    procedure WriteUnset(AStream: TStream; const APlaces: TArray<TPair<Integer, Integer>>);
+    procedure WriteUnset(AStream: TStream; const APlaces: TArray<TPair<Integer, Integer>>; AFieldCount: Integer);
     procedure ReadUnset(AStream: TStream);
-    procedure WriteHeader(AStream: TStream; AFlags: Byte);
+    procedure WriteHeader(AStream: TStream; AFlags: Byte; AFieldCount: Integer);
     procedure WriteDelta(AStream: TStream);
     { 나쁜 크기에 메모리를 다 쓰지 않게 — 스트림에 남은 것보다 크면 예외 }
     function  ReadBytes(AStream: TStream): TBytes;
@@ -1028,13 +1041,19 @@ type
     procedure FreeRecordBuffer(var Buffer: TRecordBuffer); override;
     procedure InternalInitRecord(Buffer: TRecBuf); override;
     procedure InternalInitRecord(Buffer: TRecordBuffer); override;
-    // calc(Calculated/Lookup/InternalCalc) 필드 영역 초기화. TRecBuf 오버로드가 실제 로직을
+    // calc(Calculated/Lookup) 필드 영역 초기화. TRecBuf 오버로드가 실제 로직을
     //   담당하고, 레거시 TRecordBuffer 오버로드는 그리로 위임한다(FireDAC 참조 패턴과 동일 —
     //   TDataSet.CalculateFields 내부의 ClearCalcFields(CalcBuffer) 호출은 CalcBuffer 프로퍼티가
     //   TRecBuf 타입이라 TRecBuf 오버로드로 직결되지만, Insert/Append 의 InitRecord 체인은
     //   TRecordBuffer 오버로드를 거치므로 두 오버로드 모두 재정의해야 두 경로 모두 정확하다).
     procedure ClearCalcFields(Buffer: TRecBuf); override;
     procedure ClearCalcFields(Buffer: TRecordBuffer); override;
+    { 편집 중인 행의 fkInternalCalc 필드를 다시 셈하고 바뀐 것을 알린다 }
+    procedure RefreshInternalCalcFields(Buffer: TRecordBuffer); override;
+    { 서버로 갈 수 있는 열의 수 — fkInternalCalc 필드의 열은 그 뒤에 있다. 변경(델타)에는 이만큼만 든다 }
+    function  SentFieldCount: Integer;
+    { 필드 구성에서 처음 APlace 번째이던 열의 지금 자리 }
+    function  LoadedFieldIndex(APlace: Integer): Integer;
     function  GetRecord(Buffer: TRecBuf; GetMode: TGetMode; DoCheck: Boolean): TGetResult; override;
     function  GetRecordSize: Word; override;
     function  GetRecordCount: Integer; override;
@@ -1167,7 +1186,7 @@ type
     ///   (델타가 아니다). <c>Active</c> 상태면 <c>Resync([])</c> 로 화면 표시를 갱신한다.
     /// </summary>
     /// <param name="ARawRowIdx">교체할 행의 raw 인덱스.</param>
-    /// <param name="AValues">새 행 값. 길이가 현재 스키마 필드 수와 같아야 한다.</param>
+    /// <param name="AValues">새 행 값. 길이가 현재 스키마 필드 수나 <see cref="SentFieldCount"/> 와 같아야 한다.</param>
     /// <exception cref="EDatabaseError">
     ///   <c>ARawRowIdx</c> 가 범위를 벗어나거나 <c>AValues</c> 의 길이가 스키마 필드 수와 다르면 발생.
     /// </exception>
@@ -1224,7 +1243,7 @@ type
     //   — Delphi 는 strict private 를 그 클래스의 메서드로만 한정하지만 protected/private 는
     //   같은 유닛 전체에서 접근 가능하다.
     procedure BuildJsonDatasetBody(ARoot: TJsonObject; ARows: TSaveRows = srAll);
-    procedure WriteJsonSchema(ARoot: TJsonObject);
+    procedure WriteJsonSchema(ARoot: TJsonObject; AFieldCount: Integer);
     // {"schema":[...],"changes":[...]} — 바뀐 행만
     procedure BuildJsonDelta(ARoot: TJsonObject);
     procedure ReadJsonChanges(AChanges: TJsonArray);
@@ -7186,6 +7205,8 @@ begin
   LockData;
   try
     Clear;
+    FInternalCalcCount := 0;
+    FMovedTo := nil;
     SetLength(FSchema, Length(ADefs));
     for var I := 0 to High(ADefs) do
     begin
@@ -7225,10 +7246,330 @@ begin
       Continue;
     end;
 
-    var LSize := if (LField is TStringField) or (LField is TBinaryField) or (LField is TBCDField) or (LField is TFMTBCDField) then LField.Size else 0;
-    Result := Result + [TMemoryFieldDef.Make(LField.FieldName, LField.DataType, LSize)];
+    Result := Result + [SchemaOfField(LField)];
   end;
 end;
+
+function TCustomMemoryDataSet.SchemaOfField(AField: TField): TMemoryFieldDef;
+begin
+  var LSize := if (AField is TStringField) or (AField is TBinaryField) or (AField is TBCDField) or (AField is TFMTBCDField) then AField.Size else 0;
+  Result := TMemoryFieldDef.Make(AField.FieldName, AField.DataType, LSize);
+end;
+
+{$REGION '저장하는 계산 필드(fkInternalCalc)'}
+function TCustomMemoryDataSet.SentFieldCount: Integer;
+begin
+  Result := Length(FSchema) - FInternalCalcCount;
+end;
+
+function TCustomMemoryDataSet.LoadedFieldIndex(APlace: Integer): Integer;
+begin
+  Result := if APlace <= High(FMovedTo) then FMovedTo[APlace] else APlace;
+end;
+
+function TCustomMemoryDataSet.PlaceInternalCalcFields: Boolean;
+begin
+  Result := False;
+  if not FOwnsData then
+  begin
+    FInternalCalcCount := if FMaster <> nil then FMaster.FInternalCalcCount else 0;
+    Exit;
+  end;
+
+  FInternalCalcCount := 0;
+  if Length(FSchema) = 0 then
+  begin
+    Exit;
+  end;
+
+  // 있는 열은 지금 차례대로, 없는 열은 그 뒤에
+  var LIsCalc: TArray<Boolean> := nil;
+  SetLength(LIsCalc, Length(FSchema));
+  var LTypes := Copy(FSchema);
+  var LStoredCount := 0;
+  var LMoved := False;
+  var LNew: TArray<TMemoryFieldDef> := nil;
+  for var I := 0 to Fields.Count - 1 do
+  begin
+    var LField := Fields[I];
+    if (LField.FieldKind <> fkInternalCalc) or (LField.FieldName = '') then
+    begin
+      Continue;
+    end;
+
+    var LPlace := FindFieldIndex(LField.FieldName);
+    if LPlace >= 0 then
+    begin
+      LIsCalc[LPlace] := True;
+      Inc(LStoredCount);
+
+      // 서버가 준 열의 타입이 필드와 다르면 값은 버리고 필드의 타입으로 — 처리기가 다시 셈한다
+      if Assigned(OnCalcFields) and (SchemaTypeClass(FSchema[LPlace].DataType) <> SchemaTypeClass(LField.DataType)) then
+      begin
+        LTypes[LPlace] := SchemaOfField(LField);
+        LMoved := True;
+      end;
+      Continue;
+    end;
+
+    if SchemaTypeClass(LField.DataType) = tcUnsupported then
+    begin
+      raise EDatabaseError.Create(SRes(@SUnsupportedFieldTypeForField, [LField.FieldName]));
+    end;
+
+    LNew := LNew + [SchemaOfField(LField)];
+  end;
+
+  if (LStoredCount = 0) and (LNew = nil) then
+  begin
+    Exit;
+  end;
+
+  var LFrom: TArray<Integer> := nil;   // 새 자리 → 옛 자리
+  for var LCalcTurn in [False, True] do
+  begin
+    for var I := 0 to High(FSchema) do
+    begin
+      if LIsCalc[I] = LCalcTurn then
+      begin
+        LFrom := LFrom + [I];
+      end;
+    end;
+  end;
+
+  for var I := 0 to High(LFrom) do
+  begin
+    LMoved := LMoved or (LFrom[I] <> I);
+  end;
+
+  if not LMoved and (LNew = nil) then
+  begin
+    FInternalCalcCount := LStoredCount;
+    Exit;
+  end;
+
+  if FClones.Count > 0 then
+  begin
+    raise EDatabaseError.Create(SRes(@SCloneExistsStructureChangeBlockedAddField));
+  end;
+
+  Result := True;
+  var LTo: TArray<Integer> := nil;
+  SetLength(LTo, Length(FSchema));
+  var LSchema: TArray<TMemoryFieldDef> := nil;
+  for var I := 0 to High(LFrom) do
+  begin
+    LTo[LFrom[I]] := I;
+    LSchema := LSchema + [LTypes[LFrom[I]]];
+  end;
+
+  var LOldSchema := FSchema;
+  FSchema := LSchema + LNew;
+  FInternalCalcCount := LStoredCount + Length(LNew);
+  if LMoved then
+  begin
+    FMovedTo := LTo;
+  end;
+
+  FStore.Rebuild(FSchema);   // 열은 이름으로 옮겨진다
+
+  // 저장소 밖에 있는 행들 — 원래 행, 저널
+  var LRowOf: TFunc<TMemoryRow, TMemoryRow> :=
+    function(ARow: TMemoryRow): TMemoryRow
+    begin
+      Result := nil;
+      if ARow = nil then
+      begin
+        Exit;
+      end;
+
+      Result := MakeDefaultRow;
+      for var F := 0 to High(LFrom) do
+      begin
+        if (LFrom[F] <= High(ARow)) and
+           (SchemaTypeClass(FSchema[F].DataType) = SchemaTypeClass(LOldSchema[LFrom[F]].DataType)) then
+        begin
+          Result[F] := ARow[LFrom[F]];
+        end;
+      end;
+    end;
+
+  var LUnsetOf: TFunc<TArray<Boolean>, TArray<Boolean>> :=
+    function(AUnset: TArray<Boolean>): TArray<Boolean>
+    begin
+      Result := nil;
+      if AUnset = nil then
+      begin
+        Exit;
+      end;
+
+      SetLength(Result, Length(FSchema));
+      for var F := 0 to High(LFrom) do
+      begin
+        Result[F] := (LFrom[F] <= High(AUnset)) and AUnset[LFrom[F]];
+      end;
+    end;
+
+  for var LRow in FOriginal.Keys.ToArray do
+  begin
+    FOriginal[LRow] := LRowOf(FOriginal[LRow]);
+  end;
+
+  for var LRow in FUnset.Keys.ToArray do
+  begin
+    FUnset[LRow] := LUnsetOf(FUnset[LRow]);
+  end;
+
+  for var I := 0 to FJournal.Count - 1 do
+  begin
+    var LEntry := FJournal[I];
+    LEntry.BeforeValues := LRowOf(LEntry.BeforeValues);
+    LEntry.BeforeUnset := LUnsetOf(LEntry.BeforeUnset);
+    FJournal[I] := LEntry;
+  end;
+
+  FSortKeys := Copy(FSortKeys);
+  for var I := 0 to High(FSortKeys) do
+  begin
+    FSortKeys[I].FieldIdx := LTo[FSortKeys[I].FieldIdx];
+  end;
+
+  for var I := 0 to High(FMasterFieldIdx) do
+  begin
+    FMasterFieldIdx[I] := LTo[FMasterFieldIdx[I]];
+  end;
+
+  FUniqueSignature := '';
+  ForgetKeys;
+end;
+
+procedure TCustomMemoryDataSet.StoreInternalCalc(AFieldIdx: Integer; const AValue: Variant);
+begin
+  // 보통 필드에 쓰는 것은 버린다 — OnCalcFields 는 계산 필드만 채운다
+  if AFieldIdx < SentFieldCount then
+  begin
+    Exit;
+  end;
+
+  if FEditActive and (Pointer(CalcBuffer) = Pointer(ActiveBuffer)) then
+  begin
+    if AFieldIdx <= High(FEditRow) then
+    begin
+      FEditRow[AFieldIdx] := AValue;
+    end;
+
+    Exit;
+  end;
+
+  var LRawIdx := PRecBufLayout(Pointer(CalcBuffer)).RawRowIdx;
+  if (LRawIdx >= 0) and (LRawIdx < FStore.RowCount) and
+     not SameCell(AFieldIdx, FStore.GetCellVariant(LRawIdx, AFieldIdx), AValue) then
+  begin
+    FStore.SetCellVariant(LRawIdx, AFieldIdx, AValue);
+  end;
+end;
+
+procedure TCustomMemoryDataSet.CalcInternalRows(AFirst, ALast: Integer; AOnlyBlank: Boolean);
+begin
+  if (FInternalCalcCount = 0) or not InternalCalcFields or not Assigned(OnCalcFields) or not FCursorOpen or
+     (State = dsInternalCalc) then
+  begin
+    Exit;
+  end;
+
+  var LBuffer: TRecordBuffer := nil;
+  try
+    for var LRow := AFirst to ALast do
+    begin
+      if FRowStatus[LRow] = susDeleted then
+      begin
+        Continue;
+      end;
+
+      var LBlank := True;
+      if AOnlyBlank then
+      begin
+        for var F := SentFieldCount to High(FSchema) do
+        begin
+          LBlank := LBlank and FStore.IsNull(LRow, F);
+        end;
+      end;
+
+      if not LBlank then
+      begin
+        Continue;
+      end;
+
+      if LBuffer = nil then
+      begin
+        LBuffer := AllocRecordBuffer;
+      end;
+
+      ClearCalcFields(LBuffer);
+      PRecBufLayout(Pointer(LBuffer)).RawRowIdx := LRow;
+      inherited RefreshInternalCalcFields(LBuffer);
+    end;
+  finally
+    if LBuffer <> nil then
+    begin
+      FreeRecordBuffer(LBuffer);
+    end;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.RecalcInternalRow(ARawRowIdx: Integer);
+begin
+  if FCursorOpen or not Assigned(OnCalcFields) then
+  begin
+    CalcInternalRows(ARawRowIdx, ARawRowIdx, False);
+    Exit;
+  end;
+
+  for var F := SentFieldCount to High(FSchema) do
+  begin
+    FStore.SetCellVariant(ARawRowIdx, F, Null);
+  end;
+end;
+
+procedure TCustomMemoryDataSet.CalcInternalOfEdit;
+begin
+  if (FInternalCalcCount > 0) and InternalCalcFields and Assigned(OnCalcFields) and FEditActive then
+  begin
+    inherited RefreshInternalCalcFields(ActiveBuffer);
+  end;
+end;
+
+procedure TCustomMemoryDataSet.RefreshInternalCalcFields(Buffer: TRecordBuffer);
+begin
+  if State = dsInternalCalc then
+  begin
+    Exit;
+  end;
+
+  var LFirst := SentFieldCount;
+  var LBefore := Copy(FEditRow, LFirst, FInternalCalcCount);
+  CalcInternalOfEdit;
+  for var I := 0 to High(LBefore) do
+  begin
+    // 알림을 받은 처리기가 편집을 끝냈을 수 있다
+    if not FEditActive or not (State in [dsEdit, dsInsert]) then
+    begin
+      Exit;
+    end;
+
+    if SameCell(LFirst + I, LBefore[I], FEditRow[LFirst + I]) then
+    begin
+      Continue;
+    end;
+
+    var LField := FindField(FSchema[LFirst + I].Name);
+    if LField <> nil then
+    begin
+      DataEvent(deFieldChange, NativeInt(LField));
+    end;
+  end;
+end;
+{$ENDREGION}
 
 procedure TCustomMemoryDataSet.KeepingIndex(const ALoad: TProc);
 begin
@@ -7284,13 +7625,13 @@ var
 begin
   LockData;
   try
-    if Length(AValues) <> Length(FSchema) then
+    if (Length(AValues) <> Length(FSchema)) and (Length(AValues) <> SentFieldCount) then
       raise EDatabaseError.CreateFmt(
         SRes(@SAppendRowValueCountMismatch),
-        [Length(FSchema), Length(AValues)]);
+        [SentFieldCount, Length(AValues)]);
 
-    SetLength(LRow, Length(FSchema));
-    for var I := 0 to High(FSchema) do
+    LRow := MakeDefaultRow;
+    for var I := 0 to High(AValues) do
       LRow[I] := AValues[I];
 
     ApplyAutoInc(LRow);
@@ -7306,6 +7647,7 @@ begin
       Exit;
     end;
 
+    CalcInternalRows(FStore.RowCount - 1, FStore.RowCount - 1, True);
     var LMark := BeginRowChange(-1);
     RebuildVisibleAfterAppend(FStore.RowCount - 1);
     EndRowChange(FStore.RowCount - 1, LMark);
@@ -7479,7 +7821,7 @@ begin
   LP.Info.Bookmark := LRawIdx;
   Result := grOK;
 
-  // calc(Calculated/Lookup/InternalCalc) 필드 계산 — RTL 표준 패턴(TCustomADODataSet/
+  // calc(Calculated/Lookup) 필드 계산 — RTL 표준 패턴(TCustomADODataSet/
   //   TDBXReaderDataSet/TFDDataSet 등 참조). GetCalcFields 내부에서 CalcFieldsSize=0 이고
   //   InternalCalcFields 도 없으면 즉시 반환하므로 calc 필드 없는 데이터셋은 오버헤드가 없다.
   GetCalcFields(Buffer);
@@ -7503,6 +7845,11 @@ end;
 procedure TCustomMemoryDataSet.InternalOpen;
 begin
   InternalInitFieldDefs;
+  if PlaceInternalCalcFields then
+  begin
+    FieldDefsOfSchema;
+  end;
+
   CheckUniqueRows;
   var LIndexChanged := FIndexPending;
   ResolvePostponedIndex;
@@ -7516,6 +7863,7 @@ begin
   BindFields(True);
   FCurrentRecord := -1;
   FCursorOpen := True;
+  CalcInternalRows(0, FStore.RowCount - 1, True);
 
   // 마스터-디테일이 Open 이전에 배선된 경우(표준 design-time 관례: MasterSource/MasterFields
   //   먼저 설정 → Active:=True 나중) TMasterDataLink.ActiveChanged 는 FDataSet.Active(디테일)가
@@ -7560,6 +7908,11 @@ begin
 end;
 
 procedure TCustomMemoryDataSet.InternalInitFieldDefs;
+begin
+  FieldDefsOfSchema;
+end;
+
+procedure TCustomMemoryDataSet.FieldDefsOfSchema;
 var
   LType: TFieldType;
   LSize: Integer;
@@ -7868,7 +8221,7 @@ begin
   //   prefetch(GetNextRecord 가 아직 FActiveRecord 로 승격하지 않은 버퍼)에서 계산되는
   //   OnCalcFields 핸들러가 일반 데이터 필드(Amt 등)를 읽으면 ActiveBuffer 는 여전히 이전
   //   행을 가리키므로, 반드시 CalcBuffer 기준으로 읽어야 한다(FireDAC GetActiveRecBuf 참조).
-  if State = dsCalcFields then
+  if State in [dsCalcFields, dsInternalCalc] then
   begin
     // 편집 중인 행의 계산이면 아직 저장하지 않은 값을 읽는다.
     if FEditActive and (Pointer(CalcBuffer) = Pointer(ActiveBuffer)) then
@@ -7956,7 +8309,7 @@ end;
 
 function TCustomMemoryDataSet.CalcFieldBuffer: TRecBuf;
 begin
-  if State = dsCalcFields then
+  if State in [dsCalcFields, dsInternalCalc] then
   begin
     Exit(TRecBuf(CalcBuffer));
   end;
@@ -8017,10 +8370,10 @@ var
   LL: Integer;
   LMaxChars: Integer;
 begin
-  // calc(Calculated/Lookup/InternalCalc) 필드는 FSchema 밖 — SchemaFieldIndex 조회 전에
+  // calc(Calculated/Lookup) 필드는 FSchema 밖 — SchemaFieldIndex 조회 전에
   //   버퍼 calc 영역([널마커 1B][Field.DataSize])을 직접 읽는다. Field.Offset 은 TDataSet.BindFields
   //   가 calc 영역 기준 상대 오프셋으로 부여한다.
-  if Field.FieldKind in [fkCalculated, fkLookup, fkInternalCalc] then
+  if Field.FieldKind in [fkCalculated, fkLookup] then
   begin
     if (State = dsBrowse) and (FVisible.Count = 0) then
     begin
@@ -8380,9 +8733,9 @@ var
   V: Variant;
   LTS: TTimeStamp;
 begin
-  // calc(Calculated/Lookup/InternalCalc) 필드 — GetFieldData 와 대칭. OnCalcFields 핸들러
+  // calc(Calculated/Lookup) 필드 — GetFieldData 와 대칭. OnCalcFields 핸들러
   //   또는 TField.CalcLookupValue(Lookup 필드)가 dsCalcFields 상태에서 호출한다.
-  if Field.FieldKind in [fkCalculated, fkLookup, fkInternalCalc] then
+  if Field.FieldKind in [fkCalculated, fkLookup] then
   begin
     var LBuf := CalcFieldBuffer;
     var LOfs := CRecBufSize + Field.Offset;
@@ -8537,6 +8890,18 @@ end;
 
 procedure TCustomMemoryDataSet.StoreEditValue(AField: TField; AFieldIdx: Integer; const AValue: Variant);
 begin
+  if State = dsInternalCalc then
+  begin
+    StoreInternalCalc(AFieldIdx, AValue);
+    Exit;
+  end;
+
+  // OnCalcFields 가 State 를 가리지 않고 모두 셈할 때 — 저장하는 것은 dsInternalCalc 에서만 받는다
+  if (State = dsCalcFields) and (AField.FieldKind = fkInternalCalc) then
+  begin
+    Exit;
+  end;
+
   if State = dsSetKey then
   begin
     StoreKeyValue(AFieldIdx, AValue);
@@ -8589,7 +8954,7 @@ end;
 function TCustomMemoryDataSet.GetFieldCurrency(Field: TField; out Value: Currency): Boolean;
 begin
   Value := 0;
-  if Field.FieldKind in [fkCalculated, fkLookup, fkInternalCalc] then
+  if Field.FieldKind in [fkCalculated, fkLookup] then
   begin
     Exit(False);
   end;
@@ -8634,7 +8999,7 @@ end;
 function TCustomMemoryDataSet.SetFieldCurrency(Field: TField; const Value: Currency): Boolean;
 begin
   Result := False;
-  if Field.FieldKind in [fkCalculated, fkLookup, fkInternalCalc] then
+  if Field.FieldKind in [fkCalculated, fkLookup] then
   begin
     Exit;
   end;
@@ -8678,7 +9043,7 @@ begin
     Exit;
   end;
 
-  if FEditActive and (State in [dsEdit, dsInsert]) then
+  if (State = dsInternalCalc) or FEditActive and (State in [dsEdit, dsInsert]) then
   begin
     if ABytes = nil then
       StoreEditValue(AField, AFieldIdx, Null)
@@ -8874,6 +9239,7 @@ begin
     end;
 
     AssignDefaultExpressions(Self);
+    CalcInternalOfEdit;
   end;
 
   inherited;
@@ -8891,6 +9257,7 @@ var
   LCopy: TMemoryRow;
   LMark: Int64;
 begin
+  CalcInternalOfEdit;
   inherited;   // Required 필드가 비었으면 여기서 멈춘다
   var LChangedRow := -1;
   LMark := 0;
@@ -8919,6 +9286,7 @@ begin
             FRowStatus.Add(susUnmodified);
           end;
           NoteUnique(LCopy, nil);
+          RecalcInternalRow(FStore.RowCount - 1);   // 번호와 서버가 넣은 기본값까지 본 값으로
           LMark := BeginRowChange(-1);
           RebuildVisibleAfterAppend(FStore.RowCount - 1);
           LChangedRow := FStore.RowCount - 1;
@@ -8966,6 +9334,7 @@ begin
           end;
           // Inserted/Modified 는 유지
           NoteUnique(LCopy, LOldRow);
+          RecalcInternalRow(LRawIdx);
 
           // 고친 행 하나만 제자리로 옮기고 커서가 따라간다. 보기에서 벗어났으면 있던 자리에 둔다.
           PlaceRow(LRawIdx, FCurrentRecord);
@@ -9841,15 +10210,26 @@ begin
     raise EDatabaseError.Create(SRes(@SSetRowValuesRawIndexOutOfRange, [ARawRowIdx]));
   end;
 
-  if Length(AValues) <> Length(FSchema) then
+  if (Length(AValues) <> Length(FSchema)) and (Length(AValues) <> SentFieldCount) then
   begin
     raise EDatabaseError.Create(SRes(@SSetRowValuesCountMismatch,
       [Length(AValues), Length(FSchema)]));
   end;
 
+  var LRow := AValues;
+  if Length(LRow) < Length(FSchema) then
+  begin
+    LRow := FStore.ExtractRow(ARawRowIdx);
+    for var I := 0 to High(AValues) do
+    begin
+      LRow[I] := AValues[I];
+    end;
+  end;
+
   var LPlace := FindVisible(ARawRowIdx);
   var LMark := BeginRowChange(ARawRowIdx);
-  FStore.SetRow(ARawRowIdx, AValues);
+  FStore.SetRow(ARawRowIdx, LRow);
+  RecalcInternalRow(ARawRowIdx);
   FUnset.Remove(ARawRowIdx);
 
   // 정렬 키나 필터에 걸리는 값이 바뀌었으면 자리도 바뀐다. 서 있던 행에는 그대로 선다.
@@ -10274,15 +10654,15 @@ function TCustomMemoryDataSet.BuildDelta: TDeltaRecords;
 
   function NamesArr: TArray<string>;
   begin
-    SetLength(Result, Length(FSchema));
-    for var I := 0 to High(FSchema) do
+    SetLength(Result, SentFieldCount);
+    for var I := 0 to High(Result) do
       Result[I] := FSchema[I].Name;
   end;
 
   function CopyRow(const ARow: TMemoryRow): TArray<Variant>;
   begin
-    SetLength(Result, Length(ARow));
-    for var I := 0 to High(ARow) do
+    SetLength(Result, System.Math.Min(Length(ARow), SentFieldCount));
+    for var I := 0 to High(Result) do
       Result[I] := ARow[I];
   end;
 
@@ -10315,7 +10695,7 @@ begin
       var LUnset: TArray<Boolean>;
       if (FRowStatus[I] = susInserted) and FUnset.TryGetValue(I, LUnset) then
       begin
-        Result[LOut].UnsetFields := Copy(LUnset);
+        Result[LOut].UnsetFields := Copy(LUnset, 0, SentFieldCount);
       end;
 
       Inc(LOut);
@@ -10614,6 +10994,7 @@ begin
       Close;   // 행 데이터는 Close 에도 유지됨
     end;
 
+    FInternalCalcCount := 0;   // 열 때 다시 센다
     SetLength(FSchema, Length(FSchema) + 1);
     FSchema[High(FSchema)] := TMemoryFieldDef.Make(AName, ADataType, ASize);
     FStore.Rebuild(FSchema);   // 기존 컬럼은 typed 벡터 그대로 이관, 신규 컬럼은 전 행 NULL 로 추가
@@ -10666,6 +11047,7 @@ begin
       Close;
     end;
 
+    FInternalCalcCount := 0;   // 열 때 다시 센다
     System.Delete(FSchema, LIdx, 1);   // System.Delete 동적배열 오버로드(D13) — TDataSet.Delete 와 충돌 방지 위해 전체 한정
     FStore.Rebuild(FSchema);   // 삭제된 컬럼은 자연히 제외 — 남은 컬럼은 typed 벡터 그대로 이관
 
@@ -10704,6 +11086,7 @@ begin
   FreeAndNil(FDataLock);   // Create 가 만든 자기 소유 락을 버리고 원본 락을 참조 공유(F2/ThreadSafe 모두 원본이 유일 소유자).
 
   FSchema := AOrigin.FSchema;
+  FInternalCalcCount := AOrigin.FInternalCalcCount;
   FStore := AOrigin.FStore;
   FRowStatus := AOrigin.FRowStatus;
   FOriginal := AOrigin.FOriginal;
@@ -11931,6 +12314,7 @@ procedure TCustomMemoryDataSet.RebuildView;
 begin
   LockData;
   try
+    CalcInternalRows(0, FStore.RowCount - 1, True);   // 막 불러온 행
     ResetVisible;
     ApplyFilter;
     ApplyMasterFilter;   // 마스터-디테일 마스터필터(뷰 상태) — 기존 필터와 AND 결합
@@ -12360,6 +12744,10 @@ begin
   for var F := 0 to High(FSchema) do
   begin
     LFrom[F] := ASource.FindFieldIndex(FSchema[F].Name);
+    if LFrom[F] >= ASource.SentFieldCount then
+    begin
+      LFrom[F] := -1;   // 소스가 스스로 셈한 값
+    end;
   end;
 
   LockData;
@@ -12525,6 +12913,7 @@ begin
               JournalAppend(ckInsert, FStore.RowCount - 1, susUnmodified, nil);
               KeepUnset(FStore.RowCount - 1, LUnsetHere(LDelta[LPlan.Delta].UnsetFields), LRow);
               NoteUnique(LRow, nil);
+              RecalcInternalRow(FStore.RowCount - 1);
             end;
           susModified:
             begin
@@ -12541,6 +12930,7 @@ begin
 
               JournalAppend(ckModify, LPlan.Raw, LStatus, LOld);
               NoteUnique(LPlan.Row, LOld);
+              RecalcInternalRow(LPlan.Raw);
             end;
           susDeleted:
             MarkRowDeleted(LPlan.Raw);
@@ -15253,10 +15643,10 @@ end;
 
 {$ENDREGION}
 
-procedure TCustomMemoryDataSet.WriteJsonSchema(ARoot: TJsonObject);
+procedure TCustomMemoryDataSet.WriteJsonSchema(ARoot: TJsonObject; AFieldCount: Integer);
 begin
   var LSchemaArr := ARoot.A['schema'];
-  for var F := 0 to High(FSchema) do
+  for var F := 0 to AFieldCount - 1 do
   begin
     var LFieldObj := LSchemaArr.AddObject;
     LFieldObj.S['name'] := FSchema[F].Name;
@@ -15273,7 +15663,7 @@ begin
   //   인스턴스 대상이므로 다시 잠가야 한다. CS 재진입 안전).
   LockData;
   try
-    WriteJsonSchema(ARoot);
+    WriteJsonSchema(ARoot, Length(FSchema));
 
     var LRowsArr := ARoot.A['rows'];
     for var LRaw in RowsToSave(ARows) do
@@ -15293,7 +15683,7 @@ procedure TCustomMemoryDataSet.BuildJsonDelta(ARoot: TJsonObject);
 
   procedure WriteRow(ATarget: TJsonObject; const ARow: TMemoryRow);
   begin
-    for var F := 0 to High(FSchema) do
+    for var F := 0 to SentFieldCount - 1 do
     begin
       SetJsonCellValue(ATarget, FSchema[F].Name, SchemaTypeClass(FSchema[F].DataType), ARow[F]);
     end;
@@ -15302,7 +15692,7 @@ procedure TCustomMemoryDataSet.BuildJsonDelta(ARoot: TJsonObject);
 begin
   LockData;
   try
-    WriteJsonSchema(ARoot);
+    WriteJsonSchema(ARoot, SentFieldCount);
     var LChanges := ARoot.A['changes'];
     for var I := 0 to FRowStatus.Count - 1 do
     begin
@@ -15332,7 +15722,7 @@ begin
       var LUnset: TArray<Boolean>;
       if (FRowStatus[I] = susInserted) and FUnset.TryGetValue(I, LUnset) then
       begin
-        for var F := 0 to High(LUnset) do
+        for var F := 0 to System.Math.Min(Length(LUnset), SentFieldCount) - 1 do
         begin
           if LUnset[F] then
           begin
@@ -15954,7 +16344,7 @@ begin
   WriteSnapshot(AStream, AIncludeDelta, srAll);
 end;
 
-procedure TCustomMemoryDataSet.WriteHeader(AStream: TStream; AFlags: Byte);
+procedure TCustomMemoryDataSet.WriteHeader(AStream: TStream; AFlags: Byte; AFieldCount: Integer);
 begin
   AStream.WriteBuffer(CMagic, SizeOf(CMagic));
 
@@ -15966,9 +16356,8 @@ begin
   var LAutoInc: Int64 := if FOwnsData or (FMaster = nil) then FAutoIncNext else FMaster.FAutoIncNext;
   AStream.WriteBuffer(LAutoInc, SizeOf(LAutoInc));
 
-  var LFieldCnt: Integer := Length(FSchema);
-  AStream.WriteBuffer(LFieldCnt, SizeOf(LFieldCnt));
-  for var I := 0 to High(FSchema) do
+  AStream.WriteBuffer(AFieldCount, SizeOf(AFieldCount));
+  for var I := 0 to AFieldCount - 1 do
   begin
     var LBytes := TEncoding.UTF8.GetBytes(FSchema[I].Name);
     var LSize: Integer := Length(LBytes);
@@ -15991,7 +16380,7 @@ procedure TCustomMemoryDataSet.WriteDelta(AStream: TStream);
 begin
   LockData;
   try
-    WriteHeader(AStream, CFlagDelta or CFlagChangesOnly or (if FUnset.Count > 0 then CFlagUnset else 0));
+    WriteHeader(AStream, CFlagDelta or CFlagChangesOnly or (if FUnset.Count > 0 then CFlagUnset else 0), SentFieldCount);
     var LUnsetPlaces: TArray<TPair<Integer, Integer>> := nil;   // 쓴 자리, 원래 행
 
     var LRows := 0;
@@ -16021,7 +16410,7 @@ begin
           // 지운 행은 원래 모습으로 — 지우기 전에 고친 값은 서버가 모르는 값이다
           var LStatus: Byte := Ord(if FRowStatus[I] = usModified then usUnmodified else usDeleted);
           AStream.WriteBuffer(LStatus, 1);
-          for var F := 0 to High(FSchema) do
+          for var F := 0 to SentFieldCount - 1 do
           begin
             WriteCell(AStream, F, LBefore[F]);
           end;
@@ -16037,7 +16426,7 @@ begin
         begin
           var LStatus: Byte := Ord(FRowStatus[I]);
           AStream.WriteBuffer(LStatus, 1);
-          for var F := 0 to High(FSchema) do
+          for var F := 0 to SentFieldCount - 1 do
           begin
             WriteCell(AStream, FStore, I, F);
           end;
@@ -16058,7 +16447,7 @@ begin
         var LRow: Integer := LPair.Key;
         AStream.WriteBuffer(LRow, SizeOf(LRow));
         var LBefore := FOriginal[LPair.Value];
-        for var F := 0 to High(FSchema) do
+        for var F := 0 to SentFieldCount - 1 do
         begin
           WriteCell(AStream, F, LBefore[F]);
         end;
@@ -16067,7 +16456,7 @@ begin
       LOriginals.Free;
     end;
 
-    WriteUnset(AStream, LUnsetPlaces);
+    WriteUnset(AStream, LUnsetPlaces, SentFieldCount);
   finally
     UnlockData;
   end;
@@ -16100,7 +16489,7 @@ begin
 end;
 
 { 행마다 자리와, 필드마다 한 바이트(1 = 값을 넣지 않음). 적을 행이 없는 데이터셋은 헤더에 표시도 없다 }
-procedure TCustomMemoryDataSet.WriteUnset(AStream: TStream; const APlaces: TArray<TPair<Integer, Integer>>);
+procedure TCustomMemoryDataSet.WriteUnset(AStream: TStream; const APlaces: TArray<TPair<Integer, Integer>>; AFieldCount: Integer);
 begin
   if FUnset.Count = 0 then
   begin
@@ -16113,7 +16502,7 @@ begin
   begin
     var LRow: Integer := LPlace.Key;
     AStream.WriteBuffer(LRow, SizeOf(LRow));
-    for var LIsUnset in FUnset[LPlace.Value] do
+    for var LIsUnset in Copy(FUnset[LPlace.Value], 0, AFieldCount) do
     begin
       var LByte: Byte := Ord(LIsUnset);
       AStream.WriteBuffer(LByte, 1);
@@ -16151,7 +16540,7 @@ procedure TCustomMemoryDataSet.WriteSnapshot(AStream: TStream; AIncludeDelta: Bo
 begin
   LockData;
   try
-    WriteHeader(AStream, if not AIncludeDelta then 0 else if FUnset.Count > 0 then CFlagDelta or CFlagUnset else CFlagDelta);
+    WriteHeader(AStream, if not AIncludeDelta then 0 else if FUnset.Count > 0 then CFlagDelta or CFlagUnset else CFlagDelta, Length(FSchema));
 
     if AIncludeDelta then
     begin
@@ -16187,7 +16576,7 @@ begin
         LUnsetPlaces := LUnsetPlaces + [TPair<Integer, Integer>.Create(LRaw, LRaw)];
       end;
 
-      WriteUnset(AStream, LUnsetPlaces);
+      WriteUnset(AStream, LUnsetPlaces, Length(FSchema));
     end
     else
     begin

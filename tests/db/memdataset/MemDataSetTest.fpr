@@ -10,6 +10,7 @@ uses
   MemDataSetTests,
   DefaultExpressionTests,
   ValidateTests,
+  InternalCalcTests,
   MemKeyTests,
   ClientDataSetTests,
   DeltaSaveTests,

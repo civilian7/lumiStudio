@@ -1977,6 +1977,7 @@ type
     procedure InternalRefresh; virtual;
     procedure OpenCursor(InfoQuery: Boolean); virtual;
     procedure OpenCursorcomplete; virtual;
+    { calls OnCalcFields for the row of Buffer with State = dsInternalCalc: only the fkInternalCalc fields are wanted }
     procedure RefreshInternalCalcFields(Buffer: TRecordBuffer); virtual;
     procedure RestoreState(const Value: TDataSetState);
     Procedure SetActive (Value : Boolean); virtual;
@@ -3441,8 +3442,9 @@ procedure TDataSet.DataEvent(Event: TDataEvent; Info: Ptrint);
     if State <> dsSetKey then begin
       if aField.FieldKind = fkData then begin
         if FInternalCalcFields then
-          RefreshInternalCalcFields(ActiveBuffer)
-        else if FAutoCalcFields and (FCalcFieldsSize <> 0) then
+          RefreshInternalCalcFields(ActiveBuffer);
+        { those of the row that is not stored may use the ones just calculated }
+        if FAutoCalcFields and (FCalcFieldsSize <> 0) then
           CalculateFields(ActiveBuffer);
       end;
 
@@ -4341,9 +4343,20 @@ begin
 end;
 
 procedure TDataSet.RefreshInternalCalcFields(Buffer: TRecordBuffer);
-
 begin
-  //!! To be implemented
+  if FState = dsInternalCalc then
+    Exit;
+
+  var OldState := FState;
+  var OldBuffer := FCalcBuffer;
+  FCalcBuffer := Buffer;
+  FState := dsInternalCalc;
+  try
+    DoOnCalcFields;
+  finally
+    FState := OldState;
+    FCalcBuffer := OldBuffer;
+  end;
 end;
 
 function TDataSet.SetTempState(const Value: TDataSetState): TDataSetState;
