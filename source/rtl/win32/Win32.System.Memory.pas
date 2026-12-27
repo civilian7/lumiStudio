@@ -65,6 +65,7 @@ type
     State: VIRTUAL_ALLOCATION_TYPE;
     Protect: PAGE_PROTECTION_FLAGS;
     &Type: PAGE_TYPE;
+    property Type_9: PAGE_TYPE read &Type write &Type;
   end;
   MEMORY_BASIC_INFORMATION32 = record
     BaseAddress: Cardinal;

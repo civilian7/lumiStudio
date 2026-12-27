@@ -5450,6 +5450,7 @@ type
     e_oeminfo: Word;
     e_res2: array[0..9] of Word;
     e_lfanew: Integer;
+    property _lfanew: Integer read e_lfanew write e_lfanew;
   end;
   {$PACKRECORDS C}
   {$PACKRECORDS 1}
@@ -15877,6 +15878,7 @@ type
     hProcess: HANDLE;
     property hIcon: HANDLE read Anonymous.hIcon write Anonymous.hIcon;
     property hMonitor: HANDLE read Anonymous.hMonitor write Anonymous.hMonitor;
+    property Wnd: HWND read hwnd write hwnd;
   end;
   SHELLEXECUTEINFOW_Anonymous_e__Union = record
     case Integer of
@@ -15901,6 +15903,7 @@ type
     hProcess: HANDLE;
     property hIcon: HANDLE read Anonymous.hIcon write Anonymous.hIcon;
     property hMonitor: HANDLE read Anonymous.hMonitor write Anonymous.hMonitor;
+    property Wnd: HWND read hwnd write hwnd;
   end;
   {$PACKRECORDS 1}
   SHELLFLAGSTATE = record
@@ -15958,6 +15961,7 @@ type
     fAnyOperationsAborted: BOOL;
     hNameMappings: Pointer;
     lpszProgressTitle: PSTR;
+    property Wnd: HWND read hwnd write hwnd;
   end;
   SHFILEOPSTRUCTW = record
     hwnd: HWND;
@@ -15968,6 +15972,7 @@ type
     fAnyOperationsAborted: BOOL;
     hNameMappings: Pointer;
     lpszProgressTitle: PWSTR;
+    property Wnd: HWND read hwnd write hwnd;
   end;
   SHFOLDERCUSTOMSETTINGS = record
     dwSize: Cardinal;

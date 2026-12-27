@@ -53,6 +53,8 @@ type
     procedure AnsiDroppedFiles;
     { these would start a program or show a dialog: they only have to compile }
     procedure AnsiWithAWindow_Compiles;
+    { TShellExecuteInfo.Wnd was not there: Delphi's names of fields the SDK calls something else (2026-12-27) }
+    procedure FieldsByDelphisNames;
     { the name without a letter is the W function's still }
     procedure PlainNamesAreWide;
   end;
@@ -270,6 +272,46 @@ begin
   finally
     GlobalFree(Memory);
   end;
+end;
+
+procedure TWin32NamesTests.FieldsByDelphisNames;
+begin
+  { as Delphi code writes it; the program is not started }
+  var Info: TShellExecuteInfo;
+  FillChar(Info, SizeOf(Info), 0);
+  with Info do
+  begin
+    cbSize := SizeOf(TShellExecuteInfo);
+    Wnd := 11;
+    lpFile := 'notepad.exe';
+    nShow := SW_SHOWNORMAL;
+  end;
+  Chk.IsTrue(Info.hwnd = 11, 'TShellExecuteInfo.Wnd');
+  Info.hwnd := 12;
+  Chk.IsTrue(Info.Wnd = 12, 'and read');
+  var InfoA := Default(TShellExecuteInfoA);
+  InfoA.Wnd := 13;
+  Chk.IsTrue(InfoA.hwnd = 13, 'TShellExecuteInfoA.Wnd');
+
+  var Files := Default(TSHFileOpStruct);
+  Files.Wnd := 14;
+  Chk.IsTrue(Files.hwnd = 14, 'TSHFileOpStruct.Wnd');
+  var FilesA := Default(TSHFileOpStructA);
+  FilesA.Wnd := 15;
+  Chk.IsTrue(FilesA.hwnd = 15, 'TSHFileOpStructA.Wnd');
+
+  var Port := Default(TDCB);
+  Port.BaudRate := 9600;
+  Port.Flags := Port.Flags or $1011;
+  { DCBlength, BaudRate, then the bits }
+  Chk.AreEqual($1011, PInteger(PByte(@Port) + 8)^, 'TDCB.Flags');
+
+  var Region: TMemoryBasicInformation;
+  Chk.IsTrue(VirtualQuery(Pointer(HInstance), Region, SizeOf(Region)) <> 0, 'asked');
+  Chk.IsTrue(Region.Type_9 = MEM_IMAGE, 'TMemoryBasicInformation.Type_9: a module');
+
+  var Header := PImageDosHeader(HInstance);
+  Chk.AreEqual($4550, PInteger(PByte(Header) + Header._lfanew)^, 'TImageDosHeader._lfanew: PE');
 end;
 
 procedure TWin32NamesTests.AnsiWithAWindow_Compiles;

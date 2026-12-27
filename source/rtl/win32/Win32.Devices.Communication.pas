@@ -52,6 +52,7 @@ type
     EofChar: AnsiChar;
     EvtChar: AnsiChar;
     wReserved1: Word;
+    property Flags: Cardinal read _bitfield write _bitfield;
   end;
   COMMCONFIG = record
     dwSize: Cardinal;

@@ -242,6 +242,9 @@
   "fieldAliases": {
     "CHARFORMAT2A": { "lid": "lcid", "bReserved1": "bUnderlineColor" }, "CHARFORMAT2W": { "lid": "lcid", "bReserved1": "bUnderlineColor" },
     "NOTIFYICONDATAA": { "Wnd": "hWnd" }, "NOTIFYICONDATAW": { "Wnd": "hWnd" },
+    "SHELLEXECUTEINFOA": { "Wnd": "hwnd" }, "SHELLEXECUTEINFOW": { "Wnd": "hwnd" },
+    "SHFILEOPSTRUCTA": { "Wnd": "hwnd" }, "SHFILEOPSTRUCTW": { "Wnd": "hwnd" },
+    "DCB": { "Flags": "_bitfield" }, "MEMORY_BASIC_INFORMATION": { "Type_9": "Type" }, "IMAGE_DOS_HEADER": { "_lfanew": "e_lfanew" },
     "MULTI_QI": { "IID": "pIID", "Itf": "pItf" },
     "EXCEPINFO": { "Source": "bstrSource", "Description": "bstrDescription", "HelpFile": "bstrHelpFile" } },
   // POINTER_32 members (the 32-bit interop structures of iphlpapi): 4 bytes, the metadata has a pointer;
