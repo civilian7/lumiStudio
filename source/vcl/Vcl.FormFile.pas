@@ -73,12 +73,14 @@ procedure LoadRegisteredForm(AForm: TComponent);
 function IsSetByFormFile(AComponent: TComponent): Boolean;
 { Check one definition text against RTTI (used by tests and tools). }
 function CheckFormText(ARootClass: TClass; const AText, AFileName: string): TFormDiagnostics;
-{ Where a form file's file("...") values are read: below FormFileBaseDir (the
-  program's folder when empty), in the form file's own folder; a form file
-  named with a full path looks beside itself. }
+{ Where a form file's file("...") values are read, in the order looked: beside AModule - the module of the class whose
+  form file it is, a package's own folder - then below FormFileBaseDir (the program's folder when empty), each in the
+  form file's own folder; a form file named with a full path looks beside itself only. AModule 0: no module's folder. }
 var
   FormFileBaseDir: string;
-function ResolveFormFile(const AFormFileName, APath: string): string;
+function FormFilePlaces(const AFormFileName, APath: string; AModule: HMODULE = 0): TArray<string>;
+{ the first of FormFilePlaces that is there; the last one when none is }
+function ResolveFormFile(const AFormFileName, APath: string; AModule: HMODULE = 0): string;
 
 { The syntax of a form file only, no class needed (converted files, editors). }
 function CheckFormSyntax(const AText, AFileName: string): TFormDiagnostics;
@@ -590,6 +592,9 @@ type
     Apply: Boolean;
     Root: TComponent;
     RootClass: TClass;
+    { the module of the class whose form file is walked (RootClass may be a descendant in another one): its file("...")
+      values are beside it }
+    FileModule: HMODULE;
     Names: TStringList;
     { the base forms' components: name=type, for inherited blocks }
     BaseComponents: TStringList;
@@ -834,7 +839,7 @@ begin
   if AProp.Kind = vkFile then
   begin
     { file("..."): a text, a string list or a picture from a file beside the form }
-    var FilePath := ResolveFormFile(Parser.FileName, AProp.Value);
+    var FilePath := ResolveFormFile(Parser.FileName, AProp.Value, FileModule);
     var TargetClass: TClass := nil;
     if Info^.PropType^.Kind = tkClass then
       TargetClass := GetTypeData(Info^.PropType)^.ClassType;
@@ -844,7 +849,8 @@ begin
       Error(AProp.Line, AProp.Col, 'LUMI1013', Format('%s.%s: file(...) fills a text, a string list or a picture, not a %s',
         [Owner, AName, KindName(Info^.PropType^.Kind)]))
     else if not FileExists(FilePath) then
-      Error(AProp.Line, AProp.Col, 'LUMI1013', Format('%s.%s: no file "%s" (looked for %s)', [Owner, AName, AProp.Value, FilePath]))
+      Error(AProp.Line, AProp.Col, 'LUMI1013', Format('%s.%s: no file "%s" (looked for %s)', [Owner, AName, AProp.Value,
+        string.Join(' and ', FormFilePlaces(Parser.FileName, AProp.Value, FileModule))]))
     else if Apply and Assigned(AInstance) then
     begin
       var Stream := TFileStream.Create(FilePath, fmOpenRead or fmShareDenyWrite);
@@ -1371,6 +1377,7 @@ begin
               Walker.Names.Add(Walker.BaseComponents.Names[Index]);
           end;
         end;
+        Walker.FileModule := FindClassHInstance(ARootClass);
         Walker.Apply := Assigned(ARoot);
         Walker.Root := ARoot;
         { the form's name, as Delphi's loader sets it }
@@ -1541,15 +1548,34 @@ begin
   end;
 end;
 
-function ResolveFormFile(const AFormFileName, APath: string): string;
+function FormFilePlaces(const AFormFileName, APath: string; AModule: HMODULE): TArray<string>;
 begin
   { a full path is itself (a picture chosen in the designer from outside the form's folder) }
   if (Length(APath) > 2) and ((APath[2] = ':') or APath.StartsWith('\\') or APath.StartsWith('//')) then
-    Exit(ExpandFileName(APath.Replace('/', PathDelim)));
+    Exit([ExpandFileName(APath.Replace('/', PathDelim))]);
+
   var Base := ExtractFilePath(AFormFileName);
-  if not ((Length(Base) > 1) and ((Base[2] = ':') or Base.StartsWith('\\'))) then
-    Base := IncludeTrailingPathDelimiter(if FormFileBaseDir <> '' then FormFileBaseDir else ExtractFilePath(ParamStr(0))) + Base;
-  Result := ExpandFileName(IncludeTrailingPathDelimiter(Base) + APath.Replace('/', PathDelim));
+  var Relative := APath.Replace('/', PathDelim);
+  if (Length(Base) > 1) and ((Base[2] = ':') or Base.StartsWith('\\')) then
+    Exit([ExpandFileName(Base + Relative)]);
+
+  Result := nil;
+  if AModule <> 0 then
+    Result := [ExpandFileName(ExtractFilePath(GetModuleName(AModule)) + Base + Relative)];
+  var Common := IncludeTrailingPathDelimiter(if FormFileBaseDir <> '' then FormFileBaseDir else ExtractFilePath(ParamStr(0)));
+  var Beside := ExpandFileName(Common + Base + Relative);
+  if (Result = nil) or not SameText(Result[0], Beside) then
+    Result := Result + [Beside];
+end;
+
+function ResolveFormFile(const AFormFileName, APath: string; AModule: HMODULE): string;
+begin
+  for var Place in FormFilePlaces(AFormFileName, APath, AModule) do
+  begin
+    Result := Place;
+    if FileExists(Place) then
+      Exit;
+  end;
 end;
 
 function CheckFormSyntax(const AText, AFileName: string): TFormDiagnostics;

@@ -1,0 +1,15 @@
+package BasePkg;
+
+{ the form and the frame that PartsPkg's form is built on, in a folder of their own with their files }
+
+requires
+  rtl,
+  vcl,
+  vclctrls,
+  vclx;
+
+contains
+  BaseForm,
+  AddressFrame;
+
+end.

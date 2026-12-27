@@ -73,7 +73,7 @@ form OrderForm: TOrderForm extends TBaseEditForm {
             | "[" { "{" { 프로퍼티 } "}" } "]"    // 컬렉션 항목들
             | "(" 값 { "," 값 } ")"               // 묶음: Bounds = (x, y, w, h), ClientSize = (w, h)
             | "{" { 프로퍼티 } "}"                // 객체 값
-            | "file(" 문자열 ")"                  // 외부 파일(그림 등), 폼 파일 기준 경로
+            | "file(" 문자열 ")"                  // 외부 파일(그림 등), 폼 파일 기준 경로(실행할 때는 폼이 든 .fpl 옆, 그다음 .exe 옆)
 문자열      = '"' … '"' | '"""' 여러 줄 '"""'
 주석        = "//" … 줄 끝 | "/*" … "*/"
 ```
@@ -109,6 +109,7 @@ form OrderForm: TOrderForm extends TBaseEditForm {
 | LUMI1008 | 문법 오류 |
 | LUMI1009 | 폼 파일의 루트(form X: 형)가 프로그램의 폼 클래스와 맞지 않음(빌드 검사) |
 | LUMI1012 | 컴포넌트에 해당하는 published 필드가 유닛에 없음(`lumi build --fix` 가 추가) |
+| LUMI1013 | `file("...")` 의 파일이 없거나(찾아본 경로를 모두 적는다) 그 속성이 읽을 수 없는 파일 |
 
 ## AI 가 폼을 고칠 때의 순서
 

@@ -1,0 +1,116 @@
+program FilesApp;
+
+{ FilesApp <report.txt> <BasePkg.fpl> <PartsPkg.fpl> [without]: what the forms of two packages, each in a folder of its
+  own, read with file("..."). With "without", PartsPkg's note.txt is in neither place and the error is looked at. One line
+  per check, "ok" or "FAIL"; exit code 1 when one fails. }
+
+{$APPTYPE GUI}
+
+{$REGION 'uses'}
+uses
+  Winapi.Windows,
+  System.SysUtils,
+  System.Classes,
+  Vcl.Forms,
+  Vcl.Memo,
+  Vcl.Base.StdCtrls;
+{$ENDREGION}
+
+var
+  Failed: Integer;
+  Report: TStringList;
+
+procedure Check(const AName: string; AOk: Boolean; const ADetail: string = '');
+begin
+  if AOk then
+    Report.Add('ok ' + AName)
+  else
+  begin
+    Report.Add('FAIL ' + AName + ': ' + ADetail);
+    Inc(Failed);
+  end;
+end;
+
+procedure CheckText(AOwner: TComponent; const AName, AExpected: string);
+begin
+  var Memo := AOwner.FindComponent(AName) as TMemo;
+  Check(AOwner.ClassName + '.' + AName, Memo.Lines.Text.Trim = AExpected, Memo.Lines.Text);
+end;
+
+procedure CheckPicture(AOwner: TComponent; const AName: string; AWidth, AHeight: Integer);
+begin
+  var Picture := (AOwner.FindComponent(AName) as TImage).Picture;
+  Check(AOwner.ClassName + '.' + AName, (Picture.Width = AWidth) and (Picture.Height = AHeight),
+    Format('%d x %d', [Picture.Width, Picture.Height]));
+end;
+
+{ the class is in a package: no unit of the program names it }
+function NewForm(const AClassName: string): TComponent;
+begin
+  Result := TComponentClass(FindClass(AClassName)).Create(nil);
+end;
+
+procedure CheckForms;
+begin
+  var Base := NewForm('TBaseForm');
+  try
+    CheckPicture(Base, 'BaseLogo', 7, 3);
+    CheckText(Base, 'BaseNote', 'base note');
+  finally
+    Base.Free;
+  end;
+
+  { the ancestor's part of the form is read beside the ancestor's package }
+  var Parts := NewForm('TPartsForm');
+  try
+    CheckPicture(Parts, 'BaseLogo', 7, 3);
+    CheckText(Parts, 'BaseNote', 'base note');
+    CheckPicture(Parts, 'PartsLogo', 11, 5);
+    CheckText(Parts, 'PartsNote', 'parts note');
+    { not beside the package: the program's folder }
+    CheckText(Parts, 'Common', 'common beside the program');
+    var Frame := Parts.FindComponent('Address');
+    CheckPicture(Frame, 'FrameLogo', 7, 3);
+    CheckText(Frame, 'FrameNote', 'base note');
+  finally
+    Parts.Free;
+  end;
+end;
+
+procedure CheckError(const APackageFile: string);
+begin
+  var Said := '';
+  try
+    NewForm('TPartsForm').Free;
+  except
+    on E: Exception do
+      Said := E.Message;
+  end;
+  Check('LUMI1013', Said.Contains('LUMI1013') and Said.Contains('PartsForm.form'), Said);
+  Check('the package''s folder is named', Said.Contains(ExtractFilePath(APackageFile) + 'texts\note.txt'), Said);
+  Check('the program''s folder is named', Said.Contains(ExtractFilePath(ParamStr(0)) + 'texts\note.txt'), Said);
+end;
+
+begin
+  Report := TStringList.Create;
+  try
+    Application.Unattended := True;
+    Application.Initialize;
+    var BaseModule := LoadPackage(ParamStr(2));
+    var PartsModule := LoadPackage(ParamStr(3));
+    try
+      if ParamStr(4) = 'without' then
+        CheckError(ParamStr(3))
+      else
+        CheckForms;
+    finally
+      UnloadPackage(PartsModule);
+      UnloadPackage(BaseModule);
+    end;
+  except
+    on E: Exception do
+      Check('no exception', False, string(E.ClassName) + ': ' + E.Message);
+  end;
+  Report.SaveToFile(ParamStr(1));
+  ExitCode := if Failed > 0 then 1 else 0;
+end.

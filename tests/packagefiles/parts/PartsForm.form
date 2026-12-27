@@ -1,0 +1,16 @@
+format 1
+
+form PartsForm: TPartsForm extends TBaseForm {
+  PartsLogo: TImage {
+    Picture = file("logo.png")
+  }
+  PartsNote: TMemo {
+    Lines = file("texts/note.txt")
+  }
+  Common: TMemo {
+    Lines = file("common.txt")
+  }
+  Address: TAddressFrame {
+    Top = 200
+  }
+}

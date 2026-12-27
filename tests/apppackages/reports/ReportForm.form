@@ -2,4 +2,7 @@ format 1
 
 form ReportForm: TReportForm {
   Caption = "Report"
+  Logo: TImage {
+    Picture = file("logo.png")
+  }
 }

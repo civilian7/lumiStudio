@@ -1,0 +1,10 @@
+format 1
+
+form AddressFrame: TAddressFrame {
+  FrameLogo: TImage {
+    Picture = file("logo.png")
+  }
+  FrameNote: TMemo {
+    Lines = file("texts/note.txt")
+  }
+}

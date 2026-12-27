@@ -145,6 +145,9 @@ run_program('the units are still the packages\'')
 code, answer = lumi('package', app / 'app', '--dist')
 dist = {path.name for path in out.rglob('dist*/**/*.fpl')} | {path.name for path in out.rglob('*dist*/*.fpl')}
 check(code == 0 and {name + '.fpl' for name in PACKAGES} <= dist, 'lumi package --dist takes them', (code, sorted(dist), said(answer)))
+pictures = list(out.rglob('*dist*/**/logo.png'))
+check(len(pictures) == 1 and (pictures[0].parent / 'ReportsPkg.fpl').exists(),
+      'a picture of a package\'s form is beside the package', pictures)
 
 # ---- a package no longer named
 edit(app / 'app' / 'ShopApp.lumiproj', '"loadedPackages": ["../reports"]', '"loadedPackages": []')

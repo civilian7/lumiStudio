@@ -5,11 +5,13 @@ interface
 {$REGION 'uses'}
 uses
   System.Classes,
-  Vcl.Forms;
+  Vcl.Forms,
+  Vcl.Base.StdCtrls;
 {$ENDREGION}
 
 type
   TReportForm = class(TForm)
+    Logo: TImage;
   public
     procedure AfterConstruction; override;
   end;

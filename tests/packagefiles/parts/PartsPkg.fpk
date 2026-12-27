@@ -1,0 +1,15 @@
+package PartsPkg;
+
+{ a form on BasePkg's, with files of its own: logo.png and note.txt are other files than BasePkg's of those names }
+
+requires
+  rtl,
+  vcl,
+  vclctrls,
+  vclx,
+  BasePkg;
+
+contains
+  PartsForm;
+
+end.

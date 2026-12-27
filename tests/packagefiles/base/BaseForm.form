@@ -1,0 +1,10 @@
+format 1
+
+form BaseForm: TBaseForm {
+  BaseLogo: TImage {
+    Picture = file("logo.png")
+  }
+  BaseNote: TMemo {
+    Lines = file("texts/note.txt")
+  }
+}

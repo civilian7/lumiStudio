@@ -89,6 +89,17 @@ The form files and the project file's `resources` are in the package's `.fpl`. `
 var Stream := TResourceStream.Create(FindClassHInstance(TReportForm), 'LAYOUT', RT_RCDATA);
 ```
 
+### Files a form reads
+
+The pictures and texts a form file names with `file("...")` do not go into the `.fpl`. The build copies them to the output folder, and at run time they are looked for in this order:
+
+1. the folder of the package (`.fpl`) that holds the class the form file belongs to
+2. the folder of the program
+
+When the base form is in another package, the base form's files are looked for beside the base form's package. A frame's are looked for beside the frame's package. If a file is in neither place, the error `LUMI1013` names every path that was tried. When you put a package in another folder than the program, put its pictures there too. The distribution folder of `lumi package` already holds them that way.
+
+When the program and its packages are built into one folder, only one of two files with the same name is left. If packages have different pictures, give them different folders or names, such as `images/sales/logo.png`.
+
 ## Errors
 
 | Case | Diagnostic |
