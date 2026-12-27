@@ -90,6 +90,22 @@ the base (`CHARFORMAT2W`). A base derived in its turn is listed too (`BIND_OPTS3
 `BIND_OPTS2`). The size check does not see a missing padding that the end of the
 structure makes up for (`DWRITE_COLOR_GLYPH_RUN1`): compare `offsetof` as well.
 
+## Libraries that not every Windows has
+
+An import that Windows cannot resolve keeps the whole program (or package) from
+starting: 0xC0000135 for a missing DLL, 0xC0000139 for a missing function.
+`windowsLibraries` in `win32gen.json` says which DLLs every Windows from
+`oldestBuild` on has, Windows Server and Server Core too, with the Microsoft
+documents that say so. The functions of the others (`notAlways`, with why), and
+those the metadata gives to a later build, are declared `delayed`: the DLL is
+loaded at the first call, and a call without it raises `EExternalException`,
+"Cannot load wscapi.dll for its function ...". A part of the platform that uses
+them asks `TDllLoader.HasSystemLibrary` first and answers that this Windows does
+not have it. A DLL in neither list stops the generator: look it up and list it.
+
+The same lists are written to `tools\common\WindowsLibraries.inc`, by which
+`lumi package` checks what a program imports.
+
 ## Namespaces that refer to each other
 
 Some namespaces' types refer to each other (`UI.WindowsAndMessaging`,

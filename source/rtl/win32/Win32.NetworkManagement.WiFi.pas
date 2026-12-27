@@ -203,12 +203,12 @@ const
   WLAN_AVAILABLE_NETWORK_CONNECTED = 1;
   WLAN_AVAILABLE_NETWORK_HAS_PROFILE = 2;
 
-function WlanOpenHandle(dwClientVersion: Cardinal; pReserved: Pointer; out pdwNegotiatedVersion: Cardinal; out phClientHandle: HANDLE): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanOpenHandle';
-function WlanCloseHandle(hClientHandle: HANDLE; pReserved: Pointer = nil): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanCloseHandle';
-function WlanEnumInterfaces(hClientHandle: HANDLE; pReserved: Pointer; ppInterfaceList: PPWLAN_INTERFACE_INFO_LIST): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanEnumInterfaces';
-function WlanQueryInterface(hClientHandle: HANDLE; constref pInterfaceGuid: TGUID; OpCode: WLAN_INTF_OPCODE; pReserved: Pointer; out pdwDataSize: Cardinal; out ppData; pWlanOpcodeValueType: PWLAN_OPCODE_VALUE_TYPE = nil): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanQueryInterface';
-function WlanGetAvailableNetworkList2(hClientHandle: HANDLE; constref pInterfaceGuid: TGUID; dwFlags: Cardinal; pReserved: Pointer; ppAvailableNetworkList: PPWLAN_AVAILABLE_NETWORK_LIST_V2): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanGetAvailableNetworkList2';
-procedure WlanFreeMemory(pMemory: Pointer); overload; stdcall; external 'wlanapi.dll' name 'WlanFreeMemory';
+function WlanOpenHandle(dwClientVersion: Cardinal; pReserved: Pointer; out pdwNegotiatedVersion: Cardinal; out phClientHandle: HANDLE): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanOpenHandle' delayed;
+function WlanCloseHandle(hClientHandle: HANDLE; pReserved: Pointer = nil): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanCloseHandle' delayed;
+function WlanEnumInterfaces(hClientHandle: HANDLE; pReserved: Pointer; ppInterfaceList: PPWLAN_INTERFACE_INFO_LIST): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanEnumInterfaces' delayed;
+function WlanQueryInterface(hClientHandle: HANDLE; constref pInterfaceGuid: TGUID; OpCode: WLAN_INTF_OPCODE; pReserved: Pointer; out pdwDataSize: Cardinal; out ppData; pWlanOpcodeValueType: PWLAN_OPCODE_VALUE_TYPE = nil): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanQueryInterface' delayed;
+function WlanGetAvailableNetworkList2(hClientHandle: HANDLE; constref pInterfaceGuid: TGUID; dwFlags: Cardinal; pReserved: Pointer; ppAvailableNetworkList: PPWLAN_AVAILABLE_NETWORK_LIST_V2): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanGetAvailableNetworkList2' delayed;
+procedure WlanFreeMemory(pMemory: Pointer); overload; stdcall; external 'wlanapi.dll' name 'WlanFreeMemory' delayed;
 
 implementation
 

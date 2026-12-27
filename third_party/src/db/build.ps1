@@ -55,6 +55,8 @@ function Get-RuntimeDlls($name, $libpqRoot) {
             # libpq.dll imports libssl and libcrypto only (dumpbin /dependents); OpenSSL's legacy.dll provider and
             # lz4/zlib are not loaded
             'libpq.dll', 'libssl-3-x64.dll', 'libcrypto-3-x64.dll' | ForEach-Object { Join-Path $libpqRoot "bin\$_" }
+            # vcpkg's x64-windows builds them with the CRT in its DLL
+            Get-VcRuntime $vs 'vcruntime140.dll'
         }
         'mysql' {
             $lib = Join-Path $Here 'mysql\third_party\mariadb-connector-c\x64\lib'
@@ -64,6 +66,8 @@ function Get-RuntimeDlls($name, $libpqRoot) {
             'caching_sha2_password.dll' |
                 ForEach-Object { Join-Path $lib "plugin\$_" }
         }
+        # /MD because of mecab's prebuilt archive (sqlite3\CMakeLists.txt)
+        'sqlite3' { Get-VcRuntime $vs 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll' }
         default { @() }
     }
 }
@@ -97,6 +101,7 @@ foreach ($name in $Drivers) {
 
     $dll = Join-Path $out "Release\$target.dll"
     if (-not (Test-Path $dll)) { throw "${name}: the build reported success but $dll is missing" }
+    if ($name -ne 'sqlite3') { Assert-StaticRuntime $vs $dll }
 
     $copies = @($dll) + @(Get-RuntimeDlls $name $libpqRoot)
     foreach ($file in $copies) {

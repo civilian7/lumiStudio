@@ -93,7 +93,7 @@ function FindResourceW(aHModule: HMODULE; lpName: PWSTR; lpType: PWSTR): HRSRC; 
 function LoadLibraryW(lpLibFileName: PWSTR): HMODULE; overload; stdcall; external 'kernel32.dll' name 'LoadLibraryW';
 function EnumResourceNamesW(aHModule: HMODULE; lpType: PWSTR; lpEnumFunc: ENUMRESNAMEPROCW; aLParam: NativeInt): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumResourceNamesW';
 function LoadPackagedLibrary(lpwLibFileName: PWSTR; Reserved: Cardinal): HMODULE; overload; stdcall; external 'kernel32.dll' name 'LoadPackagedLibrary';
-function QueryOptionalDelayLoadedAPI(hParentModule: HMODULE; lpDllName: PSTR; lpProcName: PSTR; Reserved: Cardinal): BOOL; overload; stdcall; external 'api-ms-win-core-libraryloader-l2-1-0.dll' name 'QueryOptionalDelayLoadedAPI';
+function QueryOptionalDelayLoadedAPI(hParentModule: HMODULE; lpDllName: PSTR; lpProcName: PSTR; Reserved: Cardinal): BOOL; overload; stdcall; external 'api-ms-win-core-libraryloader-l2-1-0.dll' name 'QueryOptionalDelayLoadedAPI' delayed;
 function LoadModule(lpModuleName: PSTR; lpParameterBlock: Pointer): Cardinal; overload; stdcall; external 'kernel32.dll' name 'LoadModule';
 function EnumResourceTypesW(aHModule: HMODULE; lpEnumFunc: ENUMRESTYPEPROCW; aLParam: NativeInt): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumResourceTypesW';
 function EnumResourceLanguagesW(aHModule: HMODULE; lpType: PWSTR; lpName: PWSTR; lpEnumFunc: ENUMRESLANGPROCW; aLParam: NativeInt): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumResourceLanguagesW';

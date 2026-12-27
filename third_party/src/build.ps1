@@ -33,6 +33,7 @@ foreach ($name in $Libraries) {
     if ($Crates -contains $name) {
         Write-Host "=== ${name}: cargo ===" -ForegroundColor Cyan
         Build-Crate $name
+        Assert-StaticRuntime $vs (Join-Path $OutRoot "$name\release\lumi$name.dll")
         continue
     }
 
@@ -57,6 +58,7 @@ foreach ($name in $Libraries) {
 
     $dll = Join-Path $out "Release\$target.dll"
     if (-not (Test-Path $dll)) { throw "${name}: the build reported success but $dll is missing" }
+    Assert-StaticRuntime $vs $dll
     Copy-Item $dll $Win64 -Force
     $item = Get-Item $dll
     Write-Host ("  -> third_party\win64\{0}  ({1:N0} bytes)" -f $item.Name, $item.Length) -ForegroundColor Green

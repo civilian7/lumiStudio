@@ -2484,11 +2484,13 @@ end;
 
 procedure DeleteAddedPackage(const APackage: TAddedPackage);
 begin
+  { the resources and strings too: lib\win64 goes into the installer whole }
   for var UnitName in PackageUnits(APackage.Source) do
-    for var Extension in ['.ppu', '.o'] do
+    for var Extension in ['.ppu', '.o', '.rsj', '.res', '.obj'] do
       DeleteFile(LibDir + UnitName + Extension);
-  for var Extension in ['.fcp', '.a', '.o', '.ppu', '_all.o', '_all.ppu'] do
+  for var Extension in ['.fcp', '.a', '.o', '.ppu', '.rsj', '.res', '.obj', '_all.o', '_all.ppu'] do
     DeleteFile(LibDir + APackage.Name + Extension);
+  DeleteFile(LibDir + 'libimp' + APackage.Name + '.a');
   for var Folder in [RedistDir, RuntimeDir] do
     for var Extension in ['.fpl', '.dbg'] do
       DeleteFile(Folder + ChangeFileExt(FplName(APackage.Name), Extension));
@@ -6096,6 +6098,17 @@ begin
       Exit(True);
 end;
 
+{ what the program imports of Windows that not every Windows has: it runs here, and may not start elsewhere }
+procedure WarnOfWindows(const AProgram: string; const AModules: TArray<TRuntimeModule>);
+begin
+  for var Module in AModules do
+  begin
+    var Problem := WindowsProblem(Module);
+    if Problem <> '' then
+      AddDiag(AProgram, 0, 0, 'warning', 'LUMI0044', Problem);
+  end;
+end;
+
 { the dist folder: the program with what it runs on, the project's more files, its exclusions gone. False: something
   it runs on is not to be found, or was built from other sources }
 function GatherDist: Boolean;
@@ -6116,10 +6129,15 @@ begin
   { a module that is not found may be one the project adds itself ("files") }
   Result := True;
   var Laid := FilesUnder(PackageDist);
-  for var Module in DeploymentModules(OutputExe, RuntimeDir, Loads) do
+  var Modules := DeploymentModules(OutputExe, RuntimeDir, Loads);
+  WarnOfWindows(OutputExe, Modules);
+  for var Module in Modules do
   begin
     var Problem := ModuleProblem(Module);
     if (Problem = '') or (not Module.Found and HoldsFile(Laid, Module.Name)) then
+      Continue;
+    { the installer of the runtime goes with it: the project's script runs that }
+    if not Module.Found and IsVisualCppRuntime(Module.Name) and HoldsFile(Laid, 'vc_redist.x64.exe') then
       Continue;
     AddDiag(OutputExe, 0, 0, 'error', 'LUMI0040', Problem);
     Result := False;
@@ -6165,12 +6183,14 @@ const
 function GatherModules(const AProgram: string; const ALoads: TArray<string>; const AFolder: string): Boolean;
 begin
   Result := True;
-  for var Module in RuntimeModules(AProgram, RuntimeDir, ALoads) do
+  var Modules := RuntimeModules(AProgram, RuntimeDir, ALoads);
+  WarnOfWindows(AProgram, Modules);
+  for var Module in Modules do
   begin
-    { a database's own client (OCI.dll) is the machine's: wanted when such a database is used }
-    if (Module.Kind = rmWindows) or (not Module.Found and Module.OnDemand and (Module.Kind = rmNative)) then
-      Continue;
     var Problem := ModuleProblem(Module);
+    { a database's own client (OCI.dll) is the machine's: wanted when such a database is used }
+    if (Module.Kind = rmWindows) or (not Module.Found and (Problem = '')) then
+      Continue;
     if Problem <> '' then
     begin
       AddDiag(AProgram, 0, 0, 'error', 'LUMI0040', Problem);
@@ -9141,6 +9161,22 @@ begin
   end;
 end;
 
+{ lumi imports <folder>: the files there that a clean Windows does not load (LumiDeploy.FolderProblems); exit code 1 when
+  there are any. tools\installer\stage.ps1 checks what goes into the installer with it }
+procedure ImportsCommand;
+begin
+  { how many words is looked at in LumiArguments }
+  if not DirectoryExists(ParamStr(2)) then
+  begin
+    WriteLn('lumi imports: no folder ' + ParamStr(2));
+    Halt(2);
+  end;
+  var Problems := FolderProblems(ExpandFileName(ParamStr(2)));
+  for var Problem in Problems do
+    WriteLn(Problem);
+  Halt(if Length(Problems) > 0 then 1 else 0);
+end;
+
 { lumi form schema [Class ...] | check File.form ... [--json] | fmt File.form ... [--write | --check]:
   the form files without a program built or run - the design host (bin\lumidesign) loads the design packages
   and answers (help/form-syntax.md) }
@@ -9426,6 +9462,8 @@ begin
     DbgCommand;
   if Command = 'form' then
     FormCommand;
+  if Command = 'imports' then
+    ImportsCommand;
   ProjectDir := '';
   CiOptions.Keep := 20;
   CiOptions.TimeoutMinutes := 30;

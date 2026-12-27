@@ -46,6 +46,11 @@ SHIPPED = [
     # license (https://jrsoftware.org/isorder.php), its license does not require it
     ('Inno Setup', {'ko': '설치 프로그램 컴파일러', 'en': 'the installer compiler'}, '7.1.1', 'Inno Setup License',
      'tools\\innosetup\\*', 'tools\\innosetup\\license.txt', 'https://jrsoftware.org/isinfo.php'),
+    # not open source: the files of Visual Studio's VC\Redist, which its license lets a program carry (third_party\src\
+    # VisualStudio.ps1's Get-VcRuntime), for libssl, libcrypto, libpq and lumisqlite
+    ('Microsoft Visual C++ Runtime', {'ko': '오픈소스 아님, 재배포 가능 파일', 'en': 'not open source, redistributable files'},
+     '14.5x', 'Microsoft Software License Terms (Visual Studio)', 'vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll',
+     'https://learn.microsoft.com/visualstudio/releases/2026/redistribution', 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist'),
 ]
 
 FIXED = [

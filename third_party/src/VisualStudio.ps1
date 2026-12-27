@@ -25,3 +25,20 @@ function Find-VisualStudio {
         Sort-Object FullName | Select-Object -Last 1
     [pscustomobject]@{ Path = $install; Generator = $generator; CMake = $cmake; Dumpbin = $dumpbin.FullName }
 }
+
+# The Visual C++ runtime's DLLs, for the few libraries here that are not linked with the static CRT: they go beside those
+# libraries, as a clean Windows does not have them. Only the files of Visual Studio's VC\Redist may be given on (its
+# license's Distributable Code: learn.microsoft.com/visualstudio/releases/2026/redistribution), never System32's copies.
+function Get-VcRuntime($VisualStudio, [string[]]$Names) {
+    $folder = Get-ChildItem (Join-Path $VisualStudio.Path 'VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT') -Directory |
+        Sort-Object { [version]$_.Parent.Parent.Name } | Select-Object -Last 1
+    if (-not $folder) { throw "no VC\Redist\MSVC\<version>\x64\Microsoft.VC*.CRT in $($VisualStudio.Path)" }
+    $Names | ForEach-Object { Join-Path $folder.FullName $_ }
+}
+
+# Stops the build when a library imports the Visual C++ runtime's DLLs: it is linked with the static CRT here
+function Assert-StaticRuntime($VisualStudio, [string]$Dll) {
+    $runtime = & $VisualStudio.Dumpbin /nologo /dependents $Dll | Select-String '^\s+((?:vcruntime|msvcp|concrt)\d\S*\.dll)' |
+        ForEach-Object { $_.Matches[0].Groups[1].Value }
+    if ($runtime) { throw "$Dll imports $($runtime -join ', '): it is not linked with the static CRT" }
+}

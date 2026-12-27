@@ -6,6 +6,9 @@ project(lumisqlite VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# the CRT in its DLLs (/MD), not the static one of the other libraries: mecab/libmecab_static.a, C++ prebuilt with /MD, links
+# with nothing else. ..\build.ps1 puts the runtime's DLLs beside this one
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 
 # the sources are UTF-8 without BOM (Korean comments); MSVC would read them as the ANSI code page
 if(MSVC)
@@ -75,9 +78,12 @@ target_compile_definitions(lumisqlite PRIVATE
     SQLITE_CORE=1   # engine linked in: sqlite-vec.h uses sqlite3.h, not sqlite3ext.h
 )
 
-# icu.lib: the Windows SDK's system ICU (icu.dll, Windows 10 1903+) for the FTS5 icu tokenizer
+# icu.lib: the Windows SDK's system ICU for the FTS5 icu tokenizer; delay-loaded, as Windows 10 1809 and Windows Server
+# 2019 do not have icu.dll (1903 brought it): there the tokenizer is not registered (fts5_icu.c)
 target_link_libraries(lumisqlite PRIVATE
     shlwapi
     icu
     ${CMAKE_CURRENT_SOURCE_DIR}/mecab/libmecab_static.a
+    delayimp
 )
+target_link_options(lumisqlite PRIVATE "/DELAYLOAD:icu.dll")

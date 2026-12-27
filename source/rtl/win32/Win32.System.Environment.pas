@@ -208,20 +208,20 @@ function IsEnclaveTypeSupported(flEnclaveType: Cardinal): BOOL; overload; stdcal
 function CreateEnclave(hProcess: HANDLE; lpAddress: Pointer; dwSize: NativeUInt; dwInitialCommitment: NativeUInt; flEnclaveType: Cardinal; lpEnclaveInformation: Pointer; dwInfoLength: Cardinal; lpEnclaveError: PCardinal = nil): Pointer; overload; stdcall; external 'kernel32.dll' name 'CreateEnclave';
 function LoadEnclaveData(hProcess: HANDLE; lpAddress: Pointer; lpBuffer: Pointer; nSize: NativeUInt; flProtect: Cardinal; lpPageInformation: Pointer; dwInfoLength: Cardinal; out lpNumberOfBytesWritten: NativeUInt; lpEnclaveError: PCardinal = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'LoadEnclaveData';
 function InitializeEnclave(hProcess: HANDLE; lpAddress: Pointer; lpEnclaveInformation: Pointer; dwInfoLength: Cardinal; lpEnclaveError: PCardinal = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'InitializeEnclave';
-function LoadEnclaveImageW(lpEnclaveAddress: Pointer; lpImageName: PWSTR): BOOL; overload; stdcall; external 'api-ms-win-core-enclave-l1-1-1.dll' name 'LoadEnclaveImageW';
-function CallEnclave(lpRoutine: NativeInt; lpParameter: Pointer; fWaitForThread: BOOL; out lpReturnValue): BOOL; overload; stdcall; external 'vertdll.dll' name 'CallEnclave';
-function TerminateEnclave(lpAddress: Pointer; fWait: BOOL): BOOL; overload; stdcall; external 'vertdll.dll' name 'TerminateEnclave';
-function DeleteEnclave(lpAddress: Pointer): BOOL; overload; stdcall; external 'api-ms-win-core-enclave-l1-1-1.dll' name 'DeleteEnclave';
-function EnclaveGetAttestationReport(EnclaveData: PByte; Report: Pointer; BufferSize: Cardinal; out OutputSize: Cardinal): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveGetAttestationReport';
-function EnclaveVerifyAttestationReport(EnclaveType: Cardinal; Report: Pointer; ReportSize: Cardinal): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveVerifyAttestationReport';
-function EnclaveSealData(DataToEncrypt: Pointer; DataToEncryptSize: Cardinal; IdentityPolicy: ENCLAVE_SEALING_IDENTITY_POLICY; RuntimePolicy: Cardinal; ProtectedBlob: Pointer; BufferSize: Cardinal; out ProtectedBlobSize: Cardinal): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveSealData';
-function EnclaveUnsealData(ProtectedBlob: Pointer; ProtectedBlobSize: Cardinal; DecryptedData: Pointer; BufferSize: Cardinal; out DecryptedDataSize: Cardinal; SealingIdentity: PENCLAVE_IDENTITY = nil; UnsealingFlags: PCardinal = nil): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveUnsealData';
-function EnclaveEncryptDataForTrustlet(DataToEncrypt: Pointer; DataToEncryptSize: Cardinal; constref TrustletBindingData: TRUSTLET_BINDING_DATA; EncryptedData: Pointer; BufferSize: Cardinal; out EncryptedDataSize: Cardinal): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveEncryptDataForTrustlet';
-function EnclaveGetEnclaveInformation(InformationSize: Cardinal; EnclaveInformation: PENCLAVE_INFORMATION): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveGetEnclaveInformation';
-function EnclaveUsesAttestedKeys: ByteBool; overload; stdcall; external 'vertdll.dll' name 'EnclaveUsesAttestedKeys';
-function EnclaveRestrictContainingProcessAccess(RestrictAccess: BOOL; PreviouslyRestricted: PBOOL = nil): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveRestrictContainingProcessAccess';
-function EnclaveCopyIntoEnclave(EnclaveAddress: Pointer; UnsecureAddress: Pointer; NumberOfBytes: NativeUInt): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveCopyIntoEnclave';
-function EnclaveCopyOutOfEnclave(UnsecureAddress: Pointer; EnclaveAddress: Pointer; NumberOfBytes: NativeUInt): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveCopyOutOfEnclave';
+function LoadEnclaveImageW(lpEnclaveAddress: Pointer; lpImageName: PWSTR): BOOL; overload; stdcall; external 'api-ms-win-core-enclave-l1-1-1.dll' name 'LoadEnclaveImageW' delayed;
+function CallEnclave(lpRoutine: NativeInt; lpParameter: Pointer; fWaitForThread: BOOL; out lpReturnValue): BOOL; overload; stdcall; external 'vertdll.dll' name 'CallEnclave' delayed;
+function TerminateEnclave(lpAddress: Pointer; fWait: BOOL): BOOL; overload; stdcall; external 'vertdll.dll' name 'TerminateEnclave' delayed;
+function DeleteEnclave(lpAddress: Pointer): BOOL; overload; stdcall; external 'api-ms-win-core-enclave-l1-1-1.dll' name 'DeleteEnclave' delayed;
+function EnclaveGetAttestationReport(EnclaveData: PByte; Report: Pointer; BufferSize: Cardinal; out OutputSize: Cardinal): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveGetAttestationReport' delayed;
+function EnclaveVerifyAttestationReport(EnclaveType: Cardinal; Report: Pointer; ReportSize: Cardinal): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveVerifyAttestationReport' delayed;
+function EnclaveSealData(DataToEncrypt: Pointer; DataToEncryptSize: Cardinal; IdentityPolicy: ENCLAVE_SEALING_IDENTITY_POLICY; RuntimePolicy: Cardinal; ProtectedBlob: Pointer; BufferSize: Cardinal; out ProtectedBlobSize: Cardinal): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveSealData' delayed;
+function EnclaveUnsealData(ProtectedBlob: Pointer; ProtectedBlobSize: Cardinal; DecryptedData: Pointer; BufferSize: Cardinal; out DecryptedDataSize: Cardinal; SealingIdentity: PENCLAVE_IDENTITY = nil; UnsealingFlags: PCardinal = nil): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveUnsealData' delayed;
+function EnclaveEncryptDataForTrustlet(DataToEncrypt: Pointer; DataToEncryptSize: Cardinal; constref TrustletBindingData: TRUSTLET_BINDING_DATA; EncryptedData: Pointer; BufferSize: Cardinal; out EncryptedDataSize: Cardinal): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveEncryptDataForTrustlet' delayed;
+function EnclaveGetEnclaveInformation(InformationSize: Cardinal; EnclaveInformation: PENCLAVE_INFORMATION): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveGetEnclaveInformation' delayed;
+function EnclaveUsesAttestedKeys: ByteBool; overload; stdcall; external 'vertdll.dll' name 'EnclaveUsesAttestedKeys' delayed;
+function EnclaveRestrictContainingProcessAccess(RestrictAccess: BOOL; PreviouslyRestricted: PBOOL = nil): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveRestrictContainingProcessAccess' delayed;
+function EnclaveCopyIntoEnclave(EnclaveAddress: Pointer; UnsecureAddress: Pointer; NumberOfBytes: NativeUInt): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveCopyIntoEnclave' delayed;
+function EnclaveCopyOutOfEnclave(UnsecureAddress: Pointer; EnclaveAddress: Pointer; NumberOfBytes: NativeUInt): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveCopyOutOfEnclave' delayed;
 function GetCommandLineA: PSTR; overload; stdcall; external 'kernel32.dll' name 'GetCommandLineA';
 function GetEnvironmentVariableA(lpName: PSTR; lpBuffer: PSTR; nSize: Cardinal): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetEnvironmentVariableA';
 function SetEnvironmentVariableA(lpName: PSTR; lpValue: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetEnvironmentVariableA';
@@ -230,7 +230,7 @@ function SetCurrentDirectoryA(lpPathName: PSTR): BOOL; overload; stdcall; extern
 function GetCurrentDirectoryA(nBufferLength: Cardinal; lpBuffer: PSTR): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetCurrentDirectoryA';
 function NeedCurrentDirectoryForExePathA(ExeName: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'NeedCurrentDirectoryForExePathA';
 function ExpandEnvironmentStringsForUserA(hToken: HANDLE; lpSrc: PSTR; lpDest: PSTR; dwSize: Cardinal): BOOL; overload; stdcall; external 'userenv.dll' name 'ExpandEnvironmentStringsForUserA';
-function LoadEnclaveImageA(lpEnclaveAddress: Pointer; lpImageName: PSTR): BOOL; overload; stdcall; external 'api-ms-win-core-enclave-l1-1-1.dll' name 'LoadEnclaveImageA';
+function LoadEnclaveImageA(lpEnclaveAddress: Pointer; lpImageName: PSTR): BOOL; overload; stdcall; external 'api-ms-win-core-enclave-l1-1-1.dll' name 'LoadEnclaveImageA' delayed;
 
 implementation
 

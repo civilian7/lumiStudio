@@ -70,7 +70,7 @@ end.
 - Compiler options, `paths`, `resources` and build events are those of the package's own project file. Only its output folder (`outputDir`) is the application's.
 - A package is built in the application's configuration when it has one of that name, else in its own default.
 - The `.fpl` of a package taken off the list is deleted by the next build.
-- `lumi package` puts the `.fpl` beside the program, and the platform packages they use, into the distribution. Every package in `requires` goes in, with what it requires in turn. If one is not found, `lumi package` stops with the error `LUMI0040`.
+- `lumi package` puts the `.fpl` beside the program, and the platform packages they use, into the distribution. Every package in `requires` goes in, with what it requires in turn. If one is not found, `lumi package` stops with the error `LUMI0040`. It stops the same way when a native DLL uses the Visual C++ runtime (`vcruntime140.dll` and the like) and that is not in the distribution; a DLL that only some Windows have, imported as the program starts, gives the warning `LUMI0044`.
 
 ## Loading while the program runs
 

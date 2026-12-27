@@ -103,6 +103,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.DllLoader,
   System.Generics.Collections,
   System.Generics.Defaults,
   System.Lang,
@@ -134,9 +135,8 @@ end;
 function TryOpen(out AClient: THandle): Cardinal;
 begin
   AClient := 0;
-  { Windows Server 에는 무선 기능을 넣기 전까지 이 DLL 이 없다 }
-  var Module := LoadLibraryExW('wlanapi.dll', 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
-  if Module = 0 then
+  { Windows Server 에는 무선 기능을 넣기 전까지 이 DLL 이 없고, Server Core 에는 아예 없다 }
+  if not TDllLoader.HasSystemLibrary('wlanapi.dll') then
     Exit(ERROR_MOD_NOT_FOUND);
   var Version: Cardinal := 0;
   Result := WlanOpenHandle(CLIENT_VERSION, nil, Version, AClient);

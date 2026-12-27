@@ -7,7 +7,8 @@ project(lumiwebview VERSION 2.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+# the static CRT, so that a computer without the Visual C++ runtime loads it: strings cross in the caller's buffers
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set(TP "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 

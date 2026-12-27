@@ -95,12 +95,12 @@ const
   WSC_SECURITY_PRODUCT_OUT_OF_DATE = WSC_SECURITY_SIGNATURE_STATUS(0);
   WSC_SECURITY_PRODUCT_UP_TO_DATE = WSC_SECURITY_SIGNATURE_STATUS(1);
 
-function WscRegisterForChanges(Reserved: Pointer; var phCallbackRegistration: HANDLE; lpCallbackAddress: LPTHREAD_START_ROUTINE; pContext: Pointer): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscRegisterForChanges';
-function WscUnRegisterChanges(hRegistrationHandle: HANDLE): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscUnRegisterChanges';
-function WscRegisterForUserNotifications: HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscRegisterForUserNotifications';
-function WscGetSecurityProviderHealth(Providers: Cardinal; var pHealth: WSC_SECURITY_PROVIDER_HEALTH): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscGetSecurityProviderHealth';
-function WscQueryAntiMalwareUri: HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscQueryAntiMalwareUri';
-function WscGetAntiMalwareUri(out ppszUri: PWSTR): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscGetAntiMalwareUri';
+function WscRegisterForChanges(Reserved: Pointer; var phCallbackRegistration: HANDLE; lpCallbackAddress: LPTHREAD_START_ROUTINE; pContext: Pointer): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscRegisterForChanges' delayed;
+function WscUnRegisterChanges(hRegistrationHandle: HANDLE): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscUnRegisterChanges' delayed;
+function WscRegisterForUserNotifications: HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscRegisterForUserNotifications' delayed;
+function WscGetSecurityProviderHealth(Providers: Cardinal; var pHealth: WSC_SECURITY_PROVIDER_HEALTH): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscGetSecurityProviderHealth' delayed;
+function WscQueryAntiMalwareUri: HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscQueryAntiMalwareUri' delayed;
+function WscGetAntiMalwareUri(out ppszUri: PWSTR): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscGetAntiMalwareUri' delayed;
 
 implementation
 
