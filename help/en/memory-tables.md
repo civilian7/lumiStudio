@@ -81,6 +81,8 @@ except
 end;
 ```
 
+When `ApplyUpdates` fails inside a transaction, only the rows that call saved are undone, and the changes stay. What was done before it is still in the transaction: put the error right and call it again, or call `Rollback`. After an error that ended the transaction on the server (a deadlock, `XACT_ABORT` of SQL Server), and on an ODBC database without savepoints, call `Rollback`.
+
 ## Looking at changes and taking them back
 
 | Name | What it does |

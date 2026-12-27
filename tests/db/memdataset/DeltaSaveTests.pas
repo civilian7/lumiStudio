@@ -66,6 +66,9 @@ type
     procedure GeneratedKeys_ComeBack;
     procedure GeneratedKeys_NotAfterARollback;
     procedure TwoTablesInOneTransaction;
+    procedure InATransaction_AllOrNothing;
+    procedure InATransaction_SkipsAndSaves;
+    procedure Query_KeepsItsChangesWhenNothingIsSaved;
     procedure RolledBackByTheProgram_FromData;
     procedure ClosedTarget_SavesTypes;
     procedure DeltaFromElsewhere_IsSaved;
@@ -561,6 +564,68 @@ begin
 end;
 
 { the rows are merged when they are saved, before the program commits: what it needs to go back is in Data }
+procedure TDeltaSaveTests.InATransaction_AllOrNothing;
+begin
+  // the first row is saved before the second fails: the program goes on and commits
+  for var Limit in [-1, 0] do
+  begin
+    FRows.CancelUpdates;
+    Change(1, 'price', 11);
+    Change(2, 'name', 'one');
+    FDatabase.StartTransaction;
+    Exec('UPDATE goods SET price = price + 1 WHERE id = 3');
+    if Limit < 0 then
+      Chk.IsTrue(ErrorOf(procedure begin FRows.ApplyUpdates; end) <> '')
+    else
+      Chk.AreEqual(1, FRows.ApplyUpdates(Limit));
+    Chk.IsTrue(FDatabase.InTransaction);
+    FDatabase.Commit;
+    Chk.AreEqual('10.1 20.2', Saved('SELECT price FROM goods WHERE id < 3 ORDER BY id'));
+    Chk.AreEqual(2, FRows.ChangeCount);
+  end;
+  Chk.AreEqual('32.3', Saved('SELECT price FROM goods WHERE id = 3'), 'what the program did itself stays');
+
+  Change(2, 'name', 'zwei');
+  FDatabase.StartTransaction;
+  Chk.AreEqual(0, FRows.ApplyUpdates);
+  FDatabase.Commit;
+  Chk.AreEqual('1,one,11 2,zwei,20.2 3,three,32.3', Saved);
+end;
+
+procedure TDeltaSaveTests.InATransaction_SkipsAndSaves;
+begin
+  Change(1, 'price', 11);
+  Change(2, 'name', 'one');
+  Change(3, 'price', 33);
+  FDatabase.StartTransaction;
+  Chk.AreEqual(1, FRows.ApplyUpdates(-1));
+  FDatabase.Commit;
+  Chk.AreEqual('1,one,11 2,two,20.2 3,three,33', Saved);
+  Chk.AreEqual(1, FRows.ChangeCount);
+end;
+
+procedure TDeltaSaveTests.Query_KeepsItsChangesWhenNothingIsSaved;
+begin
+  FTable.SQL.Text := 'SELECT id, name, price FROM goods ORDER BY id';
+  FTable.CachedUpdates := True;
+  FTable.Open;
+  FTable.Edit;
+  FTable.FieldByName('price').AsFloat := 11;
+  FTable.Post;
+  FTable.Next;
+  FTable.Edit;
+  FTable.FieldByName('name').AsString := 'one';
+  FTable.Post;
+  Chk.AreEqual(1, FTable.ApplyUpdates(0));
+  Chk.AreEqual(2, FTable.ChangeCount, 'they can be put right and sent again');
+  FTable.Edit;
+  FTable.FieldByName('name').AsString := 'zwei';
+  FTable.Post;
+  Chk.AreEqual(0, FTable.ApplyUpdates(0));
+  FTable.Close;
+  Chk.AreEqual('1,one,11 2,zwei,20.2 3,three,30.3', Saved);
+end;
+
 procedure TDeltaSaveTests.RolledBackByTheProgram_FromData;
 begin
   Change(1, 'price', 11);

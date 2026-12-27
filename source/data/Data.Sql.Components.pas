@@ -823,6 +823,9 @@ type
     //   건수. raAbort/치명 예외 시 다시 던진다. Merge/Refresh 후처리는 호출자가 담당한다.
     //   AAllowLocalRevert=True 면 raCancel 시 자기 로컬 편집을 원복(ApplyUpdates 경로).
     //   ADone 은 델타마다 어떻게 됐는지 — 롤백했으면 모두 doFailed. ADelta 는 ASource 의 것이다.
+    function  OpenDeltaPoint(const AConn: IDatabaseConnection): Boolean;
+    procedure ReleaseDeltaPoint(const AConn: IDatabaseConnection);
+    procedure UndoToDeltaPoint(const AConn: IDatabaseConnection);
     function  ApplyDeltaRecords(ASource: TCustomMemoryDataSet; const ADelta: TDeltaRecords; AMaxErrors: Integer;
       out ADone: TArray<TDeltaDone>): Integer;
     // 델타의 필드 타입 — 이 쿼리의 필드, 없으면 델타를 준 데이터셋의 것(쿼리는 닫혀 있어도 된다)
@@ -930,11 +933,9 @@ type
     ///     0 이상: 그 수까지 오류를 허용하며 각 오류마다 <c>OnReconcileError</c> 로 처리 방향을 묻는다.
     ///   </para>
     ///   <para>
-    ///     주의: 중첩 트랜잭션 규칙: 호출 시점에 Connection 에 사용자 트랜잭션이 활성
-    ///     (<c>StartTransaction</c> → <c>InTransaction</c>=True)이면 자체
-    ///     <c>BeginTransaction/Commit/Rollback</c> 래핑을 생략하고 그 트랜잭션에 참여한다. 이 경우
-    ///     <c>raAbort</c> 나 실행 실패는 예외로만 알리며, 실제 롤백/커밋 시점은 사용자 소유다
-    ///     (사용자가 직접 <c>Commit</c>/<c>Rollback</c> 을 호출해 확정해야 한다).
+    ///     사용자 트랜잭션(<c>StartTransaction</c>) 안에서 부르면 그 트랜잭션에 참여한다. 실패하면 이 호출이 저장한 행만
+    ///     savepoint 로 되돌리고 예외를 내며, 트랜잭션은 그대로 열려 있다. <c>Commit</c> 과 <c>Rollback</c> 은 사용자가
+    ///     부른다. 주의: savepoint 가 없는 데이터베이스(ODBC)에서는 앞의 행이 남으므로 <c>Rollback</c> 해야 한다.
     ///   </para>
     ///   <para>
     ///     주의: 사용자 트랜잭션(<c>TDbConnection.StartTransaction</c>) 참여 중 성공하면 메모리 변경
@@ -967,8 +968,7 @@ type
     ///     다른 사람이 먼저 고친 행은 소스의 <c>UpdateMode</c> 대로 알아채고 <see cref="EUpdateConflict"/> 로 알린다.
     ///   </para>
     ///   <para>
-    ///     주의: 중첩 트랜잭션 규칙: <c>ApplyUpdates</c> 와 동일 — 사용자 트랜잭션이 활성이면 자체 래핑을
-    ///     생략하고 그 트랜잭션에 참여하며, 롤백/커밋 시점은 사용자 소유다.
+    ///     사용자 트랜잭션 안에서 부르면 <c>ApplyUpdates</c> 와 같다 — 실패하면 savepoint 로 되돌린다.
     ///   </para>
     /// </summary>
     /// <param name="ASource">변경 델타를 제공하는 소스 데이터셋. nil 이면 예외.</param>
@@ -5169,6 +5169,54 @@ begin
   Result := FConnection.Driver = dbPostgreSQL;
 end;
 
+const
+  DELTA_POINT = 'lumi_apply';
+
+{ 프로그램의 트랜잭션 안에 되돌아올 곳을 만든다 }
+function TCustomQuery.OpenDeltaPoint(const AConn: IDatabaseConnection): Boolean;
+begin
+  try
+    AConn.BeginSavepoint(DELTA_POINT);
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      // ODBC 로 붙는 데이터베이스 가운데는 savepoint 가 없는 것이 있다. 거기서는 프로그램이 Rollback 해야 한다.
+      if FConnection.Driver <> dbODBC then
+      begin
+        raise;
+      end;
+
+      TLog.Instance.Warn('ApplyUpdates: savepoint 를 만들 수 없어 실패해도 앞의 행을 되돌리지 못합니다: ' + E.Message, 'DB');
+      Result := False;
+    end;
+  end;
+end;
+
+{ ODBC 로 붙는 데이터베이스는 푸는 문장이 없을 수 있다(Oracle). 남은 것은 트랜잭션과 함께 없어진다 }
+procedure TCustomQuery.ReleaseDeltaPoint(const AConn: IDatabaseConnection);
+begin
+  if FConnection.Driver <> dbODBC then
+  begin
+    AConn.ReleaseSavepoint(DELTA_POINT);
+  end;
+end;
+
+{ 되돌린다. 실패는 원래 오류를 가리지 않는다: 서버가 트랜잭션을 이미 끝냈으면(교착, XACT_ABORT) 되돌릴 것이 없고,
+  그 트랜잭션의 Commit 은 연결이 거절한다 }
+procedure TCustomQuery.UndoToDeltaPoint(const AConn: IDatabaseConnection);
+begin
+  try
+    AConn.RollbackToSavepoint(DELTA_POINT);
+    ReleaseDeltaPoint(AConn);
+  except
+    on E: Exception do
+    begin
+      TLog.Instance.Warn('ApplyUpdates: savepoint 로 되돌리지 못했습니다: ' + E.Message, 'DB');
+    end;
+  end;
+end;
+
 function TCustomQuery.ApplyDeltaRecords(ASource: TCustomMemoryDataSet; const ADelta: TDeltaRecords; AMaxErrors: Integer;
   out ADone: TArray<TDeltaDone>): Integer;
 var
@@ -5221,10 +5269,10 @@ begin
 
   LDialect := FConnection.Lease.Provider.Dialect;
 
-  // 중첩 규칙(B-5): 사용자 트랜잭션(StartTransaction)이 이미 활성이면 자체 트랜잭션 래핑을
-  //   생략하고 그 트랜잭션에 참여한다(LOwnTx=False). 이 경우 raAbort/Commit 실패 시에도 자체적으로
-  //   롤백하지 않는다 — 롤백/커밋 시점 결정은 사용자 소유다(raAbort 는 예외로만 알린다).
+  // 사용자 트랜잭션(StartTransaction)이 이미 활성이면 그 안에서 savepoint 로 감싼다(LOwnTx=False). 실패하면 거기까지만
+  //   되돌린다 — 프로그램이 예외를 잡고 Commit 해도 절반만 저장되지 않는다. 롤백과 커밋은 사용자가 한다.
   LOwnTx := not FConnection.InTransaction;
+  var LHasPoint := False;
 
   LErrors := 0;
   LRolledBack := False;
@@ -5242,6 +5290,10 @@ begin
     if LOwnTx then
     begin
       LConn.BeginTransaction;
+    end
+    else
+    begin
+      LHasPoint := OpenDeltaPoint(LConn);
     end;
 
     try
@@ -5384,9 +5436,15 @@ begin
                   begin
                     LConn.Rollback;
                     LRolledBack := True;
+                  end
+                  else
+                  if LHasPoint then
+                  begin
+                    LHasPoint := False;
+                    UndoToDeltaPoint(LConn);
                   end;
 
-                  // 사용자의 트랜잭션이면 되돌리는 것은 사용자다. 어느 쪽이든 저장된 것으로 치지 않는다.
+                  // 모두 되돌렸으니 저장된 행은 없다.
                   for var LEach := 0 to High(ADone) do
                   begin
                     ADone[LEach].Outcome := doFailed;
@@ -5407,12 +5465,22 @@ begin
       if LOwnTx then
       begin
         LConn.Commit;
+      end
+      else
+      if LHasPoint then
+      begin
+        ReleaseDeltaPoint(LConn);
       end;
     except
       // 안전망: raAbort 경로에서 이미 롤백됐으면(LRolledBack) 이중 Rollback 을 피한다. 자체 소유
       //   트랜잭션이고(LOwnTx) 아직 롤백되지 않았을 때만(예: Commit 자체 실패) 롤백을 시도한다.
-      //   사용자 소유 트랜잭션(LOwnTx=False)이면 롤백하지 않는다 — 사용자가 결정한다. rollback 자체가
-      //   실패하면 연결/트랜잭션 상태 이상이므로 로깅 후 원본 예외를 그대로 다시 던진다.
+      //   사용자 소유 트랜잭션(LOwnTx=False)이면 savepoint 까지만 되돌린다. rollback 자체가 실패하면 연결/트랜잭션
+      //   상태 이상이므로 로깅 후 원본 예외를 그대로 다시 던진다.
+      if LHasPoint then
+      begin
+        UndoToDeltaPoint(LConn);
+      end;
+
       if LOwnTx and (not LRolledBack) then
       begin
         try
@@ -5654,6 +5722,12 @@ begin
   begin
     MergeChangeLog;
     CatchUpWithMaster;
+  end
+  else
+  if (AMaxErrors >= 0) and (Result > AMaxErrors) then
+  begin
+    // 모두 되돌렸다. 변경은 그대로 두어 고쳐서 다시 부를 수 있게 한다.
+    Exit;
   end
   else
   begin

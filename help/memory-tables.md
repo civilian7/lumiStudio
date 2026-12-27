@@ -81,6 +81,8 @@ except
 end;
 ```
 
+트랜잭션 안에서 `ApplyUpdates`가 실패하면 그 호출이 저장한 행만 되돌아가고 변경도 그대로 남습니다. 앞서 한 일은 트랜잭션에 남아 있으므로 오류를 고쳐 다시 부르거나 `Rollback`합니다. 오류로 서버가 트랜잭션을 끝낸 경우(교착, SQL Server의 `XACT_ABORT`)와 savepoint가 없는 ODBC 데이터베이스에서는 `Rollback`해야 합니다.
+
 ## 변경 보기와 되돌리기
 
 | 이름 | 하는 일 |

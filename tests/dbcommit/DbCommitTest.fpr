@@ -189,6 +189,73 @@ begin
   end;
 end;
 
+{ ApplyUpdates inside a transaction of the program: its first row is saved, its second fails, and the program goes on and
+  commits. Nothing of it may stay, and what the program did itself does - unless the failure took the transaction. }
+procedure CheckApplyInTransaction(AServer: TTransactionServer; ADatabase: TDatabase; const AName, AFailing, ACause: string;
+  AIsLost: Boolean);
+begin
+  var Rows := autofree TMemoryDataSet.Create(nil);
+  Rows.AddField('k', ftInteger);
+  Rows.AddField('n', ftInteger);
+  Rows.Open;
+  Rows.AppendRecord([1, 1]);
+  Rows.AppendRecord([2, 2]);
+  Rows.MergeChangeLog;
+  Rows.First;
+  Rows.Edit;
+  Rows.Fields[1].AsInteger := 5;
+  Rows.Post;
+  Rows.Last;
+  Rows.Delete;
+
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := ADatabase;
+  Query.TableName := 't';
+  Query.KeyFields := 'k';
+  Query.SQLUpdate.Text := 'update first';
+  Query.SQLDelete.Text := AFailing;
+
+  AServer.Forget;
+  ADatabase.StartTransaction;
+  Run(ADatabase, 'insert before');
+  var Told := '';
+  try
+    Query.ApplyDelta(Rows);
+  except
+    on E: Exception do
+      Told := E.Message;
+  end;
+  Check(Told.Contains(ACause), AName + ', ApplyUpdates in a transaction: the error is told as it is', Told);
+  Check(AServer.Count('update first') = 1, AName + ', ApplyUpdates in a transaction: the first row was sent', AServer.Seen);
+  Check(Rows.ChangeCount = 2, AName + ', ApplyUpdates in a transaction: the changes stay');
+  Run(ADatabase, 'insert after');
+  var Error := CommitAsProgramsDo(ADatabase);
+  if AIsLost then
+    Check(Error.Contains(ACause) and (AServer.Saved = ''), AName + ', ApplyUpdates in a transaction: Commit raises, nothing is saved',
+      Error + ' / ' + AServer.Saved + ' / ' + AServer.Seen)
+  else
+    Check((Error = '') and (AServer.Saved = 'insert before, insert after'),
+      AName + ', ApplyUpdates in a transaction: nothing of it stays', Error + ' / ' + AServer.Saved + ' / ' + AServer.Seen);
+
+  { and one without a failure; the stand-in for MySQL tells no count, which reads as a row that is gone }
+  if ADatabase.Driver = dbMySQL then
+    Exit;
+  Query.SQLDelete.Text := 'delete second';
+  AServer.Forget;
+  ADatabase.StartTransaction;
+  Run(ADatabase, 'insert before');
+  Error := '';
+  try
+    Query.ApplyDelta(Rows);
+  except
+    on E: Exception do
+      Error := E.Message;
+  end;
+  Error := Error + CommitAsProgramsDo(ADatabase);
+  Check((Error = '') and (AServer.Saved = 'insert before, update first, delete second') and (Rows.ChangeCount = 0),
+    AName + ', ApplyUpdates in a transaction: saved with it', Error + ' / ' + AServer.Saved);
+end;
+
 { a failure that ends the statement only }
 procedure CheckKept(AServer: TTransactionServer; ADatabase: TDatabase; const AName, AFailing: string);
 begin
@@ -1271,6 +1338,7 @@ begin
       CheckUnknownKeys(Database, 'PostgreSQL', ['5', '(1,2', '(1,2)(', '(1,'')', '0x01']);
       CheckLost(Server, Database, 'PostgreSQL', 'update broken', 'invalid input syntax');
       CheckUnread(Server, Database, 'PostgreSQL', 'update broken', 'invalid input syntax');
+      CheckApplyInTransaction(Server, Database, 'PostgreSQL', 'delete broken', 'invalid input syntax', False);
 
       Server.Forget;
       Database.StartTransaction;
@@ -1462,6 +1530,7 @@ begin
       CheckPlain(Server, Database, 'MySQL');
       CheckKept(Server, Database, 'MySQL', 'update broken');
       CheckLost(Server, Database, 'MySQL', 'update deadlock', 'Deadlock found');
+      CheckApplyInTransaction(Server, Database, 'MySQL', 'delete deadlock', 'Deadlock found', True);
       CheckKept(Server, Database, 'MySQL: a lock waited for too long', 'update lockwait');
       Server.RollbackOnTimeout := True;
       CheckLost(Server, Database, 'MySQL, innodb_rollback_on_timeout', 'update lockwait', 'Lock wait timeout');
@@ -2378,6 +2447,12 @@ begin
       CheckScope(Server, Database, AName);
       CheckRemarks(Server, Database, AName);
       CheckDeletedRows(Server, Database, AName);
+      CheckApplyInTransaction(Server, Database, AName, 'delete broken', 'PRIMARY KEY', False);
+      CheckApplyInTransaction(Server, Database, AName, 'delete deadlock', 'deadlock victim', True);
+      CheckApplyInTransaction(Server, Database, AName, 'delete conversion', 'Conversion failed', True);
+      Run(Database, 'set xact_abort on');
+      CheckApplyInTransaction(Server, Database, AName + ', XACT_ABORT', 'delete broken', 'Conversion failed', True);
+      Run(Database, 'set xact_abort off');
       CheckUnread(Server, Database, AName, 'update broken', 'PRIMARY KEY');
       CheckUnreadRows(Server, Database, AName);
       CheckLostRows(Server, Database, AName);

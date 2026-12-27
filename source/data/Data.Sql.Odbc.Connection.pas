@@ -118,11 +118,11 @@ type
     procedure Commit; override;
     /// <summary>현재 트랜잭션을 취소하고 자동 커밋 복원을 시도합니다.</summary>
     procedure Rollback; override;
-    { savepoint 는 베이스의 표준 ANSI 구현(SAVEPOINT / RELEASE SAVEPOINT /
-      ROLLBACK TO SAVEPOINT)을 그대로 사용한다 — PostgreSQL/MySQL 등 ANSI
-      savepoint 를 지원하는 ODBC 백엔드와 호환. SQL Server 는 ANSI savepoint 를
-      지원하지 않으므로 MSSQL 전용 TMssqlConnection(Data.Sql.SQLServer.Provider)이
-      SAVE TRANSACTION / no-op release / ROLLBACK TRANSACTION 으로 override 한다. }
+    { ODBC 로 붙는 다른 데이터베이스는 베이스의 표준 문장(SAVEPOINT / ROLLBACK TO SAVEPOINT)을 쓰고, SQL Server 는
+      SAVE TRANSACTION / ROLLBACK TRANSACTION 이름 을 쓴다. 푸는 문장은 없다. }
+    procedure BeginSavepoint(const AName: string); override;
+    procedure ReleaseSavepoint(const AName: string); override;
+    procedure RollbackToSavepoint(const AName: string); override;
     { LumiOdbc_IsAutoCommit(SQL_ATTR_AUTOCOMMIT) 으로 정확 추적 — MSSQL provider 도 동일. }
     /// <summary>ODBC 연결의 자동 커밋이 꺼져 있으면 True를 반환합니다.</summary>
     function  InTransaction: Boolean; override;
@@ -288,6 +288,37 @@ begin
   FTxHeld := True;
   if IsSqlServer and (IsFullRollback(ASQL) or IsCommitStatement(ASQL)) then
     Reopen;
+end;
+
+procedure TOdbcConnection.BeginSavepoint(const AName: string);
+begin
+  if not IsSqlServer then
+  begin
+    inherited;
+    Exit;
+  end;
+
+  CheckStatement('SAVE TRANSACTION');
+  ExecuteTraced('SAVE TRANSACTION ' + TConnectionCommon.QuoteSavepointName(AName));
+end;
+
+procedure TOdbcConnection.ReleaseSavepoint(const AName: string);
+begin
+  { SQL Server 는 COMMIT 때 함께 푼다 }
+  if not IsSqlServer then
+    inherited;
+end;
+
+procedure TOdbcConnection.RollbackToSavepoint(const AName: string);
+begin
+  if not IsSqlServer then
+  begin
+    inherited;
+    Exit;
+  end;
+
+  CheckStatement('ROLLBACK TRANSACTION TO');
+  ExecuteTraced('ROLLBACK TRANSACTION ' + TConnectionCommon.QuoteSavepointName(AName));
 end;
 
 function TOdbcConnection.TransactionLost: Boolean;

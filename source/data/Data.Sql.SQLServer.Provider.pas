@@ -114,41 +114,6 @@ uses
   System.Utils;
 {$ENDREGION}
 
-type
-  /// <summary>
-  ///   MSSQL 전용 Connection. SQL Server 는 ANSI SAVEPOINT 를 지원하지 않으므로
-  ///   savepoint 를 T-SQL 문법으로 발행한다. generic TOdbcConnection 은 베이스의
-  ///   표준 ANSI savepoint(PostgreSQL/MySQL 등 다른 ODBC 백엔드 호환)를 사용한다.
-  /// </summary>
-  TMssqlConnection = class(TOdbcConnection)
-  public
-    procedure BeginSavepoint(const AName: string); override;
-    procedure ReleaseSavepoint(const AName: string); override;
-    procedure RollbackToSavepoint(const AName: string); override;
-  end;
-
-{$REGION 'TMssqlConnection'}
-procedure TMssqlConnection.BeginSavepoint(const AName: string);
-begin
-  { MSSQL: ANSI 'SAVEPOINT' 미지원 → 'SAVE TRANSACTION <name>'. }
-  CheckStatement('SAVE TRANSACTION');
-  ExecuteTraced('SAVE TRANSACTION ' + TConnectionCommon.QuoteSavepointName(AName));
-end;
-
-procedure TMssqlConnection.ReleaseSavepoint(const AName: string);
-begin
-  { MSSQL: 'RELEASE SAVEPOINT' 미지원 — savepoint 는 COMMIT 시 암묵 해제. no-op. }
-end;
-
-procedure TMssqlConnection.RollbackToSavepoint(const AName: string);
-begin
-  { MSSQL: ANSI 'ROLLBACK TO SAVEPOINT' 미지원 → 'ROLLBACK TRANSACTION <name>'.
-    savepoint 이후 변경만 취소하고 트랜잭션은 유지. }
-  CheckStatement('ROLLBACK TRANSACTION TO');
-  ExecuteTraced('ROLLBACK TRANSACTION ' + TConnectionCommon.QuoteSavepointName(AName));
-end;
-{$ENDREGION}
-
 {$REGION 'TMssqlProvider'}
 constructor TMssqlProvider.Create(ADatabase: TOdbcDatabase; AOwnsDatabase: Boolean);
 begin
@@ -161,11 +126,7 @@ begin
   FDatabase := ADatabase;
   FOwnsDatabase := AOwnsDatabase;
   FDialect := TMssqlDialect.Create;
-  { MSSQL 전용 savepoint(SAVE/ROLLBACK TRANSACTION) override 를 실제로 타게 하려면
-    베이스 TOdbcConnection 이 아닌 TMssqlConnection 으로 생성해야 한다.
-    베이스로 생성하면 TMssqlConnection 의 override 가 죽은 코드가 되어
-    ANSI SAVEPOINT 문법(MSSQL 미지원)이 그대로 나가 savepoint 가 전면 실패한다. }
-  FConnection := TMssqlConnection.Create(ADatabase, False);
+  FConnection := TOdbcConnection.Create(ADatabase, False);
   InitCommandRouter;
 end;
 
