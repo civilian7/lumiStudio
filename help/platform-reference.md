@@ -163,6 +163,15 @@ with `light-dark(<light>, <dark>)` (the default sheet's colors all do) and
 `@media (prefers-color-scheme: dark) { ... }` blocks; every form is drawn
 again and its frame follows (DWM). `OnColorSchemeChanged` tells the
 application.
+
+`SetTheme(ttDark)` and `SetTheme(ttLight)` (`Vcl.Themes`) set
+`Application.ColorScheme` to `csDark` and `csLight`. `SetThemeByName`
+sets it to the side of the theme it names, and a theme of your own stays
+until another one is chosen or the scheme goes to the other side. An
+application that followed Windows does not follow it any longer then:
+to go back to that, set `Application.ColorScheme := csSystem`. With
+`FollowPlatformTheme := False` these calls leave `ColorScheme` alone.
+
 Style sheets are checked at build time with the form files, at their line
 and column: `LUMI2001` syntax, `LUMI2002` unknown property, `LUMI2003`
 invalid value, `LUMI2004` unknown control type, `LUMI2005` no such

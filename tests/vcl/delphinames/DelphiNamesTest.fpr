@@ -25,6 +25,7 @@ uses
   FormColorTests,
   ControlColorTests,
   LivePropertyTests,
+  ThemeSchemeTests,
   ThemeDrawTests,
   OverriddenDrawTests,
   GridEditorTests,
