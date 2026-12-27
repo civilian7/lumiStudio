@@ -38,6 +38,7 @@ type
     procedure Set_IsTheTextsColor;
     procedure Set_StaysWhenTheThemeChanges;
     procedure Set_GoesOverTheStyleSheet;
+    procedure OwnStyle_TheLaterOneHolds;
     procedure Html_HasIt;
     procedure DataText_HasIt;
     procedure Disabled_IsDimmed;
@@ -72,6 +73,7 @@ end;
 procedure TLabelFontTests.TearDown;
 begin
   FForm.Free;
+  SetAppStyleText('', 'app.css');
   Vcl.Base.Forms.Application.ColorScheme := FBefore;
 end;
 
@@ -131,10 +133,27 @@ end;
 
 procedure TLabelFontTests.Set_GoesOverTheStyleSheet;
 begin
-  FLabel.Style := 'color: #0000ff';
-  InkIs(clBlue, 'the style');
+  SetAppStyleText('Label { color: #00ff00 }', 'app.css');
+  InkIs(clLime, 'the style sheet');
   FLabel.Font.Color := clRed;
   InkIs(clRed, 'the font');
+  FLabel.TextColor := clBlue;
+  InkIs(clBlue, 'TextColor');
+end;
+
+procedure TLabelFontTests.OwnStyle_TheLaterOneHolds;
+begin
+  FLabel.Font.Color := clRed;
+  FLabel.Style := 'color: #0000ff';
+  InkIs(clBlue, 'the style after the font');
+  FLabel.TextColor := clRed;
+  InkIs(clRed, 'TextColor after the style');
+  FLabel.TextColor := clNone;
+  InkIs(clBlue, 'given back');
+  FLabel.Font.Color := clLime;
+  InkIs(clLime, 'the font after the style');
+  FLabel.Font.Color := clWindowText;
+  InkIs(clBlue, 'clWindowText');
 end;
 
 procedure TLabelFontTests.Html_HasIt;

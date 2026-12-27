@@ -607,7 +607,7 @@ begin
   inherited;
 
   ControlStyle := ControlStyle + [csOpaque];
-  Color := Theme('bg');
+  GiveColor(Theme('bg'));
   Width := 320;
   Height := 200;
 
@@ -1560,7 +1560,7 @@ end;
 
 procedure TAccordion.ThemeChanged;
 begin
-  Color := Theme('bg');
+  GiveColor(Theme('bg'));
 
   inherited;
 end;

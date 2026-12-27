@@ -61,9 +61,9 @@ end;
 procedure OverlayAuthoredStyle(AControl: Vcl.Base.Controls.TControl; const APart: string; AState: TControlStyleState;
   var AStyle: TResolvedStyle);
 var
-  Authored: TStyleProps;
+  Authored, OverChosen: TStyleProps;
 begin
-  var Css := AControl.AuthoredStyle(APart, StatesOf(AState), Authored);
+  var Css := AControl.AuthoredStyle(APart, StatesOf(AState), Authored, OverChosen);
   if Authored = [] then
     Exit;
   { a transparent color is "no fill": SC's own then }
@@ -71,11 +71,13 @@ begin
   begin
     AStyle.Bg := ToTColor(Css.Background);
     AStyle.BgToken := '';
+    AStyle.BgOverChosen := spBackground in OverChosen;
   end;
   if (spColor in Authored) and (Css.Color.A > 0) then
   begin
     AStyle.Fg := ToTColor(Css.Color);
     AStyle.FgToken := '';
+    AStyle.FgOverChosen := spColor in OverChosen;
   end;
   if (spBorderColor in Authored) and (Css.BorderColor.A > 0) then
   begin

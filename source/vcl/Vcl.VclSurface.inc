@@ -66,10 +66,10 @@
       controls here are born with ParentColor True and the theme's look, which has to stay }
     FFollowsFont: Boolean;
     FFollowsColor: Boolean;
-{$IFDEF CONTROL_SURFACE_FORM}
-    { Color was set: the form is painted with it. Without it the style sheet says what the form is painted with }
+    { Color was set. A form is painted with it; without it the style sheet says what the form is painted with }
     FColorSet: Boolean;
-{$ENDIF}
+    { clNone was set, and reads as that }
+    FColorIsNone: Boolean;
     FTakingFont: Boolean;
     FControlStyle: TControlStyle;
     FControlState: TControlState;
@@ -119,9 +119,12 @@
     FOnResize: TNotifyEvent;
     FOnContextPopup: TContextPopupEvent;
     procedure FontChanged(Sender: TObject);
+    procedure FontColorKept(Sender: TObject);
     procedure SetFont(AValue: TFont);
-{$IFDEF CONTROL_SURFACE_FORM}
     function GetColor: TColor;
+{$IFNDEF CONTROL_SURFACE_FORM}
+    function IsColorSet: Boolean;
+    function SeenColor: TColor;
 {$ENDIF}
     procedure SetColor(AValue: TColor);
     procedure SetParentShowHint(AValue: Boolean);
@@ -325,6 +328,19 @@
 {$ELSE}
     { Color is set to AValue, which may be what it was: before anything else happens }
     procedure ColorAssigned(AValue: TColor); virtual;
+    { Font.Color was set to what it was: nothing changed, but of it and a color in Style it is the later one now }
+    procedure FontColorSetAgain; virtual;
+    { AValue in Color is a color, not the way back to none }
+    function CountsAsColor(AValue: TColor): Boolean; virtual;
+    { the control is painted with its Color, so one set after a Style takes the place of the background there. False: that
+      background stays, as nothing would be seen instead }
+    function ColorGoesOverStyle: Boolean; virtual;
+    { Color was set, by the program or as the library's own color of the control }
+    function HasColor: Boolean; virtual;
+    { a control that has clWindow while Color is not set (an edit, a list); the others have their parent's color }
+    function BornWindowColored: Boolean; virtual;
+    { the value in Color as it is, for painting: before Color is set it is the one the control was made with }
+    property PlainColor: TColor read FColor;
 {$ENDIF}
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); overload; virtual;
     { VCL's two-argument form (a ported control overrides it): the three-argument one calls it }
@@ -349,7 +365,9 @@
       it is what was set, or the color the form is painted with }
     property Color: TColor read GetColor write SetColor stored IsColorStored;
 {$ELSE}
-    property Color: TColor read FColor write SetColor;
+    { Not set, it reads as in Delphi: the color of what the control is on, or clWindow (BornWindowColored). A background in
+      the control's own Style is its color too }
+    property Color: TColor read GetColor write SetColor stored IsColorSet;
 {$ENDIF}
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
     property OnDblClick: TNotifyEvent read FOnDblClick write FOnDblClick;
@@ -480,6 +498,7 @@ begin
   FStyleElements := [seFont, seClient, seBorder];
   FFont := TFont.Create;
   FFont.OnChange := FontChanged;
+  FFont.OnColorKept := FontColorKept;
   FColor := clBtnFace;
   FParentFont := True;
   FParentColor := True;
@@ -852,6 +871,13 @@ begin
   TellChildrenFont;
 end;
 
+procedure CONTROL_SURFACE_CLASS.FontColorKept(Sender: TObject);
+begin
+{$IFNDEF CONTROL_SURFACE_FORM}
+  FontColorSetAgain;
+{$ENDIF}
+end;
+
 procedure CONTROL_SURFACE_CLASS.SetFont(AValue: TFont);
 begin
   FFont.Assign(AValue);
@@ -873,6 +899,7 @@ begin
   FParentColor := False;
   FFollowsColor := False;
   var IsSet := (AValue <> clDefault) and (AValue <> clNone);
+  ColorSetByProgram(Vcl.Styles.spBackground, IsSet);
   if (IsSet = FColorSet) and (not IsSet or (AValue = FColor)) then
     Exit;
   FColorSet := IsSet;
@@ -884,7 +911,8 @@ end;
 
 function CONTROL_SURFACE_CLASS.OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean;
 begin
-  Result := FColorSet or (FFollowsColor and Assigned(Parent));
+  { its own Style goes over Color, the style sheets do not }
+  Result := (FColorSet or (FFollowsColor and Assigned(Parent))) and not OwnStyleHasBackground;
   if Result then
     AColor := StyleColorOfColor(FColor)
   else
@@ -893,6 +921,59 @@ end;
 {$ELSE}
 procedure CONTROL_SURFACE_CLASS.ColorAssigned(AValue: TColor);
 begin
+  FColorSet := CountsAsColor(AValue);
+  FColorIsNone := AValue = clNone;
+  ColorSetByProgram(Vcl.Styles.spBackground, FColorSet and ColorGoesOverStyle);
+end;
+
+procedure CONTROL_SURFACE_CLASS.FontColorSetAgain;
+begin
+end;
+
+function CONTROL_SURFACE_CLASS.CountsAsColor(AValue: TColor): Boolean;
+begin
+  Result := (AValue <> clNone) and (AValue <> clDefault);
+end;
+
+function CONTROL_SURFACE_CLASS.ColorGoesOverStyle: Boolean;
+begin
+  Result := False;
+end;
+
+function CONTROL_SURFACE_CLASS.HasColor: Boolean;
+begin
+  Result := FColorSet;
+end;
+
+function CONTROL_SURFACE_CLASS.BornWindowColored: Boolean;
+begin
+  Result := False;
+end;
+
+function CONTROL_SURFACE_CLASS.IsColorSet: Boolean;
+begin
+  Result := FColorSet or FColorIsNone;
+end;
+
+function CONTROL_SURFACE_CLASS.GetColor: TColor;
+begin
+  Result := if FColorIsNone then clNone else SeenColor;
+end;
+
+function CONTROL_SURFACE_CLASS.SeenColor: TColor;
+begin
+  if FColorSet then
+    Exit(FColor);
+  var Styled: Vcl.Styles.TStyleColor;
+  if OwnStyleHasBackground(Styled) then
+    Exit(TColor(((Styled.Rgb and $FF) shl 16) or (Styled.Rgb and $FF00) or ((Styled.Rgb shr 16) and $FF)));
+  if HasColor then
+    Exit(FColor);
+  if BornWindowColored and not FFollowsColor then
+    Exit(clWindow);
+  Result := if Assigned(Parent) then Parent.ColorForChildren else clNone;
+  if Result = clNone then
+    Result := if (FColor = clNone) or (FColor = clDefault) then clBtnFace else FColor;
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetColor(AValue: TColor);
@@ -955,8 +1036,11 @@ begin
   { what the form is painted with: its Color when that was set (OwnBackground), else its style sheet's background }
   Result := inherited ColorForChildren;
   if Result = clNone then
-{$ENDIF}
     Result := FColor;
+{$ELSE}
+  { what is seen where a child is: a control without a color lets its parent's through }
+  Result := SeenColor;
+{$ENDIF}
 end;
 
 procedure CONTROL_SURFACE_CLASS.ParentColorChanged;
@@ -998,9 +1082,17 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.SetParentColor(AValue: Boolean);
 begin
-{$IFDEF CONTROL_SURFACE_FORM}
+  if AValue then
+    FColorIsNone := False;
   if AValue and FColorSet then
+{$IFDEF CONTROL_SURFACE_FORM}
     SetColor(clDefault);
+{$ELSE}
+  begin
+    FColorSet := False;
+    ColorSetByProgram(Vcl.Styles.spBackground, False);
+    Invalidate;
+  end;
 {$ENDIF}
   FParentColor := AValue;
   FFollowsColor := AValue;

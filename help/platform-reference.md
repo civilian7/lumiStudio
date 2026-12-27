@@ -1385,8 +1385,8 @@ that form alone.
   units that several packages use belong in a package of their own, which each of
   them requires. A unit the package names and the folder does not have is a
   `todo`.
-- Colors and fonts go to the control's `Style`. There they win over `Font`:
-  code that sets `X.Font.Color` at run time has to set the style instead.
+- Colors and fonts go to the control's `Style`. Code that sets `X.Color` or
+  `X.Font.Color` at run time goes over them, as in Delphi.
 - A component without a counterpart stays in the form as a comment, and the
   controls on it move to its parent. `lumi migrate --list` shows what becomes of
   each of Delphi's components.

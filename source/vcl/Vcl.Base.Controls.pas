@@ -191,6 +191,9 @@ type
     FCursor: TCursor;
     FAutomationProvider: IInterface;
     FStyleClass, FStyle: string;
+    { set by the program after Style: they hold, not what Style says of them }
+    FSetAfterStyle: TStyleProps;
+    FStyleFromFile: Boolean;
     FStyleCache: array of record Gen: Integer; States: TStyleStates; Part: string; Style: TStyle; end;
     { a transition in progress: from what was shown toward the cascade's style }
     FTransitionKnown: Boolean;
@@ -370,7 +373,16 @@ type
     { What the application's and the form's sheets and the control's own Style say of it (or of its part APart) in
       the states AStates, and which properties they set (AAuthored) - the default sheet left out. For a control that
       draws with another style system: those properties go over that system's. UI thread. }
-    function AuthoredStyle(const APart: string; AStates: TStyleStates; out AAuthored: TStyleProps): TStyle;
+    function AuthoredStyle(const APart: string; AStates: TStyleStates; out AAuthored: TStyleProps): TStyle; overload;
+    { AOverChosen: those of them that go over the program's Color and Font.Color (Vcl.Styles.ComputeAuthoredStyle) }
+    function AuthoredStyle(const APart: string; AStates: TStyleStates; out AAuthored, AOverChosen: TStyleProps): TStyle;
+      overload;
+    { its own Style (not a sheet) gives it a background, and Color was not set after it }
+    function OwnStyleHasBackground: Boolean; overload;
+    function OwnStyleHasBackground(out AColor: TStyleColor): Boolean; overload;
+    { The program set Color (spBackground) or Font.Color (spColor), or gave it back (AIsSet False). Of a color and a Style
+      that both say it, the later one holds; when a form file gives both, and in a designer, Style does }
+    procedure ColorSetByProgram(AProp: TStyleProp; AIsSet: Boolean);
     { ---- UI Automation: what the control is and does, for Vcl.Automation.
       Called from any thread (UIA calls come from its own threads): read
       thread-safe properties only. The actions run on the UI thread. }
@@ -747,6 +759,8 @@ const
 function CursorHandle(ACursor: TCursor): HCURSOR;
 
 var
+  { a form file is setting a property of this component now (Vcl.FormFile.IsSetByFormFile) }
+  FormFileSets: function(AComponent: TComponent): Boolean;
   { Set by Vcl.Automation: answers WM_GETOBJECT (True = handled, AResult set),
     and hears about focus, value changes and controls going away. }
   AutomationGetObject: function(AWindow: TWinControl; AWParam: WPARAM; ALParam: LPARAM; out AResult: LRESULT): Boolean;
@@ -2029,9 +2043,18 @@ begin
   Changed;
 end;
 
+{ its form file is being read }
+function BeingRead(AControl: TControl): Boolean;
+begin
+  Result := (csLoading in AControl.ComponentState) or (Assigned(FormFileSets) and FormFileSets(AControl));
+end;
+
 procedure TControl.SetStyle(const AValue: string);
 begin
   FStyle := AValue;
+  { the later one holds }
+  FSetAfterStyle := [];
+  FStyleFromFile := BeingRead(Self);
   StylesChanged;
   StyleTextChanged;
   Changed;
@@ -2070,6 +2093,7 @@ begin
   Result.Classes := AControl.FStyleClass.Split([' '], TStringSplitOptions.ExcludeEmpty);
   Result.States := AControl.StyleStates;
   Result.InlineStyle := AControl.FStyle;
+  Result.InlineLeftOut := AControl.FSetAfterStyle;
 end;
 
 function TControl.BlendTransition(var AStyle: TStyle; ANow: QWord): Boolean;
@@ -2132,6 +2156,45 @@ begin
 end;
 
 function TControl.AuthoredStyle(const APart: string; AStates: TStyleStates; out AAuthored: TStyleProps): TStyle;
+begin
+  var OverChosen: TStyleProps;
+  Result := AuthoredStyle(APart, AStates, AAuthored, OverChosen);
+end;
+
+function TControl.OwnStyleHasBackground: Boolean;
+begin
+  var Unused: TStyleColor;
+  Result := OwnStyleHasBackground(Unused);
+end;
+
+function TControl.OwnStyleHasBackground(out AColor: TStyleColor): Boolean;
+begin
+  AColor := Default(TStyleColor);
+  if FStyle = '' then
+    Exit(False);
+  var Authored, OverChosen: TStyleProps;
+  AColor := AuthoredStyle('', [], Authored, OverChosen).Background;
+  Result := (spBackground in OverChosen) and (AColor.A > 0);
+end;
+
+procedure TControl.ColorSetByProgram(AProp: TStyleProp; AIsSet: Boolean);
+begin
+  var Later := AIsSet and not (csDesigning in ComponentState) and not (FStyleFromFile and BeingRead(Self));
+  if Later = (AProp in FSetAfterStyle) then
+    Exit;
+  if Later then
+    Include(FSetAfterStyle, AProp)
+  else
+    Exclude(FSetAfterStyle, AProp);
+  if FStyle <> '' then
+  begin
+    StylesChanged;
+    StyleTextChanged;
+    Changed;
+  end;
+end;
+
+function TControl.AuthoredStyle(const APart: string; AStates: TStyleStates; out AAuthored, AOverChosen: TStyleProps): TStyle;
 var
   Chain: array of TStyleNode;
   C: TControl;
@@ -2151,7 +2214,7 @@ begin
   Chain[N - 1].States := AStates;
   C := Self;
   while Assigned(C.FParent) do C := C.FParent;
-  Result := Vcl.Styles.ComputeAuthoredStyle(Chain, APart, C.ClassType, AAuthored);
+  Result := Vcl.Styles.ComputeAuthoredStyle(Chain, APart, C.ClassType, AAuthored, AOverChosen);
 end;
 
 function TControl.CascadedStyle(const APart: string): TStyle;

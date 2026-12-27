@@ -1928,7 +1928,7 @@ end;
 
 procedure TSearchBox.ThemeChanged;
 begin
-  Color := Theme('bg.secondary');
+  GiveColor(Theme('bg.secondary'));
   FEdit.Color := Theme('bg.secondary');
   if FBackColor <> clNone then
   begin

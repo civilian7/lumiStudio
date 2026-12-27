@@ -272,6 +272,8 @@ type
     FWordWrap: Boolean;
 
     { Font.Color set, or copied from another font: which of it and TextColor holds }
+    function GetColor: TColor;
+    function IsColorStored: Boolean;
     procedure TakeFontColor;
     procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
     procedure SetTextColor(AValue: TColor);
@@ -323,6 +325,7 @@ type
     { IBlinkable }
     procedure BlinkTick(AVisible: Boolean);
   protected
+    procedure FontColorSetAgain; override;
     { ---- 델파이 TLabel 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
     /// <summary>
     ///   넘치는 글자를 줄이는 방식 — <see cref="Ellipsis"/> 의 델파이 이름. <c>epPathEllipsis</c> 는 <c>lePath</c>,
@@ -470,18 +473,19 @@ type
     /// </remarks>
     property ShowAccelChar: Boolean read FShowAccelChar write SetShowAccelChar default True;
     /// <summary>
-    ///   불투명일 때 칠할 배경색. <c>clNone</c>(기본)이면 스타일·테마가 정한 색을 씁니다.
+    ///   불투명일 때 칠할 배경색. <c>clNone</c> 을 넣으면(처음 상태) 스타일·테마가 정한 색을 씁니다. 정하지 않았을 때 읽으면
+    ///   델파이처럼 부모의 색입니다.
     /// </summary>
     /// <remarks>
     ///   주의: <b>테마가 먼저다</b> — 기본값 <c>clNone</c> 을 그대로 두면 테마를 바꿀 때 라벨도 따라온다.
     ///   주변 컨트롤과 색을 손으로 맞춰야 하는 자리(예: 트리 배경에 겹치는 안내문)에서만 지정한다.
     ///   <see cref="Transparent"/> 가 True 면 아무 뜻도 없다.
     /// </remarks>
-    property Color: TColor read FColor write SetColor default clNone;
+    property Color: TColor read GetColor write SetColor stored IsColorStored;
     /// <summary>글자색. <c>clNone</c>(기본)이면 스타일시트·테마를 따른다.</summary>
     /// <remarks>
     ///   <c>Font.Color</c> 를 정해도 된다. 둘 중 <b>나중에 정한 쪽</b>이 남고 다른 쪽은 기본으로 돌아간다.
-    ///   <c>Font.Color</c> 는 스타일시트의 색도 이기고, 이 속성은 테마의 기본 색만 대신한다(스타일시트가 이긴다).
+    ///   둘 다 앱의 스타일시트보다 먼저다. 라벨 자신의 <c>Style</c> 과는 나중에 정한 것이 이긴다.
     ///   글꼴의 처음 색(<c>clWindowText</c>), 그때 테마의 글자색, <c>ParentFont</c> 로 받은 색은 정하지 않은 것으로 본다 —
     ///   테마를 바꾸면 글자도 따라온다. <c>Enabled</c> 가 False 인 라벨은 <c>Font.Color</c> 와 상관없이 흐리다.
     /// </remarks>
@@ -663,6 +667,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.Styles,
   System.Types,
   System.SysUtils,
   System.IOUtils,
@@ -1327,11 +1332,24 @@ end;
 
 procedure TCustomLabel.SetColor(AValue: TColor);
 begin
+  if AValue = clDefault then
+    AValue := clNone;
+  ColorSetByProgram(Vcl.Styles.spBackground, AValue <> clNone);
   if FColor <> AValue then
   begin
     FColor := AValue;
     Invalidate;
   end;
+end;
+
+function TCustomLabel.GetColor: TColor;
+begin
+  Result := if FColor <> clNone then FColor else inherited Color;
+end;
+
+function TCustomLabel.IsColorStored: Boolean;
+begin
+  Result := FColor <> clNone;
 end;
 
 procedure TCustomLabel.TakeFontColor;
@@ -1345,6 +1363,13 @@ begin
     (Asked <> Theme('text'));
   if FFontColorChosen then
     FTextColor := clNone;
+  ColorSetByProgram(Vcl.Styles.spColor, FFontColorChosen or (FTextColor <> clNone));
+end;
+
+procedure TCustomLabel.FontColorSetAgain;
+begin
+  if FFontColorChosen then
+    ColorSetByProgram(Vcl.Styles.spColor, True);
 end;
 
 procedure TCustomLabel.CMFontChanged(var AMsg: TMessage);
@@ -1364,6 +1389,7 @@ begin
     FTextColor := AValue;
     Invalidate;
   end;
+  ColorSetByProgram(Vcl.Styles.spColor, FFontColorChosen or (FTextColor <> clNone));
 end;
 
 procedure TCustomLabel.SetShowAccelChar(AValue: Boolean);
@@ -1873,7 +1899,8 @@ end;
 
 function TCustomLabel.ShownTextColor(out AColor: TColor): Boolean;
 begin
-  if Enabled and FFontColorChosen and not ParentFont then
+  var LStyle := ResolvedStyle(if Enabled then ssNormal else ssDisabled);
+  if Enabled and FFontColorChosen and not ParentFont and not LStyle.FgOverChosen then
   begin
     AColor := Font.Color;
     Exit(True);
@@ -1889,15 +1916,18 @@ begin
     LTextColorDefault := Theme('text.secondary');
   end;
 
-  { 주의: 지정한 글자색이 테마 기본을 이긴다 — 스타일시트가 <c>Fg</c> 를 정해 두었으면
-    그쪽이 다시 이긴다(아래 <c>ResolveStyleColor</c>). 손으로 준 값은 <b>기본값을 갈아
-    끼우는</b> 것이지 스타일을 덮는 것이 아니다. }
+  { 지정한 글자색은 앱의 스타일시트보다 먼저, 라벨 자신의 Style 보다는 나중이다 }
   if FTextColor <> clNone then
   begin
     LTextColorDefault := FTextColor;
+    if not LStyle.FgOverChosen then
+    begin
+      LStyle.Fg := clNone;
+      LStyle.FgToken := '';
+    end;
   end;
 
-  Result := ResolveStyleColor(ResolvedStyle(if Enabled then ssNormal else ssDisabled).Fg, LTextColorDefault, AColor);
+  Result := ResolveStyleColor(LStyle.Fg, LTextColorDefault, AColor);
 end;
 
 type
@@ -2005,7 +2035,7 @@ begin
   if not FTransparent then
   begin
     { 손으로 지정한 색이 있으면 그것이 이긴다 — 없으면(clNone) 스타일·테마를 따른다. }
-    if FColor <> clNone then
+    if (FColor <> clNone) and not LStyle.BgOverChosen then
     begin
       D2D.Clear(FColor);
     end

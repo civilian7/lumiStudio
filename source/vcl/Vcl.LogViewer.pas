@@ -886,7 +886,7 @@ begin
     LBadgeH := LLineH;
 
     // 리전으로 형태가 결정되므로 전체를 배경색으로 채움
-    LD2D.FillRect(LRect, Color);
+    LD2D.FillRect(LRect, PlainColor);
 
     LX := Sc(HintPadX);
     LY := Sc(HintPadY);

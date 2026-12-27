@@ -972,7 +972,7 @@ begin
 
   ControlStyle := ControlStyle + [csOpaque];
 
-  Color := Theme('content.bg');
+  GiveColor(Theme('content.bg'));
 
   FAnimateCollapse := True;
   FAnimProgress := 1;   { 초기 상태는 펼침(FCollapsed=False) }
@@ -2492,12 +2492,12 @@ end;
 
 function TContentPanel.IsColorStored: Boolean;
 begin
-  Result := Color <> Theme('content.bg');
+  Result := PlainColor <> Theme('content.bg');
 end;
 
 procedure TContentPanel.ThemeChanged;
 begin
-  Color := Theme('content.bg');
+  GiveColor(Theme('content.bg'));
 
   inherited;
 end;

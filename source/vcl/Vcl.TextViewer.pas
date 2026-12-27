@@ -233,7 +233,7 @@ begin
   Font.Size := 10;
   FSelStart := Point(-1, -1);
   FSelEnd := Point(-1, -1);
-  Color := Theme('bg');
+  GiveColor(Theme('bg'));
   Font.Color := Theme('text');
 end;
 
@@ -645,7 +645,7 @@ begin
   end
   else
   begin
-    D2D.Clear(Color);
+    D2D.Clear(PlainColor);
   end;
 
   D2D.SetFont(Font.Name, Font.Size, False);
@@ -752,7 +752,7 @@ end;
 
 procedure TTextViewer.ThemeChanged;
 begin
-  Color := Theme('bg');
+  GiveColor(Theme('bg'));
   Font.Color := Theme('text');
 
   inherited;

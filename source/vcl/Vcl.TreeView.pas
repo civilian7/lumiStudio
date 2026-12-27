@@ -452,6 +452,8 @@ type
     procedure WMChar(var AMessage: TWMChar); message WM_CHAR;
     procedure WMGetDlgCode(var AMessage: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
+    function ColorGoesOverStyle: Boolean; override;
+    function IsDefaultColor(AValue: TColor): Boolean; override;
     function  DrawsLiteralText: Boolean; override;
     function EffectiveHeaderHeight: Integer;
     /// <summary>바닥 상태 표시줄이 실제로 차지하는 높이. 꺼져 있으면 0.</summary>
@@ -1734,6 +1736,17 @@ begin
     { 값만 바꾸고 끝내지 않는다 — 이 값으로 배치·글자가 정해진다. }
     InvalidateTree;
   end;
+end;
+
+function TCustomTreeView.ColorGoesOverStyle: Boolean;
+begin
+  Result := True;
+end;
+
+function TCustomTreeView.IsDefaultColor(AValue: TColor): Boolean;
+begin
+  { 목록이 앉는 바탕이다 — 테마의 색으로 그린다 }
+  Result := inherited IsDefaultColor(AValue) or (AValue = clWindow);
 end;
 
 constructor TCustomTreeView.Create(AOwner: TComponent);
@@ -5212,9 +5225,11 @@ begin
         ResolvedStyle 은 노드 루프 밖에서 1회만 호출(핫패스). }
       var LStyle := ResolvedStyle(ssNormal);
       var LBgCol: TColor;
-      if not ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
+      { 정한 Color 는 앱의 CSS 보다 먼저, 트리 자신의 Style 보다는 나중이다 }
+      var LOwnColor := (PlainColor <> clNone) and (PlainColor <> clDefault) and (PlainColor <> clWindow) and (PlainColor <> clBtnFace);
+      if (LOwnColor and not LStyle.BgOverChosen) or not ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
       begin
-        LBgCol := Color;
+        LBgCol := PlainColor;
         { [platform] clWindow and clBtnFace (the defaults, a parent's colour taken over) are the theme's background too - the
           light theme's is white as well, the dark one's is not: a tree left at clWindow stayed white }
         if (LBgCol = clNone) or (LBgCol = clDefault) or (LBgCol = clWindow) or (LBgCol = clBtnFace) then
@@ -5234,7 +5249,10 @@ begin
       { 노드 렌더 색 — PaintNode(가상, 핫패스)가 매 노드마다 다시 해석하지 않도록
         여기서 1회만 부분(part) 스타일을 읽어 필드에 캐시한다. }
       var LNodeStyle := ResolvedPartStyle('item', ssNormal);
-      ResolveStyleColor(LNodeStyle.Fg, Theme('text'), FPaintNodeFg);
+      if not ChosenTextColor(ssNormal, FPaintNodeFg, 'item') then
+      begin
+        ResolveStyleColor(LNodeStyle.Fg, Theme('text'), FPaintNodeFg);
+      end;
 
       var LAccessoryStyle := ResolvedPartStyle('accessory', ssNormal);
       ResolveStyleColor(LAccessoryStyle.Fg, Theme('text.secondary'), FPaintAccessoryFg);

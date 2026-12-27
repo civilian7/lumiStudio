@@ -430,7 +430,10 @@ type
     FKeyBindings: TKeyBindings;   { 지연 생성 — 등록이 없으면 만들지 않는다 }
     FOpacity: Byte;                 { 컨트롤 전체 불투명도(255=불투명) }
     FTransparent: Boolean;          { 배경을 부모 색으로 칠한다 — 아래 Transparent 참조 }
+    FFontColorChosen: Boolean;      { 앱이 Font.Color 를 정했다 — ChosenTextColor 참조 }
+    FLastFontColor: TColor;
     FColorChosen: Boolean;          { 앱이 Color 를 정했다 — 아래 ChosenColor 참조 }
+    FColorGiven: Boolean;           { 라이브러리가 준 색이 있다(GiveColor) — 읽으면 그 값이다 }
     FGivingColor: Boolean;          { GiveColor 안이다 — 라이브러리가 주는 색은 정한 것이 아니다 }
     FUpdateCount: Integer;          { >0 이면 갱신 잠금 — Invalidate 를 보류한다 }
     FUpdatePending: Boolean;        { 잠금 중 Invalidate 요청이 있었는지 }
@@ -960,6 +963,11 @@ type
     /// <returns>실제 렌더에 쓰는 배경색.</returns>
     function PaintedBgColor: TColor; virtual;
     procedure ColorAssigned(AValue: TColor); override;
+    procedure FontColorSetAgain; override;
+    function ColorGoesOverStyle: Boolean; override;
+    function CountsAsColor(AValue: TColor): Boolean; override;
+    function HasColor: Boolean; override;
+    function BornWindowColored: Boolean; override;
     procedure SetParentColor(AValue: Boolean); override;
     /// <summary>
     ///   True 면 앱이 정한 <c>Color</c> 가 이 컨트롤의 바탕이 된다 — <see cref="ResolvedStyle"/> 이 테마 색 자리에 넣는다.
@@ -973,14 +981,28 @@ type
     /// </summary>
     function ChosenColor(out AColor: TColor): Boolean; virtual;
     /// <summary>
-    ///   바탕으로 칠할 <see cref="ChosenColor"/>. 앱의 CSS 가 바탕을 정했거나 <c>UseTheme</c> 이 False 면 False.
+    ///   바탕으로 칠할 <see cref="ChosenColor"/>. 정하지 않았거나 <c>UseTheme</c> 이 False 면 False.
     /// </summary>
+    /// <remarks>
+    ///   색의 차례는 컨트롤 자신의 <c>Style</c> 과 <c>Color</c> > 앱의 CSS > 테마다. <c>Style</c> 과 <c>Color</c> 는 나중에 정한
+    ///   것이 이기고, 폼 파일에 둘 다 있으면 <c>Style</c> 이다.
+    ///   상태를 알리는 CSS 규칙(<c>:disabled</c>, <c>:focus</c>, <c>:checked</c> 등)은 <c>Color</c> 위에 남는다.
+    /// </remarks>
     function ChosenBackground(AState: TControlStyleState; out AColor: TColor; const APart: string = ''): Boolean;
     /// <summary>
-    ///   앱이 정한 <c>Font.Color</c> 가 글자색이 되는지. 비활성이거나 <c>ParentFont</c> 거나 앱의 CSS 가 글자색을 정했으면
-    ///   False.
+    ///   앱이 정한 <c>Font.Color</c> 가 글자색이 되는지. 비활성이거나 <c>ParentFont</c> 면 False. 차례는
+    ///   <see cref="ChosenBackground"/> 와 같다.
     /// </summary>
-    function ChosenTextColor(AState: TControlStyleState; out AColor: TColor): Boolean;
+    /// <remarks>글꼴의 처음 색(<c>clWindowText</c>)과 그때 테마의 글자색은 정하지 않은 것으로 본다.</remarks>
+    function ChosenTextColor(AState: TControlStyleState; out AColor: TColor; const APart: string = ''): Boolean;
+    /// <summary>
+    ///   True(기본)면 <see cref="ResolvedStyle"/> 의 글자색 자리에 앱이 정한 <c>Font.Color</c> 를 넣는다.
+    /// </summary>
+    function PaintsChosenText: Boolean; virtual;
+    /// <summary>
+    ///   이 컨트롤의 <c>Font.Color</c> 를 앱이 정했는지. <c>Style</c>·CSS 와의 차례는 묻지 않는다.
+    /// </summary>
+    function HasFontColor: Boolean;
     /// <summary>앱이 <c>Font</c> 의 이름·크기·모양을 바꿨는지 — 라이브러리가 넣어 둔 그대로면 False. 색은 보지 않는다.</summary>
     function FontIsChosen: Boolean;
     /// <summary>라이브러리가 <c>Color</c> 를 채운다 — 앱이 정한 것으로 치지 않는다.</summary>
@@ -3290,9 +3312,23 @@ end;
 
 {$REGION 'TCustomControl'}
 
+function TCustomControl.ColorGoesOverStyle: Boolean;
+begin
+  Result := PaintsChosenColor;
+end;
+
 procedure TCustomControl.CMFontChanged(var AMsg: TMessage);
 begin
   inherited;
+
+  if Font.Color <> FLastFontColor then
+  begin
+    FLastFontColor := Font.Color;
+    FFontColorChosen := (FLastFontColor <> clNone) and (FLastFontColor <> clDefault) and
+      (FLastFontColor <> clWindowText) and (FLastFontColor <> Theme('text'));
+    { 부모에게서 받은 색은 이 컨트롤에 정한 것이 아니다 }
+    ColorSetByProgram(Vcl.Styles.spColor, FFontColorChosen and not ParentFont);
+  end;
 
   { 부모의 글꼴을 받은 것은 앱이 정한 크기다 — 밀도가 제 크기로 되돌리지 않게 한다 }
   if ParentFont then
@@ -3418,8 +3454,8 @@ begin
   begin
     { 체크 상자는 투명으로 태어난다 — 앱이 정한 Color 가 그 기본값에 묻히면 대입이 조용히 사라진다. }
     var LChosen: TColor;
-    if not PaintsChosenColor or not ChosenColor(LChosen) or
-       (FUseTheme and not ChosenBackground(ssNormal, LChosen)) then
+    if (not PaintsChosenColor or not ChosenColor(LChosen)) and
+       not (FUseTheme and CachedResolvedStyle('', ssNormal).BgOverChosen) then
     begin
       Exit(ParentBgColor);
     end;
@@ -3785,6 +3821,7 @@ begin
 
   FOpacity := 255;
   FUseTheme := True;
+  FLastFontColor := Font.Color;
 
   { 상태 전환은 전역 기본값을 따른다. 이미 만들어진 컨트롤에는 영향이 없도록
     생성 시점에 한 번만 읽는다. }
@@ -5143,7 +5180,7 @@ begin
 
   if FStyleCache.TryGetValue(LKey, Result) then
   begin
-    ApplyNoTheme(Result, FUseTheme, Color, Font.Color);
+    ApplyNoTheme(Result, FUseTheme, PlainColor, Font.Color);
     Exit;
   end;
 
@@ -5160,7 +5197,7 @@ begin
   OverlayAuthoredStyle(Self, APart, AState, Result);
 
   FStyleCache.Add(LKey, Result);
-  ApplyNoTheme(Result, FUseTheme, Color, Font.Color);
+  ApplyNoTheme(Result, FUseTheme, PlainColor, Font.Color);
 end;
 
 procedure TCustomControl.SetUseTheme(const AValue: Boolean);
@@ -5185,6 +5222,15 @@ begin
     if ChosenBackground(AState, LChosen) then
     begin
       Result.Bg := LChosen;
+    end;
+  end;
+
+  if FFontColorChosen and PaintsChosenText then
+  begin
+    var LText: TColor;
+    if ChosenTextColor(AState, LText) then
+    begin
+      Result.Fg := LText;
     end;
   end;
 end;
@@ -5486,13 +5532,15 @@ end;
 
 function TCustomControl.PaintedBgColor: TColor;
 begin
-  Result := Color;
+  Result := PlainColor;
 end;
 
 procedure TCustomControl.ColorAssigned(AValue: TColor);
 begin
   inherited;
-  var LChosen := not FGivingColor and not IsDefaultColor(AValue);
+  var LChosen := CountsAsColor(AValue);
+  { 테마 색을 그대로 넣은 것은 정한 것으로 치지 않지만(쪽 컨트롤) 읽으면 그 값이다 }
+  FColorGiven := FGivingColor or (not LChosen and (Integer(AValue) >= 0) and (AValue <> clNone) and (AValue <> clDefault));
   if LChosen <> FColorChosen then
   begin
     { 값이 그대로면 조상은 다시 그리지 않는다 }
@@ -5503,12 +5551,39 @@ end;
 
 procedure TCustomControl.SetParentColor(AValue: Boolean);
 begin
+  if AValue then
+  begin
+    FColorGiven := False;
+  end;
   if AValue and FColorChosen then
   begin
     FColorChosen := False;
     Invalidate;
   end;
   inherited;
+end;
+
+procedure TCustomControl.FontColorSetAgain;
+begin
+  if FFontColorChosen and not ParentFont then
+  begin
+    ColorSetByProgram(Vcl.Styles.spColor, True);
+  end;
+end;
+
+function TCustomControl.CountsAsColor(AValue: TColor): Boolean;
+begin
+  Result := not FGivingColor and not IsDefaultColor(AValue);
+end;
+
+function TCustomControl.HasColor: Boolean;
+begin
+  Result := FColorChosen or FColorGiven;
+end;
+
+function TCustomControl.BornWindowColored: Boolean;
+begin
+  Result := IsDefaultColor(clWindow);
 end;
 
 function TCustomControl.PaintsChosenColor: Boolean;
@@ -5524,7 +5599,7 @@ end;
 function TCustomControl.ChosenColor(out AColor: TColor): Boolean;
 begin
   Result := FColorChosen;
-  AColor := if Result then ThemedColor(Color) else clNone;
+  AColor := if Result then ThemedColor(PlainColor) else clNone;
 end;
 
 function TCustomControl.ChosenBackground(AState: TControlStyleState; out AColor: TColor; const APart: string): Boolean;
@@ -5539,23 +5614,38 @@ begin
     Exit(False);
   end;
 
-  { 해석된 스타일에는 라이브러리의 기본 시트 색도 들어 있다 — 앱의 CSS 가 준 것인지 따로 묻는다. }
-  var LAuthored := EmptyStyle;
-  OverlayAuthoredStyle(Self, APart, AState, LAuthored);
-  Result := LAuthored.Bg = clNone;
+  Result := not CachedResolvedStyle(APart, AState).BgOverChosen;
 end;
 
-function TCustomControl.ChosenTextColor(AState: TControlStyleState; out AColor: TColor): Boolean;
+function TCustomControl.HasFontColor: Boolean;
+begin
+  Result := FFontColorChosen and not ParentFont;
+end;
+
+function TCustomControl.PaintsChosenText: Boolean;
+begin
+  Result := True;
+end;
+
+function TCustomControl.ChosenTextColor(AState: TControlStyleState; out AColor: TColor; const APart: string): Boolean;
 begin
   AColor := Font.Color;
-  if not Enabled or ParentFont or (AColor = clNone) or (AColor = clDefault) or (AColor = clWindowText) then
+  if APart <> '' then
   begin
-    Exit(False);
+    if CachedResolvedStyle(APart, AState).FgOverChosen then
+    begin
+      Exit(False);
+    end;
+
+    { 부분(항목·머리글)의 글자도 컨트롤 자신의 Style 이 정한 글자색을 따른다 }
+    var LOwn := CachedResolvedStyle('', AState);
+    if Enabled and LOwn.FgOverChosen then
+    begin
+      Exit(ResolveStyleColor(LOwn.Fg, clNone, AColor));
+    end;
   end;
 
-  var LAuthored := EmptyStyle;
-  OverlayAuthoredStyle(Self, '', AState, LAuthored);
-  Result := LAuthored.Fg = clNone;
+  Result := Enabled and FFontColorChosen and not ParentFont and not CachedResolvedStyle('', AState).FgOverChosen;
 end;
 
 function TCustomControl.FontIsChosen: Boolean;
@@ -5575,8 +5665,36 @@ end;
 
 function TCustomControl.ColorForChildren: System.UITypes.TColor;
 begin
-  if not PaintsChosenColor or not ChosenColor(Result) then
+  { 자식이 앉은 자리에 보이는 색이다: 컨트롤 자신의 Style > 정한 Color > 라이브러리가 준 색 > 스스로 칠하는 바탕 > 부모의 것 }
+  var LStyle := ResolvedStyle(ssNormal);
+  if LStyle.BgOverChosen and ResolveStyleColor(LStyle.Bg, clNone, Result) then
   begin
+    Exit;
+  end;
+
+  if PaintsChosenColor and ChosenColor(Result) then
+  begin
+    Exit;
+  end;
+
+  if FColorChosen then
+  begin
+    Exit(PlainColor);
+  end;
+
+  if FColorGiven then
+  begin
+    ResolveStyleColor(LStyle.Bg, PlainColor, Result);
+    if Result <> clNone then
+    begin
+      Exit;
+    end;
+  end;
+
+  Result := PaintedBgColor;
+  if Result = PlainColor then
+  begin
+    { 칠하는 바탕을 따로 말하지 않는 컨트롤이다 }
     Result := inherited ColorForChildren;
   end;
 end;
@@ -6136,7 +6254,7 @@ begin
 
   if FStyleCache.TryGetValue(AState, Result) then
   begin
-    ApplyNoTheme(Result, FUseTheme, Color, Font.Color);
+    ApplyNoTheme(Result, FUseTheme, PlainColor, Font.Color);
     Exit;
   end;
 
@@ -6152,7 +6270,7 @@ begin
   OverlayAuthoredStyle(Self, '', AState, Result);
 
   FStyleCache.Add(AState, Result);
-  ApplyNoTheme(Result, FUseTheme, Color, Font.Color);
+  ApplyNoTheme(Result, FUseTheme, PlainColor, Font.Color);
 end;
 
 procedure TGraphicControl.SetUseTheme(const AValue: Boolean);
@@ -6225,7 +6343,7 @@ end;
 
 function TGraphicControl.PaintedBgColor: TColor;
 begin
-  Result := Color;
+  Result := PlainColor;
 end;
 
 function TGraphicControl.ParentBgColor: TColor;

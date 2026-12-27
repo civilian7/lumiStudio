@@ -232,7 +232,7 @@ begin
     { 주의: 캔버스의 기본 배율은 <b>주 모니터</b>다 — 이 컨트롤이 놓인 모니터의 배율로 세워야 글자가 맞다. }
     FD2D.PPI := CurrentPPI;
 
-    FD2D.FillRect(ClientRect, Color);
+    FD2D.FillRect(ClientRect, PlainColor);
 
     if FEditor = nil then
     begin

@@ -548,7 +548,7 @@ begin
   { 색 — 스타일 시트(StyleClass) > 프로퍼티 > 테마 순. 다른 띠 위에 얹을 때(편집기 아래 보기 탭 줄 등)
     시트로 그 띠의 바탕·선 색을 받아 한 줄로 보이게 한다. }
   var LStyle := ResolvedStyle(ssNormal);
-  var LBg := Color;
+  var LBg := PlainColor;
   var LFg := Font.Color;
   var LLine := FSeparatorColor;
 

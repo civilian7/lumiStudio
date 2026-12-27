@@ -262,6 +262,7 @@ type
   TCustomFrame = class(TCustomWinControl)
   protected
     { what Color was set to; a class with a color of its own from the start (Vcl.Frame) says False for that one }
+    function ColorGoesOverStyle: Boolean; override;
     function PaintsColor: Boolean; virtual;
     procedure Paint(ACanvas: Vcl.Base.Graphics.TCanvas); override;
   public
@@ -547,6 +548,11 @@ end;
 
 { ---- TCustomFrame ---- }
 
+function TCustomFrame.ColorGoesOverStyle: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TCustomFrame.AfterConstruction;
 begin
   inherited AfterConstruction;
@@ -560,7 +566,7 @@ end;
 
 procedure TCustomFrame.Paint(ACanvas: Vcl.Base.Graphics.TCanvas);
 begin
-  if PaintsColor then
+  if PaintsColor and not OwnStyleHasBackground then
     ACanvas.FillRect(0, 0, Width, Height, StyleColorOfColor(Color));
   inherited Paint(ACanvas);
 end;
@@ -2493,6 +2499,7 @@ begin
 end;
 
 initialization
+  FormFileSets := @IsSetByFormFile;
   FormCanvasGround := GroundOfForm;
   HoverHook := SetWindowsHookEx(WH_MOUSE, @HoverHookProc, 0, GetCurrentThreadId);
   Screen := TScreen.Create;

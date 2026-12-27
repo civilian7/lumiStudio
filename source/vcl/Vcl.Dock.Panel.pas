@@ -399,7 +399,7 @@ begin
   { 주의: <b>부모 색을 물려받지 않는다.</b> 띄우면 부모가 띄운 창인데 SC 폼의 Color 는
     테두리 색(window.border)이다 — 그대로 두면 ParentColor 인 내용(TWinFrame·트리)이 그 색으로
     칠해져 판이 회색·투명 구멍처럼 보인다. }
-  Color := Theme('bg');
+  GiveColor(Theme('bg'));
   Width := 200;
   Height := 160;
 end;
@@ -407,7 +407,7 @@ end;
 procedure TDockPanel.ThemeChanged;
 begin
   // 테마가 바뀌면 내용이 물려받을 색도 따라간다(생성자 주석 참조).
-  Color := Theme('bg');
+  GiveColor(Theme('bg'));
 
   inherited;
 end;
@@ -921,7 +921,7 @@ begin
     주의: 내용의 ParentBackground 를 <b>끄는 것으로 풀지 않는다</b> — 그러면 VCL 이 부모의 다시 그리기를
       그 내용 아래로 전파하지 않아(TWinControl.CMInvalidate 는 csParentBackground 자식에게만 넘긴다)
       탭을 바꾸거나 띄울 때 판이 <b>통째로 그려지지 않는다</b>. }
-  var LBrush := CreateSolidBrush(ColorToRGB(Color));
+  var LBrush := CreateSolidBrush(ColorToRGB(PlainColor));
   try
     var LRect := ClientRect;
     Winapi.Windows.FillRect(AMessage.DC, LRect, LBrush);
