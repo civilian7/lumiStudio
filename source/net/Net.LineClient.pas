@@ -27,7 +27,8 @@ uses
   Net.Pool,
   Net.Protocol,
   Net.Links,
-  Net.Http.Client;
+  Net.Http.Client,
+  {$I Net.Backend.inc};
 {$ENDREGION}
 
 type
@@ -105,7 +106,15 @@ type
     const
       MaxLineLength = 64 * 1024;
       UpgradeMs = 15000;
+    type
+      { told when the last handler has returned }
+      PFarewell = ^TFarewell;
+      TFarewell = record
+        Target: TPoolTarget;
+        Client: TLineClient;
+      end;
     var
+      FFarewell: TFarewell;
       FGroup: TLinkGroup;
       FLock: TCriticalSection;
       { a line, the end, or room to send }
@@ -142,6 +151,7 @@ type
     procedure LinkEnded(ALink: TNetLink; const AError: TNetError);
     procedure Finish(ALink: TNetLink; const AError: TNetError);
     function LineBytes(const AText: string): TBytes;
+    class procedure FarewellPosted(AOwner: Pointer; const AEvent: TBackendEvent); static;
   protected
     { the last reference may go in a handler of this very object }
     function _Release: Integer; stdcall;
@@ -286,6 +296,8 @@ begin
   FRoomEvent := TEvent.Create(nil, True, True, '');
   FOutcomeEvent := TEvent.Create(nil, True, True, '');
   FLines := TQueue<TBytes>.Create;
+  FFarewell.Target.OnEvent := FarewellPosted;
+  FFarewell.Client := Self;
 
   FGroup := TLinkGroup.Create(TNetPool.Shared);
   FGroup.OnConnected := LinkConnected;
@@ -307,7 +319,13 @@ destructor TLineClient.Destroy;
 begin
   { an object whose creation failed has not got all of them }
   if FGroup <> nil then
+  begin
+    FGroup.Stop;
+    { at the end of the program connections may be left, and what they hold with them }
+    if not FGroup.WaitIdle then
+      Exit;
     FGroup.Free;
+  end;
   FLines.Free;
   FOutcomeEvent.Free;
   FRoomEvent.Free;
@@ -326,12 +344,13 @@ begin
     Destroy;
     Exit;
   end;
-  { the handler that is running goes on using it, and destroying waits for that }
-  TThread.CreateAnonymousThread(
-    procedure
-    begin
-      Destroy;
-    end).Start;
+  { the handler that is running goes on using it. No thread of its own: nobody would wait for that at the end of the program }
+  FGroup.StopThen(@FFarewell);
+end;
+
+class procedure TLineClient.FarewellPosted(AOwner: Pointer; const AEvent: TBackendEvent);
+begin
+  PFarewell(AOwner).Client.Destroy;
 end;
 
 function TLineClient.IsCurrent(ALink: TNetLink): Boolean;

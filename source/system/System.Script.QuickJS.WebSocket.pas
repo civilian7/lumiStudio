@@ -775,9 +775,9 @@ finalization
   GClientLock.Leave;
   for var Client in Left do
     Client.Free;
+  { FreeLater 로 놓은 것은 네트워크 층이 끝맺는다. 잠금은 남겨 둔다: 그 처리기가 막 빠져나오는 중일 수 있다. }
   FreeAndNil(GAbandoned);
   FreeAndNil(GRunning);
-  FreeAndNil(GClientLock);
   FreeAndNil(GLiveSockets);
 
 end.
