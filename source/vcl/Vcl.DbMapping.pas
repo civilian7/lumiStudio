@@ -15,6 +15,7 @@ uses
   System.SysUtils,
   Data.DB,
   System.DataBinding,
+  System.Decimals,
   Vcl.Grid;
 {$ENDREGION}
 
@@ -149,7 +150,17 @@ begin
       end
       else
       begin
-        ABinding.SetAsFloat(StrToFloat(AText, AFormat));
+        { Double 은 15자리까지만 담는다 — 적힌 자릿수를 그대로 준다 }
+        var LDecimals: IDecimalFieldBinding;
+        var LNumber: TDecimal;
+        if Supports(ABinding, IDecimalFieldBinding, LDecimals) and TDecimal.TryParse(AText, LNumber, AFormat) then
+        begin
+          LDecimals.SetAsDecimal(LNumber);
+        end
+        else
+        begin
+          ABinding.SetAsFloat(StrToFloat(AText, AFormat));
+        end;
       end;
     end;
 

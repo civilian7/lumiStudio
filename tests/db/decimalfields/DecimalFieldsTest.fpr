@@ -16,7 +16,8 @@ uses
   BcdVariantTests,
   PivotDecimalTests,
   EnableBcdTests,
-  TreeCellTests;
+  TreeCellTests,
+  UnknownDecimalsTests;
 {$ENDREGION}
 
 begin
