@@ -177,6 +177,7 @@ begin
 
   FShot := TBitmap.Create;
   FShot.PixelFormat := pf32bit;
+  FShot.Canvas.Brush.Color := AHost.Brush.Color;   { 못 찍은 자리는 판의 색이다 }
   FShot.SetSize(LW, LH);
   TakePicture(AHost, AArea, FShot);
 

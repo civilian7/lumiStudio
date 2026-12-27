@@ -8749,6 +8749,7 @@ begin
     if LOwned then
     begin
       LSrc.PixelFormat := pf32bit;
+      LSrc.Canvas.Brush.Style := bsClear;   { 새 비트맵의 흰 바탕이 아니라 0(투명)에서 시작한다 }
       LSrc.SetSize(ABitmap.Width, ABitmap.Height);
       LSrc.Canvas.Draw(0, 0, ABitmap);
     end;
@@ -8801,6 +8802,7 @@ begin
     if LOwned then
     begin
       LSrc.PixelFormat := pf32bit;
+      LSrc.Canvas.Brush.Style := bsClear;   { 새 비트맵의 흰 바탕이 아니라 0(투명)에서 시작한다 }
       LSrc.SetSize(ABitmap.Width, ABitmap.Height);
       LSrc.Canvas.Draw(0, 0, ABitmap);
     end;

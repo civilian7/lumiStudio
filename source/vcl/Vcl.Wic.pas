@@ -527,7 +527,11 @@ end;
 { 원본 32비트 행이 실제로 담은 알파의 뜻에 맞는 WIC 형식.
   주의: TBitmap 의 알파는 세 갈래다 — 프리멀티플라이드(afPremultiplied, WIC 로 읽은 그림)·스트레이트(afDefined)·
   없음(afIgnored, GDI 로 그린 그림은 알파가 0). 없는 알파를 BGRA 로 쓰면 PNG·TIFF 가 통째로 투명해진다.
-  afIgnored 라도 알파가 하나라도 0 이 아니면 손으로 채운 스트레이트 알파로 본다. }
+  afIgnored 라도 알파가 하나라도 0 이 아니면 손으로 채운 스트레이트 알파로 본다. 다만 새 비트맵의 흰 바탕(알파 255) 위에
+  GDI 로 그린 그림(알파 0)은 0 과 255 만 있어도 알파가 아니다. }
+type
+  TGroundBitmap = class(TBitmap);
+
 function SourcePixelFormat(ABitmap: TBitmap; AConverted: Boolean): TGUID;
 begin
   if AConverted then
@@ -542,12 +546,14 @@ begin
       Exit(GUID_WICPixelFormat32bppBGRA);
   end;
 
+  var LDrawnGround := TGroundBitmap(ABitmap).HasDrawnGround;
   for var Y := 0 to ABitmap.Height - 1 do
   begin
     var LRow := PCardinal(ABitmap.ScanLine[Y]);
     for var X := 0 to ABitmap.Width - 1 do
     begin
-      if (LRow^ shr 24) <> 0 then
+      var LAlpha := LRow^ shr 24;
+      if (LAlpha <> 0) and not (LDrawnGround and (LAlpha = 255)) then
       begin
         Exit(GUID_WICPixelFormat32bppBGRA);
       end;
@@ -639,6 +645,7 @@ begin
     begin
       LTemp := TBitmap.Create;
       LTemp.PixelFormat := pf32bit;
+      LTemp.Canvas.Brush.Style := bsClear;   { 새 비트맵의 흰 바탕이 아니라 0 에서 시작한다 }
       LTemp.SetSize(LW, LH);
       LTemp.Canvas.Draw(0, 0, ABitmap);
       LSrc := LTemp;

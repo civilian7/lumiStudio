@@ -177,6 +177,8 @@ begin
   var Copied := Vcl.Graphics.TBitmap.Create;
   try
     Copied.PixelFormat := pf32bit;
+    { from nothing, not from the white of a new bitmap }
+    Copied.Canvas.Brush.Style := bsClear;
     Copied.SetSize(ABitmap.Width, ABitmap.Height);
     Copied.Canvas.Draw(0, 0, ABitmap);
 
