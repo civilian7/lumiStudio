@@ -97,6 +97,7 @@ type
     FDescription: string;
     FEnabled: Boolean;
     FFontName: string;
+    FHasValue: Boolean;
     FHeight: Integer;
     FHint: string;
     FIconName: string;
@@ -114,12 +115,15 @@ type
     procedure SetDescription(const AValue: string);
     procedure SetEnabled(AValue: Boolean);
     procedure SetFontName(const AValue: string);
+    function  IsEmptyValueGiven: Boolean;
+    procedure SetHasValue(AValue: Boolean);
     procedure SetHeight(AValue: Integer);
     procedure SetIconName(const AValue: string);
     procedure SetImageIndex(AValue: Integer);
     procedure SetIsGroupHeader(AValue: Boolean);
     procedure SetIsSeparator(AValue: Boolean);
     procedure SetLocked(AValue: Boolean);
+    procedure SetValue(const AValue: string);
 
     procedure SetCaption(const AValue: string);
     /// <summary>소속 컬렉션의 체크/체크가능 개수에 이 항목의 몫을 더하거나(1) 뺀다(-1).</summary>
@@ -129,6 +133,9 @@ type
     procedure SetCollection(AValue: TCollection); override;
   public
     constructor Create(ACollection: TCollection); override;
+
+    /// <summary>필드에 쓰고 견주는 값: 준 <c>Value</c>, 주지 않았으면 <c>Caption</c>.</summary>
+    function  StoredValue: string;
 
     /// <summary>런타임 부가 데이터. 폼 파일에 저장되지 않습니다.</summary>
     /// <remarks>주의: 소유하지 않는다 — 넣은 쪽이 해제한다. <c>TObject</c> 참조라 스트리밍 대상이 아니다.</remarks>
@@ -221,8 +228,16 @@ type
     property IsSeparator: Boolean read FIsSeparator write SetIsSeparator;
     /// <summary>호출측이 자유롭게 쓰는 사용자 데이터. 컴포넌트는 해석하지 않습니다.</summary>
     property Tag: NativeInt read FTag write FTag;
-    /// <summary>DB 바인딩 등에서 사용할 저장값. Caption(표시용)과 분리됩니다.</summary>
-    property Value: string read FValue write FValue;
+    /// <summary>DB 바인딩 등에서 사용할 저장값. 주지 않으면 <c>Caption</c> 이 저장값이다(<see cref="StoredValue"/>).</summary>
+    property Value: string read FValue write SetValue;
+    /// <summary>
+    ///   <see cref="Value"/> 를 준 항목인가. <c>Value</c> 에 무엇이든 넣으면 켜진다 — 빈 글도 준 것이다.
+    /// </summary>
+    /// <remarks>
+    ///   저장값이 <b>빈 글</b>인 항목("전체", "없음")과 저장값을 주지 않은 항목을 가른다. 끄면 <c>Value</c> 도 비운다.
+    ///   폼에는 <c>Value</c> 가 비었을 때만 저장한다 — 비지 않은 값은 그것으로 안다.
+    /// </remarks>
+    property HasValue: Boolean read FHasValue write SetHasValue stored IsEmptyValueGiven default False;
     /// <summary>
     ///   이 항목을 고를 때 발생합니다. 디자이너에서 붙일 수 있습니다.
     /// </summary>
@@ -876,7 +891,8 @@ type
     /// <summary>가상 모드에서 항목의 내용이 바뀌었음을 알린다 — 높이를 다시 재고 다시 그린다.</summary>
     /// <remarks>주의: 줄 수가 그대로면 컨트롤은 높이(설명 줄·구분선)가 달라진 것을 알 수 없다. 글자만 바뀌었으면 <c>Invalidate</c> 로 충분하다.</remarks>
     procedure VirtualItemsChanged;
-    /// <summary>Value 기준으로 아이템을 찾습니다(대소문자 무시). 없으면 -1.</summary>
+    /// <summary>저장값으로 아이템을 찾습니다(대소문자 무시). 없으면 -1.</summary>
+    /// <remarks><c>Value</c> 를 주지 않은 항목은 글로 견준다(<c>TListItem.StoredValue</c>). 구분선과 머리글은 건너뛴다.</remarks>
     function IndexOfValue(const AValue: string): Integer;
     /// <summary>머리글 영역(클라이언트 좌표). <c>ShowHeader</c> 가 False 면 빈 사각형입니다.</summary>
     function HeaderRect: TRect;
@@ -912,7 +928,7 @@ type
     /// <summary>이미 읽은 배열로 항목 전체를 바꿉니다. 배열은 부른 쪽이 해제합니다.</summary>
     procedure LoadFromJson(AItems: TJsonArray; const ANameKey: string = DefaultNameKey;
       const AValueKey: string = DefaultValueKey; const AIconKey: string = DefaultIconKey); overload;
-    /// <summary>선택된 항목의 <b>코드값</b>(<c>Item.Value</c>).</summary>
+    /// <summary>선택된 항목의 <b>코드값</b>(<c>Item.Value</c>, 주지 않은 항목은 글).</summary>
     /// <returns>선택이 없으면 빈 문자열.</returns>
     function GetSelectedValue: string;
     /// <summary>코드값이 일치하는 항목을 찾아 선택합니다.</summary>
@@ -1402,6 +1418,33 @@ begin
     AdjustCounts(1);
     Changed(False);   { 컬렉션의 Update 가 소유 목록을 다시 재고 그린다 }
   end;
+end;
+
+procedure TListItem.SetValue(const AValue: string);
+begin
+  FValue := AValue;
+  FHasValue := True;
+end;
+
+function TListItem.StoredValue: string;
+begin
+  Result := if FHasValue then FValue else FCaption;
+end;
+
+function TListItem.IsEmptyValueGiven: Boolean;
+begin
+  Result := FHasValue and (FValue = '');
+end;
+
+procedure TListItem.SetHasValue(AValue: Boolean);
+begin
+  if FHasValue = AValue then
+    Exit;
+
+  FHasValue := AValue;
+  if not AValue then
+    FValue := '';
+  Changed(False);
 end;
 
 procedure TListItem.SetLocked(AValue: Boolean);
@@ -2059,7 +2102,7 @@ begin
 
   FScratchItem.Caption := '';
   FScratchItem.Description := '';
-  FScratchItem.Value := '';
+  FScratchItem.HasValue := False;
   FScratchItem.ImageIndex := -1;
   FScratchItem.IconName := '';
   FScratchItem.IsSeparator := False;
@@ -2481,7 +2524,7 @@ begin
   Result := '';
   if (FSelectedIndex >= 0) and (FSelectedIndex < ItemCount) then
   begin
-    Result := ItemAt(FSelectedIndex).Value;
+    Result := ItemAt(FSelectedIndex).StoredValue;
   end;
 end;
 
@@ -2495,7 +2538,8 @@ function TCustomListBox.IndexOfValue(const AValue: string): Integer;
 begin
   for var I := 0 to ItemCount - 1 do
   begin
-    if SameText(ItemAt(I).Value, AValue) then
+    var LItem := ItemAt(I);
+    if not LItem.IsSeparator and not LItem.IsGroupHeader and SameText(LItem.StoredValue, AValue) then
       Exit(I);
   end;
 

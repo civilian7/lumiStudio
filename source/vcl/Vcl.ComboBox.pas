@@ -288,8 +288,6 @@ type
     function  GetSorted: Boolean;
     procedure SetSorted(AValue: Boolean);
     procedure SetDropDownColumns(AValue: TStringList);
-    /// <summary>고르기 전용인가 — <c>cbsDropDown</c> 이 아닌 모든 방식.</summary>
-    function  PicksOnly: Boolean;
     /// <summary>항목을 <see cref="DrawItem"/> 이 그리는 방식인가.</summary>
     function  OwnerDrawStyle: Boolean;
     /// <summary>칸이나 목록의 한 줄을 GDI 로 그려(<see cref="DrawItem"/>) D2D 면에 얹는다.</summary>
@@ -345,6 +343,9 @@ type
     function  PopulateList(AOpening: Boolean = False): Boolean;
     procedure SetSelectedValue(const AValue: string);
     procedure ReplaceItems(const AItems: TJsonListItems);
+  protected
+    /// <summary>고르기 전용인가 — <c>cbsDropDown</c> 이 아닌 모든 방식.</summary>
+    function  PicksOnly: Boolean;
   protected
     { 공개하는 클래스가 OnDrawItem 이라는 이름으로 낸다(TComboBox, TDbComboBox) }
     FOnPaintItem: TComboDrawItemEvent;

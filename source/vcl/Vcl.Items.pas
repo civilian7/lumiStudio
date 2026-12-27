@@ -23,6 +23,7 @@ type
     FCaption: string;
     FColor: TColor;
     FEnabled: Boolean;
+    FHasValue: Boolean;
     FIconName: string;
     FImageIndex: Integer;
     FTag: NativeInt;
@@ -31,12 +32,17 @@ type
     procedure SetCaption(const AValue: string);
     procedure SetColor(AValue: TColor);
     procedure SetEnabled(AValue: Boolean);
+    function  IsEmptyValueGiven: Boolean;
+    procedure SetHasValue(AValue: Boolean);
     procedure SetIconName(const AValue: string);
     procedure SetImageIndex(AValue: Integer);
     procedure SetValue(const AValue: string);
   public
     constructor Create(ACollection: TCollection); override;
     procedure Assign(ASource: TPersistent); override;
+
+    /// <summary>필드에 쓰고 견주는 값: 준 <c>Value</c>, 주지 않았으면 <c>Caption</c>.</summary>
+    function  StoredValue: string;
 
     /// <summary>쓰는 쪽이 자유롭게 쓰는 값. 객체를 담기도 한다.</summary>
     /// <remarks>
@@ -61,8 +67,16 @@ type
     property IconName: string read FIconName write SetIconName;
     /// <summary>연결된 이미지 리스트의 아이콘 인덱스. -1(기본)이면 IconName 을 쓴다.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
-    /// <summary>DB 바인딩 등에서 사용할 저장값. Caption(표시용)과 분리됩니다.</summary>
+    /// <summary>DB 바인딩 등에서 사용할 저장값. 주지 않으면 <c>Caption</c> 이 저장값이다(<see cref="StoredValue"/>).</summary>
     property Value: string read FValue write SetValue;
+    /// <summary>
+    ///   <see cref="Value"/> 를 준 항목인가. <c>Value</c> 에 무엇이든 넣으면 켜진다 — 빈 글도 준 것이다.
+    /// </summary>
+    /// <remarks>
+    ///   저장값이 <b>빈 글</b>인 항목("전체", "없음")과 저장값을 주지 않은 항목을 가른다. 끄면 <c>Value</c> 도 비운다.
+    ///   폼에는 <c>Value</c> 가 비었을 때만 저장한다 — 비지 않은 값은 그것으로 안다.
+    /// </remarks>
+    property HasValue: Boolean read FHasValue write SetHasValue stored IsEmptyValueGiven default False;
   end;
 
   TItemsChangeEvent = procedure(Sender: TObject; AItem: TCollectionItem) of object;
@@ -84,7 +98,7 @@ type
     function Add(const ACaption: string; const AIconName: string = ''): TItem;
     /// <summary>표시 텍스트가 대소문자 구분 없이 일치하는 첫 항목의 인덱스를 반환한다. 없으면 -1.</summary>
     function IndexOf(const ACaption: string): Integer;
-    /// <summary>Value 기준으로 아이템을 찾습니다(대소문자 무시). 없으면 -1.</summary>
+    /// <summary>저장값(<c>TItem.StoredValue</c>)으로 아이템을 찾습니다(대소문자 무시). 없으면 -1.</summary>
     function IndexOfValue(const AValue: string): Integer;
 
     /// <summary>항목을 <c>Caption</c> 가나다순(대소문자 무시)으로 다시 늘어놓는다.</summary>
@@ -125,6 +139,7 @@ begin
     FImageIndex := TItem(ASource).FImageIndex;
     FTag := TItem(ASource).FTag;
     FValue := TItem(ASource).FValue;
+    FHasValue := TItem(ASource).FHasValue;
 
     // 필드를 바로 옮기므로 세터의 통지가 없다 — 알리지 않으면 컨트롤이 옛 캡션을 그대로 그린다.
     Changed(False);
@@ -180,11 +195,33 @@ end;
 
 procedure TItem.SetValue(const AValue: string);
 begin
-  if FValue <> AValue then
+  if (FValue <> AValue) or not FHasValue then
   begin
     FValue := AValue;
+    FHasValue := True;
     Changed(False);
   end;
+end;
+
+function TItem.StoredValue: string;
+begin
+  Result := if FHasValue then FValue else FCaption;
+end;
+
+function TItem.IsEmptyValueGiven: Boolean;
+begin
+  Result := FHasValue and (FValue = '');
+end;
+
+procedure TItem.SetHasValue(AValue: Boolean);
+begin
+  if FHasValue = AValue then
+    Exit;
+
+  FHasValue := AValue;
+  if not AValue then
+    FValue := '';
+  Changed(False);
 end;
 
 {$ENDREGION}
@@ -248,7 +285,7 @@ function TItems.IndexOfValue(const AValue: string): Integer;
 begin
   for var I := 0 to Count - 1 do
   begin
-    if SameText(Items[I].Value, AValue) then
+    if SameText(Items[I].StoredValue, AValue) then
       Exit(I);
   end;
 

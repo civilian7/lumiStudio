@@ -2053,6 +2053,10 @@ begin
        not SelectByValue(FLink.Binding.GetText) then
     begin
       ItemIndex := -1;
+
+      { 직접 칠 수 있는 콤보는 목록에 없는 값도 보인다 — 비워 두면 값이 없는 레코드로 보인다 }
+      if FLink.Binding.IsBound and not FLink.Binding.IsNull and not PicksOnly then
+        Text := FLink.Binding.GetText;
     end;
   finally
     FUpdatingFromField := False;
@@ -2105,7 +2109,7 @@ end;
 procedure TDbComboBox.ItemsReloaded;
 begin
   inherited;
-  if (ItemIndex < 0) and (Text = '') and FLink.Binding.IsBound then
+  if (ItemIndex < 0) and FLink.Binding.IsBound and ((Text = '') or (Text = FLink.Binding.GetText)) then
     DataChange(Self);
 end;
 
@@ -2149,7 +2153,11 @@ end;
 
 procedure TDbComboBox.UpdateData(ASender: TObject);
 begin
-  FLink.Binding.SetText(SelectedValue);
+  { 목록에 없는 글을 직접 쳤으면 그 글이 값이다 — SelectedValue 는 고른 항목이 없어 빈 글이다 }
+  if (ItemIndex < 0) and not PicksOnly then
+    FLink.Binding.SetText(Text)
+  else
+    FLink.Binding.SetText(SelectedValue);
 end;
 
 {$ENDREGION}
@@ -2248,7 +2256,7 @@ procedure TDbRadioGroup.UpdateData(ASender: TObject);
 begin
   if (ItemIndex >= 0) and (ItemIndex < Items.Count) then
   begin
-    FLink.Binding.SetText(Items[ItemIndex].Value);
+    FLink.Binding.SetText(Items[ItemIndex].StoredValue);
   end;
 end;
 
@@ -2377,9 +2385,9 @@ end;
 
 procedure TDbListBox.UpdateData(ASender: TObject);
 begin
-  if (SelectedIndex >= 0) and (SelectedIndex < Items.Count) then
+  if SelectedIndex >= 0 then
   begin
-    FLink.Binding.SetText(Items[SelectedIndex].Value);
+    FLink.Binding.SetText(GetSelectedValue);
   end;
 end;
 
