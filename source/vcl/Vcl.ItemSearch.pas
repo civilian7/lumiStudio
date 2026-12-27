@@ -17,16 +17,27 @@ function FindItemText(ACount, AStart: Integer; const AText: string; AExact: Bool
 
 implementation
 
+{$REGION 'uses'}
+uses
+  Winapi.Windows,
+  Win32.Globalization;
+{$ENDREGION}
+
 function FindItemText(ACount, AStart: Integer; const AText: string; AExact: Boolean;
   const AGetText: TFunc<Integer, string>): Integer;
 begin
   if (AStart < -1) or (AStart >= ACount) then
     AStart := -1;
+  var LSought := Length(AText);
   for var I := 1 to ACount do
   begin
     Result := (AStart + I) mod ACount;
     var LText := AGetText(Result);
-    if if AExact then SameText(LText, AText) else LText.StartsWith(AText, True) then
+    if (Length(LText) < LSought) or (AExact and (Length(LText) <> LSought)) then
+      Continue;
+    { SameText·StartsWith 는 A..Z 의 대소문자만 같게 본다 — Win32 의 목록은 É 와 é 도 같다.
+      주의: 대소문자 인자는 1 이어야 한다 — True(-1)는 이 함수가 거절한다(0, ERROR_INVALID_PARAMETER). }
+    if CompareStringOrdinal(PWideChar(LText), LSought, PWideChar(AText), LSought, BOOL(1)) = CSTR_EQUAL then
       Exit;
   end;
   Result := -1;

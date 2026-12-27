@@ -26,6 +26,7 @@ uses
   Vcl.ButtonEdit,
   Vcl.Direct2D,
   Vcl.ImgList,
+  Vcl.ItemMessages,   { Win32 콤보의 메시지(CB_GETCURSEL …) }
   Vcl.ItemSearch,
   Vcl.ItemsJson,
   Vcl.ListBox,
@@ -175,6 +176,8 @@ type
     IconName: string;
     /// <summary>고를 수 있는가(기본 <c>True</c>). <see cref="TComboBox.ItemEnabled"/> 참조.</summary>
     Enabled: Boolean;
+    /// <summary>CB_SETITEMDATA 의 값. 이 항목의 <c>Objects[]</c> 는 콤보가 쓰므로 여기에 따로 둔다.</summary>
+    AppData: NativeInt;
     constructor Create(const AValue: string; AImageIndex: Integer;
       const AIconName: string = '');
   end;
@@ -224,7 +227,7 @@ type
   ///   에디트+드롭다운 콤보 컨트롤.
   ///   TDropdownEdit 를 기반으로 하며, 내장 TListBox 를 DropdownControl 로 호스팅합니다.
   /// </summary>
-  TCustomComboBox = class(TDropdownEdit)
+  TCustomComboBox = class(TDropdownEdit, IItemMessageTarget, IComboMessageTarget)
   private
     FAutoFilter: Boolean;
     FFindByValue: Boolean;
@@ -294,6 +297,33 @@ type
     procedure SetDropDownItemHeight(AValue: Integer);
     function  GetCount: Integer;
     function  GetItem(AIndex: Integer): TComboItemInfo;
+    { IItemMessageTarget, IComboMessageTarget: the messages of Win32's combo box (Vcl.ItemMessages) }
+    function  MessageItemCount: Integer;
+    function  MessageItemText(AIndex: Integer): string;
+    function  MessageItemsOwned: Boolean;
+    function  AddMessageItem(const AText: string): Integer;
+    procedure InsertMessageItem(AIndex: Integer; const AText: string);
+    procedure DeleteMessageItem(AIndex: Integer);
+    procedure ClearMessageItems;
+    function  GetMessageItemData(AIndex: Integer): NativeInt;
+    procedure SetMessageItemData(AIndex: Integer; AValue: NativeInt);
+    function  GetMessageItemIndex: Integer;
+    procedure SetMessageItemIndex(AValue: Integer);
+    function  HasEditField: Boolean;
+    function  GetFieldHeight: Integer;
+    procedure SetFieldHeight(AValue: Integer);
+    function  GetLineHeight(AIndex: Integer): Integer;
+    procedure SetLineHeight(AValue: Integer);
+    function  LinesVary: Boolean;
+    function  GetListWidth: Integer;
+    procedure SetListWidth(AValue: Integer);
+    function  DroppedRect: TRect;
+    function  IsDropped: Boolean;
+    procedure DropList(AOpen: Boolean);
+    function  GetLinesShown: Integer;
+    procedure SetLinesShown(AValue: Integer);
+    /// <summary>열린 목록의 고른 줄을 지금 항목에 맞춘다 — 두면 Enter 가 앞의 줄로 되돌린다.</summary>
+    procedure ShowPickedLine;
     function  GetItemEnabled(AIndex: Integer): Boolean;
     procedure SetItemEnabled(AIndex: Integer; AValue: Boolean);
     function  GetItemIndex: Integer;
@@ -331,6 +361,9 @@ type
     ///   D2D 캔버스를 받는 이벤트를 공개하므로, 거기서는 이것이 <c>OnOwnerDrawItem</c> 이다.
     /// </summary>
     property OnDrawItem: TDrawItemEvent read FOnOwnerDrawItem write FOnOwnerDrawItem;
+    { the messages no one took: a derived class's message method (CB_ADDSTRING ...) comes before the combo's answer,
+      its inherited leads here }
+    procedure DefaultHandler(var AMessage); override;
     procedure SetStyle(AValue: TComboStyle); virtual;
     /// <summary>목록이 열리기 직전, 여는 한 번에 한 번 — 기본은 <see cref="OnDropDown"/> 을 낸다.</summary>
     /// <remarks>
@@ -733,6 +766,8 @@ uses
 const
   CB_ICON_SIZE = 16;   { 항목 아이콘 한 변(96DPI 논리값) — 목록의 것과 같은 크기 }
   CB_ICON_GAP  = 4;    { 아이콘과 글자 사이(96DPI 논리값) }
+  { CB_SETITEMHEIGHT(-1): 칸의 높이는 글자 자리만이고 테두리와 여백은 Win32 가 더한다(위아래 셋씩) }
+  FIELD_FRAME  = 6;
 
 type
   { 람다 하나를 쥐고 TComboDropDownEvent 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
@@ -1231,12 +1266,192 @@ begin
   begin
     FPickedIndex := -1;
     Text := '';
+    ShowPickedLine;
 
     Exit;
   end;
 
   FPickedIndex := AValue;
   Text := FItems[AValue];
+  ShowPickedLine;
+end;
+
+procedure TCustomComboBox.ShowPickedLine;
+begin
+  if not ListOpen or FFillingList then
+  begin
+    Exit;
+  end;
+
+  var LCurrent := CurrentItemIndex;
+  var LShown := -1;
+  for var LLine := 0 to High(FDropSource) do
+  begin
+    if (FDropSource[LLine] = LCurrent) and (LLine < FListBox.Items.Count) then
+    begin
+      LShown := LLine;
+      Break;
+    end;
+  end;
+
+  FListBox.SelectedIndex := LShown;
+end;
+
+{ ---- Win32 콤보의 메시지 ---- }
+
+procedure TCustomComboBox.DefaultHandler(var AMessage);
+begin
+  if HandleComboMessage(Self, TMessage(AMessage)) then
+    Exit;
+
+  inherited DefaultHandler(AMessage);
+  RefuseComboMessage(TMessage(AMessage));
+end;
+
+function TCustomComboBox.MessageItemCount: Integer;
+begin
+  Result := FItems.Count;
+end;
+
+function TCustomComboBox.MessageItemText(AIndex: Integer): string;
+begin
+  Result := FItems[AIndex];
+end;
+
+function TCustomComboBox.MessageItemsOwned: Boolean;
+begin
+  Result := True;
+end;
+
+function TCustomComboBox.AddMessageItem(const AText: string): Integer;
+begin
+  var LPicked := CurrentItemIndex;
+  Result := FItems.Add(AText);
+  { 정렬한 콤보는 고른 항목 앞에도 넣는다. 이름이 같은 항목이 둘이면 번호만이 답이다 }
+  if (LPicked >= Result) and (LPicked >= 0) then
+    FPickedIndex := LPicked + 1;
+end;
+
+procedure TCustomComboBox.InsertMessageItem(AIndex: Integer; const AText: string);
+begin
+  var LPicked := CurrentItemIndex;
+  FItems.Insert(AIndex, AText);
+  if LPicked >= AIndex then
+    FPickedIndex := LPicked + 1;
+end;
+
+procedure TCustomComboBox.DeleteMessageItem(AIndex: Integer);
+begin
+  var LPicked := CurrentItemIndex;
+  FItems.Delete(AIndex);
+  if LPicked = AIndex then
+    ItemIndex := -1
+  else
+  if LPicked > AIndex then
+    FPickedIndex := LPicked - 1;
+end;
+
+procedure TCustomComboBox.ClearMessageItems;
+begin
+  ClearItems;
+end;
+
+function TCustomComboBox.GetMessageItemData(AIndex: Integer): NativeInt;
+begin
+  var LObject := FItems.Objects[AIndex];
+  Result := if FItems.IsOwnData(LObject) then TComboItemData(LObject).AppData else NativeInt(Pointer(LObject));
+end;
+
+procedure TCustomComboBox.SetMessageItemData(AIndex: Integer; AValue: NativeInt);
+begin
+  var LObject := FItems.Objects[AIndex];
+  if FItems.IsOwnData(LObject) then
+    TComboItemData(LObject).AppData := AValue
+  else
+    FItems.Objects[AIndex] := TObject(Pointer(AValue));
+end;
+
+function TCustomComboBox.GetMessageItemIndex: Integer;
+begin
+  Result := CurrentItemIndex;
+end;
+
+procedure TCustomComboBox.SetMessageItemIndex(AValue: Integer);
+begin
+  ItemIndex := AValue;
+end;
+
+function TCustomComboBox.HasEditField: Boolean;
+begin
+  Result := not PicksOnly;
+end;
+
+function TCustomComboBox.GetFieldHeight: Integer;
+begin
+  Result := Max(0, Height - FIELD_FRAME);
+end;
+
+procedure TCustomComboBox.SetFieldHeight(AValue: Integer);
+begin
+  Height := AValue + FIELD_FRAME;
+end;
+
+function TCustomComboBox.GetLineHeight(AIndex: Integer): Integer;
+begin
+  var LLogical := if FDropDownItemHeight > 0 then FDropDownItemHeight else TCustomListBox.DefaultItemHeight;
+  if LinesVary and (AIndex >= 0) and (AIndex < FItems.Count) then
+    MeasureItem(AIndex, LLogical);
+  Result := MulDiv(LLogical, CurrentPPI, 96);
+end;
+
+procedure TCustomComboBox.SetLineHeight(AValue: Integer);
+begin
+  DropDownItemHeight := Max(1, MulDiv(AValue, 96, CurrentPPI));
+end;
+
+function TCustomComboBox.LinesVary: Boolean;
+begin
+  Result := FStyle = cbsOwnerDrawVariable;
+end;
+
+function TCustomComboBox.GetListWidth: Integer;
+begin
+  Result := if DropdownWidth > 0 then DropdownWidth else Width;
+end;
+
+procedure TCustomComboBox.SetListWidth(AValue: Integer);
+begin
+  { 콤보보다 좁은 목록은 없다 — 0(자동)이면 콤보의 폭부터다 }
+  DropdownWidth := if AValue > Width then AValue else 0;
+end;
+
+function TCustomComboBox.DroppedRect: TRect;
+begin
+  var LPlace := ClientToScreen(Point(0, 0));
+  var LHeight := Height + MulDiv(4, CurrentPPI, 96);
+  for var I := 0 to Min(FItems.Count, FDropDownCount) - 1 do
+    Inc(LHeight, GetLineHeight(I));
+  Result := Rect(LPlace.X, LPlace.Y, LPlace.X + GetListWidth, LPlace.Y + LHeight);
+end;
+
+function TCustomComboBox.IsDropped: Boolean;
+begin
+  Result := IsDropdownOpen or IsDropdownOpening;
+end;
+
+procedure TCustomComboBox.DropList(AOpen: Boolean);
+begin
+  DroppedDown := AOpen;
+end;
+
+function TCustomComboBox.GetLinesShown: Integer;
+begin
+  Result := FDropDownCount;
+end;
+
+procedure TCustomComboBox.SetLinesShown(AValue: Integer);
+begin
+  FDropDownCount := AValue;
 end;
 
 function TCustomComboBox.GetSelectedName: string;
@@ -1756,18 +1971,6 @@ begin
     ItemIndex := LFound;
   finally
     EndUserChange;
-  end;
-
-  { 열린 목록의 고른 줄도 따라간다 — 두면 Enter 가 앞의 줄로 되돌린다 }
-  if ListOpen then
-  begin
-    for var LLine := 0 to High(FDropSource) do
-    begin
-      if (FDropSource[LLine] = LFound) and (LLine < FListBox.Items.Count) then
-      begin
-        FListBox.SelectedIndex := LLine;
-      end;
-    end;
   end;
 
   if LOldText <> Text then

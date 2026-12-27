@@ -41,6 +41,7 @@ contains
   Vcl.DialogFooter,
   Vcl.Dialogs,
   Vcl.EditMessages,
+  Vcl.ItemMessages,
   Vcl.Edit,
   Vcl.EditMenu,
   Vcl.EditTarget,

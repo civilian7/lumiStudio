@@ -1,0 +1,15 @@
+program ItemMessagesTest;
+
+{ TComboBox and TListBox beside Win32's combo and list boxes: the same messages, the same items and answers. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ItemMessagesTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

@@ -360,6 +360,8 @@ type
   /// </summary>
   TDropdownEdit = class(TButtonEdit, IDropdownHost)
   private
+    { the message window an opening was posted to (DroppedDown := True) and has not come through yet; 0: none }
+    FOpeningWindow: HWND;
     FAliveChain: PAliveNode;   // ShowDropdown/파생 생존 감시 프레임 체인(head=최심 프레임). nil=감시 프레임 없음
     FDropdownControl: TWinControl;
     FDropdownHeight: Integer;
@@ -394,6 +396,8 @@ type
     ///   쓰던 것과 동일한 판별 기준을 재사용한다(중복 로직 방지).
     /// </summary>
     function  IsDropdownOpen: Boolean;
+    /// <summary><c>DroppedDown := True</c> 로 열기로 했고 아직 열리지 않았다.</summary>
+    function  IsDropdownOpening: Boolean;
     /// <summary>열린 드롭다운을 닫고 곧바로 숨긴다. 포커스는 건드리지 않는다.</summary>
     procedure HideDropdown;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -1528,12 +1532,30 @@ begin
   end;
 end;
 
+const
+  { CM_SCUIA_EXPAND 의 LParam: DroppedDown := True 가 보냈다(0 은 UIA) }
+  POSTED_BY_PROPERTY = 1;
+
 procedure TDropdownEdit.CMSCUIAExpand(var AMessage: TMessage);
 begin
+  { DroppedDown := True 가 보낸 것이다 — 그 사이에 False 를 넣었으면(또는 이미 열렸으면) 열지 않는다 }
+  if AMessage.LParam = POSTED_BY_PROPERTY then
+  begin
+    if not IsDropdownOpening then
+    begin
+      Exit;
+    end;
+
+    FOpeningWindow := 0;
+  end;
+
   // 메인 스레드의 정상 메시지 처리 문맥 — 여기서는 ShowDropdown 의 모달 루프에 들어가도 안전하다.
   if AMessage.WParam <> 0 then
   begin
-    ShowDropdown;
+    if not IsDropdownOpen then
+    begin
+      ShowDropdown;
+    end;
   end
   else
   begin
@@ -1564,19 +1586,30 @@ end;
 
 procedure TDropdownEdit.SetDroppedDown(AValue: Boolean);
 begin
-  if AValue = IsDropdownOpen then
+  if not AValue then
+  begin
+    { 열기로 한 것도 거둔다 — 두면 닫으라고 한 뒤에 열린다 }
+    FOpeningWindow := 0;
+    CloseDropdown;
+
+    Exit;
+  end;
+
+  if IsDropdownOpen or IsDropdownOpening then
   begin
     Exit;
   end;
 
-  if AValue then
+  if PostMessage(Handle, CM_SCUIA_EXPAND, 1, POSTED_BY_PROPERTY) then
   begin
-    PostMessage(Handle, CM_SCUIA_EXPAND, 1, 0);
-  end
-  else
-  begin
-    CloseDropdown;
+    FOpeningWindow := Handle;
   end;
+end;
+
+{ 창을 다시 만들면 보낸 메시지도 함께 사라진다 — 그때는 열기로 한 것이 아니다 }
+function TDropdownEdit.IsDropdownOpening: Boolean;
+begin
+  Result := (FOpeningWindow <> 0) and HandleAllocated and (FOpeningWindow = Handle);
 end;
 
 procedure TDropdownEdit.DoDropdownClick(Sender: TObject);
