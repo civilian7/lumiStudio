@@ -112,6 +112,9 @@
     procedure SetColor(AValue: TColor);
     procedure SetParentFont(AValue: Boolean);
     procedure SetParentColor(AValue: Boolean);
+    procedure SetParentShowHint(AValue: Boolean);
+    procedure SetShowHint(AValue: Boolean);
+    function IsShowHintStored: Boolean;
     function GetCurrentPPI: Integer;
     procedure SpacingChanged(Sender: TObject);
     procedure SetAlignWithMargins(AValue: Boolean);
@@ -308,7 +311,8 @@
     property PaintTarget: ID2D1RenderTarget read FPaintTarget;
     property ParentFont: Boolean read FParentFont write SetParentFont default True;
     property ParentColor: Boolean read FParentColor write SetParentColor default True;
-    property ParentShowHint: Boolean read FParentShowHint write FParentShowHint default True;
+    { the ShowHint of its parent, whatever that is now. Setting ShowHint ends it }
+    property ParentShowHint: Boolean read FParentShowHint write SetParentShowHint default True;
     property ParentDoubleBuffered: Boolean read FParentDoubleBuffered write FParentDoubleBuffered;
     property ParentBackground: Boolean read FParentBackground write FParentBackground;
     property Color: TColor read FColor write SetColor;
@@ -361,7 +365,8 @@
       out) and csPaintCopy (PaintTo draws it, with csReplicatable). The others are never set }
     property ControlState: TControlState read FControlState write FControlState;
     property Font: TFont read FFont write SetFont;
-    property ShowHint: Boolean read FShowHint write FShowHint;
+    property ShowHint: Boolean read HintShown write SetShowHint stored IsShowHintStored;
+    function HintShown: Boolean; override;
     property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
     { right-to-left reading (data: the platform lays out left to right); public, as Delphi's }
     property BiDiMode: TBiDiMode read FBiDiMode write FBiDiMode default bdLeftToRight;
@@ -778,6 +783,30 @@ begin
       FParentFont := True;
     end;
   end;
+end;
+
+function CONTROL_SURFACE_CLASS.HintShown: Boolean;
+begin
+  Result := if FParentShowHint and Assigned(Parent) then Parent.HintShown else FShowHint;
+end;
+
+procedure CONTROL_SURFACE_CLASS.SetShowHint(AValue: Boolean);
+begin
+  FShowHint := AValue;
+  FParentShowHint := False;
+end;
+
+procedure CONTROL_SURFACE_CLASS.SetParentShowHint(AValue: Boolean);
+begin
+  { what it was following stays }
+  if FParentShowHint and not AValue then
+    FShowHint := HintShown;
+  FParentShowHint := AValue;
+end;
+
+function CONTROL_SURFACE_CLASS.IsShowHintStored: Boolean;
+begin
+  Result := not FParentShowHint;
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetParentColor(AValue: Boolean);
@@ -1321,6 +1350,7 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.SetBorderWidth(AValue: Integer);
 begin
+  AValue := Max(0, AValue);
   if FBorderWidth <> AValue then
   begin
     FBorderWidth := AValue;

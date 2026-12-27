@@ -274,6 +274,8 @@ type
     procedure SetTitleAlignment(AValue: TAlignment);
     function  IsColorStored: Boolean;
   protected
+    { 창의 가장자리에 붙는다 — 폼의 BorderWidth 는 캡션 아래의 것이다 }
+    function  AlignMargins: TRectF; override;
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
     /// <summary>툴팁 — 마우스 아래 호스트 단추의 <see cref="TCaptionButtonItem.Hint"/> 를 그 단추 사각형에 건다.</summary>
     procedure CMHintShow(var AMessage: TCMHintShow); message CM_HINTSHOW;
@@ -766,6 +768,16 @@ begin
   FSearchBox.PlaceholderKey := 'cmd.command_palette';
   FSearchBox.Placeholder := SLangDef('cmd.command_palette', '명령 팔레트 (F11)');
   FSearchBox.Visible := False;
+end;
+
+function TCaptionBar.AlignMargins: TRectF;
+begin
+  Result := inherited AlignMargins;
+
+  if Parent is Vcl.Base.Forms.TForm then
+  begin
+    Result := Vcl.Base.Forms.TForm(Parent).BarMargins(Result);
+  end;
 end;
 
 destructor TCaptionBar.Destroy;

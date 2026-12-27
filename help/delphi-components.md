@@ -45,6 +45,19 @@ These things differ:
 
 Without `--adapters` the grid becomes a `TGrid`, and the report lists the places to change.
 
+## Forms
+
+A form file takes `ShowHint`, `BorderWidth` and `DefaultMonitor` of a form, as Delphi's does.
+
+- **`ShowHint`**: every control on the form with `ParentShowHint` (the usual) shows its `Hint` then, and so does what is in
+  a panel. Setting `ShowHint` of a control ends its `ParentShowHint`.
+- **`BorderWidth`**: the space around the aligned controls, inside the form's `Width` and `Height`; a caption bar the form draws
+  itself stays at the edge. Delphi adds the width around the client area instead, so a control with a place of its own
+  (`alNone`) moved with it there, and does not here.
+- **`DefaultMonitor`**: `dmActiveForm` (the usual), `dmMainForm` and `dmPrimary` open the form on that monitor when it is
+  centered on the screen or Windows chooses the place; `dmDesktop` leaves it where it comes. A form with a place of its own
+  (`Left` and `Top`, a remembered place, `poMainFormCenter`, `poOwnerFormCenter`) is not moved.
+
 ## Delphi's rich edit
 
 lumi has no rich text control of its own. With `--adapters`, a project that uses `TRichEdit` gets the unit

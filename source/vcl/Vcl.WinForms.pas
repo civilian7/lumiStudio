@@ -122,6 +122,9 @@ type
     procedure SetIcon(AValue: TIcon);
     procedure IconChanged(Sender: TObject);
     procedure PlaceOnShow;
+    { where DefaultMonitor says to open; 0: as it comes }
+    function MonitorToOpenOn: HMONITOR;
+    procedure MoveToMonitor(AMonitor: HMONITOR);
   protected
     { CM_TEXTCHANGED, as the VCL sends it }
     procedure CaptionChanged; override;
@@ -131,6 +134,7 @@ type
     function WndProc(AMsg: Cardinal; AWParam: Win32.Foundation.WPARAM; ALParam: Win32.Foundation.LPARAM;
       out AHandled: Boolean): Win32.Foundation.LRESULT; overload; override;
     procedure DoShow; override;
+    procedure ShowInactive; override;
     procedure DoHide; override;
     { WndProc has asked (CloseQuery), before OnClose }
     function CloseMessageAllowed: Boolean; override;
@@ -160,6 +164,7 @@ type
     { the window SetTimer and PostMessage take: Handle, or for a form shown inside another (ShowInside, no window
       of its own) a message-only one, its messages to this form's WndProc }
     function MessageHandle: HWND;
+    function EdgeWidth: Integer; override;
     { whether the form may close: OnCloseQuery's answer. The event is the platform form's: with one of its own here, a
       handler a .form file names went to the other one, and a dialog's buttons and Esc did not ask it (2026-12-24) }
     function CloseQuery: Boolean; virtual;
@@ -193,7 +198,9 @@ type
     property PopupParent: TCustomWinForm read FPopupParent write SetPopupParent;
     { the window's own icon (empty: the application's) }
     property Icon: TIcon read FIcon write SetIcon;
-    { the monitor a new form opens on (Position does the placing) }
+    { The monitor the form opens on, in the middle of it (poScreenCenter) or where Windows put it on the other: the
+      active form's, the main form's, the primary one, or as it comes (dmDesktop). Nothing is moved that has a place of
+      its own - Left and Top, a remembered place - or that Position puts over another form }
     property DefaultMonitor: TDefaultMonitor read FDefaultMonitor write FDefaultMonitor default dmActiveForm;
     { Delphi's OnClose: Action caHide (the default) hides it, caFree frees it,
       caMinimize minimizes it, caNone keeps it open }
@@ -500,7 +507,7 @@ var
 implementation
 
 uses
-  Vcl.Styles,
+  Math, Vcl.Styles,
   Vcl.ActionList, Winapi.Imm,
   Win32.UI.WindowsAndMessaging,
   { the tooltip window (themed, simple HTML) registers itself as HintWindowClass: a unit of a package starts only
@@ -877,17 +884,68 @@ begin
     HandleNeeded;
 end;
 
+function TCustomWinForm.EdgeWidth: Integer;
+begin
+  Result := BorderWidth;
+end;
+
+function TCustomWinForm.MonitorToOpenOn: HMONITOR;
+begin
+  Result := 0;
+  var Form: Vcl.Base.Forms.TForm := nil;
+  case FDefaultMonitor of
+    dmDesktop: Exit;
+    dmPrimary: Exit(Screen.PrimaryMonitor.Handle);
+    dmMainForm: Form := Vcl.Base.Forms.TForm(PlatformMainForm);
+    dmActiveForm: Form := Screen.ActiveCustomForm;
+  end;
+  if Assigned(Form) and (Form <> Self) and Form.HandleAllocated and IsWindowVisible(Form.Handle) then
+    Result := Screen.MonitorFromWindow(Form.Handle).Handle;
+end;
+
+{ to the same place on AMonitor as it has on its own; all of it on the work area when it fits }
+procedure TCustomWinForm.MoveToMonitor(AMonitor: HMONITOR);
+begin
+  { twice: on a monitor of another scale the window changes its size as it comes there }
+  for var I := 1 to 2 do
+  begin
+    var Current := Screen.MonitorFromWindow(Handle);
+    if (I = 1) and (Current.Handle = AMonitor) then
+      Exit;
+    var From := Current.WorkareaRect;
+    var Area := Screen.MonitorFor(AMonitor).WorkareaRect;
+    var Place: TRect;
+    GetWindowRect(Handle, Place);
+    var NewLeft := Area.Left + Place.Left - From.Left;
+    var NewTop := Area.Top + Place.Top - From.Top;
+    if StartPosition = spScreenCenter then
+    begin
+      NewLeft := Area.Left + (Area.Width - Place.Width) div 2;
+      NewTop := Area.Top + (Area.Height - Place.Height) div 2;
+    end;
+    SetWindowPos(Handle, 0, Max(Area.Left, Min(NewLeft, Area.Right - Place.Width)),
+      Max(Area.Top, Min(NewTop, Area.Bottom - Place.Height)), 0, 0, SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
+  end;
+end;
+
 { where Position puts the form before it shows (screen pixels) }
 procedure TCustomWinForm.PlaceOnShow;
 var
   WindowRect, Area: TRect;
 begin
+  if (FHandle <> 0) and not IsWindowVisible(FHandle) and PlacedByWindows and not (FPosition in [poScreenCenter,
+    poDesktopCenter, poMainFormCenter, poOwnerFormCenter]) then
+  begin
+    var OpenOn := MonitorToOpenOn;
+    if OpenOn <> 0 then
+      MoveToMonitor(OpenOn);
+    Exit;
+  end;
   if (Handle = 0) or IsWindowVisible(Handle) or not (FPosition in [poScreenCenter, poDesktopCenter,
     poMainFormCenter, poOwnerFormCenter]) then
     Exit;
   { with the height it will show with }
   SettleLayouts;
-  GetWindowRect(Handle, WindowRect);
   var Reference: HWND := 0;
   case FPosition of
     poMainFormCenter:
@@ -904,9 +962,27 @@ begin
   else if FPosition = poDesktopCenter then
     Area := Screen.DesktopRect
   else
-    Area := Screen.MonitorFromWindow(Handle).WorkareaRect;
-  SetWindowPos(Handle, 0, Area.Left + (Area.Width - WindowRect.Width) div 2,
-    Area.Top + (Area.Height - WindowRect.Height) div 2, 0, 0, SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
+  begin
+    var OpenOn := MonitorToOpenOn;
+    if OpenOn = 0 then
+      OpenOn := Screen.MonitorFromWindow(Handle).Handle;
+    Area := Screen.MonitorFor(OpenOn).WorkareaRect;
+  end;
+  { twice: coming to a monitor of another scale the window changes its size }
+  for var I := 1 to 2 do
+  begin
+    GetWindowRect(Handle, WindowRect);
+    SetWindowPos(Handle, 0, Area.Left + (Area.Width - WindowRect.Width) div 2,
+      Area.Top + (Area.Height - WindowRect.Height) div 2, 0, 0, SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
+  end;
+end;
+
+{ first where Position and DefaultMonitor say: a move made in WM_SHOWWINDOW, inside the SetWindowPos that shows it, is
+  undone by that call }
+procedure TCustomWinForm.ShowInactive;
+begin
+  PlaceOnShow;
+  inherited ShowInactive;
 end;
 
 procedure TCustomWinForm.DoShow;
