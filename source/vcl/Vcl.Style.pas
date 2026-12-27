@@ -2213,9 +2213,10 @@ begin
 
   if LTheme <> '' then
   begin
-    { SetThemeByName 이 색·metric 과 프리셋을 함께 올리고 관찰자에게 통지한다 —
-      디자이너의 열린 폼들이 그 통지로 다시 그린다. }
-    SetThemeByName(LTheme);
+    { UseTheme 이 색·metric 과 프리셋을 함께 올리고 관찰자에게 통지한다 —
+      디자이너의 열린 폼들이 그 통지로 다시 그린다.
+      주의: SetThemeByName 이 아니다 — 그것은 이 프로세스(IDE)의 Application.ColorScheme 까지 바꾼다. }
+    TThemeManager.Instance.UseTheme(LTheme);
   end;
 
   { 디자인 밀도 — 새로 놓는 컨트롤의 기본 크기를 정한다. }

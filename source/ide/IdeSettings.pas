@@ -1426,7 +1426,6 @@ begin
     Holder.SelectLeft := TLabel.Create(Dialog);
     Holder.SelectLeft.Parent := Work;
     Holder.SelectLeft.Caption := SRes(@SOptionsSelectLeft);
-    Holder.SelectLeft.Font.Color := clGrayText;
     Holder.SelectLeft.SetBounds(16, 0, 600, 20);
     Holder.SelectLeft.Visible := False;
     var Wide := Dialog.ClientWidth - Side.Width - 2 - 32;

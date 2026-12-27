@@ -333,6 +333,8 @@ type
     ///   <c>ContentPadding</c> 을 한 변이라도 바꾸면 네 변 모두 속성 값이다.
     /// </remarks>
     function  ContentPaddingPx: TRect;
+    function  PaintsChosenColor: Boolean; override;
+    function  IsDefaultColor(AValue: TColor): Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure PaintMemoD2D(ACanvas: TD2DCanvas);
     procedure Resize; override;
@@ -2673,6 +2675,16 @@ procedure TCustomMemo.DrawRowText(const AText: string; AX, AY: Integer;
   AColor: TColor; ALine, AStartCol: Integer);
 begin
   D2D.DrawText(AText, AX, AY, AColor);
+end;
+
+function TCustomMemo.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
+
+function TCustomMemo.IsDefaultColor(AValue: TColor): Boolean;
+begin
+  Result := inherited IsDefaultColor(AValue) or (AValue = clWindow);
 end;
 
 procedure TCustomMemo.DoPaintD2D(ACanvas: TD2DCanvas);

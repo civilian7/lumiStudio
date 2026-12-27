@@ -61,6 +61,8 @@ type
     FConstraints: TSizeConstraints;
     { the window around the client area, as last seen neither minimized nor maximized }
     FFrameWidth, FFrameHeight: Integer;
+    { the window takes a size CanResize has seen }
+    FSizingWindow: Boolean;
     FCaption: string;
     FOnCreate: TNotifyEvent;
     FOnShow: TNotifyEvent;
@@ -143,9 +145,11 @@ type
     procedure SetConstraints(AValue: TSizeConstraints);
     function Constrained(AValue, AMin, AMax: Single): Single;
     procedure ConstraintsChanged(Sender: TObject);
+    procedure GetSizeLimits(out AMinWidth, AMinHeight, AMaxWidth, AMaxHeight: Integer);
     procedure WindowSizeLimits(out AMin, AMax: TPoint);
     procedure LimitTracking(var AInfo: MINMAXINFO);
     procedure LimitPlacing(var APlace: WINDOWPOS);
+    procedure AskPlacing(var APlace: WINDOWPOS);
   protected
     function WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT; override;
     procedure Paint(ACanvas: TCanvas); override;
@@ -172,6 +176,13 @@ type
     procedure ShowInactive; virtual;
     { the window exists now (Handle) - not shown yet }
     procedure HandleCreated; virtual;
+    { Delphi's, about the form's inside (Width and Height), as Constraints are: the limits a new size is held to,
+      Constraints' to begin with (0: none) }
+    procedure ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer); virtual;
+    { may the form have this size? NewWidth and NewHeight may be changed; False leaves the size as it is. Asked when the
+      size is set and while the user drags an edge of the window - not when it is minimized, maximized or restored }
+    function CanResize(var NewWidth, NewHeight: Integer): Boolean; virtual;
+    procedure SizeAsked(var AWidth, AHeight: Single); override;
     { Left, Top, Width or Height set on a form with a window: the window moves
       (not unattended: that keeps it out of the mouse's reach) or takes the
       client size }
@@ -208,6 +219,8 @@ type
     function EmbeddedIn: HWND;
     { the space kept free inside the form's edges, around the aligned children (Delphi's BorderWidth) }
     function EdgeWidth: Integer; virtual;
+    { the same for each edge, the form's Padding with it }
+    function EdgeSpace: TRectF; virtual;
     { AMargins of a title bar that is one of the aligned children: it stays at the window's edges, and the free space
       begins below it }
     function BarMargins(const AMargins: TRectF): TRectF;
@@ -1560,8 +1573,14 @@ end;
 
 function TForm.BarMargins(const AMargins: TRectF): TRectF;
 begin
-  var Edge := EdgeWidth;
-  Result := TRectF.Create(AMargins.Left - Edge, AMargins.Top - Edge, AMargins.Right - Edge, AMargins.Bottom + Edge);
+  var Edge := EdgeSpace;
+  Result := TRectF.Create(AMargins.Left - Edge.Left, AMargins.Top - Edge.Top, AMargins.Right - Edge.Right,
+    AMargins.Bottom + Edge.Top);
+end;
+
+function TForm.EdgeSpace: TRectF;
+begin
+  Result := TRectF.Create(EdgeWidth, EdgeWidth, EdgeWidth, EdgeWidth);
 end;
 
 { Windows chose where the window is (or spScreenCenter did), and nothing has moved it since }
@@ -1598,6 +1617,24 @@ begin
     BoundsChanged(False, True);
 end;
 
+procedure TForm.ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer);
+begin
+end;
+
+function TForm.CanResize(var NewWidth, NewHeight: Integer): Boolean;
+begin
+  Result := True;
+end;
+
+procedure TForm.GetSizeLimits(out AMinWidth, AMinHeight, AMaxWidth, AMaxHeight: Integer);
+begin
+  AMinWidth := FConstraints.MinWidth;
+  AMinHeight := FConstraints.MinHeight;
+  AMaxWidth := FConstraints.MaxWidth;
+  AMaxHeight := FConstraints.MaxHeight;
+  ConstrainedResize(AMinWidth, AMinHeight, AMaxWidth, AMaxHeight);
+end;
+
 { the window's limits in pixels, its frame included; 0 = none }
 procedure TForm.WindowSizeLimits(out AMin, AMax: TPoint);
 begin
@@ -1611,14 +1648,16 @@ begin
   end;
   AMin := Point(0, 0);
   AMax := Point(0, 0);
-  if FConstraints.MinWidth > 0 then
-    AMin.X := Ceil(FConstraints.MinWidth * Scale) + FFrameWidth;
-  if FConstraints.MinHeight > 0 then
-    AMin.Y := Ceil(FConstraints.MinHeight * Scale) + FFrameHeight;
-  if FConstraints.MaxWidth > 0 then
-    AMax.X := Max(AMin.X, Floor(FConstraints.MaxWidth * Scale) + FFrameWidth);
-  if FConstraints.MaxHeight > 0 then
-    AMax.Y := Max(AMin.Y, Floor(FConstraints.MaxHeight * Scale) + FFrameHeight);
+  var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer;
+  GetSizeLimits(MinWidth, MinHeight, MaxWidth, MaxHeight);
+  if MinWidth > 0 then
+    AMin.X := Ceil(MinWidth * Scale) + FFrameWidth;
+  if MinHeight > 0 then
+    AMin.Y := Ceil(MinHeight * Scale) + FFrameHeight;
+  if MaxWidth > 0 then
+    AMax.X := Max(AMin.X, Floor(MaxWidth * Scale) + FFrameWidth);
+  if MaxHeight > 0 then
+    AMax.Y := Max(AMin.Y, Floor(MaxHeight * Scale) + FFrameHeight);
 end;
 
 { what the user may drag the window to }
@@ -1657,6 +1696,75 @@ begin
     APlace.cy := Min(APlace.cy, Largest.Y);
   APlace.cx := Max(APlace.cx, Smallest.X);
   APlace.cy := Max(APlace.cy, Smallest.Y);
+  if not FSizingWindow then
+    AskPlacing(APlace);
+end;
+
+{ CanResize for a size that comes to the window: the user drags an edge, or another program sets it }
+procedure TForm.AskPlacing(var APlace: WINDOWPOS);
+begin
+  var Window: TRect;
+  GetWindowRect(FHandle, Window);
+  if (APlace.cx = Window.Width) and (APlace.cy = Window.Height) then
+    Exit;
+  var AskedWidth: Integer := Round((APlace.cx - FFrameWidth) / Scale);
+  var AskedHeight: Integer := Round((APlace.cy - FFrameHeight) / Scale);
+  { the same size in another resolution, or as the window is made }
+  if (AskedWidth = Round(Width)) and (AskedHeight = Round(Height)) then
+    Exit;
+
+  var Right := APlace.x + APlace.cx;
+  var Bottom := APlace.y + APlace.cy;
+  var NewWidth := AskedWidth;
+  var NewHeight := AskedHeight;
+  if CanResize(NewWidth, NewHeight) then
+  begin
+    if NewWidth <> AskedWidth then
+      APlace.cx := Round(NewWidth * Scale) + FFrameWidth;
+    if NewHeight <> AskedHeight then
+      APlace.cy := Round(NewHeight * Scale) + FFrameHeight;
+  end
+  else
+  begin
+    APlace.cx := Window.Width;
+    APlace.cy := Window.Height;
+  end;
+
+  { the left or the top edge is dragged: the other one stays where it is }
+  if Cardinal(APlace.flags) and Cardinal(SWP_NOMOVE) = 0 then
+  begin
+    if (APlace.x <> Window.Left) and (Right = Window.Right) then
+      APlace.x := Right - APlace.cx;
+    if (APlace.y <> Window.Top) and (Bottom = Window.Bottom) then
+      APlace.y := Bottom - APlace.cy;
+  end;
+end;
+
+procedure TForm.SizeAsked(var AWidth, AHeight: Single);
+begin
+  inherited;
+  { a constructor sets a size before the limits exist }
+  if not Assigned(FConstraints) or (csDestroying in ComponentState) then
+    Exit;
+
+  var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer;
+  GetSizeLimits(MinWidth, MinHeight, MaxWidth, MaxHeight);
+  AWidth := Constrained(AWidth, MinWidth, MaxWidth);
+  AHeight := Constrained(AHeight, MinHeight, MaxHeight);
+  var AskedWidth: Integer := Round(AWidth);
+  var AskedHeight: Integer := Round(AHeight);
+  var NewWidth := AskedWidth;
+  var NewHeight := AskedHeight;
+  if not CanResize(NewWidth, NewHeight) then
+  begin
+    AWidth := Width;
+    AHeight := Height;
+    Exit;
+  end;
+  if NewWidth <> AskedWidth then
+    AWidth := NewWidth;
+  if NewHeight <> AskedHeight then
+    AHeight := NewHeight;
 end;
 
 procedure TForm.BoundsChanged(AMoved, AResized: Boolean);
@@ -1664,8 +1772,10 @@ begin
   { a size set in code: within the limits, whether the form has its window yet or not }
   if AResized and Assigned(FConstraints) then
   begin
-    var AllowedWidth := Constrained(Width, FConstraints.MinWidth, FConstraints.MaxWidth);
-    var AllowedHeight := Constrained(Height, FConstraints.MinHeight, FConstraints.MaxHeight);
+    var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer;
+    GetSizeLimits(MinWidth, MinHeight, MaxWidth, MaxHeight);
+    var AllowedWidth := Constrained(Width, MinWidth, MaxWidth);
+    var AllowedHeight := Constrained(Height, MinHeight, MaxHeight);
     if (AllowedWidth <> Width) or (AllowedHeight <> Height) then
     begin
       SetBounds(Left, Top, AllowedWidth, AllowedHeight);
@@ -1686,8 +1796,14 @@ begin
     begin
       var Window: TRect;
       GetWindowRect(FHandle, Window);
-      SetWindowPos(FHandle, 0, 0, 0, Window.Right - Window.Left + WantedWidth - Client.Right,
-        Window.Bottom - Window.Top + WantedHeight - Client.Bottom, SWP_NOMOVE or SWP_NOZORDER or SWP_NOACTIVATE);
+      var WasSizing := FSizingWindow;
+      FSizingWindow := True;
+      try
+        SetWindowPos(FHandle, 0, 0, 0, Window.Right - Window.Left + WantedWidth - Client.Right,
+          Window.Bottom - Window.Top + WantedHeight - Client.Bottom, SWP_NOMOVE or SWP_NOZORDER or SWP_NOACTIVATE);
+      finally
+        FSizingWindow := WasSizing;
+      end;
     end;
   end;
   if AMoved and (FParentWindow <> 0) then

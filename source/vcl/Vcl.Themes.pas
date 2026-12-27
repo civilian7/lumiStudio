@@ -24,7 +24,11 @@ unit Vcl.Themes;
   - again whenever the styles change (a sheet, the scheme, Windows' theme or
     accent color): Vcl.Styles' style listener.
 
-  FollowPlatformTheme := False leaves the SC theme to the application. }
+  Which side the application is on is Application.ColorScheme, one place: SetTheme and SetThemeByName set it to the
+  side of the theme they name (csLight or csDark), and the forms and the style sheets go with it. To follow Windows
+  again: Application.ColorScheme := csSystem.
+
+  FollowPlatformTheme := False leaves the SC theme to the application: SetTheme changes SC's controls only. }
 
 interface
 
@@ -208,9 +212,18 @@ type
     procedure SaveToStream(AStream: TStream);
     /// <summary>지정 디렉터리 바로 아래의 JSON 테마를 읽어 등록하고 같은 이름의 테마를 교체한다.</summary>
     procedure ScanDirectory(const ADir: string);
-    /// <summary>지정한 이름으로 등록된 테마를 선택한다. 현재 이름과 다를 때만 전환하고 변경을 통지한다.</summary>
-    /// <remarks>모양 프리셋 적용 훅이 설정되어 있으면 변경 통지 전에 호출한다.</remarks>
+    /// <summary>
+    ///   지정한 이름으로 등록된 테마를 선택한다. <c>Application.ColorScheme</c> 도 그 테마의 쪽(<c>csLight</c>·
+    ///   <c>csDark</c>)으로 바뀐다 — 폼과 스타일시트가 함께 가고, 다음 스타일 변경에 되돌아가지 않는다.
+    /// </summary>
+    /// <remarks>
+    ///   주의: Windows 를 따르던 앱(<c>csSystem</c>)은 그 쪽으로 고정된다. 다시 따르려면
+    ///   <c>Application.ColorScheme := csSystem</c>.
+    /// </remarks>
     procedure SetByName(const AName: string);
+    /// <summary>테마만 바꾼다. <c>Application.ColorScheme</c> 은 그대로라 다음 스타일 변경에 그 쪽 테마로 돌아갈 수 있다.</summary>
+    /// <remarks>모양 프리셋 적용 훅이 설정되어 있으면 변경 통지 전에 호출한다.</remarks>
+    procedure UseTheme(const AName: string);
     /// <summary><c>ttDark</c>는 <c>Dark</c>, <c>ttLight</c>는 <c>Light</c>라는 이름의 테마로 전환한다.</summary>
     procedure SetByType(AType: TThemeType);
     /// <summary>
@@ -501,17 +514,23 @@ function MonacoThemeName: string;
 function AvailableThemes: TArray<string>;
 
 /// <summary>
-///   테마를 이름으로 전환합니다.
+///   테마를 이름으로 전환합니다. 밝고 어두운 쪽은 <c>Application.ColorScheme</c> 한 곳에 있고, 이 호출이 그 값을 테마의 쪽으로
+///   맞춥니다.
 /// </summary>
+/// <remarks>
+///   주의: Windows 를 따르던 앱(<c>csSystem</c>)은 그 쪽으로 고정됩니다. 다시 따르려면
+///   <c>Application.ColorScheme := csSystem</c>.
+/// </remarks>
 procedure SetThemeByName(const AName: string);
 
 /// <summary>
-///   테마를 타입으로 전환합니다. 하위 호환.
+///   밝은 테마나 어두운 테마로 바꿉니다. <c>Application.ColorScheme := csLight</c>·<c>csDark</c> 와 같습니다.
 /// </summary>
+/// <remarks>Windows 를 다시 따르려면 <c>Application.ColorScheme := csSystem</c>.</remarks>
 procedure SetTheme(AType: TThemeType);
 
 /// <summary>
-///   기본 테마를 로드합니다. 앱 시작 시 스플래시 후 호출합니다.
+///   기본 테마를 로드합니다. 앱 시작 시 스플래시 후 호출합니다. 설정에 저장된 테마(<c>ToggleTheme</c>)가 있으면 그 쪽으로 고정합니다.
 /// </summary>
 procedure InitTheme;
 
@@ -1142,6 +1161,7 @@ implementation
 uses
   System.IOUtils,
   System.Generics.Defaults,
+  Vcl.Base.Forms,
   Vcl.Color,
   System.EncodingDetect,
   System.AppInfo,
@@ -1159,6 +1179,8 @@ uses
 
 
 var
+  { what ApplyPlatformTheme has put last }
+  GLastApplied: string;
   // 팔레트 세대 카운터. TThemeManager.NotifyChanged 에서 증가.
   GThemeGen: Integer = 0;
 
@@ -1908,6 +1930,18 @@ begin
   end;
 end;
 
+{ the side the application is on is Application.ColorScheme: the forms, the style sheets and SC's theme follow it }
+procedure PinColorScheme(ADark: Boolean);
+begin
+  var Scheme := if ADark then Vcl.Styles.csDark else Vcl.Styles.csLight;
+  if Vcl.Styles.ColorScheme = Scheme then
+    Exit;
+  if Assigned(Vcl.Base.Forms.Application) then
+    Vcl.Base.Forms.Application.ColorScheme := Scheme
+  else
+    Vcl.Styles.SetColorScheme(Scheme);
+end;
+
 procedure TThemeManager.Initialize;
 begin
   InitializeAs(TAppConfig.Default.ReadString('app.theme', 'light'));
@@ -2087,6 +2121,8 @@ begin
   begin
     FCurrentName := Result;
     FCurrent := FThemes[Result];
+    if FollowPlatformTheme then
+      PinColorScheme(FCurrent.IsDark);
     NotifyChanged;   { 이름 동일 재로드여도 강제 반영 }
   end;
 end;
@@ -2378,6 +2414,18 @@ begin
 end;
 
 procedure TThemeManager.SetByName(const AName: string);
+begin
+  var Data: TThemeData;
+  if not FThemes.TryGetValue(AName, Data) then
+    Exit;
+  if FollowPlatformTheme then
+    PinColorScheme(Data.IsDark);
+  UseTheme(AName);
+  if FollowPlatformTheme then
+    ApplyPlatformTheme;
+end;
+
+procedure TThemeManager.UseTheme(const AName: string);
 var
   LData: TThemeData;
 begin
@@ -2908,6 +2956,14 @@ end;
 procedure InitTheme;
 begin
   TThemeManager.Instance.Initialize;
+
+  { saved by the user's choice: it holds, as SetTheme does }
+  if FollowPlatformTheme and (TAppConfig.Default.ReadString('app.theme', '') <> '') then
+  begin
+    GLastApplied := '';
+    PinColorScheme(TThemeManager.Instance.IsDark);
+    ApplyPlatformTheme;
+  end;
 end;
 
 procedure ScanThemeDirectory(const ADir: string);
@@ -3034,7 +3090,6 @@ const
     (Token: 'accent.subtle';  Variable: 'color-mix(in srgb, %s 22%%, %s)'));
 
 var
-  GLastApplied: string;
   { the SC rules last given to Vcl.Style (none: Vcl.Style's sheet is left alone) }
   GLastRules: string;
 
@@ -3115,21 +3170,25 @@ begin
   if Manager.GetCurrentName = '' then
     Manager.InitializeAs('light');
   var Wanted := if DarkScheme then 'Dark' else 'Light';
+  { a theme of the application's own (SetThemeByName) stays while its side is the scheme's. It keeps its own colors:
+    only the --sc- variables, which name SC's tokens, go over them }
+  var OwnTheme := not SameText(Manager.GetCurrentName, 'Dark') and not SameText(Manager.GetCurrentName, 'Light') and
+    (Manager.IsDark = DarkScheme);
   { the scheme first: then the tokens are the ones that theme has }
-  if Manager.GetCurrentName <> Wanted then
+  if not OwnTheme and (Manager.GetCurrentName <> Wanted) then
   begin
     TakeBackPlatformColors(Manager);
-    Manager.SetByName(Wanted);
+    Manager.UseTheme(Wanted);
   end;
   var Values := TStringList.Create;
   try
     var Color: Vcl.Styles.TStyleColor;
     for var Source in SharedTokens do
-      if TryStyleVariableColor(Source.Variable, Color) then
+      if not OwnTheme and TryStyleVariableColor(Source.Variable, Color) then
         Values.Values[Source.Token] := IntToStr(ToTColor(Color));
     var Accent := StyleVariable('--accent');
     var Window := StyleVariable('--window');
-    if (Accent <> '') and (Window <> '') then
+    if not OwnTheme and (Accent <> '') and (Window <> '') then
       for var Shade in AccentShades do
         try
           Values.Values[Shade.Token] := IntToStr(ToTColor(CssColor(Format(Shade.Variable, [Accent, Window]))));

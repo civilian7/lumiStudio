@@ -513,6 +513,8 @@ type
 
     /// <summary><c>suRow</c> 일 때 한 걸음 = 한 행.</summary>
     function  ScrollRowHeight: Integer; override;
+    function  PaintsChosenColor: Boolean; override;
+    function  IsDefaultColor(AValue: TColor): Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
@@ -2705,6 +2707,16 @@ end;
 function TCustomListView.DrawsLiteralText: Boolean;
 begin
   Result := True;
+end;
+
+function TCustomListView.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
+
+function TCustomListView.IsDefaultColor(AValue: TColor): Boolean;
+begin
+  Result := inherited IsDefaultColor(AValue) or (AValue = clWindow);
 end;
 
 procedure TCustomListView.DoPaintD2D(ACanvas: TD2DCanvas);

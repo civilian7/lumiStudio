@@ -536,6 +536,7 @@ type
     procedure DblClick; override;
     procedure DestroyWnd; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure CMColorChanged(var AMessage: TMessage); message CM_COLORCHANGED;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Loaded; override;
     procedure ThemeChanged; override;
@@ -2373,6 +2374,12 @@ begin
   Invalidate;
 end;
 
+procedure TCustomStatusBar.CMColorChanged(var AMessage: TMessage);
+begin
+  inherited;
+  ThemeChanged;
+end;
+
 procedure TCustomStatusBar.ThemeChanged;
 begin
   { 상태바는 폼 최하단 고정 밴드 — 3~4파에서 세운 ::bar 부분(탭바/도구영역 배경)과
@@ -2380,6 +2387,12 @@ begin
     Theme 값을 그대로 남겨 회귀 0). }
   var LBar := ResolvedPartStyle('bar', ssNormal);
   ResolveStyleColor(LBar.Bg, Theme('statusbar.bg'), FColors.Background);
+  { 앱이 정한 Color — ::bar 에 바탕을 준 CSS 가 먼저다 }
+  var LChosen: TColor;
+  if ChosenBackground(ssNormal, LChosen) and ChosenBackground(ssNormal, LChosen, 'bar') then
+  begin
+    FColors.Background := LChosen;
+  end;
   ResolveStyleColor(LBar.BorderColor, Theme('statusbar.border'), FColors.Border);
   ResolveStyleColor(LBar.Fg, Theme('statusbar.fg'), FColors.Text);
   ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('statusbar.fg.dim'), FColors.TextDim);
