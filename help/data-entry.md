@@ -130,6 +130,7 @@ end;
 - 숨긴 칸, 끈 칸, 읽기 전용 칸은 보지 않습니다.
 - 모달 폼은 코드에서 `ModalResult := mrOk`로 닫을 때도 같은 검사를 합니다.
 - 데이터에 이은 칸과 격자의 셀은 `Post` 때 한 번 더 봅니다. 읽지 못한 글이 남아 있으면 `EDatabaseError`가 나고 레코드는 편집 상태로 남습니다. 편집 중이 아닌 레코드의 셀에 치던 글은 `Post`나 `ApplyUpdates`가 알지 못하므로 `FinishInputs`를 먼저 부릅니다.
+- 필드의 `OnValidate`나 `CustomConstraint`가 받지 않은 값도 같습니다. `FinishInputs`가 그 칸과 까닭을 보이고 False를 돌려줍니다. 다른 칸을 고쳐 받을 수 있게 되었으면 통과합니다.
 - 남은 글을 `OnClick`에서 직접 다루던 폼은 `AllowsUnreadInput`을 켭니다. 켜면 단추와 `ModalResult`가 막지 않습니다.
 
 ## 키보드로 채우는 화면

@@ -59,6 +59,43 @@ begin
 end;
 ```
 
+A check that one expression can make goes into `CustomConstraint`, also in the designer.
+
+```pascal
+OrdersQuery.FieldByName('discount').CustomConstraint := 'x >= 0 and x < 100';
+OrdersQuery.FieldByName('discount').ConstraintErrorMessage := 'The discount is from 0 to below 100.';
+
+var Period := OrdersQuery.Constraints.Add;      // a condition of the whole record
+Period.CustomConstraint := 'ends_on >= starts_on';
+Period.ErrorMessage := 'It ends before it begins.';
+```
+
+- The condition of a field is checked when a value is put into it and at `Post`. Those in `Constraints` are checked at `Post`.
+- The expression is that of `Filter`. In the condition of a field, one name that is not a field (`x` above) is the value of the field.
+- As with CHECK in SQL, a comparison with NULL passes. To require a value, set `Required` of the field or write `x IS NOT NULL`.
+- An expression that cannot be read raises an exception with the field and the expression. It is never skipped.
+- Loaded rows are not checked. A row is checked when it is changed and posted.
+- `ImportedConstraint` is SQL of the server. It is kept but not checked.
+
+`Post` raises an exception when a field with `Required` is empty. In a `TRestDataSet`, a field that only the server's contract requires passes when it was not touched, because the server fills in numbers and defaults. A value that was cleared does not pass.
+
+## Calculated fields that are stored
+
+A `fkCalculated` field is worked out each time it is shown, so it cannot be used for sorting or totals. With `FieldKind` set to `fkInternalCalc` the value is kept in the row, and sorting, filters and `Aggregates` can use it.
+
+```pascal
+procedure TOrderForm.LinesCalcFields(DataSet: TDataSet);
+begin
+  if DataSet.State = dsInternalCalc then
+    LinesTotal.AsCurrency := LinesPrice.AsCurrency * LinesQty.AsInteger;   // the stored one
+end;
+```
+
+- `OnCalcFields` comes separately with `State` at `dsInternalCalc` and at `dsCalcFields`. The first can change `fkInternalCalc` fields only, the second `fkCalculated` fields only.
+- It is worked out again when a field of the row changes, and when rows are loaded or refreshed.
+- It is not a change, and it is not sent to the server.
+- `TMemTable`, `TQuery` and `TTable` have it. `TJsonDataSet` and `TRestDataSet` have no calculated fields.
+
 - It checks what the user edits, what the program assigns, and `Clear`. It is called under `DisableControls` too, and for memo and BLOB fields.
 - It is not called when rows are loaded, when `Data` or a delta is put in, for a search key, or for the first value from `DefaultExpression`. Nor is it called for calculated (`fkCalculated`) and lookup fields.
 - When it refuses a value in a data control, the focus and the typed text stay in the control. In a grid the cell stays open. Esc goes back to the value of the field, and the control can be left.
@@ -209,7 +246,8 @@ UnpaidTable.Filtered := True;
 
 ## Differences from Delphi
 
-- There is no `FileName`, Delphi XML file (`dfXML`), .cds file, `fkInternalCalc` or `DataSetField` (nested data sets). Read and write files yourself with `LoadFromFile` and `SaveToFile`.
+- There is no `FileName`, Delphi XML file (`dfXML`), .cds file or `DataSetField` (nested data sets). Read and write files yourself with `LoadFromFile` and `SaveToFile`.
+- A `fkInternalCalc` field is worked out again whenever a field of its row changes. When the database sends a column of that name, the value of `OnCalcFields` comes first.
 - There is no `ProviderName` and no connection to a remote server.
 - Items of `Aggregates` start with `Active` True. `AggregatesActive` starts False, as in Delphi.
 - With `DetailFields` empty, the fields named like those of `MasterFields` are the link, or the fields of the current index when there are none.

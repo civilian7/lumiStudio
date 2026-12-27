@@ -130,6 +130,7 @@ end;
 - Fields that are hidden, disabled or read only are passed over.
 - A modal form makes the same check when code closes it with `ModalResult := mrOk`.
 - Data controls and grid cells are looked at once more by `Post`. With unread text left it raises `EDatabaseError` and the record stays in edit. `Post` and `ApplyUpdates` do not know of text typed into a cell while the record is not in edit yet, so call `FinishInputs` first.
+- The same goes for a value that `OnValidate` or `CustomConstraint` of the field did not take: `FinishInputs` shows the field and the reason and is False. When it can be taken by now, because another field was corrected, it passes.
 - A form that deals with such text in its own `OnClick` turns `AllowsUnreadInput` on. Neither the buttons nor `ModalResult` hold it back then.
 
 ## Forms filled in by the keyboard
