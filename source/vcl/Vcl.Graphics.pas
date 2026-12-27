@@ -3116,6 +3116,7 @@ initialization
     the name of a value }
   RegisterIntegerConsts(TypeInfo(TColor), ColorOfName, nil);
   RegisterIntegerConsts(TypeInfo(TFontCharset), IdentToCharset, nil);
+  RegisterIntegerConsts(TypeInfo(TAlphaColor), IdentToAlphaColor, nil);
   RegisterFileValueClass(TPicture, @LoadPictureFileValue);
   RegisterFileValueClass(TBitmap, @LoadBitmapFileValue);
   TPicture.RegisterFileFormat('bmp', 'Bitmaps', TBitmap);
