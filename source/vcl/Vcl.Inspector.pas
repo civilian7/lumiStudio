@@ -1034,11 +1034,11 @@ begin
         핸들러가 남아 있으면 엉뚱한 에디터의 그림이 나온다. }
       if ieaOwnerDrawValues in LAttrs then
       begin
-        LCombo.OnDrawItem := ComboDrawItem;
+        LCombo.OnPaintItem := ComboDrawItem;
       end
       else
       begin
-        LCombo.OnDrawItem := nil;
+        LCombo.OnPaintItem := nil;
       end;
 
       // Sorted 를 켜두면 이후 항목까지 계속 정렬되므로, 채운 뒤 한 번 정렬하고 도로 끈다.

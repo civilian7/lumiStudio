@@ -155,10 +155,9 @@ the items of a menu bar it has no effect. There is no `Handle`: a menu here is n
 `Style` takes `csOwnerDrawFixed` and `csOwnerDrawVariable`. In a form file they are written `cbsOwnerDrawFixed` and
 `cbsOwnerDrawVariable`. The handler draws on `Canvas` in `Rect`, as in Delphi:
 
-- **The event:** on `TComboBox` and `TDBComboBox` Delphi's `OnDrawItem` is called `OnOwnerDrawItem`. `OnDrawItem` there is
-  lumi's, which draws with Direct2D and comes first when both are set. A class of your own on `TCustomComboBox` has
-  `OnDrawItem` with Delphi's parameters, and overrides `DrawItem`, `MeasureItem`, `SetStyle`, `DropDown` and
-  `AdjustDropDown`.
+- **The events:** `OnDrawItem` has Delphi's parameters. `OnPaintItem` is lumi's: it draws with Direct2D, is called with any
+  `Style`, and comes first when both are set. A class of your own on `TCustomComboBox` publishes either, and overrides
+  `DrawItem`, `MeasureItem`, `SetStyle`, `DropDown` and `AdjustDropDown`.
 - **`State`:** the closed box has `odComboBoxEdit`, and with the focus `odSelected` and `odFocused` too. The current line of
   the open list has `odSelected` and `odFocused`. A disabled box has `odDisabled`, and so does an item that cannot be chosen.
 - **Colors and focus:** `Canvas` comes with the font and the background of the box, or with `clHighlight` and

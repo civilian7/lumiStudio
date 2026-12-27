@@ -269,7 +269,7 @@ type
     { 고치기 전에 고른 항목 }
     FBeforeIndex: Integer;
 
-    FOnOwnerDrawItem: TDrawItemEvent;
+    FOnDrawItem: TDrawItemEvent;
     FOnMeasureItem: TMeasureItemEvent;
     FOnFillItems: TComboDropDownEvent;
 
@@ -359,7 +359,6 @@ type
     /// <summary>고르기 전용인가 — <c>cbsDropDown</c> 이 아닌 모든 방식.</summary>
     function  PicksOnly: Boolean;
   protected
-    { 공개하는 클래스가 OnDrawItem 이라는 이름으로 낸다(TComboBox, TDBComboBox) }
     FOnPaintItem: TComboDrawItemEvent;
     { ---- 델파이 TComboBox 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
     /// <summary>목록 한 줄의 높이 — <see cref="DropDownItemHeight"/> 의 델파이 이름(96DPI 논리 px, 0 = 기본).</summary>
@@ -370,10 +369,14 @@ type
     /// </summary>
     property OnMeasureItem: TMeasureItemEvent read FOnMeasureItem write FOnMeasureItem;
     /// <summary>
-    ///   델파이 타입의 그리기 이벤트 — <see cref="DrawItem"/> 이 부른다. <see cref="TComboBox"/> 는 같은 이름으로
-    ///   D2D 캔버스를 받는 이벤트를 공개하므로, 거기서는 이것이 <c>OnOwnerDrawItem</c> 이다.
+    ///   항목을 <c>Canvas</c> 에 직접 그린다 — <c>Style</c> 이 <c>csOwnerDrawFixed</c>·<c>csOwnerDrawVariable</c> 일 때
+    ///   펼친 목록의 줄마다, 그리고 닫힌 칸에. <see cref="DrawItem"/> 이 부른다.
+    ///   <see cref="OnPaintItem"/> 이 그 항목을 그렸으면(<c>AHandled</c>) 나지 않는다.
+    ///   <para>주의: 0.4 까지 이 이름은 <see cref="OnPaintItem"/> 이었고, 이것은 <c>OnOwnerDrawItem</c> 이었다.</para>
     /// </summary>
-    property OnDrawItem: TDrawItemEvent read FOnOwnerDrawItem write FOnOwnerDrawItem;
+    property OnDrawItem: TDrawItemEvent read FOnDrawItem write FOnDrawItem;
+    /// <summary>펼친 목록과 닫힌 칸의 항목을 Direct2D 로 직접 그린다. <c>Style</c> 과 상관없이 난다.</summary>
+    property OnPaintItem: TComboDrawItemEvent read FOnPaintItem write FOnPaintItem;
     { the messages no one took: a derived class's message method (CB_ADDSTRING ...) comes before the combo's answer,
       its inherited leads here }
     procedure DefaultHandler(var AMessage); override;
@@ -768,15 +771,8 @@ type
   [ComponentPlatforms(pfidWindows)]
   TComboBox = class(TCustomComboBox)
   published
-    /// <summary>
-    ///   드롭다운 목록과 닫힌 칸의 항목을 직접 그리는 핸들러(D2D). 델파이 타입의 이벤트는 <see cref="OnOwnerDrawItem"/> 이다.
-    /// </summary>
-    property OnDrawItem: TComboDrawItemEvent read FOnPaintItem write FOnPaintItem;
-    /// <summary>
-    ///   델파이의 <c>OnDrawItem</c> — <c>Style</c> 이 <c>csOwnerDrawFixed</c>·<c>csOwnerDrawVariable</c> 일 때 <c>Canvas</c> 에
-    ///   그린다. <see cref="OnDrawItem"/> 이 그 항목을 그렸으면(<c>AHandled</c>) 나지 않는다.
-    /// </summary>
-    property OnOwnerDrawItem: TDrawItemEvent read FOnOwnerDrawItem write FOnOwnerDrawItem;
+    property OnPaintItem;
+    property OnDrawItem;
     property OnMeasureItem;
   end;
 
@@ -2428,9 +2424,9 @@ end;
 
 procedure TCustomComboBox.DrawItem(AIndex: Integer; ARect: TRect; AState: TOwnerDrawState);
 begin
-  if Assigned(FOnOwnerDrawItem) then
+  if Assigned(FOnDrawItem) then
   begin
-    FOnOwnerDrawItem(Self, AIndex, ARect, AState);
+    FOnDrawItem(Self, AIndex, ARect, AState);
     Exit;
   end;
 

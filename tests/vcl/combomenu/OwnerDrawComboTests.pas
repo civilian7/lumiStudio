@@ -177,7 +177,7 @@ begin
   FCombo.Items.Add('second');
   FCombo.Items.Add('third');
   FCombo.Style := csOwnerDrawFixed;
-  FCombo.OnOwnerDrawItem := DrawItem;
+  FCombo.OnDrawItem := DrawItem;
   FCombo.ItemIndex := 1;
   FForm.Show;
   FOther.SetFocus;
@@ -310,7 +310,7 @@ end;
 
 procedure TOwnerDrawComboTests.ClosedCell_WhatIsDrawnIsThere;
 begin
-  FCombo.OnOwnerDrawItem := DrawHalves;
+  FCombo.OnDrawItem := DrawHalves;
   var Picture := Paint(FCombo);
   try
     AssertEquals('left', IntToHex(clBlue), IntToHex(Picture.Canvas.Pixels[4, 13]));
@@ -336,7 +336,7 @@ begin
   Inner.Zoom := 1.5;
   Inner.Show;
   Application.ProcessMessages;
-  FCombo.OnOwnerDrawItem := DrawHalves;
+  FCombo.OnDrawItem := DrawHalves;
   FForm.SetBounds(0, 0, 500, 300);
 
   var Picture := Paint(FForm);
@@ -405,7 +405,7 @@ end;
 
 procedure TOwnerDrawComboTests.Default_DrawsTheText;
 begin
-  FCombo.OnOwnerDrawItem := nil;
+  FCombo.OnDrawItem := nil;
   FCombo.ParentFont := False;
   FCombo.Font.Color := clRed;
   var Picture := Paint(FCombo);
@@ -428,7 +428,7 @@ procedure TOwnerDrawComboTests.Canvas_HasTheColorsAndTheFont;
 begin
   FCombo.Font.Size := 14;
   FCombo.SetFocus;
-  FCombo.OnOwnerDrawItem := DrawHalves;
+  FCombo.OnDrawItem := DrawHalves;
   Paint(FCombo).Free;
   AssertEquals('the font', 14, FCombo.Canvas.Font.Size);
   AssertEquals('the text on a selected item', IntToHex(clHighlightText), IntToHex(FCombo.Canvas.Font.Color));
@@ -439,7 +439,7 @@ end;
 
 procedure TOwnerDrawComboTests.PaintEvent_ComesFirst;
 begin
-  FCombo.OnDrawItem := PaintItem;
+  FCombo.OnPaintItem := PaintItem;
   AssertEquals('it drew the item', 'paint', DrawnBy(FCombo));
   FCombo.ItemIndex := 2;
   AssertEquals('it did not', 'paint|2 edit', DrawnBy(FCombo));
