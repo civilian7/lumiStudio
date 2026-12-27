@@ -908,3 +908,9 @@ log.filter.all=(Select All)
 log.filter.notag=(No Tag)
 log.copy_selected=Copy Selected
 log.clear=Clear
+
+# 입력 칸의 키 — F4 가 펴는 것(상태 표시줄)
+fieldkey.calculator=Calculator
+fieldkey.calendar=Calendar
+fieldkey.colors=Colors
+fieldkey.list=List

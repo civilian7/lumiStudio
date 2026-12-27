@@ -295,6 +295,8 @@ type
     procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
     procedure ThemeChanged; override;
   public
+    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     constructor Create(AOwner: TComponent); override;
     /// <summary>생성자 사슬이 만든 버튼을 내장 버튼(<see cref="TButtonEditItem.BuiltIn"/>)으로 표시한다.</summary>
     procedure AfterConstruction; override;
@@ -398,6 +400,8 @@ type
     procedure PaintButton(AIndex: Integer; const ARect: TRect;
       AD2D: TD2DCanvas); override;
   public
+    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     /// <summary>열린 드롭다운은 Tab 이나 Alt+글자로 떠날 때 닫힌다.</summary>
@@ -1149,6 +1153,32 @@ begin
   Result := -1;
 end;
 
+procedure TButtonEdit.KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc);
+begin
+  inherited;
+
+  { 뜻을 적어 둔(Hint) 단추만 — 이름 없는 단추는 알릴 말이 없다 }
+  var LButton := KeyButton;
+  for var I := 0 to FButtons.Count - 1 do
+  begin
+    var LItem := FButtons[I];
+    if not LItem.FVisible or not LItem.FEnabled or (LItem.Hint = '') then
+    begin
+      Continue;
+    end;
+
+    if LItem.FShortCut <> 0 then
+    begin
+      AAdd(LItem.FShortCut, LItem.Hint);
+    end
+    else
+    if I = LButton then
+    begin
+      AAdd(VK_F4, LItem.Hint);
+    end;
+  end;
+end;
+
 procedure TButtonEdit.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   var LKey := Key;
@@ -1798,6 +1828,11 @@ begin
   begin
     TPopupControl(FDropdownControl.Parent).CloseAtOnce;
   end;
+end;
+
+procedure TDropdownEdit.KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc);
+begin
+  AAdd(VK_F4, SLangDef('fieldkey.list', '목록'));
 end;
 
 function TDropdownEdit.KeysGoToDropdown: Boolean;

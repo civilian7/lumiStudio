@@ -433,6 +433,7 @@ type
 
     FOnMessageClick: TNotifyEvent;
     FAutoHint: Boolean;
+    FShowFieldKeys: Boolean;
     FIdleText: string;
     FHintHooked: Boolean;
     FSimplePanel: Boolean;
@@ -460,6 +461,9 @@ type
     procedure SetAutoHint(AValue: Boolean);
     procedure SetIdleText(const AValue: string);
     procedure SetSimplePanel(AValue: Boolean);
+    procedure SetShowFieldKeys(AValue: Boolean);
+    /// <summary>메시지가 없을 때 메시지 패널에 보일 글.</summary>
+    function  RestingText: string;
     procedure SetSimpleText(const AValue: string);
     /// <summary><c>SimplePanel</c> 이 지금 보이는 글.</summary>
     function  ShownSimpleText: string;
@@ -592,6 +596,11 @@ type
     /// </remarks>
     property AutoHint: Boolean read FAutoHint write SetAutoHint default True;
     /// <summary>
+    ///   메시지와 힌트가 없는 동안 메시지 패널에 지금 입력 칸의 키를 보인다(<c>F2 거래처 찾기   F4 목록</c>). 기본은 False.
+    /// </summary>
+    /// <remarks>글은 <c>Vcl.Forms.FieldKeyHintText</c> 의 것이다. 쓸 키가 없는 칸에서는 <see cref="IdleText"/> 가 보인다.</remarks>
+    property ShowFieldKeys: Boolean read FShowFieldKeys write SetShowFieldKeys default False;
+    /// <summary>
     ///   가리키는 것이 없을 때 메시지 패널에 되돌릴 문구. 비우면(기본) 언어의 <c>statusbar.idle</c>.
     /// </summary>
     /// <remarks>
@@ -684,6 +693,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.Forms,
   System.Math,
   Vcl.WinForms,
   Vcl.ButtonTypes,
@@ -1252,12 +1262,13 @@ end;
 function TStatusPanel.DisplayText: string;
 begin
   Result := Text;
-  if (Result = '') and (FKind = spkMessage) then
+  if FKind = spkMessage then
   begin
+    { 걷힌 힌트는 대기 문구를 남긴다(ApplyLongHint) — 그것도 비어 있는 것이다 }
     var LBar := GetBar;
-    if LBar <> nil then
+    if (LBar <> nil) and ((Result = '') or (Result = LBar.IdleText)) then
     begin
-      Result := LBar.IdleText;
+      Result := LBar.RestingText;
     end;
   end;
 end;
@@ -1933,6 +1944,36 @@ begin
   begin
     HookHints(FAutoHint);
   end;
+end;
+
+function TCustomStatusBar.RestingText: string;
+begin
+  Result := '';
+  if FShowFieldKeys and not (csDesigning in ComponentState) then
+  begin
+    var LWindow := WindowControl;
+    if Assigned(LWindow) then
+    begin
+      Result := Vcl.Forms.FieldKeyHintText(LWindow.FocusedControl);
+    end;
+  end;
+
+  if Result = '' then
+  begin
+    Result := GetIdleText;
+  end;
+end;
+
+procedure TCustomStatusBar.SetShowFieldKeys(AValue: Boolean);
+begin
+  if FShowFieldKeys = AValue then
+  begin
+    Exit;
+  end;
+
+  FShowFieldKeys := AValue;
+  Vcl.Forms.RepaintOnFocusMove(Self, AValue);
+  Invalidate;
 end;
 
 procedure TCustomStatusBar.SetSimplePanel(AValue: Boolean);

@@ -214,6 +214,8 @@ type
   [ComponentPlatforms(pfidWindows)]
   TColorButton = class(TButtonControl, IAccessibleControl)
   public
+    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     /// <summary>True — 고른 색이 값이다. 색상표는 Space 로 연다.</summary>
     function TakesEntry: Boolean; override;
   private
@@ -334,6 +336,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   Vcl.Clipbrd,
   Vcl.ButtonRender,
   Vcl.ControlEvents,         { MapEventCheckOwner }
@@ -1123,6 +1126,11 @@ function ColorWebHex(AColor: TColor): string;
 begin
   var LRGB := ColorToRGB(AColor);
   Result := Format('#%.2X%.2X%.2X', [GetRValue(LRGB), GetGValue(LRGB), GetBValue(LRGB)]);
+end;
+
+procedure TColorButton.KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc);
+begin
+  AAdd(VK_F4, SLangDef('fieldkey.colors', '색상표'));
 end;
 
 function TColorButton.TakesEntry: Boolean;

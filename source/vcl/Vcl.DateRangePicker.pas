@@ -60,6 +60,8 @@ type
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
   public
+    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -92,6 +94,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   Vcl.Forms,
   System.DateUtils,
   System.Types,
@@ -108,6 +111,14 @@ const
 const
   { 두 날짜 사이 구분자의 기본값 — 이 값이면 .dfm 에 쓰지 않는다. }
   CDateRangeSeparator = ' ~ ';
+
+procedure TDateRangePicker.KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc);
+begin
+  if not ReadOnly then
+  begin
+    AAdd(VK_F4, SLangDef('fieldkey.calendar', '달력'));
+  end;
+end;
 
 constructor TDateRangePicker.Create(AOwner: TComponent);
 begin

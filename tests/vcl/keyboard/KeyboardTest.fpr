@@ -16,6 +16,7 @@ uses
   KeyEntryPlaceTests,
   KeyMouselessTests,
   KeyFastTests,
+  KeyHintTests,
   PopupKeyTests;
 {$ENDREGION}
 

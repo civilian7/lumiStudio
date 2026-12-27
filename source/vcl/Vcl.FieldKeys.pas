@@ -42,6 +42,12 @@ type
     property Caption: string read FCaption write FCaption;
   end;
 
+  { a key of a field and what it does (Vcl.Forms.FieldKeyHints) }
+  TFieldKeyHint = record
+    ShortCut: TShortCut;
+    Caption: string;
+  end;
+
   TFieldKeys = class
   private
     FItems: TObjectList<TFieldKey>;
@@ -58,6 +64,8 @@ type
     procedure Clear;
     { ARepeated: the key is held down; it is used up, but runs nothing again. True: the key was used }
     function Press(AField: TControl; AShortCut: TShortCut; ARepeated: Boolean = False): Boolean;
+    { the keys AField has here, each once }
+    procedure Tell(AField: TControl; const AAdd: TKeyHintProc);
     property Count: Integer read GetCount;
     property Items[AIndex: Integer]: TFieldKey read GetItem; default;
   end;
@@ -114,6 +122,13 @@ end;
 procedure TFieldKeys.Clear;
 begin
   FItems.Clear;
+end;
+
+procedure TFieldKeys.Tell(AField: TControl; const AAdd: TKeyHintProc);
+begin
+  for var I := 0 to FItems.Count - 1 do
+    if FItems[I].AppliesTo(AField) then
+      AAdd(FItems[I].FShortCut, FItems[I].FCaption);
 end;
 
 function TFieldKeys.Press(AField: TControl; AShortCut: TShortCut; ARepeated: Boolean): Boolean;

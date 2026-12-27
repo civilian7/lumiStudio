@@ -146,6 +146,9 @@ type
     pointer (dsEnter, dsMove, dsLeave, dsDrop) }
   TDragStep = (dsStart, dsEnter, dsMove, dsLeave, dsDrop, dsEnd, dsCancel);
 
+  { AShortCut: a TShortCut; ACaption: what the key does, in a word or two }
+  TKeyHintProc = reference to procedure(AShortCut: Word; const ACaption: string);
+
   TControl = class(TComponent)
   private
     FParent: TControl;
@@ -391,6 +394,8 @@ type
     { For a form whose Enter goes from field to field (TCustomForm.KeyEntry): Enter stops here. False for what is
       pressed or only leads elsewhere - a button, the tabs of a page control, a link; Tab still stops there. }
     function TakesEntry: Boolean; virtual;
+    { The keys of its own a person may not know (F4 for the list), told one by one, for Vcl.Forms.FieldKeyHints }
+    procedure KeyHints(const AAdd: TKeyHintProc); virtual;
     { AOther is one stop with this one (the radio buttons of a group): Enter passes both }
     function SharesStop(AOther: TControl): Boolean; virtual;
     { On such a form Up and Down go to the field above and below when this control has no use for them. True for one
@@ -1651,6 +1656,7 @@ begin
     Window.FocusNextEntry(False);
 end;
 function TControl.TakesEntry: Boolean; begin Result := True; end;
+procedure TControl.KeyHints(const AAdd: TKeyHintProc); begin end;
 function TControl.SharesStop(AOther: TControl): Boolean; begin Result := False; end;
 function TControl.ArrowsLeave: Boolean; begin Result := False; end;
 function TControl.GivesKeyBack(AKey: Word): Boolean; begin Result := False; end;

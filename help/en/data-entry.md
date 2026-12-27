@@ -189,6 +189,10 @@ Application.FieldKeys.Add(ShortCut(VK_F8, []), 'Copy from above',
 - `AField` is the field being filled in; while a cell of a grid is edited, it is the grid.
 - They do not run on a button or while a list or menu is open. Keys that edit text (Delete, Ctrl+C) belong to the field.
 
+With `ShowFieldKeys` on, a status bar shows the keys of the current field while it has no message (`F2 Find customer   F4 List`). The words come from the names in `FieldKeys`, the `Hint` of the buttons in a field, and what F4 opens. To show them elsewhere, call `FieldKeyHints(AControl)` or `FieldKeyHintText(AControl)`.
+
+The build checks the letters after `&`. Two captions seen together with the same letter give `LUMI1023`, a label without a `FocusControl` gives `LUMI1024`; both are warnings.
+
 ## A grid combo that commits when you pick
 
 In a combo cell (`ekCombo`, `ekDropDown`) the line picked from the list waits for one more Enter. With the column's `CommitOnPick` on, picking ends the edit.

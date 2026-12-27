@@ -233,6 +233,8 @@ type
     procedure WMDisplayChange(var AMessage: TMessage); message WM_DISPLAYCHANGE;
     procedure WMEnsureOnScreen(var AMessage: TMessage); message WM_ENSUREONSCREEN;
   protected
+    { 포커스가 옮겨졌다: 지금 칸의 키를 보이는 것(TStatusBar.ShowFieldKeys)을 다시 그린다 }
+    procedure FocusedInside(ATarget: Vcl.Base.Controls.TControl); override;
     procedure WMStartUp(var AMessage: TMessage); message WM_STARTUP;
   protected
     { MDI 자식: 제 창 없이 메인 폼의 작업 영역에 뜬다 }
@@ -1340,6 +1342,16 @@ function UsesKeyEntry(AControl: Vcl.Base.Controls.TControl): Boolean;
 ///   여러 컨트롤로 된 칸이면 그 바깥 것. 단추처럼 값을 넣지 않는 것이면 <c>nil</c>.
 /// </summary>
 function EntryFieldOf(AControl: Vcl.Base.Controls.TControl): Vcl.Base.Controls.TControl;
+/// <summary>
+///   그 컨트롤이 든 입력 칸에서 쓸 수 있는 키 — 폼과 앱의 <c>FieldKeys</c>, 칸 안의 단추, F4 가 펴는 것. 도움이 되는
+///   차례대로이고, 같은 키는 실제로 도는 것 하나만 나온다. 입력 칸이 아니면 비어 있다.
+/// </summary>
+/// <remarks>상태 표시줄에 보이려면 <c>TStatusBar.ShowFieldKeys</c> 를 켜면 된다.</remarks>
+function FieldKeyHints(AControl: Vcl.Base.Controls.TControl): TArray<TFieldKeyHint>;
+/// <summary><see cref="FieldKeyHints"/> 를 한 줄로: <c>F2 거래처 찾기   F4 목록</c>.</summary>
+function FieldKeyHintText(AControl: Vcl.Base.Controls.TControl): string;
+/// <summary>폼 안의 포커스가 옮겨질 때마다 <paramref name="AControl"/> 을 다시 그린다. 풀리면 스스로 빠진다.</summary>
+procedure RepaintOnFocusMove(AControl: Vcl.Base.Controls.TControl; AOn: Boolean);
 /// <summary><see cref="GetParentForm"/> 과 같되 폼이 없으면 예외를 낸다.</summary>
 function ValidParentForm(AControl: TWinControl; ATopForm: Boolean = True): TCustomForm;
 
@@ -1371,6 +1383,7 @@ uses
   Vcl.Commands,
   Vcl.DialogFooter,
   Vcl.MdiWindows,
+  Vcl.ShortCuts,
   Vcl.TopMostGuard,    { 「항상 위」 창 밑에 모달이 깔려 앱이 멈추는 것을 막는다 — SC 폼을 쓰는 앱이면 따로 켜지 않아도 돈다 }
   Winapi.MultiMon,   { MonitorFromRect·GetMonitorInfo — 모니터를 뺀 뒤 창을 데려온다(EnsureOnScreen) }
   System.IOUtils,
@@ -1933,6 +1946,142 @@ begin
     end;
 
     AControl := AControl.Parent;
+  end;
+end;
+
+function FieldKeyHints(AControl: Vcl.Base.Controls.TControl): TArray<TFieldKeyHint>;
+begin
+  var LHints: TArray<TFieldKeyHint> := nil;
+  var LField := EntryFieldOf(AControl);
+  if not Assigned(LField) then
+  begin
+    Exit(nil);
+  end;
+
+  var LAdd: Vcl.Base.Controls.TKeyHintProc := procedure(AShortCut: Word; const ACaption: string)
+    begin
+      { 먼저 나온 것이 키를 갖는다 }
+      for var LHint in LHints do
+      begin
+        if LHint.ShortCut = AShortCut then
+        begin
+          Exit;
+        end;
+      end;
+
+      var LNew: TFieldKeyHint;
+      LNew.ShortCut := AShortCut;
+      LNew.Caption := ACaption;
+      LHints := LHints + [LNew];
+    end;
+
+  var LForm := InnermostForm(LField);
+  while Assigned(LForm) do
+  begin
+    if Assigned(LForm.FFieldKeys) then
+    begin
+      LForm.FFieldKeys.Tell(LField, LAdd);
+    end;
+
+    LForm := InnermostForm(LForm.Parent);
+  end;
+
+  Application.FieldKeys.Tell(LField, LAdd);
+  LField.KeyHints(LAdd);
+
+  { 이름 없는 키는 자리만 차지했다 }
+  Result := nil;
+  for var LHint in LHints do
+  begin
+    if LHint.Caption <> '' then
+    begin
+      Result := Result + [LHint];
+    end;
+  end;
+end;
+
+function FieldKeyHintText(AControl: Vcl.Base.Controls.TControl): string;
+begin
+  Result := '';
+  for var LHint in FieldKeyHints(AControl) do
+  begin
+    if Result <> '' then
+    begin
+      Result := Result + '   ';
+    end;
+
+    Result := Result + ShortCutToText(LHint.ShortCut) + ' ' + LHint.Caption;
+  end;
+end;
+
+type
+  { 포커스가 옮겨지면 다시 그릴 컨트롤들 }
+  TFocusWatchers = class(TComponent)
+  private
+    FItems: TList;
+  protected
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+  end;
+
+var
+  GFocusWatchers: TFocusWatchers;
+
+constructor TFocusWatchers.Create(AOwner: TComponent);
+begin
+  inherited;
+  FItems := TList.Create;
+end;
+
+destructor TFocusWatchers.Destroy;
+begin
+  FreeAndNil(FItems);
+  inherited;
+end;
+
+procedure TFocusWatchers.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+  if (AOperation = opRemove) and Assigned(FItems) then
+  begin
+    FItems.Remove(AComponent);
+  end;
+end;
+
+procedure RepaintOnFocusMove(AControl: Vcl.Base.Controls.TControl; AOn: Boolean);
+begin
+  if AOn then
+  begin
+    if not Assigned(GFocusWatchers) then
+    begin
+      GFocusWatchers := TFocusWatchers.Create(nil);
+    end;
+
+    if GFocusWatchers.FItems.IndexOf(AControl) < 0 then
+    begin
+      GFocusWatchers.FItems.Add(AControl);
+      AControl.FreeNotification(GFocusWatchers);
+    end;
+  end
+  else
+  if Assigned(GFocusWatchers) and (GFocusWatchers.FItems.Remove(AControl) >= 0) then
+  begin
+    AControl.RemoveFreeNotification(GFocusWatchers);
+  end;
+end;
+
+procedure TCustomForm.FocusedInside(ATarget: Vcl.Base.Controls.TControl);
+begin
+  inherited;
+
+  if Assigned(GFocusWatchers) then
+  begin
+    for var I := 0 to GFocusWatchers.FItems.Count - 1 do
+    begin
+      Vcl.Base.Controls.TControl(GFocusWatchers.FItems[I]).Invalidate;
+    end;
   end;
 end;
 
@@ -6095,6 +6244,7 @@ initialization
 finalization
   EditFinisher := nil;
   FieldKeyPresser := nil;
+  FreeAndNil(GFocusWatchers);
   UserInputHook := nil;
   SetFramelessBandFunc(nil);
   UnregisterLangStrings(FormsResStrings);

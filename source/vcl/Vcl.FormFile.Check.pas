@@ -10,11 +10,15 @@ interface
 
 {$REGION 'uses'}
 uses
-  SysUtils, Classes, TypInfo, Vcl.FormFile;
+  SysUtils, Classes, TypInfo, System.FormText, Vcl.FormFile;
 {$ENDREGION}
 
 { Check every registered definition against RTTI, the style sheets with them. }
 function CheckRegisteredForms: TFormDiagnostics;
+{ What a letter after & promises and does not do, in the form file AText of AClass (an ancestor's registered form read
+  with it): two captions with the same one (Alt goes to one of them), a label that leads nowhere. Warnings: the form
+  works. CheckRegisteredForms asks it for every form. }
+function CheckFormLetters(AClass: TClass; const AText, AFileName: string): TFormDiagnostics;
 { What --formcheck does: every registered form checked, the diagnostics written to AReportFile as a JSON array and
   the schema beside it (formschema.json); True when there are none. }
 function WriteFormCheck(const AReportFile: string): Boolean;
@@ -63,11 +67,212 @@ begin
       Result := Result + FormFileComponentNames(Def.Text);
 end;
 
+{ ---- the letters of Alt ---- }
+
+type
+  { a caption with a letter to press with Alt }
+  TAccelCaption = record
+    Name, TypeName: string;
+    Letter: Char;
+    { the page sheets it is in, the outermost first, each with a / after it: two pages are never seen together }
+    Pages: string;
+    HasTarget, LettersOff, Hidden: Boolean;
+    { where the caption is; Line 0: in the form file of an ancestor }
+    Line, Col: Integer;
+  end;
+  TAccelCaptions = array of TAccelCaption;
+
+{ the letter after the first single &, upper case; #0 none }
+function AccelLetter(const ACaption: string): Char;
+begin
+  var I := 1;
+  while I < Length(ACaption) do
+  begin
+    if ACaption[I] = '&' then
+    begin
+      if ACaption[I + 1] <> '&' then
+        Exit(UpCase(ACaption[I + 1]));
+      Inc(I);
+    end;
+    Inc(I);
+  end;
+  Result := #0;
+end;
+
+{ the captions along a menu bar: Alt opens those menus from any field }
+procedure ReadMenuAccels(ABar: TFormObjNode; AHidden, AOwnFile: Boolean; var AList: TAccelCaptions);
+begin
+  for var I := 0 to ABar.Props.Count - 1 do
+  begin
+    var Items := TFormPropNode(ABar.Props[I]);
+    if not SameText(Items.Name, 'Items') or (Items.Kind <> vkCollection) then
+      Continue;
+    for var J := 0 to Items.Items.Count - 1 do
+    begin
+      var Item := TFormPropNode(Items.Items[J]);
+      if Item.Kind <> vkObject then
+        Continue;
+      for var K := 0 to Item.Props.Count - 1 do
+      begin
+        var Prop := TFormPropNode(Item.Props[K]);
+        if not SameText(Prop.Name, 'Caption') or (Prop.Kind <> vkString) then
+          Continue;
+        var Menu := Default(TAccelCaption);
+        Menu.Name := Format('%s.Items[%d]', [ABar.Name, J]);
+        Menu.Letter := AccelLetter(Prop.Value);
+        Menu.Hidden := AHidden;
+        Menu.Line := if AOwnFile then Prop.Line else 0;
+        Menu.Col := Prop.Col;
+        SetLength(AList, Length(AList) + 1);
+        AList[High(AList)] := Menu;
+      end;
+    end;
+  end;
+end;
+
+procedure ReadAccels(ANode: TFormObjNode; const APages: string; AHidden, AOwnFile: Boolean; var AList: TAccelCaptions);
+begin
+  for var I := 0 to ANode.Children.Count - 1 do
+  begin
+    var Child := TFormObjNode(ANode.Children[I]);
+    var Slot := -1;
+    for var J := 0 to High(AList) do
+      if SameText(AList[J].Name, Child.Name) then
+        Slot := J;
+    if Slot < 0 then
+    begin
+      Slot := Length(AList);
+      SetLength(AList, Slot + 1);
+      AList[Slot] := Default(TAccelCaption);
+      AList[Slot].Name := Child.Name;
+      AList[Slot].TypeName := Child.TypeName;
+      AList[Slot].Pages := APages;
+      AList[Slot].Hidden := AHidden;
+    end;
+    for var J := 0 to Child.Props.Count - 1 do
+    begin
+      var Prop := TFormPropNode(Child.Props[J]);
+      if SameText(Prop.Name, 'Caption') and (Prop.Kind = vkString) then
+      begin
+        AList[Slot].Letter := AccelLetter(Prop.Value);
+        AList[Slot].Line := if AOwnFile then Prop.Line else 0;
+        AList[Slot].Col := Prop.Col;
+      end
+      else if SameText(Prop.Name, 'FocusControl') then
+        AList[Slot].HasTarget := True
+      else if SameText(Prop.Name, 'ShowAccelChar') then
+        AList[Slot].LettersOff := SameText(Prop.Value, 'False')
+      else if SameText(Prop.Name, 'Visible') then
+        AList[Slot].Hidden := AHidden or SameText(Prop.Value, 'False');
+    end;
+    if SameText(AList[Slot].TypeName, 'TMenuBar') then
+      ReadMenuAccels(Child, AList[Slot].Hidden, AOwnFile, AList);
+    var Pages := AList[Slot].Pages;
+    if SameText(AList[Slot].TypeName, 'TPageTabSheet') then
+      Pages := Pages + Child.Name + '/';
+    ReadAccels(Child, Pages, AList[Slot].Hidden, AOwnFile, AList);
+  end;
+end;
+
+procedure ReadTextAccels(const AText: string; AOwnFile: Boolean; var AList: TAccelCaptions);
+begin
+  var Parser := TFormTextParser.Create;
+  try
+    var Root := Parser.Parse(AText);
+    try
+      if Assigned(Root) then
+        ReadAccels(Root, '', False, AOwnFile, AList);
+    finally
+      Root.Free;
+    end;
+  finally
+    Parser.Free;
+  end;
+end;
+
+{ the captions of AClass's registered form, an ancestor's first }
+procedure ReadFormAccels(AClass: TClass; var AList: TAccelCaptions);
+begin
+  if AClass = nil then
+    Exit;
+  ReadFormAccels(AClass.ClassParent, AList);
+  for var Def in RegisteredFormDefs do
+    if Def.FormClass = AClass then
+      ReadTextAccels(Def.Text, False, AList);
+end;
+
+function CheckFormLetters(AClass: TClass; const AText, AFileName: string): TFormDiagnostics;
+
+  procedure Warn(const ACaption: TAccelCaption; const ACode, AMessage: string);
+  begin
+    var Diagnostic := Default(TFormDiagnostic);
+    Diagnostic.FileName := AFileName;
+    Diagnostic.Line := ACaption.Line;
+    Diagnostic.Col := ACaption.Col;
+    Diagnostic.Code := ACode;
+    Diagnostic.Message := AMessage;
+    Diagnostic.Warning := True;
+    Result := Result + [Diagnostic];
+  end;
+
+  function IsLabel(const ACaption: TAccelCaption): Boolean;
+  begin
+    var LabelClass := if ACaption.TypeName = '' then nil else GetClass(ACaption.TypeName);
+    Result := Assigned(LabelClass) and Assigned(GetPropInfo(LabelClass, 'FocusControl')) and
+      Assigned(GetPropInfo(LabelClass, 'ShowAccelChar'));
+  end;
+
+  { a page tab's own letter is seen from every page around it }
+  function SeenTogether(const AOne, AOther: TAccelCaption): Boolean;
+  begin
+    Result := AOne.Pages.StartsWith(AOther.Pages) or AOther.Pages.StartsWith(AOne.Pages);
+  end;
+
+  function Counts(const ACaption: TAccelCaption): Boolean;
+  begin
+    Result := (ACaption.Letter <> #0) and not ACaption.LettersOff and not ACaption.Hidden and
+      (not IsLabel(ACaption) or ACaption.HasTarget);
+  end;
+
+begin
+  Result := nil;
+  var Captions: TAccelCaptions := nil;
+  ReadFormAccels(AClass.ClassParent, Captions);
+  ReadTextAccels(AText, True, Captions);
+  for var I := 0 to High(Captions) do
+  begin
+    if (Captions[I].Letter = #0) or Captions[I].LettersOff or Captions[I].Hidden then
+      Continue;
+    if (Captions[I].Line > 0) and not Captions[I].HasTarget and IsLabel(Captions[I]) then
+      Warn(Captions[I], 'LUMI1024', Format('%s: Alt+%s does nothing without a FocusControl; for the character write && ' +
+        'or set ShowAccelChar = False', [Captions[I].Name, Captions[I].Letter]));
+    if not Counts(Captions[I]) then
+      Continue;
+    for var J := 0 to I - 1 do
+      if Counts(Captions[J]) and (Captions[J].Letter = Captions[I].Letter) and SeenTogether(Captions[I], Captions[J]) and
+        ((Captions[I].Line > 0) or (Captions[J].Line > 0)) then
+      begin
+        Warn(if Captions[I].Line > 0 then Captions[I] else Captions[J], 'LUMI1023',
+          Format('Alt+%s belongs to both %s and %s', [Captions[I].Letter, Captions[J].Name, Captions[I].Name]));
+        Break;
+      end;
+  end;
+end;
+
 function CheckRegisteredForms: TFormDiagnostics;
 begin
   Result := nil;
   for var Def in RegisteredFormDefs do
-    Result := Result + CheckFormText(Def.FormClass, Def.Text, Def.FileName);
+  begin
+    var Found := CheckFormText(Def.FormClass, Def.Text, Def.FileName);
+    Result := Result + Found;
+    { a form that does not read is told of that alone }
+    var Reads := True;
+    for var Diagnostic in Found do
+      Reads := Reads and Diagnostic.Warning;
+    if Reads then
+      Result := Result + CheckFormLetters(Def.FormClass, Def.Text, Def.FileName);
+  end;
 
   for var Style in CheckStyles(StyleTypeKnown, StyleFormNames) do
   begin

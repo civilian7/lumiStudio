@@ -104,6 +104,8 @@ form OrderForm: TOrderForm extends TBaseEditForm {
 | LUMI1005 | 없는 이벤트 처리기(빌드 검사) |
 | LUMI1021 | 이벤트 처리기의 매개변수가 이벤트와 다름(빌드 검사) |
 | LUMI1022 | 자리를 스스로 정하는 컨테이너(`TFieldPanel`, `TFieldBox`) 안의 컨트롤에 `Bounds`·`Left`·`Top`·`Width`·`Height`·`Align` 이 있음(경고, 빌드는 됨) |
+| LUMI1023 | 함께 보이는 두 캡션의 `&` 글자가 같음. Alt+글자는 하나로만 간다(경고, 빌드는 됨) |
+| LUMI1024 | 라벨의 `&` 글자에 `FocusControl` 이 없어 Alt+글자가 아무 일도 하지 않음. 글자 & 를 보이려던 것이면 `&&` 로 적거나 `ShowAccelChar = False` 로 둔다(경고, 빌드는 됨) |
 | LUMI1006 | 없는 컴포넌트를 참조 |
 | LUMI1007 | 이름 중복 |
 | LUMI1008 | 문법 오류 |

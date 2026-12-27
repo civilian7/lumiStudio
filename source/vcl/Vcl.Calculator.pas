@@ -167,6 +167,8 @@ type
     procedure DoExit; override;
     procedure KeyPress(var Key: Char); override;
   public
+    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
     constructor Create(AOwner: TComponent); override;
@@ -207,6 +209,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   Vcl.Themes;
 {$ENDREGION}
 
@@ -596,6 +599,14 @@ function TCalcEdit.FinishEdit: Boolean;
 begin
   NormalizeText;
   Result := inherited FinishEdit;
+end;
+
+procedure TCalcEdit.KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc);
+begin
+  if not ReadOnly then
+  begin
+    AAdd(VK_F4, SLangDef('fieldkey.calculator', '계산기'));
+  end;
 end;
 
 function TCalcEdit.KeysGoToDropdown: Boolean;

@@ -356,6 +356,8 @@ type
     /// <summary>폼 파일에 담기는 값. 로캘과 상관없는 글(<c>-1234.5</c>)이고, 비우면 빈 칸입니다.</summary>
     property ValueText: string read GetValueText write SetValueText stored IsValueTextStored;
   public
+    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
     /// <summary>열린 계산기에서 친 것은 Enter 처럼 셈해 넣고 닫는다. 이 칸에 담기지 않는 값이면 머문다.</summary>
@@ -1882,6 +1884,14 @@ begin
   if ReadText(AValue, LValue) and Accept(LValue) then
   begin
     inherited SetMessageText(FormatValue(LValue));
+  end;
+end;
+
+procedure TCustomNumberEdit.KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc);
+begin
+  if FAllowCalculator and not IsReadOnly then
+  begin
+    AAdd(VK_F4, SLangDef('fieldkey.calculator', '계산기'));
   end;
 end;
 

@@ -305,6 +305,8 @@ type
     /// </summary>
     function  MsgSetDateTime(Value: TSystemTime): Boolean; virtual;
   public
+    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -1509,6 +1511,14 @@ begin
   end;
 
   ApplyDateTime(System.SysUtils.Date + System.DateUtils.TimeOf(FDateTime), True);
+end;
+
+procedure TDateTimePicker.KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc);
+begin
+  if (FKind <> dtkTime) and (FDateMode = dmComboBox) and CanEditFields then
+  begin
+    AAdd(VK_F4, SLangDef('fieldkey.calendar', '달력'));
+  end;
 end;
 
 procedure TDateTimePicker.DropTyped;

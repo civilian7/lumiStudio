@@ -946,6 +946,8 @@ controls (derived from `TOleControl`) are another matter: import the control aga
 | ... event handlers that are published methods of the form | `LUMI1005` |
 | ... event handlers that take the event's parameters | `LUMI1021` |
 | ... no place or size inside a container that lays its controls out (`TFieldPanel`, `TFieldBox`); a warning | `LUMI1022` |
+| ... no two captions seen together with the same letter after `&`; a warning | `LUMI1023` |
+| ... no label with a letter after `&` and no `FocusControl`; a warning | `LUMI1024` |
 | ... component references to components of the same form | `LUMI1006` |
 | Component names are unique | `LUMI1007` |
 | Form file syntax | `LUMI1008` |

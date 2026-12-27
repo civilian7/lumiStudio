@@ -3074,6 +3074,8 @@ type
     /// <param name="AColumn">대상 컬럼. 커서와 키 필드가 있어야 한다.</param>
     procedure LoadLookupFromCursor(AColumn: TGridColumn);
   public
+    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     /// <summary>받겠다고 하는 키. Esc 는 <b>쓸 일이 있을 때만</b>(찾기 판이 열려 있을 때) — 그 밖에는 대화상자의 취소로 간다.
     ///   편집 중의 Esc 는 편집기가 받는다.</summary>
     function WantKeys: TWantKeys; override;
@@ -17946,6 +17948,19 @@ begin
     end;
 
     LWindow.FocusNext(ssShift in AShift);
+  end;
+end;
+
+procedure TCustomGrid.KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc);
+begin
+  if not OpensByKey or (FColumns[FCol].EditorName <> '') then
+  begin
+    Exit;
+  end;
+
+  case GetEffectiveEditorKind(FCol) of
+    ekCombo, ekDropDown: AAdd(VK_F4, SLangDef('fieldkey.list', '목록'));
+    ekDate: AAdd(VK_F4, SLangDef('fieldkey.calendar', '달력'));
   end;
 end;
 

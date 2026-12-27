@@ -189,6 +189,10 @@ Application.FieldKeys.Add(ShortCut(VK_F8, []), '윗줄 복사',
 - `AField`는 채우고 있는 칸입니다. 격자의 칸을 고치는 중이면 그 격자입니다.
 - 단추에 포커스가 있거나 목록, 메뉴가 열려 있으면 돌지 않습니다. 글자를 고치는 키(Delete, Ctrl+C)는 칸의 것입니다.
 
+상태 표시줄의 `ShowFieldKeys`를 켜면 메시지가 없는 동안 지금 칸에서 쓸 키가 보입니다(`F2 거래처 찾기   F4 목록`). 글은 `FieldKeys`에 적은 이름, 칸 안 단추의 `Hint`, F4로 펴는 것에서 옵니다. 다른 곳에 보이려면 `FieldKeyHints(AControl)`이나 `FieldKeyHintText(AControl)`을 부릅니다.
+
+라벨의 `&` 글자는 빌드가 검사합니다. 함께 보이는 두 캡션의 글자가 같으면 `LUMI1023`, 라벨에 `FocusControl`이 없으면 `LUMI1024`로 경고합니다.
+
 ## 그리드 콤보: 고르면 확정
 
 콤보 칸(`ekCombo`, `ekDropDown`)은 목록에서 고른 뒤 Enter를 한 번 더 눌러야 확정됩니다. 컬럼의 `CommitOnPick`을 켜면 고르는 것으로 편집이 끝납니다.
