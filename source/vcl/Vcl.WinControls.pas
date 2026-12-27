@@ -429,6 +429,14 @@ type
     function DrawTextBiDiModeFlagsReadingOnly: Longint;
     { Delphi's: the message to each child control in turn, until one answers (Result <> 0) }
     procedure Broadcast(var Message);
+    { Delphi's: the message, without parameters, to every child control }
+    procedure NotifyControls(Msg: Word);
+    { Delphi's: a control put in this one or taken out of it, as its Parent does; RemoveControl leaves one that is
+      elsewhere alone }
+    procedure InsertControl(AControl: Vcl.Base.Controls.TControl);
+    procedure RemoveControl(AControl: Vcl.Base.Controls.TControl);
+    { Delphi's: the focus to the first tab stop in this control }
+    procedure SelectFirst;
     { Delphi's: the window of the outermost parent (the form's) }
     function GetTopParentHandle: HWND;
     { VCL: the character message to the control's OnKeyPress (a form's too) }
@@ -1575,6 +1583,39 @@ begin
     if TMessage(Message).Result <> 0 then
       Exit;
   end;
+end;
+
+procedure TControlHelper.NotifyControls(Msg: Word);
+begin
+  for var I := ControlCount - 1 downto 0 do
+  begin
+    { an answer to it may have removed others }
+    if I >= ControlCount then
+      Continue;
+    var Told := Default(TMessage);
+    Told.Msg := Msg;
+    if Controls[I] is TCustomWinControl then
+      TCustomWinControl(Controls[I]).WindowProc(Told)
+    else
+      Controls[I].Dispatch(Told);
+  end;
+end;
+
+procedure TControlHelper.InsertControl(AControl: Vcl.Base.Controls.TControl);
+begin
+  if Assigned(AControl) then
+    AControl.Parent := Self;
+end;
+
+procedure TControlHelper.RemoveControl(AControl: Vcl.Base.Controls.TControl);
+begin
+  if Assigned(AControl) and (AControl.Parent = Self) then
+    AControl.Parent := nil;
+end;
+
+procedure TControlHelper.SelectFirst;
+begin
+  SelectNext(nil, True, True);
 end;
 
 function TControlHelper.GetTopParentHandle: HWND;
