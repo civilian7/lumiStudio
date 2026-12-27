@@ -343,20 +343,22 @@ begin
   SetLength(Body, BodySize);
   FillChar(Body[0], BodySize, Ord('x'));
 
+  { where a body ends is known, so its connection takes the next request }
+  var Client := Dial;
   for var Round := 1 to 3 do
   begin
-    var Client := Dial;
     Client.SendText(UploadHead('X-Request-Id: big'#13#10 + LengthLine(BodySize)));
     Chk.AreEqual(BodySize, Client.SendBytes(Body), 'the whole body was taken off the wire');
     var Text := Answer(Client);
     Chk.Contains(Text, 'HTTP/1.1 401', 'status');
     Chk.Contains(Text, RefusedText, 'the text of the refusal');
     Chk.Contains(LowerCase(Text), 'www-authenticate: bearer', 'a header set at the point');
-    Chk.Contains(LowerCase(Text), 'connection: close', 'the connection ends');
-    Chk.IsTrue(Client.ClosedWithin(3000), 'ended by the server');
-    Client.Free;
-    WaitConnections(0);
+    Chk.Contains(LowerCase(Text), 'connection: keep-alive', 'the connection stays');
   end;
+  Client.SendText('GET /hello HTTP/1.1'#13#10'Host: test'#13#10#13#10);
+  Chk.Contains(Answer(Client), 'hello', 'a request after them');
+  Client.Free;
+  WaitConnections(0);
 
   Chk.AreEqual(3, FAsked, 'asked');
   Chk.AreEqual(3, FRefusals, 'refused');
@@ -457,7 +459,8 @@ begin
   Chk.Contains(Text, RefusedText, 'the text of the refusal');
   Chk.AreEqual(Int64(-1), FSeen.ContentLength, 'no length when chunked');
   Chk.AreEqual(0, FHandled, 'no handler ran');
-  Chk.IsTrue(Client.ClosedWithin(3000), 'ended by the server');
+  Client.SendText('GET /hello HTTP/1.1'#13#10'Host: test'#13#10#13#10);
+  Chk.Contains(Answer(Client), 'hello', 'a request after it');
   Client.Free;
   WaitConnections(0);
 end;
