@@ -2088,7 +2088,7 @@ end;
 procedure TCustomVerticalGrid.PaintValueCell(ARow: TVertGridRow; ARowIndex, ARecord: Integer;
   const ARect: TRect);
 begin
-  var LBg := ThemeColorOr('grid.bg', Color);
+  var LBg := ThemeColorOr('grid.bg', PlainColor);
   LBg := AlternateRows.ColorFor(ARowIndex, LBg, ThemeColorOr('grid.row.alt.bg', LBg));
 
   var LIsCurrent := (FRow = FVisibleRows[ARowIndex]) and (ARecord = FRecordIndex);
@@ -2245,7 +2245,7 @@ procedure TCustomVerticalGrid.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   EnsureVisible;
 
-  D2D.FillRect(ClientRect, ThemeColorOr('grid.bg', Color));
+  D2D.FillRect(ClientRect, ThemeColorOr('grid.bg', PlainColor));
 
   var LContentTop := ContentTop;
   D2D.PushClip(Rect(0, LContentTop, ClientWidth, ClientHeight));

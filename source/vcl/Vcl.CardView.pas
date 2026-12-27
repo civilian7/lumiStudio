@@ -656,7 +656,7 @@ procedure TCardView.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   D2D.SetFont(Font.Name, Font.Size);
 
-  var LBg := Color;
+  var LBg := PlainColor;
   if (LBg = clNone) or (LBg = clDefault) then
   begin
     { 시트(background-color)가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로 }

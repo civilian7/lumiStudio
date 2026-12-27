@@ -48,7 +48,7 @@ type
     procedure Set_ToWhatWasShown_StaysToo;
     procedure SystemColor_IsTheThemes;
     procedure Default_GivesItBack;
-    procedure Set_GoesOverTheStyle;
+    procedure OwnStyle_TheLaterOneHolds;
     procedure Children_WithParentColor;
     procedure Children_Others_StayAsTheyWere;
     procedure Dialog_PaintsIt;
@@ -205,16 +205,19 @@ begin
   Chk.IsFalse(IsStoredProp(FForm, 'Color'));
 end;
 
-procedure TFormColorTests.Set_GoesOverTheStyle;
+procedure TFormColorTests.OwnStyle_TheLaterOneHolds;
 begin
   FForm.Style := 'background-color: #ffeecc';
   SameColor($CCEEFF, FForm.Color, 'the style''s');
   FForm.Color := clYellow;
-  SameColor(clYellow, Shown(FForm, 100, 100));
-  FForm.Style := 'background-color: #00ff00';
-  SameColor(clYellow, Shown(FForm, 100, 100), 'the style after it');
+  SameColor(clYellow, Shown(FForm, 100, 100), 'the color after it');
   FForm.Color := clDefault;
-  SameColor(clLime, Shown(FForm, 100, 100), 'given back');
+  SameColor($CCEEFF, Shown(FForm, 100, 100), 'given back');
+  FForm.Color := clYellow;
+  FForm.Style := 'background-color: #00ff00';
+  SameColor(clLime, Shown(FForm, 100, 100), 'the style after it');
+  FForm.Style := '';
+  SameColor(clYellow, Shown(FForm, 100, 100), 'without the style');
 end;
 
 procedure TFormColorTests.Children_WithParentColor;
@@ -429,6 +432,8 @@ begin
     LoadFormText(Form, 'format 1' + #10 + 'form Host: TColorForm {' + #10 + 'Width = 300' + #10 + 'Height = 200' + #10 +
       'Color = 65535' + #10 + 'Style = "background-color: #00ff00"' + #10 + '}', 'color.form');
     Chk.AreEqual(Integer(clYellow), Integer(Form.Color));
+    SameColor(clLime, Shown(Form, 100, 100), 'its own style goes first');
+    Form.Style := '';
     SameColor(clYellow, Shown(Form, 100, 100));
     Chk.IsTrue(SaveFormFile(Form).Contains('Color = '), 'saved');
     Form.Color := clDefault;

@@ -740,7 +740,7 @@ end;
 function TBarcode.GetContrastRatio: Single;
 begin
   var LBar := RelativeLuminance(FBarColor);
-  var LBack := RelativeLuminance(Color);
+  var LBack := RelativeLuminance(PlainColor);
 
   var LHi := LBar;
   var LLo := LBack;

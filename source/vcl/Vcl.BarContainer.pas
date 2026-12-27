@@ -564,7 +564,7 @@ begin
   FDropMode := dmNone;
 
   { 밴드가 칠하는 색과 같게 둔다 — 선언부 ThemeChanged 의 설명 참조. }
-  Color := Theme('tab.bar');
+  GiveColor(Theme('tab.bar'));
 
   Width := 480;
   Height := 60;
@@ -574,7 +574,7 @@ procedure TBarContainer.ThemeChanged;
 begin
   inherited;
 
-  Color := Theme('tab.bar');
+  GiveColor(Theme('tab.bar'));
   Invalidate;
 end;
 

@@ -133,7 +133,7 @@ type
     FOrientation: Integer;
     FPixelsPerInch: Integer;
     FUpdateCount: Integer;
-    FOnChange: TNotifyEvent;
+    FOnChange, FOnColorKept: TNotifyEvent;
     FHandle: HFONT;
     function GetHandle: HFONT;
     procedure SetHandle(AValue: HFONT);
@@ -160,6 +160,8 @@ type
     procedure ScaleForDPI(ANewPPI: Integer);
     property PixelsPerInch: Integer read FPixelsPerInch write SetPixelsPerInch;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
+    { Color was set to the color it has, which OnChange does not tell }
+    property OnColorKept: TNotifyEvent read FOnColorKept write FOnColorKept;
     { a GDI font of these properties, made on first use and again after a change. Written (Delphi's): the font
       is the handle's from then on - its name, height, style, character set and angle are read from it, and it is
       deleted when the font changes or goes }
@@ -1113,7 +1115,9 @@ begin
   begin
     FColor := AValue;
     Changed;
-  end;
+  end
+  else if Assigned(FOnColorKept) then
+    FOnColorKept(Self);
 end;
 
 procedure TFont.SetCharset(AValue: TFontCharset);

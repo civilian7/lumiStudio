@@ -568,6 +568,8 @@ type
     procedure ColorApplied; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Loaded; override;
+    function ColorGoesOverStyle: Boolean; override;
+    procedure StyleTextChanged; override;
     procedure ThemeChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -1654,6 +1656,11 @@ const
   // 화면에 올리기를 기다리는 로그의 상한 — 메시지 이력의 기본 길이와 같다.
   LOG_PENDING_MAX = 100;
 
+function TCustomStatusBar.ColorGoesOverStyle: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TCustomStatusBar.HandleLogEntry(const AEntry: TLogEntry);
 begin
   if not (AEntry.Level in FLogFollowLevels) then
@@ -2477,6 +2484,15 @@ begin
   ThemeChanged;
 end;
 
+procedure TCustomStatusBar.StyleTextChanged;
+begin
+  inherited;
+  if ComponentState * [csLoading, csDestroying] = [] then
+  begin
+    ThemeChanged;
+  end;
+end;
+
 procedure TCustomStatusBar.ThemeChanged;
 begin
   { 상태바는 폼 최하단 고정 밴드 — 3~4파에서 세운 ::bar 부분(탭바/도구영역 배경)과
@@ -2484,8 +2500,15 @@ begin
     Theme 값을 그대로 남겨 회귀 0). }
   var LBar := ResolvedPartStyle('bar', ssNormal);
   ResolveStyleColor(LBar.Bg, Theme('statusbar.bg'), FColors.Background);
-  { 앱이 정한 Color — ::bar 에 바탕을 준 CSS 가 먼저다 }
+  { 앱이 정한 Color — ::bar 에 바탕을 준 CSS 보다 먼저다 }
   var LChosen: TColor;
+  var LOwn := ResolvedStyle(ssNormal);
+  if LOwn.BgOverChosen then
+  begin
+    { 상태바 자신의 Style 이 정한 바탕 }
+    ResolveStyleColor(LOwn.Bg, Theme('statusbar.bg'), FColors.Background);
+  end
+  else
   if ChosenBackground(ssNormal, LChosen) and ChosenBackground(ssNormal, LChosen, 'bar') then
   begin
     FColors.Background := LChosen;
@@ -2499,7 +2522,11 @@ begin
   ResolveStyleColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('tab.inactive'), FColors.TabChipBg);
   { 호버 — 활성 칩(ssHot)의 배경을 쓴다. 없으면 눌림 칩 색으로 떨어진다. }
   ResolveStyleColor(ResolvedPartStyle('chip', ssHover).Bg, Theme('tab.hover'), FColors.TabChipHot);
-  Font.Color := FColors.Text;
+  { 앱이 정한 글자색을 테마의 것으로 덮지 않는다 }
+  if not HasFontColor then
+  begin
+    Font.Color := FColors.Text;
+  end;
 
   { 주의: spkZoom 이 담는 판은 <c>UseThemeColor</c> 를 꺼 두었으므로 테마를 스스로 따라가지
     못한다 — 여기서 손수 맞추지 않으면 다크↔라이트를 전환한 뒤에도 옛 배경이 남는다. }

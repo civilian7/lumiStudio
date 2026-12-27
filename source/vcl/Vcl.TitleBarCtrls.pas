@@ -708,7 +708,7 @@ end;
 
 function TCaptionBar.IsColorStored: Boolean;
 begin
-  Result := StoredUnlessDefault(Self, Color = Theme('caption.bg'));
+  Result := StoredUnlessDefault(Self, PlainColor = Theme('caption.bg'));
 end;
 
 procedure TCaptionBar.SetSearchWidth(AValue: Integer);
@@ -732,7 +732,7 @@ begin
   FShowTitle := True;
   FTitleAlignment := taLeftJustify;
   ControlStyle := ControlStyle + [csAcceptsControls, csCaptureMouse, csOpaque];
-  Color := Theme('caption.bg');
+  GiveColor(Theme('caption.bg'));
   Height := 30;
   { 팔레트에서 끌지 않고 눌러 놓으면 생성자의 크기가 그대로 쓰인다 — 폭이 0 이면 폼에서 보이지 않는다. }
   Width := 300;
@@ -870,7 +870,7 @@ procedure TCaptionBar.ApplyChildColors;
 begin
   { 주의: 자식의 Color 를 지금 바탕색으로 — 캡션 단추·메뉴바는 Color 로 바탕을 칠한다. }
   var LBg := ActiveBgColor;
-  Color := LBg;
+  GiveColor(LBg);
 
   for var I := 0 to ControlCount - 1 do
   begin
