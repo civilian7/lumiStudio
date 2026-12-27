@@ -644,6 +644,9 @@ begin
   var Dialog := autofree NewDialog(0);
   var Script := autofree TScript.Create;
   var Seen := 0;
+  { closed by something else than the step below (a click of the person at the machine): the list is freed then }
+  var IsOpen := False;
+  var ClosedAfter := 0;
   { a list in a window of its own, opened by code; the press goes to that window }
   Dialog.Timeout := 500;
   Script.At(150, procedure
@@ -653,23 +656,31 @@ begin
       List.Height := 1500;
       Script.At(300, procedure
         begin
+          if not IsOpen then
+            Exit;
           Inc(Seen);
           PostMessage(List.Handle, WM_LBUTTONDOWN, MK_LBUTTON, AtPoint(9, 9));
           PostMessage(List.Handle, WM_LBUTTONUP, 0, AtPoint(9, 9));
         end);
       Script.At(1000, procedure
         begin
+          if not IsOpen then
+            Exit;
           Inc(Seen);
           List.ClosePopup;
         end);
+      IsOpen := True;
       List.ShowAt(200, 200);
+      IsOpen := False;
+      ClosedAfter := Script.Elapsed;
     end);
   Script.At(1300, procedure
     begin
       Dialog.ModalResult := mrRetry;
     end);
-  Chk.AreEqual(Integer(mrRetry), Dialog.ShowModal, 'it stays');
-  Chk.AreEqual(2, Seen, 'the list was open');
+  var Answer := Dialog.ShowModal;
+  Chk.AreEqual(2, Seen, 'the list was closed too early, after ' + IntToStr(ClosedAfter) + ' ms');
+  Chk.AreEqual(Integer(mrRetry), Answer, 'it stays');
 end;
 
 { the open list's window }
