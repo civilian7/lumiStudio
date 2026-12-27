@@ -34,6 +34,9 @@ type
     procedure Adds_WithWhatWasStored;
     procedure ExpressionWithoutAColumn;
     procedure Query_WritesAndReads;
+    /// <summary>SQLite's INTEGER is 64 bits wide: an amount above 2,147,483,647 opens, is found, edited and saved.</summary>
+    procedure IntegerColumns_Hold64Bits;
+    procedure IntegerColumns_InAMasterAndDetail;
   end;
 
 implementation
@@ -168,6 +171,72 @@ begin
     Chk.AreEqual('9999999999999999', Query.FieldByName('big').AsDecimal.ToString);
   finally
     Query.Free;
+  end;
+end;
+
+procedure TSqliteNumberTests.IntegerColumns_Hold64Bits;
+begin
+  FDatabase.Connection.Execute('create table ledger (id INTEGER PRIMARY KEY, deductions INTEGER, a INT, b INT(11), flag BOOLEAN)');
+  FDatabase.Connection.Execute('insert into ledger values (1, 15000001500000, 2147483648, -2147483649, 1), (3000000000, 7, null, 0, 0)');
+  var Query := TQuery.Create(nil);
+  try
+    Query.Database := FDatabase;
+    Query.SQL.Text := 'select * from ledger order by id';
+    Query.TableName := 'ledger';
+    Query.KeyFields := 'id';
+    Query.Open;
+    Chk.AreEqual('TLargeintField', Query.FieldByName('deductions').ClassName);
+    Chk.AreEqual(15000001500000, Query.FieldByName('deductions').AsLargeInt);
+    Chk.AreEqual(2147483648, Query.FieldByName('a').AsLargeInt);
+    Chk.AreEqual(-2147483649, Query.FieldByName('b').AsLargeInt);
+    Chk.IsTrue(Query.FieldByName('flag').DataType = ftBoolean, 'a BOOLEAN stays one');
+
+    Chk.IsTrue(Query.Locate('id', 3000000000, []), 'a key above 32 bits is found');
+    Chk.AreEqual(7, Query.FieldByName('deductions').AsInteger, 'and a small value is an Integer as before');
+    Chk.IsTrue(Query.FieldByName('a').IsNull);
+    Query.Edit;
+    Query.FieldByName('deductions').AsLargeInt := 9007199254740993;
+    Query.Post;
+    Query.RefreshRecord;
+    Chk.AreEqual(9007199254740993, Query.FieldByName('deductions').AsLargeInt);
+    Query.Append;
+    Query.FieldByName('id').AsInteger := 5;
+    Query.FieldByName('deductions').AsInteger := 12;
+    Query.Post;
+    Query.Delete;
+  finally
+    Query.Free;
+  end;
+  Chk.AreEqual('integer 9007199254740993',
+    Ask('select typeof(deductions) || '' '' || cast(deductions as text) from ledger where id = 3000000000'));
+  Chk.AreEqual('2', Ask('select count(*) from ledger'));
+end;
+
+procedure TSqliteNumberTests.IntegerColumns_InAMasterAndDetail;
+begin
+  FDatabase.Connection.Execute('create table line (id INTEGER PRIMARY KEY, pay_id INTEGER, amount INTEGER)');
+  FDatabase.Connection.Execute('insert into pay (id) values (1), (5000000000)');
+  FDatabase.Connection.Execute('insert into line values (1, 1, 10), (2, 5000000000, 6000000000), (3, 5000000000, 1)');
+  var Master := TQuery.Create(nil);
+  var Source := TDataSource.Create(nil);
+  var Detail := TQuery.Create(nil);
+  try
+    Master.Database := FDatabase;
+    Master.SQL.Text := 'select id from pay order by id';
+    Source.DataSet := Master;
+    Detail.Database := FDatabase;
+    Detail.SQL.Text := 'select * from line where pay_id = :id order by id';
+    Detail.MasterSource := Source;
+    Master.Open;
+    Detail.Open;
+    Chk.AreEqual(1, Detail.RecordCount);
+    Master.Next;
+    Chk.AreEqual(2, Detail.RecordCount, 'the lines of the key above 32 bits');
+    Chk.AreEqual(6000000000, Detail.FieldByName('amount').AsLargeInt);
+  finally
+    Detail.Free;
+    Source.Free;
+    Master.Free;
   end;
 end;
 

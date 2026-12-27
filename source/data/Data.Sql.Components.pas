@@ -3795,6 +3795,9 @@ begin
     end;
 
     LFt := DeclTypeToFieldType(AQR.Columns[I].DeclType, LSize);
+    { SQLite 의 정수는 어떤 이름으로 선언해도 64비트다. 32비트 필드로는 21억을 넘는 금액이 든 행을 열지 못한다. }
+    if (LFt = ftInteger) and (FConnection <> nil) and (FConnection.Driver = dbSQLite) then
+      LFt := ftLargeint;
 
     // resultMap 에 이 컬럼의 매핑이 있으면 property 명으로 치환 + FieldType 힌트 적용.
     //   매핑에 없는 컬럼은 원래 컬럼명·추론 타입을 그대로 유지한다.
