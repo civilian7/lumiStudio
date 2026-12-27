@@ -53,6 +53,8 @@ type
     { the query a data set in memory has its rows from, for the name at AToken: a component of the unit's form, or of
       another one named before it; '' none }
     function QueryOf(AToken: Integer): string; virtual; abstract;
+    { a name a case writes: its unit has to be in uses }
+    procedure Need(const AName: string); virtual; abstract;
     { changed, but it may work differently; and what is left for a person }
     procedure Check(AToken: Integer; const ASubject, AText: string); virtual; abstract;
     procedure ToDo(AToken: Integer; const ASubject, AText: string); virtual; abstract;
@@ -62,7 +64,8 @@ type
   end;
 
   { smMembers: before X.Member is looked at; smEnd: after everything else that needs no answers of the compiler }
-  TSourceMoment = (smMembers, smEnd);
+  { smNames: before it is asked which names the unit sees }
+  TSourceMoment = (smNames, smMembers, smEnd);
 
   TSourceCase = class abstract
   public
@@ -74,6 +77,12 @@ procedure RegisterSource(AMoment: TSourceMoment; AOrder: Integer; ACase: TSource
 procedure ConvertSource(AMoment: TSourceMoment; ASource: TSourceText);
 
 function Among(const AText: string; const AList: array of string): Boolean;
+{ the "(" or "[" that the token AToken closes; -1 none }
+function Opening(const ATokens: TArray<TToken>; AToken: Integer): Integer;
+{ the "(" or "[" at AToken belongs to the name before it: Find(X), Items[X]; not that of if (X) }
+function IsOfName(const ATokens: TArray<TToken>; AToken: Integer): Boolean;
+{ the first token of A.B(C).Components, whose last one is AToken }
+function StartOfName(const ATokens: TArray<TToken>; AToken: Integer): Integer;
 
 implementation
 
@@ -227,6 +236,45 @@ begin
   begin
     Orders[Moment].Free;
     Cases[Moment].Free;
+  end;
+end;
+
+function Opening(const ATokens: TArray<TToken>; AToken: Integer): Integer;
+begin
+  var Depth := 0;
+  for var I := AToken downto 0 do
+    if ATokens[I].IsWord(')') or ATokens[I].IsWord(']') then
+      Inc(Depth)
+    else if ATokens[I].IsWord('(') or ATokens[I].IsWord('[') then
+    begin
+      Dec(Depth);
+      if Depth = 0 then
+        Exit(I);
+    end;
+  Result := -1;
+end;
+
+function IsOfName(const ATokens: TArray<TToken>; AToken: Integer): Boolean;
+begin
+  Result := (AToken > 0) and (ATokens[AToken - 1].Kind = tkIdentifier) and
+    not Among(ATokens[AToken - 1].Text, ['if', 'while', 'until', 'case', 'of', 'with', 'in', 'is', 'as', 'and', 'or', 'xor', 'not', 'div', 'mod', 'shl', 'shr',
+      'to', 'downto', 'then', 'else', 'do', 'begin', 'repeat', 'try', 'finally', 'except', 'raise']);
+end;
+
+function StartOfName(const ATokens: TArray<TToken>; AToken: Integer): Integer;
+begin
+  Result := AToken;
+  while (Result > 1) and ATokens[Result - 1].IsWord('.') do
+  begin
+    Dec(Result, 2);
+    if ATokens[Result].IsWord(')') or ATokens[Result].IsWord(']') then
+    begin
+      Result := Opening(ATokens, Result);
+      if Result < 0 then
+        Exit;
+      if IsOfName(ATokens, Result) then
+        Dec(Result);
+    end;
   end;
 end;
 

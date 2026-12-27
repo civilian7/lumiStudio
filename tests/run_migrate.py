@@ -1015,6 +1015,71 @@ def told_once_checks():
           [text for subject, text in notes if subject == 'Traces'][0].startswith('12 names') and 'VendorTrace11' in str(notes), 'many names of a library that is not there: one thing to do', notes)
 
 
+# a grid of a library asks about itself at every message, before it is made and while it goes
+@side_by_side
+def asking_grid_checks():
+    code, result = lumi('migrate', source('asking', {'Asking.dpr': "program Asking; uses Asker in 'Asker.pas'; begin Halt(Asked); end.",
+        'Asker.pas': 'unit Asker; interface uses Windows, Messages, Classes, Controls, Grids;\ntype TAsker = class(TStringGrid) private FSum, FAsked: Integer; protected procedure WndProc(var Message: TMessage); override; end;\n'
+                     'function Asked: Integer; implementation\nvar Early: Integer;\nprocedure TAsker.WndProc(var Message: TMessage); var Before: TGridRect; begin Before := Selection; Inc(FAsked); if ColCount = 0 then Inc(Early);\n'
+                     'FSum := Before.Left + Col + Row + ColCount + RowCount + LeftCol + TopRow + DefaultColWidth + DefaultRowHeight + ColWidths[0] + RowHeights[0] + VisibleColCount + VisibleRowCount + CellRect(1, 1).Left + MouseCoord(1, 1).X + Ord(EditorMode);\n'
+                     'inherited; end;\nfunction Asked: Integer; var Grid: TAsker; begin Grid := TAsker.Create(nil); Result := Grid.ColCount * 8; if Early > 0 then Inc(Result); Grid.Perform(WM_USER, 0, 0); if Grid.Selection.Left = 1 then Inc(Result); Grid.Free; end; end.\n'}),
+        '--adapters', f'--out={WORK / "asking-out"}')
+    code, result = lumi('build', WORK / 'asking-out')
+    check(code == 0, 'a grid that asks about itself: the program builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'asking-out').rglob('Asking.exe'))], timeout=30).returncode == 42, 'a grid that asks about itself: zeros before it is made, answers after')
+
+
+# what a unit brings with it is looked for in the module the unit is in
+@side_by_side
+def module_handle_checks():
+    import struct
+    name = 'OWNDATA'.encode('utf-16-le') + b'\0\0'
+    head = b'\xff\xff\x0a\0' + name
+    head += b'\0' * (-len(head) % 4) + struct.pack('<IHHII', 0, 0x30, 0, 0, 0)
+    resource = struct.pack('<II', 0, 32) + b'\xff\xff\0\0\xff\xff\0\0' + b'\0' * 16 + struct.pack('<II', 2, 8 + len(head)) + head + b'42\0\0'
+    code, result = lumi('migrate', source('module', {'Module.dpr': "program Module; uses Holder in 'Holder.pas'; begin Halt(Held); end.",
+        'Holder.pas': "unit Holder; interface uses Windows, Classes; type THolder = class; THolders = class of THolder; THolder = class end; function Held: Integer; implementation\n{$R Holder.res}\n"
+                      "function Held: Integer; var Stream: TResourceStream; Bytes: array[0..1] of AnsiChar; begin Stream := TResourceStream.Create(HInstance, 'OWNDATA', RT_RCDATA); Stream.Read(Bytes, 2); Stream.Free;\n"
+                      "Result := Ord(Bytes[0]) - 48; Result := Result * 10 + Ord(Bytes[1]) - 48; if HInstance = 0 then Result := 0; end; end.",
+        'Holder.res': resource}), f'--out={WORK / "module-out"}')
+    unit = (WORK / 'module-out/Holder.pas').read_text('utf-8-sig')
+    check('Create(FindClassHInstance(THolder), ' in unit and 'if HInstance = 0' in unit, "a unit's resources: asked of its own module", unit)
+    code, result = lumi('build', WORK / 'module-out')
+    check(code == 0, "a unit's resources: the program builds", (result['diagnostics'], unit))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'module-out').rglob('Module.exe'))], timeout=30).returncode == 42, "a unit's resources: found")
+
+
+# a form docked into a control by code
+@side_by_side
+def manual_dock_checks():
+    code, result = lumi('migrate', source('docked', {'Docked.dpr': "program Docked; uses Forms, Shown in 'Shown.pas'; begin Application.Initialize; Halt(Value); end.",
+        'Shown.pas': 'unit Shown; interface uses Classes, Controls, Forms, ExtCtrls; function Value: Integer; implementation\n'
+                     'function Value: Integer; var Main, One, Two: TForm; Panel: TPanel; Forms: TList; begin Main := TForm.CreateNew(nil); Panel := TPanel.Create(Main); Panel.Parent := Main;\n'
+                     'One := TForm.CreateNew(Main); Two := TForm.CreateNew(Main); Forms := TList.Create; Forms.Add(Two); Result := 0;\n'
+                     'if Panel.Parent = Main then One.ManualDock(Panel, nil, alClient) else One.ManualDock(nil);\nTForm(Forms[0]).ManualDock( Panel );\n'
+                     'if (One.Parent = Panel) and (One.Align = alClient) then Inc(Result, 40); if (Two.Parent = Panel) and (Two.Align = alNone) then Inc(Result, 2); Forms.Free; Main.Free; end; end.\n'}), f'--out={WORK / "docked-out"}')
+    unit = (WORK / 'docked-out/Shown.pas').read_text('utf-8-sig')
+    check('begin One.Parent := Panel; One.Align := alClient; end else One.Parent := nil;' in unit, 'ManualDock: the parent and the side', unit)
+    code, result = lumi('build', WORK / 'docked-out')
+    check(code == 0, 'ManualDock: the program builds', (result['diagnostics'], unit))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'docked-out').rglob('Docked.exe'))], timeout=30).returncode == 42, 'ManualDock: the form is in the control')
+
+
+# the type information of a property
+@side_by_side
+def prop_type_checks():
+    code, result = lumi('migrate', source('proptype', {'Told.dpr': "program Told; uses Classes, TypInfo; type TKind = (kOne, kTwo); {$M+} THolder = class private FKind: TKind; published property Kind: TKind read FKind write FKind; end;\n"
+        "var Info: PPropInfo; Holder: THolder; begin Holder := THolder.Create; Holder.Kind := kTwo; Info := GetPropInfo(Holder.ClassInfo, 'Kind');\n"
+        "if (Info^.PropType^.Kind = tkEnumeration) and (GetTypeData(Info.PropType^)^.MaxValue = 1) and (GetEnumName(Info.PropType^, GetOrdProp(Holder, Info)) = 'kTwo') then Halt(42); end."}), f'--out={WORK / "proptype-out"}')
+    code, result = lumi('build', WORK / 'proptype-out')
+    check(code == 0, "a property's type information: the program builds", (result['diagnostics'], (WORK / 'proptype-out/Told.fpr').read_text('utf-8-sig')))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'proptype-out').rglob('Told.exe'))], timeout=30).returncode == 42, "a property's type information: the same answers")
+
+
 # what is asked of a control's PopupMenu
 @side_by_side
 def popup_menu_checks():

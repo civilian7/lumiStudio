@@ -324,7 +324,6 @@
     "TCustomTreeView": {"to": "TTreeView"},
     "TCustomListView": {"to": "TListView"},
     "TCustomStatusBar": {"to": "TStatusBar"},
-    "TCustomTabControl": {"to": "TTabControl"},
     "TCustomScrollBar": {"to": "TScrollBar"},
     "TCustomImage": {"to": "TImage"},
     "TCustomActionList": {"to": "TActionList"},

@@ -140,6 +140,9 @@ type
     FOnTopLeftChanged: TNotifyEvent;
     FOnColumnMoved, FOnRowMoved: TMovedEvent;
     FOnFixedCellClick: TFixedCellClickEvent;
+    { False while the grid under this one is made or taken apart: a descendant's WndProc asks in between, and as Delphi's
+      the grid answers with zeros }
+    FIsMade: Boolean;
     FAreSizesKnown: Boolean;
     FKnownRowCount: Integer;
     FKnownWidths: TArray<Integer>;
@@ -170,6 +173,8 @@ type
     procedure SetDefaultColWidth(AValue: Integer);
     function GetDefaultRowHeight: Integer;
     procedure SetDefaultRowHeight(AValue: Integer);
+    function GetFixedCols: Integer;
+    procedure SetFixedCols(AValue: Integer);
     procedure SetFixedRows(AValue: Integer);
     function GetColor: TColor;
     procedure SetColor(AValue: TColor);
@@ -317,6 +322,7 @@ type
     { before what follows from them }
     property DefaultColWidth: Integer read GetDefaultColWidth write SetDefaultColWidth default 64;
     property DefaultRowHeight: Integer read GetDefaultRowHeight write SetDefaultRowHeight default 24;
+    property FixedCols: Integer read GetFixedCols write SetFixedCols default 1;
     property FixedRows: Integer read FFixedRows write SetFixedRows default 1;
     { 0: no lines; they are a point wide otherwise }
     property GridLineWidth: Integer read FGridLineWidth write SetGridLineWidth default 1;
@@ -604,6 +610,7 @@ end;
 constructor TDrawGrid.Create(AOwner: TComponent);
 begin
   inherited;
+  FIsMade := True;
   FDefaultDrawing := True;
   FBorderStyle := bsSingle;
   FLastCol := -1;
@@ -618,12 +625,14 @@ begin
   SetOptions([goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRangeSelect]);
   ColCount := 5;
   RowCount := 5;
+  inherited Col := 1;
   LayoutMayHaveChanged;
   FAreSizesKnown := True;
 end;
 
 destructor TDrawGrid.Destroy;
 begin
+  FIsMade := False;
   FDrawn.Free;
   inherited;
 end;
@@ -655,6 +664,8 @@ end;
 
 function TDrawGrid.GetCol: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   Result := inherited Col;
 end;
 
@@ -666,6 +677,8 @@ end;
 
 function TDrawGrid.GetColCount: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   Result := Columns.Count;
 end;
 
@@ -691,6 +704,8 @@ end;
 { a column of no width, or of -1, is one that is not seen; behind the last one Delphi answers with the default }
 function TDrawGrid.GetColWidth(ACol: Integer): Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   if (ACol < 0) or (ACol >= Columns.Count) then
     Exit(DefaultColWidth);
   Result := if Columns[ACol].Visible then Columns[ACol].Width else 0;
@@ -712,6 +727,8 @@ end;
 
 function TDrawGrid.GetDefaultColWidth: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   Result := inherited DefaultColWidth;
 end;
 
@@ -729,6 +746,8 @@ end;
 
 function TDrawGrid.GetDefaultRowHeight: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   Result := inherited DefaultRowHeight;
 end;
 
@@ -740,6 +759,21 @@ begin
   HeaderHeight := AValue;
   if FAreSizesKnown then
     RowHeightsChanged;
+end;
+
+function TDrawGrid.GetFixedCols: Integer;
+begin
+  Result := if FIsMade then inherited FixedCols else 0;
+end;
+
+{ the current cell is the first one that is not fixed, as after Delphi's }
+procedure TDrawGrid.SetFixedCols(AValue: Integer);
+begin
+  if AValue = FixedCols then
+    Exit;
+  inherited FixedCols := AValue;
+  if (AValue >= 0) and (AValue < Columns.Count) then
+    inherited Col := AValue;
 end;
 
 procedure TDrawGrid.SetFixedRows(AValue: Integer);
@@ -787,6 +821,8 @@ end;
 
 function TDrawGrid.GetLeftCol: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   Result := GetColAt(IndicatorOffset + 1);
   for var I := 0 to Columns.Count - 1 do
     if ColLeft(I) >= ScrollLeft then
@@ -838,6 +874,8 @@ end;
 
 function TDrawGrid.GetRow: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   Result := inherited Row + HeaderRows;
 end;
 
@@ -849,6 +887,8 @@ end;
 
 function TDrawGrid.GetRowCount: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   Result := inherited RowCount + HeaderRows;
 end;
 
@@ -859,6 +899,8 @@ end;
 
 function TDrawGrid.GetRowHeight(ARow: Integer): Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   Result := if ARow < HeaderRows then HeaderHeight else ActualRowHeight[ARow - HeaderRows];
 end;
 
@@ -876,6 +918,8 @@ end;
 
 function TDrawGrid.GetSelection: TGridRect;
 begin
+  if not FIsMade then
+    Exit(Default(TGridRect));
   var Range := inherited Selection;
   if Range.Right < Range.Left then
     Range := TGridRange.Cell(inherited Col, inherited Row);
@@ -902,6 +946,8 @@ end;
 
 function TDrawGrid.GetTopRow: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   Result := inherited TopRow + HeaderRows;
 end;
 
@@ -912,6 +958,8 @@ end;
 
 function TDrawGrid.GetVisibleColCount: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   Result := 0;
   var First := LeftCol;
   if First < FixedCols then
@@ -931,6 +979,8 @@ end;
 
 function TDrawGrid.GetVisibleRowCount: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   Result := inherited VisibleRowCount;
   if (Result = 0) and (inherited RowCount > inherited FixedRows) then
     Result := 1;
@@ -938,6 +988,8 @@ end;
 
 function TDrawGrid.CellRect(ACol, ARow: Integer): TRect;
 begin
+  if not FIsMade then
+    Exit(Default(TRect));
   { while the cell is drawn it is the whole of its canvas }
   if Assigned(FDrawn) and (FDrawnCol = ACol) and (FDrawnRow = ARow) then
     Exit(Rect(0, 0, FDrawn.Width, FDrawn.Height));
@@ -952,6 +1004,12 @@ end;
 
 procedure TDrawGrid.MouseToCell(X, Y: Integer; var ACol, ARow: Integer);
 begin
+  if not FIsMade then
+  begin
+    ACol := -1;
+    ARow := -1;
+    Exit;
+  end;
   ACol := GetColAt(X);
   ARow := -1;
   if (HeaderRows > 0) and (Y >= 0) and (Y < FixedRowsTop) then
@@ -972,6 +1030,8 @@ end;
 
 function TDrawGrid.MouseCoord(X, Y: Integer): TGridCoord;
 begin
+  if not FIsMade then
+    Exit(Default(TGridCoord));
   MouseToCell(X, Y, Result.X, Result.Y);
 end;
 
@@ -1287,6 +1347,8 @@ end;
 
 function TDrawGrid.GetGridWidth: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   var Info: TGridDrawInfo;
   CalcDrawInfo(Info);
   Result := Info.Horz.GridBoundary;
@@ -1294,6 +1356,8 @@ end;
 
 function TDrawGrid.GetGridHeight: Integer;
 begin
+  if not FIsMade then
+    Exit(0);
   var Info: TGridDrawInfo;
   CalcDrawInfo(Info);
   Result := Info.Vert.GridBoundary;
@@ -1647,6 +1711,8 @@ end;
 
 function TDrawGrid.IsEditingNow: Boolean;
 begin
+  if not FIsMade then
+    Exit(False);
   Result := IsEditing;
 end;
 
