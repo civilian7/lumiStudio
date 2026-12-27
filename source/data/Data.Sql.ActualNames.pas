@@ -192,6 +192,7 @@ const
         'JOIN <base>sys.columns c ON c.object_id = k.object_id AND c.column_id = k.column_id ' +
         'WHERE i.is_primary_key = 1 AND k.key_ordinal > 0 AND i.object_id = <object> ORDER BY k.key_ordinal';
       Numbered: 'SELECT c.name FROM <base>sys.columns c WHERE c.is_identity = 1 AND c.object_id = <object>'),
+    { ALL_ and not USER_: the seconds of the first question are the server's, which parses its dictionary views once }
     (Dialect: 'oracle';
       Key: 'SELECT cc.COLUMN_NAME FROM ALL_CONSTRAINTS c JOIN ALL_CONS_COLUMNS cc ' +
         'ON cc.OWNER = c.OWNER AND cc.CONSTRAINT_NAME = c.CONSTRAINT_NAME ' +
