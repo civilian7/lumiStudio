@@ -18,6 +18,7 @@ uses
   Data.Sql.Provider,
   Data.Sql.Manager,
   Data.Sql.Connection.Pool,
+  Data.Sql.Odbc.Types,
   Data.Sql.Redact;
 {$ENDREGION}
 
@@ -305,12 +306,39 @@ begin
 end;
 {$ENDREGION}
 
+{ which addresses open SQL Server without encryption and so are warned about }
+procedure CheckUnencrypted;
+
+  procedure CheckAddress(const AOptions: string; AExpected: Boolean);
+  begin
+    var Params: TOdbcConnectionParams;
+    var Parsed := ParseOdbcURI('mssql://user:secret@host:1433/base' + AOptions, Params);
+    Check(Parsed and (OpensSqlServerUnencrypted(Params) = AExpected), 'unencrypted: ' + AOptions);
+  end;
+
+begin
+  CheckAddress('', True);
+  CheckAddress('?trusted_connection=yes', True);
+  CheckAddress('?driver=ODBC+Driver+17+for+SQL+Server', True);
+  CheckAddress('?driver=SQL+Server', True);
+  CheckAddress('?driver=ODBC+Driver+18+for+SQL+Server', False);
+  CheckAddress('?driver=MySQL+ODBC+8.0+Unicode+Driver', False);
+  CheckAddress('?dsn=Accounts', False);
+  CheckAddress('?encrypt=yes', False);
+  CheckAddress('?encrypt=no', False);
+  CheckAddress('?trustservercertificate=yes', False);
+
+  { the data source name stays when a password is put in }
+  Check(InsertPasswordToOdbcURI('odbc://user@host:1433/base?dsn=Accounts', 'x').Contains('dsn=Accounts'), 'the DSN is kept');
+end;
+
 begin
   try
     Verbose := GetEnvironmentVariable('LUMI_TEST_VERBOSE') <> '';
     var WithTds := GetEnvironmentVariable('LUMI_TEST_TDS') <> '';
 
     CheckFunction;
+    CheckUnencrypted;
     CheckSqlite;
     CheckInitSql;
     CheckServerDriver('postgresql', TDialects.PostgreSQL, 'postgresql', dbPostgreSQL, True);
