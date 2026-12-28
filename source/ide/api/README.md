@@ -499,14 +499,14 @@ Arguments: `name: type`, `?` when optional.
 |---|---|---|---|
 | `options.addPage` | Add a page to Tools > Options: a box per field, each a setting of the section named id | id: string, title: string?, fields: array |  |
 | `options.export` | Export Settings: the options (without this machine's window place and packages), the user's code templates and tools in one file. Result {file, parts} | file: string? |  |
-| `options.fileAssociations` | Explorer's file types lumiStudio can open (Tools > Options > IDE Environment): each extension, its type name and whether Explorer opens it in this lumiStudio |  | associations: array? |
+| `options.fileAssociations` | Explorer's file types lumiStudio can open (Tools > Options > IDE Environment): each extension, its type name and whether Explorer opens it in this lumiStudio (state: this, overridden - registered, but another app opens it or Windows asks which - or none; opensWith: the program that opens it) |  | associations: array? |
 | `options.get` | An option (its own type) | key: string |  |
 | `options.import` | Import Settings: a file written by options.export - its options over these (this machine's kept) and put on at once, the templates and tools written. Result {file, parts} | file: string? |  |
 | `options.list` | The IDE's options (Tools > Options), by key |  | options: object? |
 | `options.pages` | Tools > Options pages, the IDE's then the plugins' |  | pages: array? |
 | `options.removePage` | Remove a page from Tools > Options | id: string |  |
 | `options.set` | Set an option (kept, put on the IDE) | key: string, value: string |  |
-| `options.setFileAssociation` | Explorer opens a file type in this lumiStudio (open true) or no longer (false): the current user's registry. Result {extension, registered} | extension: string, open: boolean | extension: string?, registered: boolean? |
+| `options.setFileAssociation` | Explorer opens a file type in this lumiStudio (open true) or no longer (false): the current user's registry. An app the user chose in Explorer's Open with stays: state is then overridden. Result {extension, registered, state, opensWith} | extension: string, open: boolean | extension: string?, registered: boolean?, state: string?, opensWith: string? |
 | `options.setSetting` | Set a plugin's setting (kept with the options) | section: string, key: string, value: string |  |
 | `options.setting` | A plugin's setting ('' none) | section: string, key: string |  |
 

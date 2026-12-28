@@ -699,9 +699,9 @@ type
     procedure Export(const AFile: WideString); safecall;
     { options.import: Import Settings: a file written by options.export - its options over these (this machine's kept) and put on at once, the templates and tools written. Result (file, parts) }
     procedure Import(const AFile: WideString); safecall;
-    { options.fileAssociations: Explorer's file types lumiStudio can open (Tools > Options > IDE Environment): each extension, its type name and whether Explorer opens it in this lumiStudio }
+    { options.fileAssociations: Explorer's file types lumiStudio can open (Tools > Options > IDE Environment): each extension, its type name and whether Explorer opens it in this lumiStudio (state: this, overridden - registered, but another app opens it or Windows asks which - or none; opensWith: the program that opens it) }
     function FileAssociations: WideString; safecall;
-    { options.setFileAssociation: Explorer opens a file type in this lumiStudio (open true) or no longer (false): the current user's registry. Result (extension, registered) }
+    { options.setFileAssociation: Explorer opens a file type in this lumiStudio (open true) or no longer (false): the current user's registry. An app the user chose in Explorer's Open with stays: state is then overridden. Result (extension, registered, state, opensWith) }
     function SetFileAssociation(const AExtension: WideString; AOpen: WordBool): WideString; safecall;
   end;
 

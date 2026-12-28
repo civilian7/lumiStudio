@@ -289,6 +289,7 @@ resourcestring
   SOptionsDeselectAll = '모두 선택 해제(&L)';
   SAssocColumnName = '이름';
   SAssocColumnDescription = '설명';
+  SAssocOverridden = '%s 파일은 lumiStudio로 열리지 않습니다. 바꾸려면 탐색기에서 파일을 오른쪽 클릭하고 연결 프로그램 > 다른 앱 선택을 고르십시오.';
   SOptionsSectionOptions = '옵션';
   SOptionsInspectorSearch = '필터 상자 보이기(&F)';
   SOptionsInspectorBold = '기본값이 아닌 값 굵게(&O)';
@@ -1293,7 +1294,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1257] of TResStringItem = (
+  IdeStringItems: array[0..1258] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1473,6 +1474,7 @@ const
     (Res: @SOptionsDeselectAll; Name: 'SOptionsDeselectAll'),
     (Res: @SAssocColumnName; Name: 'SAssocColumnName'),
     (Res: @SAssocColumnDescription; Name: 'SAssocColumnDescription'),
+    (Res: @SAssocOverridden; Name: 'SAssocOverridden'),
     (Res: @SOptionsSectionOptions; Name: 'SOptionsSectionOptions'),
     (Res: @SOptionsInspectorSearch; Name: 'SOptionsInspectorSearch'),
     (Res: @SOptionsInspectorBold; Name: 'SOptionsInspectorBold'),

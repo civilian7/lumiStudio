@@ -1,0 +1,16 @@
+﻿program FileAssocTest;
+
+{ System.FileAssoc's file types: registered, taken over by another app, removed again - file types of the test's own (a
+  random name), the current user's registry. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  FileAssocTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
