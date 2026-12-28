@@ -45,6 +45,12 @@ Value lists (`TValueListEditor`) are fixed too. Esc while editing a value cancel
 
 "Create a desktop shortcut" is now selected from the start. Clear it if you do not want one. An update from 0.4.0 keeps the choice you made then.
 
+### Pasting several rows into a data grid
+
+Several rows copied from Excel can be pasted over the existing rows of a `TDBGrid` or `TDBBandGrid`. You first see how many rows will be saved and which cells cannot take their value. If you answer Yes, the rows are saved in one transaction, and if one fails, all are taken back. Data that cannot be taken back, such as a REST dataset, does not take several rows, and the message says why.
+
+`PasteFromClipboard` called from code shows no question. It saves several rows only when `OnConfirmSaveRows` allows it. Without a handler nothing is changed and `EGridRowsNotSaved` is raised.
+
 ### Delphi's grid and scroll bar events
 
 `TDBGrid` has Delphi's `OnCellClick`, `OnTitleClick` and `OnDrawColumnCell`, with `DefaultDrawColumnCell` and `DefaultDrawing`. `TScrollBar` has `OnScroll`. Handlers written for Delphi work unchanged.

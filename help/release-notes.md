@@ -45,6 +45,12 @@ DSN으로 접속하거나 다른 데이터베이스의 ODBC 드라이버를 쓰�
 
 설치할 때 "바탕 화면에 바로 가기 만들기"가 처음부터 선택되어 있습니다. 필요 없으면 끄십시오. 0.4.0에서 업데이트하면 그때 고른 대로 합니다.
 
+### 데이터 그리드에 여러 행을 붙여넣습니다
+
+엑셀에서 복사한 여러 행을 `TDBGrid`와 `TDBBandGrid`의 기존 행 위에 붙여넣을 수 있습니다. 저장할 행 수와 들어가지 못할 셀을 먼저 보여 주고, "예"를 누르면 트랜잭션 하나로 저장합니다. 한 행이라도 실패하면 모두 되돌립니다. REST 데이터처럼 되돌릴 수 없는 자료에는 여러 행을 넣지 않고 까닭을 알립니다.
+
+코드에서 부른 `PasteFromClipboard`는 묻는 창을 띄우지 않습니다. 여러 행을 저장하려면 `OnConfirmSaveRows`에서 허락해야 하고, 처리기가 없으면 아무것도 바꾸지 않은 채 `EGridRowsNotSaved` 예외가 납니다.
+
 ### 델파이의 그리드와 스크롤 막대 이벤트를 그대로 씁니다
 
 `TDBGrid`에 델파이와 같은 `OnCellClick`, `OnTitleClick`, `OnDrawColumnCell`이 있고, `DefaultDrawColumnCell`과 `DefaultDrawing`도 쓸 수 있습니다. `TScrollBar`에는 `OnScroll`이 생겼습니다. 델파이에서 쓰던 처리기를 고치지 않고 연결할 수 있습니다.

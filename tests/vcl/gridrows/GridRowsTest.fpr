@@ -1,0 +1,16 @@
+﻿program GridRowsTest;
+
+{ Several records changed at once in a data grid: all of them are saved or none is. SQLite and data sets in memory, no server. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  RowBatchTests,
+  GridRowsTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

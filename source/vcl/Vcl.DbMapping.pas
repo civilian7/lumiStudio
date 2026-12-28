@@ -51,10 +51,20 @@ procedure AddFieldLimits(AField: TField; var AContext: TInplaceEditContext);
 procedure AssignBindingFromText(const ABinding: IFieldBinding; AColumnType: TColumnType;
   const AText: string; const AFormat: TFormatSettings);
 
+/// <summary>
+///   <see cref="AssignBindingFromText"/> 로 이 필드에 쓰기 전에, 쓰지 않고 알 수 있는 잘못: 글자 수, 형식, 범위, 비울 수 없는 필드.
+/// </summary>
+/// <remarks>필드의 <c>OnValidate</c> 와 데이터베이스의 제약은 여기서 알 수 없다. 저장할 때 드러난다.</remarks>
+/// <returns>받을 수 없는 까닭. 잘못이 없으면 빈 글.</returns>
+function FieldTextError(AField: TField; AColumnType: TColumnType; const AText: string; const AFormat: TFormatSettings): string;
+
 implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
+  Vcl.DataSetBinding,
+  Vcl.Edit,
   Vcl.DbNumberEdit;
 {$ENDREGION}
 
@@ -210,6 +220,98 @@ begin
     begin
       ABinding.SetText(AText);
     end;
+  end;
+end;
+
+{ 정수 필드가 담는 범위. 필드에 정한 범위는 FieldRange 가 준다 }
+function StoredRange(AField: TField; out AMin, AMax: Int64): Boolean;
+
+  procedure Take(AFrom, ATo: Int64);
+  begin
+    AMin := AFrom;
+    AMax := ATo;
+  end;
+
+begin
+  Take(0, 0);
+  Result := True;
+  case AField.DataType of
+    ftShortint:
+      Take(Low(ShortInt), High(ShortInt));
+    ftByte:
+      Take(Low(Byte), High(Byte));
+    ftSmallint:
+      Take(Low(SmallInt), High(SmallInt));
+    ftWord:
+      Take(Low(Word), High(Word));
+    ftInteger:
+      Take(Low(Integer), High(Integer));
+    ftLongWord:
+      Take(Low(Cardinal), High(Cardinal));
+  else
+    Result := False;
+  end;
+end;
+
+function FieldTextError(AField: TField; AColumnType: TColumnType; const AText: string; const AFormat: TFormatSettings): string;
+begin
+  Result := '';
+
+  { 미체크는 거짓이다. 앱이 글을 풀어 쓰는 필드의 규칙은 앱만 안다 }
+  if (AColumnType = ctBoolean) or Assigned(AField.OnSetText) then
+  begin
+    Exit;
+  end;
+
+  if AText = '' then
+  begin
+    Exit(if AField.Required then SLangDef('input.required', '필수 입력 항목입니다.') else '');
+  end;
+
+  if AColumnType = ctDate then
+  begin
+    var LDate: TDateTime;
+    Exit(if TryIsoDateTime(AText, LDate) or TryStrToDateTime(AText, LDate, AFormat) then ''
+      else SLangDef('input.date', '날짜가 맞지 않습니다. 다시 입력하십시오.'));
+  end;
+
+  if AColumnType <> ctNumber then
+  begin
+    { 필드보다 긴 글은 잘려 보이고, 그 잘린 글을 고쳐 저장하면 잘린 값이 남는다 }
+    var LTooLong := ((AField is TStringField) or (AField is TWideStringField)) and (AField.Size > 0) and
+      (Length(AText) > AField.Size);
+
+    Exit(if LTooLong then Format(SLangDef('input.maxlength', '%d자 이하로 입력하십시오.'), [AField.Size]) else '');
+  end;
+
+  var LNumber: TDecimal;
+  var LWhole: Int64;
+  var LReal: Double;
+  if FieldTypeToDataType(AField.DataType) = dtInteger then
+  begin
+    if not TryStrToInt64(Trim(AText), LWhole) then
+    begin
+      Exit(SLangDef('input.whole', '정수로 입력하십시오.'));
+    end;
+
+    LNumber := LWhole;
+    var LLow, LHigh: Int64;
+    if StoredRange(AField, LLow, LHigh) and ((LWhole < LLow) or (LWhole > LHigh)) then
+    begin
+      Exit(OutsideRange(IntToStr(LLow), IntToStr(LHigh)));
+    end;
+  end
+  else
+  if not TDecimal.TryParse(AText, LNumber, AFormat) then
+  begin
+    { 자릿수가 십진수를 넘는 실수 }
+    Exit(if TryStrToFloat(AText, LReal, AFormat) then '' else SLangDef('input.pattern', '형식이 맞지 않습니다.'));
+  end;
+
+  var LMin, LMax: TDecimal;
+  if FieldRange(AField, LMin, LMax) and ((LNumber < LMin) or (LNumber > LMax)) then
+  begin
+    Result := OutsideRange(LMin.ToString, LMax.ToString);
   end;
 end;
 
