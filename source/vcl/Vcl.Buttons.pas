@@ -3470,6 +3470,11 @@ procedure TSegmentedButton.MouseDown(AButton: TMouseButton; AShift: TShiftState;
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if (AButton = mbLeft) and (FItems.Count > 0) then
   begin
     for var I := 0 to FItems.Count - 1 do
@@ -3489,6 +3494,11 @@ var
   LNewHover: Integer;
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   LNewHover := -1;
   for var I := 0 to FItems.Count - 1 do
@@ -3659,6 +3669,11 @@ end;
 procedure TSegmentedButton.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if not Enabled or (FItems.Count = 0) then
   begin

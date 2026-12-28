@@ -1303,21 +1303,27 @@ begin
   F := TForm(GetWindowLongPtrW(AWnd, GWLP_USERDATA));
   if Assigned(F) then
   begin
+    { a form freed by its own button: its memory stays until the message is done }
+    F.HoldForEvent;
     try
-      { a composition starts: sent, not posted, and without a key down when it comes from the touch keyboard or by voice }
-      if (AMsg = WM_IME_STARTCOMPOSITION) and Assigned(UserInputHook) then
-        UserInputHook(AWnd);
-      { Application.HookMainWindow: the main form's messages go to the hooks first }
-      if Assigned(Application) and (F = Application.FMainForm) and (Length(Application.FWindowHooks) > 0) and
-        Application.CallWindowHooks(AMsg, AWParam, ALParam, Result) then
-        Exit;
-      Result := F.WndProc(AMsg, AWParam, ALParam, Handled);
-    except
-      on E: Exception do
-      begin
-        if Assigned(Application) then Application.HandleException(E);
-        Handled := False;
+      try
+        { a composition starts: sent, not posted, and without a key down when it comes from the touch keyboard or by voice }
+        if (AMsg = WM_IME_STARTCOMPOSITION) and Assigned(UserInputHook) then
+          UserInputHook(AWnd);
+        { Application.HookMainWindow: the main form's messages go to the hooks first }
+        if Assigned(Application) and (F = Application.FMainForm) and (Length(Application.FWindowHooks) > 0) and
+          Application.CallWindowHooks(AMsg, AWParam, ALParam, Result) then
+          Exit;
+        Result := F.WndProc(AMsg, AWParam, ALParam, Handled);
+      except
+        on E: Exception do
+        begin
+          if Assigned(Application) then Application.HandleException(E);
+          Handled := False;
+        end;
       end;
+    finally
+      F.EventDone;
     end;
     if Handled then
       Exit;

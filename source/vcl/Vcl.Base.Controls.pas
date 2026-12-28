@@ -205,8 +205,8 @@ type
     { on a window's overlay layer: the mouse goes to it (TWinControl.AddOverlay) }
     FOverlayHitTest: Boolean;
     FKeepsPlace: Boolean;
-    { how many focus events of this control are running, and whether it was freed in one of them }
-    FFocusEvents: Integer;
+    { how many events of this control are running, and whether it was freed in one of them }
+    FEvents: Integer;
     FFreedInEvent: Boolean;
     FContentScroll: TContentScroll;
     FLeft, FTop, FWidth, FHeight: Single;
@@ -232,7 +232,6 @@ type
     FTransitionKnown: Boolean;
     FTransitionFrom, FTransitionTo: TStyle;
     FTransitionStart: QWord;
-    procedure FocusEventDone;
     function CascadedStyle(const APart: string): TStyle;
     { AStyle's colors as the transition shows them at ANow; True while it runs }
     function BlendTransition(var AStyle: TStyle; ANow: QWord): Boolean;
@@ -453,9 +452,14 @@ type
     property AutomationProvider: IInterface read FAutomationProvider write FAutomationProvider;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    { freed by its own OnExit or OnEnter: the memory stays until the event returns, what overrides DoExit goes on with
-      this control after inherited }
+    { freed by its own event (OnClick, OnKeyDown, OnExit...): the memory stays until the event returns, what overrides
+      MouseUp or DoExit goes on with this control after inherited }
     procedure FreeInstance; override;
+    { around an event of this control; EventDone comes last: the memory of a control freed in it goes there }
+    procedure HoldForEvent;
+    procedure EventDone;
+    { destroyed in the event that is running: nothing more is to be done with it }
+    property FreedInEvent: Boolean read FFreedInEvent;
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Single); virtual;
     { the control whose place this one's Left and Top are for its user: itself - or, for a form that lives in a
       frame inside another window (an MDI child), that frame }
@@ -1078,17 +1082,21 @@ end;
 
 procedure TControl.FreeInstance;
 begin
-  if FFocusEvents > 0 then
+  if FEvents > 0 then
     FFreedInEvent := True
   else
     inherited FreeInstance;
 end;
 
-{ last in the event: the memory of a control freed in it goes here }
-procedure TControl.FocusEventDone;
+procedure TControl.HoldForEvent;
 begin
-  Dec(FFocusEvents);
-  if FFreedInEvent and (FFocusEvents = 0) then
+  Inc(FEvents);
+end;
+
+procedure TControl.EventDone;
+begin
+  Dec(FEvents);
+  if FFreedInEvent and (FEvents = 0) then
     FreeInstance;
 end;
 
@@ -1848,7 +1856,7 @@ function TControl.FocusWithoutTabStop: Boolean; begin Result := False; end;
 
 procedure TControl.EnteredMoved(AEntered: Boolean);
 begin
-  Inc(FFocusEvents);
+  HoldForEvent;
   try
     EnteredChanged(AEntered);
     if FFreedInEvent then
@@ -1858,13 +1866,13 @@ begin
     else if not AEntered and Assigned(FOnExit) then
       FOnExit(Self);
   finally
-    FocusEventDone;
+    EventDone;
   end;
 end;
 
 procedure TControl.FocusMoved(AFocused: Boolean);
 begin
-  Inc(FFocusEvents);
+  HoldForEvent;
   try
     FocusChanged(AFocused);
     if FFreedInEvent then
@@ -1874,7 +1882,7 @@ begin
     else if not AFocused and Assigned(FOnExit) then
       FOnExit(Self);
   finally
-    FocusEventDone;
+    EventDone;
   end;
 end;
 
@@ -4253,6 +4261,40 @@ function TWinControl.WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; o
     LY := Y - OY;
   end;
 
+  { leaving may free it (a popup that closes) }
+  procedure MouseLeft(AControl: TControl);
+  begin
+    AControl.HoldForEvent;
+    try
+      AControl.MouseLeave;
+      if not AControl.FFreedInEvent then
+        AControl.Changed;   { :hover }
+      if not AControl.FFreedInEvent and Assigned(AControl.FOnMouseLeave) then
+        AControl.FOnMouseLeave(AControl);
+    finally
+      AControl.EventDone;
+    end;
+  end;
+
+  procedure KeyCame;
+  begin
+    { the control the key goes to; there is none in a window without the focus }
+    var Receiver := KeyReceiver;
+    if Assigned(Receiver) then
+      Receiver.HoldForEvent;
+    try
+      case AMsg of
+        WM_KEYDOWN: KeyDownCame(Word(AWParam), ALParam);
+        WM_KEYUP: KeyUpCame(Word(AWParam), ALParam);
+        WM_CHAR: CharacterCame(Word(AWParam), ALParam);
+        else AHandled := SystemKeyCame(AMsg, Word(AWParam), ALParam);
+      end;
+    finally
+      if Assigned(Receiver) then
+        Receiver.EventDone;
+    end;
+  end;
+
 var
   C: TControl;
   LX, LY: Single;
@@ -4378,8 +4420,12 @@ begin
           end;
           { a handler may free the control it is called for (an editor that closes itself): then no more of it }
           FInputTarget := C;
+          C.HoldForEvent;
           try
             if (Button = mbLeft) and C.FocusOnClick and C.FTabStop and C.CanFocus then C.SetFocus;
+            { the field that lost the focus may have freed it }
+            if C.FFreedInEvent then
+              Exit;
             FCapture := C;
             SetCapture(FHandle);
             if Assigned(C.FOnMouseDown) then
@@ -4388,6 +4434,7 @@ begin
               C.MouseButtonDown(Button, LX, LY, MouseShift);
           finally
             FInputTarget := nil;
+            C.EventDone;
           end;
         end;
       end;
@@ -4405,6 +4452,7 @@ begin
         if C.FEnabled then
         begin
           FInputTarget := C;
+          C.HoldForEvent;
           try
             if Assigned(C.FOnMouseUp) then
               C.FOnMouseUp(C, Button, MouseShift, LX, LY);
@@ -4412,6 +4460,7 @@ begin
               C.MouseButtonUp(Button, LX, LY, MouseShift);
           finally
             FInputTarget := nil;
+            C.EventDone;
           end;
         end;
         { WM_CONTEXTMENU follows a right button up from DefWindowProc }
@@ -4431,6 +4480,7 @@ begin
         if C.FEnabled then
         begin
           FInputTarget := C;
+          C.HoldForEvent;
           try
             if C.FocusOnClick and C.FTabStop and C.CanFocus then C.SetFocus;
             if FInputTarget = C then
@@ -4439,6 +4489,7 @@ begin
               C.FOnDblClick(C);
           finally
             FInputTarget := nil;
+            C.EventDone;
           end;
         end;
       end;
@@ -4457,26 +4508,29 @@ begin
           FTrackingLeave := TrackMouseEvent(Track);
         end;
         C := Target(MouseX, MouseY, LX, LY);
-        if C <> FHover then
-        begin
-          if Assigned(FHover) then
+        { each step only while the control is still there: a handler may free it }
+        C.HoldForEvent;
+        try
+          if C <> FHover then
           begin
-            { each step only while it is still there: leaving may free it (a popup that closes) }
-            FHover.MouseLeave;
             if Assigned(FHover) then
-              FHover.Changed;   { :hover }
-            if Assigned(FHover) and Assigned(FHover.FOnMouseLeave) then
-              FHover.FOnMouseLeave(FHover);
+              MouseLeft(FHover);
+            if C.FFreedInEvent then
+              Exit;
+            FHover := C;
+            C.MouseEnter;
+            if not C.FFreedInEvent then
+              C.Changed;
+            if not C.FFreedInEvent and Assigned(C.FOnMouseEnter) then
+              C.FOnMouseEnter(C);
           end;
-          FHover := C;
-          C.MouseEnter;
-          C.Changed;
-          if Assigned(C.FOnMouseEnter) then
-            C.FOnMouseEnter(C);
+          if not C.FFreedInEvent and Assigned(C.FOnMouseMove) then
+            C.FOnMouseMove(C, MouseShift, LX, LY);
+          if not C.FFreedInEvent then
+            C.MouseMove(LX, LY, MouseShift);
+        finally
+          C.EventDone;
         end;
-        if Assigned(C.FOnMouseMove) then
-          C.FOnMouseMove(C, MouseShift, LX, LY);
-        C.MouseMove(LX, LY, MouseShift);
       end;
     WM_MOUSELEAVE:
       begin
@@ -4485,10 +4539,7 @@ begin
         begin
           var LeftOne := FHover;
           FHover := nil;
-          LeftOne.MouseLeave;
-          LeftOne.Changed;
-          if Assigned(LeftOne.FOnMouseLeave) then
-            LeftOne.FOnMouseLeave(LeftOne);
+          MouseLeft(LeftOne);
         end;
       end;
     WM_SETCURSOR:
@@ -4529,16 +4580,24 @@ begin
         var Done := False;
         while Assigned(C) and not Done do
         begin
-          if Assigned(C.FOnContextPopup) then
-            C.FOnContextPopup(C, if FromKeyboard then Point(-1, -1) else Point(Round(LX), Round(LY)), Done);
-          if not Done then
-            C.ContextPopup(LX, LY, Done);
-          if not Done and not FromKeyboard and Assigned(C.Parent) then
-          begin
-            LX += C.Left;
-            LY += C.Top;
+          var Asked := C;
+          Asked.HoldForEvent;
+          try
+            if Assigned(C.FOnContextPopup) then
+              C.FOnContextPopup(C, if FromKeyboard then Point(-1, -1) else Point(Round(LX), Round(LY)), Done);
+            if not Done and not C.FFreedInEvent then
+              C.ContextPopup(LX, LY, Done);
+            { a menu item may have taken it away }
+            Done := Done or C.FFreedInEvent;
+            if not Done and not FromKeyboard and Assigned(C.Parent) then
+            begin
+              LX += C.Left;
+              LY += C.Top;
+            end;
+            C := C.Parent;
+          finally
+            Asked.EventDone;
           end;
-          C := C.Parent;
         end;
         AHandled := Done;
       end;    WM_MOUSEWHEEL:
@@ -4552,12 +4611,13 @@ begin
           Wheeled := nil;
         if Assigned(Wheeled) then
         try
+          Wheeled.HoldForEvent;
           WheelDispatching := True;
           WheelUnused := False;
           var WheelDone := False;
           if Assigned(Wheeled.FOnMouseWheel) then
             Wheeled.FOnMouseWheel(Wheeled, SmallInt(HiWord(AWParam)), WheelDone);
-          if not WheelDone then
+          if not WheelDone and not Wheeled.FFreedInEvent then
             Wheeled.WheelTurned(SmallInt(HiWord(AWParam)), LoWord(AWParam));
           { what is around it and scrolls: a form, or a scroll box around a control that does not pass the wheel on }
           var Around: TControl := nil;
@@ -4572,6 +4632,7 @@ begin
           end;
         finally
           WheelDispatching := False;
+          Wheeled.EventDone;
         end;
       end;
     WM_KEYDOWN:
@@ -4579,17 +4640,13 @@ begin
       var RepeatedBefore := GKeyRepeated;
       GKeyRepeated := ALParam and (1 shl 30) <> 0;
       try
-        KeyDownCame(Word(AWParam), ALParam);
+        KeyCame;
       finally
         GKeyRepeated := RepeatedBefore;
       end;
     end;
-    WM_SYSKEYDOWN, WM_SYSKEYUP:
-      AHandled := SystemKeyCame(AMsg, Word(AWParam), ALParam);
-    WM_KEYUP:
-      KeyUpCame(Word(AWParam), ALParam);
-    WM_CHAR:
-      CharacterCame(Word(AWParam), ALParam);
+    WM_SYSKEYDOWN, WM_SYSKEYUP, WM_KEYUP, WM_CHAR:
+      KeyCame;
     WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION:
       { the focused control without a window of its own composes in place (SC's edits, the code editor):
         else Windows' composition window at the window's corner. Not WM_IME_CHAR: a control that composes

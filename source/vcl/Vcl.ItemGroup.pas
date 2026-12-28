@@ -926,6 +926,11 @@ begin
 
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if AButton <> mbLeft then
   begin
     Exit;
@@ -954,6 +959,11 @@ begin
   end;
 
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   LIdx := IndexAt(AX, AY);
 

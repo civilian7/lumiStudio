@@ -2443,6 +2443,11 @@ procedure TCustomVerticalGrid.DblClick;
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { 주의: 값 칸을 눌렀을 때만 편집을 연다. 범주 줄·레코드 머리글·스크롤바를 빠르게 두 번 눌러도 두 번 누르기가
     온다 — 자리를 보지 않으면 누른 곳과 무관한 현재 칸의 편집기가 떴다가 확정된다. }
   if FClickedCell then
@@ -2540,6 +2545,11 @@ begin
   var LHadFocus := Focused;
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if (Key = 0) or (LHadFocus and not Focused) then
   begin
     Exit;
@@ -2616,6 +2626,11 @@ procedure TCustomVerticalGrid.MouseDown(AButton: TMouseButton; AShift: TShiftSta
   AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   FClickedCell := False;
 

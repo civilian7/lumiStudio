@@ -1887,6 +1887,11 @@ begin
   FRefusedNow := False;
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { Alt+F4 는 폼을 닫는 키다. 치던 숫자가 날짜가 되지 않아도 }
   if (Key = VK_F4) and (ssAlt in Shift) then
   begin
@@ -2085,6 +2090,11 @@ procedure TDateTimePicker.KeyPress(var Key: Char);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if not CanEditFields then
   begin
     Exit;
@@ -2238,6 +2248,11 @@ procedure TDateTimePicker.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   SetHotPart(ButtonPartAt(AX, AY));
 end;
 
@@ -2294,6 +2309,11 @@ end;
 procedure TDateTimePicker.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if AButton <> mbLeft then
   begin

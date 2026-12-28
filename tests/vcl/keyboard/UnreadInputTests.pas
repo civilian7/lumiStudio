@@ -1895,7 +1895,7 @@ begin
   Application.FinishBeforeCommands := True;
   FRefuses := False;
   FData.Cancel;
-  Form.Free;
+  FreeAndNil(Form);
   FreeAndNil(FSource);
   FreeAndNil(FData);
   SetUp;
