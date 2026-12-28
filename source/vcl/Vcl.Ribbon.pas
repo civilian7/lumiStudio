@@ -4727,9 +4727,9 @@ begin
     Exit;
   end;
 
-  { Alt+↓ / F4 — 펼칠 수 있는 아이템을 명시적으로 연다(콤보 관례). }
+  { Alt+↓ / F4 — 펼칠 수 있는 아이템을 명시적으로 연다(콤보 관례). Alt+F4 는 창의 것이다. }
   if Assigned(FKeyItem) and
-     (((AKey = VK_DOWN) and (ssAlt in AShift)) or (AKey = VK_F4)) then
+     (((AKey = VK_DOWN) and (ssAlt in AShift)) or ((AKey = VK_F4) and not (ssAlt in AShift))) then
   begin
     if FKeyItem.Kind in [rikDropdown, rikSplit, rikGallery] then
     begin
