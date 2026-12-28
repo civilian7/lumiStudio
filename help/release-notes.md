@@ -79,6 +79,14 @@ COM 인터페이스 몇 개의 매개변수가 델파이와 같아졌습니다. 
 
 `OleCreatePropertyFrame`은 주소를 받는 델파이 꼴을 더했고, 전에 쓰던 꼴도 그대로 됩니다.
 
+### 설정에 넣은 목록이 저장됩니다
+
+`Application.SaveSettings`로 저장하는 객체에 `TCollection`이나 `TStrings` 속성이 있으면 말없이 빠져서, 프로그램을 다시 켜면 목록이 비어 있었습니다. 이제 JSON 배열로 저장하고 읽습니다. `Application.Config`와 `ObjectToJson`도 같습니다. 목록 항목 안의 `[Secret]` 속성은 저장하지 않으니, 비밀번호는 설정 객체의 속성으로 두십시오.
+
+### 체크박스의 초점 표시가 글자 길이에 맞습니다
+
+`TCheckBox`와 `TRadioButton`의 점선 초점 표시가 컨트롤 폭 전체가 아니라 글자가 끝나는 곳까지만 그려집니다.
+
 ### 창을 쓴 DLL을 내릴 때 멈추지 않습니다
 
 lumi로 만든 DLL이 창을 한 번이라도 만들었으면, 다른 프로그램이 그 DLL을 `FreeLibrary`로 내릴 때 프로그램이 멈췄습니다. 이제 정상으로 내려갑니다.

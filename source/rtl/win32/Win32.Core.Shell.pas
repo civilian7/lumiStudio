@@ -25578,12 +25578,12 @@ type
   IBindStatusCallback = interface(IUnknown)
     ['{79EAC9C1-BAF9-11CE-8C82-00AA004BA90B}']
     function OnStartBinding(dwReserved: Cardinal; pib: IBinding): HRESULT; stdcall; overload;
-    function GetPriority(out pnPriority: Integer): HRESULT; stdcall; overload;
+    function GetPriority(out pnPriority): HRESULT; stdcall; overload;
     function OnLowResource(reserved: Cardinal): HRESULT; stdcall; overload;
     function OnProgress(ulProgress: Cardinal; ulProgressMax: Cardinal; ulStatusCode: Cardinal; szStatusText: PWSTR): HRESULT; stdcall; overload;
     function OnStopBinding(aHresult: HRESULT; szError: PWSTR): HRESULT; stdcall; overload;
     function GetBindInfo(out grfBINDF: Cardinal; var pbindinfo: BINDINFO): HRESULT; stdcall; overload;
-    function OnDataAvailable(grfBSCF: Cardinal; dwSize: Cardinal; constref pformatetc: FORMATETC; constref pstgmed: STGMEDIUM): HRESULT; stdcall; overload;
+    function OnDataAvailable(grfBSCF: Cardinal; dwSize: Cardinal; pformatetc: PFORMATETC; pstgmed: PSTGMEDIUM): HRESULT; stdcall; overload;
     function OnObjectAvailable(constref riid: TGUID; punk: IUnknown): HRESULT; stdcall; overload;
   end;
   IBindStatusCallbackEx = interface(IBindStatusCallback)

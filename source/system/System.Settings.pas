@@ -14,7 +14,10 @@ unit System.Settings;
   the executable, a folder of their own ...), while the application runs.
 
   Settings: any object. Its published properties are read and written by
-  RTTI, nested objects are groups, attributes say the rest:
+  RTTI, nested objects are groups, a TCollection and a TStrings are one value
+  (a JSON array: a later layer's replaces the whole list), attributes say the
+  rest. [Secret] is for texts; a [Secret] property of a collection's item is
+  not saved anywhere:
 
     [Persistent('settings', 2)]          file settings.json, version 2
     TAppSettings = class(TPersistent)
@@ -560,7 +563,18 @@ type
   other components }
 function IsGroup(AObject: TObject): Boolean;
 begin
-  Result := (AObject is TPersistent) and not (AObject is TComponent);
+  Result := (AObject is TPersistent) and not (AObject is TComponent) and not (AObject is TCollection) and
+    not (AObject is TStrings);
+end;
+
+{ published lists: one value, a JSON array. They have no published properties to go into, and the property needs no
+  setter - the list is filled }
+function IsList(AOwner: TObject; const AEntry: TJsonPropertyInfo): Boolean;
+begin
+  if (AEntry.Info^.PropType^.Kind <> tkClass) or (AEntry.Info^.GetProc = nil) or AEntry.Secret then
+    Exit(False);
+  var Value := GetObjectProp(AOwner, AEntry.Info);
+  Result := (Value is TCollection) or (Value is TStrings);
 end;
 
 { every setting and secret of AObject, groups included, with its dotted path (the properties and their keys are
@@ -576,7 +590,9 @@ begin
     begin
       var Group := GetObjectProp(AObject, Entry.Info);
       if IsGroup(Group) then
-        VisitProps(Group, PropPath + '.', AVisit);
+        VisitProps(Group, PropPath + '.', AVisit)
+      else if IsList(AObject, Entry) then
+        AVisit(AObject, Entry.Info, PropPath, prSetting);
     end
     else if (Entry.Info^.GetProc <> nil) and (Entry.Info^.SetProc <> nil) then
       AVisit(AObject, Entry.Info, PropPath, if Entry.Secret then prSecret else prSetting);
@@ -587,7 +603,9 @@ end;
 function PropToJson(AObject: TObject; AProp: PPropInfo): string;
 begin
   var Holder := autofree TJsonObject.Create;
-  Result := if TObjectJson.SaveProperty(AObject, AProp, Holder, 'v') then MemberJson(Holder, 'v') else '';
+  { a list's items may have [Secret] properties: those do not go into the file }
+  var Options: TObjectJsonOptions := if AProp^.PropType^.Kind = tkClass then [] else [ojIncludeSecrets];
+  Result := if TObjectJson.SaveProperty(AObject, AProp, Holder, 'v', Options) then MemberJson(Holder, 'v') else '';
 end;
 
 procedure ReadObject(AObject: TObject; AValues: TFlatJson);
@@ -615,6 +633,12 @@ begin
   AOwner := nil;
   AProp := nil;
   { the whole path as one key of this object, then group by group }
+  if TObjectJson.FindProperty(AObject.ClassType, APath, Entry) and IsList(AObject, Entry) then
+  begin
+    AOwner := AObject;
+    AProp := Entry.Info;
+    Exit(True);
+  end;
   if TObjectJson.FindProperty(AObject.ClassType, APath, Entry) and (Entry.Info^.PropType^.Kind <> tkClass) then
   begin
     if (Entry.Info^.GetProc = nil) or (Entry.Info^.SetProc = nil) or (Entry.Secret and not AIncludeSecrets) then
@@ -687,7 +711,8 @@ begin
     Exit(False);
   end;
   var Problem: TJsonProblem;
-  Result := TObjectJson.ApplyProperty(AOwner, AProp, TJsonArray(Holder).Items[0], Problem, [ojIncludeSecrets]);
+  Result := TObjectJson.ApplyProperty(AOwner, AProp, TJsonArray(Holder).Items[0], Problem,
+    if AProp^.PropType^.Kind = tkClass then [] else [ojIncludeSecrets]);
   if not Result then
     AError := Problem.Text;
 end;
@@ -911,9 +936,12 @@ end;
 
 procedure TSettingsStore.ReadOverrides;
 
-  { a JSON value as is (7, true, "x"), anything else as a string }
-  function AsJson(const AText: string): string;
+  { a JSON value as is (7, true, "x"), a list's array too, anything else as a string }
+  function AsJson(const APath, AText: string): string;
   begin
+    if AText.TrimLeft.StartsWith('[') and ResolveProp(FTarget, APath, False, _, var Prop) and
+      (Prop^.PropType^.Kind = tkClass) then
+      Exit(AText);
     Result := if VarIsEmpty(ParseJsonValue(AText)) then JsonQuote(AText) else AText;
   end;
 
@@ -926,7 +954,7 @@ begin
       var SettingPath := FDefaults.Path(Index);
       var EnvValue := SysUtils.GetEnvironmentVariable(SysUtils.UpperCase(FEnvPrefix + '_' + SettingPath.Replace('.', '_')));
       if EnvValue <> '' then
-        FOverrides.Put(SettingPath, AsJson(EnvValue));
+        FOverrides.Put(SettingPath, AsJson(SettingPath, EnvValue));
     end;
   { command line: --set Path=Value or --set=Path=Value }
   var Args := TCommandLine.ProcessArgs;
@@ -943,7 +971,10 @@ begin
       Assignment := Copy(Args[ArgIndex], 7, MaxInt);
     var Equals := Pos('=', Assignment);
     if Equals > 1 then
-      FOverrides.Put(Copy(Assignment, 1, Equals - 1), AsJson(Copy(Assignment, Equals + 1, MaxInt)));
+    begin
+      var SettingPath := Copy(Assignment, 1, Equals - 1);
+      FOverrides.Put(SettingPath, AsJson(SettingPath, Copy(Assignment, Equals + 1, MaxInt)));
+    end;
     ArgIndex += 1;
   end;
 end;

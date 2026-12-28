@@ -79,6 +79,14 @@ Some COM interfaces now have Delphi's parameters. Code that implements or calls 
 
 `OleCreatePropertyFrame` has Delphi's form, which takes addresses, beside the one it had.
 
+### Lists in the settings are saved
+
+A `TCollection` or `TStrings` property of an object saved with `Application.SaveSettings` was left out without a word, and the list was empty at the next start. It is now saved and read as a JSON array, also by `Application.Config` and `ObjectToJson`. A `[Secret]` property of a list's item is not saved: keep passwords in properties of the settings object itself.
+
+### The focus mark of a check box fits its text
+
+The dotted focus mark of `TCheckBox` and `TRadioButton` ends where the text ends, not at the control's width.
+
 ### Unloading a DLL that had a window no longer hangs
 
 A program hung in `FreeLibrary` when it unloaded a DLL made with lumi that had created a window. The DLL now unloads.
