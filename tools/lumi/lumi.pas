@@ -8530,6 +8530,8 @@ begin
       { a form of a library's own: a stand-in on TForm, when the components get theirs }
       if (Ancestor <> '') and (Classes.IndexOf(Ancestor) < 0) and not Declared.ContainsKey(LowerCase(Ancestor)) and
         not SameText(Ancestor, 'TForm') and not SameText(Ancestor, 'TFrame') and not SameText(Ancestor, 'TDataModule') and
+        { a resource form over a class of Delphi's that is no form (a set of texts): no stand-in may take that name }
+        not SameText(Ancestor, 'TComponent') and not SameText(Ancestor, 'TPersistent') and
         ((MigrateAdapters and Assigned(MigrateExtension)) or SameText(Rules.O['classes'].O[Ancestor].S['adapter'], 'TForm')) then
       begin
         Migration.BaseAdapter := Resolver.Adapters.Find(Ancestor, 'TForm');

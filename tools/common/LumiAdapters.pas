@@ -1004,6 +1004,27 @@ begin
   FLines.Add('');
 end;
 
+{ AWord in ALine as a whole word, in any case }
+function HasWord(const ALine, AWord: string): Boolean;
+
+  function IsNamePart(AAt: Integer): Boolean;
+  begin
+    Result := (AAt >= 1) and (AAt <= Length(ALine)) and CharInSet(ALine[AAt], ['A'..'Z', 'a'..'z', '0'..'9', '_']);
+  end;
+
+begin
+  var Lower := LowerCase(ALine);
+  var Wanted := LowerCase(AWord);
+  var At := Pos(Wanted, Lower);
+  while At > 0 do
+  begin
+    if not IsNamePart(At - 1) and not IsNamePart(At + Length(Wanted)) then
+      Exit(True);
+    At := Pos(Wanted, Lower, At + 1);
+  end;
+  Result := False;
+end;
+
 function TAdapterWriter.Write(const AUnitName: string; AClasses: TObjectList<TAdapterClass>): string;
 begin
   for var Item in AClasses do
@@ -1116,6 +1137,15 @@ begin
       Text.Add('  {$SCOPEDENUMS OFF}');
     if Any then
       Text.Add('');
+  end;
+  { an event's parameter may be one of the classes below (TService): said before the events }
+  for var Name in Order do
+  begin
+    var Used := False;
+    for var Line in Events do
+      Used := Used or HasWord(Line, Name);
+    if Used then
+      Text.Add('  ' + Name + ' = class;');
   end;
   for var Line in Events do
     Text.Add(Line);
