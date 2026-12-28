@@ -41,6 +41,8 @@ type
     procedure OthersOpenWithStays;
     procedure MovedProgram;
     procedure ApplyTurnsOnAgain;
+    procedure ReplacedAppComesBack;
+    procedure ReplacedAppThatIsGone;
   end;
 
 implementation
@@ -212,6 +214,27 @@ begin
   TFileAssoc.Unregister(FSpec);
   Chk.IsTrue(HasValue(Classes + FSpec.Extension + '\OpenWithProgids', FOther), 'another app''s entry');
   Chk.IsFalse(HasValue(Classes + FSpec.Extension + '\OpenWithProgids', FSpec.ProgId), 'ours');
+end;
+
+procedure TFileAssocTests.ReplacedAppComesBack;
+begin
+  OtherTakesType;
+  TFileAssoc.Register(FSpec);
+  { again, as Tools > Options may: what was noted first stays }
+  TFileAssoc.Register(FSpec);
+  Chk.AreEqual(FSpec.ProgId, ReadDefault(Classes + FSpec.Extension));
+  TFileAssoc.Unregister(FSpec);
+  Chk.AreEqual(FOther, ReadDefault(Classes + FSpec.Extension), 'the app it replaced');
+  Chk.IsTrue(SameText(FOtherExe, TFileAssoc.CurrentExe(FSpec.Extension)), 'opens it again');
+end;
+
+procedure TFileAssocTests.ReplacedAppThatIsGone;
+begin
+  OtherTakesType;
+  TFileAssoc.Register(FSpec);
+  DropKey(Classes + FOther);
+  TFileAssoc.Unregister(FSpec);
+  Chk.AreEqual('', ReadDefault(Classes + FSpec.Extension), 'not an app that is gone');
 end;
 
 procedure TFileAssocTests.MovedProgram;

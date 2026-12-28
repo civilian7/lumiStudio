@@ -81,7 +81,7 @@ COM 인터페이스 몇 개의 매개변수가 델파이와 같아졌습니다. 
 
 ### 설치할 때 파일 연결을 고릅니다
 
-설치 화면에서 lumiStudio 파일(`.lumiproj`, `.lumigroup`, `.fpr`, `.fpk`, `.form`)과 파스칼 유닛(`.pas`)을 lumiStudio로 열지 고릅니다. `.pas`는 이미 다른 앱에 연결되어 있으면 처음에는 꺼져 있습니다. IDE 안에서 업데이트하면 파일 연결을 바꾸지 않습니다.
+설치 화면에서 lumiStudio 파일(`.lumiproj`, `.lumigroup`, `.fpr`, `.fpk`, `.form`)과 파스칼 유닛(`.pas`)을 lumiStudio로 열지 고릅니다. `.pas`는 이미 다른 앱에 연결되어 있으면 처음에는 꺼져 있습니다. IDE 안에서 업데이트하면 파일 연결을 바꾸지 않습니다. 연결을 끄거나 lumiStudio를 제거하면 그 전에 열던 앱으로 되돌립니다.
 
 도구 > 옵션의 "파일 연결"은 이제 Windows가 실제로 여는 앱을 봅니다. 연결을 켰는데도 lumiStudio로 열리지 않는 형식이 있으면 바꾸는 방법과 함께 목록 아래에 알립니다. 코드에서는 `TFileAssoc.State`로 확인합니다. `TFileAssoc.IsRegistered`도 실제로 이 프로그램으로 열릴 때만 `True`입니다.
 

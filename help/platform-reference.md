@@ -1311,7 +1311,7 @@ if TFileAssoc.State(Spec) = fasOverridden then { registered, but Windows does no
 
 An app the user chose in Explorer (Open with > Choose another app) goes before a registration, and only the user changes
 that. `State` and `IsRegistered` look at what Windows really uses. `Apply(Spec, False)` removes the application's own
-registration only.
+registration only, and gives the type back to the app it replaced.
 
 ## Links to an application
 

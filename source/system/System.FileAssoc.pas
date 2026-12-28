@@ -116,7 +116,8 @@ type
     /// <exception cref="Exception">레지스트리에 쓸 수 없으면 발생.</exception>
     class procedure Register(const ASpec: TFileAssocSpec); static;
 
-    /// <summary>연결을 해제한다 — <b>우리 것만</b> 지운다. 다른 앱이 이기고 있어도 우리 등록은 지운다.</summary>
+    /// <summary>연결을 해제한다 — <b>우리 것만</b> 지운다. 다른 앱이 이기고 있어도 우리 등록은 지운다. 등록할 때 덮은 앱이
+    ///   아직 있으면 그 앱으로 되돌린다.</summary>
     /// <param name="ASpec">해제할 명세.</param>
     class procedure Unregister(const ASpec: TFileAssocSpec); static;
 
@@ -256,6 +257,8 @@ const
   CClassesKey = 'Software\Classes';
   { 확장자 키 아래: 「연결 프로그램」 목록에 나올 ProgID 들(값 이름이 ProgID, 값은 비어 있다). }
   COpenWithKey = '\OpenWithProgids';
+  { 우리 ProgID 키의 값: 등록하면서 덮은 앱의 ProgID. 해제할 때 되돌린다(lumi.iss 도 같은 이름을 쓴다). }
+  CReplacedValue = 'ReplacedProgId';
 
   LOG_TAG = 'ASSOC';
 
@@ -401,6 +404,18 @@ begin
   Result := State(ASpec) = fasThisExe;
 end;
 
+{ 그 ProgID 를 가진 앱이 아직 있나(그 사이 제거된 앱으로 되돌리지 않는다). }
+function IsProgId(const AName: string): Boolean;
+begin
+  var LReg := TRegistry.Create(KEY_READ);
+  try
+    LReg.RootKey := HKEY_CLASSES_ROOT;
+    Result := LReg.KeyExists(AName);
+  finally
+    LReg.Free;
+  end;
+end;
+
 class procedure TFileAssoc.Register(const ASpec: TFileAssocSpec);
 begin
   if (ASpec.Extension = '') or (ASpec.ProgId = '') then
@@ -421,6 +436,7 @@ begin
       raise Exception.Create(Format(SRes(@SFileAssocRegistryWriteFailedFormat), [ASpec.Extension]));
     end;
 
+    var LReplaced := LReg.ReadString('');
     LReg.WriteString('', ASpec.ProgId);
     LReg.CloseKey;
 
@@ -438,6 +454,20 @@ begin
     end;
 
     LReg.WriteString('', ASpec.TypeName);
+
+    { 다시 등록하는 것이면(이미 우리 것) 처음 적은 것을 둔다 }
+    if not SameText(LReplaced, ASpec.ProgId) then
+    begin
+      if LReplaced <> '' then
+      begin
+        LReg.WriteString(CReplacedValue, LReplaced);
+      end
+      else if LReg.ValueExists(CReplacedValue) then
+      begin
+        LReg.DeleteValue(CReplacedValue);
+      end;
+    end;
+
     LReg.CloseKey;
 
     { ── 아이콘 ── }
@@ -515,11 +545,32 @@ begin
 
     { 주의: 확장자의 기본값은 <b>우리 ProgID 일 때만</b> 지운다 — 그 사이 남이 가져갔으면 그것을
       뺏어 오는 셈이 된다. }
+    var LReplaced := '';
+
+    if LReg.OpenKeyReadOnly(CClassesKey + '\' + ASpec.ProgId) then
+    begin
+      LReplaced := LReg.ReadString(CReplacedValue);
+      LReg.CloseKey;
+    end;
+
+    if (LReplaced <> '') and not IsProgId(LReplaced) then
+    begin
+      LReplaced := '';
+    end;
+
     if LReg.OpenKey(LExtKey, False) then
     begin
       if SameText(LReg.ReadString(''), ASpec.ProgId) then
       begin
-        LReg.DeleteValue('');
+        { 덮었던 앱이 아직 있으면 그 앱에 돌려준다 }
+        if LReplaced <> '' then
+        begin
+          LReg.WriteString('', LReplaced);
+        end
+        else
+        begin
+          LReg.DeleteValue('');
+        end;
       end;
 
       LReg.CloseKey;

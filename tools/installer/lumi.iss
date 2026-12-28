@@ -93,7 +93,7 @@ Name: "{autodesktop}\lumiStudio"; Filename: "{app}\bin\lumiStudio.exe"; WorkingD
 Root: HKA; Subkey: "{code:EnvironmentKey}"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}\bin"; Tasks: addpath; Check: NeedsPath('{app}\bin')
 ; what TFileAssoc.Register writes (System.FileAssoc); taken away by RemoveFileTypes, which leaves what became another app's
 #sub FileTypeEntries
-Root: HKA; Subkey: "Software\Classes\{#TypeExt[T]}"; ValueType: string; ValueName: ""; ValueData: "{#TypeId[T]}"; Tasks: {#TypeTask[T]}; Check: WritesFileTypes('{#TypeTask[T]}')
+Root: HKA; Subkey: "Software\Classes\{#TypeExt[T]}"; ValueType: string; ValueName: ""; ValueData: "{#TypeId[T]}"; Tasks: {#TypeTask[T]}; Check: WritesFileTypes('{#TypeTask[T]}'); BeforeInstall: NoteReplacedApp('{#TypeExt[T]}', '{#TypeId[T]}')
 Root: HKA; Subkey: "Software\Classes\{#TypeExt[T]}\OpenWithProgids"; ValueType: string; ValueName: "{#TypeId[T]}"; ValueData: ""; Tasks: {#TypeTask[T]}; Check: WritesFileTypes('{#TypeTask[T]}')
 Root: HKA; Subkey: "Software\Classes\{#TypeId[T]}"; ValueType: string; ValueName: ""; ValueData: "{cm:{#TypeName[T]}}"; Tasks: {#TypeTask[T]}; Check: WritesFileTypes('{#TypeTask[T]}')
 Root: HKA; Subkey: "Software\Classes\{#TypeId[T]}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\lumiStudio.exe"",{#TypeIcon[T]}"; Tasks: {#TypeTask[T]}; Check: WritesFileTypes('{#TypeTask[T]}')
@@ -221,17 +221,38 @@ begin
     WizardSelectTasks('pasfiles');
 end;
 
+{ the app whose type this takes is noted in our ProgID, as TFileAssoc.Register does: removing ours gives it back }
+procedure NoteReplacedApp(const Extension, ProgId: String);
+var
+  Current: String;
+begin
+  if not RegQueryStringValue(HKA, 'Software\Classes\' + Extension, '', Current) then
+    Current := '';
+  if CompareText(Current, ProgId) = 0 then
+    Exit;
+  if Current <> '' then
+    RegWriteStringValue(HKA, 'Software\Classes\' + ProgId, 'ReplacedProgId', Current)
+  else
+    RegDeleteValue(HKA, 'Software\Classes\' + ProgId, 'ReplacedProgId');
+end;
+
 { a file type this installation (or its Tools > Options) registered, as TFileAssoc.Unregister does: another app's stays }
 procedure RemoveFileType(Root: Integer; const Extension, ProgId: String);
 var
-  Command, Current, ExtensionKey, AppKey: String;
+  Command, Current, Replaced, ExtensionKey, AppKey: String;
 begin
   if not RegQueryStringValue(Root, 'Software\Classes\' + ProgId + '\shell\open\command', '', Command) or
     (Pos(Lowercase(ExpandConstant('"{app}\bin\lumiStudio.exe"')), Lowercase(Command)) <> 1) then
     Exit;
   ExtensionKey := 'Software\Classes\' + Extension;
   if RegQueryStringValue(Root, ExtensionKey, '', Current) and (CompareText(Current, ProgId) = 0) then
-    RegDeleteValue(Root, ExtensionKey, '');
+  begin
+    if RegQueryStringValue(Root, 'Software\Classes\' + ProgId, 'ReplacedProgId', Replaced) and (Replaced <> '') and
+      RegKeyExists(HKCR, Replaced) then
+      RegWriteStringValue(Root, ExtensionKey, '', Replaced)
+    else
+      RegDeleteValue(Root, ExtensionKey, '');
+  end;
   RegDeleteValue(Root, ExtensionKey + '\OpenWithProgids', ProgId);
   RegDeleteKeyIfEmpty(Root, ExtensionKey + '\OpenWithProgids');
   RegDeleteKeyIfEmpty(Root, ExtensionKey);

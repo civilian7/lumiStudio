@@ -81,7 +81,7 @@ Some COM interfaces now have Delphi's parameters. Code that implements or calls 
 
 ### The installer asks about file associations
 
-The installer has two choices: open lumiStudio files (`.lumiproj`, `.lumigroup`, `.fpr`, `.fpk`, `.form`) with lumiStudio, and open Pascal units (`.pas`) with it. The second is off at first when another app already has `.pas`. An update from inside the IDE does not change file associations.
+The installer has two choices: open lumiStudio files (`.lumiproj`, `.lumigroup`, `.fpr`, `.fpk`, `.form`) with lumiStudio, and open Pascal units (`.pas`) with it. The second is off at first when another app already has `.pas`. An update from inside the IDE does not change file associations. Turning an association off, or removing lumiStudio, gives the type back to the app that had it.
 
 File Association in Tools > Options now looks at the app Windows really uses. If a type is on but does not open with lumiStudio, a line under the list says so and how to change it. In code, `TFileAssoc.State` tells the same, and `TFileAssoc.IsRegistered` is `True` only when the type really opens with this program.
 
