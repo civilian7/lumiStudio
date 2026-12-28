@@ -35,6 +35,21 @@ Connections through a DSN or another database's ODBC driver do not change.
 
 The installer carries the platform's sources and line information. Ctrl+click opens platform units, code completion lists the members it used to miss, and error reports show files and line numbers. The sources are there to read: changing them does not affect your builds.
 
+### Stored floating-point numbers read back exactly
+
+A `Double` saved in settings, INI, YAML, the registry, form files, or a memory data set's XML or CSV reads back as the same value. Only 15 significant digits were kept before. Existing files are read as before.
+
+### Values pasted into a grid are checked
+
+Pasted values are held to the same limits as typed ones. Cells that cannot take a value stay as they were, the rest are pasted, and one message lists the refused cells with the reasons. `PasteFromClipboard` can now raise `EGridPasteRefused` in code.
+
+## Main fixes
+
+- Saving NaN or an infinity in settings no longer makes the settings file unreadable.
+- Values written after a float, date or time with `TRegIniFile` are no longer lost.
+- Numbers such as `1.5E-7` in a form file can be read.
+- When several rows are pasted into a data grid and only the first goes in, the other cells are listed. They were dropped silently before.
+
 ## Known issues
 
 Problems that are not fixed yet, and how to avoid them, are in [Known issues](known-issues.md).
