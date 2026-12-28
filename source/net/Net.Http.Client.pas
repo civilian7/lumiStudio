@@ -68,7 +68,7 @@ type
     function Text: string;
   end;
 
-  /// <summary>요청의 끝. 요청마다 정확히 한 번.</summary>
+  /// <summary>요청의 끝. 요청마다 정확히 한 번. 프로그램이 끝나는 중에 시작한 요청의 것은 Start 안에서 불릴 수 있다.</summary>
   TReplyEvent = reference to procedure(const AReply: TClientReply);
 
   /// <summary>본문을 어떻게 할지: 정한 곳(스트림, OnData)으로, 메모리에, 또는 그만둔다.</summary>
@@ -156,7 +156,8 @@ type
 
   /// <summary>https 연결마다 불린다: 이 호스트(대괄호 없이)를 상대로 TLS 를 하는 프로토콜 하나를 만든다.</summary>
   TTlsProtocolFactory = reference to function(const AHost: string; const ASettings: TClientTlsSettings): TNetProtocol;
-  /// <summary>끝을 알리는 일을 다른 스레드에 넘긴다. 받은 일은 반드시 한 번 해야 한다.</summary>
+  /// <summary>끝을 알리는 일을 다른 스레드에 넘긴다. 받은 일은 반드시 한 번 해야 한다. 프로그램이 끝날 때는 불리지 않고, 받았으나
+  /// 아직 하지 않은 일은 라이브러리가 도로 가져가 제 스레드에서 한다(받은 쪽이 나중에 불러도 아무 일도 없다).</summary>
   TDeliverEvent = reference to procedure(const AWork: TProc);
 
   { what new connections are made with. Never changed once made, so that it can be read without a lock }
@@ -200,6 +201,7 @@ type
       FTimer: TTimer;
       FTimerDue: Int64;
       FClosing: Boolean;
+      FClosingReason: TNetError;
       FFarewell: TFarewell;
       FLeaving: Integer;
       FConnectMs: Integer;
@@ -216,11 +218,18 @@ type
       FUseCookies: Boolean;
       FUserAgent: string;
       FDeliver: TDeliverEvent;
+      FFirstDelivery: TObject;
     class procedure TimerFired(AOwner: Pointer; const AEvent: TBackendEvent); static;
     class procedure JobPosted(AOwner: Pointer; const AEvent: TBackendEvent); static;
     class procedure RunDone(ACall: TObject); static;
     class procedure FarewellPosted(AOwner: Pointer; const AEvent: TBackendEvent); static;
-    procedure Shut;
+    procedure Shut(const AReason: TNetError);
+    procedure ProgramEnds;
+    procedure ListDelivery(ADelivery: TObject);
+    procedure UnlistDelivery(ADelivery: TObject);
+    class procedure RunDelivery(ADelivery: TObject); static;
+    class procedure RefusedPosted(AOwner: Pointer; const AEvent: TBackendEvent); static;
+    procedure Refuse(const ADone: TReplyEvent);
     procedure ChangeRoute(const AProxy: TProxySettings; const ATls: TClientTlsSettings;
       const AFactory: TTlsProtocolFactory);
     function GetProxy: TProxySettings;
@@ -350,11 +359,13 @@ const
   StaleMs = 200;
   { what consumers look for at the beginning of the text }
   TimeoutText = '408 Request Timeout: ';
+  EndingText = 'the program is ending';
 
 type
   TOrigin = class;
   TConnection = class;
   TWaiter = class;
+  TDelivery = class;
 
   { ends the call with this error from inside its handling }
   ECallFailure = class(Exception)
@@ -488,6 +499,23 @@ type
   end;
 
   { for a thread in Send. Never freed: the one that sets the event may still be inside it when the waiter goes on }
+  { the end of a call that was given to Deliver. The thread it was meant for may run no more when the program ends: then
+    the client takes it back. One of the two runs it }
+  TDelivery = class
+  strict private
+    FTaken: Integer;
+    FHolders: Integer;
+  public
+    Call: TCall;
+    { guarded by the lock of the client }
+    Listed: Boolean;
+    Previous: TDelivery;
+    Next: TDelivery;
+    constructor Create(ACall: TCall);
+    function Take: Boolean;
+    procedure Drop;
+  end;
+
   TWaiter = class
   public
     Event: TEvent;
@@ -704,6 +732,27 @@ begin
   BodySource := ASource;
   BodyType := AContentType;
   BodyTypeFixed := False;
+end;
+
+{ TDelivery }
+
+constructor TDelivery.Create(ACall: TCall);
+begin
+  inherited Create;
+  Call := ACall;
+  { the work that was handed over, and the list of the client }
+  FHolders := 2;
+end;
+
+function TDelivery.Take: Boolean;
+begin
+  Result := TInterlocked.Exchange(FTaken, 1) = 0;
+end;
+
+procedure TDelivery.Drop;
+begin
+  if TInterlocked.Decrement(FHolders) = 0 then
+    Free;
 end;
 
 { TWaiter }
@@ -1148,6 +1197,7 @@ begin
   FLinks.OnWritable := LinkWritable;
   FLinks.OnDisconnected := LinkEnded;
   FLinks.OnConnectFailed := LinkFailed;
+  FLinks.OnProgramEnd := ProgramEnds;
   ChangeRoute(FDefaultProxy, Default(TClientTlsSettings), FDefaultTlsFactory);
 end;
 
@@ -1167,14 +1217,15 @@ begin
 end;
 
 { no more requests, and an end for those there are }
-procedure THttpClient.Shut;
+procedure THttpClient.Shut(const AReason: TNetError);
 var
   Steps: TSteps;
 begin
   Steps := nil;
   FLock.Enter;
   FClosing := True;
-  DoomAll(TNetError.Make(nfCancelled, 'the client was freed'), Steps);
+  FClosingReason := AReason;
+  DoomAll(AReason, Steps);
   var TimerWaits := FLinks.Pool.Wheel.Cancel(@FTimer.Node);
   FLock.Leave;
   if TimerWaits then
@@ -1190,7 +1241,7 @@ begin
   var Links := FLinks;
   TInterlocked.Increment(Leaving);
   Links.Hold;
-  Shut;
+  Shut(TNetError.Make(nfCancelled, 'the client was freed'));
   Links.StopThen(@FFarewell);
   Links.Release;
 end;
@@ -1214,7 +1265,7 @@ begin
   { nil when the constructor failed }
   if FLinks <> nil then
   begin
-    Shut;
+    Shut(TNetError.Make(nfCancelled, 'the client was freed'));
     FLinks.Stop;
     FLinks.WaitIdle;
     FLinks.Free;
@@ -1591,7 +1642,8 @@ begin
   if Call.Waiter = nil then
   begin
     Call.Job.Target.OnEvent := JobPosted;
-    if not FLinks.Pool.Post(@Call.Job, 1) then
+    { past the time for the end there is no thread to take it }
+    if TNetThread.IsEnding or not FLinks.Pool.Post(@Call.Job, 1) then
       RunDone(Call);
     Exit;
   end;
@@ -1613,19 +1665,202 @@ type
 begin
   var Call := PJob(AOwner).Call;
   var Deliver := Call.Client.FDeliver;
-  if Assigned(Deliver) then
-    try
-      Deliver(
-        procedure
-        begin
-          RunDone(Call);
-        end);
-      Exit;
-    except
-      { it did not take the work }
-      on Exception do;
+  { the thread that Deliver hands to is most often the one that ends the program }
+  if not Assigned(Deliver) or TNetThread.IsClosing then
+  begin
+    RunDone(Call);
+    Exit;
+  end;
+
+  var Client := Call.Client;
+  { the client stays until this is through, whoever runs the end meanwhile }
+  var Links := Client.FLinks;
+  Links.Hold;
+  var Delivery := TDelivery.Create(Call);
+  Client.ListDelivery(Delivery);
+  try
+    Deliver(
+      procedure
+      begin
+        RunDelivery(Delivery);
+      end);
+  except
+    { it did not take the work }
+    on Exception do
+      RunDelivery(Delivery);
+  end;
+  { ProgramEnds may have looked before it was in the list }
+  if TNetThread.IsClosing then
+    Client.ProgramEnds;
+  Links.Release;
+end;
+
+procedure THttpClient.ListDelivery(ADelivery: TObject);
+begin
+  var Delivery := TDelivery(ADelivery);
+  FLock.Enter;
+  Delivery.Listed := True;
+  Delivery.Next := TDelivery(FFirstDelivery);
+  if Delivery.Next <> nil then
+    Delivery.Next.Previous := Delivery;
+  FFirstDelivery := Delivery;
+  FLock.Leave;
+end;
+
+procedure THttpClient.UnlistDelivery(ADelivery: TObject);
+begin
+  var Delivery := TDelivery(ADelivery);
+  FLock.Enter;
+  var Was := Delivery.Listed;
+  Delivery.Listed := False;
+  if Was then
+  begin
+    if Delivery.Previous <> nil then
+      Delivery.Previous.Next := Delivery.Next
+    else
+      FFirstDelivery := Delivery.Next;
+    if Delivery.Next <> nil then
+      Delivery.Next.Previous := Delivery.Previous;
+  end;
+  FLock.Leave;
+  if Was then
+    Delivery.Drop;
+end;
+
+{ once it is taken by the other side the client may be gone }
+class procedure THttpClient.RunDelivery(ADelivery: TObject);
+begin
+  var Delivery := TDelivery(ADelivery);
+  if Delivery.Take then
+  begin
+    var Call := Delivery.Call;
+    Call.Client.UnlistDelivery(Delivery);
+    RunDone(Call);
+  end;
+  Delivery.Drop;
+end;
+
+{ on a thread of the pool, while the group of the links is held }
+procedure THttpClient.ProgramEnds;
+begin
+  Shut(TNetError.Make(nfCancelled, EndingText));
+  while True do
+  begin
+    FLock.Enter;
+    var Delivery := TDelivery(FFirstDelivery);
+    { of those that are taken by now the other side takes care: it needs the lock to go on }
+    while (Delivery <> nil) and not Delivery.Take do
+      Delivery := Delivery.Next;
+    FLock.Leave;
+    if Delivery = nil then
+      Break;
+    var Call := Delivery.Call;
+    UnlistDelivery(Delivery);
+    RunDone(Call);
+  end;
+end;
+
+type
+  { the end of a call that was never begun, because the program ends }
+  PRefused = ^TRefused;
+  TRefused = record
+    Target: TPoolTarget;
+    Done: TReplyEvent;
+    Client: THttpClient;
+    { nil: nobody waits for this one }
+    Links: TLinkGroup;
+    Depth: Integer;
+    Next: PRefused;
+  end;
+
+const
+  { A handler that begins a new call whenever one ends would never come to an end. So many the end of the program waits
+    for, and so many are told at all where no thread of the pool does it }
+  AwaitedRefusals = 8;
+  MostRefusals = 100;
+
+threadvar
+  RefusalDepth: Integer;
+  { on a thread of the user: ends that wait until the one that runs has returned, so that the stack does not grow }
+  RefusalRuns: Boolean;
+  FirstRefused: PRefused;
+  LastRefused: PRefused;
+
+procedure RunRefused(ARefused: PRefused);
+var
+  Frame: TCallbackFrame;
+begin
+  var Reply := Default(TClientReply);
+  Reply.Failure := TNetError.Make(nfCancelled, EndingText);
+  Frame.Client := ARefused.Client;
+  Frame.Outer := CallbackFrame;
+  CallbackFrame := @Frame;
+  var Outer := RefusalDepth;
+  RefusalDepth := ARefused.Depth;
+  try
+    ARefused.Done(Reply);
+  except
+    { there is nobody above to take it }
+    on Exception do;
+  end;
+  RefusalDepth := Outer;
+  CallbackFrame := Frame.Outer;
+  var Links := ARefused.Links;
+  Dispose(ARefused);
+  if Links <> nil then
+    Links.Release;
+end;
+
+class procedure THttpClient.RefusedPosted(AOwner: Pointer; const AEvent: TBackendEvent);
+begin
+  RunRefused(PRefused(AOwner));
+end;
+
+{ A call that comes when the program is ending. On a thread of the pool its end comes as any other, on a thread of its
+  own; anywhere else inside Start, since there may be no other thread any more }
+procedure THttpClient.Refuse(const ADone: TReplyEvent);
+var
+  Refused: PRefused;
+begin
+  if not Assigned(ADone) or (RefusalDepth >= MostRefusals) and ((TNetPool.Current = nil) or TNetThread.IsEnding) then
+    Exit;
+  New(Refused);
+  Refused.Target.OnEvent := RefusedPosted;
+  Refused.Done := ADone;
+  Refused.Client := Self;
+  Refused.Links := nil;
+  Refused.Depth := RefusalDepth + 1;
+  Refused.Next := nil;
+
+  if (TNetPool.Current <> nil) and not TNetThread.IsEnding then
+  begin
+    if Refused.Depth <= AwaitedRefusals then
+    begin
+      FLinks.Hold;
+      Refused.Links := FLinks;
     end;
-  RunDone(Call);
+    if not FLinks.Pool.Post(Refused, 1) then
+      RunRefused(Refused);
+    Exit;
+  end;
+
+  FLinks.Hold;
+  Refused.Links := FLinks;
+  if FirstRefused = nil then
+    FirstRefused := Refused
+  else
+    LastRefused.Next := Refused;
+  LastRefused := Refused;
+  if RefusalRuns then
+    Exit;
+  RefusalRuns := True;
+  while FirstRefused <> nil do
+  begin
+    var Following := FirstRefused;
+    FirstRefused := Following.Next;
+    RunRefused(Following);
+  end;
+  RefusalRuns := False;
 end;
 
 class procedure THttpClient.RunDone(ACall: TObject);
@@ -1637,6 +1872,7 @@ begin
   Frame.Client := Call.Client;
   Frame.Outer := CallbackFrame;
   CallbackFrame := @Frame;
+  var OuterGroup := Links.EnterCall;
   try
     if Assigned(Call.Done) then
       Call.Done(Call.Reply);
@@ -1646,6 +1882,7 @@ begin
   end;
   { what the callback holds is let go while the client is still there }
   Call.Free;
+  TLinkGroup.LeaveCall(OuterGroup);
   CallbackFrame := Frame.Outer;
   Links.Release;
 end;
@@ -1741,7 +1978,7 @@ begin
     if Call.Doomed then
       Failure := Call.Reason
     else if FClosing then
-      Failure := TNetError.Make(nfCancelled, 'the client was freed');
+      Failure := FClosingReason;
     if not Failure.Ok then
       EndCall(Call, Failure, Steps)
     else
@@ -1803,6 +2040,12 @@ var
   Steps: TSteps;
   Failure: TNetError;
 begin
+  if (AWaiter = nil) and TNetThread.Refuses then
+  begin
+    Refuse(ADone);
+    Exit(THttpCall.Make(nil, 0));
+  end;
+
   Steps := nil;
   var Call := TCall.Create(Self, ARequest);
   Call.Done := ADone;
@@ -1821,6 +2064,20 @@ begin
     FLock.Leave;
     GiveCellBack(Cell);
     Call.Free;
+    { ProgramEnds came between the question above and the lock }
+    if TNetThread.IsClosing then
+    begin
+      Result := THttpCall.Make(nil, 0);
+      if AWaiter = nil then
+        Refuse(ADone)
+      else
+      begin
+        TWaiter(AWaiter).Reply := Default(TClientReply);
+        TWaiter(AWaiter).Reply.Failure := TNetError.Make(nfCancelled, EndingText);
+        TWaiter(AWaiter).Event.SetEvent;
+      end;
+      Exit;
+    end;
     raise ENetError.Create('the client is being freed');
   end;
   FLinks.Hold;
@@ -1867,10 +2124,9 @@ end;
 
 function THttpClient.Send(const ARequest: TClientRequest): TClientReply;
 begin
-  { only the finalization of a unit that does not know it uses us gets here }
   Result := Default(TClientReply);
-  Result.Failure := TNetError.Make(nfCancelled, 'the program is ending');
-  if TNetThread.IsOver then
+  Result.Failure := TNetError.Make(nfCancelled, EndingText);
+  if TNetThread.Refuses then
     Exit;
 
   var Waiter := TWaiter.Take;
@@ -2361,6 +2617,7 @@ end;
 
 initialization
   SpareLock := TCriticalSection.Create;
+  TNetThread.Watch(SpareLock);
 
 finalization
   { clients that were told to go when they can: their calls are cancelled, so this is a matter of milliseconds. One

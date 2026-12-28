@@ -17,6 +17,7 @@ uses
   System.SyncObjs,
   Net.Types,
   Net.Url,
+  Net.Threads,
   Net.Pool,
   Net.Protocol,
   Net.Links,
@@ -494,6 +495,9 @@ end;
 
 function TWebSocketClient.Open: TNetError;
 begin
+  { nobody would tell how it goes on }
+  if TNetThread.Refuses then
+    Exit(TNetError.Make(nfCancelled, 'the program is ending'));
   Result := TNetError.None;
   FLock.Enter;
   try

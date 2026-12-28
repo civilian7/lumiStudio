@@ -37,7 +37,7 @@ uses
 type
   /// <summary>연결의 핸들. 값처럼 복사한다. 아무것도 붙잡지 않으며, 끊긴 뒤에 불러도 된다.</summary>
   TNetLink = record
-  strict private
+  private
     FSlot: Pointer;
     FGeneration: Int64;
     procedure BringSend(const AData: TBytes; ACode: Integer);
@@ -100,6 +100,12 @@ type
   /// 정한다.</summary>
   TLinkGroup = class
   strict private
+    type
+      TClosingTarget = record
+        Target: TPoolTarget;
+        Group: TLinkGroup;
+      end;
+  strict private
     FPool: TNetPool;
     FIdle: TEvent;
     FFirst: Pointer;
@@ -110,11 +116,20 @@ type
     FWhenIdle: Pointer;
     { freed after the threads were stopped: slots still point here }
     FLeftBehind: Boolean;
+    { all groups of the process }
+    FNextGroup: TLinkGroup;
+    FPreviousGroup: TLinkGroup;
+    FClosingTarget: TClosingTarget;
+    { the end of the program waits for it }
+    FAwaited: Boolean;
+    class procedure ClosingPosted(AOwner: Pointer; const AEvent: TBackendEvent); static;
+    procedure Abort(const AReason: TNetError);
     procedure ShowIdle;
     function TakeWhenIdle: Pointer;
     procedure TellIdle(ATarget: Pointer);
     function NewProtocol: TNetProtocol;
   private
+    class function BeginClosing: Boolean; static;
     function Acquire(out AError: TNetError): Pointer;
     function StartOut(const AHost: string; const AAddresses: TArray<TNetAddress>; APort: Word; AProtocol: TNetProtocol;
       AConnectMs: Integer; const ABegun: TLinkEvent; out AError: TNetError): TNetLink;
@@ -137,6 +152,8 @@ type
     OnAcceptFailed: TLinkEndEvent;
     /// <summary>OnConnected 마다 정확히 한 번, 그 연결의 마지막 통지로.</summary>
     OnDisconnected: TLinkEndEvent;
+    /// <summary>프로그램이 끝날 때 연결들을 끊기 전에 스레드 묶음에서 한 번. 연결도 붙잡은 것도 없으면 부르지 않는다.</summary>
+    OnProgramEnd: TThreadMethod;
     constructor Create(APool: TNetPool);
     procedure BeforeDestruction; override;
     procedure FreeInstance; override;
@@ -175,6 +192,10 @@ type
     function WaitIdle: Boolean;
     /// <summary>연결이 아니면서 이 묶음이 있어야 하는 것(듣는 자리)이 끝날 때까지 WaitIdle 을 붙잡는다.</summary>
     procedure Hold;
+    /// <summary>통지가 아닌 자리에서 이 묶음을 붙잡은 채 사용자의 코드를 부르기 앞뒤. 그 안에서 프로그램을 끝내면(Halt) 이 묶음을
+    /// 기다리지 않는다.</summary>
+    function EnterCall: TLinkGroup;
+    class procedure LeaveCall(AOuter: TLinkGroup); static;
     procedure Release;
     /// <summary>부른 스레드가 이 묶음의 통지를 처리하는 중인가.</summary>
     function InOwnNotice: Boolean;
@@ -390,9 +411,13 @@ threadvar
   NoticeGroup: TLinkGroup;
   { the connection whose notices this thread is working through, while there are more of them in its hands }
   NoticesFollowOf: PLinkSlot;
+  CallingGroup: TLinkGroup;
 
 var
   Registry: TCriticalSection;
+  FirstGroup: TLinkGroup;
+  { those the end of the program waits for }
+  AwaitedGroups: Integer;
   FreeSlots: PLinkSlot;
   SlotCount: Integer;
   LastGeneration: Int64;
@@ -2302,6 +2327,65 @@ begin
   FPool := APool;
   FIdle := TEvent.Create(nil, True, True, '');
   Options := TLinkOptions.Default;
+  FClosingTarget.Target.OnEvent := ClosingPosted;
+  FClosingTarget.Group := Self;
+  Registry.Enter;
+  FNextGroup := FirstGroup;
+  if FirstGroup <> nil then
+    FirstGroup.FPreviousGroup := Self;
+  FirstGroup := Self;
+  { BeginClosing has gone through the list, or finds this one }
+  FStopping := TNetThread.IsClosing;
+  Registry.Leave;
+end;
+
+{ Nothing new from here on, and an end for what there is: on the threads of each group's pool, where its events run
+  anyway. A handler that does not return cannot hold up more than its own }
+class function TLinkGroup.BeginClosing: Boolean;
+var
+  Waiting: TArray<TLinkGroup>;
+begin
+  Waiting := nil;
+  Result := False;
+  Registry.Enter;
+  try
+    var Group := FirstGroup;
+    while Group <> nil do
+    begin
+      Group.FStopping := True;
+      if Group.FCount + Group.FHolds > 0 then
+      begin
+        { it cannot be freed before it is told }
+        Inc(Group.FHolds);
+        { what runs on this very thread does not return any more }
+        Group.FAwaited := (Group <> NoticeGroup) and (Group <> CallingGroup);
+        if Group.FAwaited then
+          Inc(AwaitedGroups);
+        Result := Result or Group.FAwaited;
+        Waiting := Waiting + [Group];
+      end;
+      Group := Group.FNextGroup;
+    end;
+  finally
+    Registry.Leave;
+  end;
+  for var Group in Waiting do
+    if not Group.FPool.Post(@Group.FClosingTarget, 1) then
+      Group.Release;
+end;
+
+class procedure TLinkGroup.ClosingPosted(AOwner: Pointer; const AEvent: TBackendEvent);
+type
+  PClosingTarget = ^TClosingTarget;
+begin
+  var Group := PClosingTarget(AOwner)^.Group;
+  try
+    if Assigned(Group.OnProgramEnd) then
+      Group.OnProgramEnd();
+    Group.Abort(TNetError.Make(nfCancelled, 'the program is ending'));
+  finally
+    Group.Release;
+  end;
 end;
 
 procedure TLinkGroup.BeforeDestruction;
@@ -2319,7 +2403,17 @@ begin
     Stop;
     FLeftBehind := not WaitIdle;
     if not FLeftBehind then
+    begin
+      Registry.Enter;
+      if FPreviousGroup <> nil then
+        FPreviousGroup.FNextGroup := FNextGroup
+      else
+        FirstGroup := FNextGroup;
+      if FNextGroup <> nil then
+        FNextGroup.FPreviousGroup := FPreviousGroup;
+      Registry.Leave;
       FIdle.Free;
+    end;
   end;
   inherited;
 end;
@@ -2340,7 +2434,16 @@ end;
 procedure TLinkGroup.ShowIdle;
 begin
   if (FCount = 0) and (FHolds = 0) then
-    FIdle.SetEvent
+  begin
+    FIdle.SetEvent;
+    if FAwaited then
+    begin
+      FAwaited := False;
+      Dec(AwaitedGroups);
+      if AwaitedGroups = 0 then
+        TNetThread.ClosingDone;
+    end;
+  end
   else if FCount + FHolds = 1 then
     FIdle.ResetEvent;
 end;
@@ -2458,6 +2561,17 @@ begin
   end;
   if Waiting <> nil then
     TellIdle(Waiting);
+end;
+
+function TLinkGroup.EnterCall: TLinkGroup;
+begin
+  Result := CallingGroup;
+  CallingGroup := Self;
+end;
+
+class procedure TLinkGroup.LeaveCall(AOuter: TLinkGroup);
+begin
+  CallingGroup := AOuter;
 end;
 
 procedure TLinkGroup.Hold;
@@ -2632,6 +2746,12 @@ begin
     Link.Abort;
 end;
 
+procedure TLinkGroup.Abort(const AReason: TNetError);
+begin
+  for var Link in CurrentLinks do
+    BringWork(PLinkSlot(Link.FSlot), AbortOp(Link.FGeneration, AReason), False);
+end;
+
 procedure TLinkGroup.StopThen(ATarget: Pointer);
 begin
   { the hold keeps the news back until everything here is done }
@@ -2652,7 +2772,7 @@ end;
 function TLinkGroup.Resume: Boolean;
 begin
   Registry.Enter;
-  Result := (FCount = 0) and (FHolds = 0);
+  Result := (FCount = 0) and (FHolds = 0) and not TNetThread.IsClosing;
   if Result then
     FStopping := False;
   Registry.Leave;
@@ -2668,7 +2788,7 @@ begin
   try
     while True do
     begin
-      var CanChange := TNetThread.WaitOn(FIdle);
+      var CanChange := TNetThread.WaitOnOrStopped(FIdle);
       Registry.Enter;
       Result := (FCount = 0) and (FHolds = 0);
       Registry.Leave;
@@ -2682,6 +2802,11 @@ end;
 
 initialization
   Registry := TCriticalSection.Create;
+  TNetThread.Watch(Registry);
+  { a package can be initialized again }
+  FirstGroup := nil;
+  AwaitedGroups := 0;
+  TNetThread.WhenClosing(TLinkGroup.BeginClosing);
 
 { Registry stays: slots, and threads that look at them, may outlive this unit's finalization }
 

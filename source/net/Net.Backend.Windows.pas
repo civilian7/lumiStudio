@@ -19,6 +19,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.SyncObjs,
   Net.Types;
 {$ENDREGION}
 
@@ -128,6 +129,10 @@ function GateWait(AGate: TBackendGate; ALimitMs: Integer): Boolean;
 /// <summary>하나를 열고 다른 것을 열릴 때까지 기다린다. AOpened 를 지난 쪽은 부른 스레드가 이미 OS 안에 있다고 믿어도 된다: 그
 /// 스레드가 지나온 코드는 메모리에서 없어져도 된다.</summary>
 procedure GateOpenAndWait(AOpened, AGate: TBackendGate);
+/// <summary>사건이 켜지거나 문이 열릴 때까지. 참이면 사건이다: 둘 다면 사건이 먼저다.</summary>
+function EventOrGate(AEvent: TEvent; AGate: TBackendGate): Boolean;
+/// <summary>스레드가 끝나거나 문이 열릴 때까지. 참이면 끝났다.</summary>
+function ThreadOrGate(AThread: NativeUInt; AGate: TBackendGate): Boolean;
 /// <summary>스레드가 OS 에서도 끝났는가.</summary>
 function ThreadGone(AThread: NativeUInt): Boolean;
 /// <summary>프로세스를 끝낼 때 OS 가 쓰는 잠금(프로세스 힙, ALoader 면 DLL 로더도)이 풀려 있어야 돌아온다. 로더 잠금을 쥔 스레드는
@@ -183,13 +188,12 @@ function ListenerIdle(var AListener: TBackendListener): Boolean;
 
 implementation
 
+{$IFDEF NETFAULTS}
 {$REGION 'uses'}
 uses
-  {$IFDEF NETFAULTS}
-  Net.Faults,
-  {$ENDIF}
-  System.SyncObjs;
+  Net.Faults;
 {$ENDREGION}
+{$ENDIF}
 
 const
   Ws2 = 'ws2_32.dll';
@@ -337,6 +341,8 @@ function SignalObjectAndWait(AOpened, AWaited: NativeUInt; ALimitMs: Cardinal; A
   external Kernel;
 function SetEvent(AEvent: NativeUInt): LongBool; stdcall; external Kernel;
 function WaitForSingleObject(AHandle: NativeUInt; ALimitMs: Cardinal): Cardinal; stdcall; external Kernel;
+function WaitForMultipleObjects(ACount: Cardinal; AHandles: PNativeUInt; AAll: LongBool; ALimitMs: Cardinal): Cardinal; stdcall;
+  external Kernel;
 function GetProcessHeap: NativeUInt; stdcall; external Kernel;
 function HeapLock(AHeap: NativeUInt): LongBool; stdcall; external Kernel;
 function HeapUnlock(AHeap: NativeUInt): LongBool; stdcall; external Kernel;
@@ -642,6 +648,26 @@ begin
     { there was no memory for the gate }
     Sleep(WAIT_FOREVER);
   Result := True;
+end;
+
+function FirstOfTwo(AFirst: NativeUInt; AGate: TBackendGate): Boolean;
+var
+  Both: array[0..1] of NativeUInt;
+begin
+  Both[0] := AFirst;
+  Both[1] := AGate;
+  { the lowest index counts when both are signalled; an auto-reset event is taken only then }
+  Result := WaitForMultipleObjects(2, @Both[0], False, WAIT_FOREVER) = 0;
+end;
+
+function EventOrGate(AEvent: TEvent; AGate: TBackendGate): Boolean;
+begin
+  Result := FirstOfTwo(NativeUInt(AEvent.Handle), AGate);
+end;
+
+function ThreadOrGate(AThread: NativeUInt; AGate: TBackendGate): Boolean;
+begin
+  Result := FirstOfTwo(AThread, AGate);
 end;
 
 procedure GateOpenAndWait(AOpened, AGate: TBackendGate);

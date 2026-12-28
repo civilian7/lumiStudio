@@ -1713,8 +1713,8 @@ begin
   if FListener.Listening then
     Exit(TNetError.None);
   { the notices of the last run may still be on their way }
-  if FStopping and not FListener.Links.InOwnNotice then
-    FListener.Links.WaitIdle;
+  if FStopping and not FListener.Links.InOwnNotice and not FListener.Links.WaitIdle then
+    Exit(TNetError.Make(nfCancelled, 'the program is ending'));
   MakeRules;
   FStopping := False;
   Result := FListener.Start(AHost, APort);
@@ -1750,7 +1750,7 @@ begin
 
     var Limit := TDeadlineWheel.Now + ALimitMs;
     var Turn := 0;
-    while (FListener.Links.Count > 0) and (TDeadlineWheel.Now < Limit) and not TNetThread.IsOver do
+    while (FListener.Links.Count > 0) and (TDeadlineWheel.Now < Limit) and not TNetThread.IsClosing do
     begin
       { no request has come on one that is still shaking hands. Again now and then: one may have been accepted just
         before the listening ended }

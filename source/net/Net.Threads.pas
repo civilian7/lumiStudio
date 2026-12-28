@@ -22,10 +22,15 @@ uses
   System.Classes,
   System.Math,
   System.SyncObjs,
+  { not used: it is here to be finalized after this unit. Its pool waits there for its workers, and one of them may
+    be waiting for us }
+  System.Threading,
   {$I Net.Backend.inc};
 {$ENDREGION}
 
 type
+  TClosingBegin = function: Boolean;
+
   /// <summary>라이브러리의 스레드. Execute 대신 Work 를 채운다: 기다렸다 깰 때마다 다른 일보다 먼저 MayGoOn 을 묻고, 거짓이면
   /// 바로 돌아온다.</summary>
   TNetThread = class abstract(TThread)
@@ -40,6 +45,7 @@ type
     class function AllQuiet(APatient: Boolean; out AParked: Integer): Boolean; static;
     class procedure BeginRest(AHow: Integer); static;
     class procedure EndRest; static;
+    class procedure StayIfMain; static;
   private
     class procedure LetGo; static;
   protected
@@ -52,19 +58,34 @@ type
     destructor Destroy; override;
     /// <summary>스택의 바닥에서, 깬 뒤마다. 프로그램이 끝나는 중이면 돌아오지 않는다(패키지를 내릴 때만 거짓으로 돌아온다).</summary>
     function MayGoOn: Boolean;
-    /// <summary>끝나기 시작했다: 새 스레드를 만들지 않는다.</summary>
+    /// <summary>프로그램이 끝나는 중이다: 새 일을 받지 않는다. 있던 것은 취소로 끝나는 중이고 스레드는 아직 돌 수 있다.</summary>
+    class function IsClosing: Boolean; static;
+    /// <summary>스레드가 멈추기 시작했다: 새 스레드를 만들지 않는다.</summary>
     class function IsEnding: Boolean; static;
-    /// <summary>이미 멈췄다: 라이브러리의 스레드가 할 일을 기다리면 안 된다.</summary>
-    class function IsOver: Boolean; static;
-    /// <summary>라이브러리의 다른 스레드가 켤 사건을 기다린다. 거짓이면 이미 멈췄으므로 오지 않는다. 라이브러리의 스레드가 기다리는 동안
-    /// 끝이 오면 돌아오지 않는다.</summary>
+    /// <summary>끝나기 시작했으므로 기다리는 호출은 시작하지 말고 바로 취소로 답한다.</summary>
+    class function Refuses: Boolean; static;
+    /// <summary>라이브러리의 다른 스레드가 켤 사건을 기다린다. 거짓이면 프로그램이 끝나는 중이라 오지 않는다: 그래도 라이브러리의 스레드가
+    /// 아직 돌고 있을 수 있으므로 함께 쓰는 것을 치우지 않는다. 라이브러리의 스레드가 기다리는 동안 끝이 오면 돌아오지 않는다.</summary>
     class function WaitOn(AEvent: TEvent): Boolean; static;
+    /// <summary>같으나 거짓이면 라이브러리의 스레드가 모두 멈춘 뒤다: 함께 쓰던 것을 치워도 된다.</summary>
+    class function WaitOnOrStopped(AEvent: TEvent): Boolean; static;
+    /// <summary>끝나기 시작한 뒤에만 부른다. 모두 멈출 때까지 기다린다.</summary>
+    class procedure WaitStopped; static;
+    /// <summary>그만두라고 한 스레드를 기다려 해제한다. 거짓이면 그 전에 프로그램이 끝나기 시작했고 스레드는 남는다. 돌아왔을 때는 모두
+    /// 멈췄다.</summary>
+    class function TryFree(AThread: TNetThread): Boolean; static;
+    /// <summary>없어지지 않는 잠금을 알린다. 끝낼 때 이것을 쥔 스레드를 그 자리에 세우지 않는다.</summary>
+    class procedure Watch(ALock: TCriticalSection); static;
     /// <summary>오래 막힐 수 있고 우리 힙을 건드리지 않는 OS 호출의 앞뒤.</summary>
     class procedure BeginOutside; static;
     class procedure EndOutside; static;
     /// <summary>끝낼 때 기다리는 시한(TDeadlineWheel.Now 의 시계). 처음 물은 때부터 1초이고 모두가 나눠 쓴다.</summary>
     class function EndLimit: Int64; static;
-    /// <summary>모두 멈춘다. 유닛의 finalization 이 부르고, 두 번 불러도 된다.</summary>
+    /// <summary>있는 것을 모두 끝내는 두 걸음. ABegin 은 끝내기를 시작하고 남은 것이 있는지를 답한다. 남은 것이 없어지면 ClosingDone 을
+    /// 부른다.</summary>
+    class procedure WhenClosing(ABegin: TClosingBegin); static;
+    class procedure ClosingDone; static;
+    /// <summary>모두 끝내고 멈춘다. 유닛의 finalization 이 부르고, 두 번 불러도 된다.</summary>
     class procedure EndAll; static;
   end;
 
@@ -104,12 +125,15 @@ const
 
   { State }
   StateRuns = 0;
+  { everything there is gets its end, and the threads still work for it }
+  StateClosing = 1;
   { threads park at the bottom of their stacks }
-  StateEnding = 1;
+  StateEnding = 2;
   { and wherever they come out of a rest }
-  StateOver = 2;
+  StateOver = 3;
 
 threadvar
+  { the thread that ends the program loses it }
   OwnThread: TNetThread;
 
 var
@@ -121,6 +145,17 @@ var
   { of the system alone: whoever waits there touches nothing else }
   Gate: TBackendGate;
   Quiet: TBackendGate;
+  { for threads that are not ours: nothing new is begun, our threads begin to stop, and all of them stand still }
+  CloseBegun: TBackendGate;
+  EndBegun: TBackendGate;
+  AllStopped: TBackendGate;
+  AllClosed: TBackendGate;
+  BeginClosing: TClosingBegin;
+  { runs EndAll }
+  EnderId: TThreadID;
+  Ender: TNetThread;
+  Watched: array[0..7] of TCriticalSection;
+  WatchedCount: Integer;
   GuardCall: TBackendGate;
   TryoutDone: TBackendGate;
   GuardAnswer: TBackendGate;
@@ -153,6 +188,12 @@ begin
       var Block: Pointer;
       GetMem(Block, Size);
       FreeMem(Block);
+    end;
+    { others may still call us: a lock of ours that is held for ever would keep them }
+    for var I := 0 to WatchedCount - 1 do
+    begin
+      Watched[I].Enter;
+      Watched[I].Leave;
     end;
     { a library is finalized under the loader's lock: no other thread has it then }
     SystemTryout(not IsLibrary);
@@ -246,19 +287,44 @@ end;
 
 function TNetThread.MayGoOn: Boolean;
 begin
-  Result := State = StateRuns;
+  Result := State < StateEnding;
   if not Result then
     Park(RestParked);
 end;
 
-class function TNetThread.IsEnding: Boolean;
+class function TNetThread.IsClosing: Boolean;
 begin
   Result := State <> StateRuns;
 end;
 
-class function TNetThread.IsOver: Boolean;
+class function TNetThread.IsEnding: Boolean;
 begin
-  Result := State = StateOver;
+  Result := State >= StateEnding;
+end;
+
+class procedure TNetThread.WhenClosing(ABegin: TClosingBegin);
+begin
+  BeginClosing := ABegin;
+end;
+
+class procedure TNetThread.ClosingDone;
+begin
+  GateOpen(AllClosed);
+end;
+
+class function TNetThread.Refuses: Boolean;
+begin
+  Result := State <> StateRuns;
+  if Result then
+    StayIfMain;
+end;
+
+{ Halt on another thread. The main one would go on to the end of the program and finalize the units a second time;
+  nobody can wait for it, and the process ends }
+class procedure TNetThread.StayIfMain;
+begin
+  if not IsLibrary and (GetCurrentThreadId = MainThreadID) and (EnderId <> MainThreadID) and (OwnThread = nil) then
+    GateWait(Gate, -1);
 end;
 
 class procedure TNetThread.BeginRest(AHow: Integer);
@@ -273,8 +339,8 @@ end;
   other }
 class procedure TNetThread.EndRest;
 begin
-  { the heap, and with it the object and perhaps the variables of the thread, may be gone already. So nothing
-    but State is looked at first, and a thread of the user that was answered this late stays here as well }
+  { the heap, and with it the object and perhaps the variables of the thread, may be gone already. So nothing but State
+    is looked at first. Only for threads of ours: any other would never come back }
   if State = StateOver then
     GateWait(Gate, -1);
   var Thread := OwnThread;
@@ -287,14 +353,67 @@ end;
 
 class function TNetThread.WaitOn(AEvent: TEvent): Boolean;
 begin
-  { a thread of the user that is waiting already when the end comes stays there: that does no harm, and waking it
-    would let it run while the program is taken apart }
-  if State = StateOver then
-    Exit(False);
+  if OwnThread = nil then
+  begin
+    { somebody may be waiting for this thread: a pool of tasks, or the program itself }
+    Result := EventOrGate(AEvent, CloseBegun);
+    if not Result then
+      StayIfMain;
+    Exit;
+  end;
   BeginRest(RestWaiting);
   AEvent.WaitFor(INFINITE);
   EndRest;
   Result := True;
+end;
+
+class function TNetThread.WaitOnOrStopped(AEvent: TEvent): Boolean;
+begin
+  if OwnThread <> nil then
+    Exit(WaitOn(AEvent));
+  Result := EventOrGate(AEvent, AllStopped);
+  if not Result then
+    StayIfMain;
+end;
+
+class procedure TNetThread.WaitStopped;
+begin
+  if OwnThread = nil then
+  begin
+    GateWait(AllStopped, -1);
+    StayIfMain;
+    Exit;
+  end;
+  BeginRest(RestWaiting);
+  GateWait(AllStopped, -1);
+  EndRest;
+end;
+
+class function TNetThread.TryFree(AThread: TNetThread): Boolean;
+begin
+  Result := ThreadOrGate(NativeUInt(AThread.Handle), EndBegun);
+  if Result then
+  begin
+    { from the beginning of the end on EndAll goes through the list without the lock: nothing leaves it any more }
+    Lock.Enter;
+    Result := State < StateEnding;
+    if Result then
+      AThread.Free;
+    Lock.Leave;
+  end;
+  if not Result then
+    WaitStopped;
+end;
+
+class procedure TNetThread.Watch(ALock: TCriticalSection);
+begin
+  Lock.Enter;
+  if WatchedCount <= High(Watched) then
+  begin
+    Watched[WatchedCount] := ALock;
+    TInterlocked.Increment(WatchedCount);
+  end;
+  Lock.Leave;
 end;
 
 class procedure TNetThread.BeginOutside;
@@ -324,7 +443,7 @@ begin
   begin
     { the program may be ended by a handler; one that ends because its pool is freed is quiet when the system says so }
     var Rest := TInterlocked.CompareExchange(Thread.FRest, 0, 0);
-    if (Rest = RestNot) and (Thread <> OwnThread) and (APatient or Thread.FBegun)
+    if (Rest = RestNot) and (Thread <> Ender) and (APatient or Thread.FBegun)
       and not ThreadGone(NativeUInt(Thread.Handle)) then
       Exit;
     if Rest in [RestParked, RestParkedInside] then
@@ -339,19 +458,16 @@ end;
 class procedure TNetThread.FreezeOthers(ACodeGoes: Boolean);
 begin
   var GiveUpAt := Now + FreezeMs;
-  Lock.Enter;
-  try
-    var Thread := First;
-    while Thread <> nil do
-    begin
-      if (Thread <> OwnThread) and ((Thread.FRest = RestNot) or ACodeGoes
-        and (Thread.FRest in [RestWaiting, RestOutside, RestParkedInside]))
-        and not ThreadGone(NativeUInt(Thread.Handle)) and Freeze(NativeUInt(Thread.Handle), GiveUpAt) then
-        Thread.FRest := RestFrozen;
-      Thread := Thread.FFollowing;
-    end;
-  finally
-    Lock.Leave;
+  { without the lock: one that is stopped may be waiting for it with another of ours in its hands. New ones come in
+    front, and none leaves }
+  var Thread := First;
+  while Thread <> nil do
+  begin
+    if (Thread <> Ender) and ((Thread.FRest = RestNot) or ACodeGoes
+      and (Thread.FRest in [RestWaiting, RestOutside, RestParkedInside]))
+      and not ThreadGone(NativeUInt(Thread.Handle)) and Freeze(NativeUInt(Thread.Handle), GiveUpAt) then
+      Thread.FRest := RestFrozen;
+    Thread := Thread.FFollowing;
   end;
 end;
 
@@ -361,15 +477,32 @@ begin
     Exit;
   Lock.Enter;
   try
+    EnderId := GetCurrentThreadId;
+    { Halt in a handler. What it still calls must not wait for the others }
+    Ender := OwnThread;
+    OwnThread := nil;
+    TInterlocked.Exchange(State, StateClosing);
+    GateOpen(CloseBegun);
+  finally
+    Lock.Leave;
+  end;
+
+  { with the threads still at work: whoever waits for the end of a call, or of a connection, hears it now. A handler
+    that ends the program does not return; there may be more above it than the hook knows of }
+  if Assigned(BeginClosing) and BeginClosing() then
+    GateWait(AllClosed, Integer(if Ender <> nil then LeastMs else Max(EndLimit - Now, LeastMs)));
+
+  Lock.Enter;
+  try
     if First <> nil then
     begin
-      Gate := GateMake(bgForAll);
       Quiet := GateMake(bgCounting);
       GuardCall := GateMake(bgForOne);
       TryoutDone := GateMake(bgForOne);
       GuardAnswer := GateMake(bgForOne);
     end;
     TInterlocked.Exchange(State, StateEnding);
+    GateOpen(EndBegun);
     var Thread := First;
     while Thread <> nil do
     begin
@@ -408,6 +541,7 @@ begin
 
   TInterlocked.Exchange(State, StateOver);
   FreezeOthers(IsLibrary);
+  GateOpen(AllStopped);
 end;
 
 { the image is unloaded next: nobody holds the loader's lock, and the run-time library is whole }
@@ -441,11 +575,21 @@ end;
 
 initialization
   Lock := TCriticalSection.Create;
+  Gate := GateMake(bgForAll);
+  CloseBegun := GateMake(bgForAll);
+  AllClosed := GateMake(bgForAll);
+  EndBegun := GateMake(bgForAll);
+  AllStopped := GateMake(bgForAll);
   { a package can be initialized again }
   First := nil;
   State := StateRuns;
   Limit := 0;
   GuardState := GuardNone;
+  EnderId := 0;
+  Ender := nil;
+  WatchedCount := 0;
+  BeginClosing := nil;
+  TNetThread.Watch(Lock);
   {$IFDEF MSWINDOWS}
   AddModuleUnloadProc(ModuleLeaves);
   {$ENDIF}

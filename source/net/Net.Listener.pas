@@ -11,6 +11,7 @@ uses
   System.Generics.Collections,
   Net.Types,
   Net.Deadlines,
+  Net.Threads,
   Net.Pool,
   Net.Links,
   {$I Net.Backend.inc};
@@ -267,6 +268,7 @@ begin
   end
   else
     FLinks := TLinkGroup.Create(TNetPool.Shared);
+  FLinks.OnProgramEnd := ClosePoints;
 end;
 
 procedure TTcpListener.BeforeDestruction;
@@ -312,6 +314,8 @@ end;
 
 function TTcpListener.Start(const AHost: string; APort: Word): TNetError;
 begin
+  if TNetThread.Refuses then
+    Exit(TNetError.Make(nfCancelled, 'the program is ending'));
   Result := TNetError.None;
   FLock.Enter;
   try

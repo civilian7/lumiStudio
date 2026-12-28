@@ -49,7 +49,7 @@ type
     FQueue: TBackendQueue;
     FWheel: TDeadlineWheel;
     FLock: TCriticalSection;
-    FThreads: TObjectList<TThread>;
+    FThreads: TList<TNetThread>;
     FWanted: Integer;
     FBlocked: Integer;
     FIdleThreads: Integer;
@@ -211,7 +211,7 @@ begin
     raise ENetError.Create('cannot open the event queue');
 
   FLock := TCriticalSection.Create;
-  FThreads := TObjectList<TThread>.Create(True);
+  FThreads := TList<TNetThread>.Create;
   FWheel := TDeadlineWheel.Create(DeadlineFired);
   FWanted := AThreads;
   if FWanted <= 0 then
@@ -227,7 +227,10 @@ destructor TNetPool.Destroy;
 begin
   { the threads are parked, or about to be, and do not come back to say so }
   if TNetThread.IsEnding then
+  begin
+    TNetThread.WaitStopped;
     Exit;
+  end;
   { the wheel first: its thread posts into the queue }
   FWheel.Free;
   if FThreads <> nil then
@@ -235,7 +238,8 @@ begin
     for var I := 1 to FThreads.Count do
       Post(nil, QuitCode);
     for var Thread in FThreads do
-      Thread.WaitFor;
+      if not TNetThread.TryFree(Thread) then
+        Exit;
     FThreads.Free;
   end;
   if FQueue <> 0 then
@@ -257,6 +261,11 @@ begin
   begin
     Result.Free;
     Result := TNetPool(Earlier);
+  end
+  else
+  begin
+    TNetThread.Watch(Result.FLock);
+    Result.FWheel.WatchLock;
   end;
 end;
 
@@ -352,6 +361,7 @@ end;
 
 initialization
   NamesLock := TCriticalSection.Create;
+  TNetThread.Watch(NamesLock);
   { a package can be initialized again }
   SharedPool := nil;
   NamesWaiting := nil;

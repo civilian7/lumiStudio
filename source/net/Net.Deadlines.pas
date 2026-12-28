@@ -41,7 +41,7 @@ type
     var
       FLock: TCriticalSection;
       FWake: TEvent;
-      FThread: TThread;
+      FThread: TNetThread;
       FFired: TDeadlineFired;
       FSlots: array[0..SlotCount - 1] of PDeadlineNode;
       FTick: Int64;
@@ -53,6 +53,8 @@ type
     procedure RunLoop(AThread: TNetThread);
     procedure Wake;
   public
+    /// <summary>프로세스가 끝날 때까지 있는 바퀴의 것만(TNetThread.Watch).</summary>
+    procedure WatchLock;
     constructor Create(AFired: TDeadlineFired);
     destructor Destroy; override;
     /// <summary>바퀴가 쓰는 시계(밀리초).</summary>
@@ -115,13 +117,16 @@ destructor TDeadlineWheel.Destroy;
 begin
   { the thread is parked, or about to be, and does not come back to say so }
   if TNetThread.IsEnding then
+  begin
+    TNetThread.WaitStopped;
     Exit;
+  end;
   if FThread <> nil then
   begin
     FStopping := True;
     FWake.SetEvent;
-    FThread.WaitFor;
-    FThread.Free;
+    if not TNetThread.TryFree(FThread) then
+      Exit;
   end;
   FWake.Free;
   FLock.Free;
@@ -224,6 +229,11 @@ begin
 
   for var I := 0 to FiredCount - 1 do
     FFired(Fired[I].Owner, Fired[I].Tag);
+end;
+
+procedure TDeadlineWheel.WatchLock;
+begin
+  TNetThread.Watch(FLock);
 end;
 
 procedure TDeadlineWheel.Wake;
