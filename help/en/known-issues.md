@@ -44,6 +44,11 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 ## Screens and controls
 
+### Standard actions do not run
+
+- **When**: an action of `Vcl.StdActns` (`TEditAction`, `TPrintAction` and others) or of `Vcl.GridActions` is linked to a button or a menu item. Clicking it does nothing, and gives no error.
+- **What to do**: use a `TAction` and call the control's method in its `OnExecute`.
+
 | Symptom | When | What to do |
 |---|---|---|
 | The end of the contents is hidden behind a scroll bar | A scroll box shows both a horizontal and a vertical bar | Leave a margin as wide as the bar at the right and bottom of the contents |

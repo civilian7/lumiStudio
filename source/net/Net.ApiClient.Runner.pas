@@ -4,7 +4,8 @@
 /// <remarks>
 ///   <para>요청마다 <c>traceparent</c> 를 붙인다(이미 있으면 그것을 쓴다) — sc-host 로그의 trace id 와 같아서 로그
 ///   뷰어에서 그 요청의 서버 로그만 걸러 볼 수 있다.</para>
-///   <para>주의: <c>Send</c> 는 블로킹이다. 화면에서는 작업 스레드에서 부르고, <c>Cancel</c> 은 다른 스레드에서 부른다.</para>
+///   <para>주의: <c>Send</c> 는 블로킹이다. 화면에서는 작업 스레드에서 부르고, <c>TApiCancel</c> 로 다른 스레드에서 끊는다.
+///   보내는 동안 화면이 고칠 수 있는 것은 <c>TApiContext</c> 와 <c>ApiSnapshot</c> 으로 사본을 넘긴다.</para>
 /// </remarks>
 unit Net.ApiClient.Runner;
 
@@ -16,6 +17,8 @@ uses
   System.SyncObjs,
   System.Generics.Collections,
   Net.Http.Client,
+  Net.Http.Proxy,
+  Net.Http.CookieJar,
   Net.ApiClient.Model,
   Net.ApiClient.Env;
 
@@ -26,6 +29,12 @@ type
     Url: string;
     Headers: TApiKeyValues;
     Body: TBytes;
+    /// <summary>multipart 의 필드. 파일 필드의 값은 전체 경로다. 비면 <c>Body</c> 나 <c>BodyFile</c>.</summary>
+    Parts: TApiKeyValues;
+    /// <summary>그대로 보낼 파일의 전체 경로.</summary>
+    BodyFile: string;
+    /// <summary>기록과 로그에서 가릴 값들.</summary>
+    Secrets: TArray<string>;
     /// <summary>값을 찾지 못한 변수 — 보내기 전에 보여 준다.</summary>
     Missing: TArray<string>;
     TraceId: string;
@@ -44,13 +53,23 @@ type
     Body: TBytes;
     ContentType: string;
     ElapsedMs: Int64;
+    /// <summary>응답 본문이 오기 시작한 때까지. 본문이 없으면 <c>ElapsedMs</c> 와 같다.</summary>
+    FirstByteMs: Int64;
+    /// <summary>따라간 리다이렉트의 수.</summary>
+    Hops: Integer;
     TraceId: string;
+    /// <summary>기록과 로그에서 가릴 값들.</summary>
+    Secrets: TArray<string>;
     /// <summary>보내지 못했을 때(연결 실패·시간 초과·취소) 이유. 비면 응답을 받은 것이다.</summary>
     Error: string;
-    /// <summary>본문을 UTF-8 로 읽은 텍스트.</summary>
+    /// <summary>본문의 텍스트 — <c>Content-Type</c> 의 charset, 없으면 UTF-8.</summary>
     function BodyText: string;
     /// <summary>JSON 응답인가(<c>application/json</c>·<c>+json</c>).</summary>
     function IsJson: Boolean;
+    /// <summary>그림 응답인가(<c>image/*</c>, SVG 는 텍스트).</summary>
+    function IsImage: Boolean;
+    /// <summary>글로 볼 수 있는가 — 앞부분에 0 바이트가 없다.</summary>
+    function IsText: Boolean;
     /// <summary>JSON 이면 들여쓴 텍스트, 아니면 <c>BodyText</c>.</summary>
     function PrettyBody: string;
     /// <summary>problem+json(RFC 9457)이면 제목·설명을 꺼낸다.</summary>
@@ -58,6 +77,24 @@ type
     /// <summary>이름으로 헤더 값.</summary>
     function Header(const AName: string): string;
   end;
+
+  /// <summary>보내는 중인 것 하나를 다른 스레드에서 끊는 손잡이.</summary>
+  TApiCancel = class
+  strict private
+    FLock: TCriticalSection;
+    FCall: THttpCall;
+    FIsCancelled: Boolean;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure Cancel;
+    /// <summary>지금 보내는 요청(실행기가 알린다). 이미 끊었으면 그 자리에서 끊는다.</summary>
+    procedure Watch(const ACall: THttpCall);
+    function IsCancelled: Boolean;
+  end;
+
+  /// <summary>요청 하나를 보내고 답을 기다린다.</summary>
+  TApiExchange = reference to function(const ARequest: TClientRequest): TClientReply;
 
   /// <summary>OAuth2 토큰 보관 — 키(토큰 주소·클라이언트·사용자·범위)마다 하나.</summary>
   TApiTokenCache = class
@@ -79,7 +116,7 @@ type
     /// </summary>
     /// <param name="AAuth">변수가 풀린 인증 설정.</param>
     /// <param name="AClient">토큰 요청에 쓸 HTTP 클라이언트.</param>
-    function AuthorizationOf(const AAuth: TApiAuth; AClient: THttpClient): string;
+    function AuthorizationOf(const AAuth: TApiAuth; const AExchange: TApiExchange): string;
     /// <summary>받아 둔 토큰을 모두 버린다.</summary>
     procedure Clear;
   end;
@@ -92,6 +129,13 @@ type
   strict private
     FClient: THttpClient;
     FTokens: TApiTokenCache;
+    FLock: TCriticalSection;
+    FDefaultProxy: TProxySettings;
+    FAuthorityFile: string;
+    function Exchange(const ARequest: TClientRequest; ACancel: TApiCancel): TClientReply;
+    function Build(const AItem: TApiItem; const AAuth: TApiAuth; const ALookup: TApiLookup;
+      const AContext: TApiContext; AWithAuth: Boolean; ACancel: TApiCancel): TApiPrepared;
+    procedure Apply(const AContext: TApiContext);
     function GetTimeoutSec: Integer;
     procedure SetTimeoutSec(AValue: Integer);
     function GetVerifyCert: Boolean;
@@ -106,12 +150,21 @@ type
     /// </summary>
     /// <param name="AWithAuth">False 면 인증 헤더를 붙이지 않는다(토큰을 받으러 가지 않는다).</param>
     function Prepare(const AItem: TApiItem; const ACollection: TApiCollection; const ALookup: TApiLookup;
-      AWithAuth: Boolean = True): TApiPrepared;
+      AWithAuth: Boolean = True): TApiPrepared; overload;
+    /// <summary>사본(<c>ApiSnapshot</c>)을 그 자리의 변수로 준비한다.</summary>
+    function Prepare(const AItem: TApiItem; const AContext: TApiContext; AWithAuth: Boolean = True;
+      ACancel: TApiCancel = nil): TApiPrepared; overload;
     /// <summary>준비된 요청을 보낸다. 실패해도 예외 대신 <c>Error</c> 를 채운 응답을 돌려준다.</summary>
-    function SendPrepared(const APrepared: TApiPrepared): TApiResponse;
+    function SendPrepared(const APrepared: TApiPrepared; ACancel: TApiCancel = nil): TApiResponse;
     /// <summary>준비하고 보낸다.</summary>
     function Send(const AItem: TApiItem; const ACollection: TApiCollection;
-      const ALookup: TApiLookup): TApiResponse;
+      const ALookup: TApiLookup): TApiResponse; overload;
+    /// <summary>컬렉션의 옵션을 적용하고, 사본을 준비해 보낸다.</summary>
+    function Send(const AItem: TApiItem; const AContext: TApiContext; ACancel: TApiCancel = nil): TApiResponse;
+      overload;
+    /// <summary>이 주소로 보낼 때 실리는 쿠키.</summary>
+    function CookiesFor(const AUrl: string): TArray<TStoredCookie>;
+    procedure ClearCookies;
     /// <summary>진행 중인 요청을 모두 끊는다(다른 스레드에서).</summary>
     procedure Cancel;
     property Tokens: TApiTokenCache read FTokens;
@@ -120,6 +173,9 @@ type
     property VerifyCert: Boolean read GetVerifyCert write SetVerifyCert;
     property FollowRedirects: Boolean read GetFollowRedirects write SetFollowRedirects;
   end;
+
+/// <summary>요청의 사본 — 인증은 상속을 풀어 담아서 컬렉션 없이 보낼 수 있다. 부르는 쪽이 해제한다.</summary>
+function ApiSnapshot(const AItem: TApiItem; const ACollection: TApiCollection): TApiItem;
 
 /// <summary>새 trace id(32자 16진).</summary>
 function ApiNewTraceId: string;
@@ -133,9 +189,14 @@ function ApiUrlEncode(const AValue: string): string;
 implementation
 
 uses
+  System.Lang,
   System.DateUtils,
   System.NetEncoding,
   System.Diagnostics,
+  System.IOUtils,
+  Net.Types,
+  Net.Url,
+  Net.Http.Multipart,
   Net.Http.Client.Tls,
   System.Json;
 
@@ -144,6 +205,13 @@ resourcestring
   SApiTokenNoUrl = '토큰 주소(tokenUrl)가 비어 있습니다.';
   SApiTokenNoAccess = '토큰 응답에 access_token 이 없습니다: %s';
   SApiNoResponse = '응답이 없습니다';
+  SApiCancelled = '취소했습니다';
+  SApiNoFile = '파일이 없습니다: %s';
+  SApiBadVariables = 'GraphQL 변수가 JSON 객체가 아닙니다';
+  SApiBadProxy = '프록시 주소를 읽을 수 없습니다';
+
+var
+  GResStrings: array[0..7] of TResStringItem;
 
 const
   /// <summary>만료 이만큼 전이면 미리 갱신한다(초).</summary>
@@ -217,6 +285,63 @@ begin
 end;
 {$ENDREGION}
 
+function ApiSnapshot(const AItem: TApiItem; const ACollection: TApiCollection): TApiItem;
+begin
+  var LAuth := if Assigned(ACollection) then ACollection.Auth else Default(TApiAuth);
+  LAuth := AItem.EffectiveAuth(LAuth);
+  if LAuth.Kind = aakInherit then
+  begin
+    LAuth.Kind := aakNone;
+  end;
+
+  Result := AItem.Clone;
+  Result.Auth := LAuth;
+end;
+
+{$REGION 'TApiCancel'}
+constructor TApiCancel.Create;
+begin
+  inherited Create;
+  FLock := TCriticalSection.Create;
+end;
+
+destructor TApiCancel.Destroy;
+begin
+  FLock.Free;
+  inherited;
+end;
+
+procedure TApiCancel.Cancel;
+begin
+  FLock.Enter;
+  try
+    FIsCancelled := True;
+    FCall.Cancel;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TApiCancel.Watch(const ACall: THttpCall);
+begin
+  FLock.Enter;
+  try
+    FCall := ACall;
+    if FIsCancelled then
+    begin
+      FCall.Cancel;
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TApiCancel.IsCancelled: Boolean;
+begin
+  Result := FIsCancelled;
+end;
+{$ENDREGION}
+
 {$REGION 'TApiPrepared'}
 function TApiPrepared.Header(const AName: string): string;
 begin
@@ -227,7 +352,34 @@ end;
 {$REGION 'TApiResponse'}
 function TApiResponse.BodyText: string;
 begin
-  Result := TEncoding.UTF8.GetString(Body);
+  var LReply := Default(TClientReply);
+  LReply.Headers.Add('Content-Type', ContentType);
+  LReply.Body := Body;
+  Result := LReply.Text;
+end;
+
+function TApiResponse.IsImage: Boolean;
+begin
+  var LType := LowerCase(ContentType);
+  Result := LType.StartsWith('image/') and not LType.Contains('svg') and (Length(Body) > 0);
+end;
+
+function TApiResponse.IsText: Boolean;
+begin
+  for var I := 0 to High(Body) do
+  begin
+    if Body[I] = 0 then
+    begin
+      Exit(LowerCase(ContentType).Contains('charset=utf-16'));
+    end;
+
+    if I > 4096 then
+    begin
+      Break;
+    end;
+  end;
+
+  Result := True;
 end;
 
 function TApiResponse.IsJson: Boolean;
@@ -244,20 +396,8 @@ begin
     Exit;
   end;
 
-  try
-    var LValue := TJsonBaseObject.Parse(Result);
-    try
-      Result := LValue.ToJSON(ApiJsonConfig, False);
-    finally
-      LValue.Free;
-    end;
-  except
-    // 주의: 깨진 JSON 은 그대로 보여 준다 — 서버가 무엇을 보냈는지가 곧 진단 정보다.
-    on E: EJsonException do
-    begin
-      Result := BodyText;
-    end;
-  end;
+  { what the server sent, only its spaces changed: broken JSON is what it said, and stays }
+  Result := ApiIndentJson(Result);
 end;
 
 function TApiResponse.TryProblem(out ATitle, ADetail: string): Boolean;
@@ -321,25 +461,25 @@ begin
   end;
 end;
 
-function TApiTokenCache.AuthorizationOf(const AAuth: TApiAuth; AClient: THttpClient): string;
+function TApiTokenCache.AuthorizationOf(const AAuth: TApiAuth; const AExchange: TApiExchange): string;
 
   function Grant(const AForm: string): TEntry;
   begin
     var LRequest := TClientRequest.Make('POST', AAuth.TokenUrl);
     LRequest.Headers['Accept'] := 'application/json';
     LRequest.SetBytes(TEncoding.UTF8.GetBytes(AForm), 'application/x-www-form-urlencoded');
-    var LReply := AClient.Send(LRequest);
+    var LReply := AExchange(LRequest);
     var LText := if LReply.Failure.Ok then LReply.Text else LReply.Failure.Text;
     if (LReply.StatusCode <> 200) then
     begin
-      raise EApiAuth.CreateFmt(SApiTokenFailed, [LReply.StatusCode, LText]);
+      raise EApiAuth.CreateFmt(SRes(@SApiTokenFailed), [LReply.StatusCode, LText]);
     end;
 
     var LValue := TJsonBaseObject.Parse(LText);
     try
       if not (LValue is TJsonObject) or (TJsonObject(LValue).S['access_token'] = '') then
       begin
-        raise EApiAuth.CreateFmt(SApiTokenNoAccess, [LText]);
+        raise EApiAuth.CreateFmt(SRes(@SApiTokenNoAccess), [LText]);
       end;
 
       var LObj := TJsonObject(LValue);
@@ -393,7 +533,7 @@ begin
     begin
       if AAuth.TokenUrl = '' then
       begin
-        raise EApiAuth.Create(SApiTokenNoUrl);
+        raise EApiAuth.Create(SRes(@SApiTokenNoUrl));
       end;
     end;
   else
@@ -462,14 +602,18 @@ begin
   FClient := THttpClient.Create;
   FClient.TlsFactory := OpenSslTls;
   FClient.MaxPerHost := 16;
-  SetTimeoutSec(30);
+  SetTimeoutSec(API_TIMEOUT_SEC);
   FTokens := TApiTokenCache.Create;
+  FLock := TCriticalSection.Create;
+  FDefaultProxy := FClient.Proxy;
 end;
 
 destructor TApiRunner.Destroy;
 begin
-  FTokens.Free;
+  { waits for what is still under way }
   FClient.Free;
+  FTokens.Free;
+  FLock.Free;
   inherited;
 end;
 
@@ -511,8 +655,106 @@ begin
   FClient.CancelAll;
 end;
 
+function TApiRunner.Exchange(const ARequest: TClientRequest; ACancel: TApiCancel): TClientReply;
+begin
+  if ACancel = nil then
+  begin
+    Exit(FClient.Send(ARequest));
+  end;
+
+  if ACancel.IsCancelled then
+  begin
+    Result := Default(TClientReply);
+    Result.Failure := TNetError.Make(nfCancelled, SRes(@SApiCancelled));
+    Exit;
+  end;
+
+  var LReply := Default(TClientReply);
+  var LDone := autofree TEvent.Create(nil, True, False, '');
+  ACancel.Watch(FClient.Start(ARequest,
+    procedure(const AReply: TClientReply)
+    begin
+      LReply := AReply;
+      LDone.SetEvent;
+    end));
+  LDone.WaitFor(INFINITE);
+  Result := LReply;
+end;
+
+procedure TApiRunner.Apply(const AContext: TApiContext);
+begin
+  var LOptions := AContext.Options;
+  FLock.Enter;
+  try
+    SetTimeoutSec(if LOptions.TimeoutSec > 0 then LOptions.TimeoutSec else API_TIMEOUT_SEC);
+    FClient.FollowRedirects := not LOptions.NoRedirects;
+    FClient.UseCookies := not LOptions.NoCookies;
+
+    { a change of these two closes the idle connections: only when it is one }
+    var LProxy := FDefaultProxy;
+    if LOptions.ProxyKind = apkNone then
+    begin
+      LProxy := TProxySettings.None;
+    end;
+
+    if (LOptions.ProxyKind = apkCustom) and not TProxySettings.TryParse(AContext.Expand(LOptions.Proxy), LProxy) then
+    begin
+      raise EApiAuth.Create(SRes(@SApiBadProxy));
+    end;
+
+    if not LProxy.IsSame(FClient.Proxy) then
+    begin
+      FClient.Proxy := LProxy;
+    end;
+
+    var LFile := AContext.FullPath(AContext.Expand(LOptions.AuthorityFile));
+    if LFile <> FAuthorityFile then
+    begin
+      if (LFile <> '') and not TFile.Exists(LFile) then
+      begin
+        raise EApiAuth.CreateFmt(SRes(@SApiNoFile), [LFile]);
+      end;
+
+      var LTls := FClient.Tls;
+      LTls.ExtraAuthorities := if LFile = '' then '' else TFile.ReadAllText(LFile);
+      FClient.Tls := LTls;
+      FAuthorityFile := LFile;
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TApiRunner.CookiesFor(const AUrl: string): TArray<TStoredCookie>;
+begin
+  Result := nil;
+  var LParts: TUrlParts;
+  if TrySplitUrl(AUrl, LParts) then
+  begin
+    Result := FClient.Cookies.CookiesFor(LParts);
+  end;
+end;
+
+procedure TApiRunner.ClearCookies;
+begin
+  FClient.Cookies.Clear;
+end;
+
 function TApiRunner.Prepare(const AItem: TApiItem; const ACollection: TApiCollection;
   const ALookup: TApiLookup; AWithAuth: Boolean): TApiPrepared;
+begin
+  var LAuth := if Assigned(ACollection) then ACollection.Auth else Default(TApiAuth);
+  Result := Build(AItem, AItem.EffectiveAuth(LAuth), ALookup, nil, AWithAuth, nil);
+end;
+
+function TApiRunner.Prepare(const AItem: TApiItem; const AContext: TApiContext; AWithAuth: Boolean;
+  ACancel: TApiCancel): TApiPrepared;
+begin
+  Result := Build(AItem, AItem.Auth, AContext.Lookup, AContext, AWithAuth, ACancel);
+end;
+
+function TApiRunner.Build(const AItem: TApiItem; const AAuth: TApiAuth; const ALookup: TApiLookup;
+  const AContext: TApiContext; AWithAuth: Boolean; ACancel: TApiCancel): TApiPrepared;
 var
   LMissing: TList<string>;
 
@@ -530,7 +772,27 @@ var
     Result := LRes.Text;
   end;
 
+  function Fields: TApiKeyValues;
+  begin
+    Result := nil;
+    for var LField in AItem.Body.Fields do
+    begin
+      if LField.Enabled and (LField.Name <> '') then
+      begin
+        var LPair := TApiKeyValue.Create(X(LField.Name), X(LField.Value));
+        LPair.IsFile := LField.IsFile;
+        if LPair.IsFile and Assigned(AContext) then
+        begin
+          LPair.Value := AContext.FullPath(LPair.Value);
+        end;
+
+        Result := Result + [LPair];
+      end;
+    end;
+  end;
+
 begin
+  Result := Default(TApiPrepared);
   LMissing := TList<string>.Create;
   try
     Result.Method := ApiNormalizeMethod(AItem.Method);
@@ -591,16 +853,7 @@ begin
 
       abkForm:
       begin
-        var LFields: TApiKeyValues := nil;
-        for var LField in AItem.Body.Fields do
-        begin
-          if LField.Enabled then
-          begin
-            LFields := LFields + [TApiKeyValue.Create(X(LField.Name), X(LField.Value))];
-          end;
-        end;
-
-        Result.Body := TEncoding.UTF8.GetBytes(FormEncode(LFields));
+        Result.Body := TEncoding.UTF8.GetBytes(FormEncode(Fields));
         if not HasHeader(Result.Headers, 'Content-Type') then
         begin
           Result.Headers := Result.Headers + [TApiKeyValue.Create('Content-Type',
@@ -616,6 +869,72 @@ begin
           Result.Headers := Result.Headers + [TApiKeyValue.Create('Content-Type', AItem.Body.ContentType)];
         end;
       end;
+
+      abkMultipart:
+        Result.Parts := Fields;
+
+      abkBinary:
+      begin
+        Result.BodyFile := X(AItem.Body.FileName);
+        if Assigned(AContext) then
+        begin
+          Result.BodyFile := AContext.FullPath(Result.BodyFile);
+        end;
+
+        if (AItem.Body.ContentType <> '') and not HasHeader(Result.Headers, 'Content-Type') then
+        begin
+          Result.Headers := Result.Headers + [TApiKeyValue.Create('Content-Type', AItem.Body.ContentType)];
+        end;
+      end;
+
+      abkGraphQL:
+      begin
+        var LObj := autofree TJsonObject.Create;
+        LObj.S['query'] := X(AItem.Body.Text);
+        var LVariables := Trim(X(AItem.Body.Variables));
+        if LVariables <> '' then
+        begin
+          var LValue: TJsonBaseObject := nil;
+          try
+            LValue := TJsonBaseObject.Parse(LVariables);
+          except
+            on E: EJsonException do
+            begin
+              raise EApiAuth.Create(SRes(@SApiBadVariables));
+            end;
+          end;
+
+          if not (LValue is TJsonObject) then
+          begin
+            LValue.Free;
+            raise EApiAuth.Create(SRes(@SApiBadVariables));
+          end;
+
+          { LObj owns it from here }
+          LObj.O['variables'] := TJsonObject(LValue);
+        end;
+
+        Result.Body := TEncoding.UTF8.GetBytes(LObj.ToJSON(True));
+        if not HasHeader(Result.Headers, 'Content-Type') then
+        begin
+          Result.Headers := Result.Headers + [TApiKeyValue.Create('Content-Type', 'application/json')];
+        end;
+      end;
+    end;
+
+    { what is hidden in the history: the secrets of the place, and the ones written into the request itself }
+    if Assigned(AContext) then
+    begin
+      Result.Secrets := AContext.Secrets;
+    end;
+
+    for var LPair in Result.Headers do
+    begin
+      if ApiIsSecretHeader(LPair.Name) then
+      begin
+        { with its scheme, and what comes after it }
+        Result.Secrets := Result.Secrets + [LPair.Value, Copy(LPair.Value, Pos(' ', LPair.Value) + 1, MaxInt)];
+      end;
     end;
 
     // 추적 — 사용자가 넣은 traceparent 가 있으면 그것을 따른다.
@@ -630,26 +949,43 @@ begin
     end;
 
     // 인증 — 사용자가 Authorization 을 직접 넣었으면 그것이 이긴다.
+    var LAuth := AAuth;
+    LAuth.Token := X(LAuth.Token);
+    LAuth.Username := X(LAuth.Username);
+    LAuth.Password := X(LAuth.Password);
+    LAuth.TokenUrl := X(LAuth.TokenUrl);
+    LAuth.ClientId := X(LAuth.ClientId);
+    LAuth.ClientSecret := X(LAuth.ClientSecret);
+    LAuth.Scope := X(LAuth.Scope);
+    LAuth.KeyName := X(LAuth.KeyName);
+    Result.Secrets := Result.Secrets + [LAuth.Token, LAuth.Password, LAuth.ClientSecret];
+    if AWithAuth and (LAuth.Kind = aakApiKey) and (LAuth.KeyName <> '') then
+    begin
+      if LAuth.KeyInQuery then
+      begin
+        Result.Url := Result.Url + (if Result.Url.Contains('?') then '&' else '?') + ApiUrlEncode(LAuth.KeyName) + '=' +
+          ApiUrlEncode(LAuth.Token);
+      end
+      else
+      begin
+        if not HasHeader(Result.Headers, LAuth.KeyName) then
+        begin
+          Result.Headers := Result.Headers + [TApiKeyValue.Create(LAuth.KeyName, LAuth.Token)];
+        end;
+      end;
+    end;
+
     if AWithAuth and not HasHeader(Result.Headers, 'Authorization') then
     begin
-      var LCollAuth := Default(TApiAuth);
-      if Assigned(ACollection) then
-      begin
-        LCollAuth := ACollection.Auth;
-      end;
-
-      var LAuth := AItem.EffectiveAuth(LCollAuth);
-      LAuth.Token := X(LAuth.Token);
-      LAuth.Username := X(LAuth.Username);
-      LAuth.Password := X(LAuth.Password);
-      LAuth.TokenUrl := X(LAuth.TokenUrl);
-      LAuth.ClientId := X(LAuth.ClientId);
-      LAuth.ClientSecret := X(LAuth.ClientSecret);
-      LAuth.Scope := X(LAuth.Scope);
-      var LValue := FTokens.AuthorizationOf(LAuth, FClient);
+      var LValue := FTokens.AuthorizationOf(LAuth,
+        function(const ARequest: TClientRequest): TClientReply
+        begin
+          Result := Self.Exchange(ARequest, ACancel);
+        end);
       if LValue <> '' then
       begin
         Result.Headers := Result.Headers + [TApiKeyValue.Create('Authorization', LValue)];
+        Result.Secrets := Result.Secrets + [Copy(LValue, Pos(' ', LValue) + 1, MaxInt)];
       end;
     end;
 
@@ -659,34 +995,108 @@ begin
   end;
 end;
 
-function TApiRunner.SendPrepared(const APrepared: TApiPrepared): TApiResponse;
+function TApiRunner.SendPrepared(const APrepared: TApiPrepared; ACancel: TApiCancel): TApiResponse;
 begin
   Result := TApiResponse.Create;
   Result.Method := APrepared.Method;
   Result.Url := APrepared.Url;
   Result.TraceId := APrepared.TraceId;
+  Result.Secrets := APrepared.Secrets;
   var LRequest := TClientRequest.Make(APrepared.Method, APrepared.Url);
   for var LPair in APrepared.Headers do
   begin
     LRequest.Headers.Add(LPair.Name, LPair.Value);
   end;
 
-  if (Length(APrepared.Body) > 0) then
+  for var LPart in APrepared.Parts do
   begin
-    LRequest.SetBytes(APrepared.Body);
+    if LPart.IsFile and not TFile.Exists(LPart.Value) then
+    begin
+      Result.Error := Format(SRes(@SApiNoFile), [LPart.Value]);
+      Exit;
+    end;
+  end;
+
+  if (APrepared.BodyFile <> '') and not TFile.Exists(APrepared.BodyFile) then
+  begin
+    Result.Error := Format(SRes(@SApiNoFile), [APrepared.BodyFile]);
+    Exit;
+  end;
+
+  if Length(APrepared.Parts) > 0 then
+  begin
+    var LStream := TMultipartStream.Create;
+    try
+      for var LPart in APrepared.Parts do
+      begin
+        if LPart.IsFile then
+        begin
+          LStream.AddStream(LPart.Name, ExtractFileName(LPart.Value), '',
+            TFileStream.Create(LPart.Value, fmOpenRead or fmShareDenyNone), True);
+        end
+        else
+        begin
+          LStream.AddField(LPart.Name, LPart.Value);
+        end;
+      end;
+    except
+      on E: Exception do
+      begin
+        LStream.Free;
+        Result.Error := E.Message;
+        Exit;
+      end;
+    end;
+
+    LRequest.SetMultipart(LStream);
+  end
+  else
+  begin
+    if APrepared.BodyFile <> '' then
+    begin
+      LRequest.SetFile(APrepared.BodyFile);
+    end
+    else
+    begin
+      if Length(APrepared.Body) > 0 then
+      begin
+        LRequest.SetBytes(APrepared.Body);
+      end;
+    end;
   end;
 
   var LWatch := TStopwatch.StartNew;
-  var LReply := FClient.Send(LRequest);
+  var LFirst: Int64 := -1;
+  LRequest.OnHead :=
+    procedure(const AHead: TClientReply; var AUse: TBodyUse; var AMaxBytes: Int64)
+    begin
+      LFirst := LWatch.ElapsedMilliseconds;
+    end;
+  var LReply := Exchange(LRequest, ACancel);
   Result.ElapsedMs := LWatch.ElapsedMilliseconds;
+  Result.FirstByteMs := if LFirst >= 0 then LFirst else Result.ElapsedMs;
   if not LReply.Failure.Ok then
   begin
-    Result.Error := if (LReply.Failure.Text <> '') then LReply.Failure.Text else SApiNoResponse;
+    if Assigned(ACancel) and ACancel.IsCancelled then
+    begin
+      Result.Error := SRes(@SApiCancelled);
+    end
+    else
+    begin
+      Result.Error := if LReply.Failure.Text <> '' then LReply.Failure.Text else SRes(@SApiNoResponse);
+    end;
+
     Exit;
   end;
 
   Result.StatusCode := LReply.StatusCode;
   Result.StatusText := LReply.Reason;
+  Result.Hops := LReply.Hops;
+  if LReply.Url <> '' then
+  begin
+    Result.Url := LReply.Url;
+  end;
+
   Result.ContentType := LReply.Header('Content-Type');
   for var LPair in LReply.Headers.ToArray do
   begin
@@ -696,26 +1106,62 @@ begin
   Result.Body := LReply.Body;
 end;
 
+function FailedResponse(const AItem: TApiItem; const AError: string): TApiResponse;
+begin
+  Result := TApiResponse.Create;
+  Result.Method := AItem.Method;
+  Result.Url := AItem.Url;
+  Result.Error := AError;
+end;
+
 function TApiRunner.Send(const AItem: TApiItem; const ACollection: TApiCollection;
   const ALookup: TApiLookup): TApiResponse;
-var
-  LPrepared: TApiPrepared;
 begin
+  var LPrepared: TApiPrepared;
   try
     LPrepared := Prepare(AItem, ACollection, ALookup);
   except
     on E: Exception do
     begin
-      Result := TApiResponse.Create;
-      Result.Method := AItem.Method;
-      Result.Url := AItem.Url;
-      Result.Error := E.Message;
-      Exit;
+      Exit(FailedResponse(AItem, E.Message));
     end;
   end;
 
   Result := SendPrepared(LPrepared);
 end;
+
+function TApiRunner.Send(const AItem: TApiItem; const AContext: TApiContext; ACancel: TApiCancel): TApiResponse;
+begin
+  var LPrepared: TApiPrepared;
+  try
+    Apply(AContext);
+    LPrepared := Prepare(AItem, AContext, True, ACancel);
+  except
+    on E: Exception do
+    begin
+      Result := FailedResponse(AItem, if Assigned(ACancel) and ACancel.IsCancelled then SRes(@SApiCancelled) else E.Message);
+      { the server's answer to a refused token can hold what was sent to it }
+      Result.Secrets := AContext.Secrets + [AItem.Auth.Token, AItem.Auth.Password, AItem.Auth.ClientSecret];
+      Exit;
+    end;
+  end;
+
+  Result := SendPrepared(LPrepared, ACancel);
+end;
 {$ENDREGION}
+
+initialization
+  GResStrings[0].Res := @SApiTokenFailed; GResStrings[0].Name := 'SApiTokenFailed';
+  GResStrings[1].Res := @SApiTokenNoUrl; GResStrings[1].Name := 'SApiTokenNoUrl';
+  GResStrings[2].Res := @SApiTokenNoAccess; GResStrings[2].Name := 'SApiTokenNoAccess';
+  GResStrings[3].Res := @SApiNoResponse; GResStrings[3].Name := 'SApiNoResponse';
+  GResStrings[4].Res := @SApiCancelled; GResStrings[4].Name := 'SApiCancelled';
+  GResStrings[5].Res := @SApiNoFile; GResStrings[5].Name := 'SApiNoFile';
+  GResStrings[6].Res := @SApiBadVariables; GResStrings[6].Name := 'SApiBadVariables';
+  GResStrings[7].Res := @SApiBadProxy; GResStrings[7].Name := 'SApiBadProxy';
+  RegisterLangStrings('Net.ApiClient.Runner', GResStrings);
+
+finalization
+  UnregisterLangStrings(GResStrings);
 
 end.

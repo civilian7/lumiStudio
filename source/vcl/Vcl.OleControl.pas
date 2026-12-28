@@ -1182,7 +1182,7 @@ var
   Arguments: array of TVarData;
   Params: TOleDispParams;
   PutId: Integer;
-  ExceptionInfo: array[0..63] of Byte;
+  ExceptionInfo: EXCEPINFO;
   ErrorArgument: Cardinal;
 begin
   Name := PWideChar(WideString(AName));
@@ -1204,7 +1204,23 @@ begin
   Result := Unassigned;
   FillChar(ExceptionInfo, SizeOf(ExceptionInfo), 0);
   ErrorArgument := 0;
-  OleCheck(ADispatch.Invoke(DispId, GUID_NULL, LOCALE_USER_DEFAULT, AFlags, Params, @Result, @ExceptionInfo, @ErrorArgument));
+  var Status := ADispatch.Invoke(DispId, GUID_NULL, LOCALE_USER_DEFAULT, AFlags, Params, @Result, @ExceptionInfo, @ErrorArgument);
+  if Status <> DISP_E_EXCEPTION then
+  begin
+    OleCheck(Status);
+    Exit;
+  end;
+  { the control's own words }
+  if Assigned(ExceptionInfo.pfnDeferredFillIn) then
+    ExceptionInfo.pfnDeferredFillIn(@ExceptionInfo);
+  var Said: string := ExceptionInfo.bstrDescription;
+  var Source: string := ExceptionInfo.bstrSource;
+  var HelpFile: string := ExceptionInfo.bstrHelpFile;
+  SysFreeString(ExceptionInfo.bstrDescription);
+  SysFreeString(ExceptionInfo.bstrSource);
+  SysFreeString(ExceptionInfo.bstrHelpFile);
+  var Code := if ExceptionInfo.scode <> 0 then HRESULT(ExceptionInfo.scode) else DISP_E_EXCEPTION;
+  raise EOleException.Create(Said, Code, Source, HelpFile, ExceptionInfo.dwHelpContext);
 end;
 
 function TOleControl.GetOleProperty(const AName: string): OleVariant;

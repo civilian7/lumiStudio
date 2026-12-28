@@ -9,7 +9,7 @@ unit IdeNewProject;
     "title", "description"  text, or one per language (an object of "ko", "en")
     "icon"                  the list's icon (an IDE icon name)
     "order"                 its place in the list
-    "generator"             the IDE's code for the sources: vclApp, consoleApp, package, testProject; none: the files
+    "generator"             the IDE's code for the sources: vclApp, consoleApp, library, activeX, package, testProject; none: the files
                             only (a .lumiproj among them, or one made with the main file "main")
     "main"                  without a generator: the program's file (its name may use the placeholders)
     "folders"               the folders made in the project's
@@ -213,12 +213,13 @@ end;
 function TIdeNewProject.Kinds: TArray<TProjectTemplate>;
 begin
   Result := nil;
-  var Ids: TArray<string> := ['vclApp', 'consoleApp', 'package', 'testProject'];
+  var Ids: TArray<string> := ['vclApp', 'consoleApp', 'library', 'activeX', 'package', 'testProject'];
   var Titles: TArray<string> := [PlainCaption(SRes(@SCmdFileNewVclApp)), PlainCaption(SRes(@SCmdFileNewConsoleApp)),
-    PlainCaption(SRes(@SCmdFileNewPackage)), SRes(@SNewTestProject)];
-  var Descriptions: TArray<string> := [SRes(@SProjectKindVclApp), SRes(@SProjectKindConsoleApp), SRes(@SProjectKindPackage),
-    SRes(@SProjectKindTestProject)];
-  var Icons: TArray<string> := ['layout', 'terminal', 'project-package', 'project-app'];
+    PlainCaption(SRes(@SCmdFileNewLibrary)), PlainCaption(SRes(@SCmdFileNewActiveX)), PlainCaption(SRes(@SCmdFileNewPackage)),
+    SRes(@SNewTestProject)];
+  var Descriptions: TArray<string> := [SRes(@SProjectKindVclApp), SRes(@SProjectKindConsoleApp),
+    SRes(@SProjectKindLibrary), SRes(@SProjectKindActiveX), SRes(@SProjectKindPackage), SRes(@SProjectKindTestProject)];
+  var Icons: TArray<string> := ['layout', 'terminal', 'function', 'rect', 'project-package', 'project-app'];
   for var I := 0 to High(Ids) do
   begin
     var Kind := Default(TProjectTemplate);
@@ -349,6 +350,10 @@ begin
     Main := Shell.WriteVclApplication(Result, ADetails.Name)
   else if Generator = 'consoleapp' then
     Main := Shell.WriteConsoleApplication(Result, ADetails.Name)
+  else if Generator = 'library' then
+    Main := Shell.WriteLibrary(Result, ADetails.Name)
+  else if Generator = 'activex' then
+    Main := Shell.WriteActiveX(Result, ADetails.Name)
   else if Generator = 'package' then
     Main := Shell.WritePackage(Result, ADetails.Name)
   else if Generator = 'testproject' then
@@ -395,7 +400,7 @@ begin
     TFile.WriteAllText(NewProjectFileOf(Result, ADetails.Name), Shell.ProjectArea.NewProjectSettings(ExtractFileName(Main)) +
       sLineBreak, TEncoding.UTF8);
   { every new program has an icon: a template that names none, or one that is not there, gets the default one }
-  if SameText(ExtractFileExt(Main), ProgramFileExtension) and (Generator <> 'testproject') then
+  if SameText(ExtractFileExt(Main), ProgramFileExtension) and not IsListed(Generator, ['testproject', 'library', 'activex']) then
   begin
     var Icon := Shell.ProjectArea.ReadProjectApplication(Result).Icon;
     if (Icon = '') or not FileExists(TPath.Combine(Result, Icon.Replace('/', '\'))) then
@@ -413,6 +418,8 @@ begin
     Shell.StartPage.CloseWelcome;
   if Generator = 'vclapp' then
     Shell.AddMainForm(Main)
+  else if Generator = 'activex' then
+    Shell.FormDesigner.OpenDesign(TPath.Combine(Result, 'Unit1.form'))
   else if FileExists(Main) then
     Shell.OpenFile(Main);
 end;

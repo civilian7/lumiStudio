@@ -2730,7 +2730,6 @@ begin
   end;
 end;
 
-{ through the helper (Vcl.Base.Controls.TControl typed): its integer geometry }
 procedure TCustomWinControl.CreateParams(var Params: TCreateParams);
 begin
   Params := Default(TCreateParams);

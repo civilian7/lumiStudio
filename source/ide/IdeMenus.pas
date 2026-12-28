@@ -19,6 +19,8 @@ resourcestring
   SCmdFileNewProject = '프로젝트(&J)...';
   SCmdFileNewVclApp = 'VCL 폼 애플리케이션(&V)';
   SCmdFileNewConsoleApp = '콘솔 애플리케이션(&L)';
+  SCmdFileNewLibrary = 'DLL(&B)';
+  SCmdFileNewActiveX = 'ActiveX 컨트롤(&X)';
   SCmdFileNewPackage = '패키지(&P)';
   SCmdFileNewUnit = '유닛(&U)';
   SCmdFileNewForm = '폼(&F)';
@@ -207,7 +209,10 @@ resourcestring
   SCmdRefactorUseUnit = '유닛 사용(&E)...';
   SCmdProject = '프로젝트(&P)';
   SCmdProjectAdd = '프로젝트에 추가(&A)...';
+  SCmdProjectAddMissing = '누락된 유닛 추가(&F)...';
   SCmdProjectRemove = '프로젝트에서 제거(&R)...';
+  SCmdProjectRemoveUnused = '사용하지 않는 유닛 제거(&W)...';
+  SCmdProjectLibraryInterface = '라이브러리 인터페이스 만들기(&Y)...';
   SCmdProjectViewSource = '소스 보기(&V)';
   SCmdProjectGroupMenu = '프로젝트 그룹(&J)';
   SCmdProjectAddNewProject = '새 프로젝트 추가(&N)...';
@@ -304,7 +309,10 @@ resourcestring
   SCmdToolsApiClientShow = '열기(&S)';
   SCmdToolsApiClientNew = '새 컬렉션(&N)';
   SCmdToolsApiClientOpen = '컬렉션 열기(&O)...';
+  SCmdToolsApiClientImportFile = 'Postman·OpenAPI 파일 가져오기(&P)...';
   SCmdToolsApiClientImportCurl = '클립보드의 curl 가져오기(&C)';
+  SCmdToolsApiClientEnvironments = '환경 편집(&E)';
+  SCmdToolsApiClientRun = '선택한 폴더 실행(&R)';
   SCmdToolsServiceRoutes = '서비스 경로(&V)';
   SCmdToolsSettings = '설정 옮기기(&S)';
   SCmdToolsImportDelphiSettings = '델파이 설정 가져오기(&D)...';
@@ -367,13 +375,15 @@ type
   end;
 
 const
-  MenuEntries: array[0..390] of TMenuEntry = (
+  MenuEntries: array[0..399] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.vclApp'; Title: @SCmdFileNewVclApp; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.consoleApp'; Title: @SCmdFileNewConsoleApp; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'file.new.library'; Title: @SCmdFileNewLibrary; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'file.new.activeX'; Title: @SCmdFileNewActiveX; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.package'; Title: @SCmdFileNewPackage; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.unit'; Title: @SCmdFileNewUnit; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 2; Id: 'file.new.form'; Title: @SCmdFileNewForm; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
@@ -597,7 +607,10 @@ const
     (Level: 1; Id: 'refactor.useUnit'; Title: @SCmdRefactorUseUnit; Shortcut: 'Alt+F11'; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 0; Id: 'project'; Title: @SCmdProject; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'project.add'; Title: @SCmdProjectAdd; Shortcut: 'Shift+F11'; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 1; Id: 'project.addMissing'; Title: @SCmdProjectAddMissing; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.remove'; Title: @SCmdProjectRemove; Shortcut: ''; IsMenu: False; When: 'removable'; Hidden: False),
+    (Level: 1; Id: 'project.removeUnused'; Title: @SCmdProjectRemoveUnused; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 1; Id: 'project.libraryInterface'; Title: @SCmdProjectLibraryInterface; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.viewSource'; Title: @SCmdProjectViewSource; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'project.groupMenu'; Title: @SCmdProjectGroupMenu; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -714,7 +727,11 @@ const
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.new'; Title: @SCmdToolsApiClientNew; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.open'; Title: @SCmdToolsApiClientOpen; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'tools.apiClient.importFile'; Title: @SCmdToolsApiClientImportFile; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.importCurl'; Title: @SCmdToolsApiClientImportCurl; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'tools.apiClient.environments'; Title: @SCmdToolsApiClientEnvironments; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'tools.apiClient.run'; Title: @SCmdToolsApiClientRun; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.serviceRoutes'; Title: @SCmdToolsServiceRoutes; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.settings'; Title: @SCmdToolsSettings; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -802,11 +819,13 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..234] of TMenuIcon = (
+  MenuIcons: array[0..239] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
     (Id: 'file.new.consoleApp'; Icon: 'terminal'),
+    (Id: 'file.new.library'; Icon: 'function'),
+    (Id: 'file.new.activeX'; Icon: 'rect'),
     (Id: 'file.new.package'; Icon: 'plugin'),
     (Id: 'file.new.unit'; Icon: 'file-new'),
     (Id: 'file.new.frame'; Icon: 'rect'),
@@ -1019,6 +1038,9 @@ const
     (Id: 'tools.apiClient.new'; Icon: 'file-new'),
     (Id: 'tools.apiClient.open'; Icon: 'file-open'),
     (Id: 'tools.apiClient.importCurl'; Icon: 'terminal'),
+    (Id: 'tools.apiClient.importFile'; Icon: 'file-open'),
+    (Id: 'tools.apiClient.environments'; Icon: 'settings'),
+    (Id: 'tools.apiClient.run'; Icon: 'play'),
     (Id: 'tools.serviceRoutes'; Icon: 'list-bullet'),
     (Id: 'tools.restartElevated'; Icon: 'shield'),
     (Id: 'tools.languageEditor'; Icon: 'globe-outline'),
@@ -1250,12 +1272,14 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..326] of TResStringItem = (
+  IdeMenuItems: array[0..334] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
     (Res: @SCmdFileNewVclApp; Name: 'SCmdFileNewVclApp'),
     (Res: @SCmdFileNewConsoleApp; Name: 'SCmdFileNewConsoleApp'),
+    (Res: @SCmdFileNewLibrary; Name: 'SCmdFileNewLibrary'),
+    (Res: @SCmdFileNewActiveX; Name: 'SCmdFileNewActiveX'),
     (Res: @SCmdFileNewPackage; Name: 'SCmdFileNewPackage'),
     (Res: @SCmdFileNewUnit; Name: 'SCmdFileNewUnit'),
     (Res: @SCmdFileNewForm; Name: 'SCmdFileNewForm'),
@@ -1444,7 +1468,10 @@ const
     (Res: @SCmdRefactorUseUnit; Name: 'SCmdRefactorUseUnit'),
     (Res: @SCmdProject; Name: 'SCmdProject'),
     (Res: @SCmdProjectAdd; Name: 'SCmdProjectAdd'),
+    (Res: @SCmdProjectAddMissing; Name: 'SCmdProjectAddMissing'),
     (Res: @SCmdProjectRemove; Name: 'SCmdProjectRemove'),
+    (Res: @SCmdProjectRemoveUnused; Name: 'SCmdProjectRemoveUnused'),
+    (Res: @SCmdProjectLibraryInterface; Name: 'SCmdProjectLibraryInterface'),
     (Res: @SCmdProjectViewSource; Name: 'SCmdProjectViewSource'),
     (Res: @SCmdProjectGroupMenu; Name: 'SCmdProjectGroupMenu'),
     (Res: @SCmdProjectAddNewProject; Name: 'SCmdProjectAddNewProject'),
@@ -1541,7 +1568,10 @@ const
     (Res: @SCmdToolsApiClientShow; Name: 'SCmdToolsApiClientShow'),
     (Res: @SCmdToolsApiClientNew; Name: 'SCmdToolsApiClientNew'),
     (Res: @SCmdToolsApiClientOpen; Name: 'SCmdToolsApiClientOpen'),
+    (Res: @SCmdToolsApiClientImportFile; Name: 'SCmdToolsApiClientImportFile'),
     (Res: @SCmdToolsApiClientImportCurl; Name: 'SCmdToolsApiClientImportCurl'),
+    (Res: @SCmdToolsApiClientEnvironments; Name: 'SCmdToolsApiClientEnvironments'),
+    (Res: @SCmdToolsApiClientRun; Name: 'SCmdToolsApiClientRun'),
     (Res: @SCmdToolsServiceRoutes; Name: 'SCmdToolsServiceRoutes'),
     (Res: @SCmdToolsSettings; Name: 'SCmdToolsSettings'),
     (Res: @SCmdToolsImportDelphiSettings; Name: 'SCmdToolsImportDelphiSettings'),

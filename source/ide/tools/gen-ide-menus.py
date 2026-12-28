@@ -23,6 +23,8 @@ file|파일(&F)|&File|
     -
     file.new.vclApp|VCL 폼 애플리케이션(&V)|Windows &VCL Application|
     file.new.consoleApp|콘솔 애플리케이션(&L)|Conso&le Application|
+    file.new.library|DLL(&B)|DLL (Li&brary)|
+    file.new.activeX|ActiveX 컨트롤(&X)|Active&X Control|
     file.new.package|패키지(&P)|&Package|
     file.new.unit|유닛(&U)|&Unit||folder
     file.new.form|폼(&F)|&Form||folder
@@ -246,7 +248,10 @@ refactor|리팩터링(&O)|Refact&or|
   refactor.useUnit|유닛 사용(&E)...|Us&e Unit...|Alt+F11|code
 project|프로젝트(&P)|&Project|
   project.add|프로젝트에 추가(&A)...|&Add to Project...|Shift+F11|project
+  project.addMissing|누락된 유닛 추가(&F)...|&Find Missing Units...||project
   project.remove|프로젝트에서 제거(&R)...|&Remove from Project...||removable
+  project.removeUnused|사용하지 않는 유닛 제거(&W)...|Remove Unused Units (&W)...||project
+  project.libraryInterface|라이브러리 인터페이스 만들기(&Y)...|Librar&y Interface...||project
   project.viewSource|소스 보기(&V)|&View Source||project
   -
   project.groupMenu|프로젝트 그룹(&J)|Pro&ject Group|
@@ -363,7 +368,11 @@ tools|도구(&T)|&Tools|
     -
     tools.apiClient.new|새 컬렉션(&N)|&New Collection|
     tools.apiClient.open|컬렉션 열기(&O)...|&Open Collection...|
+    tools.apiClient.importFile|Postman·OpenAPI 파일 가져오기(&P)...|Import &Postman or OpenAPI File...|
     tools.apiClient.importCurl|클립보드의 curl 가져오기(&C)|Import &curl from Clipboard|
+    -
+    tools.apiClient.environments|환경 편집(&E)|Edit &Environments|
+    tools.apiClient.run|선택한 폴더 실행(&R)|&Run Selected Folder|
   tools.serviceRoutes|서비스 경로(&V)|Ser&vice Routes||folder
   -
   tools.settings|설정 옮기기(&S)|&Settings Transfer|
@@ -473,7 +482,7 @@ align|designer.align.lefts:align-left|designer.align.centers:align-center-h|desi
 
 # the icons beside the menu items (a name of Vcl.Svg's registry; main() checks each): the tool bars' own buttons keep theirs
 MENU_ICONS = {
-    'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
+    'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.library': 'function', 'file.new.activeX': 'rect', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
     'file.new.form': 'file-template', 'file.new.frame': 'rect', 'file.new.dataModule': 'database', 'file.new.other': 'file-new',
     'file.new.customize': 'settings', 'file.openFromVersionControl': 'commit', 'file.openFavorite.properties': 'settings',
     'file.save': 'file-save', 'file.saveAs': 'file-saveas', 'file.saveProjectAs': 'file-saveas', 'file.saveAll': 'save-all',
@@ -535,7 +544,7 @@ MENU_ICONS = {
     'component.installPackages': 'plugin', 'component.packageEditor': 'plugin',
     'tools.options': 'settings', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template', 'tools.themeEditor': 'theme-dark', 'tools.iconExplorer': 'grid',
     'tools.importDelphiSettings': 'file-open', 'options.export': 'export', 'options.import': 'file-open',
-    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.dictionary': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
+    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.apiClient.importFile': 'file-open', 'tools.apiClient.environments': 'settings', 'tools.apiClient.run': 'play', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.dictionary': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
     'view.newEditWindow': 'file-new', 'window.next': 'tab-next', 'window.list': 'list-bullet', 'window.saveFileSet': 'file-save',
     'window.openFileSet': 'folder-open', 'window.deleteFileSet': 'trash',
     'help.contents': 'help', 'help.gettingStarted': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',

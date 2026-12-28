@@ -10,6 +10,12 @@
     "file.exit": {
       "description": "Exit"
     },
+    "file.new.library": {
+      "description": "DLL (the New Project dialog, its template chosen)"
+    },
+    "file.new.activeX": {
+      "description": "ActiveX Control: a form as an .ocx (the New Project dialog, its template chosen)"
+    },
     "file.new.consoleApp": {
       "description": "Console Application (the New Project dialog, its template chosen)"
     },

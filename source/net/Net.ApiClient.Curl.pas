@@ -4,7 +4,8 @@
 /// <remarks>
 ///   <para>내보내기는 bash 따옴표(<c>'...'</c>)를 쓴다 — 문서·이슈에 가장 흔한 꼴이고 Git Bash·WSL 에서 그대로 돈다.</para>
 ///   <para>가져오기는 bash(<c>\</c>)·cmd(<c>^</c>)·PowerShell(<c>`</c>) 줄 잇기와 작은·큰따옴표를 모두 받는다.
-///   모르는 옵션은 건너뛴다(<c>-s</c>·<c>-k</c>·<c>-L</c>·<c>--compressed</c> 등).</para>
+///   <c>-F</c> 는 multipart, <c>-d @파일</c> 은 파일 본문이 된다. 모르는 옵션은 건너뛴다(<c>-s</c>·<c>-k</c>·<c>-L</c>·
+///   <c>--compressed</c> 등).</para>
 /// </remarks>
 unit Net.ApiClient.Curl;
 
@@ -29,6 +30,7 @@ type
 implementation
 
 uses
+  System.Lang,
   System.Classes,
   System.NetEncoding,
   System.Generics.Collections;
@@ -36,6 +38,9 @@ uses
 resourcestring
   SApiCurlNoUrl = 'curl 명령에서 URL 을 찾지 못했습니다.';
   SApiCurlNotCurl = 'curl 명령이 아닙니다.';
+
+var
+  GResStrings: array[0..1] of TResStringItem;
 
 {$REGION 'export'}
 function BashQuote(const AValue: string): string;
@@ -62,6 +67,24 @@ begin
       end;
 
       LParts.Add('-H ' + BashQuote(LPair.Name + ': ' + LPair.Value));
+    end;
+
+    for var LPart in APrepared.Parts do
+    begin
+      if LPart.IsFile then
+      begin
+        LParts.Add('-F ' + BashQuote(LPart.Name + '=@' + LPart.Value));
+      end
+      else
+      begin
+        { a value that begins with @ or < is a file's name to -F }
+        LParts.Add('--form-string ' + BashQuote(LPart.Name + '=' + LPart.Value));
+      end;
+    end;
+
+    if APrepared.BodyFile <> '' then
+    begin
+      LParts.Add('--data-binary ' + BashQuote('@' + APrepared.BodyFile));
     end;
 
     if Length(APrepared.Body) > 0 then
@@ -212,12 +235,14 @@ begin
   var LTokens := Tokenize(ACommand);
   if (Length(LTokens) = 0) or not SameText(ExtractFileName(LTokens[0]).Replace('.exe', ''), 'curl') then
   begin
-    raise EApiCurl.Create(SApiCurlNotCurl);
+    raise EApiCurl.Create(SRes(@SApiCurlNotCurl));
   end;
 
   var LMethod := '';
   var LUrl := '';
   var LData: TArray<string> := nil;
+  var LFields: TApiKeyValues := nil;
+  var LFile := '';
   var LGet := False;
   var LHead := False;
   Result := TApiItem.Create(nil);
@@ -255,10 +280,38 @@ begin
       if (T = '-d') or (T = '--data') or (T = '--data-raw') or (T = '--data-binary') or (T = '--data-ascii') or
         (T = '--json') then
       begin
-        LData := LData + [LNext];
+        if LNext.StartsWith('@') and (T <> '--data-raw') and (LNext <> '@-') then
+        begin
+          LFile := Copy(LNext, 2, MaxInt);
+        end
+        else
+        begin
+          LData := LData + [LNext];
+        end;
+
         if T = '--json' then
         begin
           Result.Headers := Result.Headers + [TApiKeyValue.Create('Content-Type', 'application/json')];
+        end;
+
+        Inc(I, 2);
+        Continue;
+      end;
+
+      if (T = '-F') or (T = '--form') or (T = '--form-string') then
+      begin
+        var LEq := Pos('=', LNext);
+        if LEq > 0 then
+        begin
+          var LField := TApiKeyValue.Create(Copy(LNext, 1, LEq - 1), Copy(LNext, LEq + 1, MaxInt));
+          if (T <> '--form-string') and LField.Value.StartsWith('@') then
+          begin
+            LField.IsFile := True;
+            { ";type=..." and ";filename=..." after the path are left out }
+            LField.Value := Copy(LField.Value, 2, MaxInt).Split([';'])[0].Trim(['"']);
+          end;
+
+          LFields := LFields + [LField];
         end;
 
         Inc(I, 2);
@@ -363,7 +416,7 @@ begin
 
     if LUrl = '' then
     begin
-      raise EApiCurl.Create(SApiCurlNoUrl);
+      raise EApiCurl.Create(SRes(@SApiCurlNoUrl));
     end;
 
     var LBody := string.Join('&', LData);
@@ -391,7 +444,7 @@ begin
       end
       else
       begin
-        if LBody <> '' then
+        if (LBody <> '') or (LFile <> '') or (Length(LFields) > 0) then
         begin
           LMethod := 'POST';
         end
@@ -404,7 +457,19 @@ begin
 
     Result.Method := ApiNormalizeMethod(LMethod);
 
-    if LBody <> '' then
+    if Length(LFields) > 0 then
+    begin
+      Result.Body.Kind := abkMultipart;
+      Result.Body.Fields := LFields;
+    end;
+
+    if LFile <> '' then
+    begin
+      Result.Body.Kind := abkBinary;
+      Result.Body.FileName := LFile;
+    end;
+
+    if (LBody <> '') and (Result.Body.Kind = abkNone) then
     begin
       var LType := '';
       for var LPair in Result.Headers do
@@ -455,5 +520,13 @@ begin
   end;
 end;
 {$ENDREGION}
+
+initialization
+  GResStrings[0].Res := @SApiCurlNoUrl; GResStrings[0].Name := 'SApiCurlNoUrl';
+  GResStrings[1].Res := @SApiCurlNotCurl; GResStrings[1].Name := 'SApiCurlNotCurl';
+  RegisterLangStrings('Net.ApiClient.Curl', GResStrings);
+
+finalization
+  UnregisterLangStrings(GResStrings);
 
 end.

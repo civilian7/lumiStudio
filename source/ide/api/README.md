@@ -276,6 +276,7 @@ Arguments: `name: type`, `?` when optional.
 | `file.compare` | Compare: two files (left old, right new; an open file's text is its editor's), or with right none the file on disk against its editor (none: the one in front) | left: string?, right: string?, show: boolean? | left: string?, right: string?, changes: integer?, added: integer?, removed: integer?, diff: string?, cancelled: boolean? |
 | `file.compareWith` | Compare With: a file (chosen in a dialog, or right) as the old side against the one in front | right: string?, show: boolean? | left: string?, right: string?, changes: integer?, added: integer?, removed: integer?, diff: string?, cancelled: boolean? |
 | `file.exit` | Exit |  |  |
+| `file.new.activeX` | ActiveX Control: a form as an .ocx (the New Project dialog, its template chosen) |  |  |
 | `file.new.consoleApp` | Console Application (the New Project dialog, its template chosen) |  |  |
 | `file.new.customize` | Customize |  |  |
 | `file.new.dataModule` | Data Module |  |  |
@@ -302,6 +303,7 @@ Arguments: `name: type`, `?` when optional.
 | `file.new.item.7` |  |  |  |
 | `file.new.item.8` |  |  |  |
 | `file.new.item.9` |  |  |  |
+| `file.new.library` | DLL (the New Project dialog, its template chosen) |  |  |
 | `file.new.other` | Other |  |  |
 | `file.new.package` | Package (the New Project dialog, its template chosen) |  |  |
 | `file.new.project` | New Project: the templates, the project's name and details, its folder |  |  |
@@ -567,6 +569,7 @@ Arguments: `name: type`, `?` when optional.
 | `package.remove` | Remove a unit or a required package | path: string?, section: any?, name: string |  |
 | `project.add` | Add to Project |  |  |
 | `project.addFile` | Add a file to the project (copied into its folder, a unit with its form) | path: string |  |
+| `project.addMissing` | Add Missing Units: the units below the project's folder that are not in the project (their folders not on its paths), chosen in a list |  |  |
 | `project.addNewProject` | Add New Project |  |  |
 | `project.addToRepository` | Add to Repository |  |  |
 | `project.archive` | Archive Project: the files git tracks in the project's folder, as they are now, in a zip (default out/archive/<project>-<time>.zip). Result {file, count} | file: string? |  |
@@ -594,6 +597,7 @@ Arguments: `name: type`, `?` when optional.
 | `project.languages.add` | Add |  |  |
 | `project.languages.remove` | Remove |  |  |
 | `project.languages.update` | Update Language Files |  |  |
+| `project.libraryInterface` | Library Interface: files for the callers of the library's exports, in the languages chosen in a list: a Pascal import unit, a C header with a .def, a C# class. Written to out\sdk (lumi header does the same) |  |  |
 | `project.manual.check` | Manual > Check: the manual's texts checked (manual.check), the messages in Messages |  |  |
 | `project.manual.edit` | Manual > Edit Text of Current Form: its text file opened (manual.editPage) |  |  |
 | `project.manual.generate` | Manual > Generate: the application's manual made (manual.generate) and opened in the browser |  |  |
@@ -602,6 +606,7 @@ Arguments: `name: type`, `?` when optional.
 | `project.optionsPage` | Options | page: integer |  |
 | `project.peInfo` | PE Information: the DLLs a program or package imports (each found where Windows looks, or not) and the names it exports; written to the messages unless log is false. Result {file, imports:[{module, found, path, names}], missing, exports} | file: string?, log: boolean? |  |
 | `project.remove` | Remove from Project |  |  |
+| `project.removeUnused` | Remove Unused Units: the project's units nothing of it uses, chosen in a list. Their files stay |  |  |
 | `project.resources` | Resources and Images |  |  |
 | `project.runtimeDependencies` | Runtime Dependencies: the dialog (project.runtimeModules is its data) |  |  |
 | `project.runtimeModules` | The packages (.fpl) and libraries a program needs to run, theirs after them: each found beside the program, in lumi's bin or in Windows, or not. Result {file, modules:[{module, kind (package, native, windows), found, path, onDemand (loaded when used), missingNames (names its importers want that the package does not export), neededBy}], problems} | file: string? |  |
@@ -793,9 +798,12 @@ Arguments: `name: type`, `?` when optional.
 
 | Method | Description | Arguments | Result |
 |---|---|---|---|
+| `tools.apiClient.environments` | Edit the environments of the API collection |  |  |
 | `tools.apiClient.importCurl` | Import curl from Clipboard |  |  |
+| `tools.apiClient.importFile` | Import a Postman collection or environment, or an OpenAPI 3 file, into the API client |  |  |
 | `tools.apiClient.new` | New API Collection |  |  |
 | `tools.apiClient.open` | Open API Collection |  |  |
+| `tools.apiClient.run` | Send the requests of the selected API collection folder in order and check them |  |  |
 | `tools.apiClient.show` | Show API Client |  |  |
 | `tools.configureTools` | Configure Tools |  |  |
 | `tools.debuggerOptions` | Debugger Options |  |  |

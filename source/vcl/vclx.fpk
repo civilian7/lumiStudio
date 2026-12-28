@@ -13,6 +13,7 @@ requires
 
 contains
   Vcl.AppEvnts,
+  Vcl.AxCtrls,
   Vcl.ColorDialog,
   Vcl.ColorPicker,
   Vcl.DialogService,

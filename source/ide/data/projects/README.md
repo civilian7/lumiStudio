@@ -18,8 +18,8 @@ writes one there from the open project.
 }
 ```
 
-- `generator`: the sources the IDE writes first (`vclApp`, `consoleApp`, `package`,
-  `testProject`); none: the files only, `main` naming the program's file.
+- `generator`: the sources the IDE writes first (`vclApp`, `consoleApp`, `library`,
+  `activeX`, `package`, `testProject`); none: the files only, `main` naming the program's file.
 - `files`: target in the project's folder, source in the template's folder. Names
   and text take `$(Name)` `$(LowerName)` `$(Title)` `$(Description)` `$(Company)` `$(Version)`
   `$(Year)` `$(Date)`.

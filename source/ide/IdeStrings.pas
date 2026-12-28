@@ -192,6 +192,13 @@ resourcestring
   SRemoveFromGroupAsk = '%s 프로젝트를 그룹에서 제거할까요?';
   SAlreadyInGroup = '%s 프로젝트는 이미 그룹에 있습니다.';
   SLanguageNotAdded = '''%s'' 언어를 추가할 수 없습니다. 이미 있거나 코드가 올바르지 않습니다.';
+  SNotALibrary = '라이브러리 프로젝트가 아닙니다';
+  SNoLibraryExports = '내보내는 함수가 없습니다';
+  SApiPascalUnit = 'Pascal 유닛';
+  SApiCHeader = 'C 헤더(.h, .def)';
+  SApiCSharpClass = 'C# 클래스';
+  SNoUnusedUnits = '사용하지 않는 유닛이 없습니다';
+  SNoMissingUnits = '누락된 유닛이 없습니다';
   SProjectFileExists = '같은 이름의 파일이 프로젝트에 있어 추가하지 않았습니다: %s';
   SProjectFileAdded = '프로젝트에 추가했습니다: %s';
   SRenameConflict = '%s 은(는) 이미 쓰이고 있습니다: %s. 그래도 바꾸시겠습니까?';
@@ -332,6 +339,8 @@ resourcestring
   SNewProjectUserTemplates = '템플릿';
   SProjectKindVclApp = '폼 하나로 시작하는 Windows 데스크톱 프로그램. app.css 스타일과 아이콘이 함께 들어갑니다.';
   SProjectKindConsoleApp = '창 없이 명령줄에서 도는 프로그램.';
+  SProjectKindLibrary = '다른 프로그램이 불러 쓰는 함수를 담는 DLL.';
+  SProjectKindActiveX = '다른 프로그램의 창에 넣어 쓰는 폼(.ocx). 64비트 프로그램에서만 쓸 수 있습니다.';
   SProjectKindPackage = '프로그램과 IDE 가 함께 쓰는 런타임·디자인타임 패키지(.fpl).';
   SProjectKindTestProject = 'LumiTests 로 단위 시험을 돌리는 콘솔 프로그램. 그룹에 넣으면 활성 프로젝트의 유닛을 경로에 넣습니다.';
   SNewProjectName = '이름(&N)';
@@ -1168,6 +1177,8 @@ resourcestring
   SLogXmlDocNoDeclaration = '설명을 달 선언 위에서 실행하세요';
   SApiClientTab = 'API 클라이언트';
   SApiClientFilter = 'API 컬렉션 (*.lumiapi)|*.lumiapi';
+  SApiClientImportFilter = 'Postman, OpenAPI (*.json;*.yaml;*.yml)|*.json;*.yaml;*.yml';
+  SApiClientNotImported = 'Postman 이나 OpenAPI 3 파일로 읽지 못했습니다: %s';
   SApiClientNoCurl = '클립보드에 curl 명령이 없습니다';
   SServiceRoutesTab = '서비스 경로';
   SServiceRoutesSource = '소스로 이동';
@@ -1298,7 +1309,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1262] of TResStringItem = (
+  IdeStringItems: array[0..1273] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1381,6 +1392,13 @@ const
     (Res: @SRemoveFromGroupAsk; Name: 'SRemoveFromGroupAsk'),
     (Res: @SAlreadyInGroup; Name: 'SAlreadyInGroup'),
     (Res: @SLanguageNotAdded; Name: 'SLanguageNotAdded'),
+    (Res: @SNotALibrary; Name: 'SNotALibrary'),
+    (Res: @SNoLibraryExports; Name: 'SNoLibraryExports'),
+    (Res: @SApiPascalUnit; Name: 'SApiPascalUnit'),
+    (Res: @SApiCHeader; Name: 'SApiCHeader'),
+    (Res: @SApiCSharpClass; Name: 'SApiCSharpClass'),
+    (Res: @SNoUnusedUnits; Name: 'SNoUnusedUnits'),
+    (Res: @SNoMissingUnits; Name: 'SNoMissingUnits'),
     (Res: @SProjectFileExists; Name: 'SProjectFileExists'),
     (Res: @SProjectFileAdded; Name: 'SProjectFileAdded'),
     (Res: @SRenameConflict; Name: 'SRenameConflict'),
@@ -1643,6 +1661,8 @@ const
     (Res: @SNewProjectUserTemplates; Name: 'SNewProjectUserTemplates'),
     (Res: @SProjectKindVclApp; Name: 'SProjectKindVclApp'),
     (Res: @SProjectKindConsoleApp; Name: 'SProjectKindConsoleApp'),
+    (Res: @SProjectKindLibrary; Name: 'SProjectKindLibrary'),
+    (Res: @SProjectKindActiveX; Name: 'SProjectKindActiveX'),
     (Res: @SProjectKindPackage; Name: 'SProjectKindPackage'),
     (Res: @SProjectKindTestProject; Name: 'SProjectKindTestProject'),
     (Res: @SNewProjectName; Name: 'SNewProjectName'),
@@ -2490,6 +2510,8 @@ const
     (Res: @SLogXmlDocNoDeclaration; Name: 'SLogXmlDocNoDeclaration'),
     (Res: @SApiClientTab; Name: 'SApiClientTab'),
     (Res: @SApiClientFilter; Name: 'SApiClientFilter'),
+    (Res: @SApiClientImportFilter; Name: 'SApiClientImportFilter'),
+    (Res: @SApiClientNotImported; Name: 'SApiClientNotImported'),
     (Res: @SApiClientNoCurl; Name: 'SApiClientNoCurl'),
     (Res: @SServiceRoutesTab; Name: 'SServiceRoutesTab'),
     (Res: @SServiceRoutesSource; Name: 'SServiceRoutesSource'),

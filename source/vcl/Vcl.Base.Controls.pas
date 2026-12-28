@@ -1515,6 +1515,9 @@ type
     procedure FocusNext(ABackwards: Boolean);
     { Enter's way: Tab's, but only to what TakesEntry, and not round again. False: there is none further on }
     function FocusNextEntry(ABackwards: Boolean): Boolean;
+    { the focused control is the last of the tab stops (backwards: the first): a form inside another program's window
+      gives the Tab key back there }
+    function IsAtTabEnd(ABackwards: Boolean): Boolean;
     { The nearest of the same stops that lies below (above) the focused control and shares some of its width. By place
       and not by the tab order: with two columns the next in order is often the field beside. False: there is none }
     function FocusEntryBeside(ADown: Boolean): Boolean;
@@ -6299,6 +6302,15 @@ end;
 function TWinControl.FocusNextEntry(ABackwards: Boolean): Boolean;
 begin
   Result := MoveFocus(ABackwards, True);
+end;
+
+function TWinControl.IsAtTabEnd(ABackwards: Boolean): Boolean;
+begin
+  var Stops := autofree TList.Create;
+  CollectTabStops(TabScope, Stops);
+  if Stops.Count = 0 then
+    Exit(True);
+  Result := Assigned(FFocused) and (Stops.IndexOf(FFocused) = (if ABackwards then 0 else Stops.Count - 1));
 end;
 
 function TWinControl.FocusEntryBeside(ADown: Boolean): Boolean;

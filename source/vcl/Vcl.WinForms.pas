@@ -475,6 +475,11 @@ type
 
 
 
+  { The control helper, for a unit that uses this one and not Vcl.WinControls: a form's Controls, ClientToScreen, Repaint.
+    For TControl and not for TForm: a helper comes before the members of its own class, and a form's own are to win. }
+  TFormControlHelper = class helper(TControlHelper) for Vcl.Base.Controls.TControl
+  end;
+
   { Delphi's form translucency (a layered window) }
   { Left, Top and Handle are the control helper's: TForm's own of these names (Single; 0 for a form shown inside another)
     would come before it }
