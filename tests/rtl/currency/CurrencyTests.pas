@@ -55,7 +55,7 @@ type
     procedure FloatToStr_Unchanged;
     procedure FloatToStrF_Precision;
     procedure Number_Digits;
-    procedure SingleAndCurrency_Unchanged;
+    procedure SingleAndCurrency_Digits;
   end;
 
   /// <summary>A Double, an Int64 or a text that becomes a Currency in the library, not in an assignment.</summary>
@@ -697,7 +697,7 @@ begin
   AssertEquals('1,234,567.1250000000000000', Format('%.16n', [Amount], Invariant));
 end;
 
-procedure TFloatDigitsTests.SingleAndCurrency_Unchanged;
+procedure TFloatDigitsTests.SingleAndCurrency_Digits;
 begin
   var Amount: Currency := 1234567.8901;
   AssertEquals('1234567.8901', Format('%.17g', [Amount], Invariant));
@@ -708,7 +708,9 @@ begin
   var Third: Single := 1 / 3;
   AssertEquals('a Single in Format is a Double', '0.333333343267441', Format('%g', [Third], Invariant));
   AssertEquals('0.3333333', FloatToStrF(Third, ffGeneral, 7, 0, Invariant));
-  AssertEquals('0.333333343', FloatToStrF(Third, ffGeneral, 9, 0, Invariant));
+  { its own eight digits: they read back as the Single }
+  AssertEquals('0.33333334', FloatToStrF(Third, ffGeneral, 9, 0, Invariant));
+  AssertEquals('0.333333343267441', FloatToStrF(Third, ffGeneral, 15, 0, Invariant));
 end;
 
 initialization

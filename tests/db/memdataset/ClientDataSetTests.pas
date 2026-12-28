@@ -69,6 +69,7 @@ type
     function AddField(const AName, AExpression: string; ALevel: Integer = 0; const AIndexName: string = ''): TAggregateField;
   published
     procedure Value_And_Text;
+    procedure Text_OfADouble;
     procedure FormatBcd_Forms;
     procedure IsNotAmongTheFields;
     procedure FieldByName_FindsIt;
@@ -591,6 +592,28 @@ begin
   CheckMoney('45.7', FTotal.Value);
   Chk.AreEqual('45.70', FTotal.DisplayText);
   Chk.AreEqual(45.7, FTotal.AsFloat, 0.0000001);
+end;
+
+procedure TAggregateFieldTests.Text_OfADouble;
+begin
+  FillSales;
+  { 50.894999999999996 is 50.895 with fifteen digits: a TBCD of it would be shown as 50.90 }
+  AddField('Sales', 'MAX(Rate)');
+  FTotal.DisplayFormat := '0.00';
+  for var Value in [1.005, 50.894999999999996, -2.675] do
+  begin
+    FSales.First;
+    while not FSales.Eof do
+    begin
+      FSales.Edit;
+      FSales.FieldByName('Rate').AsFloat := Value;
+      FSales.Post;
+      FSales.Next;
+    end;
+    TFloatField(FSales.FieldByName('Rate')).DisplayFormat := '0.00';
+    Chk.AreEqual(FSales.FieldByName('Rate').DisplayText, FTotal.DisplayText);
+  end;
+  Chk.AreEqual('-2.68', FTotal.DisplayText);
 end;
 
 procedure TAggregateFieldTests.FormatBcd_Forms;

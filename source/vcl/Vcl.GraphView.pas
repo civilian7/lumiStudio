@@ -638,7 +638,7 @@ begin
   DrawButton(LCX, LActualY, LRadius, '1:1', 7, zbhActual);
 
   ACanvas.SetFont(AFontName, 7);
-  var LPercent := IntToStr(Round(AZoom * 100)) + '%';
+  var LPercent := Format('%.0f%%', [AZoom * 100]);
   ACanvas.DrawText(LPercent, LCX - ACanvas.TextWidth(LPercent) div 2, LActualY + LRadius + MulDiv(4, APPI, 96),
     Theme('text.secondary'), 0.5);
 

@@ -21,6 +21,7 @@ type
     procedure Str_DecimalOfLowInt64;
     procedure Str_Int64KeepsAllDigits;
     procedure Str_CurrencyBeyondCurrencyRange;
+    procedure Str_HalvesOfTheNumberSeen;
     procedure Str_LowerHourIs12Hour;
     procedure Str_FractionDigitCount;
     procedure Bytes_BinaryAndDecimal;
@@ -65,6 +66,14 @@ begin
   var Value: Double := 1e16;
   var Text := TFormat.Str('{0:C0}', [Value]);
   Chk.IsTrue(Text.Contains('10'), 'past Currency''s range the conversion failed: ' + Text);
+end;
+
+procedure TFormatTests.Str_HalvesOfTheNumberSeen;
+begin
+  Chk.AreEqual('1.01 1.01 1.01 -1.01', TFormat.Str('{0:F2} {0:N2} {0:C2} {1:C2}', [1.005, -1.005]));
+  { an amount was rounded to its fourth place first: 1.005 and then 1.01 }
+  Chk.AreEqual('1.00 1.00', TFormat.Str('{0:F2} {0:C2}', [1.00495]));
+  Chk.AreEqual('3 10.00', TFormat.Str('{0:N0} {1:0.00}', [2.5, 9.995]));
 end;
 
 procedure TFormatTests.Str_LowerHourIs12Hour;

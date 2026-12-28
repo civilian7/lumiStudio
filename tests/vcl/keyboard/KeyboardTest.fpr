@@ -11,6 +11,7 @@ uses
   DatePickerKeyTests,
   CellEditorKeyTests,
   CellLimitTests,
+  SpinLimitTests,
   WayBackTests,
   SearchTagKeyTests,
   FormKeyTests,

@@ -164,6 +164,8 @@ its width asked. The menu draws the arrow of a submenu itself.
 
 Most members of the standard controls do what Delphi's do. These differ:
 
+- **Rounding of a number that is shown:** `Format`, `FormatFloat`, `FloatToStrF` and `DisplayFormat` round a `Double` as the number
+  you see: 1.005 with two decimals is 1.01, and 1.00 in Delphi, which rounds the binary value.
 - **Right to left:** there is no layout from the right. `IsRightToLeft` and `UseRightToLeftAlignment` are always `False` for a
   control that was not set, and `Application.BiDiMode` is kept but has no effect.
 - **`PixelsPerInch` of a form** is always 96, because the display scale is applied when a form is drawn. Setting it has no effect.

@@ -41,6 +41,7 @@ uses
   Vcl.DbMarkdownEditor,
   Vcl.TextEditor.DB,
   Vcl.Buttons,
+  Vcl.Ribbon,
   Vcl.Forms;
 {$ENDREGION}
 
@@ -60,6 +61,8 @@ type
     FMessage: string;
     FHint: string;
     FFound: string;
+    FOpened: Integer;
+    procedure ItemOpened(ASender: TObject; AItem: TRibbonItem);
     procedure Click(AControl: TWinControl);
     procedure UseData(AType: TFieldType; const AValue: Variant);
     function  Add(AClass: TControlClass): TWinControl;
@@ -86,6 +89,7 @@ type
     procedure Told_AtTheField;
     procedure Told_ByAnException;
     procedure Form_Closes;
+    procedure Form_ClosesFromTheRibbon;
   end;
 
 implementation
@@ -464,6 +468,43 @@ begin
   Closes(TDBGrid, ftInteger, 5, '12');
   Closes(TDBVerticalGrid, ftInteger, 5, '12');
   Chk.AreEqual('', FFound);
+end;
+
+procedure TWayBackTests.ItemOpened(ASender: TObject; AItem: TRibbonItem);
+begin
+  Inc(FOpened);
+end;
+
+{ F4 opens the item the keys are on; Alt+F4 is the window's }
+procedure TWayBackTests.Form_ClosesFromTheRibbon;
+begin
+  for var Kind in [rikDropdown, rikSplit] do
+  begin
+    var Ribbon := TRibbon.Create(Form);
+    Ribbon.Parent := Form;
+    Ribbon.OnItemDropdown := ItemOpened;
+    Ribbon.Tabs.Add('Home').Groups.Add('File').Items.AddButton('More', 'save', risLarge).Kind := Kind;
+    Form.Show;
+    Pump;
+    SetActiveWindow(Form.Handle);
+    Ribbon.SetFocus;
+    Pump;
+    Press(VK_DOWN);
+    FOpened := 0;
+    Press(VK_F4);
+    Chk.AreEqual(1, FOpened, 'F4');
+
+    HoldKey(VK_MENU, True);
+    PostMessage(Form.Handle, WM_SYSKEYDOWN, VK_DOWN, 1 or (1 shl 29));
+    Pump;
+    Chk.AreEqual(2, FOpened, 'Alt+Down');
+    PostMessage(Form.Handle, WM_SYSKEYDOWN, VK_F4, 1 or (1 shl 29));
+    Pump;
+    HoldKey(VK_MENU, False);
+    Chk.AreEqual(2, FOpened, 'Alt+F4 opens nothing');
+    Chk.IsFalse(Form.Visible, 'Alt+F4 closes the form');
+    Ribbon.Free;
+  end;
 end;
 
 initialization

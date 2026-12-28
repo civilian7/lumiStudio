@@ -3,7 +3,7 @@ r"""The RTL helper checks, built from source on the platform's RTL:
 - HelperCompare.fpr prints the Delphi helper surface (string, number, char, GUID helpers); its output must equal
   HelperCompare.expected. That file is Delphi 13.2's output except where the platform differs on purpose:
   Single and Double ToString give the shortest text that reads back the same value (0.1, not 0.100000001490116;
-  0.3333333333333333 with 16 digits), FloatToStr(Single.MaxValue) the Single's own digits, and 'İ'.ToLower is 'i'
+  0.3333333333333333 with 16 digits), and 'İ'.ToLower is 'i'
   (Unicode's lower case; Delphi returns the letter unchanged).
   python -I run_helpers.py"""
 import os
