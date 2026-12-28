@@ -83,6 +83,10 @@ Some COM interfaces now have Delphi's parameters. Code that implements or calls 
 
 With a class named, as in `lumi form schema TButton`, the class and each property come with a `description`, so an AI need not guess from the name and the kind. The words are the comments in the library's sources.
 
+### A text hint can stay while the box has the focus
+
+With `TextHintWhenFocused` on, `TEdit` and its kin show the hint (`Placeholder`) as long as the box is empty, focused or not: for a search box that has the focus as the window opens. By default it goes with the focus, as before.
+
 ### Lists in the settings are saved
 
 A `TCollection` or `TStrings` property of an object saved with `Application.SaveSettings` was left out without a word, and the list was empty at the next start. It is now saved and read as a JSON array, also by `Application.Config` and `ObjectToJson`. A `[Secret]` property of a list's item is not saved: keep passwords in properties of the settings object itself.

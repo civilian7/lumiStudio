@@ -169,6 +169,7 @@ type
       돌아오면서 다시 열린다 — 끝없이 열린다. }
     FKeyboardShowing: Boolean;
     FPlaceholder: string;
+    FTextHintWhenFocused: Boolean;
     { 생성자 사슬이 끝난 뒤의 안내문(AfterConstruction) — 이 값이면 .dfm 에 쓰지 않는다. }
     FDefaultPlaceholder: string;
     FRestoring: Boolean;
@@ -353,6 +354,7 @@ type
     procedure SetReadOnly(AValue: Boolean);
     procedure SetSelText(const AValue: string);
     procedure SetPlaceholder(const AValue: string);
+    procedure SetTextHintWhenFocused(AValue: Boolean);
     procedure SetSelStart(AValue: Integer);
     procedure SetSelLength(AValue: Integer);
     procedure SetLangKey(const AValue: string);
@@ -796,6 +798,11 @@ type
     property PasswordChar: Char read FPasswordChar write SetPasswordChar default #0;
     /// <summary>비어 있을 때 흐린 글씨로 보여 줄 안내문.</summary>
     property Placeholder: string read FPlaceholder write SetPlaceholder stored IsPlaceholderStored;
+    /// <summary>
+    ///   True 면 칸이 비어 있는 동안 포커스가 있어도 안내문(<see cref="Placeholder"/>)을 보여 줍니다. 창이 열릴 때
+    ///   포커스를 받는 검색 칸에 켭니다. 기본 False — 델파이처럼 포커스를 받으면 사라집니다.
+    /// </summary>
+    property TextHintWhenFocused: Boolean read FTextHintWhenFocused write SetTextHintWhenFocused default False;
     /// <summary>
     ///   검증 실패 사유. 비어 있지 않으면 이 칸이 <b>오류 상태</b>가 되어 테두리가 오류색으로
     ///   바뀌고, 마우스를 올리면 이 문구가 힌트로 뜹니다.
@@ -3137,14 +3144,17 @@ begin
   var LCR := GetEditContentRect;
   D2D.PushClip(Rect(LCR.Left - 1, 0, LCR.Right + 1, Height));
 
-  if (LDisp = '') and (FPlaceholder <> '') and (not Focused) then
+  var LShowsHint := (LDisp = '') and (FPlaceholder <> '') and ((not Focused) or FTextHintWhenFocused);
+  if LShowsHint then
   begin
     { placeholder 색 — 부분(part) 스타일. 미설정이면 기존과 동일한 토큰으로 폴백. }
     var LPlaceholderColor: TColor;
     ResolveStyleColor(ResolvedPartStyle('placeholder', LState).Fg, Theme('input.placeholder'), LPlaceholderColor);
     D2D.DrawText(FPlaceholder, LCR.Left, (Height - D2D.TextHeight(FPlaceholder)) div 2, LPlaceholderColor);
-  end
-  else
+  end;
+
+  { 포커스가 있으면 안내문 위에 캐럿을 그린다 }
+  if (not LShowsHint) or Focused then
   begin
     { 텍스트 높이 기준으로 세로 중앙 정렬 — 선택/IME/캐럿 모두 이 높이에 맞춘다.
       (고정 여백 방식은 작은 높이의 에디트에서 캐럿이 쪼그라드는 문제가 있었다.) }
@@ -3700,6 +3710,15 @@ begin
   if FPlaceholder <> AValue then
   begin
     FPlaceholder := AValue;
+    Invalidate;
+  end;
+end;
+
+procedure TCustomEdit.SetTextHintWhenFocused(AValue: Boolean);
+begin
+  if FTextHintWhenFocused <> AValue then
+  begin
+    FTextHintWhenFocused := AValue;
     Invalidate;
   end;
 end;

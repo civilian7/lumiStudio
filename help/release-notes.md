@@ -83,6 +83,10 @@ COM 인터페이스 몇 개의 매개변수가 델파이와 같아졌습니다. 
 
 `lumi form schema TButton`처럼 클래스를 지정하면 클래스와 속성마다 무엇에 쓰는지를 `description`으로 함께 줍니다. AI가 이름과 종류만 보고 짐작하지 않아도 됩니다. 설명은 라이브러리 소스의 주석에서 가져옵니다.
 
+### 포커스가 있어도 안내 글을 보일 수 있습니다
+
+`TEdit`류의 `TextHintWhenFocused`를 켜면 칸이 비어 있는 동안에는 포커스가 있어도 안내 글(`Placeholder`)이 보입니다. 창이 열리자마자 포커스를 받는 검색 칸에 씁니다. 기본은 지금처럼 포커스를 받으면 사라집니다.
+
 ### 설정에 넣은 목록이 저장됩니다
 
 `Application.SaveSettings`로 저장하는 객체에 `TCollection`이나 `TStrings` 속성이 있으면 말없이 빠져서, 프로그램을 다시 켜면 목록이 비어 있었습니다. 이제 JSON 배열로 저장하고 읽습니다. `Application.Config`와 `ObjectToJson`도 같습니다. 목록 항목 안의 `[Secret]` 속성은 저장하지 않으니, 비밀번호는 설정 객체의 속성으로 두십시오.
