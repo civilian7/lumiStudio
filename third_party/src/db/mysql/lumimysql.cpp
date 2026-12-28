@@ -72,7 +72,7 @@ static MYSQL* FinishConnect(MYSQL* AConn)
      sslmode=require      TLS 필수, 인증서 확인 없음. 서버가 TLS 를 못 하면 실패 (= 옛 sslverify=0).
      sslmode=verify-full  TLS 필수, 인증서와 호스트 이름 확인 (= 옛 ssl=1, sslca=<PEM>).
      sslmode=verify-ca    받지 않는다: Connector/C 는 호스트 이름만 빼고 확인할 수 없다.
-     (아무것도 없음)      옛 기본값(TlsLegacy): 서버가 TLS 를 하면 verify-full, 못 하면 평문.
+     (아무것도 없음)      verify-full 과 같다(0.5.0 부터). 0.4.0 까지는 서버가 TLS 를 못 하면 평문으로 내려갔다.
    MySQL 클라이언트의 이름(DISABLED·PREFERRED·REQUIRED·VERIFY_CA·VERIFY_IDENTITY)도 받는다. */
 bool ResolveTlsMode(const std::map<std::string, std::string>& AOptions, int& AMode, std::string& AError)
 {
@@ -94,10 +94,9 @@ bool ResolveTlsMode(const std::map<std::string, std::string>& AOptions, int& AMo
         else if (LSsl || LHasCa)
             AMode = LumiMysql_TLS_VERIFY_FULL;
         else
-            /* 기본값을 정하는 곳. 0.5.0 에서 TLS 필수로 바꾼다(2026-12-26 결정): 아래 한 줄을
-               AMode = LumiMysql_TLS_REQUIRE; 로 바꾸면 된다. 그때까지는 평문으로 내려간 연결을 Pascal 쪽이
-               경고로 남긴다(LumiMysql_TlsMode·LumiMysql_SslCipher, TMySQLDatabase.Open). */
-            AMode = LumiMysql_TLS_LEGACY;
+            /* TLS 필수(2026-12-26 결정). require 가 아니라 verify-full 처럼 붙는다: 0.4.0 의 기본도 TLS 를 하는
+               서버의 인증서는 확인했으므로, require 로 두면 그 서버들에서 말없이 확인을 잃는다. */
+            AMode = LumiMysql_TLS_DEFAULT;
         return true;
     }
 
@@ -153,6 +152,11 @@ bool ResolveTlsMode(const std::map<std::string, std::string>& AOptions, int& AMo
 
 static const wchar_t* const NoTlsMessage =
     L"TLS is required but the server does not offer it: the connection was closed before logging in. "
+    L"Turn TLS on at the server, or put sslmode=prefer or sslmode=disable in the address to connect without encryption";
+/* 주소에 sslmode 가 없을 때: TLS 를 요구한 것이 누구인지도 말한다 */
+static const wchar_t* const NoTlsByDefaultMessage =
+    L"TLS is required but the server does not offer it: the connection was closed before logging in. "
+    L"An address without sslmode requires TLS (since lumiStudio 0.5.0). "
     L"Turn TLS on at the server, or put sslmode=prefer or sslmode=disable in the address to connect without encryption";
 
 /* 서버의 첫 인사(HandshakeV10)를 소켓에서 꺼내지 않고 들여다봐(MSG_PEEK) CLIENT_SSL 을 내놓는지 본다.
@@ -345,15 +349,14 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
          prefer       ENFORCE 켬·검증 끔 — 위의 그 동작이 곧 prefer 다.
          require      ENFORCE 켬·검증 끔 + 서버의 인사를 우리가 먼저 확인(ConnectRequireTls).
          verify-full  ENFORCE 켬·검증 켬(+ sslca 가 있으면 그 CA) — 라이브러리가 로그인 전에 막는다.
-         (옛 기본값)  먼저 verify-full 로 붙고, 서버가 TLS 를 못 한다고 할 때만 평문으로 다시 붙는다 — 처음부터 검증을
-                      끄면 TLS 를 할 수 있는 서버에도 평문으로 붙는다(실측 2026-10-06). */
-    const bool LRequired = ATlsMode == LumiMysql_TLS_REQUIRE || ATlsMode == LumiMysql_TLS_VERIFY_FULL;
-    const bool LVerify = ATlsMode == LumiMysql_TLS_VERIFY_FULL || ATlsMode == LumiMysql_TLS_LEGACY;
+         (기본값)     verify-full 과 같다. 평문으로 다시 붙지 않는다. */
+    const bool LVerify = ATlsMode == LumiMysql_TLS_VERIFY_FULL || ATlsMode == LumiMysql_TLS_DEFAULT;
+    const bool LRequired = ATlsMode == LumiMysql_TLS_REQUIRE || LVerify;
     my_bool LOn = 1;
     my_bool LOff = 0;
     if (ATlsMode == LumiMysql_TLS_DISABLE)
         mysql_options(LConn, MYSQL_OPT_SSL_ENFORCE, &LOff);
-    else if (ATlsMode != LumiMysql_TLS_LEGACY)
+    else
         mysql_options(LConn, MYSQL_OPT_SSL_ENFORCE, &LOn);
     if (!LVerify)
         mysql_options(LConn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &LOff);
@@ -370,27 +373,14 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
 
     if (!LDone)
     {
-        /* 라이브러리가 스스로 막은 경우(verify-full·옛 기본값) */
+        /* 라이브러리가 스스로 막은 경우(verify-full·기본값) */
         if (!LNoTls)
             LNoTls = mysql_errno(LConn) == 2026 /* CR_SSL_CONNECTION_ERROR */ &&
                 std::strstr(mysql_error(LConn), "does not support") != nullptr;
 
-        if (ATlsMode == LumiMysql_TLS_LEGACY && LNoTls)
-        {
-            mysql_close(LConn);
-            LConn = NewConn(AOwner, LTimeout);
-            if (!LConn)
-                return nullptr;
-
-            mysql_options(LConn, MYSQL_OPT_SSL_ENFORCE, &LOff);
-            mysql_options(LConn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &LOff);
-            if (mysql_real_connect(LConn, AHost, AUser, APass, ADB, APort, nullptr, CLIENT_MULTI_STATEMENTS))
-                return FinishConnect(LConn);
-        }
-
         if (LNoTls && LRequired)
         {
-            SetError(AOwner, 2026, NoTlsMessage);
+            SetError(AOwner, 2026, ATlsMode == LumiMysql_TLS_DEFAULT ? NoTlsByDefaultMessage : NoTlsMessage);
             AOwner->lastSqlState = L"HY000";
         }
         else if (mysql_errno(LConn) == 0)
@@ -452,7 +442,7 @@ int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
     if (LP.port <= 0) LP.port = 3306;
 
     const std::string LSslCa = LP.options.count("sslca") ? LP.options["sslca"] : std::string();
-    int LTlsMode = LumiMysql_TLS_LEGACY;
+    int LTlsMode = LumiMysql_TLS_DEFAULT;
     std::string LTlsError;
     const bool LTlsKnown = ResolveTlsMode(LP.options, LTlsMode, LTlsError);
 
@@ -627,7 +617,7 @@ const wchar_t* __stdcall LumiMysql_SslCipher(HMySQLDB ADB)
 
 int __stdcall LumiMysql_TlsMode(HMySQLDB ADB)
 {
-    if (!ADB) return LumiMysql_TLS_LEGACY;
+    if (!ADB) return LumiMysql_TLS_DEFAULT;
     return static_cast<MySQLDB*>(ADB)->connTlsMode;
 }
 

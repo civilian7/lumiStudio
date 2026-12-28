@@ -26,3 +26,7 @@ add_library(lumiodbc SHARED
 
 target_link_libraries(lumiodbc PRIVATE odbc32 odbccp32)
 target_compile_definitions(lumiodbc PRIVATE LUMI_ODBC_EXPORTS)
+
+# not part of the driver: tests\db\odbc_connection_string.py builds and runs it
+add_executable(connection_string_test EXCLUDE_FROM_ALL connection_string_test.cpp lumiodbc_util.cpp)
+target_link_libraries(connection_string_test PRIVATE odbc32)

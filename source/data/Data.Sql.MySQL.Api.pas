@@ -32,7 +32,7 @@ const
   LumiMysql_FLAG_SSL = $0001;
 
   { TLS modes (LumiMysql_TlsMode): 주소의 sslmode, 또는 옛 ssl·sslverify·sslca 가 고른 방식 }
-  LumiMysql_TLS_LEGACY      = 0;  { 적지 않음: 서버가 TLS 를 하면 verify-full, 못 하면 평문 }
+  LumiMysql_TLS_DEFAULT     = 0;  { 적지 않음: verify-full 과 같다 }
   LumiMysql_TLS_DISABLE     = 1;
   LumiMysql_TLS_PREFER      = 2;
   LumiMysql_TLS_REQUIRE     = 3;  { TLS 필수, 인증서 확인 없음 (sslverify=0) }
@@ -72,7 +72,7 @@ function LumiMysql_ServerVersion(ADB: HMySQLDB): PWideChar; stdcall; external My
 /// <remarks>연결을 열 때 한 번 읽어 둔 값이다.</remarks>
 function LumiMysql_SslCipher(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
 /// <summary>주소가 고른 TLS 방식(<c>LumiMysql_TLS_*</c>)을 반환한다.</summary>
-/// <remarks>LEGACY 나 PREFER 인데 암호 이름이 비어 있으면, 서버가 TLS 를 못 해 평문으로 내려간 연결이다.</remarks>
+/// <remarks>PREFER 인데 암호 이름이 비어 있으면, 서버가 TLS 를 못 해 평문으로 내려간 연결이다.</remarks>
 function LumiMysql_TlsMode(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Query Execution ---- }

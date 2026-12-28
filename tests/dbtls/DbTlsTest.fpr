@@ -6,15 +6,17 @@ program DbTlsTest;
   with or without CLIENT_SSL among its capabilities - and count what the client sends back: a login in the clear, a
   request to switch to TLS, or nothing.
 
-  The rule under test: when TLS is required (require, verify-full, ssl=1, sslverify=0, sslca) and the server does not
-  offer it, the connection fails before anything is sent - no account name, no password answer.
+  The rule under test: when TLS is required (no option, require, verify-full, ssl=1, sslverify=0, sslca) and the server
+  does not offer it, the connection fails before anything is sent - no account name, no password answer.
 
   The stand-in servers do not speak TLS itself: where the client asks for it, the test ends at the request.
 
-  Also here: the warning in the log when a connection that did not say sslmode=disable came up unencrypted (once for
-  a server, whatever the number of connections), and what a connection tells of its encryption (Encrypted,
+  Also here: the warning in the log when a connection with sslmode=prefer came up unencrypted (once for a server,
+  whatever the number of connections), and what a connection tells of its encryption (Encrypted,
   CipherName). With LUMI_TEST_MYSQL_TLS=host:port, a server there that does speak TLS (and lets any login in) is
   connected to as well: encrypted, a cipher named, no warning.
+  And SQL Server: what the ODBC driver asks a server for when the address has no encrypt (skipped where Microsoft's
+  driver is not installed; tests\db\odbc_connection_string.py has the connection strings of all the drivers).
   Prints one "ok ..." or "FAIL ..." line per check. }
 
 {$APPTYPE CONSOLE}
@@ -25,7 +27,9 @@ uses
   System.Classes,
   System.Log,
   Data.Sql.MySQL.Types,
-  Data.Sql.MySQL.Database;
+  Data.Sql.MySQL.Database,
+  Data.Sql.Odbc.Drivers,
+  Data.Sql.Odbc.Database;
 {$ENDREGION}
 
 {$REGION 'sockets'}
@@ -427,6 +431,17 @@ begin
   Check(not Outcome.Error.Contains(Secret), Name + ': the error does not name the password', Outcome.Error);
 end;
 
+{ no option: the error says who asked for TLS and both kinds of way out }
+procedure CheckDefaultError;
+begin
+  var Error := Attempt(grPlain, '').Error;
+  Check(Error.Contains('without sslmode') and Error.Contains('0.5.0') and Error.Contains('Turn TLS on') and
+    Error.Contains('sslmode=prefer') and Error.Contains('sslmode=disable'),
+    '(no option): the error says that TLS is the default, and how to connect', Error);
+  Error := Attempt(grPlain, 'sslmode=require').Error;
+  Check(not Error.Contains('without sslmode'), 'sslmode=require: the error does not speak of the default', Error);
+end;
+
 { TLS allowed to be absent: the login goes out in the clear and the connection works }
 procedure CheckPlain(const AOptions: string; AGreeting: TGreeting; AConnections: Integer; const AWhere: string);
 begin
@@ -533,26 +548,25 @@ begin
   try
     { each server here listens at an address of its own (127.0.0.2 and up): a warning is given once for a host and
       port, and a port the system hands out a second time must not hide one }
-    { no option: three connections to one server, one warning }
+    { sslmode=prefer: three connections to one server, one warning }
     var Server := TStandInServer.Create(grPlain, 2);
     try
       var Errors := '';
       var Plain := True;
       for var I := 1 to 3 do
       begin
-        Errors := Errors + OpenAt('127.0.0.2', Server.Port, '', Encrypted, CipherName);
+        Errors := Errors + OpenAt('127.0.0.2', Server.Port, 'sslmode=prefer', Encrypted, CipherName);
         Plain := Plain and not Encrypted and (CipherName = '');
       end;
-      Check((Errors = '') and Plain, '(no option), a server without TLS: Encrypted is False and CipherName empty', Errors);
-      Check(Reader.Count = 1, '(no option), a server without TLS: three connections, one warning',
+      Check((Errors = '') and Plain, 'sslmode=prefer, a server without TLS: Encrypted is False and CipherName empty', Errors);
+      Check(Reader.Count = 1, 'sslmode=prefer, a server without TLS: three connections, one warning',
         Reader.Lines.Text);
 
       if Reader.Lines.Count = 1 then
       begin
         var Text := Reader.Lines[0];
-        Check(Text.Contains(Format('127.0.0.2:%d', [Server.Port])) and Text.Contains('sslmode=require') and
-          Text.Contains('sslmode=disable') and Text.Contains('0.5.0'),
-          'the warning names the server, both ways out and the version that will require TLS', Text);
+        Check(Text.Contains(Format('127.0.0.2:%d', [Server.Port])) and Text.Contains('sslmode=prefer') and
+          Text.Contains('sslmode=disable'), 'the warning names the server and both ways out', Text);
         Check(not Text.Contains(Secret) and not Text.Contains('tester') and not Text.Contains('standin'),
           'the warning names neither the account nor the password nor the database', Text);
       end
@@ -562,20 +576,7 @@ begin
       Server.Free;
     end;
 
-    { sslmode=prefer: the same, once for its server }
-    Reader.Lines.Clear;
-    Server := TStandInServer.Create(grPlain, 3);
-    try
-      var Errors := '';
-      for var I := 1 to 3 do
-        Errors := Errors + OpenAt('127.0.0.3', Server.Port, 'sslmode=prefer', Encrypted, CipherName);
-      Check((Errors = '') and (Reader.Count = 1), 'sslmode=prefer, a server without TLS: three connections, one warning',
-        Errors + Reader.Lines.Text);
-    finally
-      Server.Free;
-    end;
-
-    { sslmode=disable asked for it: no warning. The same server then warns once for prefer, and not again for no option }
+    { sslmode=disable asked for it: no warning. The same server then warns once for prefer, and refuses no option }
     Reader.Lines.Clear;
     Server := TStandInServer.Create(grPlain, 4);
     try
@@ -588,7 +589,7 @@ begin
       Check((Errors = '') and (Reader.Count = 1), 'the same server with sslmode=prefer: its one warning',
         Errors + Reader.Lines.Text);
       Errors := OpenAt('127.0.0.4', Server.Port, '', Encrypted, CipherName);
-      Check((Errors = '') and (Reader.Count = 1), 'the same server with no option: no second warning',
+      Check((Errors <> '') and (Reader.Count = 1), 'the same server with no option: an error, no second warning',
         Errors + Reader.Lines.Text);
     finally
       Server.Free;
@@ -632,13 +633,179 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'SQL Server'}
+type
+  { a SQL Server that does not encrypt, as far as the pre-login: notes what the client asked for and whether its login
+    came in the clear, then hangs up }
+  TTdsServer = class(TThread)
+  private
+    FListener: TSocketHandle;
+    FPort: Integer;
+    FAsked: Integer;
+    FPlainLogin: Boolean;
+    function ReadMessage(ASocket: TSocketHandle; out AKind: Byte): TBytes;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    property Port: Integer read FPort;
+    { the pre-login's ENCRYPTION: 0 off (the login alone), 1 on, 2 not supported; -1 when none came }
+    property Asked: Integer read FAsked;
+    property PlainLogin: Boolean read FPlainLogin;
+  end;
+
+constructor TTdsServer.Create;
+var
+  Address: TSocketAddress;
+begin
+  FAsked := -1;
+  FListener := socket(2, 1, 6);
+  Address := Default(TSocketAddress);
+  Address.Family := 2;
+  Address.Address := LoopbackAddress;
+  var Size: Integer := SizeOf(Address);
+  if (FListener = InvalidSocket) or (bind(FListener, Address, Size) <> 0) or (listen(FListener, 16) <> 0) or
+    (getsockname(FListener, Address, Size) <> 0) then
+    raise Exception.Create('The stand-in SQL Server could not listen');
+
+  FPort := ntohs(Address.Port);
+  inherited Create(False);
+end;
+
+destructor TTdsServer.Destroy;
+begin
+  Terminate;
+  closesocket(FListener);
+  WaitFor;
+  inherited;
+end;
+
+{ one TDS packet's body; empty when the client has gone }
+function TTdsServer.ReadMessage(ASocket: TSocketHandle; out AKind: Byte): TBytes;
+
+  function ReadExactly(ABuffer: PByte; ACount: Integer): Boolean;
+  begin
+    while ACount > 0 do
+    begin
+      var Received := recv(ASocket, ABuffer, ACount, 0);
+      if Received <= 0 then
+        Exit(False);
+      Inc(ABuffer, Received);
+      Dec(ACount, Received);
+    end;
+    Result := True;
+  end;
+
+var
+  Header: array[0..7] of Byte;
+begin
+  Result := nil;
+  AKind := 0;
+  if not ReadExactly(@Header[0], 8) then
+    Exit;
+
+  AKind := Header[0];
+  var Size := (Integer(Header[2]) shl 8 or Header[3]) - 8;
+  if Size <= 0 then
+    Exit;
+  SetLength(Result, Size);
+  if not ReadExactly(@Result[0], Size) then
+    Result := nil;
+end;
+
+procedure TTdsServer.Execute;
+var
+  Kind: Byte;
+begin
+  while not Terminated do
+  begin
+    var Client := accept(FListener, nil, nil);
+    if Client = InvalidSocket then
+      Break;
+
+    { the options: a token, the offset and the length of its value (big-endian), $FF ends them }
+    var Body := ReadMessage(Client, Kind);
+    var Position := 0;
+    while (Kind = $12) and (Position + 4 < Length(Body)) and (Body[Position] <> $FF) do
+    begin
+      var Offset := Integer(Body[Position + 1]) shl 8 or Body[Position + 2];
+      if (Body[Position] = 1) and (Offset < Length(Body)) then
+        FAsked := Body[Offset];
+      Inc(Position, 5);
+    end;
+
+    { version 15.0.2000, encryption not supported (2) }
+    var Answer: TBytes := [4, 1, 0, 26, 0, 0, 1, 0, 0, 0, 11, 0, 6, 1, 0, 17, 0, 1, $FF, 15, 0, 7, 208, 0, 0, 2];
+    send(Client, @Answer[0], Length(Answer), 0);
+    ReadMessage(Client, Kind);
+    if Kind = $10 then
+      FPlainLogin := True;
+    closesocket(Client);
+  end;
+end;
+
+{ connects with these options; the error, what was asked for and whether the login was sent unencrypted }
+function AskSqlServer(const AOptions: string; out AAsked: Integer; out APlainLogin: Boolean): string;
+begin
+  Result := '';
+  var Server := TTdsServer.Create;
+  try
+    var Database := TOdbcDatabase.Create;
+    try
+      try
+        Database.Open(Format('mssql://tester:%s@127.0.0.1:%d/standin%s', [Secret, Server.Port, AOptions]));
+      except
+        on E: Exception do
+          Result := E.Message;
+      end;
+    finally
+      Database.Free;
+    end;
+
+    AAsked := Server.Asked;
+    APlainLogin := Server.PlainLogin;
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure CheckSqlServer;
+var
+  Asked: Integer;
+  PlainLogin: Boolean;
+begin
+  for var Options in ['', '?trustservercertificate=yes', '?encrypt=yes'] do
+  begin
+    var Name := 'SQL Server, ' + (if Options = '' then '(no option)' else Options);
+    var Error := AskSqlServer(Options, Asked, PlainLogin);
+    Check(Asked = 1, Name + ': encryption is asked for', Format('%d %s', [Asked, Error]));
+    Check((Error <> '') and not PlainLogin, Name + ': a server without it gets no login', Error);
+    Check(Error.Contains('encrypt=no') and not Error.Contains(Secret),
+      Name + ': the error says how to connect, and does not name the password', Error);
+  end;
+
+  for var Options in ['?encrypt=no', '?Encrypt=no'] do
+  begin
+    var Error := AskSqlServer(Options, Asked, PlainLogin);
+    Check((Asked = 0) and PlainLogin, 'SQL Server, ' + Options + ': connects without encryption',
+      Format('%d %s', [Asked, Error]));
+  end;
+end;
+{$ENDREGION}
+
 var
   Startup: TSocketStartup;
 begin
   try
     WSAStartup($0202, Startup);
 
-    { 1. TLS required, a server without it: every spelling }
+    { 1. TLS required, a server without it: no option, and every spelling }
+    CheckRefused('');
+    CheckDefaultError;
+    CheckRefused('charset=utf8mb4');
+    CheckRefused('ssl=0');
+    CheckRefused('SslMode=require');
     CheckRefused('sslmode=require');
     CheckRefused('sslverify=0');
     CheckRefused('sslmode=verify-full');
@@ -662,8 +829,7 @@ begin
     { 4. TLS not required: the connection works without it }
     CheckPlain('sslmode=disable', grPlain, 1, ', a server without TLS');
     CheckPlain('sslmode=prefer', grPlain, 1, ', a server without TLS');
-    { no option: first with TLS and the certificate checked, and when the server says it has none, again without }
-    CheckPlain('', grPlain, 2, ', a server without TLS');
+    CheckPlain('SslMode=disable', grPlain, 1, ', a server without TLS');
     { disable does not use TLS even where there is some }
     CheckPlain('sslmode=disable', grOffersTls, 1, ', a server with TLS');
 
@@ -688,6 +854,12 @@ begin
 
     { 7. the warning of an unencrypted connection nobody asked for, and what a connection tells of its encryption }
     CheckWarnings;
+
+    { 8. SQL Server }
+    if TOdbcDrivers.HasModernSqlServerDriver then
+      CheckSqlServer
+    else
+      WriteLn('ok SQL Server: skipped, no ODBC driver for it on this machine');
   except
     on E: Exception do
     begin

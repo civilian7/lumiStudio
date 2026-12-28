@@ -1,6 +1,6 @@
 # Known issues
 
-Problems in lumiStudio 0.4.0 that are not fixed yet, and how to avoid them. Those that can lose a value or store a wrong one come first.
+Problems in lumiStudio 0.5.0 that are not fixed yet, and how to avoid them. Those that can lose a value or store a wrong one come first.
 
 What was deliberately made different from Delphi is not listed. If you run into a problem that is not here, please report it on [GitHub](https://github.com/civilian7/lumiStudio/issues).
 
@@ -50,8 +50,6 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 | Symptom | When | What to do |
 |---|---|---|
-| The connection is not encrypted | Connecting without `sslmode` to a MySQL server that has no TLS. The log has a warning. From 0.5.0 the connection will be refused | Turn on TLS on the server and write `sslmode=verify-full` |
-| The connection is not encrypted | Connecting without `encrypt` to SQL Server, unless the server forces it. The log has a warning. From 0.5.0 the connection will be encrypted and the certificate checked | Add `encrypt=yes`, and `trustservercertificate=yes` for a self-signed certificate |
 | A whole sheet fails in an Excel import | Importing into SQL Server when a single row has a value of the wrong type | Correct the column's values first, or import into a text column and move them from there |
 | Date columns are read as text | `date` and `datetime2` columns on a PC that has only an old SQL Server ODBC driver | Install Microsoft ODBC Driver 17 or 18 |
 | A table behind a database link cannot be read | `table@link` in `TableName` with Oracle | Make a view or synonym for the link |

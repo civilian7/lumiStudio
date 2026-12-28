@@ -618,12 +618,12 @@ MySQL·MariaDB 연결의 암호화(TLS)는 `options`의 `sslmode`가 정합니�
 | `prefer` | 서버가 하면 함 | 확인 안 함 | 평문으로 접속 |
 | `require` | 꼭 함 | 확인 안 함 | 실패 |
 | `verify-full` | 꼭 함 | 인증서와 호스트 이름 확인 | 실패 |
-| 적지 않음 | 서버가 하면 함 | 인증서와 호스트 이름 확인 | 평문으로 접속 |
+| 적지 않음 | 꼭 함 | 인증서와 호스트 이름 확인 | 실패 |
 
-- `require`와 `verify-full`은 서버가 TLS를 못 하면 계정 이름과 비밀번호 응답을 보내기 전에 끊고 "TLS is required but the server does not offer it"로 실패합니다. 평문으로 내려가지 않습니다.
+- 적지 않으면 `verify-full`과 같습니다. 이 둘과 `require`는 서버가 TLS를 못 하면 계정 이름과 비밀번호 응답을 보내기 전에 끊고 "TLS is required but the server does not offer it"로 실패합니다. 평문으로 내려가지 않습니다.
 - 믿지 못하는 망을 지나는 연결에는 `verify-full`을 쓰십시오. 서버가 자체 서명 인증서를 쓰면 `sslca=PEM 파일`로 그 CA를 함께 적습니다. `require`는 엿듣는 것만 막고 서버인 척 끼어드는 쪽은 막지 못합니다.
-- **0.5.0부터 바뀝니다.** `sslmode`를 적지 않은 연결도 TLS가 꼭 있어야 하고, TLS를 끈 서버에는 접속이 실패합니다. 그런 서버를 계속 쓰려면 지금 `sslmode=disable`을 적어 두십시오.
-- 그때까지는 `sslmode`를 적지 않았거나 `prefer`로 적은 연결이 TLS를 끈 서버에 평문으로 붙고, 로그에 경고가 서버(호스트:포트)마다 한 번 남습니다. `sslmode=require`로 그런 서버를 거부하거나 `sslmode=disable`로 받아들이면 경고가 그칩니다.
+- **TLS를 끈 서버**에 접속하려면 서버에 TLS를 켜거나 `sslmode=disable`을 적으십시오. 0.4.0까지는 `sslmode`를 적지 않아도 이런 서버에 평문으로 접속했습니다.
+- `prefer`로 적은 연결이 TLS를 끈 서버에 평문으로 붙으면 로그에 경고가 서버(호스트:포트)마다 한 번 남습니다.
 - 연결이 실제로 암호화됐는지는 `TMySQLDatabase`의 `Encrypted`와 `CipherName`으로 확인합니다.
 - 서버 주소가 `localhost`나 `127.0.0.1`이면 `sslca`를 주지 않는 한 인증서를 확인하지 않습니다.
 - `verify-ca`(호스트 이름은 빼고 CA만 확인)는 없습니다. 적으면 오류입니다.
@@ -631,9 +631,11 @@ MySQL·MariaDB 연결의 암호화(TLS)는 `options`의 `sslmode`가 정합니�
 
 SQL Server 연결의 암호화는 `encrypt`와 `trustservercertificate`가 정합니다.
 
-- `encrypt=yes`는 연결을 암호화하고 서버의 인증서를 확인합니다. 자체 서명 인증서를 쓰는 서버에는 `trustservercertificate=yes`도 적습니다. 이때는 엿듣는 것만 막고 서버인 척 끼어드는 쪽은 막지 못합니다.
-- 아무것도 적지 않으면 암호화를 요구하지 않습니다. 서버가 강제하지 않는 한 평문으로 접속하고, 로그에 경고가 서버(호스트:포트)마다 한 번 남습니다. 평문을 그대로 쓰려면 `encrypt=no`를 적으십시오. 경고가 그칩니다.
-- **0.5.0부터 바뀝니다.** `encrypt`를 적지 않은 연결도 암호화하고 인증서를 확인합니다. 자체 서명 인증서를 쓰는 서버에는 접속이 실패하므로 지금 위의 옵션을 적어 두십시오.
+- 아무것도 적지 않으면 `encrypt=yes`와 같습니다. 연결을 암호화하고 서버의 인증서를 확인합니다.
+- 자체 서명 인증서를 쓰는 서버에는 `trustservercertificate=yes`를 적습니다. SQL Server를 설치하고 인증서를 따로 넣지 않았다면 대개 여기에 해당합니다. 이때는 엿듣는 것만 막고 서버인 척 끼어드는 쪽은 막지 못합니다.
+- 암호화하지 않고 접속하려면 `encrypt=no`를 적습니다. 0.4.0까지는 `encrypt`를 적지 않으면 이렇게 접속했습니다.
+- Windows에 딸린 옛 드라이버(`SQL Server`)에는 `trustservercertificate`가 듣지 않습니다. 자체 서명 인증서를 쓰는 서버라면 Microsoft ODBC Driver 18을 설치하십시오.
+- `dsn`으로 접속하거나 다른 데이터베이스의 ODBC 드라이버를 쓰면 옵션에 적은 것만 넘깁니다. 암호화는 그 DSN과 드라이버의 설정을 따릅니다.
 
 | 쿼리의 속성 | |
 |---|---|

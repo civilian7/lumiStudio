@@ -47,6 +47,10 @@ typedef void* HOdbcStmt;
 
 /* ---- Lifecycle ---- */
 
+/* AURI: scheme://user:password@host:port/database?name=value&... (driver, dsn, trusted_connection, encrypt,
+   trustservercertificate). With one of Microsoft's drivers for SQL Server the connection is encrypted and the server's
+   certificate checked, unless encrypt= or trustservercertificate= say otherwise; a DSN and other drivers get only what
+   the address has. */
 LUMI_API int __stdcall LumiOdbc_Open(const wchar_t* AURI, HOdbcDB* AOutDB);
 
 LUMI_API int __stdcall LumiOdbc_Close(HOdbcDB ADB);
