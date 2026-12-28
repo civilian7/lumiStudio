@@ -10338,7 +10338,7 @@ begin
       Unregistered += Id + ' ';
 
   Check('command router', (Length(Shell.Router.Ids) >= 211) and (Unregistered = ''),
-    $'{Length(Shell.Router.Ids)} routed, unregistered: {Unregistered}');
+    Format('%d routed, unregistered: %s', [Length(Shell.Router.Ids), Unregistered]));
   { a test run: nothing of the user's is read or written (options, recent projects, the session), no window
     waits for them, the mouse and keys stay theirs }
   Vcl.Base.Forms.Application.Unattended := True;
