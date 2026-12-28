@@ -1,0 +1,39 @@
+{ A program that ends while its threads free string lists (run_tests.py runs it many times): a list asks TEncoding
+  whether its encoding is a shared one, and those are gone by then. The exit code is 7 }
+program ExitEncoding;
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes;
+{$ENDREGION}
+
+begin
+  for var I := 1 to 8 do
+  begin
+    TThread.CreateAnonymousThread(
+      procedure
+      begin
+        while True do
+        begin
+          var Lists: array[0..63] of TStringList;
+
+          for var J := Low(Lists) to High(Lists) do
+          begin
+            Lists[J] := TStringList.Create;
+            Lists[J].DefaultEncoding := TEncoding.UTF8;
+          end;
+
+          for var J := Low(Lists) to High(Lists) do
+          begin
+            Lists[J].Free;
+          end;
+        end;
+      end).Start;
+  end;
+
+  Sleep(20);
+  Halt(7);
+end.

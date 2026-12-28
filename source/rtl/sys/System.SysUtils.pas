@@ -1524,6 +1524,7 @@ type
     Class Var
       FStandardEncodings: array[TStandardEncoding] of TEncoding;
       FSystemEncodingsList: TEncoding;
+      FStandardEncodingsGone: Boolean;
     var
       FNext: TEncoding;
     class function GetStandard(Se: TStandardEncoding; Ctr: TCreateEncodingProc): TEncoding; static;
@@ -16042,6 +16043,9 @@ var
   E: TStandardEncoding;
   Se: TEncoding;
 begin
+  { a thread may still run as the program ends, and ask IsStandardEncoding about one of these }
+  FStandardEncodingsGone := True;
+  WriteBarrier;
   // Synchronization shouldn't be required for class destructors.
   for E := Low(FStandardEncodings) to High(FStandardEncodings) do
     FreeAndNil(FStandardEncodings[E]);
@@ -16114,6 +16118,11 @@ begin
         Exit(True)
       else
         Encoding := Encoding.FNext;
+
+    { the program is ending: this may be one that is freed already. To free it again is an access violation, to
+      leave it costs nothing }
+    if FStandardEncodingsGone then
+      Exit(True);
   end;
   Result := False;
 end;

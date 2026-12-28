@@ -819,6 +819,14 @@ if code == 0:
             wrong.append((ran.returncode, (ran.stdout + ran.stderr)[-200:]))
     check(not wrong, 'leak report with running threads: 30 of 30 complete', str(wrong[:2]))
 
+# a program that ends while its threads free string lists, whose shared encodings are gone by then
+code, result = lumi('build', ROOT / 'tests' / 'rtl' / 'exitencoding')
+check(code == 0, 'string lists freed at the end: builds', str(result)[:200])
+if code == 0:
+    exe = TEST_OUT / 'rtl' / 'exitencoding' / 'ExitEncoding.exe'
+    codes = [subprocess.run([str(exe)], capture_output=True, timeout=60, creationflags=FLAGS).returncode for _ in range(100)]
+    check(set(codes) == {7}, 'string lists freed at the end: 100 of 100', str(sorted(set(codes))))
+
 code, result = lumi('build', ROOT / 'tests' / 'lineinfo')
 check(code == 0, 'line info: builds', str(result)[:200])
 if code == 0:

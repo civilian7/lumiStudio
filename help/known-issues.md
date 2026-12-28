@@ -51,6 +51,7 @@ lumiStudio 0.4.0에서 아직 고치지 못한 문제와 피하는 방법입니�
 | 증상 | 언제 | 피하는 법 |
 |---|---|---|
 | 연결이 암호화되지 않습니다 | TLS가 없는 MySQL 서버에 `sslmode` 없이 접속할 때. 로그에 경고가 남습니다. 0.5.0부터는 접속을 거절합니다 | 서버에 TLS를 켜고 `sslmode=verify-full`을 적습니다 |
+| 연결이 암호화되지 않습니다 | `encrypt` 없이 SQL Server에 접속할 때. 서버가 강제하면 암호화됩니다. 로그에 경고가 남습니다. 0.5.0부터는 암호화하고 인증서를 확인합니다 | `encrypt=yes`를 적습니다. 자체 서명 인증서면 `trustservercertificate=yes`도 적습니다 |
 | 엑셀 가져오기에서 시트 전체가 실패합니다 | SQL Server로 가져올 때 한 행이라도 타입이 맞지 않으면 | 가져오기 전에 그 열의 값을 고치거나, 글자 열로 받은 뒤 옮깁니다 |
 | 날짜 열이 글자로 읽힙니다 | 옛 SQL Server ODBC 드라이버만 있는 PC의 `date`, `datetime2` 열 | Microsoft ODBC Driver 17이나 18을 설치합니다 |
 | 데이터베이스 링크의 표를 못 읽습니다 | Oracle에서 `TableName`에 `table@link`를 적을 때 | 링크를 가리키는 뷰나 시노님을 만듭니다 |

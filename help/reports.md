@@ -6,7 +6,7 @@
 
 1. 팔레트의 Report 페이지에서 `TReport`를 폼에 놓습니다.
 2. `DataSets`에 항목을 더하고 `DataSet`과 `TableName`을 정합니다. `TableName`은 템플릿에서 쓰는 표 이름이며, 비우면 데이터셋의 이름을 씁니다.
-3. lumiReport로 만든 템플릿 파일을 `FileName`에 적습니다. 컴포넌트를 두 번 누르면 미리보기가 열립니다.
+3. 템플릿 파일을 `FileName`에 적습니다. 컴포넌트를 두 번 누르면 미리보기가 열립니다.
 
 ```pascal
 Report1.Parameters['from'] := EncodeDate(2026, 12, 1);
@@ -35,7 +35,7 @@ end;
 
 - 이름을 찾을 때마다 데이터보다 먼저 부릅니다. `AHandled`를 켜면 데이터에 같은 이름이 있어도 그 값을 쓰고, 켜지 않으면 데이터에서 찾습니다.
 - 행마다 여러 번 불리므로 오래 걸리는 일은 미리 해 둡니다. 인쇄하는 동안 바뀌지 않는 값은 `Parameters`에 넣는 편이 간단합니다.
-- 앱의 코드이므로 lumiReport의 미리보기와 리포트 서버에서는 불리지 않습니다. 그곳에서도 써야 하는 값은 매개변수나 쿼리로 줍니다.
+- 앱의 코드이므로 그 앱 밖에서 같은 템플릿을 쓸 때는 불리지 않습니다. 밖에서도 써야 하는 값은 매개변수나 쿼리로 줍니다.
 
 화면이 없는 프로그램에서는 `Vcl.Report` 대신 `Reporting.Engine`과 `Reporting.Pdf`, `Reporting.Excel`을 씁니다. 바코드를 그리려면 `Reporting.Barcode` 유닛을 uses에 넣습니다. 이 유닛은 `reportbarcode` 패키지에 있고 `lumibarcode.dll`이 필요합니다.
 
@@ -76,9 +76,9 @@ begin
 end;
 ```
 
-## 디자이너
+## 템플릿
 
-템플릿(`.lumireport`)은 따로 있는 디자이너 프로그램 lumiReport로 만들고 고칩니다. 프로그램은 그 파일을 `FileName`으로 불러 데이터를 잇기만 하면 됩니다. 폼에 놓은 `TReport`를 두 번 누르면 폼의 데이터로 미리보기가 열립니다.
+템플릿(`.lumireport`)은 XML 파일이고, 마우스로 그리는 디자이너는 lumiStudio에 들어 있지 않습니다. 아래 "템플릿 파일" 절의 형식대로 편집기에서 적거나 코드로 만듭니다. 프로그램은 그 파일을 `FileName`으로 불러 데이터를 잇기만 하면 됩니다. 폼에 놓은 `TReport`를 두 번 누르면 폼의 데이터로 미리보기가 열립니다.
 
 
 ## 밴드
@@ -346,7 +346,7 @@ end;
 
 코드에는 그 쪽에 인쇄된 글이 그대로 들어갑니다. 여러 사람의 증명서를 한 번에 인쇄하면 쪽마다 그 사람의 값에 따로 서명합니다. 한 쪽에 이름이 같고 글이 다른 값이 있으면 `금액 2`처럼 번호가 붙고, 서명할 값이 없는 쪽에는 코드가 없습니다. 코드의 자리만큼 본문이 짧아집니다.
 
-서명하는 키는 템플릿에 넣지 않고 프로그램이 줍니다. 키 파일은 lumiReport의 **리포트 > 서명 키 만들기**로 만들거나 `TReportSigningKey.Create`로 만들어 `ToPem(암호)`로 저장합니다.
+서명하는 키는 템플릿에 넣지 않고 프로그램이 줍니다. 키 파일은 `TReportSigningKey.Create`로 만들어 `ToPem(암호)`로 저장합니다.
 
 ```pascal
 uses Reporting.Signature;
@@ -373,7 +373,7 @@ if Found.State = ssGenuine then
 
 코드의 내용은 표준 JWS(RFC 7515, ES256)이고 키는 OpenSSL과 같은 PEM 파일이라서 다른 언어나 웹 페이지에서도 확인할 수 있습니다. 리포트의 `signatureAddress`에 주소를 적으면 `주소#서명된 값` 모양이 되어 휴대 전화로 읽었을 때 그 주소가 열립니다.
 
-확인하는 웹 페이지는 `Reporting.SignaturePage` 유닛이나 lumiReport의 **리포트 > 확인 페이지 만들기**로 만듭니다. 공개 키가 들어 있는 HTML 파일 하나이고, 브라우저가 직접 서명을 확인하므로 서버 프로그램이 필요 없습니다. 코드의 값은 주소의 `#` 뒤에 있어 서버로 가지 않습니다.
+확인하는 웹 페이지는 `Reporting.SignaturePage` 유닛으로 만듭니다. 공개 키가 들어 있는 HTML 파일 하나이고, 브라우저가 직접 서명을 확인하므로 서버 프로그램이 필요 없습니다. 코드의 값은 주소의 `#` 뒤에 있어 서버로 가지 않습니다.
 
 ```pascal
 SaveReportSignaturePage('check.html', '한빛상사 증명서 확인', [PublicKey, OldPublicKey]);
@@ -493,7 +493,7 @@ ReportBundle1.ExportPdf('C:\work\december.pdf');
 - PDF의 책갈피에는 리포트가 한 줄씩 들어가고 각 리포트의 목차는 그 아래에 놓입니다. Excel은 리포트마다 시트 하나, 한글 문서는 구역 하나가 됩니다.
 - 파일에서 읽는 리포트에 데이터를 주려면 `OnLoadReport`를 씁니다.
 - 폼의 뷰어에서 보려면 `ReportViewer1.LoadPages(ReportBundle1.Prepare)`를 부릅니다.
-- `LoadFromFile`과 `SaveToFile`은 묶음을 `.lumibundle` 파일로 주고받습니다. lumiReport에서 만든 묶음도 같은 파일입니다.
+- `LoadFromFile`과 `SaveToFile`은 묶음을 `.lumibundle` 파일로 주고받습니다.
 
 화면이 없는 프로그램에서는 `Reporting.Bundle`의 `TReportBundleMaker`를 씁니다.
 
@@ -530,7 +530,7 @@ if Report1.AskParameters then
 
 ### 대화상자 디자인
 
-묻는 화면을 직접 꾸미려면 lumiReport의 **대화상자** 탭에서 컨트롤을 놓습니다. 컨트롤이 하나라도 있으면 `prompt`로 만든 화면 대신 그 화면이 뜨고, 컨트롤의 `parameter`에 적은 매개변수가 답을 받습니다. 값의 종류와 처음 값, 고를 목록은 매개변수에 적은 것을 그대로 씁니다.
+묻는 화면을 직접 꾸미려면 템플릿의 `dialog`에 컨트롤을 적습니다. 컨트롤이 하나라도 있으면 `prompt`로 만든 화면 대신 그 화면이 뜨고, 컨트롤의 `parameter`에 적은 매개변수가 답을 받습니다. 값의 종류와 처음 값, 고를 목록은 매개변수에 적은 것을 그대로 씁니다.
 
 ```text
 <dialog caption="조회 조건" width="360" height="170">
@@ -578,7 +578,7 @@ function periodAccept(dialog) {
 
 ## 데이터 모듈
 
-템플릿이 데이터를 스스로 가져오게 할 수 있습니다. 연결과 쿼리를 템플릿에 적어 두면 리포트를 준비할 때 쿼리가 돌고, 그 결과가 쿼리 이름의 표가 되어 밴드의 `table`에 쓰입니다. lumiReport에서는 **데이터** 탭에서 만들고, 연결 시험과 쿼리 실행도 거기서 합니다.
+템플릿이 데이터를 스스로 가져오게 할 수 있습니다. 연결과 쿼리를 템플릿에 적어 두면 리포트를 준비할 때 쿼리가 돌고, 그 결과가 쿼리 이름의 표가 되어 밴드의 `table`에 쓰입니다.
 
 ```text
 <connections>
@@ -628,6 +628,12 @@ MySQL·MariaDB 연결의 암호화(TLS)는 `options`의 `sslmode`가 정합니�
 - 서버 주소가 `localhost`나 `127.0.0.1`이면 `sslca`를 주지 않는 한 인증서를 확인하지 않습니다.
 - `verify-ca`(호스트 이름은 빼고 CA만 확인)는 없습니다. 적으면 오류입니다.
 - 옛 표기도 그대로 듣습니다. `sslverify=0`은 `require`, `ssl=1`과 `sslca=PEM 파일`은 `verify-full`입니다. `sslmode`와 뜻이 어긋나게 함께 적으면 오류입니다.
+
+SQL Server 연결의 암호화는 `encrypt`와 `trustservercertificate`가 정합니다.
+
+- `encrypt=yes`는 연결을 암호화하고 서버의 인증서를 확인합니다. 자체 서명 인증서를 쓰는 서버에는 `trustservercertificate=yes`도 적습니다. 이때는 엿듣는 것만 막고 서버인 척 끼어드는 쪽은 막지 못합니다.
+- 아무것도 적지 않으면 암호화를 요구하지 않습니다. 서버가 강제하지 않는 한 평문으로 접속하고, 로그에 경고가 서버(호스트:포트)마다 한 번 남습니다. 평문을 그대로 쓰려면 `encrypt=no`를 적으십시오. 경고가 그칩니다.
+- **0.5.0부터 바뀝니다.** `encrypt`를 적지 않은 연결도 암호화하고 인증서를 확인합니다. 자체 서명 인증서를 쓰는 서버에는 접속이 실패하므로 지금 위의 옵션을 적어 두십시오.
 
 | 쿼리의 속성 | |
 |---|---|
@@ -774,7 +780,7 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 - 금액: `KOREANMONEY(12000)`은 `일금일만이천원정`, `HANJAMONEY`는 `金壹萬貳阡원整`, `KOREANUNIT(123456789)`는 `1억2345만6789`, `WON(12000)`은 `12,000원`, `WONSIGN(1230000)`은 `₩1,230,000.-`, `MONEYWORDS(12.5)`는 `twelve dollars and fifty cents`입니다. 앞뒤에 붙는 말과 화폐 단위는 인자로 바꿉니다. 한글·한자 금액은 숫자를 끼워 넣지 못하게 빈칸 없이 붙여 씁니다.
 - `TOWORDS`는 영어로, `KOREAN`은 한글로, `HANJA`는 壹貳參 갖은자로 수를 적습니다.
 - `MAXIMUM`과 `MINIMUM`은 인자들 가운데에서 고릅니다. `MAX`와 `MIN`은 행들의 집계입니다.
-- 함수를 부르는 형태(`ROUND(number, digits)`)는 lumiReport의 데이터 패널에 종류별로 나옵니다. 코드에서는 `ReportFunctions`로 읽습니다.
+- 함수의 목록과 부르는 형태(`ROUND(number, digits)`)는 코드에서 `ReportFunctions`로 읽습니다.
 
 ### 함수 라이브러리
 
@@ -798,7 +804,6 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 - `kind`는 `logic`, `number`, `text`, `date`, `format`, `convert`, `other` 가운데 하나이고 목록에서 묶이는 자리를 정합니다.
 - 같은 이름을 다시 등록하면 나중 것이 남습니다. 식을 읽지 못하면 함수 이름과 함께 오류가 납니다.
 - 파일을 코드에서 고칠 때는 `TReportFunctionLibrary`를 씁니다. `LoadFromFile`로 읽어 `Functions`를 고친 뒤 `SaveToFile`로 쓰고, `Register`와 `Unregister`로 등록하거나 거둡니다. 함수 하나는 `Problem`으로 잘못된 곳을 묻고 `EvaluateText('200, 150')`로 등록하기 전에 돌려 봅니다.
-- lumiReport는 프로그램 옆 `functions` 폴더와 설정 폴더의 `functions` 폴더에 있는 파일을 시작할 때 읽습니다. 설명은 데이터 패널의 툴팁과 스크립트 편집기의 자동 완성에 나옵니다. 리포트 메뉴의 함수 편집기로 파일을 손대지 않고 함수를 만들 수 있습니다.
 
 집계의 범위는 놓인 밴드가 정합니다. 그룹 바닥글이면 그 그룹, 쪽 바닥글이면 그 쪽입니다. 둘째 인자로 `page`, `running`, `group`, `all`을 적어 바꿀 수 있습니다. 머리글에서도 합계를 쓸 수 있습니다.
 
@@ -823,14 +828,14 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 - 금액은 `value("price * qty")`처럼 식으로 계산하는 편이 정확합니다. 스크립트의 숫자는 15자리까지만 정확합니다. 그보다 긴 값을 스크립트가 읽으면 미리보기에 경고가 나옵니다.
 - 자릿수 구분은 `FORMAT(n, "#,##0")`으로 합니다. `toLocaleString()`은 쉼표를 넣지 않습니다.
 - `rows("sales")`는 표의 모든 행을 객체 배열로 줍니다. `rows("sales").filter(r => r.amount < 0).length`처럼 씁니다. 읽기 전용이고 없는 표나 필드는 오류입니다. 표 전체를 스크립트로 옮기므로 합계만 필요하면 `value("SUM(amount)")`가 빠릅니다.
-- `log(값, …)`은 확인용 기록을 남깁니다. lumiReport에서는 메시지 패널에 나오고 앱에서는 `TReport.OnScriptLog`로 받습니다.
+- `log(값, …)`은 확인용 기록을 남깁니다. 앱에서는 `TReport.OnScriptLog`로 받습니다.
 - HTML 항목에 넣을 글은 `escapeHtml(text)`로 바꿔서 넣습니다.
 - 스크립트는 엄격 모드(strict)로 실행됩니다. 선언하지 않은 변수에 값을 넣으면 오류입니다.
 - `onBand(name, kind)` 함수를 두면 밴드를 찍기 전에 부릅니다. `false`를 돌려주면 그 밴드는 찍지 않습니다. `kind`는 `title`, `data`, `groupHeader`처럼 템플릿에 적는 이름입니다.
 - 식의 함수는 스크립트에서도 그대로 부릅니다. `KOREANMONEY(ABS(n))`, `ROUND(n / 7, 1)`처럼 대문자 이름으로 적습니다. 집계는 `value("SUM(amount)")`로 읽습니다. 스크립트에 같은 이름의 함수를 적으면 스크립트 안에서는 그 함수가 불립니다.
 - 날짜는 `Date`로 주고받습니다.
 - 스크립트는 파일, 네트워크, 타이머를 쓸 수 없습니다. 함수 하나가 5초를 넘기면 멈추고 오류가 됩니다(`ReportScriptTimeLimit`). 남이 만든 템플릿을 찍는 서버에서는 `ReportScriptTotalLimit`에 리포트 하나의 스크립트가 모두 합쳐 쓸 수 있는 밀리초를 정합니다. 0이면 제한이 없습니다.
-- 중단점과 한 줄씩 실행은 lumiReport의 미리보기에 있습니다. 자기 프로그램에 넣으려면 `Reporting.ScriptDebug`의 `TReportScriptDebugger`를 스크립트의 글로 만들고, `Breakpoints`와 `OnPause`를 정한 뒤 리포트를 만드는 동안 `ReportScriptDebugger`에 둡니다.
+- 중단점과 한 줄씩 실행을 프로그램에 넣으려면 `Reporting.ScriptDebug`의 `TReportScriptDebugger`를 스크립트의 글로 만들고, `Breakpoints`와 `OnPause`를 정한 뒤 리포트를 만드는 동안 `ReportScriptDebugger`에 둡니다.
 - 스크립트가 있는 템플릿을 아예 받지 않으려면 `TReport.RunScripts`를 `False`로 둡니다. 만드는 중에 그만두려면 `TReport.Cancel`을 부릅니다. 다음 밴드에서 멈추고 `EReportCancelled`가 납니다.
 
 ### 이벤트
@@ -864,9 +869,7 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 - 데이터 모듈의 쿼리에는 `onBeforeQuery`를 적습니다. 함수가 받는 것은 매개변수와 쿼리 이름 `sender`입니다. 매개변수를 바꾸면 그 쿼리에만 쓰이고, `false`를 돌려주면 쿼리를 실행하지 않아 표가 비어 있습니다. 행을 읽기 전이라 `row`, `rows()`, `value()`는 오류입니다.
 - 대화상자의 함수에서는 매개변수만 읽습니다. 아직 행이 없어 `row`와 `value()`는 오류입니다.
 
-스크립트 오류는 `EReportScript`입니다. `FunctionName`, `Line`, `BandName`, `ItemName`, `Row`, `Page`에 자리가 있고 메시지에도 `스크립트 3번째 줄, 밴드 rows, 항목 amount, 12번째 행`처럼 나옵니다. `Validate`는 인쇄하기 전에 스크립트를 읽어 보고 없는 함수와 필드를 찾습니다. lumiReport의 메시지 패널에서 줄을 두 번 누르면 그 자리로 갑니다.
-
-lumiReport에서는 속성 창의 이벤트 탭에서 줄을 두 번 누르면 함수가 만들어지고 소스 탭이 열립니다.
+스크립트 오류는 `EReportScript`입니다. `FunctionName`, `Line`, `BandName`, `ItemName`, `Row`, `Page`에 자리가 있고 메시지에도 `스크립트 3번째 줄, 밴드 rows, 항목 amount, 12번째 행`처럼 나옵니다. `Validate`는 인쇄하기 전에 스크립트를 읽어 보고 없는 함수와 필드를 찾습니다.
 
 스크립트는 앱이 `Reporting.Script` 유닛을 쓸 때만 실행됩니다. 이 유닛은 `reportscript` 패키지에 있고 `lumiquickjs.dll`이 필요합니다. 쓰지 않는 앱은 스크립트가 있는 템플릿을 인쇄하지 않고 오류를 냅니다.
 
@@ -892,7 +895,7 @@ uses
     <keywords>매출, 월간</keywords>
     <created>2026-12-25T10:00:00+09:00</created>
     <modified>2026-12-25T15:30:00+09:00</modified>
-    <generator>lumiReport 0.1.0</generator>
+    <generator>MyApp 1.0</generator>
     <revision>3</revision>
   </meta>
   <bands>
@@ -923,7 +926,7 @@ uses
 - 여러 개인 것은 묶는 요소 안에 하나씩 둡니다: `parameters`/`parameter`, `connections`/`connection`, `queries`/`query`, `styles`/`style`, `bands`/`band`, `items`/`item`, `rows`/`row`, `cells`/`cell`, `controls`/`control`.
 - 여러 줄인 글(`script`, `sql`, `body`, `choices`, `conditions` 등)은 자식 요소의 CDATA에 적습니다.
 - `frame`과 표의 `columns`처럼 값이 여럿인 속성은 빈칸으로 띄워 한 특성에 적습니다(`frame="left bottom"`).
-- `meta`는 문서 정보입니다. `created`와 `modified`는 시간대가 붙은 ISO 8601 시각이고, lumiReport가 저장할 때마다 `modified`와 `generator`를 새로 적고 `revision`을 하나 올립니다. 인쇄 결과에는 영향이 없고 PDF로 저장하면 `title`, `author`, `description`, `keywords`가 문서 정보(제목, 작성자, 주제, 키워드)로 들어갑니다.
+- `meta`는 문서 정보입니다. `created`와 `modified`는 시간대가 붙은 ISO 8601 시각입니다. `generator`는 파일을 만든 프로그램, `revision`은 고친 횟수입니다. 인쇄 결과에는 영향이 없고 PDF로 저장하면 `title`, `author`, `description`, `keywords`가 문서 정보(제목, 작성자, 주제, 키워드)로 들어갑니다.
 - `sampleData`는 디자이너에서만 쓰는 견본으로, JSON을 그대로 담습니다.
 
 문서의 스키마(XSD)는 `Reporting.Model`의 `ReportXmlSchema`가 돌려줍니다. 파일로 적어 두면 XML 편집기나 다른 도구에서 템플릿을 검증할 수 있습니다.
