@@ -35,6 +35,7 @@ uses
   Vcl.NumberEdit,
   Vcl.DataControls,
   Vcl.DbExtraCtrls,
+  Vcl.DBGrids,
   Vcl.DbNumberEdit,
   Vcl.PopupControl,
   Vcl.Samples.Spin,
@@ -95,6 +96,7 @@ type
     procedure Fault_Field;
     procedure Calculator_PlainNumberIsNotRounded;
     procedure Spin_DigitsKeepTheirPlace;
+    procedure Spin_LookingChangesNothing;
     procedure Spin_Locale;
     procedure CalcEdit_DigitsKeepTheirPlace;
     procedure Typing_TheSign;
@@ -146,6 +148,7 @@ type
     procedure Field_RulesComeFromItsType;
     procedure Field_NullAndBcd;
     procedure Field_LeftAloneStays;
+    procedure Field_LookingChangesNothing;
     procedure Field_Limits;
     procedure Field_DecimalLoss;
   end;
@@ -983,6 +986,43 @@ begin
   Put('1..2');
   Chk.IsTrue(Spin.FinishEdit);
   Chk.AreEqual('1.2', Spin.Text);
+end;
+
+procedure TNumberEditTests.Spin_LookingChangesNothing;
+begin
+  var Spin := TOpenSpin.Create(FHost);
+  Spin.Parent := FHost;
+  Spin.SetBounds(0, 60, 120, 30);
+  Spin.Min := -100;
+  Spin.Max := 100000;
+  Spin.DecimalPlaces := 2;
+
+  { the text has fewer digits than the value: it is not the value }
+  for var Value in [1.005, -1.005, 9.995, 0.123456] do
+  begin
+    Spin.Value := Value;
+    Spin.SetFocus;
+    Leave;
+    Chk.IsTrue(Spin.FinishEdit);
+    Chk.AreEqual(Value, Spin.Value, 0.0, Spin.Text);
+  end;
+  Spin.Value := 1.005;
+  Chk.AreEqual('1.01', Spin.Text);
+
+  { what was typed is }
+  Spin.SetFocus;
+  Spin.SelectAll;
+  for var Letter in '1.01' do
+    SendMessage(Spin.Handle, WM_CHAR, Ord(Letter), 1);
+  Leave;
+  Chk.AreEqual(1.01, Spin.Value, 0.0);
+
+  Spin.DecimalPlaces := 0;
+  Spin.Value := 2.5;
+  Chk.AreEqual('3', Spin.Text, 'a half goes up');
+  Spin.SetFocus;
+  Leave;
+  Chk.AreEqual(2.5, Spin.Value, 0.0);
 end;
 
 procedure TNumberEditTests.Spin_Locale;
@@ -2048,6 +2088,56 @@ begin
   Leave;
   Table.Post;
   Chk.AreEqual(1234.4, Table.FieldByName('Real').AsFloat, 0);
+end;
+
+procedure TNumberEditTests.Field_LookingChangesNothing;
+begin
+  var Table := Numbers(FHost);
+  var Field := Table.FieldByName('Real') as TFloatField;
+  Field.DisplayFormat := '0.00';
+  var Source := TDataSource.Create(FHost);
+  Source.DataSet := Table;
+
+  var Edit := TDBEdit.Create(FHost);
+  Edit.Parent := FHost;
+  Edit.DataSource := Source;
+  Edit.DataField := 'Real';
+  var Spin := TDBSpinEdit.Create(FHost);
+  Spin.Parent := FHost;
+  Spin.DecimalPlaces := 2;
+  Spin.DataSource := Source;
+  Spin.DataField := 'Real';
+  var Grid := TDBGrid.Create(FHost);
+  Grid.Parent := FHost;
+  Grid.SetBounds(0, 100, 400, 120);
+  Grid.DataSource := Source;
+  Grid.Col := Field.Index;
+
+  for var Value in [1.005, 0.285, 9.995, 50.894999999999996] do
+  begin
+    Table.Edit;
+    Field.AsFloat := Value;
+    Table.Post;
+    Chk.AreEqual(FormatFloat('0.00', Value), Edit.Text);
+
+    { the record is being edited, so that a text could be written }
+    for var Control in TArray<TWinControl>.Create(Edit, Spin, Grid) do
+    begin
+      Table.Edit;
+      Control.SetFocus;
+      if Control = Grid then
+      begin
+        Grid.EditorMode := True;
+        Chk.IsTrue(Grid.EditorMode, 'the cell is open');
+        Application.ProcessMessages;
+        Grid.EditorMode := False;
+      end;
+      Leave;
+      if Table.State <> dsBrowse then
+        Table.Post;
+      Chk.AreEqual(Value, Field.AsFloat, 0.0, Control.ClassName);
+    end;
+  end;
 end;
 
 procedure TNumberEditTests.Field_Limits;

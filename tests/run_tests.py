@@ -350,7 +350,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
 for project in ['ai', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/serverunits', 'net/conformance', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'sheet', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/variantrange', 'rtl/utilities', 'rtl/dialogowner', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
-                'vcl/cssbridge', 'vcl/hint', 'vcl/canvaspaint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/pdfprint', 'vcl/mdi', 'vcl/htmltext', 'vcl/aichat',
+                'vcl/cssbridge', 'vcl/hint', 'vcl/canvaspaint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/webviewfreed', 'vcl/pdfprint', 'vcl/mdi', 'vcl/htmltext', 'vcl/aichat',
                 'vcl/photos', 'vcl/imagebox', 'vcl/slideshow', 'vcl/systemicons', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'vcl/fields', 'vcl/formloaded', 'vcl/hotkeys', 'vcl/blobviewer', 'vcl/numberedit', 'vcl/keyboard', 'vcl/dialogtimeout', 'vcl/memtable', 'vcl/svg', 'vcl/combomenu', 'vcl/barcodereader', 'vcl/barcodescanner', 'vcl/itemsjson', 'chart/base', 'chart/render',
                 'report/screen']:
     run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'tests', str(ROOT / 'tests' / project)], capture_output=True,
@@ -801,6 +801,31 @@ if code == 0:
                          creationflags=FLAGS, env=dict(os.environ, LUMI_LEAKS=str(leaks)))
     check(ran.returncode == 0 and ran.stdout.startswith('ok') and leaks.exists(), 'leak report: the walk ends at the end of the stack',
           (ran.stdout + ran.stderr)[-300:])
+
+# a program that ends while its threads allocate: its exit code, and a report that finishes with what it left behind
+code, result = lumi('build', ROOT / 'tests' / 'leakthreads')
+check(code == 0, 'leak report with running threads: builds', str(result)[:200])
+if code == 0:
+    exe = TEST_OUT / 'leakthreads' / 'LeakThreads.exe'
+    leaks = TEST_OUT / 'leakthreads' / 'leaks.txt'
+    wrong = []
+    for _ in range(30):
+        leaks.unlink(missing_ok=True)
+        ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60,
+                             creationflags=FLAGS, env=dict(os.environ, LUMI_LEAKS=str(leaks)))
+        groups = [json.loads(line) for line in leaks.read_text(encoding='utf-8').splitlines()] if leaks.exists() else []
+        if (ran.returncode != 7 or not groups or groups[-1]['kind'] != 'done'
+                or [group['count'] for group in groups if group.get('name') == 'TLeftBehind'] != [1]):
+            wrong.append((ran.returncode, (ran.stdout + ran.stderr)[-200:]))
+    check(not wrong, 'leak report with running threads: 30 of 30 complete', str(wrong[:2]))
+
+# a program that ends while its threads free string lists, whose shared encodings are gone by then
+code, result = lumi('build', ROOT / 'tests' / 'rtl' / 'exitencoding')
+check(code == 0, 'string lists freed at the end: builds', str(result)[:200])
+if code == 0:
+    exe = TEST_OUT / 'rtl' / 'exitencoding' / 'ExitEncoding.exe'
+    codes = [subprocess.run([str(exe)], capture_output=True, timeout=60, creationflags=FLAGS).returncode for _ in range(100)]
+    check(set(codes) == {7}, 'string lists freed at the end: 100 of 100', str(sorted(set(codes))))
 
 code, result = lumi('build', ROOT / 'tests' / 'lineinfo')
 check(code == 0, 'line info: builds', str(result)[:200])

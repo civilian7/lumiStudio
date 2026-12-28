@@ -796,7 +796,7 @@ begin
   var LPt := Round(MulDiv(TypeScaleSize(LScale, 96), 72, 96) * ZoomFactor);
   if Font.Size <> LPt then
   begin
-    Font.Size := LPt;
+    GiveFontSize(LPt);
     AdoptFontSizeAsDefault;
   end;
 end;

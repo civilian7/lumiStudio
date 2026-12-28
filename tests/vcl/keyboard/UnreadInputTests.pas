@@ -9,6 +9,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Types,
+  System.TypInfo,
   Winapi.Windows,
   Winapi.Messages,
   Data.DB,
@@ -36,6 +37,14 @@ uses
   Vcl.DBGrids,
   Vcl.DataControls,
   Vcl.DbNumberEdit,
+  Vcl.DbValueCtrls,
+  Vcl.DbNavigator,
+  Vcl.DbExtraCtrls,
+  Vcl.DbMoreCtrls,
+  Vcl.DbMarkdownEditor,
+  Vcl.TextEditor.DB,
+  Vcl.Memo,
+  Vcl.ComboBox,
   Vcl.Buttons,
   Vcl.Validator,
   Vcl.InlineDialog,
@@ -68,6 +77,12 @@ type
     FBySelectNext: Boolean;
     { Enters it was asked for }
     FEnters: Integer;
+    FPressed: TSpeedButton;
+    procedure UseField(AField: TWinControl);
+    function  Speed: TSpeedButton;
+    procedure StartAgain;
+    procedure PressByTimer(Sender: TObject);
+    procedure PressByField(Sender: TField);
     { a whole number box with 1234.5 typed into it, and a text box after it }
     procedure Mistype(AParent: TWinControl = nil);
     procedure Show;
@@ -163,6 +178,12 @@ type
     procedure GiveUp_VerticalGridCell;
     procedure GiveUp_VerticalGridData;
     procedure GiveUp_ButtonsWithoutFocus;
+    { a command that does not take the focus, on a form without KeyEntry }
+    procedure Finish_LeavesCaretSelectionAndUndo;
+    procedure Finish_UntouchedIsLeftAlone;
+    procedure Finish_CellStaysOpen;
+    procedure Finish_LeftOut;
+    procedure Finish_PressedFromTheFieldsEvent;
     procedure SpeedButton_LeavesFocusAndSelection;
     { a form that moves on by its OnKeyPress }
     procedure OldForm_NumberStays;
@@ -182,6 +203,16 @@ type
   end;
 
 implementation
+
+function TextOf(AField: TWinControl): string;
+begin
+  Result := if AField is TCustomMemo then TCustomMemo(AField).Text else
+    if AField is TCustomComboBox then TCustomComboBox(AField).Text else
+    if AField is TCustomEdit then TCustomEdit(AField).Text else
+    if AField is TDBTextEditor then TDBTextEditor(AField).Text else
+    if AField is TDBMarkdownEditor then TDBMarkdownEditor(AField).Text else
+    if IsPublishedProp(AField, 'Text') then GetStrProp(AField, 'Text') else '?';
+end;
 
 procedure TUnreadInputTests.TearDown;
 begin
@@ -1756,14 +1787,12 @@ const
   { ran, the field, the focus still in it. A value the field takes, then one it does not }
   Expected: array[0..6, 0..2] of string = (
     ('TButton', '1 25 gone', '0 1 kept'),
-    ('TButton, TabStop off', '1 1 kept', '1 1 kept'),
+    ('TButton, TabStop off', '1 25 kept', '0 1 kept'),
     ('TButton, TabStop off, mrCancel', '1 1 kept', '1 1 kept'),
     ('TSpeedButton, TabStop on', '1 25 gone', '0 1 kept'),
-    ('TSpeedButton', '1 1 kept', '1 1 kept'),
-    ('TToolButton', '1 1 kept', '1 1 kept'),
-    ('shortcut', '1 1 kept', '1 1 kept'));
-  { on a form with KeyEntry a button without the focus and a shortcut finish the field first }
-  FinishedFirst: array[1..2] of string = ('1 25 kept', '0 1 kept');
+    ('TSpeedButton', '1 25 kept', '0 1 kept'),
+    ('TToolButton', '1 25 kept', '0 1 kept'),
+    ('shortcut', '1 25 kept', '0 1 kept'));
 begin
   var Found := '';
   for var Entry in [False, True] do
@@ -1829,8 +1858,6 @@ begin
         end;
         var Seen := Format('%d %d %s', [Oks, FData.FieldByName('Item').AsInteger, if Box.Focused then 'kept' else 'gone']);
         var Wanted := Expected[I, if Good then 1 else 2];
-        if Entry and (Told.EndsWith('TabStop off') or (Told = 'TSpeedButton') or (Told = 'TToolButton') or not Assigned(Pressed)) then
-          Wanted := FinishedFirst[if Good then 1 else 2];
         if Seen <> Wanted then
           Found := Found + Format('%s, key entry %s, %s: %s; ', [Told, BoolToStr(Entry, True), if Good then 'taken' else 'refused', Seen]);
         FRefuses := False;
@@ -1842,6 +1869,260 @@ begin
       end;
   if Found <> '' then
     Fail(Found);
+end;
+
+procedure TUnreadInputTests.UseField(AField: TWinControl);
+begin
+  AField.Parent := Form;
+  AField.SetBounds(10, 10, 300, 28);
+  if IsPublishedProp(AField, 'DataSource') then
+  begin
+    SetObjectProp(AField, 'DataSource', FSource);
+    if IsPublishedProp(AField, 'DataField') then
+      SetStrProp(AField, 'DataField', 'Item');
+  end;
+end;
+
+function TUnreadInputTests.Speed: TSpeedButton;
+begin
+  Result := TSpeedButton.Create(Form);
+  Result.OnClick := CountOk;
+  Place(Result, 6);
+end;
+
+procedure TUnreadInputTests.StartAgain;
+begin
+  Application.FinishBeforeCommands := True;
+  FRefuses := False;
+  FData.Cancel;
+  FreeAndNil(Form);
+  FreeAndNil(FSource);
+  FreeAndNil(FData);
+  SetUp;
+end;
+
+{ a format button of the program's own, pressed while a field is typed into: the field is finished, and what is typed next
+  goes where it would have, over what was selected; Ctrl+Z takes back the same }
+procedure TUnreadInputTests.Finish_LeavesCaretSelectionAndUndo;
+begin
+  var Found := '';
+  for var FieldClass in TArray<TControlClass>([TEdit, TMemo, TDBEdit, TDBMemo, TDBButtonEdit, TDBMaskEdit, TDBComboEdit,
+    TDBPasswordEdit, TDBFileEdit, TDBSpinEdit, TDBCalcEdit, TDBNumberEdit]) do
+  begin
+    var Seen: array[Boolean] of string;
+    for var Finishes in [False, True] do
+    begin
+      UseData(ftString, 40);
+      FData.AppendRecord(['5']);
+      var Field := TWinControl(FieldClass.Create(Form));
+      UseField(Field);
+      var Format := Speed;
+      Show;
+      SetActiveWindow(Form.Handle);
+      Field.SetFocus;
+      Application.FinishBeforeCommands := Finishes;
+      Say('12');
+      HoldKey(VK_SHIFT, True);
+      Press(VK_LEFT);
+      HoldKey(VK_SHIFT, False);
+      Oks := 0;
+      Click(Format);
+      Chk.AreEqual(1, Oks, FieldClass.ClassName);
+      Chk.IsTrue(Field.HoldsControl(Form.FocusedControl), FieldClass.ClassName + ': the focus');
+      if Finishes and IsPublishedProp(Field, 'DataSource') then
+        Chk.IsTrue(FData.FieldByName('Item').AsString.Contains('12'), FieldClass.ClassName + ': the field');
+      Say('6');
+      Seen[Finishes] := TextOf(Field);
+      { writing a number's text anew ends what can be taken back there }
+      if not (Field is TCalcEdit) then
+      begin
+        HoldKey(VK_CONTROL, True);
+        for var I := 1 to 3 do
+        begin
+          Press(Ord('Z'));
+          Seen[Finishes] := Seen[Finishes] + ' ' + TextOf(Field);
+        end;
+        HoldKey(VK_CONTROL, False);
+      end;
+      StartAgain;
+    end;
+    if (Seen[True] <> Seen[False]) and not ((FieldClass = TDBCalcEdit) and Seen[True].StartsWith('16')) then
+      Found := Found + Format('%s: %s, not finished: %s; ', [FieldClass.ClassName, Seen[True], Seen[False]]);
+  end;
+  if Found <> '' then
+    Fail(Found);
+end;
+
+{ a field only looked at, holding what it would not have let be typed: the record does not go into edit }
+procedure TUnreadInputTests.Finish_UntouchedIsLeftAlone;
+begin
+  var Found := '';
+  for var FieldClass in TArray<TControlClass>([TDBEdit, TDBMemo, TDBButtonEdit, TDBMaskEdit, TDBComboEdit, TDBComboBox,
+    TDBPasswordEdit, TDBFileEdit, TDBSpinEdit, TDBCalcEdit, TDBNumberEdit, TDBSearchBox, TDBTextEditor, TDBMarkdownEditor,
+    TDBTagEdit, TDBDateTimePicker, TDBCheckBox, TDBGrid, TDBVerticalGrid]) do
+  begin
+    var Numbers := (FieldClass = TDBSpinEdit) or (FieldClass = TDBCalcEdit) or (FieldClass = TDBNumberEdit);
+    var Dates := FieldClass = TDBDateTimePicker;
+    var Kind := if Numbers then ftFloat else if Dates then ftDateTime else ftString;
+    UseData(Kind, if Kind = ftString then 40 else 0);
+    if Numbers then
+      FData.AppendRecord([1234.567])
+    else
+    if Dates then
+      FData.AppendRecord([EncodeDate(2026, 3, 10) + EncodeTime(1, 2, 3, 4)])
+    else
+      FData.AppendRecord([' five ']);
+    var Kept := FData.FieldByName('Item').AsVariant;
+    var Field := TWinControl(FieldClass.Create(Form));
+    UseField(Field);
+    if Field is TCustomEdit then
+      SetOrdProp(Field, 'TrimMode', Ord(etrAll));
+    if Field is TDBNumberEdit then
+    begin
+      TDBNumberEdit(Field).MaxValue := '100';
+      TDBNumberEdit(Field).RangeAction := raClamp;
+    end;
+    var Save := Speed;
+    Show;
+    SetActiveWindow(Form.Handle);
+    Field.SetFocus;
+    if Field is TDBGrid then
+      TDBGrid(Field).EditorMode := True;
+    if Field is TDBVerticalGrid then
+      TDBVerticalGrid(Field).BeginEdit(0, 0);
+    Pump;
+    Oks := 0;
+    Click(Save);
+    if (Oks <> 1) or (FData.State <> dsBrowse) or (FData.FieldByName('Item').AsVariant <> Kept) then
+      Found := Found + Format('%s: %d %d %s; ', [FieldClass.ClassName, Oks, Ord(FData.State), FData.FieldByName('Item').AsString]);
+    if (Field is TDBGrid) and not TDBGrid(Field).EditorMode then
+      Found := Found + 'the cell was closed; ';
+    StartAgain;
+  end;
+  if Found <> '' then
+    Fail(Found);
+end;
+
+{ a cell being edited is written and goes on being edited; a value the field refuses keeps the button from running }
+procedure TUnreadInputTests.Finish_CellStaysOpen;
+begin
+  Application.OnException := Failed;
+  for var GridClass in TArray<TControlClass>([TDBGrid, TDBVerticalGrid]) do
+    for var Taken in [True, False] do
+    begin
+      var Told := GridClass.ClassName + (if Taken then '' else ', refused');
+      UseData(ftInteger);
+      FData.AppendRecord([1]);
+      FData.FieldByName('Item').OnValidate := RefuseIt;
+      var Grid := TWinControl(GridClass.Create(Form));
+      UseField(Grid);
+      Grid.SetBounds(10, 10, 300, 120);
+      var Save := Speed;
+      Show;
+      SetActiveWindow(Form.Handle);
+      Grid.SetFocus;
+      if Grid is TDBGrid then
+        TDBGrid(Grid).EditorMode := True
+      else
+        TDBVerticalGrid(Grid).BeginEdit(0, 0);
+      Pump;
+      Say('2');
+      var Editor := Form.FocusedControl;
+      FRefuses := not Taken;
+      FTold := 0;
+      Oks := 0;
+      Click(Save);
+      Chk.AreEqual(if Taken then 1 else 0, Oks, Told);
+      Chk.AreEqual(if Taken then 0 else 1, FTold, Told);
+      Chk.AreEqual(if Taken then 2 else 1, FData.FieldByName('Item').AsInteger, Told);
+      Chk.IsTrue(Form.FocusedControl = Editor, Told + ': still in the cell');
+      if Taken then
+      begin
+        Say('5');
+        Click(Save);
+        Chk.AreEqual(25, FData.FieldByName('Item').AsInteger, Told + ': typed on');
+        { saved by the button: the cell shows the record }
+        WhenOk := procedure begin FData.Post; end;
+        Press(VK_BACK);
+        Say('7');
+        Click(Save);
+        Chk.AreEqual(27, FData.FieldByName('Item').AsInteger, Told + ': posted');
+        Chk.IsTrue(FData.State = dsBrowse, Told);
+      end;
+      StartAgain;
+    end;
+end;
+
+{ what gives up what was typed, or has nothing to do with it }
+procedure TUnreadInputTests.Finish_LeftOut;
+begin
+  var Box := RefusedBox;
+  SetActiveWindow(Form.Handle);
+  var Undo := Speed;
+  Undo.FinishesEdit := False;
+  Oks := 0;
+  Click(Undo);
+  Chk.AreEqual(1, Oks, 'FinishesEdit off');
+  Chk.AreEqual('25', Box.Text);
+  Chk.AreEqual(0, FTold);
+  Undo.FinishesEdit := True;
+  Click(Undo);
+  Chk.AreEqual(1, Oks, 'refused');
+  Chk.AreEqual(1, FTold);
+  { a timer presses it: the person is still typing }
+  var Clock := TTimer.Create(Form);
+  Clock.Interval := 10;
+  FPressed := Undo;
+  Clock.OnTimer := PressByTimer;
+  Clock.Enabled := True;
+  for var I := 1 to 100 do
+    if Oks = 1 then
+    begin
+      Sleep(5);
+      Pump;
+    end;
+  Chk.AreEqual(2, Oks, 'by a timer');
+  Chk.AreEqual(1, FTold);
+  Chk.AreEqual(1, FData.FieldByName('Item').AsInteger);
+  { the navigator's Cancel: the last but one of its buttons }
+  var Navigator := TDBNavigator.Create(Form);
+  Navigator.VisibleButtons := [nbCancel];
+  Navigator.DataSource := FSource;
+  Place(Navigator, 7);
+  Navigator.Width := 40;
+  Pump;
+  Box.SetFocus;
+  Chk.IsTrue(FData.State = dsEdit);
+  Click(Navigator);
+  Chk.IsTrue(FData.State = dsBrowse, 'cancelled');
+  Chk.AreEqual('1', Box.Text);
+  Chk.AreEqual(1, FTold);
+end;
+
+{ a field's own event presses the button while the field is being finished }
+procedure TUnreadInputTests.Finish_PressedFromTheFieldsEvent;
+begin
+  var Box := RefusedBox;
+  SetActiveWindow(Form.Handle);
+  FRefuses := False;
+  FPressed := Speed;
+  FData.FieldByName('Item').OnChange := PressByField;
+  Oks := 0;
+  Click(FPressed);
+  Chk.AreEqual(2, Oks);
+  Chk.AreEqual(25, FData.FieldByName('Item').AsInteger);
+  Chk.IsTrue(Box.Focused);
+end;
+
+procedure TUnreadInputTests.PressByTimer(Sender: TObject);
+begin
+  TTimer(Sender).Enabled := False;
+  FPressed.Click;
+end;
+
+procedure TUnreadInputTests.PressByField(Sender: TField);
+begin
+  FPressed.Click;
 end;
 
 procedure TUnreadInputTests.SpeedButton_LeavesFocusAndSelection;

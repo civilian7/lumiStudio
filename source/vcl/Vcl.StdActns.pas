@@ -210,6 +210,8 @@ type
     /// <param name="ACommand">명령.</param>
     class function Bind(AClient: TObject; AControl: TControl;
       ACommand: TViewCommand): TViewAction; static;
+    { 보기를 바꿀 뿐이다 }
+    function FinishesEditFirst: Boolean; override;
   published
     /// <summary>보기 명령. 고르면 캡션·힌트가 비어 있거나 기본값일 때 채워진다.</summary>
     property Command: TViewCommand read FCommand write SetCommand default vwNone;
@@ -258,6 +260,8 @@ type
     /// <param name="ACommand">명령.</param>
     class function Bind(AClient: TObject; AControl: TControl;
       ACommand: TFindCommand): TFindAction; static;
+    { 치던 글 안에서 찾는다 }
+    function FinishesEditFirst: Boolean; override;
   published
     /// <summary>찾기 명령. 고르면 캡션·힌트가 비어 있거나 기본값일 때 채워진다.</summary>
     property Command: TFindCommand read FCommand write SetCommand default fdNone;
@@ -287,6 +291,8 @@ type
     /// <param name="ACommand">명령.</param>
     class function Bind(AClient: TObject; AControl: TControl;
       ACommand: TMediaCommand): TMediaAction; static;
+    { 재생은 칸의 값과 상관없다 }
+    function FinishesEditFirst: Boolean; override;
   published
     /// <summary>재생 명령. 고르면 캡션·힌트가 비어 있거나 기본값일 때 채워진다.</summary>
     property Command: TMediaCommand read FCommand write SetCommand default mdNone;
@@ -917,6 +923,11 @@ end;
 
 {$REGION 'TViewAction'}
 
+function TViewAction.FinishesEditFirst: Boolean;
+begin
+  Result := False;
+end;
+
 class function TViewAction.CommandCaption(ACommand: TViewCommand): string;
 begin
   case ACommand of
@@ -1051,6 +1062,11 @@ end;
 
 {$REGION 'TFindAction'}
 
+function TFindAction.FinishesEditFirst: Boolean;
+begin
+  Result := False;
+end;
+
 class function TFindAction.CommandCaption(ACommand: TFindCommand): string;
 begin
   case ACommand of
@@ -1114,6 +1130,11 @@ end;
 {$ENDREGION}
 
 {$REGION 'TMediaAction'}
+
+function TMediaAction.FinishesEditFirst: Boolean;
+begin
+  Result := False;
+end;
 
 class function TMediaAction.CommandCaption(ACommand: TMediaCommand): string;
 begin
@@ -1711,6 +1732,7 @@ begin
       end, False);
     LCut.Caption := SRes(@SStdCut);
     LCut.Category := SRes(@SStdCategory);
+    LCut.FinishesEdit := False;
     LCut.EnabledPredicate :=
       function: Boolean
       begin
@@ -1750,6 +1772,7 @@ begin
       end, False);
     LCopy.Caption := SRes(@SStdCopy);
     LCopy.Category := SRes(@SStdCategory);
+    LCopy.FinishesEdit := False;
     LCopy.EnabledPredicate :=
       function: Boolean
       begin
@@ -1784,6 +1807,7 @@ begin
       end, False);
     LPaste.Caption := SRes(@SStdPaste);
     LPaste.Category := SRes(@SStdCategory);
+    LPaste.FinishesEdit := False;
     LPaste.EnabledPredicate :=
       function: Boolean
       begin
@@ -1824,6 +1848,7 @@ begin
       end, False);
     LDelete.Caption := SRes(@SStdDelete);
     LDelete.Category := SRes(@SStdCategory);
+    LDelete.FinishesEdit := False;
     LDelete.EnabledPredicate :=
       function: Boolean
       begin
@@ -1846,6 +1871,7 @@ begin
       end, False);
     LAll.Caption := SRes(@SStdSelectAll);
     LAll.Category := SRes(@SStdCategory);
+    LAll.FinishesEdit := False;
     LAll.EnabledPredicate :=
       function: Boolean
       begin

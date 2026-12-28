@@ -7193,6 +7193,11 @@ procedure TPageControl.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { 탭바가 없으면 전환할 대상이 화면에 없다 — 화살표를 삼키지 않고 넘긴다. }
   if not Enabled or (FTabOptions.FStyle = tsNone) or (FTabs.Count < 2) then
   begin

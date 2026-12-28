@@ -1203,6 +1203,11 @@ procedure TCustomTabControl.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if FTabs.Count = 0 then
   begin
     Exit;
@@ -1295,6 +1300,11 @@ var
   LBar: TPoint;
 begin
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   var LInBar := HitBar(AX, AY, LBar);
   if LInBar then
     LNew := TabAtX(LBar.X)

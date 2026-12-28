@@ -25,6 +25,7 @@ uses
   Vcl.Panel,
   Vcl.Printers,
   Vcl.PrintPreview,
+  Vcl.ScrollContent,
   Vcl.ScrollControl,
   Vcl.ScrollController,
   Vcl.ScrollBox;
@@ -33,10 +34,12 @@ uses
 type
   { counts how often the content is measured from all children }
   TCountedBox = class(TScrollBox)
+  private
+    FFrom: Integer;
+    function  Counted: Integer;
+    procedure CountFrom(AValue: Integer);
   public
-    Measures: Integer;
-  protected
-    procedure MeasureContent; override;
+    property Measures: Integer read Counted write CountFrom;
   end;
 
   TScrollBoxTests = class(TTestCase)
@@ -131,10 +134,14 @@ begin
 end;
 
 {$REGION 'TScrollBoxTests'}
-procedure TCountedBox.MeasureContent;
+function TCountedBox.Counted: Integer;
 begin
-  Inc(Measures);
-  inherited;
+  Result := TScrollContent(ContentScroll).Measures - FFrom;
+end;
+
+procedure TCountedBox.CountFrom(AValue: Integer);
+begin
+  FFrom := TScrollContent(ContentScroll).Measures - AValue;
 end;
 
 procedure TScrollBoxTests.RunBare;

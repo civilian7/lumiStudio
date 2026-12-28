@@ -1443,7 +1443,7 @@ begin
   if FPageText = nil then
     Exit;
   FPageText.Caption := Format('%d / %d', [PageNumber, PageCount]);
-  FZoomText.Caption := Format('%d%%', [Round(Zoom * 100)]);
+  FZoomText.Caption := Format('%.0f%%', [Zoom * 100]);
   for var I := 0 to FBar.Items.Count - 1 do
   begin
     var Item := FBar.Items[I];

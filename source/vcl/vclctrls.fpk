@@ -105,6 +105,7 @@ contains
   Vcl.Samples.Spin,
   Vcl.ScrollBarRenderer,
   Vcl.ScrollBox,
+  Vcl.ScrollContent,
   Vcl.ScrollControl,
   Vcl.ScrollController,
   Vcl.SearchHistory,

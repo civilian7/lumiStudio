@@ -431,6 +431,7 @@ type
     FOpacity: Byte;                 { 컨트롤 전체 불투명도(255=불투명) }
     FTransparent: Boolean;          { 배경을 부모 색으로 칠한다 — 아래 Transparent 참조 }
     FFontColorChosen: Boolean;      { 앱이 Font.Color 를 정했다 — ChosenTextColor 참조 }
+    FGivingFontColor: Boolean;
     FLastFontColor: TColor;
     FColorChosen: Boolean;          { 앱이 Color 를 정했다 — 아래 ChosenColor 참조 }
     FColorGiven: Boolean;           { 라이브러리가 준 색이 있다(GiveColor) — 읽으면 그 값이다 }
@@ -979,6 +980,9 @@ type
     /// <summary>
     ///   앱이 정한 <c>Color</c>. 시스템 색은 테마의 것으로 바꿔 준다(<c>clWindow</c> 는 내용의 바탕). 정하지 않았으면 False.
     /// </summary>
+    /// <remarks>
+    ///   입력 칸과 목록처럼 제 바탕을 갖는 컨트롤에 <c>ParentColor := True</c> 를 직접 주면 부모의 색이 그것이다.
+    /// </remarks>
     function ChosenColor(out AColor: TColor): Boolean; virtual;
     /// <summary>
     ///   바탕으로 칠할 <see cref="ChosenColor"/>. 정하지 않았거나 <c>UseTheme</c> 이 False 면 False.
@@ -993,7 +997,11 @@ type
     ///   앱이 정한 <c>Font.Color</c> 가 글자색이 되는지. 비활성이거나 <c>ParentFont</c> 면 False. 차례는
     ///   <see cref="ChosenBackground"/> 와 같다.
     /// </summary>
-    /// <remarks>글꼴의 처음 색(<c>clWindowText</c>)과 그때 테마의 글자색은 정하지 않은 것으로 본다.</remarks>
+    /// <remarks>
+    ///   <para>글꼴의 처음 색(<c>clWindowText</c>)과 그때 테마의 글자색은 정하지 않은 것으로 본다.</para>
+    ///   <para>부분(<paramref name="APart"/> — 목록의 항목)을 물으면, 정한 글꼴색이 없을 때 앱의 CSS 가 컨트롤 자신에게 준
+    ///   <c>color</c> 도 답한다(CSS 의 상속). 부분에 따로 준 색이 있으면 그것이 먼저다.</para>
+    /// </remarks>
     function ChosenTextColor(AState: TControlStyleState; out AColor: TColor; const APart: string = ''): Boolean;
     /// <summary>
     ///   True(기본)면 <see cref="ResolvedStyle"/> 의 글자색 자리에 앱이 정한 <c>Font.Color</c> 를 넣는다.
@@ -1003,10 +1011,15 @@ type
     ///   이 컨트롤의 <c>Font.Color</c> 를 앱이 정했는지. <c>Style</c>·CSS 와의 차례는 묻지 않는다.
     /// </summary>
     function HasFontColor: Boolean;
+    /// <summary>폼(프레임)의 <c>Font.Color</c> 를 받아 그 색으로 글자를 그리는지. 기본은 예 — 단추는 델파이처럼 제 색이다.</summary>
+    function PaintsFormFontColor: Boolean; virtual;
+    procedure ParentFontChanged; override;
     /// <summary>앱이 <c>Font</c> 의 이름·크기·모양을 바꿨는지 — 라이브러리가 넣어 둔 그대로면 False. 색은 보지 않는다.</summary>
     function FontIsChosen: Boolean;
     /// <summary>라이브러리가 <c>Color</c> 를 채운다 — 앱이 정한 것으로 치지 않는다.</summary>
     procedure GiveColor(AColor: TColor);
+    /// <summary>라이브러리가 <c>Font.Color</c> 를 채운다 — 앱이 정한 것으로 치지 않는다.</summary>
+    procedure GiveFontColor(AColor: TColor);
     function ColorForChildren: System.UITypes.TColor; override;
     /// <summary>
     ///   <b>그 자식 자리에</b> 실제로 칠한 배경색. 자식이 <see cref="ParentBgColor"/> 로 조회한다.
@@ -3331,14 +3344,14 @@ begin
   if Font.Color <> FLastFontColor then
   begin
     FLastFontColor := Font.Color;
-    FFontColorChosen := (FLastFontColor <> clNone) and (FLastFontColor <> clDefault) and
+    FFontColorChosen := not FGivingFontColor and (FLastFontColor <> clNone) and (FLastFontColor <> clDefault) and
       (FLastFontColor <> clWindowText) and (FLastFontColor <> Theme('text'));
     { 부모에게서 받은 색은 이 컨트롤에 정한 것이 아니다 }
-    ColorSetByProgram(Vcl.Styles.spColor, FFontColorChosen and not ParentFont);
+    ColorSetByProgram(Vcl.Styles.spColor, FFontColorChosen and not FontIsTaken);
   end;
 
   { 부모의 글꼴을 받은 것은 앱이 정한 크기다 — 밀도가 제 크기로 되돌리지 않게 한다 }
-  if ParentFont then
+  if FontIsTaken then
   begin
     FBaseFontSize := 0;
   end;
@@ -3859,8 +3872,7 @@ begin
       그래서 <b>코드로 만든 컨트롤에서만</b> 드러난다.
     주의: <b><c>Size</c> 보다 먼저</b> 세워야 한다 — <c>Size</c> 세터가 이 값으로 <c>Height</c> 를 낸다. }
   Font.PixelsPerInch := 96;
-  Font.Name := SLang('system.font');
-  Font.Size := 9;
+  GiveFont(SLang('system.font'), 9);
   FBaseFontSize := Font.Size;
   { 주의: 96DPI <b>논리값</b>이다 — 쓰는 자리에서 <c>Sc()</c> 로 올린다.
     여기서 <c>Screen.PixelsPerInch</c> 로 올려 두면 두 가지가 틀린다:
@@ -4920,6 +4932,11 @@ procedure TCustomControl.DoContextPopup(AMousePos: TPoint; var AHandled: Boolean
 begin
   inherited DoContextPopup(AMousePos, AHandled);
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { 델파이처럼 PopupMenu 에 건 메뉴를 띄운다. }
   if not AHandled and not (csDesigning in ComponentState) then
   begin
@@ -4962,7 +4979,7 @@ end;
 
 function TCustomControl.IsSCFontStored: Boolean;
 begin
-  Result := FontNeedsStoring(Font, ParentFont, FDefaultFontSize);
+  Result := KeepsOwnFont or (not FontIsTaken and FontNeedsStoring(Font, ParentFont, FDefaultFontSize));
 end;
 
 procedure TCustomControl.AfterConstruction;
@@ -5018,9 +5035,11 @@ begin
     GWheelDelivery.Ensure;
   end;
 
+  { 주의: 처리기가 이 컨트롤을 해제했을 수 있다 — 디자인 중이 아니면 돌아온 뒤 자신을 읽지 않는다. }
+  var LDesigning := csDesigning in ComponentState;
   inherited WndProc(AMessage);
 
-  if not (csDesigning in ComponentState) or not Assigned(FDesignDownItem) then
+  if not LDesigning or not Assigned(FDesignDownItem) then
   begin
     Exit;
   end;
@@ -5613,17 +5632,14 @@ begin
   begin
     FColorGiven := False;
   end;
-  if AValue and FColorChosen then
-  begin
-    FColorChosen := False;
-    Invalidate;
-  end;
+  FColorChosen := FColorChosen and not AValue;
+  Invalidate;
   inherited;
 end;
 
 procedure TCustomControl.FontColorSetAgain;
 begin
-  if FFontColorChosen and not ParentFont then
+  if FFontColorChosen and not FontIsTaken then
   begin
     ColorSetByProgram(Vcl.Styles.spColor, True);
   end;
@@ -5658,6 +5674,13 @@ function TCustomControl.ChosenColor(out AColor: TColor): Boolean;
 begin
   Result := FColorChosen;
   AColor := if Result then ThemedColor(PlainColor) else clNone;
+
+  { ParentColor := True 를 직접 주었다. 태어날 때의 True 는 세지 않는다 — 그때는 테마의 바탕이다 }
+  if not Result and FollowsParentColor and BornWindowColored then
+  begin
+    AColor := ThemedColor(Parent.ColorForChildren);
+    Result := AColor <> clNone;
+  end;
 end;
 
 function TCustomControl.ChosenBackground(AState: TControlStyleState; out AColor: TColor; const APart: string): Boolean;
@@ -5677,7 +5700,7 @@ end;
 
 function TCustomControl.HasFontColor: Boolean;
 begin
-  Result := FFontColorChosen and not ParentFont;
+  Result := FFontColorChosen and FontColorCounts and (PaintsFormFontColor or not FontIsTaken);
 end;
 
 function TCustomControl.PaintsChosenText: Boolean;
@@ -5701,9 +5724,30 @@ begin
     begin
       Exit(ResolveStyleColor(LOwn.Fg, clNone, AColor));
     end;
+
+    if Enabled and LOwn.FgAuthored and not HasFontColor and not CachedResolvedStyle(APart, AState).FgAuthored then
+    begin
+      Exit(ResolveStyleColor(LOwn.Fg, clNone, AColor));
+    end;
   end;
 
-  Result := Enabled and FFontColorChosen and not ParentFont and not CachedResolvedStyle('', AState).FgOverChosen;
+  Result := Enabled and HasFontColor and not CachedResolvedStyle('', AState).FgOverChosen;
+end;
+
+function TCustomControl.PaintsFormFontColor: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TCustomControl.ParentFontChanged;
+begin
+  var LTook := FontIsTaken;
+  inherited;
+  { 폼의 글꼴이 도로 비었다 — 크기를 다시 밀도가 정한다 }
+  if LTook and not FontIsTaken then
+  begin
+    FBaseFontSize := Font.Size;
+  end;
 end;
 
 function TCustomControl.FontIsChosen: Boolean;
@@ -5718,6 +5762,16 @@ begin
     Color := AColor;
   finally
     FGivingColor := False;
+  end;
+end;
+
+procedure TCustomControl.GiveFontColor(AColor: TColor);
+begin
+  FGivingFontColor := True;
+  try
+    inherited GiveFontColor(AColor);
+  finally
+    FGivingFontColor := False;
   end;
 end;
 
@@ -6137,6 +6191,11 @@ procedure TGraphicControl.DoContextPopup(AMousePos: TPoint; var AHandled: Boolea
 begin
   inherited DoContextPopup(AMousePos, AHandled);
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { 델파이처럼 PopupMenu 에 건 메뉴를 띄운다. }
   if not AHandled and not (csDesigning in ComponentState) then
   begin
@@ -6146,7 +6205,7 @@ end;
 
 function TGraphicControl.IsSCFontStored: Boolean;
 begin
-  Result := FontNeedsStoring(Font, ParentFont);
+  Result := KeepsOwnFont or (not FontIsTaken and FontNeedsStoring(Font, ParentFont));
 end;
 
 
@@ -6242,8 +6301,7 @@ begin
       그래서 <b>코드로 만든 컨트롤에서만</b> 드러난다.
     주의: <b><c>Size</c> 보다 먼저</b> 세워야 한다 — <c>Size</c> 세터가 이 값으로 <c>Height</c> 를 낸다. }
   Font.PixelsPerInch := 96;
-  Font.Name := SLang('system.font');
-  Font.Size := 9;
+  GiveFont(SLang('system.font'), 9);
   FUseTheme := True;
   FStyleCache := TDictionary<TControlStyleState, TResolvedStyle>.Create;
   RegisterThemeObserver(Self);

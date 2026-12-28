@@ -13,6 +13,8 @@ uses
   ControlsTests,
   FocusEnterTests,
   FormNameTests,
+  FreedInEventTests,
+  FormScrollTests,
   FormVisibleTests,
   GridFilterTests,
   GridNumberTests,

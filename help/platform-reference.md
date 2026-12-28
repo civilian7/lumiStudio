@@ -831,6 +831,8 @@ A program always ends, whatever its thread pool (`TTask`, `TParallel`) does:
 - What has not ended by then is left, and a note says where its code begins, on which thread it
   runs and for how long. The note goes to the log file (`TLog`, when the program uses it), the
   error output of a console program and the debugger. The exit code stays as it was.
+- A task that calls `Halt` is not waited for itself. Other work that has begun is, and so is a task
+  that waits for the one that called `Halt`: it uses up the time.
 
 `TThreadPool.ExitTimeout := INFINITE` waits as long as it takes, as Delphi does: one task that never
 returns then keeps the program from ending. A thread of the program's own (`TThread`,

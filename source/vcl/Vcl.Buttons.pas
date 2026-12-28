@@ -59,6 +59,7 @@ type
     /// <summary>False — 누르는 것이라 Enter 로 칸을 옮길 때 지나친다.</summary>
     function TakesEntry: Boolean; override;
   private
+    FFinishesEdit: Boolean;
     FHot: Boolean;
     { 액션 목록의 Images. 제 Images 가 없는 단추가 그것으로 그린다 }
     FActionImages: TImageList;
@@ -94,6 +95,9 @@ type
     function  ButtonState: TControlStyleState;
     function  GetActionLinkClass: TControlActionLinkClass; override;
     procedure DoClick; virtual;
+    { 포커스를 받지 않고 눌렸으면 치던 칸을 먼저 값으로 만든다(Vcl.Base.Controls.FinishEditBefore). False: 값이 될 수
+      없다 — 실행하지 않는다 }
+    function  EditFinished(ACommand: TObject): Boolean;
     /// <summary>그림을 꺼내는 목록. 기본은 <c>Images</c>, 없으면 액션 목록의 것 — 툴바의 단추는 바의 목록을 물려받는다.</summary>
     function  ImageSource: TImageList; virtual;
     /// <summary><see cref="ImageSource"/> 에서 그릴 번호. 액션 목록의 그림이면 액션의 <c>ImageIndex</c>.</summary>
@@ -123,6 +127,13 @@ type
     property Hot: Boolean read FHot;
     property Pressed: Boolean read GetPressed;
   public
+    /// <summary>포커스를 받지 않는 단추가 <c>OnClick</c> 보다 먼저 치던 칸을 값으로 확정하는지. 값이 될 수 없으면
+    ///   실행하지 않는다.</summary>
+    /// <remarks>
+    ///   치던 것을 버리는 단추(취소)와 치던 글을 다루는 단추(굵게, 붙이기)에서 끈다. 액션은 제 <c>FinishesEdit</c> 도 본다.
+    ///   앱 전체는 <c>Application.FinishBeforeCommands</c>. 포커스를 받는 단추에는 뜻이 없다(칸을 떠나며 확정된다).
+    /// </remarks>
+    property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
     /// <summary>Presses the button as the mouse or the keyboard does (Delphi's TButton.Click): its action, its
     /// command and modal result where it has them, OnClick. Nothing while it is disabled.</summary>
     procedure Click; override;
@@ -183,6 +194,7 @@ type
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     procedure SetSize(AValue: TButtonSize);
   protected
+    function  PaintsFormFontColor: Boolean; override;
     function  ButtonState: TControlStyleState;
     procedure ApplySizeMetrics; virtual;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
@@ -271,6 +283,7 @@ type
     FDefault: Boolean;
     FDescription: string;
     FDisplay: TButtonDisplay;
+    FFinishesEdit: Boolean;
     FIconName: string;
     FIconPosition: TIconPosition;
     FImageIndex: Integer;
@@ -313,6 +326,8 @@ type
     function AcceptsDialogKey: Boolean;
     { 취소하는 단추인가 — 치던 데이터 칸에서 포커스를 가져가지 않고, 그 칸을 확인하지도 쓰지도 않는다 }
     function GivesUpInput: Boolean;
+    { 코드가 누른, 포커스를 받는 단추는 제 폼의 칸만 확정한다. MDI 메인 폼의 확인 단추는 자식 폼의 칸과 상관없다 }
+    function IsAboutField: Boolean;
     procedure RunClick;
     { 이 단추가 KeyEntry 를 켠 폼에 있는가 }
     function OnEntryForm: Boolean;
@@ -508,6 +523,11 @@ type
     ///   규칙은 칸(<c>Required</c>·<c>Rule</c>…)과 <c>Validator.Field</c> 에 둔다.
     /// </remarks>
     property Validates: Boolean read FValidates write FValidates default False;
+    /// <summary>포커스를 받지 않고 눌렸을 때(<c>TabStop</c> 을 끈 단추, 단축 글쇠) <c>OnClick</c> 보다 먼저 치던 칸을 값으로
+    ///   확정하는지. 값이 될 수 없으면 실행하지 않는다.</summary>
+    /// <remarks>취소하는 단추(<c>Cancel</c>, <c>mrCancel</c>…)는 언제나 확정하지 않는다.
+    ///   <see cref="TFlatButton.FinishesEdit"/> 참조.</remarks>
+    property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
     /// <summary>모서리 반지름(96DPI 논리값). -1=Size 메트릭 자동.</summary>
     property Radius: Integer read FRadius write SetRadius default -1;
     property TabOrder;
@@ -534,9 +554,8 @@ type
   /// <remarks>
   ///   <para>델파이와 같다: 눌러도, <c>SetFocus</c> 를 불러도 포커스는 치던 칸에 그대로 있고 선택도 남는다. 굵게·기울임 같은
   ///   서식 단추가 이것에 기댄다.</para>
-  ///   <para>주의: 그래서 치던 칸의 <c>OnExit</c> 가 나지 않고, 데이터 칸이면 <b>친 값이 필드에 쓰이기 전에</b> <c>OnClick</c> 이
-  ///   불린다. <c>KeyEntry</c> 를 켠 폼에서는 먼저 확정하고, 받지 않는 값이면 부르지 않는다. 켜지 않은 폼에서 값을 읽는 단추는
-  ///   <c>TButton</c> 으로 두거나 <c>TabStop</c> 을 켠다.</para>
+  ///   <para>그래도 <c>OnClick</c> 은 화면에 보이는 값을 본다: 치던 칸을 먼저 확정하고, 받지 않는 값이면 부르지 않는다(델파이에서는
+  ///   필드에 옛 값이 남아 있다). 치던 것을 버리는 단추는 <c>FinishesEdit</c> 를 끈다. 칸의 <c>OnExit</c> 는 나지 않는다.</para>
   ///   <para>주의: 키보드로는 닿지 않는다. 이 단추로만 할 수 있는 일이면 액션의 단축키나 메뉴를 함께 두거나
   ///   <c>TabStop := True</c> 로 둔다 — 그러면 포커스를 받는다.</para>
   /// </remarks>
@@ -671,6 +690,7 @@ type
     /// </summary>
     /// <remarks>주의: <see cref="GroupIndex"/> 가 0 이면 아무 뜻도 없습니다.</remarks>
     property AllowAllUp: Boolean read FAllowAllUp write FAllowAllUp default False;
+    property FinishesEdit;
     /// <summary>버튼에 표시할 텍스트. 아이콘만 쓸 때는 비워 두고 <c>Hint</c> 를 채우십시오.</summary>
     property Caption;
     /// <summary>
@@ -959,6 +979,7 @@ type
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     function  AcceptsActionPicture: Boolean; override;
     function  ButtonCaption: string; override;
+    procedure DoClick; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure PaintIconButtonD2D(ACanvas: TD2DCanvas);
   public
@@ -994,6 +1015,7 @@ type
     /// </summary>
     property Description: string read FDescription write SetDescription;
     property Enabled;
+    property FinishesEdit;
     /// <summary>아이콘의 SVG 레지스트리 이름.</summary>
     property IconName: string read FIconName write SetIconName;
     /// <summary>아이콘 한 변의 크기(96DPI 기준 논리 px, 기본 24). DPI 로 스케일됩니다.</summary>
@@ -1095,6 +1117,7 @@ type
     procedure SetSize(AValue: TButtonSize);
     function  IsItemsStored: Boolean;
   protected
+    function  PaintsFormFontColor: Boolean; override;
     procedure ApplySizeMetrics;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     /// <summary>화살표로 항목 사이를 옮기고 Home/End 로 양 끝으로 간다.</summary>
@@ -2065,7 +2088,7 @@ end;
 
 procedure TCustomSpeedButton.DoClick;
 begin
-  if not Focused and not Vcl.Base.Controls.FinishEditBefore(Action) then
+  if not EditFinished(Action) then
   begin
     Exit;
   end;
@@ -2966,6 +2989,14 @@ begin
   Height := 48;
 end;
 
+procedure TIconButton.DoClick;
+begin
+  if EditFinished(Action) then
+  begin
+    inherited;
+  end;
+end;
+
 procedure TIconButton.ApplyLanguage;
 begin
   if FLangKey <> '' then
@@ -3239,6 +3270,11 @@ end;
 
 {$REGION 'TSegmentedButton'}
 
+function TSegmentedButton.PaintsFormFontColor: Boolean;
+begin
+  Result := False;
+end;
+
 function TSegmentedButton.IsItemsStored: Boolean;
 begin
   Result := Items.Count > 0;
@@ -3293,7 +3329,7 @@ begin
   FApplyingSize := True;
   try
     Height := MulDiv(LM.Height, FCurrentPPI, 96);
-    Font.Size := LM.FontSize;
+    GiveFontSize(LM.FontSize);
   finally
     FApplyingSize := False;
   end;
@@ -3434,6 +3470,11 @@ procedure TSegmentedButton.MouseDown(AButton: TMouseButton; AShift: TShiftState;
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if (AButton = mbLeft) and (FItems.Count > 0) then
   begin
     for var I := 0 to FItems.Count - 1 do
@@ -3453,6 +3494,11 @@ var
   LNewHover: Integer;
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   LNewHover := -1;
   for var I := 0 to FItems.Count - 1 do
@@ -3623,6 +3669,11 @@ end;
 procedure TSegmentedButton.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if not Enabled or (FItems.Count = 0) then
   begin
@@ -3934,7 +3985,7 @@ begin
   var LM := ButtonMetrics(FSize);
   FApplyingSize := True;
   try
-    Font.Size := LM.FontSize;
+    GiveFontSize(LM.FontSize);
   finally
     FApplyingSize := False;
   end;
@@ -4369,9 +4420,17 @@ end;
 
 {$REGION 'TFlatButton'}
 
+function TFlatButton.EditFinished(ACommand: TObject): Boolean;
+begin
+  Result := Focused or not FFinishesEdit or (csDesigning in ComponentState) or
+    Vcl.Base.Controls.FinishEditBefore(ACommand);
+end;
+
 constructor TFlatButton.Create(AOwner: TComponent);
 begin
   inherited;
+
+  FFinishesEdit := True;
 
   // 자식을 담지 않는 리프 컨트롤 — csAcceptsControls 를 빼 컨테이너 취급(WS_EX_CONTROLPARENT)을 막는다.
   // csOpaque 는 베이스가 이미 설정한다(윈도우드 전환 후 배경은 Paint 가 전담).
@@ -4833,6 +4892,12 @@ end;
 
 {$REGION 'TButtonControl'}
 
+function TButtonControl.PaintsFormFontColor: Boolean;
+begin
+  { 제 바탕(강조색)이 있다. 델파이의 단추도 글자색은 Windows 의 것이다 }
+  Result := False;
+end;
+
 function TButtonControl.SetDisplayText(const AValue: string): Boolean;
 begin
   Caption := AValue;
@@ -4860,7 +4925,7 @@ begin
   FApplyingSize := True;
   try
     Height := MulDiv(LM.Height, FCurrentPPI, 96);
-    Font.Size := LM.FontSize;
+    GiveFontSize(LM.FontSize);
   finally
     FApplyingSize := False;
   end;
@@ -5040,6 +5105,7 @@ begin
 
   FConfirmSeconds := CONFIRM_SECONDS_DEFAULT;
   FDisplay := bdIconText;
+  FFinishesEdit := True;
   FIconPosition := ipLeft;
   FImageIndex := -1;
   FRadius := -1;
@@ -5590,8 +5656,8 @@ begin
 
   { 검증이 먼저 — 실패하면 명령도, 창 닫기도, OnClick 도 없다. }
   { 포커스를 받지 않는 단추(TabStop 을 끈 것)를 마우스로 눌렀다: 치던 칸이 아직 떠나지 않았다 }
-  if not Focused and not GivesUpInput and not (csDesigning in ComponentState) and
-    not Vcl.Base.Controls.FinishEditBefore(Action) then
+  if FFinishesEdit and not Focused and not GivesUpInput and not (csDesigning in ComponentState) and IsAboutField and
+    not Vcl.Base.Controls.FinishEditBefore(if Assigned(FCommand) then TObject(FCommand) else Action) then
   begin
     Exit;
   end;
@@ -5899,6 +5965,18 @@ begin
 
   if FDefault then
     AMsg.Result := AMsg.Result or DLGC_DEFPUSHBUTTON;
+end;
+
+function TCustomButton.IsAboutField: Boolean;
+begin
+  if not TabStop then
+  begin
+    Exit(True);
+  end;
+
+  var LForm := Vcl.WinForms.GetParentForm(Self, False);
+  Result := Assigned(LForm) and (LForm.ActiveControl <> nil) and
+    (Vcl.WinForms.GetParentForm(LForm.ActiveControl, False) = LForm);
 end;
 
 function TCustomButton.GivesUpInput: Boolean;

@@ -62,6 +62,7 @@ type
     procedure BeforeGiveUp; override;
     function  UIACellEditable(const ARow, ACol: Integer): Boolean; override;
     function  IsRealColumn(ACol: Integer): Boolean; override;
+    function  EditContext(ACol: Integer): TInplaceEditContext; override;
     function  ColumnValueKind(ACol: Integer): TGridValueKind; override;
     function  ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean; override;
     function  ShownFormat(ACol: Integer): string; override;
@@ -153,6 +154,7 @@ type
     procedure BeforeGiveUp; override;
     function  UIACellEditable(const ARow, ACol: Integer): Boolean; override;
     function  IsRealColumn(ACol: Integer): Boolean; override;
+    function  EditContext(ACol: Integer): TInplaceEditContext; override;
     function  ColumnValueKind(ACol: Integer): TGridValueKind; override;
     function  ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean; override;
     function  ShownFormat(ACol: Integer): string; override;
@@ -192,6 +194,10 @@ type
 
   [ComponentPlatforms(pfidWindows)]
   TDBGrid = class(TCustomDBGrid)
+  published
+    /// <summary>바탕색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
+    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    property Color;
   end;
 
 
@@ -307,6 +313,7 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     function  ColumnValueKind(ACol: Integer): TGridValueKind; override;
     function  IsRealColumn(ACol: Integer): Boolean; override;
+    function  EditContext(ACol: Integer): TInplaceEditContext; override;
     function  ReadCell(ANode: TTreeListNode; ACol: Integer): string; override;
     function  ReadNodeValue(ANode: TTreeListNode; ACol: Integer; out AValue: TGridCellValue): Boolean; override;
     function  ShownFormat(ACol: Integer): string; override;
@@ -412,6 +419,7 @@ type
     function  GetCellText(ARow, ARecord: Integer): string; override;
     function  ReadCellValue(ARow, ARecord: Integer; out AValue: TGridCellValue): Boolean; override;
     function  ShownFormat(ARow: Integer): string; override;
+    function  EditContext(ARow: Integer): TInplaceEditContext; override;
     procedure SetCellText(ARow, ARecord: Integer; const AText: string); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     /// <summary>
@@ -557,6 +565,12 @@ begin
   inherited;
 
   FBinder.SyncDataSetToRow;
+end;
+
+function TDBBandGrid.EditContext(ACol: Integer): TInplaceEditContext;
+begin
+  Result := inherited EditContext(ACol);
+  FBinder.AddLimits(ACol, Result);
 end;
 
 function TDBBandGrid.IsRealColumn(ACol: Integer): Boolean;
@@ -750,6 +764,12 @@ begin
   { 선택 행을 데이터셋의 현재 레코드로 만든다 — 같은 DataSource 에 붙은 편집 컨트롤이
     그리드 선택을 따라오게 하는 지점이다(SyncDataSetToRow 의 remarks 참조). }
   FBinder.SyncDataSetToRow;
+end;
+
+function TCustomDBGrid.EditContext(ACol: Integer): TInplaceEditContext;
+begin
+  Result := inherited EditContext(ACol);
+  FBinder.AddLimits(ACol, Result);
 end;
 
 function TCustomDBGrid.IsRealColumn(ACol: Integer): Boolean;
@@ -1009,6 +1029,12 @@ begin
     var LCursor: IDataCursor := TDataSetCursor.Create(FDataLink.DataSet);
     Result := CursorValueKind(LCursor, LField.Index);
   end;
+end;
+
+function TDBTreeList.EditContext(ACol: Integer): TInplaceEditContext;
+begin
+  Result := inherited EditContext(ACol);
+  AddFieldLimits(FieldOfColumn(ACol), Result);
 end;
 
 function TDBTreeList.IsRealColumn(ACol: Integer): Boolean;
@@ -2251,6 +2277,17 @@ function TDBVerticalGrid.HasOwnText(ARow: Integer): Boolean;
 begin
   var LField := FieldIndexOfRow(ARow);
   Result := (LField >= 0) and Assigned(FDataLink.DataSet.Fields[LField].OnGetText);
+end;
+
+function TDBVerticalGrid.EditContext(ARow: Integer): TInplaceEditContext;
+begin
+  Result := inherited EditContext(ARow);
+
+  var LField := FieldIndexOfRow(ARow);
+  if LField >= 0 then
+  begin
+    AddFieldLimits(FDataLink.DataSet.Fields[LField], Result);
+  end;
 end;
 
 function TDBVerticalGrid.ShownFormat(ARow: Integer): string;

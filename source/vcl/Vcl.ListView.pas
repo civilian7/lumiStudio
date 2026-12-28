@@ -760,6 +760,9 @@ type
     /// </summary>
     procedure SetSortLevels(const ALevels: TArray<TListSortLevel>);
   published
+    /// <summary>바탕색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
+    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    property Color;
     /// <summary>
     ///   헤더를 눌러 <b>정렬</b>할 수 있는지(기본 True). 끄면 헤더 클릭이 아무 일도
     ///   하지 않고 방향 화살표도 붙지 않습니다.
@@ -1419,6 +1422,11 @@ procedure TCustomListView.DblClick;
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if csDestroying in ComponentState then
   begin
     Exit;
@@ -2061,6 +2069,11 @@ const
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if (AKey < ' ') or (FItems.Count = 0) then
   begin
     Exit;
@@ -2109,6 +2122,11 @@ end;
 procedure TCustomListView.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if csDestroying in ComponentState then
   begin
@@ -2303,6 +2321,11 @@ end;
 procedure TCustomListView.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if csDestroying in ComponentState then
   begin
@@ -2525,6 +2548,11 @@ procedure TCustomListView.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if csDestroying in ComponentState then
   begin
     Exit;
@@ -2639,6 +2667,11 @@ end;
 procedure TCustomListView.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if FBandActive then
   begin

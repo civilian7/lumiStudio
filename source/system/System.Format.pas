@@ -309,11 +309,8 @@ begin
       'C':
         begin
           if not LHasDigits then LDigits := 2;
-          // 주의: Currency 범위(약 ±9.2e14)를 넘으면 FormatCurr 가 변환에서 EInvalidOp 를 낸다 — 그때는 FormatFloat 로.
-          if Abs(AValue) < 9.0e14 then
-            Result := FormatCurr('#,##0' + DecPart(LDigits), AValue)
-          else
-            Result := FormatFloat('#,##0' + DecPart(LDigits), AValue);
+          // 주의: Currency 를 거치지 않는다 — 넷째 자리에서 한 번 더 반올림되어 1.00495 가 1.01 이 된다.
+          Result := FormatFloat('#,##0' + DecPart(LDigits), AValue);
         end;
       'P': begin if not LHasDigits then LDigits := 2; Result := FormatFloat('#,##0' + DecPart(LDigits), AValue * 100) + ' %'; end;
       'E': begin if not LHasDigits then LDigits := 6; Result := FormatFloat('0' + DecPart(LDigits) + 'E+00', AValue); end;

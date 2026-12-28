@@ -177,7 +177,6 @@ const
 
 begin
   RandSeed := 20261228;
-  var Between := 0;
   var Compared := 0;
   for var I := 1 to Rounds do
   begin
@@ -210,18 +209,10 @@ begin
     if Places + Exact.IntegerDigits > 15 then
       Continue;
     Inc(Compared);
-    var Expected := FormatFloat(Mask, Real);
-    var Written := Exact.Format(Mask);
-    if Written = Expected then
-      Continue;
-
-    Inc(Between);
-    var Less := if Exact.IsNegative then Exact + TDecimal.Parse('0.0000000000000000001')
-      else Exact - TDecimal.Parse('0.0000000000000000001');
-    Chk.AreEqual(Expected, Less.Format(Mask), Mask + ' of ' + Text + ' was ' + Written);
+    { the same digits, the same rounding: of the number as it is written }
+    Chk.AreEqual(FormatFloat(Mask, Real), Exact.Format(Mask), Mask + ' of ' + Text);
   end;
   Chk.IsTrue(Compared > Rounds div 2, Compared.ToString + ' compared');
-  Chk.IsTrue(Between < Rounds div 50, Between.ToString + ' between two');
 end;
 
 procedure TNumberFormatTests.FormatFloat_EmptySections;

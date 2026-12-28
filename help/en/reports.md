@@ -6,7 +6,7 @@
 
 1. Put a `TReport` on the form from the palette's Report page.
 2. Add an item to `DataSets` and set its `DataSet` and `TableName`. `TableName` is the table's name in the template; when empty, the dataset's name is used.
-3. Put the template file made in lumiReport into `FileName`. Double-click the component for a preview.
+3. Put the template file into `FileName`. Double-click the component for a preview.
 
 ```pascal
 Report1.Parameters['from'] := EncodeDate(2026, 12, 1);
@@ -57,9 +57,9 @@ begin
 end;
 ```
 
-## The designer
+## The template
 
-A template (`.lumireport`) is made and changed in lumiReport, the designer, which is a program of its own. An application loads that file through `FileName` and gives it its data. Double-click a `TReport` on a form to preview it with the form's data.
+A template (`.lumireport`) is an XML file. lumiStudio has no designer to draw one with the mouse: write it in an editor as "The template file" below says, or make it in code. An application loads that file through `FileName` and gives it its data. Double-click a `TReport` on a form to preview it with the form's data.
 
 
 ## Bands
@@ -308,7 +308,7 @@ A preview or a PDF without the code leaves its room free, so the pages end where
 
 The code holds the text just as that page printed it. When certificates of many people are printed at once, each page signs its own. Different texts under one name on a page get numbers, such as `Amount 2`; a page with nothing to sign has no code. The body is shorter by the room of the code.
 
-The key that signs is not in the template: the program gives it. Make the key files with **Report > Make a Signing Key** in lumiReport, or with `TReportSigningKey.Create` and `ToPem(Password)`.
+The key that signs is not in the template: the program gives it. Make the key files with `TReportSigningKey.Create` and `ToPem(Password)`.
 
 ```pascal
 uses Reporting.Signature;
@@ -335,7 +335,7 @@ if Found.State = ssGenuine then
 
 The code holds a standard JWS (RFC 7515, ES256) and the keys are PEM files like OpenSSL's, so other languages and web pages can check it too. With an address in the report's `signatureAddress` the code becomes `address#signed values`, and a telephone opens that address.
 
-The unit `Reporting.SignaturePage`, or **Report > Make a Check Web Page** in lumiReport, makes the page that checks: one HTML file with the public keys in it. The browser checks the signature itself, so no server program is needed, and the values stay behind the `#`, which is not sent to a server.
+The unit `Reporting.SignaturePage` makes the page that checks: one HTML file with the public keys in it. The browser checks the signature itself, so no server program is needed, and the values stay behind the `#`, which is not sent to a server.
 
 ```pascal
 SaveReportSignaturePage('check.html', 'Hanbit certificates', [PublicKey, OldPublicKey]);
@@ -455,7 +455,7 @@ In any of the templates `[BundleTitle]` is the bundle's title, and `[BundlePage]
 - The bookmarks of a PDF have a line for each report, with the report's own outline under it. An Excel workbook has a sheet and a Hangul document a section for each.
 - `OnLoadReport` gives data to a report that is read from a file.
 - For a viewer on a form call `ReportViewer1.LoadPages(ReportBundle1.Prepare)`.
-- `LoadFromFile` and `SaveToFile` keep the bundle in a `.lumibundle` file, the one lumiReport makes.
+- `LoadFromFile` and `SaveToFile` keep the bundle in a `.lumibundle` file.
 
 A program without a screen uses `TReportBundleMaker` in `Reporting.Bundle`.
 
@@ -492,7 +492,7 @@ For a dialog of your own, take the values in `OnAskParameters`, put them into `P
 
 ### Designing the dialog
 
-To lay the dialog out yourself, place controls on the **Dialog** tab of lumiReport. When the dialog has a control, it is shown in place of the one made from `prompt`, and each control's `parameter` names the parameter that takes the answer. The kind of value, the first value and the list to choose from are the parameter's.
+To lay the dialog out yourself, write controls into the template's `dialog`. When the dialog has a control, it is shown in place of the one made from `prompt`, and each control's `parameter` names the parameter that takes the answer. The kind of value, the first value and the list to choose from are the parameter's.
 
 ```text
 <dialog caption="Period" width="360" height="170">
@@ -540,7 +540,7 @@ Places and sizes are pixels at 96 DPI and grow with the screen's scale. Without 
 
 ## The data module
 
-A template can fetch its own data. Connections and queries written in the template are run when the report is prepared, and each query's rows become a table with the query's name, for a band's `table`. In lumiReport they are made on the **Data** tab, where a connection can be tested and a query run.
+A template can fetch its own data. Connections and queries written in the template are run when the report is prepared, and each query's rows become a table with the query's name, for a band's `table`.
 
 ```text
 <connections>
@@ -590,6 +590,12 @@ A MySQL or MariaDB connection's encryption (TLS) is set by `sslmode` in `options
 - For a server at `localhost` or `127.0.0.1` the certificate is not checked unless `sslca` is given.
 - There is no `verify-ca` (the CA checked, the host name not): it is an error.
 - The older spellings still work: `sslverify=0` is `require`, `ssl=1` and `sslca=a PEM file` are `verify-full`. Together with a `sslmode` that says otherwise they are an error.
+
+A SQL Server connection's encryption is set by `encrypt` and `trustservercertificate`.
+
+- `encrypt=yes` encrypts the connection and checks the server's certificate. For a server with a self-signed one add `trustservercertificate=yes`; that keeps out someone who listens, not someone who answers in the server's place.
+- With neither, encryption is not asked for: unless the server forces it the connection is unencrypted, and the log gets a warning, once for a server (host and port). To go on unencrypted put `encrypt=no`, which ends the warning.
+- **This changes in 0.5.0.** A connection without `encrypt` will be encrypted and the certificate checked. It will fail on a server with a self-signed certificate, so put the options above in now.
 
 | Of a query | |
 |---|---|
@@ -733,7 +739,7 @@ Write `{{field}}` or `{{expression|format}}` in a text, an HTML text or a table'
 - Amounts: `KOREANMONEY(12000)` is `일금일만이천원정`, `HANJAMONEY` `金壹萬貳阡원整`, `KOREANUNIT(123456789)` `1억2345만6789`, `WON(12000)` `12,000원`, `WONSIGN(1230000)` `₩1,230,000.-`, and `MONEYWORDS(12.5)` `twelve dollars and fifty cents`. The words around the amount and the units of money are arguments. The Korean amounts are written without gaps, so that no figure can be written in.
 - `TOWORDS` writes a number in English, `KOREAN` in Korean, `HANJA` in the formal numerals 壹貳參.
 - `MAXIMUM` and `MINIMUM` choose among their arguments; `MAX` and `MIN` are totals over rows.
-- How each is called (`ROUND(number, digits)`) is listed by kind in lumiReport's data panel; code reads it from `ReportFunctions`.
+- Code reads the list of functions, and how each is called (`ROUND(number, digits)`), from `ReportFunctions`.
 
 ### Function libraries
 
@@ -757,7 +763,6 @@ What the functions do, and functions of your own, are written in an XML file and
 - `kind` is one of `logic`, `number`, `text`, `date`, `format`, `convert`, `other`; it decides where the function is listed.
 - Registering a name again replaces the earlier one. An expression that cannot be read is an error that names the function.
 - Code changes a file through `TReportFunctionLibrary`: `LoadFromFile`, change `Functions`, `SaveToFile`; `Register` and `Unregister` put its functions in and take them away. One function says what is wrong with it in `Problem`, and `EvaluateText('200, 150')` runs it before it is registered.
-- lumiReport reads the files of the `functions` folder beside the program and of the one in its settings folder when it starts. The descriptions appear as tooltips in the data panel and in the script editor's completion. The Function Editor of its Report menu makes functions without touching the file.
 
 The band a total stands on decides its range: the group in a group footer, the page in a page footer. A second argument changes it: `page`, `running`, `group` or `all`. Totals work in headers too.
 
@@ -782,14 +787,14 @@ What an expression cannot work out goes into the template's `script` as a JavaSc
 - Calculate money with an expression: `value("price * qty")`. A script's number is exact to 15 digits; when a script reads a longer one, the preview warns.
 - Group digits with `FORMAT(n, "#,##0")`. `toLocaleString()` adds no commas.
 - `rows("sales")` is every row of a table, as an array of objects: `rows("sales").filter(r => r.amount < 0).length`. It is read-only, and a table or a field that does not exist is an error. The whole table is copied to the script, so for a total alone `value("SUM(amount)")` is faster.
-- `log(value, ...)` writes a line for debugging. lumiReport shows it in the messages panel, an application gets it from `TReport.OnScriptLog`.
+- `log(value, ...)` writes a line for debugging. An application gets it from `TReport.OnScriptLog`.
 - Text for an HTML item goes through `escapeHtml(text)`.
 - Scripts run in strict mode: setting a variable that was not declared is an error.
 - A function `onBand(name, kind)` is called before a band is printed; returning `false` leaves that band out. `kind` is the name a template uses: `title`, `data`, `groupHeader`.
 - The functions of expressions are a script's too, by their upper-case names: `KOREANMONEY(ABS(n))`, `ROUND(n / 7, 1)`. Totals are read with `value("SUM(amount)")`. A function of the same name written in the script is the one the script calls.
 - A date is a `Date` on the script's side.
 - A script has no files, no network and no timers. A function that takes more than five seconds is stopped and is an error (`ReportScriptTimeLimit`). A server that prints templates others made sets `ReportScriptTotalLimit`, the milliseconds all the scripts of one report may take together; 0 is no limit.
-- Breakpoints and stepping are in lumiReport's preview. For a program of your own, make a `TReportScriptDebugger` (`Reporting.ScriptDebug`) from the script's text, set `Breakpoints` and `OnPause`, and keep it in `ReportScriptDebugger` while the report is made.
+- For breakpoints and stepping in a program of your own, make a `TReportScriptDebugger` (`Reporting.ScriptDebug`) from the script's text, set `Breakpoints` and `OnPause`, and keep it in `ReportScriptDebugger` while the report is made.
 - Set `TReport.RunScripts` to `False` to refuse templates that have a script. `TReport.Cancel` stops a report that is being made: it ends at the next band with `EReportCancelled`.
 
 ### Events
@@ -823,9 +828,7 @@ An item's and a band's `onBeforePrint`, a band's `onAfterPrint`, and the report'
 - A query of the data module has `onBeforeQuery`. Its function gets the parameters and `sender`, the query's name. A parameter it sets is used by that query alone. Returning `false` leaves the query out, and its table is empty. No rows are read yet, so `row`, `rows()` and `value()` are errors.
 - A dialog's functions read parameters only. There are no rows yet, so `row` and `value()` are errors.
 
-A script error is an `EReportScript`. `FunctionName`, `Line`, `BandName`, `ItemName`, `Row` and `Page` say where, and so does the message: `script line 3, band rows, item amount, row 12`. `Validate` loads the script before anything is printed and finds functions and fields that do not exist. In lumiReport, a double click on a line of the messages panel goes to the place.
-
-In lumiReport, a double click on a line of the Events tab of the properties makes the function and opens the Source tab.
+A script error is an `EReportScript`. `FunctionName`, `Line`, `BandName`, `ItemName`, `Row` and `Page` say where, and so does the message: `script line 3, band rows, item amount, row 12`. `Validate` loads the script before anything is printed and finds functions and fields that do not exist.
 
 A script runs only in an application that uses the unit `Reporting.Script`. It is in the package `reportscript` and needs `lumiquickjs.dll`. An application without it does not print a template that has a script, and says so.
 
@@ -848,7 +851,7 @@ A `.lumireport` file is one XML document. Paper and bands, styles, parameters, t
     <author>Hong Gildong</author>
     <created>2026-12-25T10:00:00+09:00</created>
     <modified>2026-12-25T15:30:00+09:00</modified>
-    <generator>lumiReport 0.1.0</generator>
+    <generator>MyApp 1.0</generator>
     <revision>3</revision>
   </meta>
   <bands>
@@ -865,7 +868,7 @@ A `.lumireport` file is one XML document. Paper and bands, styles, parameters, t
 - Lists are elements inside a wrapping element: `parameters`/`parameter`, `connections`/`connection`, `queries`/`query`, `styles`/`style`, `bands`/`band`, `items`/`item`, `rows`/`row`, `cells`/`cell`, `controls`/`control`.
 - Texts of several lines (`script`, `sql`, `body`, `choices`, `conditions`, ...) are child elements with a CDATA section.
 - A property of several values, such as `frame` and a table's `columns`, is one attribute with spaces between them (`frame="left bottom"`).
-- `meta` is the document's information: `title`, `author`, `company`, `description`, `keywords`, `created`, `modified`, `generator`, `revision`. `created` and `modified` are ISO 8601 moments with their zone; on each save lumiReport writes `modified` and `generator` and adds one to `revision`. It does not change what is printed; a PDF takes `title`, `author`, `description` and `keywords` as its title, author, subject and keywords.
+- `meta` is the document's information: `title`, `author`, `company`, `description`, `keywords`, `created`, `modified`, `generator`, `revision`. `created` and `modified` are ISO 8601 moments with their zone, `generator` is the program that made the file, `revision` how often it was changed. It does not change what is printed; a PDF takes `title`, `author`, `description` and `keywords` as its title, author, subject and keywords.
 - `sampleData` is the designer's sample, kept as JSON.
 
 `ReportXmlSchema` (unit `Reporting.Model`) returns the document's schema (XSD); written to a file, it lets an XML editor or another tool validate a template.

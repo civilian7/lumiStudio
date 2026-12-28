@@ -89,7 +89,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Vcl.Base.Graphics, System.Lang;
+  Vcl.Base.Graphics, Vcl.Base.Controls, System.Lang;
 {$ENDREGION}
 
 type
@@ -172,10 +172,13 @@ type
   TFormWriter = class
     Output: TStringList;
     Root: TComponent;
+    { a control's font is being written, with what it has in common with a new one's }
+    WholeFont: Boolean;
     function Pad(AIndent: Integer): string;
     function TextLiteral(const AText: string; AIndent: Integer): string;
     function ScalarText(AInstance: TObject; AInfo: PPropInfo; AIndent: Integer): string;
     function SameValue(AInstance, APrototype: TObject; AInfo: PPropInfo): Boolean;
+    function GivenAnyway(AInstance, APrototype: TObject; AInfo: PPropInfo): Boolean;
     procedure WriteValueLines(const AName, AValue: string; AIndent: Integer);
     function ObjectLines(AInstance, APrototype: TObject; AIndent: Integer): TArray<string>;
     function CollectionText(ACollection: TCollection; AIndent: Integer): TArray<string>;
@@ -250,6 +253,10 @@ function TFormWriter.SameValue(AInstance, APrototype: TObject; AInfo: PPropInfo)
 begin
   if not Assigned(APrototype) then
     Exit(False);
+  if WholeFont then
+    for var Part in ['Name', 'Size', 'Style', 'Color'] do
+      if SameText(string(AInfo^.Name), Part) then
+        Exit(False);
   var PrototypeInfo := GetPropInfo(APrototype, string(AInfo^.Name));
   if PrototypeInfo = nil then
     Exit(False);
@@ -269,6 +276,19 @@ begin
     Exit(Method.Code = PrototypeMethod.Code);
   end;
   Result := ScalarText(AInstance, AInfo, 0) = ScalarText(APrototype, PrototypeInfo, 0);
+end;
+
+{ a number that was given although it is the one shown while none is (a grid column's MaxValue, 100): its stored
+  specifier tells the two apart, and without the line the limit would be gone. A component of an inherited form is
+  always asked to store, so that one tells nothing. }
+function TFormWriter.GivenAnyway(AInstance, APrototype: TObject; AInfo: PPropInfo): Boolean;
+begin
+  Result := False;
+  if (AInfo^.PropType^.Kind <> tkFloat) or not Assigned(APrototype) or
+    ((AInstance is TComponent) and (csAncestor in TComponent(AInstance).ComponentState)) then
+    Exit;
+  var PrototypeInfo := GetPropInfo(APrototype, string(AInfo^.Name));
+  Result := Assigned(PrototypeInfo) and IsStoredProp(AInstance, AInfo) and not IsStoredProp(APrototype, PrototypeInfo);
 end;
 
 procedure TFormWriter.WriteValueLines(const AName, AValue: string; AIndent: Integer);
@@ -463,7 +483,12 @@ begin
               end
               else if Value is TPersistent then
               begin
+                { set on a control where the form's font would be taken else: all of it, or it would come back with
+                  the form's name, or color }
+                WholeFont := SameText(Name, 'Font') and (AInstance is Vcl.Base.Controls.TControl) and
+                  Vcl.Base.Controls.TControl(AInstance).KeepsOwnFont;
                 var Inner := ObjectLines(Value, PrototypeValue, AIndent + 1);
+                WholeFont := False;
                 if Length(Inner) > 0 then
                 begin
                   Output.Add(Pad(AIndent) + Name + ' = {');
@@ -490,7 +515,8 @@ begin
             else if not SameValue(AInstance, APrototype, Info) and (ScalarText(AInstance, Info, AIndent) <> '') then
               Events.Add(Pad(AIndent) + Name + ' = ' + ScalarText(AInstance, Info, AIndent));
         else
-          if Assigned(Info^.SetProc) and not SameValue(AInstance, APrototype, Info) then
+          if Assigned(Info^.SetProc) and (not SameValue(AInstance, APrototype, Info) or
+            GivenAnyway(AInstance, APrototype, Info)) then
           begin
             var Text := ScalarText(AInstance, Info, AIndent);
             if Text <> '' then

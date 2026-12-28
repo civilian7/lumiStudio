@@ -371,6 +371,7 @@ begin
   FSideMargin := -1;
 
   inherited Create(AOwner);
+  KeepsPlace := True;
 
   if AOwner is TWinControl then
     Parent := TWinControl(AOwner);

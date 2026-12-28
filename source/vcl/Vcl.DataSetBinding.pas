@@ -23,6 +23,7 @@ uses
   Vcl.DBCtrls,
   System.DataBinding,
   System.Decimals,
+  System.Internal.FloatText,
   System.Math;
 {$ENDREGION}
 
@@ -912,9 +913,8 @@ begin
   else
   if LField.DataType = ftSingle then
   begin
-    // Single 의 0.1 은 Double 로 0.100000001490116 이다 — 적힌 7자리로 읽는다.
-    var LSingle: Single := LField.AsFloat;
-    AValue := if IsNan(LSingle) or IsInfinite(LSingle) then LSingle else LSingle.ToDecimal.ToDouble;
+    // Single 의 0.1 은 Double 로 0.100000001490116 이다 — 적힌 수로 읽어 필드의 DisplayText 와 같게 반올림한다.
+    AValue := ShownSingle(LField.AsFloat);
   end
   else
   begin

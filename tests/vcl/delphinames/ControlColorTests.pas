@@ -9,6 +9,7 @@ uses
   System.Classes,
   System.TypInfo,
   System.UITypes,
+  Winapi.Windows,
   fpcunit,
   testregistry,
   TestChk,
@@ -35,6 +36,10 @@ uses
   Vcl.PageControl,
   Vcl.FormFile.Design,
   Vcl.StatusBar,
+  Vcl.DateTimePicker,
+  Vcl.DataControls,
+  Vcl.DBGrids,
+  Vcl.Frame,
   Vcl.Styles,
   Vcl.Style,
   Vcl.Themes;
@@ -50,6 +55,8 @@ type
     FControl: TCustomControl;
     procedure NewControl(AClass: TCustomControlClass);
     function Shown: TColor;
+    { letters of this color are seen in the control }
+    function HasInk(AColor: TColor): Boolean;
     procedure Scheme(AScheme: TColorScheme);
     procedure SameColor(AWanted, AShown: TColor; const AWhat: string);
   protected
@@ -73,9 +80,16 @@ type
     procedure StyleSheet_IsUnderIt;
     procedure StateRule_StaysOverIt;
     procedure Panel_HasTheSameOrder;
+    procedure Panel_UnsetReadsAsItIsSeen;
     procedure Form_HasTheSameOrder;
     procedure FontColor_HasTheSameOrder;
     procedure Children_WithParentColor;
+    procedure ParentColor_SetToTrueIsPainted;
+    procedure HeaderFont_ColorIsTheCaptions;
+    procedure StatusBar_FontColorIsDrawn;
+    procedure Sheet_CheckBoxHasItsBackground;
+    procedure Sheet_StatusBarHasItsBackground;
+    procedure Sheet_ColorIsTheItems;
     procedure Sheet_TakesThePageControls;
     procedure Sheet_WithTheThemesColorFollows;
   end;
@@ -86,8 +100,8 @@ type
   TControlAccess = class(TCustomControl);
 
 const
-  Classes: array[0..10] of TCustomControlClass = (TEdit, TMemo, TListBox, TListView, TScrollBox, TCheckBox, TRadioButton,
-    TGroupBox, TRadioGroup, TProgressBar, TStatusBar);
+  Classes: array[0..12] of TCustomControlClass = (TEdit, TMemo, TListBox, TListView, TScrollBox, TCheckBox, TRadioButton,
+    TGroupBox, TRadioGroup, TProgressBar, TStatusBar, TDateTimePicker, TDBGrid);
 
 procedure TControlColorTests.SetUp;
 begin
@@ -128,6 +142,29 @@ begin
     FForm.HandleNeeded;
     FForm.PaintTo(Picture.Canvas, 0, 0);
     Result := Picture.Canvas.Pixels[FControl.Left + FControl.Width - 40, FControl.Top + FControl.Height div 2 + 2];
+  finally
+    Picture.Free;
+  end;
+end;
+
+function TControlColorTests.HasInk(AColor: TColor): Boolean;
+begin
+  Result := False;
+  var Wanted := ColorToRGB(AColor);
+  var Picture := TBitmap.Create;
+  try
+    Picture.PixelFormat := pf32bit;
+    Picture.SetSize(FForm.Width, FForm.Height);
+    FForm.HandleNeeded;
+    FForm.PaintTo(Picture.Canvas, 0, 0);
+    for var Y := FControl.Top to FControl.Top + FControl.Height - 1 do
+      for var X := FControl.Left to FControl.Left + FControl.Width - 1 do
+      begin
+        var Pixel := ColorToRGB(Picture.Canvas.Pixels[X, Y]);
+        if (Abs(GetRValue(Pixel) - GetRValue(Wanted)) < 40) and (Abs(GetGValue(Pixel) - GetGValue(Wanted)) < 40) and
+          (Abs(GetBValue(Pixel) - GetBValue(Wanted)) < 40) then
+          Exit(True);
+      end;
   finally
     Picture.Free;
   end;
@@ -259,6 +296,19 @@ begin
   SameColor(clYellow, Shown, 'the color');
   FControl.Style := 'background-color: #0000ff';
   SameColor(clBlue, Shown, 'its own style');
+end;
+
+{ a panel is painted with the theme's page background, whatever the form's Color is, and that is what it reads as. Delphi's
+  is clBtnFace: an application that wants it says so }
+procedure TControlColorTests.Panel_UnsetReadsAsItIsSeen;
+begin
+  FForm.Color := clAqua;
+  NewControl(TPanel);
+  SameColor(TPanel(FControl).Color, Shown, 'on a form with a color');
+  SameColor(Theme('bg'), Shown, 'the theme''s');
+  TPanel(FControl).Color := clBtnFace;
+  Chk.AreEqual(Integer(clBtnFace), Integer(TPanel(FControl).Color));
+  SameColor(clBtnFace, Shown, 'clBtnFace');
 end;
 
 procedure TControlColorTests.Form_HasTheSameOrder;
@@ -462,8 +512,9 @@ begin
   var Text := TLabel.Create(FForm);
   Text.Parent := FForm;
   Text.Name := 'Text';
-  for var ControlClass in [TControlClass(TEdit), TComboBox, TListView, TTreeView, TPanel, TPageControl, TGroupBox, TScrollBox,
-    TPaintBox] do
+  for var ControlClass in [TControlClass(TEdit), TMemo, TListBox, TComboBox, TListView, TTreeView, TPanel, TPageControl, TGroupBox, TScrollBox,
+    TPaintBox, TRadioGroup, TCheckBox, TRadioButton, TStatusBar, TDateTimePicker, TFrame, TDBMemo, TDBListBox, TDBCheckBox,
+    TDBRadioGroup, TDBGrid] do
   begin
     if not Assigned(GetPropInfo(ControlClass, 'Color')) then
       Continue;
@@ -474,7 +525,9 @@ begin
     SetOrdProp(Control, 'Color', Integer(clYellow));
     Chk.IsTrue(IsStoredProp(Control, 'Color'), string(ControlClass.ClassName) + ' set');
   end;
-  Chk.IsTrue(Assigned(GetPropInfo(TEdit, 'Color')) and Assigned(GetPropInfo(TTreeView, 'Color')));
+  for var ControlClass in [TControlClass(TEdit), TMemo, TListBox, TTreeView, TGroupBox, TRadioGroup, TCheckBox, TRadioButton, TScrollBox,
+    TListView, TStatusBar, TDateTimePicker, TFrame, TDBMemo, TDBListBox, TDBCheckBox, TDBRadioGroup, TDBGrid] do
+    Chk.IsTrue(Assigned(GetPropInfo(ControlClass, 'Color')), string(ControlClass.ClassName) + ' has it published');
   Chk.IsFalse(IsStoredProp(Text, 'Color'), 'TLabel');
   Text.Color := clYellow;
   Chk.IsTrue(IsStoredProp(Text, 'Color'), 'TLabel set');
@@ -492,6 +545,132 @@ begin
     Chk.AreEqual(Integer(clYellow), Integer(TControlAccess(TCustomControl(Child)).Color), string(FControl.ClassName));
     TControlAccess(FControl).Color := clBtnFace;
     SameColor(Theme('panel.bg'), TControlAccess(TCustomControl(Child)).Color, 'the color that is painted');
+  end;
+end;
+
+procedure TControlColorTests.ParentColor_SetToTrueIsPainted;
+begin
+  for var ControlClass in [TCustomControlClass(TEdit), TMemo, TListBox, TListView, TTreeView] do
+  begin
+    FForm.Color := clAqua;
+    NewControl(ControlClass);
+    var Born := Shown;
+    TControlAccess(FControl).ParentColor := True;
+    SameColor(clAqua, Shown, 'the form''s');
+    FForm.Color := clYellow;
+    SameColor(clYellow, Shown, 'as it is now');
+    SameColor(clYellow, TControlAccess(FControl).Color, 'and that is read');
+    if Assigned(GetPropInfo(FControl, 'Color')) then
+      Chk.IsFalse(IsStoredProp(FControl, 'Color'), 'nothing to save');
+    TControlAccess(FControl).Color := clLime;
+    SameColor(clLime, Shown, 'its own');
+    TControlAccess(FControl).ParentColor := True;
+    SameColor(clYellow, Shown, 'the form''s again');
+    TControlAccess(FControl).Color := clWindow;
+    SameColor(Born, Shown, 'clWindow');
+  end;
+  { under the control's own style, over the style sheet }
+  SetAppStyleText('Edit { background-color: #00ff00 }', 'app.css');
+  NewControl(TEdit);
+  SameColor(clLime, Shown, 'the style sheet''s');
+  TControlAccess(FControl).ParentColor := True;
+  SameColor(clYellow, Shown, 'over the style sheet');
+  FControl.Style := 'background-color: #0000ff';
+  SameColor(clBlue, Shown, 'its own style');
+end;
+
+procedure TControlColorTests.HeaderFont_ColorIsTheCaptions;
+begin
+  NewControl(TGroupBox);
+  var Box := TGroupBox(FControl);
+  Box.Caption := 'HHH';
+  Box.HeaderFont.Size := 20;
+  Box.HeaderFont.Style := [fsBold];
+  Chk.IsFalse(HasInk(clRed), 'not yet');
+  Box.HeaderFont.Color := clRed;
+  Chk.IsTrue(HasInk(clRed), 'its color');
+  Box.Font.Color := clBlue;
+  Chk.IsTrue(HasInk(clRed) and not HasInk(clBlue), 'over the box''s Font');
+  Box.Style := 'color: #0000ff';
+  Chk.IsTrue(HasInk(clBlue) and not HasInk(clRed), 'under its own style');
+  Box.Style := '';
+  Box.HeaderFont.Color := clWindowText;
+  Chk.IsTrue(HasInk(clBlue) and not HasInk(clRed), 'the box''s Font');
+end;
+
+procedure TControlColorTests.StatusBar_FontColorIsDrawn;
+begin
+  NewControl(TStatusBar);
+  var Bar := TStatusBar(FControl);
+  Bar.Font.Size := 20;
+  Bar.Font.Style := [fsBold];
+  Bar.SimplePanel := True;
+  Bar.SimpleText := 'HHH';
+  Chk.IsFalse(HasInk(clRed), 'not yet');
+  var Theirs := Bar.Font.Color;
+  Bar.Font.Color := clRed;
+  Chk.IsTrue(HasInk(clRed), 'its color');
+  Scheme(csDark);
+  Chk.IsTrue(HasInk(clRed), 'in the dark too');
+  Scheme(csLight);
+  Bar.Font.Color := clWindowText;
+  Chk.IsFalse(HasInk(clRed), 'taken away');
+  Chk.AreEqual(Integer(Theirs), Integer(Bar.Font.Color), 'the theme''s is read again');
+  { the theme's follows the theme }
+  Scheme(csDark);
+  Chk.AreEqual(Integer(Theme('statusbar.fg')), Integer(Bar.Font.Color), 'dark');
+  Scheme(csLight);
+  Chk.AreEqual(Integer(Theme('statusbar.fg')), Integer(Bar.Font.Color), 'light');
+  Bar.Style := 'color: #0000ff';
+  Chk.IsTrue(HasInk(clBlue), 'its own style');
+end;
+
+procedure TControlColorTests.Sheet_CheckBoxHasItsBackground;
+begin
+  SetAppStyleText('CheckBox, RadioButton { background-color: #00ff00 } CheckBox:disabled { background-color: #00ffff }',
+    'app.css');
+  for var ControlClass in [TCustomControlClass(TCheckBox), TRadioButton] do
+  begin
+    NewControl(ControlClass);
+    SameColor(clLime, Shown, 'the style sheet''s');
+    TControlAccess(FControl).Color := clYellow;
+    SameColor(clYellow, Shown, 'under Color');
+  end;
+  NewControl(TCheckBox);
+  FControl.Enabled := False;
+  SameColor(clAqua, Shown, 'the rule for the state');
+end;
+
+procedure TControlColorTests.Sheet_StatusBarHasItsBackground;
+begin
+  SetAppStyleText('StatusBar { background-color: #00ff00 }', 'app.css');
+  NewControl(TStatusBar);
+  SameColor(clLime, Shown, 'the style sheet''s');
+  TControlAccess(FControl).Color := clYellow;
+  SameColor(clYellow, Shown, 'under Color');
+  SetAppStyleText('StatusBar { background-color: #00ff00 } StatusBar::bar { background-color: #00ffff }', 'app.css');
+  NewControl(TStatusBar);
+  SameColor(clAqua, Shown, 'the part''s');
+end;
+
+procedure TControlColorTests.Sheet_ColorIsTheItems;
+begin
+  for var ControlClass in [TCustomControlClass(TListBox), TListView, TTreeView] do
+  begin
+    SetAppStyleText('', 'app.css');
+    NewControl(ControlClass);
+    var Item: TColor;
+    Chk.IsFalse(TControlAccess(FControl).ChosenTextColor(ssNormal, Item, 'item'), string(ControlClass.ClassName) + ' nothing set');
+    SetAppStyleText('ListBox, ListView, TreeView { color: #00ff00 }', 'app.css');
+    Chk.IsTrue(TControlAccess(FControl).ChosenTextColor(ssNormal, Item, 'item'), string(ControlClass.ClassName) + ' the sheet');
+    SameColor(clLime, Item, 'the style sheet''s');
+    TControlAccess(FControl).Font.Color := clRed;
+    Chk.IsTrue(TControlAccess(FControl).ChosenTextColor(ssNormal, Item, 'item'), string(ControlClass.ClassName) + ' the font');
+    SameColor(clRed, Item, 'under Font.Color');
+    TControlAccess(FControl).Font.Color := clWindowText;
+    SetAppStyleText('ListBox, ListView, TreeView { color: #00ff00 } ListBox::item, ListView::item, TreeView::item { color: #0000ff }',
+      'app.css');
+    Chk.IsFalse(TControlAccess(FControl).ChosenTextColor(ssNormal, Item, 'item'), string(ControlClass.ClassName) + ' the part''s');
   end;
 end;
 

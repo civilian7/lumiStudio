@@ -66,6 +66,7 @@ type
     procedure SetLangKey(const AValue: string);
     procedure SetShowFocusRect(AValue: Boolean);
   protected
+    function  PaintsFormFontColor: Boolean; override;
     /// <summary>
     ///   다음 상태로 넘기고 <c>OnClick</c>(또는 액션)을 낸다. 델파이의 <c>Toggle</c> 이다.
     ///   마우스·스페이스·UIA 가 모두 이것을 부르고, 파생 클래스가 직접 불러도 된다.
@@ -138,6 +139,9 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
   published
+    /// <summary>바탕색. 정하지 않으면 비쳐 보이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
+    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    property Color;
     /// <summary>
     ///   연결할 액션. 캡션·힌트·활성·표시를 액션에서 끌어오고, 클릭하면 액션을 실행합니다.
     /// </summary>
@@ -245,6 +249,7 @@ type
     procedure SetLangKey(const AValue: string);
     procedure SetShowFocusRect(AValue: Boolean);
   protected
+    function  PaintsFormFontColor: Boolean; override;
     /// <summary>
     ///   <c>Checked</c> 가 실제로 바뀐 뒤 불린다. 켜질 때는 같은 그룹의 다른 라디오가 이미 꺼져 있고, 함께 꺼지는
     ///   라디오에서도 각자 불린다. 기본은 아무 일도 하지 않는다.
@@ -307,6 +312,9 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
   published
+    /// <summary>바탕색. 정하지 않으면 비쳐 보이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
+    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    property Color;
     { 주의: GroupIndex 를 Checked 보다 <b>먼저</b> 선언한다.
       Checked 세터가 같은 GroupIndex 의 형제를 해제하므로, 그룹이 정해지기 전에 Checked 가
       스트리밍되면 엉뚱한 형제가 꺼진다(선언 순서 = .dfm 기록/읽기 순서). }
@@ -464,6 +472,9 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
   published
+    /// <summary>바탕색. 정하지 않으면 비쳐 보이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
+    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    property Color;
     { CaptionHeight 는 읽기 전용이라 스트리밍 대상이 아니다 — 아래 public 에 남긴다. }
     /// <summary>
     ///   옆에 표시할 텍스트. <c>LangKey</c> 를 지정하면 언어 전환 때 덮어쓰입니다.
@@ -619,12 +630,12 @@ uses
 {$ENDREGION}
 
 /// <summary>글꼴이 새로 만든 <c>TFont</c> 와 같은지 — 제목 글꼴의 <c>.dfm</c> 저장 판정.</summary>
-function FontIsFresh(AFont: TFont): Boolean;
+function FontIsFresh(AFont: TFont; ALookAtColor: Boolean = True): Boolean;
 begin
   var LFresh := TFont.Create;
   try
     Result := SameText(AFont.Name, LFresh.Name) and (AFont.Height = LFresh.Height)
-      and (AFont.Style = LFresh.Style) and (AFont.Color = LFresh.Color)
+      and (AFont.Style = LFresh.Style) and (not ALookAtColor or (AFont.Color = LFresh.Color))
       and (AFont.Charset = LFresh.Charset) and (AFont.Pitch = LFresh.Pitch)
       and (AFont.Orientation = LFresh.Orientation) and (AFont.Quality = LFresh.Quality);
   finally
@@ -639,6 +650,11 @@ const
   CHK_TEXT_GAP = 6;
   { 캡션을 그리는 DrawTextRect 가 양쪽에 두는 여백 }
   CAPTION_PAD = 4;
+
+function TCustomCheckBox.PaintsFormFontColor: Boolean;
+begin
+  Result := True;
+end;
 
 function TCustomCheckBox.TextBaseline: Single;
 begin
@@ -888,7 +904,12 @@ begin
   var LBgCol: TColor;
   if ResolveStyleColor(LStyle.Bg, Theme('bg'), LBgCol) then
   begin
-    D2D.Clear(BackgroundColor(LBgCol));
+    { 앱의 CSS 가 준 바탕은 투명보다 먼저다 }
+    if not LStyle.BgAuthored then
+    begin
+      LBgCol := BackgroundColor(LBgCol);
+    end;
+    D2D.Clear(LBgCol);
   end
   else
   if Transparent then
@@ -1186,6 +1207,11 @@ const
 {$ENDREGION}
 
 {$REGION 'TRadioButton'}
+function TRadioButton.PaintsFormFontColor: Boolean;
+begin
+  Result := True;
+end;
+
 function TRadioButton.TextBaseline: Single;
 begin
   if Caption = '' then
@@ -1408,7 +1434,10 @@ begin
 
   if LBgDraw then
   begin
-    LBgCol := BackgroundColor(LBgCol);
+    if not LStyle.BgAuthored then
+    begin
+      LBgCol := BackgroundColor(LBgCol);
+    end;
 
     D2D.Clear(LBgCol);
   end
@@ -1887,6 +1916,13 @@ begin
       KeepTextReadable(LStyle, LParams.BgColor);
     end;
 
+    { 제목에만 준 색 — 상자의 Font.Color 와 앱의 CSS 보다 먼저, 자신의 Style 보다는 나중이다 }
+    if Enabled and not LStyle.FgOverChosen and (FHeaderFont.Color <> clNone) and (FHeaderFont.Color <> clDefault) and
+      (FHeaderFont.Color <> clWindowText) then
+    begin
+      LStyle.Fg := ThemedColor(FHeaderFont.Color);
+    end;
+
     var LTextDraw: Boolean;
     var LTextCol := StyleTextColor(LStyle, Theme('text'), LTextDraw);
     if LTextDraw then
@@ -1904,8 +1940,9 @@ begin
   Result.Style := FTitleStyle;
   Result.Alignment := FCaptionAlignment;
 
-  { 주의: 아무도 정하지 않은 제목은 HeaderFont 의 처음 값으로 그린다 — 컨트롤의 글꼴(system.font)과 다르다. }
-  if IsHeaderFontStored or not FontIsChosen then
+  { 주의: 아무도 정하지 않은 제목은 HeaderFont 의 처음 값으로 그린다 — 컨트롤의 글꼴(system.font)과 다르다.
+    색만 정했으면 글꼴은 상자의 것이다. }
+  if not FontIsFresh(FHeaderFont, False) or not FontIsChosen then
   begin
     Result.FontName := FHeaderFont.Name;
     Result.FontSize := FHeaderFont.Size;

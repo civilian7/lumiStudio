@@ -400,7 +400,7 @@ begin
   FTopTexts := FTopTexts + [AText];
 end;
 
-// 값 라벨용 정수 표기. 주의: IntToStr(Round(x)) 는 NaN·무한대·Int64 밖에서 예외 없이 Int64 최솟값
+// 값 라벨용 정수 표기. 주의: IntToStr(Round(x)) 는 2.5 를 2 로 적고, NaN·무한대·Int64 밖에서 예외 없이 Int64 최솟값
 // (-9223372036854775808)을 라벨로 낸다 — 결측은 빈 글, 큰 값은 지수 표기로 적는다.
 function FormatRounded(AValue: Double): string;
 begin
@@ -411,7 +411,7 @@ begin
 
   if Abs(AValue) < 1.0e15 then
   begin
-    Exit(IntToStr(Round(AValue)));
+    Exit(FormatFloat('0', AValue));
   end;
 
   Result := FormatFloat('0.###E+0', AValue);

@@ -274,6 +274,7 @@ type
     procedure SetTitleAlignment(AValue: TAlignment);
     function  IsColorStored: Boolean;
   protected
+    function  FollowsFormFont: Boolean; override;
     { 창의 가장자리에 붙는다 — 폼의 BorderWidth 는 캡션 아래의 것이다 }
     function  AlignMargins: TRectF; override;
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
@@ -706,6 +707,12 @@ end;
 
 {$REGION 'TCaptionBar'}
 
+function TCaptionBar.FollowsFormFont: Boolean;
+begin
+  { Windows 의 글꼴이다 — 폼의 Font 를 따르지 않는다(델파이도) }
+  Result := False;
+end;
+
 function TCaptionBar.IsColorStored: Boolean;
 begin
   Result := StoredUnlessDefault(Self, PlainColor = Theme('caption.bg'));
@@ -727,6 +734,7 @@ constructor TCaptionBar.Create(AOwner: TComponent);
 begin
   FAlive := TAsync.NewAliveToken;
   inherited;
+  KeepsPlace := True;
 
   FActive := True;
   FShowTitle := True;

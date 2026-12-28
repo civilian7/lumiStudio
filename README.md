@@ -40,10 +40,10 @@ lumiStudio is for building the screens and services of a business system: data e
 - Lay out a form in the designer, with the palette, object inspector, structure view, alignment, tab order, anchors, data links between non-visual components, and a style sheet applied at design time. The result is a plain-text `.form` file next to your unit.
 - Inherit forms: a base form with shared buttons and layout, derived forms that change only what differs (`inherited SaveButton { ... }`).
 - Style everything with CSS: type, `#Name`, `.class`, `:hover` and `:focus`, parts such as `Grid::row-selected`, variables, modern color functions (`oklch()`, `color-mix()`), light and dark themes that follow Windows, and a custom title bar made of controls. Style sheets are checked at build time, with line and column.
-- Choose from over 100 palette components: the standard controls, grids and tree lists, charts and vector maps, a terminal, an Edge WebView2 browser, Lottie animation, a Markdown viewer and editor, a print preview, ActiveX hosting, and a JavaScript (QuickJS) engine for scripted painting.
+- Choose from over 100 palette components: the standard controls, grids and tree lists, charts, a spreadsheet, a ribbon, a terminal, an Edge WebView2 browser, Lottie animation, a Markdown viewer, a report viewer with print preview, ActiveX hosting, and a JavaScript (QuickJS) engine for scripted painting.
 
 **Connect to data**
-- Data windows, an idea from PowerBuilder: a grid and a data source that fetch, edit and send changes to a REST service.
+- `TRestDataSet` fetches from a REST service, edits, and sends the changes back; grids and data-aware controls connect to it as to any dataset.
 - `TDatabase`, `TQuery` and `TTable` for SQLite (with encryption), PostgreSQL, MySQL and MariaDB, Oracle, SQL Server and ODBC, with connection pools. Data-aware controls and a dataset editor with field definitions.
 - Excel import and export, with templates and report rendering.
 - An HTTP and WebSocket client and server, JSON, compression (Brotli, Zstandard, LZ4, xz), and hashing and encryption in the runtime library.
@@ -76,7 +76,7 @@ lumiStudio is built to feel familiar to a Delphi developer, and to leave behind 
 | **Forms** | A form is a class with published components, with an inspector, events, actions and inheritance | The form is a text `.form` file with CSS, not a binary-compatible `.dfm`. It is meant to be read and written by people and AI, and to diff well in Git |
 | **Controls** | The same names: `TForm`, `TButton`, `TEdit`, `TMemo`, `TListBox`, `TGrid` and so on. Keyboard and mouse behavior matches Windows | Controls have no window handle of their own. They are drawn with Direct2D into the form, which makes them fast, lets them be translucent and rounded, and keeps them DPI-aware per monitor. `TStyle` is replaced by CSS |
 | **Packages** | Run-time and design-time packages, `Register`, component and property editors, a ToolsAPI-like open API | `.fpl` packages carry the platform's version in the file name, so versions sit side by side. |
-| **Data** | Datasets, data sources, data-aware controls | Data windows over REST come first, and the SQL components are plain `TDatabase` / `TQuery` / `TTable` with an enumerated driver |
+| **Data** | Datasets, data sources, data-aware controls | `TRestDataSet` works over REST services, and the SQL components are plain `TDatabase` / `TQuery` / `TTable` with an enumerated driver |
 | **Projects** | Project, unit and form files, project groups | `.lumiproj` (JSON) and `.fpr`, one project file per folder. A Delphi `.dproj` can be imported, but nothing reads old formats |
 | **Platform** | A Windows desktop tool for business applications | Windows 10 and later on x64 only. No mobile, no FMX, no Linux IDE |
 | **Tools** | An IDE you click | Everything also has a command line and a JSON answer, so builds, checks and form edits work the same for a person, a script and an AI agent |
@@ -101,13 +101,12 @@ You need the [MoonCompiler](https://github.com/civilian7/MoonCompiler) toolchain
 python -I tests\run_tests.py      runs the regression suite
 ```
 
-Run `lumi` without arguments for the list of commands. The reference for the command line, the build layout, packages, styles, the title bar, automation and application services is in [docs/platform-reference.md](help/platform-reference.md). The form file syntax is in [docs/form-syntax.md](docs/form-syntax.md).
+Run `lumi` without arguments for the list of commands. The reference for the command line, the build layout, packages, styles, the title bar, automation and application services is in [help/platform-reference.md](help/platform-reference.md). The form file syntax is in [help/form-syntax.md](help/form-syntax.md).
 
 ## Documentation
 
 - [Platform reference](help/platform-reference.md)
-- [Design notes](../docs/design)
-- [Known issues](help/known-issues.md)
+- [Known issues](help/en/known-issues.md)
 - [Open source licenses](docs/open-source-licenses.en.md)
 - [Acknowledgements](docs/acknowledgements.en.md)
 

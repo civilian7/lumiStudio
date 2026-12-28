@@ -211,6 +211,8 @@ type
     function  TakeFourDigits: Boolean;
     procedure CMSCUIAExpand(var AMessage: TMessage); message CM_SCUIA_EXPAND;
   protected
+    function  PaintsChosenColor: Boolean; override;
+    function  IsDefaultColor(AValue: TColor): Boolean; override;
     /// <summary>다음 숫자를 기다리던 숫자를 값으로 확정한다. 칸을 떠나는 길은 모두 이것을 먼저 부른다.</summary>
     /// <returns>
     ///   False 면 친 대로 되지 않았다 — 없는 값(0월, 두 자리 연도)이라 앞의 값으로 되돌렸거나, 범위 때문에 다른 날짜가
@@ -342,6 +344,9 @@ type
     /// <summary>값이 비어 있는지. 비어 있는 동안 <c>DateTime</c> 은 마지막 값을 그대로 돌려준다.</summary>
     property IsEmpty: Boolean read FIsEmpty;
   published
+    /// <summary>바탕색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
+    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    property Color;
     /// <summary>현재 날짜/시간 값. 기본은 만들어진 때의 지금 — 대입하지 않았으면 <c>.dfm</c> 에 쓰지 않는다.</summary>
     /// <remarks>
     ///   주의: 생성자의 「지금」을 쓰면 폼을 디자인한 시각이 박혀, 실행할 때마다 그날로 뜬다. 쓰지 않으면
@@ -487,6 +492,16 @@ const
   PART_CHECKBOX = 4;
 
 {$REGION 'TDateTimePicker'}
+
+function TDateTimePicker.IsDefaultColor(AValue: TColor): Boolean;
+begin
+  Result := inherited IsDefaultColor(AValue) or (AValue = clWindow);
+end;
+
+function TDateTimePicker.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
 
 procedure TDateTimePicker.SetShowBorder(AValue: Boolean);
 begin
@@ -1109,7 +1124,7 @@ begin
   var LPt := Round(MulDiv(TypeScaleSize(LScale, 96), 72, 96) * ZoomFactor);
   if Font.Size <> LPt then
   begin
-    Font.Size := LPt;
+    GiveFontSize(LPt);
     AdoptFontSizeAsDefault;
   end;
 end;
@@ -1872,6 +1887,17 @@ begin
   FRefusedNow := False;
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
+  { Alt+F4 는 폼을 닫는 키다. 치던 숫자가 날짜가 되지 않아도 }
+  if (Key = VK_F4) and (ssAlt in Shift) then
+  begin
+    Exit;
+  end;
+
   var LLeaving := FLeavingCalendar;
   FLeavingCalendar := False;
 
@@ -2064,6 +2090,11 @@ procedure TDateTimePicker.KeyPress(var Key: Char);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if not CanEditFields then
   begin
     Exit;
@@ -2217,6 +2248,11 @@ procedure TDateTimePicker.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   SetHotPart(ButtonPartAt(AX, AY));
 end;
 
@@ -2273,6 +2309,11 @@ end;
 procedure TDateTimePicker.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if AButton <> mbLeft then
   begin

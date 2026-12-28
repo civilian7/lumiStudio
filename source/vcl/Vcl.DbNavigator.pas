@@ -143,6 +143,8 @@ begin
     Button.TabStop := False;
     Button.Tag := Ord(Kind);
     Button.OnClick := ButtonClick;
+    { 치던 것을 버리는 단추다 — 필드가 받지 않는 값이어도 눌린다 }
+    Button.FinishesEdit := not (Kind in [nbDelete, nbCancel]);
     FButtons[Kind] := Button;
   end;
 

@@ -85,6 +85,19 @@ begin
   Application.ProcessMessages;
 end;
 
+{ the keytips' layer comes and goes once a frame is painted, and a window nobody sees (the display off, another desktop)
+  is painted slowly }
+procedure AwaitOverlays(AForm: TForm; ARibbon: TRibbon; ACount: Integer);
+begin
+  var GivesUp := GetTickCount64 + 3000;
+  repeat
+    Lay(AForm, ARibbon, 1200);
+    if AForm.OverlayCount = ACount then
+      Exit;
+    Sleep(20);
+  until GetTickCount64 > GivesUp;
+end;
+
 begin
   Report := TStringList.Create;
   var Clicks := TClicks.Create;
@@ -208,13 +221,11 @@ begin
         { 7a. a minimized ribbon has no room under its tabs: their keytips are on the form's overlay while they show }
         Ribbon.Minimized := True;
         Ribbon.BeginKeyTips;
-        Lay(Form, Ribbon, 1200);
-        Lay(Form, Ribbon, 1200);
+        AwaitOverlays(Form, Ribbon, 1);
         Check('keytips: minimized, over the form', (Form.OverlayCount = 1) and
           (Form.OverlayItem(0).Height > Ribbon.Height), IntToStr(Form.OverlayCount));
         Ribbon.EndKeyTips;
-        Lay(Form, Ribbon, 1200);
-        Lay(Form, Ribbon, 1200);
+        AwaitOverlays(Form, Ribbon, 0);
         Check('keytips: minimized, gone after', Form.OverlayCount = 0, IntToStr(Form.OverlayCount));
         Ribbon.Minimized := False;
         Lay(Form, Ribbon, 1200);

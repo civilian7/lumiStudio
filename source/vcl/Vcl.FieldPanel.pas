@@ -1804,11 +1804,7 @@ begin
     Exit;
 
   { Tab into a field that is scrolled out }
-  var Item := ATarget;
-  while Assigned(Item) and (Item.Parent <> Self) do
-    Item := Item.Parent;
-  if Assigned(Item) and (Item <> Self) then
-    RevealChild(Item);
+  RevealInside(ATarget);
 end;
 
 {$ENDREGION}

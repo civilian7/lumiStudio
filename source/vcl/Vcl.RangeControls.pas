@@ -1058,7 +1058,7 @@ end;
 
 function TProgressBar.PercentText: string;
 begin
-  Result := Format('%d%%', [Round(Fraction * 100)]);
+  Result := Format('%.0f%%', [Fraction * 100]);
 end;
 
 procedure TProgressBar.FillProgress(const ARect: TRect; ARadius: Integer; AAccent: TColor);

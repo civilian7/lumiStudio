@@ -1,0 +1,16 @@
+program WebViewFreedTest;
+
+{ A web view that goes away, also before its browser has come. Needs the WebView2 runtime of Windows; nothing is loaded
+  from the network. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  WebViewFreedTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

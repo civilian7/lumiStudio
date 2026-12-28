@@ -814,9 +814,36 @@ type
     CommitOnPick: Boolean;
     Increment: Double;
     LookupList: TStrings;
+    { 앱이 정한 쪽만 범위다. 정하지 않은 쪽의 MinValue·MaxValue 는 뜻이 없다 }
+    HasMaxValue: Boolean;
+    HasMinValue: Boolean;
     MaxValue: Double;
     MinValue: Double;
     PickList: TStrings;
+  end;
+
+  /// <summary>컬럼(행)의 <c>MinValue</c>·<c>MaxValue</c> 와, 그것을 앱이 정했는지.</summary>
+  /// <remarks>
+  ///   주의: 정하지 않아도 0 과 100 으로 읽힌다(진행 막대가 그리는 범위). 그 수로 친 값을 막으면 정한 적 없는 한계가
+  ///   값을 바꾸므로, 숫자 편집기는 정한 쪽만 본다.
+  /// </remarks>
+  TCellLimits = record
+  private
+    FMax: Double;
+    FMaxGiven: Boolean;
+    FMin: Double;
+    FMinGiven: Boolean;
+    procedure SetMax(AValue: Double);
+    procedure SetMin(AValue: Double);
+  public
+    /// <summary>정하지 않은 0..100 으로 되돌린다.</summary>
+    procedure Reset;
+    /// <summary>편집기가 볼 범위를 적는다. 둘이 같으면 범위가 없다.</summary>
+    procedure PutInto(var AContext: TInplaceEditContext);
+    property Max: Double read FMax write SetMax;
+    property MaxGiven: Boolean read FMaxGiven;
+    property Min: Double read FMin write SetMin;
+    property MinGiven: Boolean read FMinGiven;
   end;
 
   /// <summary>셀 툴팁을 언제 낼지.</summary>
@@ -894,9 +921,14 @@ type
     FWidth: Integer;
     FButtonCaption: string;
     FIncrement: Double;
-    FMaxValue: Double;
-    FMinValue: Double;
+    FLimits: TCellLimits;
 
+    function  GetMaxValue: Double;
+    function  GetMinValue: Double;
+    function  IsMaxValueStored: Boolean;
+    function  IsMinValueStored: Boolean;
+    procedure SetMaxValue(AValue: Double);
+    procedure SetMinValue(AValue: Double);
     procedure SetLookupList(AValue: TStrings);
     procedure SetSubTextColor(AValue: TColor);
     procedure SetSubTextColumn(AValue: Integer);
@@ -1261,11 +1293,15 @@ type
     /// <summary>
     ///   ekSpin/ekProgress 최댓값 (기본: 100)
     /// </summary>
-    property MaxValue: Double read FMaxValue write FMaxValue;
+    /// <remarks>
+    ///   ekSpin 은 정한 때에만 막습니다. 넘는 수를 치면 셀이 열린 채 까닭을 보입니다. 정하지 않으면 필드의 범위를 따르고, 그것도 없으면
+    ///   범위가 없습니다. <c>MinValue</c> 와 같은 수로 정하면 범위가 없습니다. ekProgress 는 정하지 않아도 0..100 입니다.
+    /// </remarks>
+    property MaxValue: Double read GetMaxValue write SetMaxValue stored IsMaxValueStored;
     /// <summary>
-    ///   ekSpin/ekProgress 최솟값 (기본: 0)
+    ///   ekSpin/ekProgress 최솟값 (기본: 0). ekSpin 은 정한 때에만 막습니다(<see cref="MaxValue"/> 참조).
     /// </summary>
-    property MinValue: Double read FMinValue write FMinValue;
+    property MinValue: Double read GetMinValue write SetMinValue stored IsMinValueStored;
   end;
 
   /// <summary>
@@ -1624,6 +1660,10 @@ type
   TCustomGrid = class(TCustomControl, IPrintable, IGridEditorHost, IEditTarget, IUndoTarget, IExportTarget,
     ILineSized)
   private
+    { 다음 HideEditor(True) 는 값만 쓰고 편집기를 열어 둔다(FinishEdit 를 제자리에서) }
+    FEditorStays: Boolean;
+    { 값을 쓰는 사이 누가 편집을 끝내려 했다 — 행이 지워지거나 다시 정렬됐다. 열어 두면 안 된다 }
+    FEditEnded: Boolean;
     FTypedKeptBack: Boolean;   // 취소로 포커스가 떠나는 중 — 고치던 칸을 그대로 둔다
     { IPrintable — PreparePrint 가 계산해 두면 PrintPage 가 페이지마다 다시 쓴다. }
     FPrintLayoutF: TGridPrintLayoutF;
@@ -1654,6 +1694,8 @@ type
     FItemPartStyle: TResolvedStyle;
     FGridLineWidth: Single;
     FColorOverrides: TGridColors;
+    FThemeColorsKnown: Boolean;
+    FHasFormText: Boolean;
     FHasColorOverride: array[0..GRID_COLOR_COUNT - 1] of Boolean;
     FEditTracking: Boolean;
     FFixedCols: Integer;
@@ -1679,6 +1721,8 @@ type
     FEditing: Boolean;
     { OnValidateEdit 가 거부한 사유 — 편집기 아래에 그려 둔다. 다음 확정 시도·취소에서 비운다. }
     FEditErrorText: string;
+    { 까닭 뒤에 덧붙여 보이는 말: 어떻게 되돌리는가. 까닭을 묻는 쪽에는 주지 않는다 }
+    FEditErrorHint: string;
     { 편집기를 연 직후의 값 — 닫을 때 이것과 같으면 손대지 않은 편집이다(HideEditor 참조). }
     FEditInitialValue: string;
     FEditInitialKnown: Boolean;
@@ -2505,6 +2549,10 @@ type
     function  ForwardImeToEditor(var AMessage: TMessage): Boolean;
     procedure SettleEditorComposition(const AEditor: IGridInplaceEditor; AAccept: Boolean);
   protected
+    function  PaintsChosenColor: Boolean; override;
+    procedure ColorApplied; override;
+    procedure FontApplied; override;
+    function  IsDefaultColor(AValue: TColor): Boolean; override;
     /// <summary>
     ///   이 컬럼에 쓸 편집기를 정한다 — <see cref="TGridColumn.EditorName"/> 이 등록소
     ///   (<see cref="TGridEditors"/>)에서 찾아지면 그것을, 아니면
@@ -2926,6 +2974,8 @@ type
     procedure TakeGridKey(var Key: Word; Shift: TShiftState); virtual;
     /// <summary>실수(<c>Double</c>) 필드를 보이는 열인지. 그러면 합계와 표시 서식도 실수로 한다.</summary>
     function IsRealColumn(ACol: Integer): Boolean; virtual;
+    { 이 열의 셀을 여는 편집기에 줄 것. 데이터 그리드는 필드의 범위를 더한다 }
+    function EditContext(ACol: Integer): TInplaceEditContext; virtual;
     /// <summary>열이 수나 날짜의 필드를 보이면 그 종류. 그러면 정렬, 필터, 복사, 내보내기는 칸의 글이 아니라 값으로 한다.</summary>
     /// <param name="ACol">열.</param>
     /// <returns><c>gvkText</c>(기본)면 칸의 글이 곧 값이다. 앱이 글을 정하는 열도 그렇다.</returns>
@@ -3183,6 +3233,7 @@ type
     procedure RecordCancelled;
     { 고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다. }
     function FinishEdit: Boolean; override;
+    function TellWayBack(const AHint: string): Boolean; override;
     /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
     function InputUnread(out AReason: string): Boolean; override;
     constructor Create(AOwner: TComponent); override;
@@ -5354,6 +5405,38 @@ end;
 {$ENDREGION}
 
 {$REGION 'TGridColumn'}
+{ TCellLimits }
+
+procedure TCellLimits.Reset;
+begin
+  FMin := 0;
+  FMax := 100;
+  FMinGiven := False;
+  FMaxGiven := False;
+end;
+
+procedure TCellLimits.SetMax(AValue: Double);
+begin
+  FMax := AValue;
+  FMaxGiven := True;
+end;
+
+procedure TCellLimits.SetMin(AValue: Double);
+begin
+  FMin := AValue;
+  FMinGiven := True;
+end;
+
+procedure TCellLimits.PutInto(var AContext: TInplaceEditContext);
+begin
+  { 이 라이브러리의 다른 범위처럼 둘이 같으면(0 과 0) 범위가 없다. 최솟값만 100 으로 정한 것은 그것과 다르다. }
+  var LNone := FMaxGiven and (FMin = FMax);
+  AContext.HasMaxValue := FMaxGiven and not LNone;
+  AContext.HasMinValue := FMinGiven and not LNone;
+  AContext.MaxValue := FMax;
+  AContext.MinValue := FMin;
+end;
+
 constructor TGridColumn.Create(ACollection: TCollection);
 begin
   inherited Create(ACollection);
@@ -5393,8 +5476,7 @@ begin
   FWidth := 100;
   FButtonCaption := '...';
   FIncrement := 1;
-  FMaxValue := 100;
-  FMinValue := 0;
+  FLimits.Reset;
 end;
 
 destructor TGridColumn.Destroy;
@@ -5523,8 +5605,7 @@ begin
     FWidth := LSrc.FWidth;
     FButtonCaption := LSrc.FButtonCaption;
     FIncrement := LSrc.FIncrement;
-    FMaxValue := LSrc.FMaxValue;
-    FMinValue := LSrc.FMinValue;
+    FLimits := LSrc.FLimits;
 
     { 주의: 룩업 설정도 함께 옮긴다 — 빠뜨리면 컬럼을 복사한 그리드에서 코드가 그대로 보인다.
       공급원(LookupCursor·필드명)까지 옮기고 적재 상태는 되돌린다 — 목록은 복사본이
@@ -5554,9 +5635,38 @@ begin
   Result.CommitOnPick := FCommitOnPick;
   Result.Increment := FIncrement;
   Result.LookupList := FLookupList;
-  Result.MaxValue := FMaxValue;
-  Result.MinValue := FMinValue;
+  FLimits.PutInto(Result);
   Result.PickList := FPickList;
+end;
+
+function TGridColumn.GetMaxValue: Double;
+begin
+  Result := FLimits.Max;
+end;
+
+function TGridColumn.GetMinValue: Double;
+begin
+  Result := FLimits.Min;
+end;
+
+function TGridColumn.IsMaxValueStored: Boolean;
+begin
+  Result := FLimits.MaxGiven;
+end;
+
+function TGridColumn.IsMinValueStored: Boolean;
+begin
+  Result := FLimits.MinGiven;
+end;
+
+procedure TGridColumn.SetMaxValue(AValue: Double);
+begin
+  FLimits.Max := AValue;
+end;
+
+procedure TGridColumn.SetMinValue(AValue: Double);
+begin
+  FLimits.Min := AValue;
 end;
 
 function TGridColumn.GetDisplayName: string;
@@ -6125,6 +6235,35 @@ begin
 end;
 {$ENDREGION}
 {$REGION 'TCustomGrid'}
+
+function TCustomGrid.IsDefaultColor(AValue: TColor): Boolean;
+begin
+  Result := inherited IsDefaultColor(AValue) or (AValue = clWindow);
+end;
+
+procedure TCustomGrid.ColorApplied;
+begin
+  inherited;
+  if FThemeColorsKnown then
+  begin
+    InitThemeColors(FTheme);
+  end;
+end;
+
+procedure TCustomGrid.FontApplied;
+begin
+  inherited;
+  { 폼에서 받은 글꼴색은 셀의 글자색이다. 폼의 글꼴이 도로 비면 테마의 것으로 돌아간다 }
+  if FThemeColorsKnown and (FontIsTaken or FHasFormText) then
+  begin
+    InitThemeColors(FTheme);
+  end;
+end;
+
+function TCustomGrid.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
 
 constructor TCustomGrid.Create(AOwner: TComponent);
 begin
@@ -7391,6 +7530,11 @@ begin
   end;
 end;
 
+function TCustomGrid.EditContext(ACol: Integer): TInplaceEditContext;
+begin
+  Result := FColumns[ACol].ToEditContext;
+end;
+
 function TCustomGrid.IsRealColumn(ACol: Integer): Boolean;
 begin
   Result := False;
@@ -7766,8 +7910,9 @@ begin
 
   var LCell := CellRect(FEditCol, FEditRow);
   var LPad := Sc96(PAD_SM_96);
-  var LH := D2D.TextHeight(FEditErrorText) + 2 * LPad;
-  var LW := Max(LCell.Width, D2D.TextWidth(FEditErrorText) + 2 * LPad);
+  var LText := if FEditErrorHint = '' then FEditErrorText else FEditErrorText + ' ' + FEditErrorHint;
+  var LH := D2D.TextHeight(LText) + 2 * LPad;
+  var LW := Max(LCell.Width, D2D.TextWidth(LText) + 2 * LPad);
 
   { 편집기 바로 아래. 오른쪽·아래로 넘치면 안쪽으로 밀어 넣는다 — 잘리면 사유를 못 읽는다. }
   var LLeft := Min(LCell.Left, ClientWidth - LW);
@@ -7780,7 +7925,7 @@ begin
   var LBox := Rect(Max(0, LLeft), LTop, Max(0, LLeft) + LW, LTop + LH);
   D2D.FillRect(LBox, FColors.Background);
   D2D.DrawRect(LBox, clRed, 1.0, Sc96(LINE_W_96));
-  D2D.DrawTextRect(LBox, FEditErrorText, taLeftJustify, clRed, 1.0, LPad);
+  D2D.DrawTextRect(LBox, LText, taLeftJustify, clRed, 1.0, LPad);
 end;
 
 function TCustomGrid.FindAutoMerge(ACol, ARow: Integer; out AMerge: TMergeRange): Boolean;
@@ -13363,8 +13508,17 @@ var
   LOldValue, LNewValue: string;
   LAccepted: Boolean;
 begin
+  var LStays := FEditorStays;
+  FEditorStays := False;
   if not FEditing or (AAccept and FTypedKeptBack) then
+  begin
+    FEditEnded := FEditEnded or not FEditing;
     Exit;
+  end;
+
+  FEditErrorHint := '';
+
+  FEditEnded := False;
 
   { 재진입 방지: EditorExit → HideEditor(True) 가 다시 호출되지 않도록 }
   FEditing := False;
@@ -13570,6 +13724,17 @@ begin
 
   FEditErrorText := '';
 
+  { 값은 들어갔고 치던 칸은 그대로다: 커서, 선택, 되돌리기가 남는다 }
+  if LStays and not FEditEnded and Assigned(LEditor) and (LEditor = FActiveEditor) and (LCol < FColumns.Count) and
+    (MapRow(LViewRow) = FEditDataRow) and not (csDestroying in ComponentState) then
+  begin
+    FEditing := True;
+    var LKept := False;
+    FEditInitialValue := LEditor.GetValue(LKept);
+    Invalidate;
+    Exit;
+  end;
+
   if FActiveEditor <> nil then
   begin
     FActiveEditor.Deactivate;
@@ -13633,6 +13798,23 @@ begin
   var LLineStyle := ResolvedPartStyle('line', ssNormal);
   var LHeaderStyle := ResolvedPartStyle('header', ssNormal);
   var LFocusStyle := ResolvedPartStyle('focus', ssNormal);
+  { 앱이 정한 Color — 셀의 바탕이고 교대행도 그 색이다. Colors 로 따로 정한 색은 아래에서 다시 이긴다 }
+  var LChosenBg: TColor;
+  if ChosenBackground(ssNormal, LChosenBg) then
+  begin
+    LBodyStyle.Bg := LChosenBg;
+    LAltRowStyle.Bg := LChosenBg;
+  end;
+  { 폼에서 받은 글꼴색 }
+  FHasFormText := FontIsTaken;
+  if FHasFormText then
+  begin
+    var LFormText: TColor;
+    if ChosenTextColor(ssNormal, LFormText, 'item') then
+    begin
+      LItemStyle.Fg := LFormText;
+    end;
+  end;
   FHeaderPartStyle := LHeaderStyle;
   FItemPartStyle := LItemStyle;
   FGridLineWidth := 1.0;
@@ -13708,6 +13890,7 @@ begin
   { 테마 계산 결과를 기준값으로 남긴다 — 다음 SetColors 가 '앱이 어느 멤버를 바꾸었나'
     를 이것과 비교해 판별한다. }
   FThemeColors := FColors;
+  FThemeColorsKnown := True;
 
   { 앱이 일부러 지정한 멤버는 테마가 바뀌어도 유지한다 — FColors 를 통째로 덮어쓰면
     Colors 대입이 다음 테마 변경 때 조용히 사라진다. }
@@ -17905,6 +18088,11 @@ begin
     그리드가 쓴 키는 0 으로 온다. }
   var LHadFocus := Focused;
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   { 핸들러가 다음 칸으로 보냈으면 이 그리드의 키가 아니다 — 편집기를 열면 포커스를 도로 가져온다 }
   if (Key = 0) or (LHadFocus and not Focused) then
@@ -24212,7 +24400,7 @@ begin
   end;
 
   FActiveEditor := LEditor;
-  FActiveEditor.Activate(LRect, FColumns[FCol].ToEditContext, LEditorText);
+  FActiveEditor.Activate(LRect, EditContext(FCol), LEditorText);
 
   var LInitialAccepted := False;
   FEditInitialValue := FActiveEditor.GetValue(LInitialAccepted);
@@ -24597,6 +24785,16 @@ begin
   end;
 end;
 
+function TCustomGrid.TellWayBack(const AHint: string): Boolean;
+begin
+  Result := FEditing and (FEditErrorText <> '');
+  if Result then
+  begin
+    FEditErrorHint := AHint;
+    Invalidate;
+  end;
+end;
+
 function TCustomGrid.HoldsTyped: Boolean;
 begin
   Result := FEditing and not (csDestroying in ComponentState);
@@ -24643,9 +24841,11 @@ begin
       Exit(False);
     end;
 
+    var LStays := Vcl.Base.Controls.FinishingInPlace;
+    FEditorStays := LStays;
     HideEditor(True);
     { 검증이 거부하면 편집기가 남는다 }
-    if FEditing then
+    if FEditing and (not LStays or (FEditErrorText <> '')) then
     begin
       Exit(False);
     end;

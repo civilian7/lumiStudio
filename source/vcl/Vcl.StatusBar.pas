@@ -440,6 +440,7 @@ type
       (TAsync.PostAlive) 그때는 아무것도 만지지 않게 한다. }
     FAlive: IAliveToken;
     FColors: TStatusBarColors;
+    FColorsKnown: Boolean;
     FKeyboardState: Boolean;
     FLeftPadding: Integer;
     FLogMessages: Boolean;
@@ -528,6 +529,7 @@ type
     procedure StartBlink(const AName: string; AColor: TColor; const AText: string = '');
     procedure StopBlink(const AName: string);
   protected
+    function  FollowsFormFont: Boolean; override;
     { 이벤트 디스패처 — 메서드 포인터판 먼저, 익명판 나중에 부른다(Vcl.ControlEvents 규약). }
     procedure DoMessageClick; virtual;
     // IAccessibleControl — UIA 상태표시줄(urStatusBar + 패널 urText 항목) 노출.
@@ -566,6 +568,8 @@ type
     procedure DestroyWnd; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure ColorApplied; override;
+    procedure FontApplied; override;
+    procedure UpdateTextColor;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Loaded; override;
     function ColorGoesOverStyle: Boolean; override;
@@ -610,6 +614,9 @@ type
     property MessageCount: Integer read GetMessageCount;
 
   published
+    /// <summary>바탕색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
+    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    property Color;
     /// <summary>
     ///   메시지 패널을 클릭했을 때 발생합니다. 로그 뷰어를 여는 자리입니다 —
     ///   <see cref="MessageHistory"/> 를 그대로 넘겨 주면 됩니다.
@@ -849,6 +856,12 @@ end;
 function TStatusPanel.DrawsSeparator: Boolean;
 begin
   Result := FShowSeparator and (FBevel = pbLowered);
+end;
+
+function TCustomStatusBar.FollowsFormFont: Boolean;
+begin
+  { Windows 의 글꼴이다 — 폼의 Font 를 따르지 않는다(델파이도) }
+  Result := False;
 end;
 
 procedure TCustomStatusBar.DrawPanel(Panel: TStatusPanel; const Rect: TRect);
@@ -1771,6 +1784,7 @@ begin
   FLogPendingLock := TObject.Create;
   FLogPending := TStringList.Create;
   inherited Create(AOwner);
+  KeepsPlace := True;
 
   Height := 32;
   Align := alBottom;
@@ -2493,6 +2507,32 @@ begin
   end;
 end;
 
+{ 앱이 Font.Color 를 바꿨을 때도 부른다. 글꼴에는 보이는 색을 되돌려 넣는다 — 라벨 크기 재기와 앱의 그리기가 읽는다 }
+procedure TCustomStatusBar.UpdateTextColor;
+begin
+  if not ChosenTextColor(ssNormal, FColors.Text, 'bar') then
+  begin
+    ResolveStyleColor(ResolvedPartStyle('bar', ssNormal).Fg, Theme('statusbar.fg'), FColors.Text);
+  end;
+
+  { 앱이 정한 글자색을 테마의 것으로 덮지 않는다 }
+  if not HasFontColor then
+  begin
+    GiveFontColor(FColors.Text);
+  end;
+end;
+
+procedure TCustomStatusBar.FontApplied;
+begin
+  inherited;
+
+  { 처음 색을 정한 뒤부터 }
+  if FColorsKnown and not (csDestroying in ComponentState) then
+  begin
+    UpdateTextColor;
+  end;
+end;
+
 procedure TCustomStatusBar.ThemeChanged;
 begin
   { 상태바는 폼 최하단 고정 밴드 — 3~4파에서 세운 ::bar 부분(탭바/도구영역 배경)과
@@ -2512,9 +2552,14 @@ begin
   if ChosenBackground(ssNormal, LChosen) and ChosenBackground(ssNormal, LChosen, 'bar') then
   begin
     FColors.Background := LChosen;
+  end
+  else
+  if LOwn.BgAuthored and not LBar.BgAuthored then
+  begin
+    { 앱의 CSS 가 StatusBar 에만 바탕을 주었다 }
+    ResolveStyleColor(LOwn.Bg, Theme('statusbar.bg'), FColors.Background);
   end;
   ResolveStyleColor(LBar.BorderColor, Theme('statusbar.border'), FColors.Border);
-  ResolveStyleColor(LBar.Fg, Theme('statusbar.fg'), FColors.Text);
   ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('statusbar.fg.dim'), FColors.TextDim);
   ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('statusbar.border'), FColors.Separator);
   ResolveStyleColor(ResolvedPartStyle('chip', ssSelected).Bg, Theme('bg'), FColors.ChipBg);
@@ -2522,11 +2567,8 @@ begin
   ResolveStyleColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('tab.inactive'), FColors.TabChipBg);
   { 호버 — 활성 칩(ssHot)의 배경을 쓴다. 없으면 눌림 칩 색으로 떨어진다. }
   ResolveStyleColor(ResolvedPartStyle('chip', ssHover).Bg, Theme('tab.hover'), FColors.TabChipHot);
-  { 앱이 정한 글자색을 테마의 것으로 덮지 않는다 }
-  if not HasFontColor then
-  begin
-    Font.Color := FColors.Text;
-  end;
+  UpdateTextColor;
+  FColorsKnown := True;
 
   { 주의: spkZoom 이 담는 판은 <c>UseThemeColor</c> 를 꺼 두었으므로 테마를 스스로 따라가지
     못한다 — 여기서 손수 맞추지 않으면 다크↔라이트를 전환한 뒤에도 옛 배경이 남는다. }

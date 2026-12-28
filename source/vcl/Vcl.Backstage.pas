@@ -207,6 +207,7 @@ type
     procedure ExecuteItem(AItem: TBackstageItem);
     function  IsItemsStored: Boolean;
   protected
+    function  FollowsFormFont: Boolean; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -534,6 +535,12 @@ end;
 {$ENDREGION}
 
 {$REGION 'TBackstage'}
+function TBackstage.FollowsFormFont: Boolean;
+begin
+  { 리본의 것이다 }
+  Result := False;
+end;
+
 function TBackstage.IsItemsStored: Boolean;
 begin
   Result := Items.Count > 0;

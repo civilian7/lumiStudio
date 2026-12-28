@@ -1348,16 +1348,17 @@ begin
     Exit;
   FLastFontColor := Asked;
 
-  FFontColorChosen := not ParentFont and (Asked <> clNone) and (Asked <> clDefault) and (Asked <> clWindowText) and
+  { 폼에서 받은 글꼴색은 라벨에 정한 TextColor 를 지우지 않는다 }
+  FFontColorChosen := FontColorCounts and not (FontIsTaken and (FTextColor <> clNone)) and (Asked <> clNone) and (Asked <> clDefault) and (Asked <> clWindowText) and
     (Asked <> Theme('text'));
   if FFontColorChosen then
     FTextColor := clNone;
-  ColorSetByProgram(Vcl.Styles.spColor, FFontColorChosen or (FTextColor <> clNone));
+  ColorSetByProgram(Vcl.Styles.spColor, (FFontColorChosen and not FontIsTaken) or (FTextColor <> clNone));
 end;
 
 procedure TCustomLabel.FontColorSetAgain;
 begin
-  if FFontColorChosen then
+  if FFontColorChosen and not FontIsTaken then
     ColorSetByProgram(Vcl.Styles.spColor, True);
 end;
 
@@ -1371,14 +1372,24 @@ procedure TCustomLabel.SetTextColor(AValue: TColor);
 begin
   { the later one holds: with the default in Font.Color, the same color set there again is seen }
   if (AValue <> clNone) and FFontColorChosen then
-    Font.Color := clWindowText;
+  begin
+    if FontIsTaken then
+      FFontColorChosen := False
+    else
+      Font.Color := clWindowText;
+  end;
 
   if FTextColor <> AValue then
   begin
     FTextColor := AValue;
     Invalidate;
+    if (AValue = clNone) and FontIsTaken then
+    begin
+      FLastFontColor := clNone;
+      TakeFontColor;
+    end;
   end;
-  ColorSetByProgram(Vcl.Styles.spColor, FFontColorChosen or (FTextColor <> clNone));
+  ColorSetByProgram(Vcl.Styles.spColor, (FFontColorChosen and not FontIsTaken) or (FTextColor <> clNone));
 end;
 
 procedure TCustomLabel.SetShowAccelChar(AValue: Boolean);
@@ -1889,7 +1900,7 @@ end;
 function TCustomLabel.ShownTextColor(out AColor: TColor): Boolean;
 begin
   var LStyle := ResolvedStyle(if Enabled then ssNormal else ssDisabled);
-  if Enabled and FFontColorChosen and not ParentFont and not LStyle.FgOverChosen then
+  if Enabled and FFontColorChosen and FontColorCounts and not LStyle.FgOverChosen then
   begin
     AColor := Font.Color;
     Exit(True);

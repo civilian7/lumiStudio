@@ -3337,10 +3337,11 @@ begin
     FDeferredMessages 에 남은 포인터도 이 안에서 해제된다(ClearDeferredMessages). }
   ReleaseWebView;
 
-  FPendingHosts.Free;
-  FParkedMessages.Free;
-  FDeferredMessages.Free;
-  FRequestFilters.Free;
+  { 주의: 조상의 소멸자가 창을 없애며 DestroyWnd 로 ReleaseWebView 를 한 번 더 부른다 — 해제한 목록을 비우지 않게 nil 로 둔다. }
+  FreeAndNil(FPendingHosts);
+  FreeAndNil(FParkedMessages);
+  FreeAndNil(FDeferredMessages);
+  FreeAndNil(FRequestFilters);
 
   inherited Destroy;
 end;

@@ -1189,6 +1189,11 @@ procedure TButtonEdit.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   var LKey := Key;
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if (Key = 0) or (Key <> LKey) then
   begin
     Exit;

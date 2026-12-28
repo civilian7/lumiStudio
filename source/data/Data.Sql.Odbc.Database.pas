@@ -248,7 +248,8 @@ implementation
 uses
   Data.Sql.Connection.Common,
   Data.Sql.DialectVersion,
-  Data.Sql.Redact;
+  Data.Sql.Redact,
+  System.Log;
 {$ENDREGION}
 
 const
@@ -261,6 +262,35 @@ const
   ODBC_CLOSE_DRAIN_TIMEOUT_MS = 5000;
 
 {$REGION 'TOdbcDatabase'}
+var
+  { 평문 접속을 이미 경고한 서버('호스트:포트', 소문자). 연결 풀이 여는 연결마다 되풀이하지 않는다 }
+  GUnencryptedWarned: TStringList;
+  GUnencryptedLock: TCriticalSection;
+
+{ 주의: 호스트와 포트만 적는다 — 계정 이름·비밀번호·주소의 나머지는 넣지 않는다 }
+procedure WarnUnencrypted(const AHost: string; APort: Integer);
+begin
+  var Server := Format('%s:%d', [AHost, APort]);
+
+  { 유닛 초기화가 돌지 않은 채 불리면(적재 패키지) 거르지 못할 뿐, 경고는 남긴다 }
+  if GUnencryptedLock <> nil then
+  begin
+    GUnencryptedLock.Enter;
+    try
+      if GUnencryptedWarned.IndexOf(Server.ToLower) >= 0 then
+        Exit;
+      GUnencryptedWarned.Add(Server.ToLower);
+    finally
+      GUnencryptedLock.Leave;
+    end;
+  end;
+
+  TLog.Instance.Warn(Format(
+    'SQL Server %s: the connection does not ask for encryption, and is not encrypted unless the server forces it. ' +
+    'Add encrypt=yes (and trustservercertificate=yes for a self-signed certificate) to encrypt, or encrypt=no to ' +
+    'accept it and silence this warning. From version 0.5.0 a connection without encrypt will be encrypted and the ' +
+    'certificate checked.', [Server]), 'DB');
+end;
 
 constructor TOdbcDatabase.Create;
 begin
@@ -445,7 +475,13 @@ begin
 
   { 표시용 URI 저장 (password 제거) }
   if ParseOdbcURI(AURI, LParams) then
-    FConnectionURI := BuildOdbcURI(LParams.Scheme, LParams.Host, LParams.Port, LParams.User, LParams.Database)
+  begin
+    FConnectionURI := BuildOdbcURI(LParams.Scheme, LParams.Host, LParams.Port, LParams.User, LParams.Database);
+
+    { 0.5.0 부터는 lumiodbc 의 기본이 암호화다(BuildOdbcConnStr 의 Encrypt=no) }
+    if OpensSqlServerUnencrypted(LParams) then
+      WarnUnencrypted(LParams.Host, LParams.Port);
+  end
   else
     FConnectionURI := RedactConnectionString(AURI);
 
@@ -971,5 +1007,13 @@ begin
 end;
 
 {$ENDREGION}
+
+initialization
+  GUnencryptedLock := TCriticalSection.Create;
+  GUnencryptedWarned := TStringList.Create;
+
+finalization
+  FreeAndNil(GUnencryptedWarned);
+  FreeAndNil(GUnencryptedLock);
 
 end.

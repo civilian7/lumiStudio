@@ -126,6 +126,7 @@ type
     FChoiceIndex: Integer;
     FChoices: TStrings;
     FCommandName: string;
+    FFinishesEdit: Boolean;
     FControl: TControl;
     FControlWidth: Integer;
     FCellWidth: Integer;
@@ -228,6 +229,9 @@ type
     ///   (자세한 계약은 <see cref="TRibbon.ExecuteItem"/> 참조).
     /// </remarks>
     property CommandName: string read FCommandName write SetCommandName;
+    /// <summary>실행하기 전에 치던 칸을 값으로 확정하는지. 값이 될 수 없으면 실행하지 않는다.</summary>
+    /// <remarks>치던 글을 다루거나 버리는 항목에서 끈다. 명령은 제 <c>FinishesEdit</c> 도 본다.</remarks>
+    property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
     /// <summary><c>rikControl</c> 일 때 얹을 컨트롤.</summary>
     property Control: TControl read FControl write SetControl;
     /// <summary><c>rikControl</c> 의 폭(96DPI 논리값). 0 이면 컨트롤의 현재 폭.</summary>
@@ -860,6 +864,7 @@ type
     function  IsQuickAccessStored: Boolean;
     function  IsTabsStored: Boolean;
   protected
+    function  FollowsFormFont: Boolean; override;
     /// <summary>디자인 중 그 점의 탭·단추.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     /// <summary>디자인 중 탭을 누르면 그것으로 넘긴다.</summary>
@@ -1318,6 +1323,7 @@ begin
 
   FChoiceIndex := -1;
   FEnabled := True;
+  FFinishesEdit := True;
   FImageIndex := -1;
   FKind := rikButton;
   FSize := risMedium;
@@ -1386,6 +1392,7 @@ begin
   FChecked := LSrc.FChecked;
   FChoiceIndex := LSrc.FChoiceIndex;
   FCommandName := LSrc.FCommandName;
+  FFinishesEdit := LSrc.FFinishesEdit;
   FControlWidth := LSrc.FControlWidth;
   FCellWidth := LSrc.FCellWidth;
   FDescription := LSrc.FDescription;
@@ -2147,6 +2154,12 @@ end;
 {$ENDREGION}
 
 {$REGION 'TRibbon'}
+function TRibbon.FollowsFormFont: Boolean;
+begin
+  { 크기가 정해진 자리에 그린다 — Office 의 리본처럼 폼의 Font 를 따르지 않는다 }
+  Result := False;
+end;
+
 function TRibbon.IsTabsStored: Boolean;
 begin
   Result := Tabs.Count > 0;
@@ -2166,6 +2179,7 @@ constructor TRibbon.Create(AOwner: TComponent);
 begin
   FAlive := TAsync.NewAliveToken;
   inherited Create(AOwner);
+  KeepsPlace := True;
 
   FActiveTabIndex := 0;
   { 세 줄(26 x 3) + 캡션 줄 + 여백 — 판이 Word 의 101px 와 같아진다 }
@@ -4721,9 +4735,9 @@ begin
     Exit;
   end;
 
-  { Alt+↓ / F4 — 펼칠 수 있는 아이템을 명시적으로 연다(콤보 관례). }
+  { Alt+↓ / F4 — 펼칠 수 있는 아이템을 명시적으로 연다(콤보 관례). Alt+F4 는 창의 것이다. }
   if Assigned(FKeyItem) and
-     (((AKey = VK_DOWN) and (ssAlt in AShift)) or (AKey = VK_F4)) then
+     (((AKey = VK_DOWN) and (ssAlt in AShift)) or ((AKey = VK_F4) and not (ssAlt in AShift))) then
   begin
     if FKeyItem.Kind in [rikDropdown, rikSplit, rikGallery] then
     begin
@@ -4896,7 +4910,7 @@ begin
   { 한 번만 찾아 두고 아래에서 함께 쓴다. }
   var LCmd := FindCommand(AItem.CommandName);
 
-  if not Vcl.Base.Controls.FinishEditBefore(LCmd) then
+  if AItem.FinishesEdit and not Vcl.Base.Controls.FinishEditBefore(LCmd) then
   begin
     Exit;
   end;

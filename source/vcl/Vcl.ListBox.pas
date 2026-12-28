@@ -1345,18 +1345,15 @@ type
     /// </remarks>
     property ScrollBarAutoHide;
 
+  published
     /// <summary>
-    ///   배경색. <see cref="TCustomControl.UseTheme"/> 를 <c>False</c> 로 둘 때에만 뜻이
-    ///   있습니다 — 그때 스타일이 비워 둔 배경 자리가 이 값으로 채워집니다.
+    ///   배경색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>published</c> 가 아니라 <c>public</c> 이다 — 스트리밍 대상이 늘면 기존 폼의 저장
-    ///   결과가 달라진다. <c>UseTheme := False</c> 와 짝으로 <b>코드에서</b> 지정하는 용도만 연다
-    ///   (카드 안에 끼워 넣어 배경을 카드색에 맞춰야 하는 목록).
+    ///   <c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다. <c>clWindow</c> 는 정하지 않은
+    ///   것과 같다.
     /// </remarks>
     property Color;
-
-  published
     /// <summary>항목 컬렉션. 폼 디자이너에서 편집할 수 있습니다.</summary>
     property Items: TListItems read FItems write SetItems stored IsItemsStored;
     /// <summary>목록에서 ESC 를 눌렀을 때 발생합니다(드롭다운 호스트가 닫을 자리).</summary>
@@ -3846,6 +3843,11 @@ procedure TCustomListBox.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { 스페이스 — 지금 선택된 항목의 체크를 토글한다(상자를 보여 줄 때만).
     주의: 키보드만으로도 여럿 고를 수 있어야 한다 — 마우스로만 되면 접근성이 끊긴다. }
   if FShowCheckBoxes and (AKey = VK_SPACE) and
@@ -4015,6 +4017,11 @@ procedure TCustomListBox.DblClick;
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { MouseDown 이 이미 선택을 옮겼으므로 SelectedIndex 가 더블클릭된 항목이다. }
   if (CurrentRow >= 0) and (CurrentRow < ItemCount) then
   begin
@@ -4025,6 +4032,11 @@ end;
 procedure TCustomListBox.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   UpdateContentSize;
 
@@ -4185,6 +4197,11 @@ end;
 procedure TCustomListBox.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   { 주의: Update 가 아니라 Sync — 마우스가 움직일 때마다 전 항목 높이를 다시 재지 않는다. }
   SyncContentSize;
@@ -5511,6 +5528,11 @@ const
   TYPEAHEAD_RESET_MS = 1000;
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if (AKey < ' ') or (ItemCount = 0) then
   begin

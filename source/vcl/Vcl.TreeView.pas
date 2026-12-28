@@ -3152,6 +3152,11 @@ begin
   { OnContextPopup, 그리고 PopupMenu 가 있으면 그것 }
   inherited DoContextPopup(AMousePos, AHandled);
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if not AHandled and (LOwnMenu <> nil) and (LOwnMenu.Items.Count > 0) then
   begin
     AHandled := PopupContextMenu(Self, LOwnMenu, AMousePos);
@@ -4146,6 +4151,11 @@ var
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   var LPrevSel := FSelectedIndex;   // 좌클릭 선택 변경 시 OnNodeSelected 발화용 스냅샷
 
   if IsScrollDragging or IsScrollBarHit(AX, AY) then
@@ -4317,6 +4327,11 @@ var
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if IsScrollDragging then
     Exit;
 
@@ -4399,6 +4414,11 @@ procedure TCustomTreeView.MouseUp(AButton: TMouseButton; AShift: TShiftState;
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if FIsDragging and (FDragNode <> nil) then
     DoNodeDrop(FDragNode, FDropTargetIndex);
 
@@ -4415,6 +4435,11 @@ var
   LNodes: TList<TTreeNode>;
 begin
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   LNodes := GetDisplayNodes;
   if (FSelectedIndex >= 0) and (FSelectedIndex < LNodes.Count) then
   begin
@@ -4437,6 +4462,11 @@ var
   LPageSize: Integer;
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   // reveal 애니 진행 중 방향키 등 탐색이 들어오면 콘텐츠 높이가 최종 크기로 즉시 확정됐다가 다음
   // OnStep 틱에 트윈값으로 되돌아가며 흔들린다(flash) — 탐색 처리 전에 애니를 정착시킨다
@@ -5227,7 +5257,8 @@ begin
       var LBgCol: TColor;
       { 정한 Color 는 앱의 CSS 보다 먼저, 트리 자신의 Style 보다는 나중이다 }
       var LOwnColor := (PlainColor <> clNone) and (PlainColor <> clDefault) and (PlainColor <> clWindow) and (PlainColor <> clBtnFace);
-      if (LOwnColor and not LStyle.BgOverChosen) or not ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
+      if not ChosenBackground(ssNormal, LBgCol) and
+        ((LOwnColor and not LStyle.BgOverChosen) or not ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol)) then
       begin
         LBgCol := PlainColor;
         { [platform] clWindow and clBtnFace (the defaults, a parent's colour taken over) are the theme's background too - the

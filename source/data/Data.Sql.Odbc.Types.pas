@@ -93,6 +93,14 @@ function BuildOdbcURI(const AScheme, AHost: string; APort: Integer; const AUser,
 function ParseOdbcURI(const AURI: string; out AParams: TOdbcConnectionParams): Boolean;
 
 /// <summary>
+///   SQL Server 연결인데 암호화를 정하지 않아 평문으로 열리면 True 입니다. 서버가 암호화를 강제하는지는 보지 않습니다.
+/// </summary>
+/// <remarks>
+///   <c>encrypt</c> 를 적었거나, 다른 데이터베이스의 드라이버·DSN 이거나, 스스로 암호화하는 ODBC Driver 18 을 적었으면 False 입니다.
+/// </remarks>
+function OpensSqlServerUnencrypted(const AParams: TOdbcConnectionParams): Boolean;
+
+/// <summary>
 ///   URI에 password를 삽입합니다.
 /// </summary>
 /// <param name="AURI">
@@ -247,6 +255,14 @@ begin
     LFirst := False;
   end;
 
+  if AParams.DSN <> '' then
+  begin
+    if not LFirst then
+      LQ := LQ + '&';
+    LQ := LQ + 'dsn=' + URIEncodeComponent(AParams.DSN);
+    LFirst := False;
+  end;
+
   if AParams.TrustedConnection then
   begin
     if not LFirst then
@@ -286,6 +302,24 @@ begin
     Result := Format('%s://%s@%s:%d/%s', [LScheme, URIEncodeComponent(AUser), AHost, APort, URIEncodeComponent(ADatabase)])
   else
     Result := Format('%s://@%s:%d/%s', [LScheme, AHost, APort, URIEncodeComponent(ADatabase)]);
+end;
+
+{ lumiodbc_util.cpp 의 BuildOdbcConnStr 와 같은 규칙이다. 드라이버도 DSN 도 없으면 거기서 SQL Server 의 것을 고른다 }
+function OpensSqlServerUnencrypted(const AParams: TOdbcConnectionParams): Boolean;
+begin
+  if (AParams.Encrypt <> '') or (AParams.DSN <> '') then
+  begin
+    Exit(False);
+  end;
+
+  { trustservercertificate 만 있으면 고른 드라이버(18 또는 17)에 따라 다르므로 말하지 않는다 }
+  if AParams.Driver = '' then
+  begin
+    Exit(AParams.TrustServerCertificate = '');
+  end;
+
+  var DriverName := AParams.Driver.ToLower;
+  Result := DriverName.EndsWith('sql server') and not DriverName.StartsWith('odbc driver 18');
 end;
 
 function ParseOdbcURI(const AURI: string; out AParams: TOdbcConnectionParams): Boolean;
@@ -368,6 +402,9 @@ begin
         if LKey = 'driver' then
           // 레거시 '+'→공백 규약을 먼저 적용한 뒤 퍼센트 디코딩 (구버전 URI 호환)
           AParams.Driver := URIDecodeComponent(LVal.Replace('+', ' '))
+        else
+        if LKey = 'dsn' then
+          AParams.DSN := URIDecodeComponent(LVal)
         else
         if (LKey = 'trusted_connection') or (LKey = 'trusted') then
           AParams.TrustedConnection := True

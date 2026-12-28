@@ -207,6 +207,7 @@ type
     function IsThrottledDelay(aLastCreationTick: UInt64; aThreadCount: Cardinal): Boolean;
     procedure LockQueue;
     procedure UnLockQueue;
+    procedure ReleaseEndingThread;
     function WaitForThreads: Boolean;
     procedure NoteAbandoned;
     procedure WorkQueued;
@@ -417,7 +418,8 @@ type
     class property Default: TThreadPool read FDefaultPool;
     // How long the program's end waits for the work that has begun, in ms (10 seconds). Work that has not begun does
     // not begin any more. What has not ended by then is left, with a note (System.Log, the console, a debugger), and
-    // the program ends. INFINITE: it waits as long as it takes, as Delphi's does.
+    // the program ends. INFINITE: it waits as long as it takes, as Delphi's does. Work that ends the program itself
+    // (Halt in a task) is not waited for.
     class property ExitTimeout: Cardinal read FExitTimeout write FExitTimeout;
     class property Current: TThreadPool read GetCurrentThreadPool;
   end;
@@ -1955,6 +1957,22 @@ begin
     [Count,FExitTimeout])+Text);
 end;
 
+// Halt in a task: the program's end runs in a worker of this pool, inside the work that called it. That work never ends,
+// so the thread leaves the pool: it is not waited for, not named as left, and uses nothing of the pool any more.
+procedure TThreadPool.ReleaseEndingThread;
+
+var
+  Worker : TQueueWorkerThread;
+
+begin
+  Worker:=QueueThread;
+  if not GExiting or not Assigned(Worker) or (Worker.ThreadPool<>Self) then
+    Exit;
+  UnRegisterWorkerThread(Worker);
+  FThreads.Remove(Worker);
+  Worker.FThreadPool:=nil;
+end;
+
 // False: the program is ending and the time is up.
 function TThreadPool.WaitForThreads: Boolean;
 
@@ -1970,6 +1988,7 @@ begin
   Result:=True;
   if Not Assigned(FThreads) then
     exit;
+  ReleaseEndingThread;
   // The monitor looks at FShutDown now, not at its next round.
   FMonitorEvent.SetEvent;
   Repeat
