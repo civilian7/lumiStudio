@@ -171,7 +171,7 @@ Warnings 4144, 4145 and 4146 are new. 4144 tells of a call that is calculated as
 - A design package that does not fit the updated lumiStudio disappeared without a word. It stays on the list, and when its source is there you are asked whether to build and install it again.
 - A design package with a run-time package of its own could not be installed in the IDE. The packages it needs are looked for in its folder too.
 - When a function called inside an index or an expression changed the length of an array or string, the old contents were read or written.
-- The arguments of an inlined call were evaluated from the right. They are now always evaluated from the left.
+- The arguments of an inlined call were evaluated from the right. They are now evaluated from the left.
 - With `-O3`, a `Double` could be overwritten by the copy of a record.
 - When a large record was passed by value and a later argument changed it, the value passed depended on inlining. It is now always the changed one.
 - `SetString(S, @Source[I], N)` garbled the text.
@@ -179,7 +179,6 @@ Warnings 4144, 4145 and 4146 are new. 4144 tells of a call that is calculated as
 - Saving NaN or an infinity in settings no longer makes the settings file unreadable.
 - Values written after a float, date or time with `TRegIniFile` are no longer lost.
 - Numbers such as `1.5E-7` in a form file can be read.
-- When several rows are pasted into a data grid and only the first goes in, the other cells are listed. They were dropped silently before.
 - A route's `MaxBodyBytes` was ignored when `THttpServer.OnRequest` was assigned. It holds now, and a HEAD request with a body has the limit of the GET route. A request over the limit is answered with 413 before its body is received.
 
 ## Known issues

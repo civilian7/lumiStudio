@@ -80,4 +80,4 @@ lumiStudio has not been tested in these environments yet. That does not mean the
 - Moving with `KeyEntry` while a Korean input method is composing
 - Wi-Fi and Bluetooth information on a notebook, and Wi-Fi and shared folder functions that need administrator rights
 - Printing a form (`Form.Print`) on a real printer
-- The workflow of `lumi ci init` on GitHub's runners
+- The step of the `lumi ci init` workflow that makes a draft release on GitHub. The build, the tests and the installer were checked there.
