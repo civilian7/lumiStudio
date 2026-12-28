@@ -477,7 +477,7 @@ check(len(lines) == 32 and all(line.startswith('ok') for line in lines), 'menu m
       '; '.join(line for line in lines if not line.startswith('ok')) or str(run.returncode))
 # 2e''''. lumi form schema with a class named: what its properties are for, from the sources' comments - of the class, of
 #         an ancestor (Left), from an include file (Margins); without the notes for those who work on the control
-run = subprocess.run([str(BIN / 'lumi.exe'), 'form', 'schema', 'TButton', 'TMargins'], capture_output=True, timeout=60, creationflags=FLAGS)
+run = subprocess.run([str(LUMI), 'form', 'schema', 'TButton', 'TMargins'], capture_output=True, timeout=60, creationflags=FLAGS)
 described = json.loads(run.stdout.decode('utf-8'))['classes'] if run.returncode == 0 else {}
 button = {prop['name']: prop.get('description', '') for prop in described.get('TButton', {}).get('props', [])}
 missing = [name for name, text in button.items() if not text]
