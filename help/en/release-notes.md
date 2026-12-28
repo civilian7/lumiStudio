@@ -79,6 +79,14 @@ Some COM interfaces now have Delphi's parameters. Code that implements or calls 
 
 `OleCreatePropertyFrame` has Delphi's form, which takes addresses, beside the one it had.
 
+### `lumi form schema` says what the properties are for
+
+With a class named, as in `lumi form schema TButton`, the class and each property come with a `description`, so an AI need not guess from the name and the kind. The words are the comments in the library's sources.
+
+### A text hint stays until something is typed
+
+The hint (`Placeholder`) of `TEdit`, `TComboBox` and their kin went as soon as the box got the focus. It now goes when typing begins. Delphi's `TextHint` goes with the focus.
+
 ### Lists in the settings are saved
 
 A `TCollection` or `TStrings` property of an object saved with `Application.SaveSettings` was left out without a word, and the list was empty at the next start. It is now saved and read as a JSON array, also by `Application.Config` and `ObjectToJson`. A `[Secret]` property of a list's item is not saved: keep passwords in properties of the settings object itself.
@@ -95,7 +103,7 @@ A program hung in `FreeLibrary` when it unloaded a DLL made with lumi that had c
 
 `TZipFile.OnProgress` tells how many bytes are done while a file is added, read or extracted. `ExtractZipFile` and `ZipDirectoryContents` take it as their last argument. An exception raised in the event stops the work, and an archive being written keeps what was added before.
 
-The columns of a `TDBGrid` also have Delphi's name `Columns[I].FieldName`.
+The columns of a `TDBGrid` also have Delphi's name `Columns[I].FieldName`. `TDatabase` has `Open` and `Close`, the same as setting `Connected`.
 
 ### Windows enumerations have their right size
 

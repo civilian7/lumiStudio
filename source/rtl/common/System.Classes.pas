@@ -2649,7 +2649,9 @@ type
     Property Observers : TObservers Read GetObservers;
     property OnGetDeltaStreams: TGetDeltaStreamsEvent read FOnGetDeltaStreams write FOnGetDeltaStreams;
   published
+    { the component's name: the form's field, and how the code speaks of it }
     property Name: TComponentName read FName write SetName stored False;
+    { a number of your own; nothing here uses it }
     property Tag: PtrInt read FTag write FTag default 0;
   end;
 

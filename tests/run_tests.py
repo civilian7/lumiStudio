@@ -465,6 +465,15 @@ run = subprocess.run([str(TEST_OUT / 'menumanager' / 'MenuManagerApp.exe'), str(
 lines = menu_report.read_text(encoding='utf-8').splitlines() if menu_report.exists() else []
 check(len(lines) == 32 and all(line.startswith('ok') for line in lines), 'menu manager: JSON, bars, click info',
       '; '.join(line for line in lines if not line.startswith('ok')) or str(run.returncode))
+# 2e''''. lumi form schema with a class named: what its properties are for, from the sources' comments - of the class, of
+#         an ancestor (Left), from an include file (Margins); without the notes for those who work on the control
+run = subprocess.run([str(BIN / 'lumi.exe'), 'form', 'schema', 'TButton', 'TMargins'], capture_output=True, timeout=60, creationflags=FLAGS)
+described = json.loads(run.stdout.decode('utf-8'))['classes'] if run.returncode == 0 else {}
+button = {prop['name']: prop.get('description', '') for prop in described.get('TButton', {}).get('props', [])}
+missing = [name for name, text in button.items() if not text]
+check(button and not missing and described['TButton'].get('description') and described['TMargins']['props'][0].get('description') and
+      not any('<b>' in text or '<see' in text or '주의:' in text for text in button.values()),
+      'form schema: a named class is described', ', '.join(missing) or run.stdout.decode('utf-8', 'replace')[:300])
 # 2e'''''. completion in form files: the language server reads out\formschema.json (written by the form check)
 check((TEST_OUT / 'formfile' / 'formschema.json').exists(), 'form schema: written by the form check', '')
 completion_server = subprocess.Popen([str(LSP)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=FLAGS)

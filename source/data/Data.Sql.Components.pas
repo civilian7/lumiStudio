@@ -346,6 +346,11 @@ type
     /// <returns>대여 인터페이스.</returns>
     function  Lease: IDbLease;
 
+    /// <summary>연결을 엽니다. <c>Connected := True</c> 와 같습니다(이미 열려 있으면 아무 일도 없습니다).</summary>
+    procedure Open;
+    /// <summary>연결을 닫습니다. <c>Connected := False</c> 와 같습니다.</summary>
+    procedure Close;
+
     /// <summary>
     ///   새 트랜잭션을 시작합니다. 연결이 아직 열려있지 않으면 먼저 엽니다(Active:=True).
     ///     시작 후 <c>Commit</c>/<c>Rollback</c> 으로 종료하기 전까지 <c>Connection</c>/<c>Lease</c>
@@ -2342,6 +2347,16 @@ begin
   begin
     DoClose;
   end;
+end;
+
+procedure TDatabase.Open;
+begin
+  Connected := True;
+end;
+
+procedure TDatabase.Close;
+begin
+  Connected := False;
 end;
 
 procedure TDatabase.Loaded;

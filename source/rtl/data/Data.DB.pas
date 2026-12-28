@@ -2187,7 +2187,9 @@ type
     property State: TDataSetState read FState;
     property Fields : TFields read FFieldList;
     property FieldValues[FieldName : string] : Variant read GetFieldValues write SetFieldValues; default;
+    { which rows are shown when Filtered is on: an expression (Price > 100 and Name = 'A') }
     property Filter: string read FFilterText write SetFilterText;
+    { True: only the rows Filter and OnFilterRecord let through }
     property Filtered: Boolean read FFiltered write SetFiltered default False;
     property FilterOptions: TFilterOptions read FFilterOptions write SetFilterOptions;
     { not kept in the form file (as a database's Connected): a data set is opened by the program, or in the designer to
@@ -2212,10 +2214,13 @@ type
     property AfterScroll: TDataSetNotifyEvent read FAfterScroll write FAfterScroll;
     property BeforeRefresh: TDataSetNotifyEvent read FBeforeRefresh write FBeforeRefresh;
     property AfterRefresh: TDataSetNotifyEvent read FAfterRefresh write FAfterRefresh;
+    { fill the calculated fields of the row here }
     property OnCalcFields: TDataSetNotifyEvent read FOnCalcFields write FOnCalcFields;
     property OnDeleteError: TDataSetErrorEvent read FOnDeleteError write FOnDeleteError;
     property OnEditError: TDataSetErrorEvent read FOnEditError write FOnEditError;
+    { a row is looked at while Filtered is on; Accept := False leaves it out }
     property OnFilterRecord: TFilterRecordEvent read FOnFilterRecord write SetOnFilterRecord;
+    { a new row was begun: set its first values here }
     property OnNewRecord: TDataSetNotifyEvent read FOnNewRecord write FOnNewRecord;
     property OnPostError: TDataSetErrorEvent read FOnPostError write FOnPostError;
   end;

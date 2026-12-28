@@ -794,7 +794,7 @@ type
     /// </summary>
     /// <remarks>가려도 <see cref="Text"/> 는 원문을 그대로 돌려줍니다.</remarks>
     property PasswordChar: Char read FPasswordChar write SetPasswordChar default #0;
-    /// <summary>비어 있을 때 흐린 글씨로 보여 줄 안내문.</summary>
+    /// <summary>비어 있을 때 흐린 글씨로 보여 줄 안내문. 포커스가 있어도 글을 치기 전까지 보입니다.</summary>
     property Placeholder: string read FPlaceholder write SetPlaceholder stored IsPlaceholderStored;
     /// <summary>
     ///   검증 실패 사유. 비어 있지 않으면 이 칸이 <b>오류 상태</b>가 되어 테두리가 오류색으로
@@ -3137,14 +3137,18 @@ begin
   var LCR := GetEditContentRect;
   D2D.PushClip(Rect(LCR.Left - 1, 0, LCR.Right + 1, Height));
 
-  if (LDisp = '') and (FPlaceholder <> '') and (not Focused) then
+  { 포커스가 있어도 글을 치기 전까지는 보인다. 델파이는 포커스를 받으면 지워, 무엇을 넣는 칸인지 알 수 없게 된다 }
+  var LShowsHint := (LDisp = '') and (FPlaceholder <> '');
+  if LShowsHint then
   begin
     { placeholder 색 — 부분(part) 스타일. 미설정이면 기존과 동일한 토큰으로 폴백. }
     var LPlaceholderColor: TColor;
     ResolveStyleColor(ResolvedPartStyle('placeholder', LState).Fg, Theme('input.placeholder'), LPlaceholderColor);
     D2D.DrawText(FPlaceholder, LCR.Left, (Height - D2D.TextHeight(FPlaceholder)) div 2, LPlaceholderColor);
-  end
-  else
+  end;
+
+  { 포커스가 있으면 안내문 위에 캐럿을 그린다 }
+  if (not LShowsHint) or Focused then
   begin
     { 텍스트 높이 기준으로 세로 중앙 정렬 — 선택/IME/캐럿 모두 이 높이에 맞춘다.
       (고정 여백 방식은 작은 높이의 에디트에서 캐럿이 쪼그라드는 문제가 있었다.) }

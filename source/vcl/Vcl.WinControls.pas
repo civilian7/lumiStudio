@@ -214,9 +214,13 @@ type
     procedure SetBounds(ALeft, ATop, ARight, ABottom: Integer);
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   published
+    { the space kept free on the left }
     property Left: Integer index 0 read FLeft write SetValue default 3;
+    { the space kept free above }
     property Top: Integer index 1 read FTop write SetValue default 3;
+    { the space kept free on the right }
     property Right: Integer index 2 read FRight write SetValue default 3;
+    { the space kept free below }
     property Bottom: Integer index 3 read FBottom write SetValue default 3;
   end;
 

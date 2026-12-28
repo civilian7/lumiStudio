@@ -73,9 +73,13 @@ type
     procedure Assign(Source: TPersistent); override;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   published
+    { the greatest height; 0: no limit }
     property MaxHeight: Integer index 0 read FMaxHeight write SetValue default 0;
+    { the greatest width; 0: no limit }
     property MaxWidth: Integer index 1 read FMaxWidth write SetValue default 0;
+    { the least height; 0: no limit }
     property MinHeight: Integer index 2 read FMinHeight write SetValue default 0;
+    { the least width; 0: no limit }
     property MinWidth: Integer index 3 read FMinWidth write SetValue default 0;
   end;
 
@@ -603,39 +607,66 @@ type
     property ChildCount: Integer read GetChildCount;
     property Children[AIndex: Integer]: TControl read GetChild;
   published
+    { the distance from the parent's left edge, in units of 1/96 inch (as Top, Width and Height) }
     property Left: Single read GetLeft write SetLeft;
+    { the distance from the parent's top edge }
     property Top: Single read GetTop write SetTop;
+    { how wide the control is }
     property Width: Single read GetWidth write SetWidth;
+    { how high the control is }
     property Height: Single read GetHeight write SetHeight;
+    { False: not shown, and it takes no place in an aligned layout }
     property Visible: Boolean read GetVisible write SetVisible default True;
+    { False: drawn gray, and it takes neither the mouse nor the keyboard }
     property Enabled: Boolean read GetEnabled write SetEnabled default True;
+    { True: Tab goes to it }
     property TabStop: Boolean read FTabStop write FTabStop default False;
+    { its turn when Tab goes around, among the parent's controls: the lowest first }
     property TabOrder: Integer read FTabOrder write FTabOrder default 0;
+    { the side of the parent it fills and follows: alTop, alBottom, alLeft, alRight; alClient takes what is left }
     property Align: TAlign read FAlign write SetAlign default alNone;
+    { the parent's edges it keeps its distance to when the parent is resized; two opposite ones stretch it }
     property Anchors: TAnchors read FAnchors write FAnchors default [akLeft, akTop];
     { In a form that scrolls (AutoScroll) it stays where it is, and its place does not count for how far the form
       scrolls. True from the start for a menu bar, a caption bar, a ribbon, a status bar and a dialog's row of buttons }
     property KeepsPlace: Boolean read FKeepsPlace write FKeepsPlace;
+    { the text of the tip shown while the mouse rests on it, when ShowHint is on }
     property Hint: string read FHint write FHint;
+    { the mouse pointer over it (crHandPoint); crDefault: the usual one }
     property Cursor: TCursor read FCursor write FCursor default 0;
     { CSS classes (.primary), separated by spaces }
     property StyleClass: string read FStyleClass write SetStyleClass;
     { the control's own declarations, last in the cascade: 'color: red; border-radius: 0' }
     property Style: string read FStyle write SetStyle;
+    { it was clicked, or pressed with the keyboard }
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
+    { it was double-clicked }
     property OnDblClick: TNotifyEvent read FOnDblClick write FOnDblClick;
+    { a mouse button went down over it; X and Y are from its top left corner }
     property OnMouseDown: TMouseEvent read FOnMouseDown write FOnMouseDown;
+    { the mouse button that went down over it came up }
     property OnMouseUp: TMouseEvent read FOnMouseUp write FOnMouseUp;
+    { the mouse moved over it }
     property OnMouseMove: TMouseMoveEvent read FOnMouseMove write FOnMouseMove;
+    { the mouse came over it }
     property OnMouseEnter: TNotifyEvent read FOnMouseEnter write FOnMouseEnter;
+    { the mouse left it }
     property OnMouseLeave: TNotifyEvent read FOnMouseLeave write FOnMouseLeave;
+    { the wheel was turned over it; Handled := True keeps it from scrolling }
     property OnMouseWheel: TMouseWheelEvent read FOnMouseWheel write FOnMouseWheel;
+    { a key went down while it has the focus; Key is a VK_ code, Key := 0 swallows it }
     property OnKeyDown: TKeyEvent read FOnKeyDown write FOnKeyDown;
+    { a key came up while it has the focus }
     property OnKeyUp: TKeyEvent read FOnKeyUp write FOnKeyUp;
+    { a character was typed while it has the focus; Key := #0 swallows it }
     property OnKeyPress: TKeyPressEvent read FOnKeyPress write FOnKeyPress;
+    { it got the focus }
     property OnEnter: TNotifyEvent read FOnEnter write FOnEnter;
+    { it lost the focus to another control }
     property OnExit: TNotifyEvent read FOnExit write FOnExit;
+    { its size changed }
     property OnResize: TNotifyEvent read FOnResize write FOnResize;
+    { its menu is asked for (right click, Shift+F10), before PopupMenu; Handled := True: no PopupMenu }
     property OnContextPopup: TContextPopupEvent read FOnContextPopup write FOnContextPopup;
   end;
   TControlClass = class of TControl;
