@@ -2464,21 +2464,6 @@ begin
   Result := False;
 end;
 
-var
-  GFormCheckAsked: Boolean;
-
-{ lumi build's --formcheck, before the program makes its first form or shows one
-  (a sign-in dialog, a splash form: nobody is there to answer it): the check runs and the program ends
-  (Vcl.FormFile.Check, which lumi links into a program with forms, sets RunFormCheck) }
-procedure AnswerFormCheck;
-begin
-  if GFormCheckAsked then
-    Exit;
-  GFormCheckAsked := True;
-  if Assigned(RunFormCheck) and RunFormCheck then
-    Halt(ExitCode);
-end;
-
 function TForm.ShowModalInside(AHost: TWinControl): Integer;
 begin
   var Client: TRect;

@@ -839,10 +839,9 @@ Function FormatCurr(const Format: string; Value: Currency; Const FormatSettings:
 
 { A decimal number by a format of FormatFloat, to its last digit: ADigits (no point, no sign) times ten to AExponent.
   FormatCurr, FormatBCD and TDecimal.Format write with it.
-  Halves are rounded away from zero, by the digits given: 1.005 with 0.00 is 1.01 (FormatFloat has a Double, a little
-  less than 1.005, and writes 1.00). The section is that of the number before it is rounded: -0.004 with 0.00;(0.00)
-  is (0.00). Without a section of its own a number rounded to nothing has no sign: 0.00. An empty format writes all the
-  digits, never an exponent. }
+  Halves are rounded away from zero, by the digits given: 1.005 with 0.00 is 1.01, as FormatFloat writes it.
+  The section is that of the number before it is rounded: -0.004 with 0.00;(0.00) is (0.00). Without a section of its
+  own a number rounded to nothing has no sign: 0.00. An empty format writes all the digits, never an exponent. }
 function FormatDecimalDigits(const AFormat, ADigits: string; AExponent: Integer; ANegative: Boolean;
   const ASettings: TFormatSettings): string; overload;
 { the same, with ACount digits at ADigits }
@@ -4236,6 +4235,7 @@ implementation
 
   uses
     sysconst,
+    System.Internal.FloatText,
     System.Internal.WinDirs,
     System.Internal.LeakTrack;
 
@@ -7218,11 +7218,14 @@ begin
     end;
 end;
 
-function DigitsText(const ADigits: ShortString; ADecimalPoint: Integer; ANegative: Boolean): ShortString;
+{ ADigits, at most 18 of them, as a whole number; the value is that * 10^(ADecimalPoint-Length(ADigits)) }
+function DigitsWhole(const ADigits: ShortString): UInt64;
+var
+  I: Integer;
 begin
-  Result:='0.'+ADigits+'E'+ShortString(IntToStr(ADecimalPoint));
-  if ANegative then
-    Result:='-'+Result;
+  Result:=0;
+  for I:=1 to Length(ADigits) do
+    Result:=Result*10+UInt64(Ord(ADigits[I])-Ord('0'));
 end;
 
 const
@@ -7235,14 +7238,16 @@ function RoundDecimalDigits(const AValue: Double; ADecimals: Integer; AMode: TDe
   ANegative: Boolean): Double; noinline;
 var
   LDigits: ShortString;
-  LPoint, LCode: Integer;
+  LPoint: Integer;
 begin
   AValue.ShortestDigits(AValue,LDigits,LPoint);
   if not RoundDigits(LDigits,LPoint,ANegative,ADecimals,AMode) then
     Exit(AValue);
   if LDigits='' then
     Exit(0);
-  Val(DigitsText(LDigits,LPoint,ANegative),Result,LCode);
+  Result:=ScaledToDouble(DigitsWhole(LDigits),LPoint-Length(LDigits));
+  if ANegative then
+    Result:=-Result;
 end;
 
 function RoundDecimal(const AValue: Double; ADecimals: Integer; AMode: TDecimalRounding): Double;
@@ -7303,7 +7308,7 @@ end;
 function RoundDecimal(const AValue: Single; ADecimals: Integer; AMode: TDecimalRounding): Single;
 var
   LDigits: ShortString;
-  LPoint, LCode: Integer;
+  LPoint: Integer;
 begin
   if not AValue.ShortestDigits(AValue,LDigits,LPoint) then
     Exit(AValue);
@@ -7311,7 +7316,9 @@ begin
     Exit(AValue);
   if LDigits='' then
     Exit(0);
-  Val(DigitsText(LDigits,LPoint,AValue<0),Result,LCode);
+  Result:=ScaledToSingle(DigitsWhole(LDigits),LPoint-Length(LDigits));
+  if AValue<0 then
+    Result:=-Result;
 end;
 
 { ---------------------------------------------------------------------
@@ -9990,32 +9997,27 @@ begin
 end;
 
 
-{ The text the conversion itself wants: the ends trimmed, the decimal separator
-  replaced by a point, and narrowed to the ShortString that Val takes anyway on
-  the way to val_real.  Nothing is allocated on the way - the trim is a pair of
-  bounds rather than a copy, the separator becomes a point in the buffer
-  instead of in a copy-on-write of the caller's string, and the narrowing is
-  the one pass over the text there is.
+{ The number in S: the ends trimmed, the decimal separator (the first one) as its point.  Nothing is allocated on the
+  way - the trim is a pair of bounds.  The separator is not whitespace, whatever it is otherwise, so the trim stops there.
 
-  False is the answer the separator rules gave before any conversion was
-  attempted: a thousand separator in the text, or a point where the locale
-  separator is not a point.  The caller then leaves the value alone, as it did
-  before.  Text that cannot go into the buffer at all - a character outside
-  ASCII, or more characters than a ShortString holds - comes back as an empty
-  buffer, and so does text that is nothing but whitespace: the conversion
-  refuses those and zeroes the value, which is what it did with them before. }
-Function FloatTextToBuffer(Const S: String; Const FormatSettings: TFormatSettings;
-  Out Buf: ShortString): Boolean;
+  False: a thousand separator in the text or a point where the locale separator is not a point, and Value is left alone;
+  or what is left is no number, and Value is 0.  A Double or a Single is the one nearest to the text
+  (System.Internal.FloatText, not Val). }
+Function InternalTextToFloat(Const S: String; Out Value; ValueType: TFloatValue;
+  Const FormatSettings: TFormatSettings): Boolean;
 
 Var
-  I,L,Lo,Hi,N,P : Integer;
-  C,DS,TS : Char;
-  Src : PChar;
+  L,Lo,Hi,P,E : Integer;
+  DS,TS,Point : Char;
+  Buf : ShortString;
+  I : Integer;
 
 Begin
+  L:=Length(S);
+  if L=0 then
+    exit(false);
   DS:=FormatSettings.DecimalSeparator;
   TS:=FormatSettings.ThousandSeparator;
-  L:=Length(S);
   //ThousandSeparator not allowed as by Delphi specs
   if TS<>DS then
     if Pos(TS,S)<>0 then
@@ -10025,91 +10027,54 @@ Begin
     begin
       if Pos('.',S)<>0 then
         exit(False);
-      P:=Pos(DS,S);   { the first one, as before, and only that one }
+      P:=Pos(DS,S);
     end;
-  { the same ends Trim() would have cut.  The character that becomes the point
-    is not whitespace any more, whatever it was before, so the trim stops
-    there - which is what trimming after the replacement did. }
   Lo:=1;
   while (Lo<=L) and (Lo<>P) and (S[Lo]<=' ') do
     Inc(Lo);
   Hi:=L;
   while (Hi>=Lo) and (Hi<>P) and (S[Hi]<=' ') do
     Dec(Hi);
-  N:=Hi-Lo+1;
-  if N>High(Buf) then
-    N:=0;
-  Buf[0]:=AnsiChar(0);
-  Result:=True;
-  if N<=0 then
-    exit;
-  Src:=PChar(Pointer(S))+(Lo-1);
-  for I:=0 to N-1 do
-    begin
-      C:=Src[I];
-      if Ord(C)>$7f then
-        exit;   { val_real knows ASCII only, and the empty buffer says so }
-      Buf[I+1]:=AnsiChar(Ord(C));
-    end;
+  L:=Hi-Lo+1;
   if P>0 then
-    Buf[P-Lo+1]:='.';
-  Buf[0]:=AnsiChar(N);
-End;
+    Point:=DS
+  else
+    Point:='.';
 
-Function InternalTextToFloat(Const S: String; Out Value; ValueType: TFloatValue;
-  Const FormatSettings: TFormatSettings): Boolean;
-
-Var
-  E : Integer;
-  Buf : ShortString;
-
-Begin
-  if S = '' then
-    exit(false);
-  if not FloatTextToBuffer(S,FormatSettings,Buf) then
-    exit(false);
-  try
-    case ValueType of
-      fvCurrency:
-        Val(Buf,Currency(Value),E);
-      fvExtended:
-        Val(Buf,Extended(Value),E);
-      fvDouble:
-        Val(Buf,Double(Value),E);
-      fvSingle:
-        Val(Buf,Single(Value),E);
-      fvComp:
-        Val(Buf,Comp(Value),E);
-      fvReal:
-        Val(Buf,Real(Value),E);
-    end;
-  { on x87, a floating point exception may be pending in case of an invalid
-    input value -> trigger it now }
-  except
-    E:=1;
+  case ValueType of
+    fvDouble,fvExtended,fvReal:
+      Result:=TextToDouble(PChar(Pointer(S))+(Lo-1),L,Point,0,Double(Value));
+    fvSingle:
+      Result:=TextToSingle(PChar(Pointer(S))+(Lo-1),L,Point,0,Single(Value));
+  else
+    { a whole number of ten thousandths (Currency) or of ones (Comp): Val }
+    if L>High(Buf) then
+      L:=0;
+    for I:=1 to L do
+      begin
+        if Ord(S[Lo+I-1])>$7f then
+          begin
+            L:=0;
+            break;
+          end;
+        Buf[I]:=AnsiChar(Ord(S[Lo+I-1]));
+      end;
+    if (P>0) and (L>0) then
+      Buf[P-Lo+1]:='.';
+    Buf[0]:=AnsiChar(L);
+    if ValueType=fvCurrency then
+      Val(Buf,Currency(Value),E)
+    else
+      Val(Buf,Comp(Value),E);
+    Result:=(E=0);
   end;
-  Result:=(E=0);
 End;
 
 Function InternalTextToFloat(Const S: String; Out Value: Extended;
   Const FormatSettings: TFormatSettings): Boolean;
 
-Var
-  E : Integer;
-  Buf : ShortString;
 Begin
-  if S = '' then
-    exit(false);
-  if not FloatTextToBuffer(S,FormatSettings,Buf) then
-    exit(false);
-  try
-    Val(Buf,Value,E);
-  { on x87, a floating point exception may be pending in case of an invalid
-    input value -> trigger it now }
-  except
-    E:=1;
-  end;
-  Result:=(E=0);
+  Result:=InternalTextToFloat(S,Value,fvExtended,FormatSettings);
 End;
 
 {$IF SIZEOF(CHAR)=2}
@@ -10122,51 +10087,8 @@ end;
 
 Function TextToFloat(Buffer: PAnsiChar; Out Value; ValueType: TFloatValue; Const FormatSettings: TFormatSettings): Boolean;
 
-Var
-  E,P : Integer;
-  S : AnsiString;
-
 Begin
-  S:=StrPas(Buffer);
-  //ThousandSeparator not allowed as by Delphi specs
-  if (FormatSettings.ThousandSeparator <> FormatSettings.DecimalSeparator) and
-     (Pos(FormatSettings.ThousandSeparator, S) <> 0) then
-    begin
-      Result := False;
-      Exit;
-    end;
-  if (FormatSettings.DecimalSeparator <> '.') and
-     (Pos('.', S) <>0) then
-    begin
-      Result := False;
-      Exit;
-    end;
-
-  P:=Pos(FormatSettings.DecimalSeparator,S);
-  If (P<>0) Then
-    S[P] := '.';
-  s:=Trim(s);
-  try
-    case ValueType of
-      fvCurrency:
-        Val(S,Currency(Value),E);
-      fvExtended:
-        Val(S,Extended(Value),E);
-      fvDouble:
-        Val(S,Double(Value),E);
-      fvSingle:
-        Val(S,Single(Value),E);
-      fvComp:
-        Val(S,Comp(Value),E);
-      fvReal:
-        Val(S,Real(Value),E);
-    end;
-  { on x87, a floating point exception may be pending in case of an invalid
-    input value -> trigger it now }
-  except
-    E:=1;
-  end;
-  Result:=(E=0);
+  Result:=InternalTextToFloat(String(StrPas(Buffer)),Value,ValueType,FormatSettings);
 End;
 {$ENDIF}
 
@@ -10299,6 +10221,18 @@ Var
 {$else}
     Result:=Source;
 {$endif}
+  end;
+
+  { the number with Digits places after the point }
+  procedure SetFixedResult;
+  begin
+    if ValueType=fvCurrency then
+      Str(Currency(Aligned(Value)):0:Digits, Result)
+    else
+      begin
+      FixedText(Extended(Aligned(Value)),ValueType=fvSingle,Digits,GeneralText);
+      SetAsciiResult(GeneralText);
+      end;
   end;
 
   procedure SetGeneralResult(const Source: ShortString);
@@ -10488,9 +10422,16 @@ Var
 
 Begin
   DS:=FormatSettings.DecimalSeparator;
-  { more digits than the default only where they are asked for, and only of
-    a Double: a Single and a Currency keep the limit they had }
-  if ValueType in [fvSingle, fvCurrency] then
+  { Nan and the infinities are the same text in every format }
+  if (ValueType<>fvCurrency) and
+     (PQWord(@Value)^ and $7FF0000000000000=$7FF0000000000000) then
+    begin
+    FixedText(Extended(Aligned(Value)),False,0,GeneralText);
+    SetAsciiResult(GeneralText);
+    exit;
+    end;
+  { more digits than the default only where they are asked for, and not of a Currency, which keeps the limit it had }
+  if ValueType=fvCurrency then
     PrecisionLimit := maxdigits
   else
     PrecisionLimit := maxdoubledigits;
@@ -10509,16 +10450,10 @@ Begin
                 Precision := PrecisionLimit;
         end;
         { First convert to scientific format, with correct precision }
-        case ValueType of
-          fvDouble:
-            Str(Double(Extended(Aligned(Value))):precision+7, GeneralText);
-          fvSingle:
-            Str(Single(Extended(Aligned(Value))):precision+6, GeneralText);
-          fvCurrency:
-            Str(Currency(Aligned(Value)):precision+6, GeneralText);
-          else
-            Str(Extended(Aligned(Value)):precision+8, GeneralText);
-        end;
+        if ValueType=fvCurrency then
+          Str(Currency(Aligned(Value)):precision+6, GeneralText)
+        else
+          ExponentText(Extended(Aligned(Value)),ValueType=fvSingle,Precision,GeneralText);
         SetGeneralResult(GeneralText);
       End;
 
@@ -10529,16 +10464,13 @@ Begin
           Precision := maxdigits
         Else If Precision > PrecisionLimit Then
           Precision := PrecisionLimit;
-        case ValueType of
-          fvDouble:
-            Str(Double(Extended(Aligned(Value))):Precision+7, Result);
-          fvSingle:
-            Str(Single(Extended(Aligned(Value))):Precision+6, Result);
-          fvCurrency:
-            Str(Currency(Aligned(Value)):Precision+6, Result);
-          else
-            Str(Extended(Aligned(Value)):Precision+8, Result);
-        end;
+        if ValueType=fvCurrency then
+          Str(Currency(Aligned(Value)):Precision+6, Result)
+        else
+          begin
+          ExponentText(Extended(Aligned(Value)),ValueType=fvSingle,Precision,GeneralText);
+          SetAsciiResult(GeneralText);
+          end;
         { Delete leading spaces with a single move. }
         P:=1;
         Q:=Length(Result);
@@ -10582,16 +10514,7 @@ Begin
       Begin
         If Digits = -1 Then Digits := 2
         Else If Digits > 18 Then Digits := 18;
-        case ValueType of
-          fvDouble:
-            Str(Double(Extended(Aligned(Value))):0:Digits, Result);
-          fvSingle:
-            Str(Single(Extended(Aligned(Value))):0:Digits, Result);
-          fvCurrency:
-            Str(Currency(Aligned(Value)):0:Digits, Result);
-          else
-            Str(Extended(Aligned(Value)):0:Digits, Result);
-        end;
+        SetFixedResult;
         If Result[1] = ' ' Then
           System.Delete(Result, 1, 1);
         P := Pos('.', Result);
@@ -10603,16 +10526,7 @@ Begin
       Begin
         If Digits = -1 Then Digits := 2
         Else If Digits > PrecisionLimit Then Digits := PrecisionLimit;
-        case ValueType of
-          fvDouble:
-            Str(Double(Extended(Aligned(Value))):0:Digits, Result);
-          fvSingle:
-            Str(Single(Extended(Aligned(Value))):0:Digits, Result);
-          fvCurrency:
-            Str(Currency(Aligned(Value)):0:Digits, Result);
-          else
-            Str(Extended(Aligned(Value)):0:Digits, Result);
-        end;
+        SetFixedResult;
         If Result[1] = ' ' Then System.Delete(Result, 1, 1);
         P := Pos('.', Result);
         If P <> 0 Then
@@ -10633,16 +10547,7 @@ Begin
       Begin
         If Digits = -1 Then Digits := FormatSettings.CurrencyDecimals
         Else If Digits > 18 Then Digits := 18;
-        case ValueType of
-          fvDouble:
-            Str(Double(Extended(Aligned(Value))):0:Digits, Result);
-          fvSingle:
-            Str(Single(Extended(Aligned(Value))):0:Digits, Result);
-          fvCurrency:
-            Str(Currency(Aligned(Value)):0:Digits, Result);
-          else
-            Str(Extended(Aligned(Value)):0:Digits, Result);
-        end;
+        SetFixedResult;
         Negative:=Result[1] = '-';
         if Negative then
           System.Delete(Result, 1, 1);
@@ -10656,7 +10561,7 @@ Begin
           Dec(P, 3);
         End;
 
-        if (length(Result) > 1) and Negative then
+        if Negative then
           Negative := not RemoveLeadingNegativeSign(Result);
 
         If Not Negative Then
@@ -11242,58 +11147,52 @@ var
   InfNan: string[3];
   N, L, Start, C, ExpIdx, ExponentSign: Integer;
   GotNonZeroBeforeDot, BeforeDot : boolean;
-{$ifndef FPC_HAS_TYPE_EXTENDED}
-  FloatDigits: TSysFloatDigits;
-  DigitCount, Exponent10, FloatClass: Integer;
-  IsNegative: Boolean;
-{$endif FPC_HAS_TYPE_EXTENDED}
+  Power: Integer;
+  Number: Double;
+  Shown: QWord;
 
 begin
-{$ifndef FPC_HAS_TYPE_EXTENDED}
-  if ValueType in [fvExtended, fvDouble, fvReal] then
+  if not (ValueType in [fvCurrency, fvComp]) then
     begin
-      { The digit sequence comes straight from the Grisu core: the same
-        digits Str would print, without rendering and re-parsing text.
-        This direct path is used where Extended aliases Double.  A target
-        with a distinct 80-bit Extended keeps the correctly typed text path
-        below: its native core has a different rounding boundary, and it
-        cannot accept Double storage without reinterpreting adjacent bytes.
-        fvSingle stays on the text path below: its historical contract is
-        the 10-digit Str form rounded once more by the tail here, which a
-        direct 9-digit conversion would change. }
-      SysFloatDigits(Extended(Value), 17, FloatDigits, DigitCount,
-        Exponent10, IsNegative, FloatClass);
-      Result.Negative := IsNegative;
-      If FloatClass <> 0 then
+      { a Double or a Single: what is shown of it is ruled in System.Internal.FloatText, as for FloatToStrF }
+      if ValueType = fvSingle then
+        Number := Single(Value)
+      else
+        Number := Double(Value);
+      Result.Digits[0] := #0;
+      Result.Exponent := 0;
+      Result.Negative := Number < 0;
+      Shown := PQWord(@Number)^ and $7FFFFFFFFFFFFFFF;
+      if Shown >= $7FF0000000000000 then
         begin
-          Result.Digits[0] := #0;
-          If FloatClass = 1 then
+          if Shown = $7FF0000000000000 then
             Result.Exponent := 32767
           else
             begin
-              { Str renders NaN without a sign, keep that contract }
-              Result.Negative := False;
               Result.Exponent := -32768;
+              Result.Negative := False;
             end;
           exit;
         end;
-      Result.Exponent := Exponent10;
-      for N := 0 to DigitCount - 1 do
-        Result.Digits[N] := AnsiChar(FloatDigits[N] + Ord('0'));
-      N := DigitCount;
-      GotNonZeroBeforeDot := DigitCount > 0;
-    end
-  else
-{$endif FPC_HAS_TYPE_EXTENDED}
-    begin
+      Shown := ShownDecimal(Number, ValueType = fvSingle, Precision, Decimals, Power);
+      { nothing, or a value the decimals round away (1E-17 to 6 places): no digits }
+      if Shown = 0 then
+        exit;
+      { without the zeros at the end }
+      while Shown mod 10 = 0 do
+        begin
+          Shown := Shown div 10;
+          Inc(Power);
+        end;
+      Str(Shown, Buffer);
+      N := Length(Buffer);
+      Move(Buffer[1], Result.Digits[0], N);
+      Result.Digits[N] := #0;
+      Result.Exponent := N + Power;
+      exit;
+    end;
+
   case ValueType of
-    fvExtended:
-      Str(Extended(Value):25, Buffer);
-    fvDouble,
-    fvReal:
-      Str(Double(Value):25, Buffer);
-    fvSingle:
-      Str(Single(Value):16, Buffer);
     fvCurrency:
       Str(Currency(Value):25, Buffer);
     fvComp:
@@ -11374,7 +11273,6 @@ begin
     N := N - Start - 1
   else
     N := N - Start - 2;
-    end;
   L := SizeOf(Result.Digits);
   if N<L then
     FillChar(Result.Digits[N], L-N, '0');  //Zero remaining space

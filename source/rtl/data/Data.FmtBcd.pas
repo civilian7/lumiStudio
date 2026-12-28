@@ -834,7 +834,7 @@ INTERFACE
 IMPLEMENTATION
 
   USES
-    classes, System.Decimals {$ifopt r+}, sysconst {$endif};
+    classes, System.Decimals, System.Internal.FloatText {$ifopt r+}, sysconst {$endif};
 
   type
     TFMTBcdFactory = CLASS(TPublishableVarianttype, IVarKeyComparer)
@@ -1887,33 +1887,30 @@ IMPLEMENTATION
 
   function BCDToDouble ( const BCD : tBCD ) : myRealtype;
 
+    { the Double nearest to all the digits }
     var
       bh : tBCD_helper;
-      i : {$ifopt r+} low ( bh.FDig )..high ( bh.LDig ) {$else} Integer {$endif};
-      r,
-      e : myRealtype;
+      Digits : array [ 0..__hi_bh - __lo_bh ] of WideChar;
+      i, Count : Integer;
+      Value : Double;
 
     begin
       unpack_BCD ( BCD, bh );
-      WITH bh do
+      Count := 0;
+      i := bh.FDig;
+      if i > 1 then
+        i := 1;
+      while i <= bh.LDig do
         begin
-          r := 0;
-          e := 1;
-          for i := 0 DOWNTO FDig do
-            begin
-              r := r + Singles[i] * e;
-              e := e * 10;
-             end;
-          e := 1;
-          for i := 1 TO LDig do
-            begin
-              e := e / 10;
-              r := r + Singles[i] * e;
-             end;
-          if Neg
-            then BCDToDouble := -r
-            else BCDToDouble := +r;
+          Digits[Count] := WideChar ( Ord ( '0' ) + bh.Singles[i] );
+          Inc ( Count );
+          Inc ( i );
          end;
+      if not TextToDouble ( @Digits[0], Count, '.', -bh.LDig, Value ) then
+        Value := 0;
+      if bh.Neg then
+        Value := -Value;
+      Result := Value;
      end;
 
   function BCDToInteger ( const BCD : tBCD;

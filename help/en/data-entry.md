@@ -627,10 +627,30 @@ Text := Total.Format('"USD" #,##0.00');          // USD 12,345,678,901,234,567,8
 Text := Total.Format('#,##0.00;(#,##0.00);-');   // above zero;below;zero
 ```
 
-- Halves go away from zero: 1.005 with `0.00` is 1.01. `FormatFloat` takes a `Double` and writes 1.00.
+- Halves go away from zero: 1.005 with `0.00` is 1.01, with `FormatFloat` and its `Double` too.
 - The section is that of the number before it is rounded: -0.004 with `0.00;(0.00)` is (0.00).
 - Without a section for it a negative number that rounds to nothing has no sign: -0.004 is 0.00, with `FormatFloat` too.
 - An empty section is as none, and the first is used. An empty format writes every digit and never an exponent.
+
+### How a floating point number is rounded for display
+
+A `Double` or a `Single` written with a given number of digits is rounded as the number you see, a half away from zero.
+`FloatToStrF`, `Format`, `FormatFloat`, `ToString(ffFixed, ...)` and the `DisplayFormat` of a floating point field all do the same.
+
+| Value | With two decimals | Delphi |
+|---|---|---|
+| 1.005 | 1.01 | 1.00 |
+| -1.005 | -1.01 | -1.00 |
+| 50.894999999999996 | 50.89 | 50.89 |
+
+Delphi rounds the binary value that is stored: 1.005 is kept as 1.00499999999999989... and becomes 1.00.
+
+- With 15 digits or more the digits are those of the stored value: `Format('%.17g', [0.1])` is 0.10000000000000001. After 17 digits
+  come zeros.
+- A `Single` given to `Format` or `FormatFloat` becomes a `Double` first: 1.005 is 1.00499999523... then, and is shown as 1.00.
+  `FloatToStrF` and `ToString` take the `Single` itself and write 1.01.
+- Only the text is rounded. The value stays, and `Round`, `RoundTo` and `SimpleRoundTo` give what they gave before. Calculate amounts
+  with a decimal type.
 
 ### Totals and formats in a grid
 

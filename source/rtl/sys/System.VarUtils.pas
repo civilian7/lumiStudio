@@ -27,6 +27,7 @@ Interface
 
 uses
   sysutils,
+  System.Internal.FloatText,
 {$ifdef USE_WINDOWS_OLE_FUNCTIONS}
   Types;
 {$else}
@@ -581,54 +582,41 @@ begin
   SetLength(s, Pred(j));
 end;
 
+{ the number in s without the thousand separators, the nearest there is (not Val's) }
+function ReadFloatStr(s: UnicodeString; out Value: Double): Boolean; overload;
+begin
+  s := StringReplace(s, DefaultFormatSettings.ThousandSeparator, '', [rfReplaceAll]);
+  if DefaultFormatSettings.DecimalSeparator <> '.' then
+    s := StringReplace(s, DefaultFormatSettings.DecimalSeparator, '.', [rfReplaceAll]);
+  Result := TextToDouble(PWideChar(s), Length(s), '.', 0, Value);
+end;
+
+function ReadFloatStr(s: UnicodeString; out Value: Single): Boolean; overload;
+begin
+  s := StringReplace(s, DefaultFormatSettings.ThousandSeparator, '', [rfReplaceAll]);
+  if DefaultFormatSettings.DecimalSeparator <> '.' then
+    s := StringReplace(s, DefaultFormatSettings.DecimalSeparator, '.', [rfReplaceAll]);
+  Result := TextToSingle(PWideChar(s), Length(s), '.', 0, Value);
+end;
+
 {--- Single ---}
 
 
 Function WStrToSingle(p: Pointer) : Single;
-var
-  s     : ShortString;
-  Error : Word;
 begin
-  if Length(WideString(p)) > 255 then
-    VariantTypeMismatch(varOleStr, varSingle);
-
-  s := WideString(p);
-  PrepareFloatStr(s);
-
-  Val(s, Result, Error);
-  if Error <> 0 then
+  if not ReadFloatStr(WideString(p), Result) then
     VariantTypeMismatch(varOleStr, varSingle);
 end;
 
 Function LStrToSingle(p: Pointer) : Single;
-var
-  s     : ShortString;
-  Error : Word;
 begin
-  if Length(AnsiString(p)) > 255 then
-    VariantTypeMismatch(varString, varSingle);
-
-  s := AnsiString(p);
-  PrepareFloatStr(s);
-
-  Val(s, Result, Error);
-  if Error <> 0 then
+  if not ReadFloatStr(AnsiString(p), Result) then
     VariantTypeMismatch(varString, varSingle);
 end;
 
 Function UStrToSingle(p: Pointer) : Single;
-var
-  s     : ShortString;
-  Error : Word;
 begin
-  if Length(UnicodeString(p)) > 255 then
-    VariantTypeMismatch(varUString, varSingle);
-
-  s := UnicodeString(p);
-  PrepareFloatStr(s);
-
-  Val(s, Result, Error);
-  if Error <> 0 then
+  if not ReadFloatStr(UnicodeString(p), Result) then
     VariantTypeMismatch(varUString, varSingle);
 end;
 
@@ -697,50 +685,20 @@ end;
 {--- Double ---}
 
 Function WStrToDouble(p: Pointer) : Double;
-var
-  s     : ShortString;
-  Error : Word;
 begin
-  if Length(WideString(p)) > 255 then
-    VariantTypeMismatch(varOleStr, varDouble);
-
-  s := WideString(p);
-  PrepareFloatStr(s);
-
-  Val(s, Result, Error);
-  if Error <> 0 then
+  if not ReadFloatStr(WideString(p), Result) then
     VariantTypeMismatch(varOleStr, varDouble);
 end;
 
 Function LStrToDouble(p: Pointer) : Double;
-var
-  s     : ShortString;
-  Error : Word;
 begin
-  if Length(AnsiString(p)) > 255 then
-    VariantTypeMismatch(varString, varDouble);
-
-  s := AnsiString(p);
-  PrepareFloatStr(s);
-
-  Val(s, Result, Error);
-  if Error <> 0 then
+  if not ReadFloatStr(AnsiString(p), Result) then
     VariantTypeMismatch(varString, varDouble);
 end;
 
 Function UStrToDouble(p: Pointer) : Double;
-var
-  s     : ShortString;
-  Error : Word;
 begin
-  if Length(UnicodeString(p)) > 255 then
-    VariantTypeMismatch(varUString, varDouble);
-
-  s := UnicodeString(p);
-  PrepareFloatStr(s);
-
-  Val(s, Result, Error);
-  if Error <> 0 then
+  if not ReadFloatStr(UnicodeString(p), Result) then
     VariantTypeMismatch(varUString, varDouble);
 end;
 

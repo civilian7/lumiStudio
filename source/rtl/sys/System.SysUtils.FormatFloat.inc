@@ -4,7 +4,7 @@ Type
   TPosArray = Array[0..3] of Integer;
 
 const
-  MaxPrecision = 18;  // Extended precision
+  MaxPrecision = 9999;  // the places after the point decide
 
 var
   // Input in usable format
@@ -261,7 +261,7 @@ var
   Function ValueOutSideScope : Boolean;
   begin
     With FV do
-     Result:=((Exponent >= 18) and (not IsScientific)) or (Exponent = $7FF) or (Exponent = $800)
+     Result:=((Exponent >= 18) and (not IsScientific)) or (Exponent = 32767) or (Exponent = -32768)
   end;
 
   Procedure CalcRunVars;

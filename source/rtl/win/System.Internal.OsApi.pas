@@ -78,16 +78,6 @@ function OsMessageFontName: UnicodeString;
 /// False when it has none.
 function OsFileVersion(const APath: UnicodeString; out AMajor, AMinor, ARelease, ABuild: Word): Boolean;
 
-{ ---- the C library's number conversions (correctly rounded, unlike the RTL's 64-bit TextToFloat) ---- }
-
-/// The number of the decimal text AText (C syntax, '.' as the point, whatever the C locale is). False when the
-/// system's C library has no such conversion; the caller falls back to its own.
-function OsTextToDouble(AText: PAnsiChar; out AValue: Double): Boolean;
-/// AValue's ADigits significant digits, correctly rounded, into ADigits (ASize bytes, nul-terminated); ADecimal the
-/// position of the point, ANegative its sign. False when the system's C library has no such conversion.
-function OsDoubleDigits(AValue: Double; ADigitCount: Integer; ADigits: PAnsiChar; ASize: Integer;
-  out ADecimal: Integer; out ANegative: Boolean): Boolean;
-
 { ---- time zones ---- }
 
 /// The local zone's time of the UTC time AUtc, by the rules of that year. False when the system has no local zone
@@ -358,84 +348,6 @@ begin
     ARelease := Info^.dwFileVersionLS shr 16;
     ABuild := Info^.dwFileVersionLS and $FFFF;
   end;
-end;
-
-{ ---- the C library's number conversions ---- }
-
-type
-  TStrToDL = function(AText: PAnsiChar; AEnd: PPAnsiChar; ALocale: Pointer): Double; cdecl;
-  TCreateLocale = function(ACategory: Integer; ALocale: PAnsiChar): Pointer; cdecl;
-  TEcvtS = function(ABuffer: PAnsiChar; ASize: NativeUInt; AValue: Double; ACount: Integer;
-    var ADecimal: Integer; var ASign: Integer): Integer; cdecl;
-
-var
-  { 0 not looked for yet, 1 there, 2 not there. Threads arriving together look up the same values (one locale may
-    be left over); the state is written last }
-  GStrToDState: Integer = 0;
-  GStrToDL: TStrToDL = nil;
-  GCLocale: Pointer = nil;
-  GEcvtSState: Integer = 0;
-  GEcvtS: TEcvtS = nil;
-
-function OsTextToDouble(AText: PAnsiChar; out AValue: Double): Boolean;
-var
-  Module: HMODULE;
-  State: Integer;
-  StrToDL: TStrToDL;
-  CreateLocale: TCreateLocale;
-begin
-  if GStrToDState = 0 then
-  begin
-    { UCRT's strtod rounds correctly; it is there from Windows 10. strtod follows the current C locale, whose point
-      is ',' once some DLL calls setlocale(LC_ALL, ""): _strtod_l with a "C" locale made for it }
-    State := 2;
-    Module := LoadLibraryW('ucrtbase.dll');
-    if Module <> 0 then
-    begin
-      StrToDL := TStrToDL(GetProcAddress(Module, '_strtod_l'));
-      CreateLocale := TCreateLocale(GetProcAddress(Module, '_create_locale'));
-      if Assigned(StrToDL) and Assigned(CreateLocale) then
-      begin
-        GCLocale := CreateLocale(0 { LC_ALL }, 'C');
-        if GCLocale <> nil then
-        begin
-          GStrToDL := StrToDL;
-          State := 1;
-        end;
-      end;
-    end;
-    GStrToDState := State;
-  end;
-  Result := GStrToDState = 1;
-  if Result then
-    AValue := GStrToDL(AText, nil, GCLocale)
-  else
-    AValue := 0;
-end;
-
-function OsDoubleDigits(AValue: Double; ADigitCount: Integer; ADigits: PAnsiChar; ASize: Integer;
-  out ADecimal: Integer; out ANegative: Boolean): Boolean;
-var
-  Module: HMODULE;
-  Sign: Integer;
-begin
-  ADecimal := 0;
-  ANegative := False;
-  if GEcvtSState = 0 then
-  begin
-    Module := LoadLibraryW('ucrtbase.dll');
-    if Module <> 0 then
-      GEcvtS := TEcvtS(GetProcAddress(Module, '_ecvt_s'));
-    if Assigned(GEcvtS) then
-      GEcvtSState := 1
-    else
-      GEcvtSState := 2;
-  end;
-  if GEcvtSState <> 1 then
-    Exit(False);
-  Sign := 0;
-  Result := GEcvtS(ADigits, NativeUInt(ASize), AValue, ADigitCount, ADecimal, Sign) = 0;
-  ANegative := Sign <> 0;
 end;
 
 { ---- time zones ---- }

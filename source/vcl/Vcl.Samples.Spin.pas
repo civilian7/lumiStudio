@@ -321,8 +321,8 @@ function TSpinEdit.FormatValue: string;
 begin
   if FDecimalPlaces <= 0 then
   begin
-    { 주의: Round 는 Int64 를 넘는 수에서 실패한다 }
-    Result := if Abs(FValue) < 1E15 then IntToStr(Round(FValue)) else TDecimal.FromDouble(FValue).Round.ToString;
+    { 주의: FloatToStrF 는 1E15 부터 지수로 적는다 }
+    Result := if Abs(FValue) < 1E15 then FloatToStrF(FValue, ffFixed, 15, 0) else TDecimal.FromDouble(FValue).Round.ToString;
   end
   else
   begin
@@ -653,6 +653,12 @@ end;
 
 procedure TSpinEdit.FinishInput;
 begin
+  { 치지 않은 칸은 값을 줄여 보인 글을 되읽지 않는다 — 1.005 가 들르기만 해도 1.01 이 된다 }
+  if not FTypedPending and (Text = FormatValue) then
+  begin
+    Exit;
+  end;
+
   { 반올림하거나 옛 값으로 되돌리지 않는다 — 친 글을 두고 까닭을 보인다 }
   if not CheckTyped(False) then
   begin

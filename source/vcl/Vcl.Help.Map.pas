@@ -83,6 +83,7 @@ uses
   System.IOUtils,
   System.Generics.Collections,
   System.Actions,
+  Vcl.ActionList,
   Vcl.ActnList,
   Vcl.Menus,
   System.Json,
@@ -388,15 +389,23 @@ end;
 
 procedure HelpMapAddActions(AArr: TJsonArray; AOwner: TComponent);
 begin
+  var LLists: TArray<TCustomActionList> := nil;
+  { 폼의 명령 — 폼이 소유하지 않는 목록이다 }
+  if Assigned(CommandActionList) and Assigned(CommandActionList(AOwner)) then
+  begin
+    LLists := [CommandActionList(AOwner)];
+  end;
+
   for var I := 0 to AOwner.ComponentCount - 1 do
   begin
-    if not (AOwner.Components[I] is TActionList) then
+    if AOwner.Components[I] is TActionList then
     begin
-      Continue;
+      LLists := LLists + [TCustomActionList(AOwner.Components[I])];
     end;
+  end;
 
-    var LList := TActionList(AOwner.Components[I]);
-
+  for var LList in LLists do
+  begin
     for var J := 0 to LList.ActionCount - 1 do
     begin
       var LAct := LList.Actions[J];

@@ -2659,7 +2659,7 @@ procedure CheckDecimalLoss(const AName: string; const AValue: TDecimal; ALimit: 
 
 implementation
 
-uses DBConsts,SysConst,typinfo,System.Lang;
+uses DBConsts,SysConst,typinfo,System.Lang,System.Internal.FloatText;
 
 { ---------------------------------------------------------------------
     Auxiliary functions
@@ -9074,7 +9074,8 @@ begin
     end;
 
   if Fmt<>'' then
-    AText := FormatFloat(Fmt, f)
+    { FormatFloat has Doubles only: 1.005 is 1.00499999523162842 there }
+    AText := FormatFloat(Fmt, ShownSingle(f))
   else
     AText := FloatToStrF(f, ff, FPrecision, Digits);
 end;
@@ -10924,12 +10925,15 @@ begin
     Exit;
     end;
 
-  if FDisplayFormat <> '' then
+  { a Double as in a TFloatField: a TBCD has 15 digits of it, and would be rounded twice }
+  if VarType(Value) = varDouble then
+    AText := if FDisplayFormat <> '' then FormatFloat(FDisplayFormat, Double(Value))
+      else if FCurrency then FloatToStrF(Double(Value), ffCurrency, FPrecision, FormatSettings.CurrencyDecimals)
+      else FloatToStrF(Double(Value), ffGeneral, FPrecision, 0)
+  else if FDisplayFormat <> '' then
     AText := FormatBCD(FDisplayFormat, VarToBCD(Value))
   else if FCurrency then
     AText := BcdToStrF(VarToBCD(Value), ffCurrency, FPrecision, FormatSettings.CurrencyDecimals)
-  else if VarType(Value) = varDouble then
-    AText := FloatToStrF(Double(Value), ffGeneral, FPrecision, 0)
   else
     AText := BcdToStr(VarToBCD(Value));
 end;
