@@ -3,7 +3,8 @@
 /// </summary>
 /// <remarks>
 ///   <para>위치는 기본 <c>%LOCALAPPDATA%\Lumi\ApiClient\history.jsonl</c>. 줄 하나가 보낸 요청 하나다.</para>
-///   <para>주의: 인증 헤더는 남기지 않는다 — 기록 파일이 곧 토큰 사본이 되지 않게. 본문 미리 보기는 앞 4KB 만.</para>
+///   <para>주의: 인증 헤더는 남기지 않고, 주소·오류·본문 속의 비밀 값은 가린다 — 기록 파일이 곧 토큰 사본이 되지 않게.
+///   본문 미리 보기는 앞 4,096자만.</para>
 /// </remarks>
 unit Net.ApiClient.History;
 
@@ -11,7 +12,9 @@ interface
 
 uses
   System.SysUtils,
+  System.SyncObjs,
   Net.ApiClient.Model,
+  Net.ApiClient.Env,
   Net.ApiClient.Runner;
 
 type
@@ -35,9 +38,12 @@ type
   strict private
     FFileName: string;
     FMaxEntries: Integer;
+    { several requests under way end in their own threads }
+    FLock: TCriticalSection;
   public
     /// <param name="AFileName">비면 기본 위치.</param>
     constructor Create(const AFileName: string = '');
+    destructor Destroy; override;
     /// <summary>한 줄 덧붙인다. 원본 요청은 인증 정보를 지우고 남긴다.</summary>
     procedure Append(const AItem: TApiItem; const AResponse: TApiResponse);
     /// <summary>최근 것부터 <c>ACount</c> 개.</summary>
@@ -66,7 +72,7 @@ uses
   System.Json;
 
 const
-  PREVIEW_BYTES = 4096;
+  PREVIEW_CHARS = 4096;
 
 function ApiItemToJson(const AItem: TApiItem; AStripSecrets: Boolean): string;
 begin
@@ -80,7 +86,7 @@ begin
       var LKeep: TApiKeyValues := nil;
       for var LPair in LCopy.Headers do
       begin
-        if not SameText(LPair.Name, 'Authorization') and not SameText(LPair.Name, 'Cookie') then
+        if not ApiIsSecretHeader(LPair.Name) then
         begin
           LKeep := LKeep + [LPair];
         end;
@@ -103,7 +109,7 @@ end;
 
 function ApiItemFromJson(const AJson: string): TApiItem;
 begin
-  var LColl := TApiCollection.FromJson('{"format":"' + API_FORMAT + '","items":[' + AJson + ']}');
+  var LColl := TApiCollection.FromJson('{"format":"' + API_FORMAT_2 + '","items":[' + AJson + ']}');
   try
     if LColl.Items.Count = 0 then
     begin
@@ -127,48 +133,55 @@ begin
   end;
 
   FMaxEntries := 2000;
+  FLock := TCriticalSection.Create;
+end;
+
+destructor TApiHistory.Destroy;
+begin
+  FLock.Free;
+  inherited;
 end;
 
 procedure TApiHistory.Append(const AItem: TApiItem; const AResponse: TApiResponse);
 begin
+  FLock.Enter;
   var LObj := TJsonObject.Create;
   try
     LObj.S['at'] := DateToISO8601(Now, False);
     LObj.S['method'] := AResponse.Method;
-    // 주의: 풀린 URL 에도 쿼리로 비밀이 들어갈 수 있다 — 그래도 남긴다. 무엇을 보냈는지가 기록의 목적이고,
-    //   파일은 사용자 로컬에만 있다. 헤더의 Authorization 만은 지운다.
-    LObj.S['url'] := AResponse.Url;
+    LObj.S['url'] := ApiMask(AResponse.Url, AResponse.Secrets);
     LObj.I['status'] := AResponse.StatusCode;
     LObj.L['ms'] := AResponse.ElapsedMs;
     if AResponse.Error <> '' then
     begin
-      LObj.S['error'] := AResponse.Error;
+      LObj.S['error'] := ApiMask(AResponse.Error, AResponse.Secrets);
     end;
 
     LObj.S['traceId'] := AResponse.TraceId;
-    LObj.S['request'] := ApiItemToJson(AItem, True);
-    var LLen := Length(AResponse.Body);
-    if LLen > PREVIEW_BYTES then
+    LObj.S['request'] := ApiMask(ApiItemToJson(AItem, True), AResponse.Secrets);
+    if AResponse.IsText then
     begin
-      LLen := PREVIEW_BYTES;
+      { hidden before it is cut: half a secret at the edge would not be found }
+      LObj.S['body'] := Copy(ApiMask(Copy(AResponse.BodyText, 1, PREVIEW_CHARS * 2), AResponse.Secrets), 1,
+        PREVIEW_CHARS);
     end;
 
-    LObj.S['body'] := TEncoding.UTF8.GetString(AResponse.Body, 0, LLen);
     ForceDirectories(ExtractFilePath(FFileName));
     TFile.AppendAllText(FFileName, LObj.ToJSON(True) + #10, TUTF8Encoding.Create(False));
+
+    // 가끔 정리 — 덧붙일 때마다 파일 전체를 읽지 않도록 1/50 확률로만.
+    if Random(50) = 0 then
+    begin
+      var LLines := TFile.ReadAllLines(FFileName, TEncoding.UTF8);
+      if Length(LLines) > FMaxEntries then
+      begin
+        TFile.WriteAllLines(FFileName, Copy(LLines, Length(LLines) - FMaxEntries, FMaxEntries),
+          TUTF8Encoding.Create(False));
+      end;
+    end;
   finally
     LObj.Free;
-  end;
-
-  // 가끔 정리 — 덧붙일 때마다 파일 전체를 읽지 않도록 1/50 확률로만.
-  if Random(50) = 0 then
-  begin
-    var LLines := TFile.ReadAllLines(FFileName, TEncoding.UTF8);
-    if Length(LLines) > FMaxEntries then
-    begin
-      TFile.WriteAllLines(FFileName, Copy(LLines, Length(LLines) - FMaxEntries, FMaxEntries),
-        TUTF8Encoding.Create(False));
-    end;
+    FLock.Leave;
   end;
 end;
 

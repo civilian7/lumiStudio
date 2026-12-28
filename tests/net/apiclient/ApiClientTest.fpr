@@ -9,7 +9,9 @@ program ApiClientTest;
 uses
   LumiTests,
   ApiClientOfflineTests,
-  ApiClientRunnerTests;
+  ApiClientFormatTests,
+  ApiClientRunnerTests,
+  ApiClientSendTests;
 {$ENDREGION}
 
 begin
