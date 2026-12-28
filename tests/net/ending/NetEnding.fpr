@@ -1,0 +1,26 @@
+﻿program NetEnding;
+
+{ A small program that uses the network packages and ends: what is looked at is its exit code, and how long the end takes.
+  ending.py starts it many times.
+
+    NetEnding serve <file for the ports> <seconds>     the server for all others
+    NetEnding <way> <port> <tls port> <milliseconds before the end, for the ways of TaskWays>
+
+  The program writes the time (FILETIME) at which it began to end. Its exit code is 0, 3 when a request failed that must
+  not, 7 for the ways with "halt". }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  { first, to be finalized last }
+  LateOwner,
+  CrashTrace,
+  EndingWays,
+  System.SysUtils;
+{$ENDREGION}
+
+begin
+  StartCrashTrace;
+  RunWay;
+end.

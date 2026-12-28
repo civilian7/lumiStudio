@@ -26,6 +26,9 @@ uses
   System.Math,
   System.SyncObjs,
   Net.Types,
+  {$IFDEF NETFAULTS}
+  Net.Faults,
+  {$ENDIF}
   Net.Lanes,
   Net.Threads,
   Net.Deadlines,
@@ -113,6 +116,8 @@ type
     FHolds: Integer;
     FRefused: Integer;
     FStopping: Boolean;
+    { stopping, and every link has been told: there is nothing left to do for another Stop }
+    FAllTold: Boolean;
     FWhenIdle: Pointer;
     { freed after the threads were stopped: slots still point here }
     FLeftBehind: Boolean;
@@ -134,7 +139,7 @@ type
     function StartOut(const AHost: string; const AAddresses: TArray<TNetAddress>; APort: Word; AProtocol: TNetProtocol;
       AConnectMs: Integer; const ABegun: TLinkEvent; out AError: TNetError): TNetLink;
     function TakeSocket(ASocket: TBackendSocket; AOnPoolFloor: Boolean): TNetError;
-    procedure Recycle(ASlot: Pointer);
+    function Recycle(ASlot: Pointer): Boolean;
   public
     Options: TLinkOptions;
     OnProtocol: TProtocolFactory;
@@ -318,6 +323,11 @@ type
     { read by anyone; changed in the protocol lane when the slot is given back }
     Generation: Int64;
     SendState: Int64;
+    { The connection (its generation) that was asked this last. Once is enough: whoever asks without pause would bring
+      work faster than it is done, and the last notice waits for an empty lane }
+    AbortAskedOf: Int64;
+    CloseAskedOf: Int64;
+    UnreadyAskedOf: Int64;
     SendLimit: Integer;
     { bytes the notice lane holds, and whether reading waits for it }
     NoticeBytes: Integer;
@@ -471,6 +481,23 @@ begin
     DrainWork(ASlot, AOnPoolFloor);
 end;
 
+{ from any thread. An old handle may take the mark from the connection that is there now: then that one is asked twice }
+procedure AskOnce(ASlot: PLinkSlot; var AAskedOf: Int64; AKind: TOpKind; AGeneration: Int64; const AReason: TNetError);
+begin
+  if (AAskedOf = AGeneration) or (ASlot.Generation <> AGeneration) then
+    Exit;
+  { before the mark: with no memory for it, nothing has been asked }
+  var Item: TLinkOp;
+  if AKind = okAbort then
+    Item := AbortOp(AGeneration, AReason)
+  else
+    Item := TLinkOp.Create(AKind, AGeneration);
+  if TInterlocked.Exchange(AAskedOf, AGeneration) = AGeneration then
+    Item.Free
+  else
+    BringWork(ASlot, Item, False);
+end;
+
 { TNamesRequest }
 
 constructor TNamesRequest.Create(ASlot: PLinkSlot; const AHost: string; APort: Word);
@@ -602,6 +629,8 @@ begin
   end;
 end;
 
+{ Whoever waits for the group goes on as soon as this is done, so nothing of this connection may still be in the hands
+  of the thread that does it: DrainWork calls it with every item freed, and nobody else does }
 procedure TryRecycle(ASlot: PLinkSlot);
 begin
   if (ASlot.State <> lsEnded) or not ASlot.NoticesOver or ASlot.ReadPosted or not LinkIdle(ASlot.Link) then
@@ -653,7 +682,16 @@ begin
   ASlot.AddressesTried := 0;
   ASlot.AttemptError := TNetError.None;
   ASlot.ConnectError := TNetError.None;
-  ASlot.Group.Recycle(ASlot);
+  if not ASlot.Group.Recycle(ASlot) then
+  begin
+    { DrainWork comes back here }
+    ASlot.State := lsEnded;
+    ASlot.NoticesOver := True;
+    Exit;
+  end;
+  {$IFDEF NETFAULTS}
+  PauseAfterRecycle;
+  {$ENDIF}
 end;
 
 procedure FreeSends(var AFirst, ALast: TSendOp);
@@ -729,7 +767,6 @@ begin
       Error := TNetError.Make(nfCancelled, 'closed before it was connected');
     Emit(ASlot, TEndNotice.Create(nkConnectFailed, Error));
   end;
-  TryRecycle(ASlot);
 end;
 
 procedure Sooner(var ADue: Int64; ATime: Int64); inline;
@@ -1863,10 +1900,7 @@ procedure HandleEvent(ASlot: PLinkSlot; const AEvent: TBackendEvent);
 begin
   { of a socket this slot had before }
   if LinkLate(ASlot.Link, AEvent) then
-  begin
-    TryRecycle(ASlot);
     Exit;
-  end;
 
   case AEvent.Kind of
     bkReadable:
@@ -1898,7 +1932,6 @@ begin
         PumpRead(ASlot, True);
       end;
   end;
-  TryRecycle(ASlot);
 end;
 
 { an exception in the protocol lane is a fault of the library or a lack of memory: that connection ends }
@@ -1926,7 +1959,11 @@ begin
           okSend:
             TakeSend(ASlot, TSendOp(AItem).Data, TSendOp(AItem).Code);
           okClose:
-            BeginClose(ASlot);
+            { not begun yet: closed all the same, as nobody asks again }
+            if ASlot.State = lsFree then
+              ASlot.Doomed := True
+            else
+              BeginClose(ASlot);
           okFinishSending:
             if (ASlot.State = lsOpen) and ASlot.Announced then
             begin
@@ -1946,10 +1983,7 @@ begin
           okResumeRead:
             PumpRead(ASlot, False);
           okNoticesOver:
-            begin
-              ASlot.NoticesOver := True;
-              TryRecycle(ASlot);
-            end;
+            ASlot.NoticesOver := True;
           okExpired:
             Expired(ASlot);
         end;
@@ -2107,6 +2141,8 @@ begin
         Continue;
     end;
 
+    if ASlot.State = lsEnded then
+      TryRecycle(ASlot);
     var Item := TLinkOp(ASlot.Work.Take);
     if Item = nil then
       Break;
@@ -2254,7 +2290,7 @@ begin
   { shut already is no reason to stop here: that may have been FinishSending }
   Result := (Slot <> nil) and (ShutSends(Slot, FGeneration) or (Slot.Generation = FGeneration));
   if Result then
-    BringWork(Slot, TLinkOp.Create(okClose, FGeneration), False);
+    AskOnce(Slot, Slot.CloseAskedOf, okClose, FGeneration, TNetError.None);
 end;
 
 function TNetLink.Abort: Boolean;
@@ -2262,12 +2298,13 @@ begin
   var Slot := PLinkSlot(FSlot);
   Result := (Slot <> nil) and (Slot.Generation = FGeneration);
   if Result then
-    BringWork(Slot, AbortOp(FGeneration, TNetError.None), False);
+    AskOnce(Slot, Slot.AbortAskedOf, okAbort, FGeneration, TNetError.None);
 end;
 
 procedure TNetLink.AbortUnready;
 begin
-  BringWork(PLinkSlot(FSlot), TLinkOp.Create(okAbortUnready, FGeneration), False);
+  var Slot := PLinkSlot(FSlot);
+  AskOnce(Slot, Slot.UnreadyAskedOf, okAbortUnready, FGeneration, TNetError.None);
 end;
 
 function TNetLink.IsOpen: Boolean;
@@ -2530,12 +2567,16 @@ begin
   end;
 end;
 
-procedure TLinkGroup.Recycle(ASlot: Pointer);
+{ False: something came into its lane meanwhile, and that has to be done first }
+function TLinkGroup.Recycle(ASlot: Pointer): Boolean;
 begin
   var Slot := PLinkSlot(ASlot);
   var Waiting: Pointer := nil;
   Registry.Enter;
   try
+    Result := not Slot.Work.HasItems;
+    if not Result then
+      Exit;
     { from here on every handle of the old connection is out of date. In one step with leaving the list: a Stop that
       found the slot with its new generation would cut the connection that gets it next }
     var Fresh := TInterlocked.Increment(LastGeneration);
@@ -2737,19 +2778,52 @@ end;
 
 procedure TLinkGroup.Stop;
 begin
+  { without the lock: those who call this over and over must not keep it from the links that give their slots back }
+  if FAllTold then
+    Exit;
   Registry.Enter;
   FStopping := True;
   Registry.Leave;
-
-  { nothing is added any more }
-  for var Link in CurrentLinks do
-    Link.Abort;
+  Abort(TNetError.None);
 end;
 
 procedure TLinkGroup.Abort(const AReason: TNetError);
+var
+  Owned: TArray<PLinkSlot>;
 begin
-  for var Link in CurrentLinks do
-    BringWork(PLinkSlot(Link.FSlot), AbortOp(Link.FGeneration, AReason), False);
+  Owned := nil;
+  var OwnedCount := 0;
+  try
+    { Under the lock all of them: a slot is not given back while its lane holds something (Recycle). So whoever waits
+      for the end after this finds none of these items left }
+    Registry.Enter;
+    try
+      SetLength(Owned, FCount);
+      var Slot := PLinkSlot(FFirst);
+      while Slot <> nil do
+      begin
+        if Slot.AbortAskedOf <> Slot.Generation then
+        begin
+          var Item := AbortOp(Slot.Generation, AReason);
+          TInterlocked.Exchange(Slot.AbortAskedOf, Slot.Generation);
+          if Slot.Work.Push(Item) then
+          begin
+            Owned[OwnedCount] := Slot;
+            Inc(OwnedCount);
+          end;
+        end;
+        Slot := Slot.NextSlot;
+      end;
+      { nothing is added any more }
+      FAllTold := FStopping;
+    finally
+      Registry.Leave;
+    end;
+  finally
+    { an owner has to empty his lanes, whatever happened }
+    for var I := 0 to OwnedCount - 1 do
+      DrainWork(Owned[I], False);
+  end;
 end;
 
 procedure TLinkGroup.StopThen(ATarget: Pointer);
@@ -2774,7 +2848,10 @@ begin
   Registry.Enter;
   Result := (FCount = 0) and (FHolds = 0) and not TNetThread.IsClosing;
   if Result then
+  begin
     FStopping := False;
+    FAllTold := False;
+  end;
   Registry.Leave;
 end;
 

@@ -3,9 +3,10 @@
 { The file a body goes to while it comes in, from its making to its end: it is deleted unless somebody has moved it
   away.
 
-  All of it is portable but one call, the making of a file that must not exist yet (NewFileHandle): the RTL has
-  nothing for that. What another system has to give there: created only if new (O_EXCL), not inherited by child
-  processes (O_CLOEXEC), and readable by nobody else (0600).
+  Two calls differ between the systems. Making a file that must not exist yet (NewFileHandle): created only if new,
+  not inherited by child processes, readable by nobody else (on Linux 0600; a file system without permissions, such as
+  a Windows disk under WSL, does not keep them). And the move of MoveTo, which must not take the place of a file: on
+  Linux rename() would, so renameat2 with RENAME_NOREPLACE, or a hard link where that flag is unknown.
 
   The bytes are written by one thread at a time (the notice lane of the connection); moving away and deleting may come
   from two, so these are locked. }
@@ -18,7 +19,8 @@ uses
   System.Classes,
   System.SyncObjs,
   System.IOUtils,
-  Net.Types;
+  Net.Types
+  {$IFNDEF MSWINDOWS}, BaseUnix, syscall{$ENDIF};
 {$ENDREGION}
 
 type
@@ -99,7 +101,59 @@ begin
   Result := (AError = 39) or (AError = 112) or (AError = 1295);
 end;
 {$ELSE}
-{$MESSAGE ERROR 'Net.Http.BodyFiles: making a file that must be new is not written for this system yet'}
+const
+  { the x86-64 values; the rtl units do not declare all of them }
+  OpenCloseOnExec = $80000;
+  Renameat2Call = 316;
+  CurrentFolder = -100;
+  RenameNoReplace = 1;
+
+{ 0600 from the start: at no moment may another user read it }
+function NewFileHandle(const AFileName: string): THandle;
+begin
+  var Name := UTF8Encode(AFileName);
+  var Handle: cint;
+  repeat
+    Handle := fpOpen(PAnsiChar(Name), O_WRONLY or O_CREAT or O_EXCL or OpenCloseOnExec, &600);
+  until (Handle >= 0) or (fpGetErrno <> ESysEINTR);
+  Result := THandle(Handle);
+end;
+
+function IsDiskFull(AError: Integer): Boolean;
+begin
+  Result := (AError = ESysENOSPC) or (AError = ESysEDQUOT);
+end;
+
+{ a rename that never takes the place of a file: rename() would. Where the file system does not know the flag, a
+  hard link says the same, since it fails on a name that is there }
+function RenameToNew(const ASource, ATarget: string): Boolean;
+begin
+  var Source := UTF8Encode(ASource);
+  var Target := UTF8Encode(ATarget);
+  if do_syscall(Renameat2Call, TSysParam(CurrentFolder), TSysParam(PAnsiChar(Source)), TSysParam(CurrentFolder),
+    TSysParam(PAnsiChar(Target)), TSysParam(RenameNoReplace)) = 0 then
+    Exit(True);
+  var Reason := fpGetErrno;
+  if (Reason <> ESysEINVAL) and (Reason <> ESysENOSYS) and (Reason <> ESysEPERM) then
+    Exit(False);
+  Result := fpLink(PAnsiChar(Source), PAnsiChar(Target)) = 0;
+  if Result then
+    fpUnlink(PAnsiChar(Source));
+end;
+
+{ Where bodies go when no folder is named. The temporary folder is everybody's here: one folder for each user, which
+  nobody else can read, and none at all if somebody else made it first }
+function OwnUploadFolder: string;
+var
+  Info: Stat;
+begin
+  Result := TPath.Combine(TPath.GetTempPath, 'lumi-uploads-' + IntToStr(fpGetUid));
+  var Name := UTF8Encode(Result);
+  fpMkdir(PAnsiChar(Name), &700);
+  if (fpLstat(PAnsiChar(Name), Info) <> 0) or not fpS_ISDIR(Info.st_mode) or (Info.st_uid <> fpGetUid)
+    or (Info.st_mode and &077 <> 0) then
+    raise EBodyFile.Create('the upload folder is not ours alone: ' + Result);
+end;
 {$ENDIF}
 
 function BodyFolder(const AGiven, AUsual: string): string;
@@ -108,7 +162,13 @@ begin
     Exit(AGiven);
   Result := AUsual;
   if Result = '' then
+  begin
+    {$IFDEF MSWINDOWS}
     Result := TPath.Combine(TPath.GetTempPath, 'lumi-uploads');
+    {$ELSE}
+    Exit(OwnUploadFolder);
+    {$ENDIF}
+  end;
   ForceDirectories(Result);
 end;
 
@@ -216,7 +276,11 @@ end;
 
 function TBodyFile.Rename(const ATarget: string): Boolean;
 begin
+  {$IFDEF MSWINDOWS}
   Result := RenameFile(FFileName, ATarget);
+  {$ELSE}
+  Result := RenameToNew(FFileName, ATarget);
+  {$ENDIF}
 end;
 
 function TBodyFile.MoveTo(const ATarget: string): Boolean;

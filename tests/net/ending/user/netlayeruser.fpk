@@ -1,0 +1,15 @@
+﻿package netlayeruser;
+
+{ Uses the network packages and is loaded and unloaded by NetUnload. }
+
+{$RUNONLY}
+
+requires
+  rtl,
+  netbase,
+  httpbase;
+
+contains
+  NetUser;
+
+end.

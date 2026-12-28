@@ -113,6 +113,13 @@ procedure ServeFolder(ARouter: THttpRouter; const APrefix, AFolder: string);
 
 implementation
 
+{$IFNDEF MSWINDOWS}
+{$REGION 'uses'}
+uses
+  BaseUnix;
+{$ENDREGION}
+{$ENDIF}
+
 {$IFDEF MSWINDOWS}
 type
   TFileFacts = record
@@ -191,7 +198,79 @@ begin
   f_close(Handle);
 end;
 {$ELSE}
-{$MESSAGE ERROR 'Net.Http.Files: opening a file and its real path are not written for this system yet'}
+type
+  { what the reply needs of a file, in the shape of the Windows side }
+  THandleFacts = record
+    { as a FILETIME: 100 ns since 1601 }
+    Written: Int64;
+    SizeHigh: Cardinal;
+    SizeLow: Cardinal;
+  end;
+
+const
+  NoFile = THandle(-1);
+  { of the x86-64 headers }
+  OpenDirectory = $10000;
+  OpenCloseOnExec = $80000;
+  { seconds from 1601 to 1970 }
+  EpochGap = 11644473600;
+
+function f_close(AHandle: THandle): Boolean;
+begin
+  Result := fpClose(cint(AHandle)) = 0;
+end;
+
+{ the system is asked directly: the rtl's own conversion of names needs a unit that a program may not have }
+function OpenBytes(const AFileName: string; AFlags: cint): THandle;
+begin
+  var Name := UTF8Encode(AFileName);
+  repeat
+    Result := THandle(fpOpen(PAnsiChar(Name), AFlags or OpenCloseOnExec));
+  until (Result <> NoFile) or (fpgeterrno <> ESysEINTR);
+end;
+
+{ an ordinary file. Without O_NONBLOCK a pipe in the folder would hold the thread until somebody writes to it }
+function OpenPlainFile(const AFileName: string; out AFacts: THandleFacts): THandle;
+var
+  Info: Stat;
+begin
+  Result := OpenBytes(AFileName, O_RDONLY or O_NONBLOCK or O_NOCTTY);
+  if Result = NoFile then
+    Exit;
+  if (fpFStat(cint(Result), Info) <> 0) or not fpS_ISREG(Info.st_mode) then
+  begin
+    f_close(Result);
+    Exit(NoFile);
+  end;
+  AFacts.Written := (Int64(Info.st_mtime) + EpochGap) * 10000000 + Int64(Info.st_mtime_nsec) div 100;
+  AFacts.SizeHigh := Cardinal(UInt64(Info.st_size) shr 32);
+  AFacts.SizeLow := Cardinal(Info.st_size);
+end;
+
+{ where a descriptor really is, with every link on the way resolved }
+function RealPath(AHandle: THandle): string;
+var
+  Buffer: array[0..4095] of AnsiChar;
+  Name: AnsiString;
+begin
+  Name := '/proc/self/fd/' + AnsiString(IntToStr(AHandle));
+  var Count := fpReadLink(PAnsiChar(Name), @Buffer[0], SizeOf(Buffer));
+  { a name that fills the buffer may have been cut }
+  if (Count <= 0) or (Count >= SizeOf(Buffer)) then
+    Exit('');
+  var Bytes: UTF8String;
+  SetString(Bytes, PAnsiChar(@Buffer[0]), Count);
+  Result := UTF8ToString(Bytes);
+end;
+
+function RealFolder(const AFolder: string): string;
+begin
+  var Handle := OpenBytes(AFolder, O_RDONLY or OpenDirectory);
+  if Handle = NoFile then
+    Exit('');
+  Result := RealPath(Handle);
+  f_close(Handle);
+end;
 {$ENDIF}
 
 { TMemoryCollector }
@@ -663,7 +742,9 @@ begin
   var Root := RealFolder(AFolder);
   if (Root <> '') and not Root.EndsWith(PathDelim) then
     Root := Root + PathDelim;
-  if (Root = '') or not SameText(Copy(RealPath(Result), 1, Length(Root)), Root) then
+  var Real := Copy(RealPath(Result), 1, Length(Root));
+  { names that differ only in case are one folder on Windows and two on Linux }
+  if (Root = '') or not {$IFDEF MSWINDOWS}SameText(Real, Root){$ELSE}(Real = Root){$ENDIF} then
   begin
     f_close(Result);
     Result := NoFile;
