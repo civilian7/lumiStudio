@@ -41,6 +41,10 @@ The window's driver options now include `sslmode` and `sslca` for MySQL, and `en
 
 Value lists (`TValueListEditor`) are fixed too. Esc while editing a value cancels that value instead of closing the window. Enter opens the chosen row instead of pressing the window's default button, and confirming a value no longer turns over a check on the next row. Moving through combo, spin and check rows with the arrows leaves their values alone.
 
+### The installer adds a desktop shortcut
+
+"Create a desktop shortcut" is now selected from the start. Clear it if you do not want one. An update from 0.4.0 keeps the choice you made then.
+
 ### Delphi's grid and scroll bar events
 
 `TDBGrid` has Delphi's `OnCellClick`, `OnTitleClick` and `OnDrawColumnCell`, with `DefaultDrawColumnCell` and `DefaultDrawing`. `TScrollBar` has `OnScroll`. Handlers written for Delphi work unchanged.
