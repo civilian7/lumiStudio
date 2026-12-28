@@ -166,7 +166,7 @@ begin
     { after the window's icon, over its caption }
     var Start := Bar.ComputedStyle('caption').Padding;
     { the bar shows the program's icon when it has one }
-    if Bar.ShowIcon and (FindResource(HInstance, 'MAINICON', RT_GROUP_ICON) <> 0) then
+    if Bar.ShowIcon and (FindResource(MainInstance, 'MAINICON', RT_GROUP_ICON) <> 0) then
       Start := Start + IconRoom;
     SetBounds(Start, (Bar.Height - Height) / 2, Width, Height);
   end;

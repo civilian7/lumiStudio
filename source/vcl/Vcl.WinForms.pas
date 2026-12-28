@@ -731,12 +731,12 @@ begin
       var WindowClass := Default(TWndClassExW);
       WindowClass.cbSize := SizeOf(WindowClass);
       WindowClass.lpfnWndProc := @FormMessageWindowProc;
-      WindowClass.hInstance := HInstance;
+      WindowClass.hInstance := MainInstance;
       WindowClass.lpszClassName := FormMessageWindowClass;
       RegisterClassExW(WindowClass);
       FormMessageClassRegistered := True;
     end;
-    FMessageWindow := CreateWindowExW(0, FormMessageWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, HInstance, nil);
+    FMessageWindow := CreateWindowExW(0, FormMessageWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, MainInstance, nil);
     SetWindowLongPtrW(FMessageWindow, GWLP_USERDATA, LONG_PTR(Self));
   end;
   Result := FMessageWindow;
@@ -2052,7 +2052,7 @@ begin
   if not Assigned(AppIcon) then
   begin
     AppIcon := TIcon.Create;
-    AppIcon.Handle := LoadIconW(HInstance, 'MAINICON');
+    AppIcon.Handle := LoadIconW(MainInstance, 'MAINICON');
   end;
   Result := AppIcon;
 end;

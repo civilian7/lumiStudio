@@ -1310,10 +1310,10 @@ begin
     TFile.Copy(Chosen, TPath.Combine(AFolder, IconFile), False)
   else if not Kept then
   begin
-    if FindResource(HInstance, 'DEFAULTAPPICON', RT_RCDATA) = 0 then
+    if FindResource(MainInstance, 'DEFAULTAPPICON', RT_RCDATA) = 0 then
       Exit;
 
-    var Resource := autofree TResourceStream.Create(HInstance, 'DEFAULTAPPICON', RT_RCDATA);
+    var Resource := autofree TResourceStream.Create(MainInstance, 'DEFAULTAPPICON', RT_RCDATA);
     Resource.SaveToFile(TPath.Combine(AFolder, IconFile));
   end;
 
@@ -1337,10 +1337,10 @@ begin
     TFile.Copy(Chosen, Target, True)
   else
   begin
-    if FindResource(HInstance, 'DEFAULTAPPCSS', RT_RCDATA) = 0 then
+    if FindResource(MainInstance, 'DEFAULTAPPCSS', RT_RCDATA) = 0 then
       Exit;
 
-    var Resource := autofree TResourceStream.Create(HInstance, 'DEFAULTAPPCSS', RT_RCDATA);
+    var Resource := autofree TResourceStream.Create(MainInstance, 'DEFAULTAPPCSS', RT_RCDATA);
     Resource.SaveToFile(Target);
   end;
 end;

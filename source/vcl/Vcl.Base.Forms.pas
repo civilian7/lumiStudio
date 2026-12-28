@@ -1575,11 +1575,11 @@ begin
     WC.style := CS_DBLCLKS;
     { qualified: inside TForm, WNDPROC would be the method WndProc }
     WC.lpfnWndProc := Win32.UI.WindowsAndMessaging.WNDPROC(@FormWndProc);
-    WC.hInstance := HInstance;
+    WC.hInstance := MainInstance;
     WC.hCursor := LoadCursorW(0, IDC_ARROW);
     { the program's icon (Delphi's MAINICON): the title bar's and the taskbar's; none - Windows' own }
-    WC.hIcon := LoadIconW(HInstance, 'MAINICON');
-    WC.hIconSm := HICON(LoadImageW(HInstance, 'MAINICON', IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+    WC.hIcon := LoadIconW(MainInstance, 'MAINICON');
+    WC.hIconSm := HICON(LoadImageW(MainInstance, 'MAINICON', IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
       GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
     WC.lpszClassName := FormWindowClass;
     if RegisterClassExW(WC) = 0 then
@@ -1602,7 +1602,7 @@ begin
   var WantedHeight := Height;
   FHandle := CreateWindowExW(ExStyle, FormWindowClass, PWideChar(UnicodeString(FCaption)),
     WINDOW_STYLE(Params.Style), Integer(CW_USEDEFAULT), Integer(CW_USEDEFAULT), 100, 100, Params.Owner, 0,
-    HInstance, Pointer(Self));
+    MainInstance, Pointer(Self));
   if FHandle = 0 then
     RaiseLastOSError;
   if (FParentWindow = 0) and (GFirstFormWindow = 0) then
@@ -3296,7 +3296,7 @@ begin
       FIcon := TPicture.Create;
     FIconDpi := Dpi;
     var Pixels := Integer(TitleIconSize * Dpi div 96);
-    var Icon := HICON(LoadImageW(HInstance, 'MAINICON', IMAGE_ICON, Pixels, Pixels, 0));
+    var Icon := HICON(LoadImageW(MainInstance, 'MAINICON', IMAGE_ICON, Pixels, Pixels, 0));
     FIcon.LoadFromIcon(Icon);
     if Icon <> 0 then
       DestroyIcon(Icon);
@@ -3684,10 +3684,10 @@ begin
   FillChar(WindowClass, SizeOf(WindowClass), 0);
   WindowClass.cbSize := SizeOf(WindowClass);
   WindowClass.lpfnWndProc := Win32.UI.WindowsAndMessaging.WNDPROC(@SyncWndProc);
-  WindowClass.hInstance := HInstance;
+  WindowClass.hInstance := MainInstance;
   WindowClass.lpszClassName := SyncWindowClass;
   RegisterClassExW(WindowClass);
-  GSyncWindow := CreateWindowExW(0, SyncWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, HInstance, nil);
+  GSyncWindow := CreateWindowExW(0, SyncWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, MainInstance, nil);
   { ends with the window }
   RegisterPowerSettingNotification(GSyncWindow, GUID_SESSION_DISPLAY_STATUS, 0);
 end;
@@ -3989,7 +3989,7 @@ begin
     GErrorFramesBox := CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, nil,
       WINDOW_STYLE(Cardinal(WS_CHILD) or Cardinal(WS_VISIBLE) or Cardinal(WS_TABSTOP) or LVS_REPORT or
       LVS_SHOWSELALWAYS or LVS_NOSORTHEADER), Margin, Client.Bottom, Client.Right - 2 * Margin, BoxHeight,
-      Host, 0, HInstance, nil);
+      Host, 0, MainInstance, nil);
     SendMessageW(GErrorFramesBox, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_FULLROWSELECT or LVS_EX_DOUBLEBUFFER);
     var Metrics := Default(NONCLIENTMETRICSW);
     Metrics.cbSize := SizeOf(Metrics);
@@ -4798,11 +4798,11 @@ begin
     FillChar(WindowClass, SizeOf(WindowClass), 0);
     WindowClass.cbSize := SizeOf(WindowClass);
     WindowClass.lpfnWndProc := Win32.UI.WindowsAndMessaging.WNDPROC(@InstanceWndProc);
-    WindowClass.hInstance := HInstance;
+    WindowClass.hInstance := MainInstance;
     WindowClass.lpszClassName := InstanceWindowClass;
     RegisterClassExW(WindowClass);
     FInstanceWindow := CreateWindowExW(0, InstanceWindowClass, PWideChar(UnicodeString(AppUserModelID)), 0,
-      0, 0, 0, 0, HWND_MESSAGE, 0, HInstance, nil);
+      0, 0, 0, 0, HWND_MESSAGE, 0, MainInstance, nil);
     Exit(True);
   end;
   Result := False;

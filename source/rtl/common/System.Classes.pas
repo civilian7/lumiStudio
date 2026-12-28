@@ -16294,7 +16294,7 @@ function CreateComponentfromRes(const res : string;Inst : THandle;var Component 
   begin
 
     if Inst=0 then
-      Inst:=HInstance;
+      Inst:={$IFDEF MSWINDOWS}MainInstance{$ELSE}HInstance{$ENDIF};
     ResId:=System.FindResource(Inst, Res, PAnsiChar(RT_RCDATA));
     result:=ResID<>0;
     try
@@ -16440,7 +16440,7 @@ begin
   S:=nil;
   if (Instance=Nil) or (Proc=Nil) then
     Raise EArgumentNilException.Create(SArgumentNil);
-  HInst:=HInstance;
+  HInst:={$IFDEF MSWINDOWS}MainInstance{$ELSE}HInstance{$ENDIF};
   Result:=Instance;
   RootName:=Instance.ClassType.ClassName;
   for Delta in DeltaCandidates do
@@ -22479,14 +22479,14 @@ begin
   Instance:=MakeObjectInstance(Method);
   try
     WindowClass:=Default(WNDCLASSW);
-    WindowClass.hInstance:=HInstance;
+    WindowClass.hInstance:=MainInstance;
     WindowClass.lpfnWndProc:=@DefWindowProcW;
     WindowClass.cbWndExtra:=SizeOf(Pointer);
     WindowClass.lpszClassName:=PWideChar(WindowClassName);
     if (RegisterClassW(WindowClass)=0) and (GetLastError<>ERROR_CLASS_ALREADY_EXISTS) then
       RaiseLastOSError;
     Result:=CreateWindowExW(WS_EX_TOOLWINDOW,WindowClass.lpszClassName,'',WS_POPUP,
-      0,0,0,0,0,0,HInstance,nil);
+      0,0,0,0,0,0,MainInstance,nil);
     if Result=0 then
       RaiseLastOSError;
     SetWindowLongPtrW(Result,0,LONG_PTR(Instance));

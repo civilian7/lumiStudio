@@ -759,14 +759,14 @@ begin
     var WindowClass := Default(TWndClassExW);
     WindowClass.cbSize := SizeOf(WindowClass);
     WindowClass.lpfnWndProc := @SiteWindowProc;
-    WindowClass.hInstance := HInstance;
+    WindowClass.hInstance := MainInstance;
     WindowClass.lpszClassName := SiteWindowClass;
     WindowClass.hCursor := LoadCursor(0, IDC_ARROW);
     RegisterClassExW(WindowClass);
     SiteClassRegistered := True;
   end;
   FSiteWindow := CreateWindowExW(0, SiteWindowClass, nil, WS_CHILD or WS_CLIPCHILDREN or WS_CLIPSIBLINGS or WS_TABSTOP,
-    0, 0, Max(1, Width), Max(1, Height), Parent, 0, HInstance, nil);
+    0, 0, Max(1, Width), Max(1, Height), Parent, 0, MainInstance, nil);
   FLastRect := Rect(-1, -1, -1, -1);
   FLastShown := False;
 end;

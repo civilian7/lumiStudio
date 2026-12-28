@@ -270,7 +270,7 @@ begin
   FWnd := CreateWindowEx(
     WS_EX_LAYERED or WS_EX_TOOLWINDOW or WS_EX_TOPMOST or WS_EX_TRANSPARENT or WS_EX_NOACTIVATE,
     'STATIC', nil, WS_POPUP,
-    0, 0, 1, 1, FOwnerHandle, 0, HInstance, nil);
+    0, 0, 1, 1, FOwnerHandle, 0, MainInstance, nil);
 
   Result := FWnd <> 0;
   if not Result then

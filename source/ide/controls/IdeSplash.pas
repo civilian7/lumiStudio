@@ -153,7 +153,7 @@ procedure TIdeEmblem.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { the icon's image nearest the size (the file has 128 and 256), scaled to it }
   var Side := Min(ClientWidth, ClientHeight);
-  var Icon := LoadImage(HInstance, 'MAINICON', IMAGE_ICON, Side, Side, LR_DEFAULTCOLOR);
+  var Icon := LoadImage(MainInstance, 'MAINICON', IMAGE_ICON, Side, Side, LR_DEFAULTCOLOR);
   if Icon = 0 then
     Exit;
   try
@@ -178,7 +178,7 @@ begin
   var Side := Round(64 * Unit_);
   var Left := (ClientWidth - Side) div 2;
   var Top := Round(24 * Unit_);
-  var Icon := LoadImage(HInstance, 'MAINICON', IMAGE_ICON, Side, Side, LR_DEFAULTCOLOR);
+  var Icon := LoadImage(MainInstance, 'MAINICON', IMAGE_ICON, Side, Side, LR_DEFAULTCOLOR);
   if Icon <> 0 then
     try
       var Picture := ACanvas.CreateBitmapFromHIcon(Icon);
