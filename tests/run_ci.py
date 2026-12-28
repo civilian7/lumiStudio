@@ -53,7 +53,8 @@ def steps(text):
 def step(name):
     """as a runner runs it: in the repository, lumi on the path and nothing of this PC's toolchain"""
     system = os.environ['SystemRoot']
-    environment = {k: v for k, v in os.environ.items() if not k.upper().startswith('LUMI') and k.upper() != 'PATH'}
+    environment = {k: v for k, v in os.environ.items() if k.upper() == 'LUMI_TOOLCHAIN' or
+                   not k.upper().startswith('LUMI') and k.upper() != 'PATH'}
     environment['PATH'] = f'{BIN};{system}\\System32;{system}'
     script = "$ErrorActionPreference = 'stop'\n" + scripts[name] + '\nif ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }\n'
     file = WORK / 'step.ps1'
@@ -100,6 +101,8 @@ text = workflow.read_text('utf-8')
 scripts = steps(text)
 check('Build Shop' in scripts and 'Build Signed' in scripts and 'Test ShopTests' in scripts and 'Package Shop' in scripts,
       'its steps', list(scripts))
+kept = text.partition('- name: Keep the test results')[2].partition('- name:')[0]
+check(text.count('continue-on-error: true') == 1 and 'continue-on-error: true' in kept, 'only the copy of the test results may fail', kept)
 check('Service' not in text and 'Old' not in text and 'Package Signed' not in text, 'nothing of what is left out')
 try:
     import yaml

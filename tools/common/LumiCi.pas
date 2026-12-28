@@ -198,6 +198,8 @@ begin
       '',
       '      - name: Keep the test results',
       '        if: ${{ !cancelled() }}',
+      '        # a copy to look at: not stored (the account''s storage is full), the build goes on',
+      '        continue-on-error: true',
       '        uses: actions/upload-artifact@v7',
       '        with:',
       '          name: test-results',
