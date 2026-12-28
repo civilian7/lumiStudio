@@ -989,7 +989,7 @@ var
 implementation
 
 uses
-  Winapi.Imm, System.Log,
+  Winapi.Imm, System.Lang, System.Log,
   Vcl.Base.Forms, Vcl.Ime;
 
 const

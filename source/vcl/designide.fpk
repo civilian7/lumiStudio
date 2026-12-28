@@ -10,7 +10,9 @@ package designide;
 requires
   rtlwin,
   rtl,
-  vcl;
+  vcl,
+  { the surface a form is designed on publishes what Vcl.Forms' forms do, in its types }
+  vclctrls;
 
 contains
   Vcl.FormFile.Design,

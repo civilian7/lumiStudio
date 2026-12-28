@@ -1024,7 +1024,7 @@ begin
   FSelAnchor := -1;
   FScrollX := 0;
   FCaretOn := True;
-  Font.Size := CEditFontSize;
+  GiveFontSize(CEditFontSize);
   BaseFontSize := Font.Size;   // 조상이 씨앗한 9 를 10 으로 갱신
   FStandalone := True;
   FBorderLine := blsSolid;
@@ -1124,7 +1124,7 @@ begin
 
   if Font.Size <> LPt then
   begin
-    Font.Size := LPt;
+    GiveFontSize(LPt);
     AdoptFontSizeAsDefault;
   end;
 end;

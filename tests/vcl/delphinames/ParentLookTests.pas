@@ -93,7 +93,7 @@ begin
   FForm.Font.Size := 13;
   FForm.Font.Style := [fsBold];
   var Edit := NewEdit(FForm);
-  Chk.IsTrue(Edit.Font.Size <> 13, 'born with its own');
+  Chk.AreEqual(13, Edit.Font.Size, 'not asked for either');
   Edit.ParentFont := True;
   Chk.AreEqual(13, Edit.Font.Size);
   Chk.IsTrue(Edit.Font.Style = [fsBold]);
@@ -135,11 +135,10 @@ begin
   Panel.Parent := FForm;
   var Edit := NewEdit(Panel);
   Edit.ParentFont := True;
-  var Before := Edit.Font.Size;
-  FForm.Font.Size := 16;
-  Chk.AreEqual(Before, Edit.Font.Size, 'the panel has its own');
   Panel.Font.Size := 12;
   Chk.AreEqual(12, Edit.Font.Size);
+  FForm.Font.Size := 16;
+  Chk.AreEqual(12, Edit.Font.Size, 'the panel has its own');
 end;
 
 procedure TParentLookTests.Font_OfItsOwnEndsIt;
@@ -280,7 +279,7 @@ begin
   Chk.IsFalse(Panel.ParentColor, 'the theme''s again');
 end;
 
-{ the controls as they are made: whatever the form's font and color become, theirs stay. A color that was not set reads as
+{ the controls as they are made: whatever the form's color becomes, theirs stay (its font they take: FormFontTests). A color that was not set reads as
   what the control is on, so it is looked at where the control has one of its own }
 procedure TParentLookTests.Untouched_NothingFollows;
   function LookOf(AControl: TControlAccess): string;
@@ -310,9 +309,6 @@ begin
     for var I := 0 to Controls.Count - 1 do
       if TControl(Controls[I]) is TCustomWinControl then
         Before := Before + LookOf(TControlAccess(Controls[I]));
-    FForm.Font.Name := 'Consolas';
-    FForm.Font.Size := 20;
-    FForm.Font.Color := clRed;
     FForm.Color := clYellow;
     for var I := 0 to Controls.Count - 1 do
       if TControl(Controls[I]) is TCustomWinControl then

@@ -65,6 +65,21 @@
     { ParentFont, ParentColor were set to True, not only born so: the parent's is taken, and each time it changes. The
       controls here are born with ParentColor True and the theme's look, which has to stay }
     FFollowsFont: Boolean;
+    { the program set Font (or a part of it): the form's font (FormFontForChildren) is not taken. A form's, a frame's:
+      its children take it }
+    FFontOwn: Boolean;
+    { the library fills Font in: that is not the program's }
+    FGivingFont: Boolean;
+    { the text color the library gave (GiveFontColor) }
+    FGivenFontColor: TColor;
+{$IFNDEF CONTROL_SURFACE_FORM}
+    { Font is the one the form, or a frame, was given; what it was before }
+    FTookFormFont: Boolean;
+    { its constructors are done, and Font was set after them }
+    FIsBuilt: Boolean;
+    FFontSetLater: Boolean;
+    FBornFont: TFont;
+{$ENDIF}
     FFollowsColor: Boolean;
     { Color was set. A form is painted with it; without it the style sheet says what the form is painted with }
     FColorSet: Boolean;
@@ -121,6 +136,10 @@
     procedure FontChanged(Sender: TObject);
     procedure FontColorKept(Sender: TObject);
     procedure SetFont(AValue: TFont);
+{$IFNDEF CONTROL_SURFACE_FORM}
+    procedure TakeFont(AFont: TFont);
+    procedure ForgetBornFont;
+{$ENDIF}
     function GetColor: TColor;
 {$IFNDEF CONTROL_SURFACE_FORM}
     function IsColorSet: Boolean;
@@ -432,6 +451,29 @@
 {$IFDEF CONTROL_SURFACE_FORM}
     function OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean; override;
 {$ENDIF}
+    { the font of the form, or of the frame, that has one of its own, as it comes to a child of this control; nil: neither
+      has. Every child whose own font was not set takes it, ParentFont or not (Delphi's children are born with
+      ParentFont True) }
+    function FormFontForChildren: TPersistent; override;
+{$IFNDEF CONTROL_SURFACE_FORM}
+    { its font starts what the children take, when it was set (a frame's) }
+    function StartsFormFont: Boolean; virtual;
+    { False: a part that has Windows' font, as Delphi's has (caption and menu bars, the status bar) }
+    function FollowsFormFont: Boolean; virtual;
+    { Font came from the parent: nobody set it here }
+    function FontIsTaken: Boolean;
+    { Font.Color is one that was set, here or on the form. ParentFont alone, no form font set: it is the theme's }
+    function FontColorCounts: Boolean;
+    { the font was set here, and a form's font would be taken else: it is saved whole }
+    function KeepsOwnFont: Boolean; override;
+    procedure AfterConstruction; override;
+{$ENDIF}
+    { Font as the library wants it: not as the program's }
+    procedure GiveFont(const AName: string; ASize: Integer);
+    procedure GiveFontSize(ASize: Integer);
+    procedure GiveFontColor(AColor: TColor);
+    { Font was set, and is not what a new one has }
+    function IsFontOwn: Boolean;
     procedure ParentFontChanged; override;
     { the font is another one, before CM_FONTCHANGED tells so: what is measured with it is out of date, also for a
       descendant that answers the message without inherited }
@@ -506,6 +548,7 @@ begin
   FFont := TFont.Create;
   FFont.OnChange := FontChanged;
   FFont.OnColorKept := FontColorKept;
+  FGivenFontColor := clNone;
   FColor := clBtnFace;
   FParentFont := True;
   FParentColor := True;
@@ -728,6 +771,9 @@ begin
   FWindowText := nil;
   FreeAndNil(FFont);
 {$IFNDEF CONTROL_SURFACE_FORM}
+  FreeAndNil(FBornFont);
+{$ENDIF}
+{$IFNDEF CONTROL_SURFACE_FORM}
   FreeAndNil(FConstraints);
 {$ENDIF}
   FreeAndNil(FMargins);
@@ -873,6 +919,21 @@ begin
   begin
     FParentFont := False;
     FFollowsFont := False;
+    if not FGivingFont then
+    begin
+      FFontOwn := True;
+{$IFNDEF CONTROL_SURFACE_FORM}
+      FFontSetLater := FIsBuilt;
+      ForgetBornFont;
+{$ELSE}
+      { the theme's text color stays the theme's: it is not a color the program chose, and is not saved }
+      if IsFontOwn and (FGivenFontColor <> clNone) and (FFont.Color = FGivenFontColor) then
+      begin
+        GiveFontColor(clWindowText);
+        Exit;
+      end;
+{$ENDIF}
+    end;
   end;
   FontApplied;
   Perform(CM_FONTCHANGED, 0, 0);
@@ -883,6 +944,116 @@ end;
 procedure CONTROL_SURFACE_CLASS.FontApplied;
 begin
 end;
+
+procedure CONTROL_SURFACE_CLASS.GiveFontSize(ASize: Integer);
+begin
+  var Before := FGivingFont;
+  FGivingFont := True;
+  try
+    FFont.Size := ASize;
+  finally
+    FGivingFont := Before;
+  end;
+end;
+
+procedure CONTROL_SURFACE_CLASS.GiveFont(const AName: string; ASize: Integer);
+begin
+  var Before := FGivingFont;
+  FGivingFont := True;
+  try
+    FFont.Name := AName;
+    FFont.Size := ASize;
+  finally
+    FGivingFont := Before;
+  end;
+end;
+
+procedure CONTROL_SURFACE_CLASS.GiveFontColor(AColor: TColor);
+begin
+  FGivenFontColor := AColor;
+  var Before := FGivingFont;
+  FGivingFont := True;
+  try
+    FFont.Color := AColor;
+  finally
+    FGivingFont := Before;
+  end;
+end;
+
+{ written over with what a new form has, it is as if it was never set }
+function CONTROL_SURFACE_CLASS.IsFontOwn: Boolean;
+begin
+  Result := FFontOwn and not (SameText(FFont.Name, SLang('system.font')) and (FFont.Size = 9) and (FFont.Style = []) and
+    ((FFont.Color = clWindowText) or (FFont.Color = FGivenFontColor)) and (FFont.Charset = DEFAULT_CHARSET) and
+    (FFont.Pitch = fpDefault) and (FFont.Orientation = 0) and (FFont.Quality = fqDefault));
+end;
+
+{$IFDEF CONTROL_SURFACE_FORM}
+function CONTROL_SURFACE_CLASS.FormFontForChildren: TPersistent;
+begin
+  Result := if IsFontOwn then FFont else nil;
+end;
+{$ELSE}
+function CONTROL_SURFACE_CLASS.FormFontForChildren: TPersistent;
+begin
+  if StartsFormFont then
+    Exit(FFont);
+  Result := if Assigned(Parent) then Parent.FormFontForChildren else nil;
+  if not Assigned(Result) then
+    Exit;
+  if FFontOwn or FTookFormFont then
+    Result := FFont
+  else if not FollowsFormFont then
+    Result := nil;
+end;
+
+function CONTROL_SURFACE_CLASS.StartsFormFont: Boolean;
+begin
+  Result := False;
+end;
+
+function CONTROL_SURFACE_CLASS.FollowsFormFont: Boolean;
+begin
+  Result := True;
+end;
+
+function CONTROL_SURFACE_CLASS.FontIsTaken: Boolean;
+begin
+  Result := FParentFont or FTookFormFont;
+end;
+
+function CONTROL_SURFACE_CLASS.FontColorCounts: Boolean;
+begin
+  Result := not FParentFont or FTookFormFont;
+end;
+
+function CONTROL_SURFACE_CLASS.KeepsOwnFont: Boolean;
+begin
+  Result := FFontOwn and FFontSetLater and Assigned(Parent) and Assigned(Parent.FormFontForChildren);
+end;
+
+procedure CONTROL_SURFACE_CLASS.AfterConstruction;
+begin
+  inherited;
+  FIsBuilt := True;
+end;
+
+procedure CONTROL_SURFACE_CLASS.ForgetBornFont;
+begin
+  FTookFormFont := False;
+  FreeAndNil(FBornFont);
+end;
+
+procedure CONTROL_SURFACE_CLASS.TakeFont(AFont: TFont);
+begin
+  FTakingFont := True;
+  try
+    FFont.Assign(AFont);
+  finally
+    FTakingFont := False;
+  end;
+end;
+{$ENDIF}
 
 procedure CONTROL_SURFACE_CLASS.ColorApplied;
 begin
@@ -1029,6 +1200,11 @@ procedure CONTROL_SURFACE_CLASS.SetParentFont(AValue: Boolean);
 begin
   FParentFont := AValue;
   FFollowsFont := AValue;
+  FFontOwn := not AValue;
+{$IFNDEF CONTROL_SURFACE_FORM}
+  FFontSetLater := FFontOwn and FIsBuilt;
+  ForgetBornFont;
+{$ENDIF}
   if AValue then
     ParentFontChanged;
 end;
@@ -1036,7 +1212,10 @@ end;
 { the font itself, not what the style sheet makes of it: that is applied to the control as to its parent }
 procedure CONTROL_SURFACE_CLASS.ParentFontChanged;
 begin
-  if not FFollowsFont or not Assigned(Parent) then
+  if not Assigned(Parent) then
+    Exit;
+{$IFDEF CONTROL_SURFACE_FORM}
+  if not FFollowsFont then
     Exit;
   var Source := Parent.FontForChildren;
   if not (Source is TFont) then
@@ -1047,6 +1226,39 @@ begin
   finally
     FTakingFont := False;
   end;
+{$ELSE}
+  var FormFont := Parent.FormFontForChildren;
+  if FFollowsFont then
+  begin
+    FTookFormFont := FormFont is TFont;
+    var Source := Parent.FontForChildren;
+    if Source is TFont then
+      TakeFont(TFont(Source));
+    Exit;
+  end;
+  if FFontOwn or not FollowsFormFont then
+  begin
+    { those on it may have to begin, or to end }
+    TellChildrenFont;
+    Exit;
+  end;
+  if FormFont is TFont then
+  begin
+    if not Assigned(FBornFont) then
+    begin
+      FBornFont := TFont.Create;
+      FBornFont.Assign(FFont);
+    end;
+    FTookFormFont := True;
+    TakeFont(TFont(FormFont));
+  end
+  else if Assigned(FBornFont) then
+  begin
+    FTookFormFont := False;
+    TakeFont(FBornFont);
+    FreeAndNil(FBornFont);
+  end;
+{$ENDIF}
 end;
 
 function CONTROL_SURFACE_CLASS.FontForChildren: TPersistent;

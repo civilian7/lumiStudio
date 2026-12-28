@@ -428,6 +428,10 @@ type
     { What a child with ParentFont, ParentColor takes: this control's font (Vcl.Graphics' TFont; nil: there is none) and the
       color it shows behind its children (SysNone: none). A control without its own answers with its parent's. }
     function FontForChildren: TPersistent; virtual;
+    { The font of the form, or of the frame, that was given one: every child whose own font was not set has it. nil: none }
+    function FormFontForChildren: TPersistent; virtual;
+    { its font was set here where the form's would be taken else: a form file has the whole of it }
+    function KeepsOwnFont: Boolean; virtual;
     function ColorForChildren: System.UITypes.TColor; virtual;
     { the parent's font, color is another one, or the parent is: taken where ParentFont, ParentColor was asked for }
     procedure ParentFontChanged; virtual;
@@ -2172,6 +2176,16 @@ end;
 function TControl.FontForChildren: TPersistent;
 begin
   Result := if Assigned(FParent) then FParent.FontForChildren else nil;
+end;
+
+function TControl.FormFontForChildren: TPersistent;
+begin
+  Result := if Assigned(FParent) then FParent.FormFontForChildren else nil;
+end;
+
+function TControl.KeepsOwnFont: Boolean;
+begin
+  Result := False;
 end;
 
 function TControl.ColorForChildren: System.UITypes.TColor;

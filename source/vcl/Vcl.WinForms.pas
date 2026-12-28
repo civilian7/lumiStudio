@@ -579,7 +579,7 @@ var
 implementation
 
 uses
-  Math, Vcl.Styles,
+  Math, System.Lang, Vcl.Styles,
   Vcl.ActionList, Winapi.Imm,
   Win32.UI.WindowsAndMessaging,
   { the tooltip window (themed, simple HTML) registers itself as HintWindowClass: a unit of a package starts only

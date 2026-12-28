@@ -117,6 +117,7 @@ type
   protected
     procedure SetAutoScroll(AValue: Boolean); override;
     procedure FormFileApplied(ASizeFromFile: Boolean); override;
+    procedure DoCreate; override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -810,10 +811,9 @@ type
     property OnCaptionSettings: TNotifyEvent read FOnCaptionSettings write FOnCaptionSettings;
   published
     /// <summary>
-    ///   폼보다 내용이 크면 폼이 스스로 스크롤합니다. 기본 False.
+    ///   폼보다 내용이 크면 폼이 스스로 스크롤합니다. 기본 False(델파이와 같다).
     /// </summary>
     /// <remarks>
-    ///   <para>주의: 델파이는 기본이 True 다 — 옮겨 온 폼이 스크롤에 기대고 있으면 켠다.</para>
     ///   <para>캡션바, 메뉴 막대, 리본, 상태 표시줄, 대화상자의 단추 줄은 제자리에 있고 그 사이의 내용만 굴러간다(컨트롤의
     ///   <c>KeepsPlace</c>). 그것들은 다른 정렬 컨트롤보다 먼저 가장자리에 놓인다. 다른 막대도 제자리에 두려면
     ///   <c>KeepsPlace := True</c> 를 준다.</para>
@@ -911,6 +911,15 @@ type
     /// </summary>
     /// <remarks>MDI 메인 폼의 작업 영역은 제 색이 있다 — 그 둘레만 칠한다.</remarks>
     property Color;
+    /// <summary>
+    ///   폼의 글꼴. 정하면 글꼴을 정하지 않은 컨트롤이 모두 이 글꼴이 된다 — 보이는 것도, <c>Font</c> 를 읽은 값도. 색은 앱의 CSS
+    ///   보다 먼저고 컨트롤의 <c>Style</c> 이 그보다 먼저다. 정하지 않은 폼은 폼 파일에 적히지 않고 컨트롤은 저마다의 글꼴이다.
+    /// </summary>
+    /// <remarks>
+    ///   캡션 막대·메뉴 막대·상태 막대·리본은 Windows 의 글꼴 그대로고, 단추는 글꼴만 받고 색은 받지 않는다. 새 폼과 같은 글꼴을
+    ///   적으면 정하지 않은 것과 같다.
+    /// </remarks>
+    property Font stored IsFontOwn;
     /// <summary><c>ParentShowHint</c> 인 자식들이 따르는 힌트 여부.</summary>
     property ShowHint default False;
     /// <summary>The state the form is shown in. While designed it is only kept, as in Delphi.</summary>
@@ -2564,10 +2573,6 @@ begin
     CreateControls;
   end;
 
-  { CreateNew 는 폼 파일을 읽지 않아 FormFileApplied 가 오지 않는다 }
-  FFormFileDone := True;
-  UpdateScrolling;
-
   { 델파이: MDI 자식은 만들어지면 곧 보인다(MDIAutoShow 를 끄면 Show 를 부를 때까지 기다린다).
     MDI 메인 폼이 없으면 그대로 둔다 — Show 가 제 창으로 띄운다. }
   if (FormStyle = fsMDIChild) and not FMdiDeferShow and not (csDesigning in ComponentState) and
@@ -2923,6 +2928,18 @@ begin
   UpdateScrolling;
 end;
 
+procedure TCustomForm.DoCreate;
+begin
+  { CreateNew 로 지은 폼에는 읽을 폼 파일이 없다 — 여기서, OnCreate 보다 먼저 스크롤을 시작한다 }
+  if not FFormFileDone then
+  begin
+    FFormFileDone := True;
+    UpdateScrolling;
+  end;
+
+  inherited;
+end;
+
 function TCustomForm.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean;
 begin
   Result := inherited DoMouseWheel(AShift, AWheelDelta, AMousePos);
@@ -3261,8 +3278,7 @@ begin
   FCommands := TCommandManager.Create(Self);
 
   FPrintScale := poProportional;
-  Font.Name := SLang('system.font');
-  Font.Size := 9;
+  GiveFont(SLang('system.font'), 9);
   Position := poDesigned;
   { 켜야 스크롤한다. 막대는 스스로 그린다 — 시스템 스크롤바의 번쩍임이 없다(CreateParams 의 WS_SCROLL 제거와 함께). }
   AutoScroll := False;
@@ -4028,7 +4044,10 @@ begin
   { 폼 배경(1px 마진이 테두리로 보임) = border-color 우선, 아니면 window.border.
     폼은 투명 무의미하므로 PickColor 로 단순 폴백. }
   FEdgeColor := PickColor(LStyle.BorderColor, Theme('window.border'));
-  Font.Color := Theme('text');
+  if not IsFontOwn then
+  begin
+    GiveFontColor(Theme('text'));
+  end;
 
   ApplyDwmTheme;
 

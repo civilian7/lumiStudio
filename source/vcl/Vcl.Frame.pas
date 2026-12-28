@@ -41,7 +41,9 @@ type
     function  GetFrameColor: TColor;
     procedure SetFrameColor(AValue: TColor);
     function  IsColorStored: Boolean;
+    function  IsFrameFontStored: Boolean;
   protected
+    function  StartsFormFont: Boolean; override;
     procedure ColorAssigned(AValue: TColor); override;
     function  CountsAsColor(AValue: TColor): Boolean; override;
     procedure SetParentColor(AValue: Boolean); override;
@@ -71,6 +73,11 @@ type
     ///   바뀌어도 그대로다(<c>clBtnFace</c>·<c>clWindow</c> 같은 시스템 색은 테마의 것). <c>clDefault</c> 는 되돌린다.
     /// </summary>
     property Color: TColor read GetFrameColor write SetFrameColor stored IsColorStored;
+    /// <summary>
+    ///   프레임의 글꼴. 정하면 글꼴을 정하지 않은 자식이 모두 이 글꼴이 된다. 정하지 않은 프레임은 놓인 폼의 글꼴을 따르고 폼 파일에
+    ///   적히지 않는다.
+    /// </summary>
+    property Font stored IsFrameFontStored;
   end;
 
   /// <summary>TFrame 또는 그 하위 클래스를 참조하는 클래스 참조 타입입니다.</summary>
@@ -88,8 +95,7 @@ procedure TFrame.InitializeNewFrame;
 begin
   inherited;
   FUiCalls := TUiCalls.Create(ClassName);
-  Font.Name := SLang('system.font');
-  Font.Size := 9;
+  GiveFont(SLang('system.font'), 9);
   ApplyFrameTheme;
   RegisterThemeObserver(Self);
 end;
@@ -130,7 +136,10 @@ begin
       FTakingTheme := False;
     end;
   end;
-  Font.Color := Theme('text');
+  if not IsFontOwn and not FontIsTaken then
+  begin
+    GiveFontColor(Theme('text'));
+  end;
 end;
 
 procedure TFrame.ColorAssigned(AValue: TColor);
@@ -180,6 +189,16 @@ end;
 function TFrame.PaintsColor: Boolean;
 begin
   Result := FColorSet;
+end;
+
+function TFrame.IsFrameFontStored: Boolean;
+begin
+  Result := IsFontOwn or KeepsOwnFont;
+end;
+
+function TFrame.StartsFormFont: Boolean;
+begin
+  Result := IsFontOwn;
 end;
 
 function TFrame.IsColorStored: Boolean;

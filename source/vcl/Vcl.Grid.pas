@@ -1694,6 +1694,8 @@ type
     FItemPartStyle: TResolvedStyle;
     FGridLineWidth: Single;
     FColorOverrides: TGridColors;
+    FThemeColorsKnown: Boolean;
+    FHasFormText: Boolean;
     FHasColorOverride: array[0..GRID_COLOR_COUNT - 1] of Boolean;
     FEditTracking: Boolean;
     FFixedCols: Integer;
@@ -2547,6 +2549,10 @@ type
     function  ForwardImeToEditor(var AMessage: TMessage): Boolean;
     procedure SettleEditorComposition(const AEditor: IGridInplaceEditor; AAccept: Boolean);
   protected
+    function  PaintsChosenColor: Boolean; override;
+    procedure ColorApplied; override;
+    procedure FontApplied; override;
+    function  IsDefaultColor(AValue: TColor): Boolean; override;
     /// <summary>
     ///   이 컬럼에 쓸 편집기를 정한다 — <see cref="TGridColumn.EditorName"/> 이 등록소
     ///   (<see cref="TGridEditors"/>)에서 찾아지면 그것을, 아니면
@@ -6229,6 +6235,35 @@ begin
 end;
 {$ENDREGION}
 {$REGION 'TCustomGrid'}
+
+function TCustomGrid.IsDefaultColor(AValue: TColor): Boolean;
+begin
+  Result := inherited IsDefaultColor(AValue) or (AValue = clWindow);
+end;
+
+procedure TCustomGrid.ColorApplied;
+begin
+  inherited;
+  if FThemeColorsKnown then
+  begin
+    InitThemeColors(FTheme);
+  end;
+end;
+
+procedure TCustomGrid.FontApplied;
+begin
+  inherited;
+  { 폼에서 받은 글꼴색은 셀의 글자색이다. 폼의 글꼴이 도로 비면 테마의 것으로 돌아간다 }
+  if FThemeColorsKnown and (FontIsTaken or FHasFormText) then
+  begin
+    InitThemeColors(FTheme);
+  end;
+end;
+
+function TCustomGrid.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
 
 constructor TCustomGrid.Create(AOwner: TComponent);
 begin
@@ -13763,6 +13798,23 @@ begin
   var LLineStyle := ResolvedPartStyle('line', ssNormal);
   var LHeaderStyle := ResolvedPartStyle('header', ssNormal);
   var LFocusStyle := ResolvedPartStyle('focus', ssNormal);
+  { 앱이 정한 Color — 셀의 바탕이고 교대행도 그 색이다. Colors 로 따로 정한 색은 아래에서 다시 이긴다 }
+  var LChosenBg: TColor;
+  if ChosenBackground(ssNormal, LChosenBg) then
+  begin
+    LBodyStyle.Bg := LChosenBg;
+    LAltRowStyle.Bg := LChosenBg;
+  end;
+  { 폼에서 받은 글꼴색 }
+  FHasFormText := FontIsTaken;
+  if FHasFormText then
+  begin
+    var LFormText: TColor;
+    if ChosenTextColor(ssNormal, LFormText, 'item') then
+    begin
+      LItemStyle.Fg := LFormText;
+    end;
+  end;
   FHeaderPartStyle := LHeaderStyle;
   FItemPartStyle := LItemStyle;
   FGridLineWidth := 1.0;
@@ -13838,6 +13890,7 @@ begin
   { 테마 계산 결과를 기준값으로 남긴다 — 다음 SetColors 가 '앱이 어느 멤버를 바꾸었나'
     를 이것과 비교해 판별한다. }
   FThemeColors := FColors;
+  FThemeColorsKnown := True;
 
   { 앱이 일부러 지정한 멤버는 테마가 바뀌어도 유지한다 — FColors 를 통째로 덮어쓰면
     Colors 대입이 다음 테마 변경 때 조용히 사라진다. }

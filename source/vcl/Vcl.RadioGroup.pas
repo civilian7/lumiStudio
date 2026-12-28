@@ -53,6 +53,10 @@ type
 
   [ComponentPlatforms(pfidWindows)]
   TRadioGroup = class(TCustomRadioGroup)
+  published
+    /// <summary>바탕색. 정하지 않으면 비쳐 보이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
+    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    property Color;
   end;
 
 implementation

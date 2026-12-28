@@ -1897,6 +1897,7 @@ type
     procedure CMKeyActivate(var AMsg: TMessage); message CM_SCMENUBAR_KEYACTIVATE;
     function  IsItemsStored: Boolean;
   protected
+    function  FollowsFormFont: Boolean; override;
     /// <summary>디자인 중 그 점의 메뉴.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     procedure ApplyLanguage; override;
@@ -7765,6 +7766,12 @@ end;
 {$ENDREGION}
 
 {$REGION 'TMenuBar'}
+
+function TMenuBar.FollowsFormFont: Boolean;
+begin
+  { Windows 의 글꼴이다 — 폼의 Font 를 따르지 않는다(델파이도) }
+  Result := False;
+end;
 
 function TMenuBar.IsItemsStored: Boolean;
 begin
