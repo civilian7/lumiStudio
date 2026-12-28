@@ -167,10 +167,13 @@ type
     procedure SetCheckedText(const AValue: string);
     function  IsCheckedTextStored: Boolean;
 
+    procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
     procedure DoEditExit(Sender: TObject);
     procedure DoEditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     { 위아래 화살표로 행을 옮긴다. 글을 치는 행만 편집기가 열린다 }
     procedure GoToRow(ARow: Integer);
+    { 값을 확정하고 옮겨 간 행. 체크는 여는 것이 곧 뒤집는 것이라 고르기만 한다 }
+    procedure OpenRow(ARow: Integer);
     { 편집기를 닫고 표가 포커스를 다시 받는다 }
     procedure LeaveEditor;
     function  GetVisibleRowCount: Integer;
@@ -1321,8 +1324,7 @@ begin
     LeaveEditor;
     if LNextRow < FItems.Count then
     begin
-      SelectedRow := LNextRow;
-      ShowEditor(LNextRow, 1);
+      OpenRow(LNextRow);
     end;
   end
   else
@@ -1356,8 +1358,7 @@ begin
     LeaveEditor;
     if (LNext >= 0) and (LNext < FItems.Count) then
     begin
-      SelectedRow := LNext;
-      ShowEditor(LNext, 1);
+      OpenRow(LNext);
     end;
   end
   else
@@ -1378,6 +1379,23 @@ begin
   HideEditor;
   if CanFocus then
     SetFocus;
+end;
+
+procedure TValueListEditor.CMWantSpecialKey(var AMsg: TWMKey);
+begin
+  inherited;
+  { Enter 는 고른 행을 여는 키다. 폼의 기본 단추로 가면 콤보·스핀·체크 행을 키보드로 고칠 수 없다 }
+  if (AMsg.CharCode = VK_RETURN) and (FSelectedRow >= 0) and (FSelectedRow < FItems.Count) then
+  begin
+    AMsg.Result := 1;
+  end;
+end;
+
+procedure TValueListEditor.OpenRow(ARow: Integer);
+begin
+  SelectedRow := ARow;
+  if EditorKindOf(ARow) <> vekCheck then
+    ShowEditor(ARow, 1);
 end;
 
 procedure TValueListEditor.GoToRow(ARow: Integer);

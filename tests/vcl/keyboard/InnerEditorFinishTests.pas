@@ -48,6 +48,7 @@ type
     procedure Inspector_NoValueKeepsTheButton;
     procedure Inspector_UntouchedIsNotWritten;
     procedure ValueList_TypedIsTaken;
+    procedure ValueList_LeavingKeepsTheNextCheck;
     procedure Tree_TypedIsTaken;
     procedure List_TypedIsTaken;
     procedure Kanban_TypedIsTaken;
@@ -171,6 +172,37 @@ begin
   Chk.AreEqual('new', List.Items[0].Value);
   Chk.AreEqual(1, Oks);
   Chk.IsTrue(Form.ActiveControl is TEdit, 'still open');
+end;
+
+procedure TInnerEditorFinishTests.ValueList_LeavingKeepsTheNextCheck;
+begin
+  var List := TValueListEditor.Create(Form);
+  List.Parent := Form;
+  List.SetBounds(10, 10, 300, 180);
+  List.Items.Add('Name', 'old');
+  List.Items.Add('Active', 'yes').EditorKind := vekCheck;
+  Start;
+  { the value confirmed: the row after it is come to, not turned over }
+  for var Key in [Word(VK_RETURN), Word(VK_TAB)] do
+  begin
+    List.SelectedRow := 0;
+    List.SetFocus;
+    PostMessage(Form.Handle, WM_KEYDOWN, VK_RETURN, 1);
+    Pump;
+    Chk.IsTrue(Form.ActiveControl is TEdit, 'Enter opens the row, not the default button');
+    PostMessage(Form.Handle, WM_KEYDOWN, Key, 1);
+    Pump;
+    { Tab goes on to the form's next control }
+    Chk.AreEqual(if Key = VK_RETURN then 1 else 0, List.SelectedRow);
+    Chk.AreEqual('yes', List.Items[1].Value);
+  end;
+  { Enter on the row itself does turn it over }
+  List.SelectedRow := 1;
+  List.SetFocus;
+  PostMessage(Form.Handle, WM_KEYDOWN, VK_RETURN, 1);
+  Pump;
+  Chk.AreEqual('no', List.Items[1].Value);
+  Chk.AreEqual(0, Oks);
 end;
 
 procedure TInnerEditorFinishTests.Tree_TypedIsTaken;
