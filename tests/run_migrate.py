@@ -1146,6 +1146,20 @@ def column_title_checks():
     check(code == 0, 'column title: the program builds', (result['diagnostics'], text))
 
 
+# a base class chosen by a condition: not FireMonkey's
+@side_by_side
+def conditional_base_checks():
+    unit = ("unit Parts; interface uses Classes; type {$IFDEF FMXBASE} TRoot = class(TFmxObject); {$ELSE} TRoot = class(TComponent); {$ENDIF} "
+        "TPart = class(TRoot) private FSize: Integer; published property Size: Integer read FSize write FSize; end; implementation end.")
+    code, result = lumi('migrate', source('conditional-base', {'Parts.pas': unit,
+        'Main.pas': "unit Main; interface uses Forms, Classes, Parts; type TForm1 = class(TForm) Part1: TPart; end; var Form1: TForm1; implementation {$R *.dfm} end.",
+        'Main.dfm': "object Form1: TForm1\n  object Part1: TPart\n    Size = 3\n  end\nend\n",
+        'Based.dpr': "program Based; uses Forms, Parts in 'Parts.pas', Main in 'Main.pas' {Form1}; begin Application.CreateForm(TForm1, Form1); "
+            "if Form1.Part1.Size = 3 then Halt(42); end."}), f'--out={WORK / "conditional-base-out"}')
+    form = (WORK / 'conditional-base-out/Main.form').read_text('utf-8-sig')
+    check('// Part1' not in form and 'Part1' in form, 'conditional base: the component stays on the form', form)
+
+
 # an address in a message: whole
 @side_by_side
 def message_cast_checks():
