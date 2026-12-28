@@ -35,6 +35,16 @@ static std::string UrlDecode(const std::string& AStr)
 
 /* ---- URI parsing ---- */
 
+/* The name of an option. Its letters may be of either case: a security option written "Encrypt" or "SslMode" must not
+   go unnoticed. */
+static std::string OptionName(std::string AName)
+{
+    for (char& LChar : AName)
+        if (LChar >= 'A' && LChar <= 'Z')
+            LChar = static_cast<char>(LChar - 'A' + 'a');
+    return AName;
+}
+
 bool ParseURI(const wchar_t* AURI, URIParams& AOut)
 {
     if (!AURI || !*AURI) return false;
@@ -130,9 +140,9 @@ bool ParseURI(const wchar_t* AURI, URIParams& AOut)
             }
             auto LEqPos = LPair.find('=');
             if (LEqPos != std::string::npos)
-                AOut.options[LPair.substr(0, LEqPos)] = UrlDecode(LPair.substr(LEqPos + 1));
+                AOut.options[OptionName(LPair.substr(0, LEqPos))] = UrlDecode(LPair.substr(LEqPos + 1));
             else
-                AOut.options[LPair] = "1";
+                AOut.options[OptionName(LPair)] = "1";
         }
     }
 

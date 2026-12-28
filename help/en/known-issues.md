@@ -1,30 +1,20 @@
 # Known issues
 
-Problems in lumiStudio 0.4.0 that are not fixed yet, and how to avoid them. Those that can lose a value or store a wrong one come first.
+Problems in lumiStudio 0.5.0 that are not fixed yet, and how to avoid them. Those that can lose a value or store a wrong one come first.
 
 What was deliberately made different from Delphi is not listed. If you run into a problem that is not here, please report it on [GitHub](https://github.com/civilian7/lumiStudio/issues).
 
 ## Values lost or stored wrongly
-
-### Floating-point numbers in settings and INI files lose their last digits
-
-- **When**: a `Double` is saved in `System.Settings` settings, an INI file, a YAML file, or the registry through `System.Win.RegistryExt`. Only 15 significant digits are kept, so the value read back can differ slightly.
-- **What to do**: save the text from `Value.ToString` and read it with `StrToFloat`. Handle amounts as `TDecimal` or `Currency` and save them as text.
 
 ### The database rounds decimals without telling
 
 - **When**: a value has more decimals than its column. In MySQL and Oracle, a fraction put into an integer column gives no error either. For integer columns in PostgreSQL and SQL Server, lumi refuses the value, except for `abs(:value)` and `+:value` in PostgreSQL.
 - **What to do**: turn on `TDatabase.RaiseOnDecimalLoss` to get an exception. It is on for a `TDatabase` newly placed in the designer; turn it on yourself for one made in code or on an older form. Round values that you pass directly to SQL statements first.
 
-### Floating-point parameters in MyBatis carry only 15 digits
+### Only one row at a time can be pasted into a data grid
 
-- **When**: a mapper parameter is a `Double` with more than 15 significant digits. `TDecimal` and `Currency` are not affected.
-- **What to do**: use `TDecimal` for the parameter.
-
-### Values pasted into a grid are not checked against the limits
-
-- **When**: you paste without opening the cell, or call `EditCellValue` in code. Values outside the column's `MinValue` and `MaxValue` are accepted.
-- **What to do**: check them in `OnValidateEdit`, which is also called for a paste.
+- **When**: you paste over several existing rows of a `TDBGrid` or `TDBBandGrid`. A data set edits one record at a time, so only the first row goes in, and you are told about the cells that did not.
+- **What to do**: paste one row at a time and save it. For many rows, set them in code, with `Edit` and `Post` for each record.
 
 ### A spin box changes values outside its limits without telling
 
@@ -50,8 +40,6 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 | Symptom | When | What to do |
 |---|---|---|
-| The connection is not encrypted | Connecting without `sslmode` to a MySQL server that has no TLS. The log has a warning. From 0.5.0 the connection will be refused | Turn on TLS on the server and write `sslmode=verify-full` |
-| The connection is not encrypted | Connecting without `encrypt` to SQL Server, unless the server forces it. The log has a warning. From 0.5.0 the connection will be encrypted and the certificate checked | Add `encrypt=yes`, and `trustservercertificate=yes` for a self-signed certificate |
 | A whole sheet fails in an Excel import | Importing into SQL Server when a single row has a value of the wrong type | Correct the column's values first, or import into a text column and move them from there |
 | Date columns are read as text | `date` and `datetime2` columns on a PC that has only an old SQL Server ODBC driver | Install Microsoft ODBC Driver 17 or 18 |
 | A table behind a database link cannot be read | `table@link` in `TableName` with Oracle | Make a view or synonym for the link |
@@ -70,12 +58,6 @@ What was deliberately made different from Delphi is not listed. If you run into 
 | A screen reader does not find controls | Controls on the pages of a `TPageControl` | Nothing yet |
 | Row heights differ from Excel | `TSpreadsheet` with a file that has rows without a height of their own | Set the row heights in Excel and save |
 | The build does not report a wrong CSS property name | Rules for a control type such as `Button` or `Edit` | If the look does not change, check the spelling of the property first |
-
-## IDE
-
-| Symptom | When | What to do |
-|---|---|---|
-| The source of a platform unit does not open, and code completion misses some members. Error reports show addresses instead of line numbers | lumiStudio was installed with the installer, which does not carry the platform's sources | Read the sources in the [repository](https://github.com/civilian7/lumiStudio) |
 
 ## Compiler
 

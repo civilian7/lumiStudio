@@ -41,20 +41,33 @@ type
     function  IsModalActive: Boolean;
   end;
 
+  /// <summary>숫자 셀이 받는 수 — 범위와 소수 자릿수. 친 값과 붙여넣은 값이 함께 쓴다.</summary>
+  TSpinCellRule = record
+    HasHighest: Boolean;
+    HasLowest: Boolean;
+    Highest: TDecimal;
+    Lowest: TDecimal;
+    Places: Integer;
+    procedure Take(const AContext: TInplaceEditContext);
+    function  NumberText(const AValue: TDecimal): string;
+    /// <summary>범위를 벗어났으면 그 까닭, 아니면 빈 글.</summary>
+    function  RangeError(const AValue: TDecimal): string;
+    /// <summary>글이 이 셀에 들어갈 수 없는 까닭. 빈 글은 언제나 들어간다.</summary>
+    function  TextError(const AText: string): string;
+  end;
+
   /// <summary>셀에서 증감 버튼으로 숫자를 조절하는 인플레이스 편집기.</summary>
   /// <remarks>
   ///   앱이 정한 범위(열이나 필드)를 넘는 수는 자르지 않고 <c>TNumberEdit</c> 처럼 친 글을 둔 채 까닭을 보인다.
   ///   증감은 범위 끝에서 멈춘다. 정한 범위가 없으면 어떤 정수든 끝자리까지 그대로다.
   /// </remarks>
-  TGridSpinInplaceEdit = class(TSpinEdit, IGridInplaceEditor)
+  TGridSpinInplaceEdit = class(TSpinEdit, IGridInplaceEditor, IGridCellRule)
   private
     { 연 셀의 글과, 열렸을 때 입력란에 보인 글 }
     FCellText: string;
     FShownText: string;
-    FHasHighest: Boolean;
-    FHasLowest: Boolean;
-    FHighest: TDecimal;
-    FLowest: TDecimal;
+    { 연 셀이 받는 수 }
+    FRule: TSpinCellRule;
     { 이 칸이 보이는 꼴로 적은 글 }
     function  NumberText(const AValue: TDecimal): string;
     procedure ShowNumber(const AValue: TDecimal);
@@ -75,6 +88,8 @@ type
     procedure PostActivate;
     /// <summary>현재 숫자 값을 문자열로 변환해 반환한다. 비웠으면 셀의 글 그대로다. 친 글이 열에 담기지 않거나 범위를 넘는 수면 <c>AAccepted</c>가 <c>False</c>다.</summary>
     function  GetValue(out AAccepted: Boolean): string;
+    /// <summary>친 글과 같은 범위와 소수 자릿수로 가린다. 숫자는 그리드가 셀을 읽는 규칙으로 읽는다("1,234" 도 1234).</summary>
+    function  CellError(const AContext: TInplaceEditContext; const AText: string): string;
     /// <summary>셀 위의 숫자 입력란을 숨긴다.</summary>
     procedure Deactivate;
     /// <summary>자체 팝업이 없어 항상 <c>False</c>를 반환한다.</summary>
@@ -178,6 +193,7 @@ uses
   System.SysUtils,
   System.Math,
   System.Async,
+  System.Lang,
   Winapi.Windows,
   Vcl.Edit;
 {$ENDREGION}
@@ -289,6 +305,38 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'TSpinCellRule'}
+procedure TSpinCellRule.Take(const AContext: TInplaceEditContext);
+begin
+  HasLowest := AContext.HasMinValue;
+  HasHighest := AContext.HasMaxValue;
+  Lowest := if HasLowest then TDecimal.FromDouble(AContext.MinValue) else 0;
+  Highest := if HasHighest then TDecimal.FromDouble(AContext.MaxValue) else 0;
+  Places := if Lowest.IsInteger and Highest.IsInteger and (Frac(AContext.Increment) = 0) then 0 else 2;
+end;
+
+function TSpinCellRule.NumberText(const AValue: TDecimal): string;
+begin
+  Result := AValue.Round(Places).ToText(Places, FormatSettings.DecimalSeparator);
+end;
+
+function TSpinCellRule.RangeError(const AValue: TDecimal): string;
+begin
+  Result := if (HasLowest and (AValue < Lowest)) or (HasHighest and (AValue > Highest)) then
+    OutsideRange((if HasLowest then NumberText(Lowest) else ''), (if HasHighest then NumberText(Highest) else ''))
+    else '';
+end;
+
+function TSpinCellRule.TextError(const AText: string): string;
+begin
+  var LNumber: TDecimal;
+  Result := if Trim(AText) = '' then ''
+    else if not TryReadNumber(AText, LNumber) then SLangDef('input.pattern', '형식이 맞지 않습니다.')
+    else if LNumber.Decimals > Places then TooManyDecimals(Places)
+    else RangeError(LNumber);
+end;
+{$ENDREGION}
+
 {$REGION 'TGridSpinInplaceEdit'}
 const
   { Double 이 정확히 담는 유효 숫자 }
@@ -300,13 +348,10 @@ begin
   Font.Assign(TCustomControl(Parent).Font);
   BaseFontSize := Font.Size;   // 부모(그리드)가 대입한 폰트를 기준값으로 재씨앗(밀도 오인 방지)
 
-  FHasLowest := AContext.HasMinValue;
-  FHasHighest := AContext.HasMaxValue;
-  FLowest := if FHasLowest then TDecimal.FromDouble(AContext.MinValue) else 0;
-  FHighest := if FHasHighest then TDecimal.FromDouble(AContext.MaxValue) else 0;
+  FRule.Take(AContext);
 
   { DecimalPlaces 를 먼저 — SetDecimalPlaces 가 Increment/PageIncrement 를 리셋하므로 }
-  DecimalPlaces := if FLowest.IsInteger and FHighest.IsInteger and (Frac(AContext.Increment) = 0) then 0 else 2;
+  DecimalPlaces := FRule.Places;
   Alignment := AContext.Alignment;
   Increment := AContext.Increment;
 
@@ -315,7 +360,7 @@ begin
   var LInit: TDecimal;
   if not TryReadNumber(AText, LInit) then
   begin
-    LInit := FLowest;
+    LInit := FRule.Lowest;
   end;
 
   ShowNumber(LInit);
@@ -334,7 +379,7 @@ end;
 
 function TGridSpinInplaceEdit.NumberText(const AValue: TDecimal): string;
 begin
-  Result := AValue.Round(DecimalPlaces).ToText(DecimalPlaces, FormatSettings.DecimalSeparator);
+  Result := FRule.NumberText(AValue);
 end;
 
 procedure TGridSpinInplaceEdit.ShowNumber(const AValue: TDecimal);
@@ -362,14 +407,14 @@ end;
 function TGridSpinInplaceEdit.UIARange: TUIARange;
 begin
   Result := inherited UIARange;
-  if FHasLowest then
+  if FRule.HasLowest then
   begin
-    Result.Min := FLowest.ToDouble;
+    Result.Min := FRule.Lowest.ToDouble;
   end;
 
-  if FHasHighest then
+  if FRule.HasHighest then
   begin
-    Result.Max := FHighest.ToDouble;
+    Result.Max := FRule.Highest.ToDouble;
   end;
 end;
 
@@ -382,11 +427,15 @@ begin
     Exit(if Text = FShownText then '' else Result);
   end;
 
-  if (FHasLowest and (LNumber < FLowest)) or (FHasHighest and (LNumber > FHighest)) then
-  begin
-    Result := OutsideRange((if FHasLowest then NumberText(FLowest) else ''),
-      (if FHasHighest then NumberText(FHighest) else ''));
-  end;
+  Result := FRule.RangeError(LNumber);
+end;
+
+function TGridSpinInplaceEdit.CellError(const AContext: TInplaceEditContext; const AText: string): string;
+begin
+  { 열려 있는 셀의 규칙(FRule)이 아니라 물은 셀의 것이다 }
+  var LRule: TSpinCellRule;
+  LRule.Take(AContext);
+  Result := LRule.TextError(AText);
 end;
 
 procedure TGridSpinInplaceEdit.StepBy(ADelta: Double);
@@ -408,14 +457,14 @@ begin
   end;
 
   LNumber := LNumber + TDecimal.FromDouble(ADelta);
-  if FHasLowest and (LNumber < FLowest) then
+  if FRule.HasLowest and (LNumber < FRule.Lowest) then
   begin
-    LNumber := FLowest;
+    LNumber := FRule.Lowest;
   end;
 
-  if FHasHighest and (LNumber > FHighest) then
+  if FRule.HasHighest and (LNumber > FRule.Highest) then
   begin
-    LNumber := FHighest;
+    LNumber := FRule.Highest;
   end;
 
   if NumberText(LNumber) = Text then

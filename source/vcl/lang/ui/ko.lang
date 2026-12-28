@@ -261,6 +261,12 @@ font.style.regular=보통
 
 # 그리드(Vcl.Grid·Vcl.GridFilter·Vcl.GridFilterBuilder·Vcl.GridFilterBuilderDlg)
 grid.edit.invalid=값이 올바르지 않습니다
+grid.edit.otherrow=한 번에 한 행만 편집할 수 있습니다. 앞의 행을 저장한 뒤 넣으십시오.
+grid.paste.refused=붙여넣지 못한 셀이 %d개 있습니다.
+grid.paste.refused.cell=%d행 %s: "%s" - %s
+grid.paste.refused.column=%d열
+grid.paste.refused.more=외 %d개
+grid.paste.refused.stopped=여기서 붙여넣기를 멈췄습니다. 나머지는 붙이지 않았습니다.
 grid.empty=표시할 데이터가 없습니다
 grid.loading=불러오는 중...
 grid.menu.columns=열 선택

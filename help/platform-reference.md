@@ -1138,6 +1138,7 @@ file (`application/octet-stream`) is a `TBytes`, as the body that is sent and as
 | The server is not in this platform | `LUMI0084` |
 | `lumi lib`, `lumi lib add`: two packages have the same place in memory (`imageBase`); the message has a free one | `LUMI0085` |
 | `lumi lib add`, or `lumi lib` after it: the folder's packages or programs do not build | `LUMI0086` |
+| `lumi lib` in an installed lumiStudio: its library is built already, and its `source` folder is there to read only | `LUMI0100` |
 
 ## Formatting
 

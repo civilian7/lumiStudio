@@ -267,7 +267,7 @@ end;
 
 const
   { this lumi's release (IdeVersion in source\ide\IdeShell.pas) }
-  LumiVersion = '0.4.0';
+  LumiVersion = '0.5.0';
 
 procedure AddDiag(const AFile: string; ALine, ACol: Integer; const ASeverity, ACode, AMessage: string);
 var
@@ -2410,7 +2410,7 @@ begin
       Exit(False);
     end;
     { its debug information (-Xg: a file of its own, linked from the package - the error window's file and
-      line); beside it for development, an installer leaves *.dbg out }
+      line); beside it, and in bin (the installer takes bin's) }
     if FileExists(LibDir + ChangeFileExt(FplName(P), '.dbg')) then
     begin
       RenameFile(LibDir + ChangeFileExt(FplName(P), '.dbg'), RedistDir + ChangeFileExt(FplName(P), '.dbg'));
@@ -2813,6 +2813,14 @@ begin
     Exit(ListPlaces);
   if SameText(ParamStr(2), 'list') then
     Exit(ListAdded);
+  { an installed lumiStudio has the platform's sources to read, not all that they are built with: building from them
+    would empty lib\win64 first and then stop }
+  if not DirectoryExists(PlatformDir + 'tools\common') then
+  begin
+    AddDiag(PlatformDir + 'source', 0, 0, 'error', 'LUMI0100',
+      'an installed lumiStudio has its library built already: lumi lib builds it in a checkout of the repository (lumi lib add adds packages to it here)');
+    Exit(False);
+  end;
   { before minutes of building }
   if not CheckPlaces then
     Exit(False);
@@ -8522,6 +8530,8 @@ begin
       { a form of a library's own: a stand-in on TForm, when the components get theirs }
       if (Ancestor <> '') and (Classes.IndexOf(Ancestor) < 0) and not Declared.ContainsKey(LowerCase(Ancestor)) and
         not SameText(Ancestor, 'TForm') and not SameText(Ancestor, 'TFrame') and not SameText(Ancestor, 'TDataModule') and
+        { a resource form over a class of Delphi's that is no form (a set of texts): no stand-in may take that name }
+        not SameText(Ancestor, 'TComponent') and not SameText(Ancestor, 'TPersistent') and
         ((MigrateAdapters and Assigned(MigrateExtension)) or SameText(Rules.O['classes'].O[Ancestor].S['adapter'], 'TForm')) then
       begin
         Migration.BaseAdapter := Resolver.Adapters.Find(Ancestor, 'TForm');

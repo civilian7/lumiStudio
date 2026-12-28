@@ -327,7 +327,7 @@ function SettingFloatStr(AValue: Double): string;
 begin
   { 주의: 로캘과 무관하게 '.' 소수점으로 쓴다 — FloatToStr 은 쉼표 로캘에서 "1,5" 를 만들어, 다른 로캘에서 읽거나
     Invariant 로 읽으면 깨졌다. }
-  Result := FloatToStr(AValue, TFormatSettings.Invariant);
+  Result := FloatToStoredStr(AValue, TFormatSettings.Invariant);
 end;
 
 function TSettingsBuilder.Number(const AKey, ACaption: string; ADefault, AMin,

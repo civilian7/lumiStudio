@@ -1055,7 +1055,7 @@ end;
 function TRegistryExt.WriteFloat(const AName: string; const AValue: Double): Boolean;
 begin
   var LFmt := TFormatSettings.Invariant;
-  Result := WriteString(AName, FloatToStr(AValue, LFmt));
+  Result := WriteString(AName, FloatToStoredStr(AValue, LFmt));
 end;
 
 function TRegistryExt.WriteInt64(const AName: string; const AValue: Int64): Boolean;

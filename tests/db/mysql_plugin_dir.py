@@ -75,7 +75,7 @@ def main():
     lib = ctypes.WinDLL(str(DLL_DIR / 'lumimysql.dll'), winmode=0x00000008)  # LOAD_WITH_ALTERED_SEARCH_PATH
     lib.LumiMysql_GetErrorMessage.restype = ctypes.c_wchar_p
     handle = ctypes.c_void_p()
-    code = lib.LumiMysql_Open(f'mysql://user:pass@127.0.0.1:{port}/db', ctypes.byref(handle))
+    code = lib.LumiMysql_Open(f'mysql://user:pass@127.0.0.1:{port}/db?sslmode=disable', ctypes.byref(handle))
     message = lib.LumiMysql_GetErrorMessage(handle) if handle else ''
     if handle:
         lib.LumiMysql_Close(handle)

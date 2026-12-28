@@ -18,6 +18,11 @@ function HasAttribute(ATable: PAttributeTable; AClass: TAttributeClass): Boolean
   are taken and written as UTF-8 (TypInfo's GetStrProp/SetStrProp go by its code page) }
 function GetTextProp(AObject: TObject; AProp: PPropInfo): string;
 procedure SetTextProp(AObject: TObject; AProp: PPropInfo; const AValue: string);
+{ a floating property as the text a file keeps: it reads back as the same value. A Single is written as the Single it is
+  (0.1, not 0.100000001490116), a Currency with all its digits }
+function GetFloatText(AObject: TObject; AProp: PPropInfo; const ASettings: TFormatSettings): string;
+{ False: AText is no number, and the property stays }
+function TrySetFloatText(AObject: TObject; AProp: PPropInfo; const AText: string; const ASettings: TFormatSettings): Boolean;
 { the names of an enumeration's values }
 function EnumNames(AType: PTypeInfo): TStringArray;
 
@@ -61,6 +66,38 @@ begin
   else
     SetAnsiStrProp(AObject, AProp, UTF8Encode(AValue));
   end;
+end;
+
+function GetFloatText(AObject: TObject; AProp: PPropInfo; const ASettings: TFormatSettings): string;
+begin
+  case GetTypeData(AProp^.PropType)^.FloatType of
+    ftCurr:
+      Exit(CurrToStr(GetCurrencyProp(AObject, AProp), ASettings));
+    ftSingle:
+      begin
+        var Short: Single := GetFloatProp(AObject, AProp);
+        Result := Short.ToString(ASettings);
+        { it is read as a Double, which is rounded once more }
+        var Back: Double;
+        if (Short <> 0) and TryStrToFloat(Result, Back, ASettings) and (Single(Back) = Short) then
+          Exit;
+      end;
+  end;
+  Result := FloatToStoredStr(GetFloatProp(AObject, AProp), ASettings);
+end;
+
+function TrySetFloatText(AObject: TObject; AProp: PPropInfo; const AText: string; const ASettings: TFormatSettings): Boolean;
+begin
+  var Amount: Currency;
+  if (GetTypeData(AProp^.PropType)^.FloatType = ftCurr) and TryStrToCurr(AText, Amount, ASettings) then
+  begin
+    SetCurrencyProp(AObject, AProp, Amount);
+    Exit(True);
+  end;
+  var Value: Double;
+  Result := TryStrToFloat(AText, Value, ASettings);
+  if Result then
+    SetFloatProp(AObject, AProp, Value);
 end;
 
 function EnumNames(AType: PTypeInfo): TStringArray;

@@ -63,6 +63,7 @@ type
     function  UIACellEditable(const ARow, ACol: Integer): Boolean; override;
     function  IsRealColumn(ACol: Integer): Boolean; override;
     function  EditContext(ACol: Integer): TInplaceEditContext; override;
+    function  RowWriteError(ADataRow: Integer): string; override;
     function  ColumnValueKind(ACol: Integer): TGridValueKind; override;
     function  ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean; override;
     function  ShownFormat(ACol: Integer): string; override;
@@ -155,6 +156,7 @@ type
     function  UIACellEditable(const ARow, ACol: Integer): Boolean; override;
     function  IsRealColumn(ACol: Integer): Boolean; override;
     function  EditContext(ACol: Integer): TInplaceEditContext; override;
+    function  RowWriteError(ADataRow: Integer): string; override;
     function  ColumnValueKind(ACol: Integer): TGridValueKind; override;
     function  ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean; override;
     function  ShownFormat(ACol: Integer): string; override;
@@ -567,6 +569,11 @@ begin
   FBinder.SyncDataSetToRow;
 end;
 
+function TDBBandGrid.RowWriteError(ADataRow: Integer): string;
+begin
+  Result := FBinder.RowWriteError(ADataRow);
+end;
+
 function TDBBandGrid.EditContext(ACol: Integer): TInplaceEditContext;
 begin
   Result := inherited EditContext(ACol);
@@ -764,6 +771,11 @@ begin
   { 선택 행을 데이터셋의 현재 레코드로 만든다 — 같은 DataSource 에 붙은 편집 컨트롤이
     그리드 선택을 따라오게 하는 지점이다(SyncDataSetToRow 의 remarks 참조). }
   FBinder.SyncDataSetToRow;
+end;
+
+function TCustomDBGrid.RowWriteError(ADataRow: Integer): string;
+begin
+  Result := FBinder.RowWriteError(ADataRow);
 end;
 
 function TCustomDBGrid.EditContext(ACol: Integer): TInplaceEditContext;

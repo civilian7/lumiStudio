@@ -140,7 +140,7 @@ The runner installs the version in `LUMI_VERSION`. When you update lumiStudio on
 
 ```yaml
 env:
-  LUMI_VERSION: '0.4.0'
+  LUMI_VERSION: '0.5.0'
 ```
 
 ## Troubleshooting

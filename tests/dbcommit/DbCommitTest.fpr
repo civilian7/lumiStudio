@@ -2927,7 +2927,7 @@ procedure CheckOldDriver;
 begin
   var Server := TTransactionServer.Create(TSqlServerSession);
   try
-    var Database := Connect(dbODBC, Format('odbc://tester:x@127.0.0.1:%d/standin?driver=SQL+Server', [Server.Port]));
+    var Database := Connect(dbODBC, Format('odbc://tester:x@127.0.0.1:%d/standin?encrypt=no&driver=SQL+Server', [Server.Port]));
     try
       CheckScope(Server, Database, 'SQL Server with the old driver');
       CheckServerKeys(Server, Database, 'SQL Server with the old driver', 'goods', 'is_primary_key', 'c.is_identity', 'COALESCE(OBJECT_ID(N''goods''), OBJECT_ID(N''dbo.goods''))');
@@ -3041,7 +3041,7 @@ begin
       WriteLn('ok SQL Server: skipped, no ODBC driver for it on this machine')
     else
     begin
-      CheckSqlServer(dbSQLServer, 'SQL Server', 'mssql://tester:x@127.0.0.1:%d/standin');
+      CheckSqlServer(dbSQLServer, 'SQL Server', 'mssql://tester:x@127.0.0.1:%d/standin?encrypt=no');
       CheckSqlServer(dbODBC, 'SQL Server through ODBC', 'odbc://tester:x@127.0.0.1:%d/standin?encrypt=no&driver=' +
         TOdbcDrivers.SqlServerDriver.Replace(' ', '+'));
     end;

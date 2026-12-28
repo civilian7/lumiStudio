@@ -1730,7 +1730,7 @@ begin
       else
         inherited WriteString(Ident,DateToStr(Value));
   finally
-    CloseKey;
+    CloseSection;
   end;
 end;
 
@@ -1746,7 +1746,7 @@ begin
       else
         inherited WriteString(Ident,DateTimeToStr(Value));
   finally
-    CloseKey;
+    CloseSection;
   end;
 end;
 
@@ -1762,7 +1762,7 @@ begin
       else
         inherited WriteString(Ident,TimeToStr(Value));
   finally
-    CloseKey;
+    CloseSection;
   end;
 end;
 
@@ -1776,9 +1776,9 @@ begin
       else if ValueExists(Ident) and (GetDataType(Ident)<>rdString) then
 	    inherited WriteFloat(Ident,Value)
       else
-        inherited WriteString(Ident,FloatToStr(Value));
+        inherited WriteString(Ident,FloatToStoredStr(Value));
   finally
-    CloseKey;
+    CloseSection;
   end;
 end;
 

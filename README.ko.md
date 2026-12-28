@@ -4,7 +4,7 @@
 
 델파이 호환 파스칼로 윈도우 업무용 앱을 만드는 개발 환경입니다. IDE인 **lumiStudio**, 명령줄 도구인 **`lumi`**, 그리고 둘이 함께 쓰는 컴포넌트 라이브러리와 런타임으로 이루어져 있습니다. 화면은 선언형 폼 파일과 파스칼 코드로 만들고 데이터는 REST 서비스나 데이터베이스에서 가져옵니다. 모든 기능을 명령줄로 쓸 수 있어서 사람도, AI 에이전트도 같은 방식으로 다룹니다.
 
-[lumistudio.dev](https://lumistudio.dev) · 버전 0.4.0 · Windows 10 이상, x64 · [MIT 라이선스](LICENSE)
+[lumistudio.dev](https://lumistudio.dev) · 버전 0.5.0 · Windows 10 이상, x64 · [MIT 라이선스](LICENSE)
 
 ![lumiStudio 폼 디자이너](docs/images/lumistudio-designer.png)
 
@@ -106,7 +106,7 @@ python -I tests\run_tests.py      회귀 테스트 실행
 ## 문서
 
 - [플랫폼 참조](help/platform-reference.md)(영어)
-- [0.4.0에서 바뀐 것](help/release-notes.md)
+- [0.5.0에서 바뀐 것](help/release-notes.md)
 - [알려진 문제](help/known-issues.md)
 - [오픈소스 라이선스](docs/open-source-licenses.md)
 - [감사의 말](docs/acknowledgements.md)

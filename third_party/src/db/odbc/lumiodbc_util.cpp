@@ -35,6 +35,16 @@ static std::string UrlDecode(const std::string& AStr)
 
 /* ---- URI parsing ---- */
 
+/* The name of an option. Its letters may be of either case: a security option written "Encrypt" or "SslMode" must not
+   go unnoticed. */
+static std::string OptionName(std::string AName)
+{
+    for (char& LChar : AName)
+        if (LChar >= 'A' && LChar <= 'Z')
+            LChar = static_cast<char>(LChar - 'A' + 'a');
+    return AName;
+}
+
 bool ParseURI(const wchar_t* AURI, URIParams& AOut)
 {
     if (!AURI || !*AURI) return false;
@@ -130,9 +140,9 @@ bool ParseURI(const wchar_t* AURI, URIParams& AOut)
             }
             auto LEqPos = LPair.find('=');
             if (LEqPos != std::string::npos)
-                AOut.options[LPair.substr(0, LEqPos)] = UrlDecode(LPair.substr(LEqPos + 1));
+                AOut.options[OptionName(LPair.substr(0, LEqPos))] = UrlDecode(LPair.substr(LEqPos + 1));
             else
-                AOut.options[LPair] = "1";
+                AOut.options[OptionName(LPair)] = "1";
         }
     }
 
@@ -176,12 +186,26 @@ static std::wstring OdbcValue(const std::wstring& AValue)
     return LQuoted;
 }
 
-std::wstring BuildOdbcConnStr(const URIParams& AParams)
+/* Which of Microsoft's drivers for SQL Server a driver's name is; SQLSERVER_NONE for every other driver. */
+static SqlServerDriver SqlServerDriverOf(const std::wstring& AName)
 {
-    std::wstring LCS;
-    /* true when no driver was named and Microsoft's ODBC Driver 18 was picked */
-    bool LPicked18 = false;
+    static const wchar_t* const LOdbc = L"ODBC Driver ";
+    static const wchar_t* const LEnd = L" for SQL Server";
+    static const wchar_t* const LNative = L"SQL Server Native Client";
+    if (_wcsicmp(AName.c_str(), L"SQL Server") == 0)
+        return SQLSERVER_OLD;
+    if (_wcsnicmp(AName.c_str(), LNative, wcslen(LNative)) == 0)
+        return SQLSERVER_MODERN;
+    if (_wcsnicmp(AName.c_str(), LOdbc, wcslen(LOdbc)) == 0 && AName.size() > wcslen(LOdbc) + wcslen(LEnd) &&
+        _wcsicmp(AName.c_str() + AName.size() - wcslen(LEnd), LEnd) == 0)
+        return SQLSERVER_MODERN;
+    return SQLSERVER_NONE;
+}
 
+std::wstring BuildOdbcConnStr(const URIParams& AParams, SqlServerDriver& ADriver)
+{
+    ADriver = SQLSERVER_NONE;
+    std::wstring LCS;
     /* Driver */
     auto LDriverIt = AParams.options.find("driver");
     if (LDriverIt != AParams.options.end())
@@ -189,7 +213,9 @@ std::wstring BuildOdbcConnStr(const URIParams& AParams)
         auto LDriver = LDriverIt->second;
         /* + -> space */
         for (auto& c : LDriver) { if (c == '+') c = ' '; }
-        LCS = L"Driver={" + Utf8ToWide(LDriver.c_str()) + L"};";
+        std::wstring LName = Utf8ToWide(LDriver.c_str());
+        LCS = L"Driver={" + LName + L"};";
+        ADriver = SqlServerDriverOf(LName);
     }
     else
     {
@@ -204,15 +230,13 @@ std::wstring BuildOdbcConnStr(const URIParams& AParams)
             /* No driver named: the newest of Microsoft's that is installed. The old
                "SQL Server" driver (in Windows since 2000) knows nothing after SQL
                Server 2005: date, time and datetime2 columns come as text from it. */
+            const wchar_t* LName = L"SQL Server";
             if (OdbcDriverInstalled(L"ODBC Driver 18 for SQL Server"))
-            {
-                LCS = L"Driver={ODBC Driver 18 for SQL Server};";
-                LPicked18 = true;
-            }
+                LName = L"ODBC Driver 18 for SQL Server";
             else if (OdbcDriverInstalled(L"ODBC Driver 17 for SQL Server"))
-                LCS = L"Driver={ODBC Driver 17 for SQL Server};";
-            else
-                LCS = L"Driver={SQL Server};";
+                LName = L"ODBC Driver 17 for SQL Server";
+            LCS = std::wstring(L"Driver={") + LName + L"};";
+            ADriver = SqlServerDriverOf(LName);
         }
     }
 
@@ -239,25 +263,82 @@ std::wstring BuildOdbcConnStr(const URIParams& AParams)
             LCS += L"PWD=" + OdbcValue(Utf8ToWide(AParams.password.c_str())) + L";";
     }
 
-    /* Encrypt */
+    /* Encrypt and TrustServerCertificate. SQL Server is encrypted and its certificate checked unless the address says
+       otherwise (since 0.5.0), and it is written out for every driver, as their own defaults differ:
+         ODBC Driver 18               Encrypt=yes, the certificate checked
+         ODBC Driver 17, Native Client  Encrypt=no
+         "SQL Server" (in Windows)    Encrypt=no. With Encrypt=yes it checks the certificate too, but it has no
+                                      TrustServerCertificate: it calls the attribute invalid (01S00) and goes on
+                                      without it (tried 2026-12-28), so it cannot use a self-signed certificate.
+       A DSN keeps what its own settings say, and another database's driver may not know the words: neither is given
+       anything the address does not have. */
     auto LEncIt = AParams.options.find("encrypt");
-    if (LEncIt != AParams.options.end())
+    if (LEncIt != AParams.options.end() && !LEncIt->second.empty())
         LCS += L"Encrypt=" + Utf8ToWide(LEncIt->second.c_str()) + L";";
-    else if (LPicked18 && !AParams.options.count("trustservercertificate"))
-    {
-        /* Driver 18 encrypts unless told otherwise, and refuses a server whose
-           certificate it cannot check. A connection that names neither a driver
-           nor encrypt= worked unencrypted until now: it stays so. Give encrypt=yes
-           (and trustservercertificate=yes for a self-signed one) to encrypt. */
-        LCS += L"Encrypt=no;";
-    }
+    else if (ADriver != SQLSERVER_NONE)
+        LCS += L"Encrypt=yes;";
 
-    /* TrustServerCertificate */
     auto LTscIt = AParams.options.find("trustservercertificate");
-    if (LTscIt != AParams.options.end())
+    if (LTscIt != AParams.options.end() && !LTscIt->second.empty())
         LCS += L"TrustServerCertificate=" + Utf8ToWide(LTscIt->second.c_str()) + L";";
+    else if (ADriver == SQLSERVER_MODERN)
+        LCS += L"TrustServerCertificate=no;";
 
     return LCS;
+}
+
+/* What to do about a connection that failed over its encryption, or empty: the driver's own words say what is wrong
+   (in the language of Windows), not which option of the address it is. Told by the native error, for that reason. */
+std::wstring EncryptionAdvice(const URIParams& AParams, SqlServerDriver ADriver, int ANativeError,
+    const std::wstring& AMessage)
+{
+    bool LCertificate = false;
+    bool LOtherName = false;
+    switch (static_cast<unsigned int>(ANativeError))
+    {
+    case 0x80090322u:   /* SEC_E_WRONG_PRINCIPAL */
+    case 0x800B010Fu:   /* CERT_E_CN_NO_MATCH */
+        LOtherName = true;
+        [[fallthrough]];
+    case 0x80090325u:   /* SEC_E_UNTRUSTED_ROOT */
+    case 0x80090327u:   /* SEC_E_CERT_UNKNOWN */
+    case 0x80090328u:   /* SEC_E_CERT_EXPIRED */
+    case 0x800B0101u:   /* CERT_E_EXPIRED */
+    case 0x800B0109u:   /* CERT_E_UNTRUSTEDROOT */
+    case 0x800B010Au:   /* CERT_E_CHAINING */
+        LCertificate = true;
+        break;
+    }
+
+    auto LEncIt = AParams.options.find("encrypt");
+    const bool LByDefault = ADriver != SQLSERVER_NONE && (LEncIt == AParams.options.end() || LEncIt->second.empty());
+    const std::wstring LDefault = LByDefault ?
+        L" (an address without encrypt asks for both since lumiStudio 0.5.0)" : L"";
+
+    /* encrypt=no, and yet encrypted: the server forces it */
+    const bool LForced = LEncIt != AParams.options.end() &&
+        (_stricmp(LEncIt->second.c_str(), "no") == 0 || _stricmp(LEncIt->second.c_str(), "optional") == 0);
+    const std::wstring LWithout = LForced ? L"" : L", or put encrypt=no in it to connect without encryption";
+
+    /* the old driver: 18 for whatever goes wrong in the handshake */
+    if (ANativeError == 18 && AMessage.find(L"[DBNETLIB]") != std::wstring::npos)
+        return L" - the connection is encrypted and the server's certificate checked" + LDefault + L", and the old ODBC "
+            L"driver \"SQL Server\" cannot accept a self-signed one: install Microsoft ODBC Driver 18 for SQL Server and "
+            L"add trustservercertificate=yes to the address" + LWithout;
+
+    if (LCertificate)
+        return L" - the connection is encrypted and the server's certificate checked" + LDefault + L": " +
+            (LOtherName ? L"connect by the name the certificate gives" :
+                L"install the authority of the certificate on this computer") +
+            L", or add trustservercertificate=yes to the address to encrypt without checking it (for a self-signed "
+            L"certificate)" + LWithout;
+
+    /* 20: "The instance of SQL Server ... does not support encryption" */
+    if (ANativeError == 20 && ADriver == SQLSERVER_MODERN)
+        return L" - encryption is required" + std::wstring(LByDefault ?
+            L" (an address without encrypt asks for it since lumiStudio 0.5.0)" : L"") +
+            L": turn it on at the server, or put encrypt=no in the address to connect without it";
+    return L"";
 }
 
 /* ---- UTF conversion ---- */

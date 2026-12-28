@@ -4179,7 +4179,7 @@ procedure TFilterExpr.AssignTo(AField: TField);
       fvExact:
         Result := BcdToStr(AValue.Exact, TFormatSettings.Invariant);
       fvFloat:
-        Result := FloatToStr(AValue.Float, TFormatSettings.Invariant);
+        Result := FloatToStoredStr(AValue.Float, TFormatSettings.Invariant);
     else
       Result := AValue.Text;
     end;
@@ -15353,7 +15353,7 @@ begin
       if VarType(AValue) = varCurrency then
         Result := CurrToStr(TVarData(AValue).VCurrency, TFormatSettings.Invariant)
       else
-        Result := FloatToStr(Double(VarAsType(AValue, varDouble)), TFormatSettings.Invariant);
+        Result := FloatToStoredStr(Double(VarAsType(AValue, varDouble)), TFormatSettings.Invariant);
     tcCurrency:
       Result := CurrToStr(Currency(VarAsType(AValue, varCurrency)), TFormatSettings.Invariant);
     tcDateTime:

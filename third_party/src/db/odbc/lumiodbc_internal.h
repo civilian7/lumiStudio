@@ -165,7 +165,19 @@ struct URIParams {
 };
 
 bool ParseURI(const wchar_t* AURI, URIParams& AOut);
-std::wstring BuildOdbcConnStr(const URIParams& AParams);
+
+/* Microsoft's drivers for SQL Server, by what their connection string knows */
+enum SqlServerDriver
+{
+    SQLSERVER_NONE,     /* a DSN, or a driver of another maker or database */
+    SQLSERVER_OLD,      /* "SQL Server", which comes with Windows: Encrypt, but no TrustServerCertificate */
+    SQLSERVER_MODERN    /* ODBC Driver 11 to 18, SQL Server Native Client */
+};
+
+/* ADriver: which of them the connection string names */
+std::wstring BuildOdbcConnStr(const URIParams& AParams, SqlServerDriver& ADriver);
+std::wstring EncryptionAdvice(const URIParams& AParams, SqlServerDriver ADriver, int ANativeError,
+    const std::wstring& AMessage);
 
 /* ---- Metadata functions (lumiodbc_meta.cpp) ---- */
 

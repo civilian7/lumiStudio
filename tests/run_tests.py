@@ -243,8 +243,9 @@ db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 80 and all(line.startswith('ok ') for line in db_lines),
       'dbredact: a failed connection does not name the password', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
 # 2e'''-a3. the MySQL driver's TLS settings (sslmode, ssl, sslverify, sslca) against stand-in servers the test runs
-#       itself, with and without CLIENT_SSL: where TLS is required and the server has none, nothing is sent; an
-#       unencrypted connection nobody asked for is a warning in the log, once for a server
+#       itself, with and without CLIENT_SSL: where TLS is required (the default) and the server has none, nothing is
+#       sent; an unencrypted connection of sslmode=prefer is a warning in the log, once for a server. SQL Server: the
+#       encryption the ODBC driver asks for (skipped without Microsoft's)
 code, result = lumi('build', ROOT / 'tests' / 'dbtls')
 check(code == 0 and result.get('ok'), 'dbtls: the MySQL TLS test builds',
       str([d['message'] for d in result.get('diagnostics', [])]))
@@ -351,7 +352,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['ai', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/serverunits', 'net/conformance', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'sheet', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/variantrange', 'rtl/utilities', 'rtl/dialogowner', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+for project in ['ai', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/serverunits', 'net/conformance', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'sheet', 'rtl/storedfloats', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/variantrange', 'rtl/utilities', 'rtl/dialogowner', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/canvaspaint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/webviewfreed', 'vcl/pdfprint', 'vcl/mdi', 'vcl/htmltext', 'vcl/aichat',
                 'vcl/photos', 'vcl/imagebox', 'vcl/slideshow', 'vcl/systemicons', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'vcl/fields', 'vcl/formloaded', 'vcl/hotkeys', 'vcl/blobviewer', 'vcl/numberedit', 'vcl/keyboard', 'vcl/dialogtimeout', 'vcl/memtable', 'vcl/svg', 'vcl/combomenu', 'vcl/barcodereader', 'vcl/barcodescanner', 'vcl/itemsjson', 'chart/base', 'chart/render',
                 'report/screen']:
@@ -364,6 +365,13 @@ run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / 'db' / 'mysql_p
                      timeout=120, creationflags=FLAGS)
 plugin_line = run.stdout.decode('utf-8', 'replace').strip()
 check(run.returncode == 0, 'mysql: authentication plugins beside libmariadb.dll', plugin_line)
+# 2e'''. lumiodbc's connection strings: SQL Server encrypted by default with each of Microsoft's drivers, nothing added for
+#       a DSN or another database's driver (skipped without Visual Studio)
+run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / 'db' / 'odbc_connection_string.py')], capture_output=True,
+                     timeout=600, creationflags=FLAGS)
+odbc_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0 and odbc_lines and all(line.startswith('ok ') for line in odbc_lines),
+      'odbc: SQL Server connections are encrypted by default', '\n'.join(line for line in odbc_lines if not line.startswith('ok ')))
 # 2e'''. UI Automation: every pattern a control advertises is implemented (tools/uia/check_patterns.py)
 run = subprocess.run([sys.executable, '-I', '-X', 'utf8', str(ROOT / 'tools' / 'uia' / 'check_patterns.py')],
                      capture_output=True, timeout=120, creationflags=FLAGS)

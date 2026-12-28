@@ -60,7 +60,7 @@ Source: "{#StageDir}\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion recu
 Source: "{#StageDir}\samples\*"; DestDir: "{app}\samples"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#StageDir}\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#StageDir}\help\*"; DestDir: "{app}\help"; Flags: ignoreversion recursesubdirs createallsubdirs
-; package.inc, which every package a user makes includes
+; the platform's sources, to read, and package.inc, which every package a user makes includes
 Source: "{#StageDir}\source\*"; DestDir: "{app}\source"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#StageDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\README.ko.md"; DestDir: "{app}"; Flags: ignoreversion

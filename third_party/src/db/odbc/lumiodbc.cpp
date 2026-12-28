@@ -87,7 +87,8 @@ int __stdcall LumiOdbc_Open(const wchar_t* AURI, HOdbcDB* AOutDB)
     SQLSetConnectAttr(LDB->hDbc, SQL_ATTR_LOGIN_TIMEOUT, (SQLPOINTER)10, 0);
 
     /* Build ODBC connection string */
-    auto LConnStr = BuildOdbcConnStr(LP);
+    SqlServerDriver LDriver = SQLSERVER_NONE;
+    auto LConnStr = BuildOdbcConnStr(LP, LDriver);
 
     /* Connect */
     LRC = SQLDriverConnectW(LDB->hDbc, NULL,
@@ -96,6 +97,14 @@ int __stdcall LumiOdbc_Open(const wchar_t* AURI, HOdbcDB* AOutDB)
     if (!SqlOk(LRC))
     {
         SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
+        std::wstring LAdvice = EncryptionAdvice(LP, LDriver, LDB->lastErrorCode, LDB->lastError);
+        if (!LAdvice.empty())
+        {
+            /* the driver ends some of its messages with a line break */
+            while (!LDB->lastError.empty() && iswspace(LDB->lastError.back()))
+                LDB->lastError.pop_back();
+            LDB->lastError += LAdvice;
+        }
         *AOutDB = static_cast<HOdbcDB>(LDB);
         return LumiOdbc_ERROR;
     }

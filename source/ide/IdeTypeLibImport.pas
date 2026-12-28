@@ -596,7 +596,7 @@ begin
         Text := if (Number >= 0) and (Number <= High(Cardinal)) then '$' + IntToHex(Number, 8) else IntToStr(Number);
       end
       else if VarIsFloat(Value) then
-        Text := FloatToStr(Double(Value), TFormatSettings.Invariant)
+        Text := FloatToStoredStr(Double(Value), TFormatSettings.Invariant)
       else
         Continue;
       if FConstNames.ContainsKey(LowerCase(Name)) then

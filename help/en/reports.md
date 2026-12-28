@@ -580,12 +580,12 @@ A MySQL or MariaDB connection's encryption (TLS) is set by `sslmode` in `options
 | `prefer` | When the server has it | Not checked | Connects unencrypted |
 | `require` | Always | Not checked | Fails |
 | `verify-full` | Always | The certificate and the host name are checked | Fails |
-| not given | When the server has it | The certificate and the host name are checked | Connects unencrypted |
+| not given | Always | The certificate and the host name are checked | Fails |
 
-- With `require` and `verify-full`, a server that does not do TLS is hung up on before the account name and the password answer are sent, and the error is "TLS is required but the server does not offer it". The connection never falls back to an unencrypted one.
+- Not given is the same as `verify-full`. With either, and with `require`, a server that does not do TLS is hung up on before the account name and the password answer are sent, and the error is "TLS is required but the server does not offer it". The connection never falls back to an unencrypted one.
 - Over a network you do not trust, use `verify-full`; for a server with a self-signed certificate add `sslca=a PEM file` with its CA. `require` keeps out someone who listens, not someone who answers in the server's place.
-- **This changes in 0.5.0.** A connection without `sslmode` will need TLS too, and will fail on a server with TLS off. To go on using such a server, put `sslmode=disable` in now.
-- Until then a connection without `sslmode`, or with `prefer`, reaches a server with TLS off unencrypted, and the log gets a warning, once for a server (host and port). `sslmode=require` refuses such a server and `sslmode=disable` accepts it; either ends the warning.
+- **For a server with TLS off**, turn TLS on at the server or put `sslmode=disable`. Up to 0.4.0 a connection without `sslmode` reached such a server unencrypted.
+- When a connection with `prefer` reaches a server with TLS off unencrypted, the log gets a warning, once for a server (host and port).
 - Whether a connection is in fact encrypted: `Encrypted` and `CipherName` of `TMySQLDatabase`.
 - For a server at `localhost` or `127.0.0.1` the certificate is not checked unless `sslca` is given.
 - There is no `verify-ca` (the CA checked, the host name not): it is an error.
@@ -593,9 +593,11 @@ A MySQL or MariaDB connection's encryption (TLS) is set by `sslmode` in `options
 
 A SQL Server connection's encryption is set by `encrypt` and `trustservercertificate`.
 
-- `encrypt=yes` encrypts the connection and checks the server's certificate. For a server with a self-signed one add `trustservercertificate=yes`; that keeps out someone who listens, not someone who answers in the server's place.
-- With neither, encryption is not asked for: unless the server forces it the connection is unencrypted, and the log gets a warning, once for a server (host and port). To go on unencrypted put `encrypt=no`, which ends the warning.
-- **This changes in 0.5.0.** A connection without `encrypt` will be encrypted and the certificate checked. It will fail on a server with a self-signed certificate, so put the options above in now.
+- With neither, it is the same as `encrypt=yes`: the connection is encrypted and the server's certificate checked.
+- For a server with a self-signed certificate put `trustservercertificate=yes`. A SQL Server that was installed without giving it a certificate usually has one. This keeps out someone who listens, not someone who answers in the server's place.
+- To connect without encryption put `encrypt=no`. Up to 0.4.0 this is how a connection without `encrypt` was made.
+- The old driver that comes with Windows (`SQL Server`) does not know `trustservercertificate`. For a server with a self-signed certificate, install Microsoft ODBC Driver 18.
+- With a `dsn`, or another database's ODBC driver, only the options you wrote are passed on. The encryption is what that DSN and driver are set to.
 
 | Of a query | |
 |---|---|
