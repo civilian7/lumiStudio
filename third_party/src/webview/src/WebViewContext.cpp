@@ -714,6 +714,13 @@ WebViewContext::~WebViewContext() {
     }
 }
 
+/* 브라우저가 컨트롤러를 만들어 온 사이에 웹뷰가 사라졌다(다 만들기 전에 폼을 닫았거나 기다리다 그만두었다). 컨텍스트는
+   이미 해제되었으니 만지지 않고, 받을 이가 없는 컨트롤러만 닫는다 — 두면 보이지 않는 브라우저가 남는다. */
+static HRESULT DropLateController(ICoreWebView2Controller* controller) {
+    if (controller) controller->Close();
+    return S_OK;
+}
+
 /* ---------- Synchronous creation ---------- */
 
 bool WebViewContext::Create(HWND parentHwnd, int x, int y, int w, int h,
@@ -794,7 +801,8 @@ bool WebViewContext::Create(HWND parentHwnd, int x, int y, int w, int h,
         m_env->CreateCoreWebView2Controller(
             ParkOr(m_parentHwnd),
             Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-                [this](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
+                [this, alive = AliveToken()](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
+                    if (!alive->load()) return DropLateController(controller);
                     OnWebViewCreated(hr, controller);
                     return S_OK;
                 }
@@ -808,7 +816,11 @@ bool WebViewContext::Create(HWND parentHwnd, int x, int y, int w, int h,
             udf.c_str(),
             MakeEnvOptions().Get(),
             Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-                [this](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
+                [this, alive = AliveToken()](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
+                    if (!alive->load()) {
+                        if (SUCCEEDED(hr) && env && !g_cachedEnv) g_cachedEnv = env;
+                        return S_OK;
+                    }
                     if (FAILED(hr) || !env) {
                         SetEvent(m_createEvent);
                         return hr;
@@ -818,7 +830,8 @@ bool WebViewContext::Create(HWND parentHwnd, int x, int y, int w, int h,
                     env->CreateCoreWebView2Controller(
                         ParkOr(m_parentHwnd),
                         Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-                            [this](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
+                            [this, alive = AliveToken()](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
+                                if (!alive->load()) return DropLateController(controller);
                                 OnWebViewCreated(hr, controller);
                                 return S_OK;
                             }
@@ -890,7 +903,8 @@ bool WebViewContext::CreateIsolated(HWND parentHwnd, int x, int y, int w, int h,
     HRESULT hr = m_env->CreateCoreWebView2Controller(
         ParkOr(m_parentHwnd),
         Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-            [this](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
+            [this, alive = AliveToken()](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
+                if (!alive->load()) return DropLateController(controller);
                 OnWebViewCreated(hr, controller);
                 return S_OK;
             }
@@ -1548,7 +1562,8 @@ bool WebViewContext::CreateAsync(HWND parentHwnd, int x, int y, int w, int h,
         m_env->CreateCoreWebView2Controller(
             ParkOr(m_parentHwnd),
             Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-                [this](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
+                [this, alive = AliveToken()](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
+                    if (!alive->load()) return DropLateController(controller);
                     OnWebViewCreated(hr, controller);
                     return S_OK;
                 }
@@ -1562,7 +1577,11 @@ bool WebViewContext::CreateAsync(HWND parentHwnd, int x, int y, int w, int h,
             udf.c_str(),
             MakeEnvOptions().Get(),
             Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-                [this](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
+                [this, alive = AliveToken()](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
+                    if (!alive->load()) {
+                        if (SUCCEEDED(hr) && env && !g_cachedEnv) g_cachedEnv = env;
+                        return S_OK;
+                    }
                     if (FAILED(hr) || !env) {
                         return hr;
                     }
@@ -1571,7 +1590,8 @@ bool WebViewContext::CreateAsync(HWND parentHwnd, int x, int y, int w, int h,
                     env->CreateCoreWebView2Controller(
                         ParkOr(m_parentHwnd),
                         Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-                            [this](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
+                            [this, alive = AliveToken()](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
+                                if (!alive->load()) return DropLateController(controller);
                                 OnWebViewCreated(hr, controller);
                                 return S_OK;
                             }
@@ -2266,7 +2286,8 @@ void WebViewContext::WireDownloadHandler() {
                     ComPtr<ICoreWebView2DownloadOperation> opRef = op;
                     op->add_StateChanged(
                         Callback<ICoreWebView2StateChangedEventHandler>(
-                            [this, opRef](ICoreWebView2DownloadOperation* sender, IUnknown*) -> HRESULT {
+                            [this, alive = AliveToken(), opRef](ICoreWebView2DownloadOperation* sender, IUnknown*) -> HRESULT {
+                                if (!alive->load()) return S_OK;   /* 받기는 웹뷰보다 오래 간다 */
                                 COREWEBVIEW2_DOWNLOAD_STATE st = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
                                 sender->get_State(&st);
                                 if (st == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS) return S_OK;
