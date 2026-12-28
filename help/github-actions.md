@@ -140,7 +140,7 @@ on:
 
 ```yaml
 env:
-  LUMI_VERSION: '0.4.0'
+  LUMI_VERSION: '0.5.0'
 ```
 
 ## 문제가 생기면

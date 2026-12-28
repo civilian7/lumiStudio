@@ -4,7 +4,7 @@
 
 A development environment for Windows business applications, in Delphi-compatible Pascal. It is an IDE, **lumiStudio**, a command line tool, **`lumi`**, and the component library and runtime they share. A screen is a declarative form file plus Pascal code. Data comes from REST services or databases. Everything can be driven from the command line, by people and by AI agents alike.
 
-[lumistudio.dev](https://lumistudio.dev) · Version 0.4.0 · Windows 10 or later, x64 · [MIT license](LICENSE)
+[lumistudio.dev](https://lumistudio.dev) · Version 0.5.0 · Windows 10 or later, x64 · [MIT license](LICENSE)
 
 ![lumiStudio: the form designer](docs/images/lumistudio-designer.png)
 
@@ -106,7 +106,7 @@ Run `lumi` without arguments for the list of commands. The reference for the com
 ## Documentation
 
 - [Platform reference](help/platform-reference.md)
-- [What changed in 0.4.0](help/en/release-notes.md)
+- [What changed in 0.5.0](help/en/release-notes.md)
 - [Known issues](help/en/known-issues.md)
 - [Open source licenses](docs/open-source-licenses.en.md)
 - [Acknowledgements](docs/acknowledgements.en.md)
