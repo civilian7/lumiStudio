@@ -8244,7 +8244,11 @@ begin
     Here.CaseSensitive := False;
     for var Place in UnitFilesIn(Text) do
     begin
-      Named.Add(ExpandFileName(ExtractFilePath(FileName) + Place));
+      { a place nothing is at (an old program) says nothing about the file there is }
+      var Full := ExpandFileName(ExtractFilePath(FileName) + Place);
+      if not FileExists(Full) then
+        Continue;
+      Named.Add(Full);
       Here.Add(ChangeFileExt(ExtractFileName(Place), ''));
     end;
     Placed.AddStrings(Here);
