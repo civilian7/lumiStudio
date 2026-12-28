@@ -65,6 +65,7 @@ type
     procedure Limit_ContentLengthIsRefusedAtOnce;
     procedure Limit_ChunkedIsRefusedWhenOver;
     procedure Limit_AboveTheOthersAndBackAgain;
+    procedure Limit_OfARouteHoldsWithOnRequest;
   end;
 
 implementation
@@ -743,6 +744,35 @@ begin
   Chk.Contains(Answer(Client), 'stored 50000', 'no limit at all');
   Client.SendText(StoreHead('X-Max: 1000'#13#10 + LengthLine(2000)));
   Chk.Contains(Answer(Client), 'HTTP/1.1 413', 'the point''s limit');
+  Client.Free;
+  WaitConnections(0);
+end;
+
+{ a program that takes every request itself and hands it to the router: the limits of the routes hold }
+procedure TBodyBeginTests.Limit_OfARouteHoldsWithOnRequest;
+begin
+  FServer.Options.MaxBodyBytes := 10000;
+  FServer.Router.Post('/small',
+    procedure(AContext: THttpContext)
+    begin
+      AContext.Reply.Text(Format('small %d', [AContext.Request.BodySize]));
+    end).MaxBodyBytes := 1000;
+  FServer.OnRequest := procedure(AContext: THttpContext)
+    begin
+      FServer.Router.Handle(AContext);
+    end;
+  Start;
+  var Head := 'POST /small HTTP/1.1'#13#10'Host: test'#13#10'Authorization: t'#13#10;
+  var Client := Dial;
+  Client.SendText(Head + LengthLine(5000) + #13#10);
+  Chk.Contains(Answer(Client), 'HTTP/1.1 413', 'over the route''s limit, no body sent');
+  Client.Free;
+
+  Client := Dial;
+  Client.SendText(Head + LengthLine(1000) + #13#10 + StringOfChar('x', 1000));
+  Chk.Contains(Answer(Client), 'small 1000', 'a body of the route''s limit');
+  Client.SendText(StoreHead(LengthLine(5000)) + StringOfChar('x', 5000));
+  Chk.Contains(Answer(Client), 'stored 5000', 'another route has the server''s limit');
   Client.Free;
   WaitConnections(0);
 end;

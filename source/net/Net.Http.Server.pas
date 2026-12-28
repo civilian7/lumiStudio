@@ -163,7 +163,7 @@ type
 
   /// <summary>본문을 받기 전의 판정. 고치지 않으면 통과다.</summary>
   THttpJudgement = record
-    /// <summary>이 요청의 본문 한도. 처음 값은 라우트의 것, 없으면 서버의 것이다. 줄여도 되고 그보다 늘려도 된다. 0 은 한도
+    /// <summary>이 요청의 본문 한도. 처음 값은 라우트의 것(OnRequest 를 정했어도), 없으면 서버의 것이다. 줄여도 되고 그보다 늘려도 된다. 0 은 한도
     ///   없음. 길이를 적지 않은(chunked) 본문은 넘는 순간 413 이다.</summary>
     MaxBodyBytes: Int64;
     /// <summary>이 요청의 본문을 다 받는 시간의 합. 처음 값은 서버의 것, 0 은 없음.</summary>
@@ -235,7 +235,8 @@ type
     /// <summary>본문이 있는 요청의 머리가 왔다. 요청마다 한 번, 100 Continue 보다 먼저. 본문이 없는 요청(Content-Length: 0 도)은 오지
     ///   않는다. 길이가 한도를 넘는 요청도 온다: 여기서 한도를 늘리지 않으면 413 이다. 예외를 던지면 거절이다.</summary>
     property OnJudge: THttpJudgeEvent read FOnJudge write FOnJudge;
-    /// <summary>정하면 라우터 대신 모든 온전한 요청을 이 처리기가 받는다.</summary>
+    /// <summary>정하면 라우터 대신 모든 온전한 요청을 이 처리기가 받는다. 그래도 Router 에 맞는 라우트가 있으면 본문 한도는
+    ///   그 라우트의 것이다: 여기서 Router.Handle 을 불러도 라우트의 한도가 지켜진다.</summary>
     property OnRequest: THttpHandler read FOnRequest write FOnRequest;
     /// <summary>요청마다 정확히 한 번: 답이 다 나갔거나, 나가지 못하고 끝났을 때. 거절한 요청도, 받다 끊긴 요청도 온다. 사건의 흐름은
     ///   열린 때에 온다.</summary>
@@ -1559,7 +1560,8 @@ begin
   Judgement.BodyTotalMs := AContext.BodyTotalMs;
   Judgement.ToFile := False;
   Judgement.Folder := '';
-  if not Assigned(FOnRequest) and FRouter.HasLimits then
+  { also with OnRequest: it may hand the request to the router, and would believe that the limits of the routes hold }
+  if FRouter.HasLimits then
   begin
     var Limit := FRouter.BodyLimitOf(AContext.Request);
     if Limit >= 0 then

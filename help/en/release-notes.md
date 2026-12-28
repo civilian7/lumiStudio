@@ -179,6 +179,7 @@ Warnings 4144, 4145 and 4146 are new. 4144 tells of a call that is calculated as
 - Values written after a float, date or time with `TRegIniFile` are no longer lost.
 - Numbers such as `1.5E-7` in a form file can be read.
 - When several rows are pasted into a data grid and only the first goes in, the other cells are listed. They were dropped silently before.
+- A route's `MaxBodyBytes` was ignored when `THttpServer.OnRequest` was assigned. It holds now, and a HEAD request with a body has the limit of the GET route. A request over the limit is answered with 413 before its body is received.
 
 ## Known issues
 
