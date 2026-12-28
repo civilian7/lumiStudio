@@ -45,6 +45,11 @@ type
     FOther: TEdit;
     FSave: TSpeedButton;
     FTold: Integer;
+    FToldText: string;
+    procedure RefuseSeven(Sender: TObject; ACol, ADataRow: Integer; const AValue: string; var AErrorText: string;
+      var AAccept: Boolean);
+    { pastes AText at the first cell and says what was refused: 'col,row: text;'. The reasons go to FToldText }
+    function  Paste(const AText: string): string;
     procedure Told(Sender: TObject; E: Exception);
     procedure Click(AControl: TControl; AX, AY: Integer);
     procedure UseData(AType: TFieldType; const AValue: Variant);
@@ -82,6 +87,16 @@ type
     procedure Limit_VerticalGrid;
     procedure Limit_InTheFormFile;
     procedure Erased_ShowsTheCellAgain;
+    procedure Paste_OutsideTheLimit;
+    procedure Paste_WhatTheEditorTakes;
+    procedure Paste_NoLimit;
+    procedure Paste_NotANumber;
+    procedure Paste_OfTheField;
+    procedure Paste_StoppedByTheField;
+    procedure Paste_AsksTheApplication;
+    procedure Paste_LongListIsCut;
+    procedure EditCellValue_IsHeldToo;
+    procedure Paste_OneRecordAtATime;
   end;
 
 implementation
@@ -105,6 +120,7 @@ end;
 procedure TCellLimitTests.Told(Sender: TObject; E: Exception);
 begin
   Inc(FTold);
+  FToldText := E.Message;
 end;
 
 procedure TCellLimitTests.Click(AControl: TControl; AX, AY: Integer);
@@ -662,6 +678,216 @@ begin
     Press(VK_RETURN);
     Chk.AreEqual('70', Cell);
   end;
+end;
+
+procedure TCellLimitTests.RefuseSeven(Sender: TObject; ACol, ADataRow: Integer; const AValue: string;
+  var AErrorText: string; var AAccept: Boolean);
+begin
+  if AValue = '7' then
+  begin
+    AAccept := False;
+    AErrorText := 'no seven';
+  end;
+end;
+
+function TCellLimitTests.Paste(const AText: string): string;
+begin
+  Result := '';
+  FToldText := '';
+  FGrid.Col := 0;
+  FGrid.Row := 0;
+  try
+    TOpenGrid(FGrid).PasteText(AText);
+  except
+    on E: EGridPasteRefused do
+    begin
+      FToldText := E.Message;
+      for var Refused in E.Cells do
+      begin
+        Chk.AreNotEqual('', Refused.Reason);
+        Chk.IsTrue(Pos(Refused.Reason, E.Message) > 0, 'the reason is told');
+        Result := Result + Format('%d,%d: %s;', [Refused.Col, Refused.ViewRow, Refused.Text]);
+      end;
+    end;
+  end;
+end;
+
+{ not cut, not put in; the others are }
+procedure TCellLimitTests.Paste_OutsideTheLimit;
+begin
+  for var Bound in [False, True] do
+  begin
+    OpenGrid(Bound, 25);
+    FGrid.Columns[0].MinValue := 0;
+    FGrid.Columns[0].MaxValue := 100;
+    FGrid.Columns[0].Title := 'Quantity';
+    Chk.AreEqual('0,0: 256;', Paste('256'#9'7' + (if Bound then '' else #13#10'50'#9'8'#13#10)));
+    Chk.AreEqual('25', FGrid.Cells[0, 0]);
+    Chk.AreEqual('7', FGrid.Cells[1, 0]);
+    if not Bound then
+    begin
+      Chk.AreEqual('50', FGrid.Cells[0, 1]);
+      Chk.AreEqual('8', FGrid.Cells[1, 1]);
+    end;
+    Chk.IsTrue(Pos('Quantity', FToldText) > 0, FToldText);
+    Chk.IsTrue(Pos('100', FToldText) > 0, FToldText);
+    Chk.IsTrue(Pos('256', FToldText) > 0, FToldText);
+    if Bound then
+      FData.Post;
+    Chk.AreEqual('0,0: -1;0,1: 101;', Paste('-1'#13#10'101'));
+    Chk.AreEqual('25', FGrid.Cells[0, 0]);
+    Chk.AreEqual((if Bound then '25' else '50'), FGrid.Cells[0, 1]);
+  end;
+end;
+
+{ the same answer as typing it }
+procedure TCellLimitTests.Paste_WhatTheEditorTakes;
+begin
+  for var Bound in [False, True] do
+    for var Text in ['0', '100', '101', '-1', '99.5', '25'] do
+    begin
+      OpenGrid(Bound, 25);
+      FGrid.Columns[0].MinValue := 0;
+      FGrid.Columns[0].MaxValue := 100;
+      var Taken := Paste(Text) = '';
+      var Pasted := FGrid.Cells[0, 0];
+      OpenGrid(Bound, 25);
+      FGrid.Columns[0].MinValue := 0;
+      FGrid.Columns[0].MaxValue := 100;
+      Edit;
+      Editor.SelectAll;
+      Editor.InsertText(Text);
+      Press(VK_RETURN);
+      Chk.AreEqual(not FGrid.EditorMode, Taken, Text);
+      Chk.AreEqual(Cell, Pasted, Text);
+      Press(VK_ESCAPE);
+    end;
+end;
+
+procedure TCellLimitTests.Paste_NoLimit;
+begin
+  for var Bound in [False, True] do
+  begin
+    OpenGrid(Bound, 25);
+    Chk.AreEqual('', Paste('4096'#9'-700'));
+    Chk.AreEqual('4096', FGrid.Cells[0, 0]);
+    Chk.AreEqual('-700', FGrid.Cells[1, 0]);
+  end;
+  { emptied }
+  OpenGrid(False, '25');
+  FGrid.Columns[0].MinValue := 10;
+  Chk.AreEqual('', Paste(#9'1'));
+  Chk.AreEqual('', Cell);
+  { a column of texts has no such rule }
+  OpenGrid(False, '25');
+  FGrid.Columns[0].EditorKind := ekText;
+  FGrid.Columns[0].MaxValue := 100;
+  Chk.AreEqual('', Paste('any text'));
+  Chk.AreEqual('any text', Cell);
+end;
+
+{ it stopped the paste half way before, or was put into a column of numbers }
+procedure TCellLimitTests.Paste_NotANumber;
+begin
+  for var Bound in [False, True] do
+  begin
+    OpenGrid(Bound, 25);
+    Chk.AreEqual('0,0: twelve;', Paste('twelve'#9'7'));
+    Chk.AreEqual('25', FGrid.Cells[0, 0]);
+    Chk.AreEqual('7', FGrid.Cells[1, 0]);
+    Chk.AreEqual('1,0: 1.5;', Paste('50'#9'1.5'));
+    Chk.AreEqual('50', FGrid.Cells[0, 0]);
+    Chk.AreEqual('7', FGrid.Cells[1, 0]);
+  end;
+end;
+
+procedure TCellLimitTests.Paste_OfTheField;
+begin
+  OpenGrid(True, 25);
+  (FData.FieldByName('Item') as TLongintField).MaxValue := 200;
+  Chk.AreEqual('0,0: 256;', Paste('256'#9'7'));
+  Chk.AreEqual('25', FGrid.Cells[0, 0]);
+  Chk.AreEqual('', Paste('150'#9'8'));
+  Chk.AreEqual('150', FGrid.Cells[0, 0]);
+  Chk.AreEqual('8', FGrid.Cells[1, 0]);
+end;
+
+procedure TCellLimitTests.Paste_StoppedByTheField;
+begin
+  { a cell of fractions leaves the range to the field, which raises }
+  OpenGrid(True, 25, ftFloat);
+  (FData.FieldByName('Item') as TFloatField).MinValue := 0;
+  (FData.FieldByName('Item') as TFloatField).MaxValue := 200;
+  var Message := '';
+  try
+    TOpenGrid(FGrid).PasteText('256.5'#9'7');
+  except
+    on E: Exception do
+      Message := E.Message;
+  end;
+  Chk.IsTrue(Pos('256.5', Message) > 0, 'the cell is named: ' + Message);
+  Chk.AreEqual('25', FGrid.Cells[0, 0]);
+end;
+
+procedure TCellLimitTests.Paste_AsksTheApplication;
+begin
+  for var Bound in [False, True] do
+  begin
+    OpenGrid(Bound, 25);
+    FGrid.OnValidateEdit := RefuseSeven;
+    Chk.AreEqual('1,0: 7;', Paste('6'#9'7'));
+    Chk.IsTrue(Pos('no seven', FToldText) > 0);
+    Chk.AreEqual('6', FGrid.Cells[0, 0]);
+  end;
+end;
+
+procedure TCellLimitTests.Paste_LongListIsCut;
+begin
+  OpenGrid(False, '25');
+  FGrid.RowCount := 30;
+  var Text := '';
+  for var I := 1 to 30 do
+    Text := Text + 'x' + IntToStr(I) + #13#10;
+  Chk.AreEqual(30, Paste(Text).CountChar(';'));
+  Chk.IsTrue(Pos('x10"', FToldText) > 0);
+  Chk.AreEqual(0, Pos('x11"', FToldText));
+  Chk.AreEqual(12, Length(FToldText.Split([sLineBreak])));
+end;
+
+procedure TCellLimitTests.EditCellValue_IsHeldToo;
+begin
+  for var Bound in [False, True] do
+  begin
+    OpenGrid(Bound, 25);
+    FGrid.Columns[0].MaxValue := 100;
+    var Reason := '';
+    Chk.IsFalse(FGrid.EditCellValue(0, 0, '256', Reason));
+    Chk.IsTrue(Pos('100', Reason) > 0, Reason);
+    Chk.IsFalse(FGrid.EditCellValue(0, 0, '256'));
+    Chk.AreEqual('25', Cell);
+    Chk.IsFalse(FGrid.EditCellValue(0, 0, '25', Reason));
+    Chk.AreEqual('', Reason, 'the same value is no fault');
+    Chk.IsTrue(FGrid.EditCellValue(0, 0, '99', Reason));
+    Chk.AreEqual('99', Cell);
+  end;
+end;
+
+{ a data set edits one record: what goes to the others was lost without a word }
+procedure TCellLimitTests.Paste_OneRecordAtATime;
+begin
+  OpenGrid(True, 25);
+  Chk.AreEqual('0,1: 50;1,1: 8;', Paste('60'#9'7'#13#10'50'#9'8'));
+  FData.Post;
+  Chk.AreEqual('60', FGrid.Cells[0, 0]);
+  Chk.AreEqual('7', FGrid.Cells[1, 0]);
+  Chk.AreEqual('25', FGrid.Cells[0, 1]);
+  Chk.AreEqual('1', FGrid.Cells[1, 1]);
+  { nothing went into the first one: the second takes it }
+  FGrid.Columns[0].MaxValue := 100;
+  Chk.AreEqual('0,0: 256;', Paste('256'#13#10'50'));
+  FData.Post;
+  Chk.AreEqual('60', FGrid.Cells[0, 0]);
+  Chk.AreEqual('50', FGrid.Cells[0, 1]);
 end;
 
 initialization

@@ -149,6 +149,8 @@ type
     procedure HandleGetCellText(ASender: TObject; ACol, ARow: Integer; var AText: string);
     /// <summary>열이 정하지 않은 범위를 필드의 것으로 채운다.</summary>
     procedure AddLimits(ACol: Integer; var AContext: TInplaceEditContext);
+    /// <summary>다른 레코드를 편집하고 있어 이 행에 쓸 수 없으면 그 까닭. 데이터셋은 한 번에 레코드 하나만 편집한다.</summary>
+    function  RowWriteError(ARow: Integer): string;
     /// <summary>이 열이 실수 필드를 보이는지. 그러면 합계와 서식도 실수로 한다.</summary>
     function  IsRealColumn(ACol: Integer): Boolean;
     /// <summary>이 열이 보이는 필드의 값이 무엇인지. 앱이 글을 정하면(<c>OnGetCellText</c>, 필드의 <c>OnGetText</c>) <c>gvkText</c>.</summary>
@@ -959,6 +961,15 @@ begin
   begin
     AddFieldLimits(FDataLink.DataSet.Fields[LField], AContext);
   end;
+end;
+
+function TGridDataBinder.RowWriteError(ARow: Integer): string;
+begin
+  { 맨 아래 새 행은 데이터셋이 앞의 레코드를 저장하고 연다 }
+  var LCursor := Cursor;
+  Result := if (LCursor <> nil) and (LCursor.State in [dstEdit, dstInsert]) and (LCursor.RecNo <> ARow) and
+    (ARow < LCursor.RecordCount) then
+    SLangDef('grid.edit.otherrow', '한 번에 한 행만 편집할 수 있습니다. 앞의 행을 저장한 뒤 넣으십시오.') else '';
 end;
 
 function TGridDataBinder.IsRealColumn(ACol: Integer): Boolean;

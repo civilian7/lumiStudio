@@ -45,6 +45,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.TypInfo,
+  System.TypInfoExt,
+  System.SysConst,
   System.Json,
   System.Variants;
 {$ENDREGION}
@@ -59,7 +61,7 @@ begin
   case AInfo^.PropType.Kind of
     tkFloat:
       begin
-        Result := FloatToStr(GetFloatProp(AObj, AInfo), Invariant);
+        Result := GetFloatText(AObj, AInfo, Invariant);
       end;
     tkInt64:
       begin
@@ -75,7 +77,10 @@ begin
   case AInfo^.PropType.Kind of
     tkFloat:
       begin
-        SetFloatProp(AObj, AInfo, StrToFloat(AValue, Invariant));
+        if not TrySetFloatText(AObj, AInfo, AValue, Invariant) then
+        begin
+          raise EConvertError.CreateFmt(SInvalidFloat, [AValue]);
+        end;
       end;
     tkInt64:
       begin

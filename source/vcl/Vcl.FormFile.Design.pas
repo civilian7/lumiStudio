@@ -89,7 +89,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Vcl.Base.Graphics, Vcl.Base.Controls, System.Lang;
+  Vcl.Base.Graphics, Vcl.Base.Controls, System.Lang, System.TypInfoExt;
 {$ENDREGION}
 
 type
@@ -216,7 +216,11 @@ begin
     tkInt64, tkQWord:
       Result := IntToStr(GetInt64Prop(AInstance, AInfo));
     tkFloat:
-      Result := FloatToStr(GetFloatProp(AInstance, AInfo), Settings);
+      begin
+        { a form file has no word for Nan and the infinities }
+        var Number: Double := GetFloatProp(AInstance, AInfo);
+        Result := if Number.IsNan or Number.IsInfinity then '' else GetFloatText(AInstance, AInfo, Settings);
+      end;
     tkBool:
       Result := if GetOrdProp(AInstance, AInfo) <> 0 then 'true' else 'false';
     tkEnumeration:

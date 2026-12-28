@@ -388,6 +388,16 @@ begin
   FValues.Assign(ASource.FValues);
 end;
 
+{ JSON has no Nan and no infinities: a text, as System.ObjectJson writes them. -0 as a whole number would lose its sign }
+function FloatJson(const AValue: Double): string;
+begin
+  Result := if AValue.IsNan then '"NaN"'
+    else if AValue.IsInfinity then (if AValue > 0 then '"Infinity"' else '"-Infinity"')
+    else FloatToStoredStr(AValue, Invariant);
+  if Result = '-0' then
+    Result := '-0.0';
+end;
+
 { A parsed value back as JSON text. Plain values are written here:
   VariantSaveJson writes a Boolean as 1. }
 function ValueToJson(const AValue: Variant): string;
@@ -396,7 +406,7 @@ begin
     varBoolean: JsonBool[Boolean(AValue)];
     varNull, varEmpty: 'null';
     varShortInt, varSmallint, varInteger, varInt64, varByte, varWord, varLongWord, varQWord: IntToStr(Int64(AValue));
-    varSingle, varDouble: FloatToStr(Double(AValue), Invariant);
+    varSingle, varDouble: FloatJson(Double(AValue));
     varCurrency: CurrToStr(Currency(AValue), Invariant);
   else
     if VarIsStr(AValue) then JsonQuote(string(AValue))
@@ -414,7 +424,7 @@ begin
     jdtString: JsonQuote(AObject.S[AMember]);
     jdtBool: JsonBool[AObject.B[AMember]];
     jdtInt, jdtLong, jdtULong: IntToStr(AObject.L[AMember]);
-    jdtFloat: FloatToStr(AObject.F[AMember], Invariant);
+    jdtFloat: FloatJson(AObject.F[AMember]);
   else
     JsonQuote(AObject.S[AMember]);
 end;
@@ -1292,8 +1302,14 @@ end;
 function TAppConfig.ReadFloat(const AName: string; ADefault: Double): Double;
 begin
   Result := ADefault;
-  if TryGet(AName, var Json) and not TryStrToFloat(Json, Result, Invariant) then
-    Result := ADefault;
+  if not TryGet(AName, var Json) then
+    Exit;
+  Result := case Json of
+    '"NaN"': Double.NaN;
+    '"Infinity"': Double.PositiveInfinity;
+    '"-Infinity"': Double.NegativeInfinity;
+  else
+    StrToFloatDef(Json, ADefault, Invariant);
 end;
 
 procedure TAppConfig.WriteString(const AName, AValue: string);
@@ -1318,7 +1334,7 @@ end;
 
 procedure TAppConfig.WriteFloat(const AName: string; AValue: Double);
 begin
-  Put(AName, FloatToStr(AValue, Invariant));
+  Put(AName, FloatJson(AValue));
 end;
 
 function TAppConfig.Has(const AName: string): Boolean;

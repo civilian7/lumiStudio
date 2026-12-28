@@ -231,7 +231,7 @@ type
     class function FromText(const AName, AValue: string): TParamValue; static;
     /// <summary>이름을 지정한 64비트 정수 입력 파라미터를 생성하고 문자열 표현도 저장한다.</summary>
     class function FromInt(const AName: string; AValue: Int64): TParamValue; static;
-    /// <summary>이름을 지정한 배정밀도 실수 입력 파라미터를 생성하고 FloatToStr로 문자열 표현도 저장한다.</summary>
+    /// <summary>이름을 지정한 배정밀도 실수 입력 파라미터를 생성하고 모든 자리를 적은 글(소수점은 <c>.</c>)도 저장한다.</summary>
     class function FromFloat(const AName: string; AValue: Double): TParamValue; static;
     /// <summary>금액 입력 파라미터를 생성한다. Kind 는 pkFloat 이고 소수 자리는 Value 에 정확히 남는다.</summary>
     class function FromCurrency(const AName: string; const AValue: Currency): TParamValue; static;
@@ -251,7 +251,7 @@ type
     /// <param name="AKind">회수될 값의 타입</param>
     /// <returns>Direction=pdOut, 지정 Kind 로 초기화된 TParamValue</returns>
     class function FromOut(const AName: string; AKind: TParamKind): TParamValue; static;
-    /// <summary>pkFloat 값의 글자. 금액·십진수는 적힌 자리 그대로, 실수는 FloatToStr 로 만든다.</summary>
+    /// <summary>pkFloat 값의 글자. 금액·십진수는 적힌 자리 그대로, 실수는 다시 읽으면 같은 값이 되는 글(소수점은 <c>.</c>)이다.</summary>
     function NumberText: string;
   end;
 
@@ -1109,7 +1109,7 @@ begin
   Result := Default(TParamValue);
   Result.Name := AName;
   Result.FloatValue := AValue;
-  Result.Value := FloatToStr(AValue);
+  Result.Value := Result.NumberText;
   Result.Kind := pkFloat;
 end;
 
@@ -1135,7 +1135,7 @@ end;
 
 function TParamValue.NumberText: string;
 begin
-  Result := if IsDecimal then Value else FloatToStr(FloatValue);
+  Result := if IsDecimal then Value else FloatToStoredStr(FloatValue, TFormatSettings.Invariant);
 end;
 
 class function TParamValue.FromBool(const AName: string; AValue: Boolean): TParamValue;

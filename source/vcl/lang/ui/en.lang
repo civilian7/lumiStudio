@@ -252,6 +252,12 @@ font.style.regular=Regular
 
 # Grid(Vcl.Grid·Vcl.GridFilter·Vcl.GridFilterBuilder·Vcl.GridFilterBuilderDlg)
 grid.edit.invalid=The value is not valid.
+grid.edit.otherrow=Only one row can be edited at a time. Save the other row first.
+grid.paste.refused=Cells that could not be pasted: %d
+grid.paste.refused.cell=Row %d, %s: "%s" - %s
+grid.paste.refused.column=column %d
+grid.paste.refused.more=and %d more
+grid.paste.refused.stopped=Pasting stopped here. The rest was not pasted.
 grid.empty=No data to display.
 grid.loading=Loading...
 grid.menu.columns=Choose Columns

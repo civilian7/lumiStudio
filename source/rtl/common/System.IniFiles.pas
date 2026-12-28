@@ -818,9 +818,9 @@ end;
 procedure TCustomIniFile.WriteFloat(const Section, Ident: string; Value: Double);
 begin
   if FormatSettingsActive then
-    WriteString(Section, Ident, FloatToStr(Value, FormatSettings))
+    WriteString(Section, Ident, FloatToStoredStr(Value, FormatSettings))
   else
-    WriteString(Section, Ident, FloatToStr(Value));
+    WriteString(Section, Ident, FloatToStoredStr(Value));
 end;
 
 procedure TCustomIniFile.WriteTime(const Section, Ident: string; Value: TDateTime);

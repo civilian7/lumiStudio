@@ -6,25 +6,15 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 ## Values lost or stored wrongly
 
-### Floating-point numbers in settings and INI files lose their last digits
-
-- **When**: a `Double` is saved in `System.Settings` settings, an INI file, a YAML file, or the registry through `System.Win.RegistryExt`. Only 15 significant digits are kept, so the value read back can differ slightly.
-- **What to do**: save the text from `Value.ToString` and read it with `StrToFloat`. Handle amounts as `TDecimal` or `Currency` and save them as text.
-
 ### The database rounds decimals without telling
 
 - **When**: a value has more decimals than its column. In MySQL and Oracle, a fraction put into an integer column gives no error either. For integer columns in PostgreSQL and SQL Server, lumi refuses the value, except for `abs(:value)` and `+:value` in PostgreSQL.
 - **What to do**: turn on `TDatabase.RaiseOnDecimalLoss` to get an exception. It is on for a `TDatabase` newly placed in the designer; turn it on yourself for one made in code or on an older form. Round values that you pass directly to SQL statements first.
 
-### Floating-point parameters in MyBatis carry only 15 digits
+### Only one row at a time can be pasted into a data grid
 
-- **When**: a mapper parameter is a `Double` with more than 15 significant digits. `TDecimal` and `Currency` are not affected.
-- **What to do**: use `TDecimal` for the parameter.
-
-### Values pasted into a grid are not checked against the limits
-
-- **When**: you paste without opening the cell, or call `EditCellValue` in code. Values outside the column's `MinValue` and `MaxValue` are accepted.
-- **What to do**: check them in `OnValidateEdit`, which is also called for a paste.
+- **When**: you paste over several existing rows of a `TDBGrid` or `TDBBandGrid`. A data set edits one record at a time, so only the first row goes in, and you are told about the cells that did not.
+- **What to do**: paste one row at a time and save it. For many rows, set them in code, with `Edit` and `Post` for each record.
 
 ### A spin box changes values outside its limits without telling
 

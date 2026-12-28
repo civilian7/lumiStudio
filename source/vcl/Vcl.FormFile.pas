@@ -208,7 +208,7 @@ function InModule(APointer: Pointer; AModule: HMODULE): Boolean;
 implementation
 
 uses
-  Vcl.Base.Graphics, Win32.System.Memory, Win32.System.LibraryLoader, System.Lang, System.PropertyChecks;
+  Vcl.Base.Graphics, Win32.System.Memory, Win32.System.LibraryLoader, System.Lang, System.PropertyChecks, System.TypInfoExt;
 
 type
   TFileValueClass = record
@@ -977,7 +977,7 @@ begin
           Error(AProp.Line, AProp.Col, 'LUMI1003', Format('%s.%s expects a number, got %s %s',
             [Owner, AName, ValueKindNames[AProp.Kind], AProp.Value]))
         else if Apply and Assigned(AInstance) then
-          SetFloatProp(AInstance, Info, FloatValue);
+          TrySetFloatText(AInstance, Info, AProp.Value, Settings);
       end;
     tkBool:
       if (AProp.Kind <> vkIdent) or ((AProp.Value <> 'true') and (AProp.Value <> 'false')) then
