@@ -390,6 +390,11 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    /// <summary>
+    ///   치던 값을 넣고 편집기는 열어 둔다(명령이 돌기 전). 넣을 수 없는 값이면 까닭을 보이고 False —
+    ///   친 글자는 그대로 남는다. <see cref="Vcl.Base.Controls.TControl.FinishEdit"/> 참조.
+    /// </summary>
+    function  FinishEdit: Boolean; override;
 
     /// <summary>
     ///   캡션에 AText 가 포함된 항목만 남기고 나머지를 숨깁니다(대소문자 무시). 매치된 항목의
@@ -1289,12 +1294,48 @@ begin
     // 주의: 조용히 원복만 하면 사용자는 "입력이 씹혔나?" 하고 같은 값을 반복 입력하게 된다.
     //   재진입 위험이 있는 모달 대신 힌트 버블(비모달, 일정 시간 후 자동 소멸)로 알린다.
     TLog.Instance.Warn(Format('값 변환 실패: %s = "%s"', [LItem.QualifiedName, LText]), 'Inspector');
-    ShowEditError(LItem, Format('"%s" 값을 적용할 수 없습니다.', [LText]));
+    ShowEditError(LItem, Format(SLangDef('inspector.value.refused', '"%s" 값을 적용할 수 없습니다.'), [LText]));
     Invalidate;
     Exit;
   end;
 
   AfterValueChanged(LItem);
+end;
+
+function TCustomObjectInspector.FinishEdit: Boolean;
+begin
+  if not Assigned(FEditingItem) or FSettingUpEditor or FSubjectsStale then
+  begin
+    Exit(inherited FinishEdit);
+  end;
+
+  var LItem := FEditingItem;
+  var LEditor := EditorFor(LItem);
+  if Assigned(LEditor) then
+  begin
+    var LKind := LEditor.GetEditKind;
+    var LText := if LKind = iekText then FEdit.TextWithComposition else FCombo.Text;
+    var LListed := (LKind <> iekDropDown) or (FCombo.Items.IndexOf(LText) >= 0);
+    if LListed and (LText <> LEditor.GetValueText) then
+    begin
+      if not LEditor.SetValueText(LText) then
+      begin
+        ShowEditError(LItem, Format(SLangDef('inspector.value.refused', '"%s" 값을 적용할 수 없습니다.'), [LText]));
+        Exit(False);
+      end;
+
+      { 이 뒤로 LItem·LEditor 는 없을 수 있다: 트리를 다시 만들면 편집도 끝난다 }
+      AfterValueChanged(LItem);
+
+      { 값이 되며 글이 다듬어졌으면(037 이 37) 그 글을 보인다 }
+      if (FEditingItem = LItem) and (LKind = iekText) and (FEdit.Text <> LEditor.GetValueText) then
+      begin
+        FEdit.Text := LEditor.GetValueText;
+      end;
+    end;
+  end;
+
+  Result := inherited FinishEdit;
 end;
 
 procedure TCustomObjectInspector.BuildCommands;

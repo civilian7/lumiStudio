@@ -547,6 +547,8 @@ type
     /// <summary>항목 이름을 고치는 중인가.</summary>
     function  IsEditing: Boolean;
     destructor Destroy; override;
+    /// <summary>고치던 항목의 글을 확정한다(명령이 돌기 전). <see cref="Vcl.Base.Controls.TControl.FinishEdit"/> 참조.</summary>
+    function  FinishEdit: Boolean; override;
 
     /// <summary>
     ///   <b>행 <paramref name="ARowCount"/> 개가 잘리지 않는</b> 컨트롤 높이를 돌려줍니다.
@@ -3476,6 +3478,12 @@ end;
 function TCustomListView.IsEditing: Boolean;
 begin
   Result := Assigned(FEditItem);
+end;
+
+function TCustomListView.FinishEdit: Boolean;
+begin
+  EndItemEdit(True);
+  Result := inherited FinishEdit;
 end;
 
 procedure TCustomListView.ItemEditorExit(Sender: TObject);

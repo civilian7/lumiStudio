@@ -24,6 +24,7 @@ uses
   KeyPreviewTests,
   DialogKeyTests,
   UnreadInputTests,
+  InnerEditorFinishTests,
   GridKeyTests,
   PopupKeyTests;
 {$ENDREGION}

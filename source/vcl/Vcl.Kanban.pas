@@ -759,6 +759,8 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    /// <summary>고치던 카드의 제목을 확정한다(명령이 돌기 전). <see cref="Vcl.Base.Controls.TControl.FinishEdit"/> 참조.</summary>
+    function  FinishEdit: Boolean; override;
 
     /// <summary>카드가 컬렉션에서 빠지기 직전에 컬렉션이 부른다(내부용).</summary>
     /// <param name="ACard">빠질 카드. 아직 살아 있다.</param>
@@ -2147,6 +2149,12 @@ begin
       Result := Result + [AColumn.Cards[I]];
     end;
   end;
+end;
+
+function TKanban.FinishEdit: Boolean;
+begin
+  EndCardEdit(True);
+  Result := inherited FinishEdit;
 end;
 
 procedure TKanban.CardEditorExit(ASender: TObject);

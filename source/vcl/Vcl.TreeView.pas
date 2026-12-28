@@ -951,6 +951,8 @@ type
     property OnDrawNodeText: TTreeNodeDrawTextEvent read FOnDrawNodeText write FOnDrawNodeText;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    /// <summary>고치던 노드의 글을 확정한다(명령이 돌기 전). <see cref="Vcl.Base.Controls.TControl.FinishEdit"/> 참조.</summary>
+    function  FinishEdit: Boolean; override;
 
     /// <summary>그 <b>표시 순번</b>의 노드가 화면에 보이도록 스크롤한다. 이미 보이면 아무 일도 하지 않는다.</summary>
     /// <param name="AIndex">평탄화된 표시 목록에서의 번호(<see cref="SelectedIndex"/> 와 같은 셈).</param>
@@ -3341,6 +3343,12 @@ begin
   begin
     SetFocus;
   end;
+end;
+
+function TCustomTreeView.FinishEdit: Boolean;
+begin
+  EndNodeEdit(True);
+  Result := inherited FinishEdit;
 end;
 
 procedure TCustomTreeView.NodeEditorExit(Sender: TObject);

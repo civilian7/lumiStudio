@@ -245,6 +245,8 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    /// <summary>치던 값을 넣고 편집기는 열어 둔다(명령이 돌기 전). <see cref="Vcl.Base.Controls.TControl.FinishEdit"/> 참조.</summary>
+    function  FinishEdit: Boolean; override;
 
     /// <summary>행을 하나 추가합니다.</summary>
     /// <param name="AKey">왼쪽 칸(이름).</param>
@@ -1217,6 +1219,23 @@ begin
   end;
 
   CommitValue(AId div 2, AValue, True);
+end;
+
+function TValueListEditor.FinishEdit: Boolean;
+begin
+  { 편집기는 열어 둔다. 숫자 칸은 친 글자를 먼저 값으로 만든다 }
+  var LEditor := ActiveEditor;
+  if Assigned(LEditor) and (FEditRow >= 0) then
+  begin
+    if not LEditor.FinishEdit then
+    begin
+      Exit(False);
+    end;
+
+    CommitValue(FEditRow, ActiveEditorText, True);
+  end;
+
+  Result := inherited FinishEdit;
 end;
 
 procedure TValueListEditor.HideEditor;
