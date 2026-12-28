@@ -1123,9 +1123,12 @@ def short_text_checks():
 def shadowed_unit_checks():
     code, result = lumi('migrate', source('shadowed', {
         'Dial.dpr': "program Dial; uses Phone in 'call\\Phone.pas'; begin Halt(Number); end.",
+        'arch/Old.dpr': "program Old; uses Ring in 'gone\\\\Ring.pas'; begin end.",
+        'call/Ring.pas': 'unit Ring; interface implementation end.',
         'call/Phone.pas': 'unit Phone; interface function Number: Integer; implementation function Number: Integer; begin Result := 42; end; end.',
         'old/Phone.pas': 'unit Phone; interface function Number: Integer; implementation function Number: Integer; begin Result := Missing; end; end.'}), f'--out={WORK / "shadowed-out"}')
     out = WORK / 'shadowed-out'
+    check((out / 'call/Ring.pas').exists(), 'a unit of one file stays though a program names a place nothing is at', [str(f) for f in out.rglob('*.pas')])
     check((out / 'call/Phone.pas').exists() and not (out / 'old/Phone.pas').exists(), 'a unit of two files: the one the program names', [str(f) for f in out.rglob('*.pas')])
     check([note['subject'] for note in result['migrate']['notes']].count('Phone') == 1, 'a unit of two files: the other one is told', result)
     code, result = lumi('build', out)
