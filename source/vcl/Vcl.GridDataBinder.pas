@@ -147,6 +147,8 @@ type
     /// <param name="AText">읽은 문자열. 필드가 없거나 행을 읽을 수 없으면 빈 문자열.</param>
     /// <remarks>주의: 편집·삽입 중에는 다른 행으로 이동할 수 없어 그 행의 셀이 빈 문자열로 표시될 수 있다.</remarks>
     procedure HandleGetCellText(ASender: TObject; ACol, ARow: Integer; var AText: string);
+    /// <summary>열이 정하지 않은 범위를 필드의 것으로 채운다.</summary>
+    procedure AddLimits(ACol: Integer; var AContext: TInplaceEditContext);
     /// <summary>이 열이 실수 필드를 보이는지. 그러면 합계와 서식도 실수로 한다.</summary>
     function  IsRealColumn(ACol: Integer): Boolean;
     /// <summary>이 열이 보이는 필드의 값이 무엇인지. 앱이 글을 정하면(<c>OnGetCellText</c>, 필드의 <c>OnGetText</c>) <c>gvkText</c>.</summary>
@@ -947,6 +949,15 @@ begin
     FReadingCells := True;
     FPaintScanOpen := True;
     ACursor.BeginScan;
+  end;
+end;
+
+procedure TGridDataBinder.AddLimits(ACol: Integer; var AContext: TInplaceEditContext);
+begin
+  var LField := FieldIndexOfColumn(ACol);
+  if LField >= 0 then
+  begin
+    AddFieldLimits(FDataLink.DataSet.Fields[LField], AContext);
   end;
 end;
 

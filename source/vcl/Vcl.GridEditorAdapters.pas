@@ -133,8 +133,7 @@ type
   /// <remarks>
   ///   소수 자릿수와 쉼표는 컬럼의 <c>DisplayFormat</c> 을 따른다(<c>#,##0.00</c> 은 두 자리). 비어 있으면 자릿수를
   ///   막지 않는다. 값은 <c>TDecimal</c> 로 다루므로 긴 수도 그대로다.
-  ///   <para>주의: 컬럼의 <c>MinValue</c>·<c>MaxValue</c> 는 보지 않는다 — 스핀 편집기의 것이고 기본값이 0 과 100 이라,
-  ///   따르면 정하지 않은 컬럼이 100 까지만 받는다. 범위는 그리드의 <c>OnValidateEdit</c> 에서 본다.</para>
+  ///   <para>주의: 컬럼의 <c>MinValue</c>·<c>MaxValue</c> 는 보지 않는다 — 스핀 편집기의 것이다. 범위는 그리드의 <c>OnValidateEdit</c> 에서 본다.</para>
   ///   <para>숫자로 읽을 수 없는 셀은 빈 칸으로 열리고, 손대지 않고 닫으면 셀은 그대로다.</para>
   /// </remarks>
   TGridNumberInplaceEdit = class(TNumberEdit, IGridInplaceEditor, IGridEditorHostAware)

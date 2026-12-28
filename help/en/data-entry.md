@@ -99,7 +99,7 @@ The field gets Enter and Esc first. When it has no use for them, they go to the 
 | a memo | a new line. With `WantReturns` off it goes to the default button, and Ctrl+Enter makes the line | the cancel button |
 | a combo box with its list open | takes the line chosen with the arrow keys. In a combo box you can type into, the text stays as typed when no arrow key was used; text that is exactly an item is that item | closes the list |
 
-When Enter or Alt+letter presses the default button, the field being typed into is finished before `OnClick`: blanks are trimmed, `raClamp` brings a number into its range, and a data control writes to its field. The focus stays, so there is no `OnExit`. A Save on a toolbar or a shortcut finishes the field by itself only on a form with `KeyEntry`, below. On other forms it calls `FinishInputs` and does not save when it returns False ([Save buttons](#save-buttons)). `FinishFocusedEdit` only finishes the field.
+When Enter or Alt+letter presses the default button, the field being typed into is finished before `OnClick`: blanks are trimmed, `raClamp` brings a number into its range, and a data control writes to its field. The focus stays, so there is no `OnExit`. Commands of a toolbar, a menu or a shortcut finish the field before they run too ([Commands that take no focus](#commands-that-take-no-focus)). To check the other fields of the form, call `FinishInputs` and do not save when it returns False ([Save buttons](#save-buttons)). `FinishFocusedEdit` only finishes the field.
 
 Tab, Shift+Tab or Alt+letter while a combo box's list, a calendar or a calculator is open takes what was chosen, as Enter does, closes it and goes on to that field. A calendar that was not moved and a calculator in which nothing was pressed do not change the value. When the result does not fit the box, the calculator stays open.
 
@@ -146,7 +146,19 @@ A button that cancels (`Cancel` is on, or its `ModalResult` is `mrCancel`, `mrCl
 
 - Pressed with the mouse, such a button leaves the focus in the data control. Do not count on its `OnExit` having run before `OnClick`.
 - The record stays in edit. Call `DataSet.Cancel` in the button's handler.
-- A button that takes no focus (`TabStop` off) does not make you leave the field, so `OnClick` runs before the value is written. On a form with `KeyEntry` the value is written first, and `OnClick` does not run when the field refuses it. `TSpeedButton` and `TToolButton` take no focus, as in Delphi. The field keeps the focus and the selection, and its `OnExit` does not run. On a form without `KeyEntry`, use a `TButton` or turn `TabStop` on for a button that reads what was typed.
+
+### Commands that take no focus
+
+`TSpeedButton`, `TToolButton`, a button with `TabStop` off, the items of a toolbar, a menu or a ribbon, and a shortcut do not leave the field being typed into. `OnClick` still sees the value on the screen: the field is written first, and when the text is no value or the field refuses it, the reason is shown and the command does not run. In Delphi the field still holds the old value.
+
+- The focus, the selection and the caret stay, and `OnExit` does not run. A grid cell being edited is written and stays open. On a form with `KeyEntry` the cell is closed.
+- Nothing happens when nothing was changed. The record does not go into edit.
+- Buttons that cancel (`Cancel`, `mrCancel`), Cancel and Delete of `TDBNavigator`, and the cut, copy, paste, undo, find, scroll and zoom actions do not finish the field.
+- Turn `FinishesEdit` off on a cancel button or item of your own, such as a `TSpeedButton` that calls `DataSet.Cancel`. The library cannot tell that it cancels, so otherwise it does not run while a refused value is being typed. Actions and commands have `FinishesEdit` too.
+- When a refused value kept a command from running, Esc puts the value before back into the field, and the command runs again. The first Esc is the field's even on a form without `KeyEntry` and on one with a `Cancel` button. The reason shown says so. An `OnException` that shows a window of its own gets the same text from `RefusalHint(E)` of `Vcl.Base.Forms`. A refused value does not keep X, Alt+F4 or `Close` from closing the form.
+- `Application.FinishBeforeCommands := False` turns this off for the whole program.
+- A `Click` made by a timer does not finish the field. The person is still typing.
+- `TDBTextEditor` does not write its field then. It does when it is left and on `Post`.
 
 ## Forms filled in by the keyboard
 
@@ -168,7 +180,7 @@ With `KeyEntry` a form is filled in without the mouse. Turn it on for the whole 
 - `KeyEntry = keOn` in the `.form` of a base form also holds for the forms that extend it. One of them can set it back with `keOff`.
 - Enter passes hidden and disabled fields, fields in such a `TFieldBox`, and fields with `TabStop` off, as Tab does.
 - A changed value in a data control is put into its field when the control is left. Saving the record (`Post`) is separate.
-- Commands of shortcuts, toolbars, menus and the ribbon run after the field being typed into is finished, and do not run when it holds no value. Turn `FinishesEdit` off for an action that has nothing to do with the values, such as Close or Help. `Application.FinishBeforeCommands := False` turns this off for the whole program.
+- Commands of shortcuts, toolbars, menus and the ribbon run after the field being typed into is finished, and do not run when it holds no value. Forms without `KeyEntry` do the same ([Commands that take no focus](#commands-that-take-no-focus)).
 - A barcode scanner that ends with Enter presses no button when it reads into the last field or onto the default button. An Enter within one second after a run of characters, and one within a tenth of a second after Enter arrived at the button, are dropped.
 - Dialogs made from `TReadyDialog` (asking for a text, fonts, printing) do not follow `KeyEntry`: Enter confirms them.
 - Give the other buttons of a `TButtonEdit` a key with `Buttons[I].ShortCut`. F4 does not press the button that shows a password.
@@ -296,6 +308,8 @@ Grid1.Columns[3].DisplayFormat := '#,##0.00';   // up to two decimals
 - The cell is written without separators, as `1234.5`. A cell that is no number opens empty and stays as it is unless you change it.
 - A wrong expression or a number with too many decimals stays open and says why, even when another cell is clicked. Esc drops it.
 - `MinValue` and `MaxValue` are not used; check a range in `OnValidateEdit`.
+
+A column of a whole-number field is edited in a cell with up and down buttons (`ekSpin`). `MinValue` and `MaxValue` of the column, or else of the field, hold only when they were set: a number beyond them stays open and says why, and the buttons stop there. Nothing is limited otherwise, although `MaxValue` reads 100 when it was not set. The rows of `TDBVerticalGrid` do the same.
 
 The sum, average, maximum and minimum of the footer and of groups count a text such as `1,234` as 1,234; so do sorting, conditional formats and progress cells. The footer is that of all rows, with groups collapsed too. Text in a number column that is no number is left out of these, and sorts after the numbers. `FooterUnreadCount` is the number of cells left out; empty cells are not counted.
 

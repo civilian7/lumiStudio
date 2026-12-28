@@ -99,7 +99,7 @@ type
     procedure Command_NoValueDoesNotRun;
     procedure Command_ActionLeftOut;
     procedure Command_AppTurnsItOff;
-    procedure Command_OffFormAsBefore;
+    procedure Command_OffFormToo;
     procedure Command_SpeedButton;
     procedure Command_ToolBar;
     procedure Command_ToolBarNoValue;
@@ -707,13 +707,15 @@ begin
   Chk.AreEqual(1, FRuns);
 end;
 
-procedure TKeyEntryTests.Command_OffFormAsBefore;
+procedure TKeyEntryTests.Command_OffFormToo;
 begin
   Form.KeyEntry := keOff;
   BadDate(0);
   Save;
   PressSave;
-  Chk.AreEqual(1, FRuns);
+  Chk.AreEqual(0, FRuns);
+  PressSave;
+  Chk.AreEqual(1, FRuns, 'the date before was seen');
 end;
 
 procedure TKeyEntryTests.Command_SpeedButton;

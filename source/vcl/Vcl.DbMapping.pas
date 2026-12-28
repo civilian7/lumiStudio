@@ -32,6 +32,9 @@ procedure MapFieldToEditor(const AField: TField; out AColumnType: TColumnType;
 procedure MapFieldTypeToEditor(AFieldType: TFieldType; out AColumnType: TColumnType;
   out AEditorKind: TEditorKind);
 
+/// <summary>컬럼(행)이 정하지 않은 쪽의 범위를 필드의 것으로 채웁니다. 필드가 nil 이면 그대로 둡니다.</summary>
+procedure AddFieldLimits(AField: TField; var AContext: TInplaceEditContext);
+
 /// <summary>
 ///   화면에서 받은 문자열을 컬럼 타입에 맞는 <b>타입별 접근자</b>로 바인딩에 씁니다.
 /// </summary>
@@ -49,6 +52,33 @@ procedure AssignBindingFromText(const ABinding: IFieldBinding; AColumnType: TCol
   const AText: string; const AFormat: TFormatSettings);
 
 implementation
+
+{$REGION 'uses'}
+uses
+  Vcl.DbNumberEdit;
+{$ENDREGION}
+
+procedure AddFieldLimits(AField: TField; var AContext: TInplaceEditContext);
+begin
+  var LMin, LMax: TDecimal;
+  if (AField = nil) or not FieldRange(AField, LMin, LMax) then
+  begin
+    Exit;
+  end;
+
+  var LValue: Double;
+  if not AContext.HasMinValue and LMin.TryToDouble(LValue) then
+  begin
+    AContext.HasMinValue := True;
+    AContext.MinValue := LValue;
+  end;
+
+  if not AContext.HasMaxValue and LMax.TryToDouble(LValue) then
+  begin
+    AContext.HasMaxValue := True;
+    AContext.MaxValue := LValue;
+  end;
+end;
 
 procedure MapFieldToEditor(const AField: TField; out AColumnType: TColumnType;
   out AEditorKind: TEditorKind);

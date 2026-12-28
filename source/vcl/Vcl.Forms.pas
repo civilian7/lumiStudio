@@ -2255,11 +2255,39 @@ begin
   Result := Application.FieldKeys.Press(LField, AShortCut, ARepeated);
 end;
 
+var
+  GFinishingEdit: Boolean;
+
+{ 명령이 칸 때문에 돌지 않았다. ERefusal: 필드가 낸 예외, 칸이 스스로 막았으면 nil }
+procedure CommandRefused(AForm: TCustomForm; ERefusal: Exception);
+begin
+  var LField := AForm.ActiveControl;
+  RefusedField := LField;
+  { 없던 일로 하는 예외는 말없이 끝난다. 접근 위반 같은 것은 칸의 값 탓이 아니다 }
+  if not Assigned(LField) or (ERefusal is EAbort) or (ERefusal is EExternal) then
+  begin
+    Exit;
+  end;
+
+  var LHint := SLangDef('input.escape', 'Esc 키를 누르면 입력하기 전 값으로 되돌립니다.');
+  if Assigned(ERefusal) then
+  begin
+    SetRefusalHint(ERefusal, LHint);
+  end;
+
+  var LAround := LField;
+  while Assigned(LAround) and (LAround <> AForm) and not LAround.TellWayBack(LHint) do
+  begin
+    LAround := LAround.Parent;
+  end;
+end;
+
 { Vcl.Base.Controls.FinishEditBefore 가 부른다 }
 function FinishEditBeforeCommand(ACommand: TObject): Boolean;
 begin
   Result := True;
-  if not Application.FinishBeforeCommands or
+  { 확정하는 중에 난 이벤트가 단추를 눌렀거나, 타이머가 눌렀다(사람은 아직 치고 있다) }
+  if GFinishingEdit or (Vcl.Base.Controls.DispatchedMessage = WM_TIMER) or not Application.FinishBeforeCommands or
     ((ACommand is TContainedAction) and not TContainedAction(ACommand).FinishesEditFirst) or
     ((ACommand is TCommand) and not TCommand(ACommand).FinishesEdit) then
   begin
@@ -2280,12 +2308,66 @@ begin
 
   { MDI: 툴바는 메인 폼에, 치던 칸은 자식 폼에 있다 }
   var LForm := InnermostForm(LActive.FocusedControl);
-  if Assigned(LForm) and LForm.UsesKeyEntry then
+  if not Assigned(LForm) or (csDesigning in LForm.ComponentState) then
   begin
-    Result := LForm.FinishFocusedEdit;
-    if Result then
+    Exit;
+  end;
+
+  var LField := LForm.ActiveControl;
+  var LEntry := LForm.UsesKeyEntry;
+  var LFrom, LTo: Cardinal;
+  LFrom := 0;
+  LTo := 0;
+  if not LEntry and Assigned(LField) then
+  begin
+    LField.Perform(EM_GETSEL, WPARAM(@LFrom), LPARAM(@LTo));
+  end;
+
+  GFinishingEdit := True;
+  Vcl.Base.Controls.FinishingInPlace := not LEntry;
+  RefusedField := nil;
+  try
+    try
+      Result := LForm.FinishFocusedEdit;
+    except
+      on E: Exception do
+      begin
+        CommandRefused(LForm, E);
+
+        raise;
+      end;
+    end;
+
+    if not Result then
     begin
-      LForm.KeepFocusedEdit;
+      CommandRefused(LForm, nil);
+    end;
+  finally
+    Vcl.Base.Controls.FinishingInPlace := False;
+    GFinishingEdit := False;
+  end;
+
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  if LEntry then
+  begin
+    LForm.KeepFocusedEdit;
+    Exit;
+  end;
+
+  { 값이 되며 글이 다듬어진 칸(1234 가 1234.00)도 치던 자리에서 이어 친다 }
+  if Assigned(LField) and (LForm.ActiveControl = LField) then
+  begin
+    var LNowFrom, LNowTo: Cardinal;
+    LNowFrom := 0;
+    LNowTo := 0;
+    LField.Perform(EM_GETSEL, WPARAM(@LNowFrom), LPARAM(@LNowTo));
+    if (LNowFrom <> LFrom) or (LNowTo <> LTo) then
+    begin
+      LField.Perform(EM_SETSEL, LFrom, LTo);
     end;
   end;
 end;
@@ -5905,18 +5987,22 @@ begin
 
   if AKey = VK_ESCAPE then
   begin
-    if not UsesKeyEntry then
+    { 이 칸이 명령을 막았으면 되돌리는 것이 먼저다. 취소 단추로 가면 화면을 버리지 않고는 빠져나갈 길이 없다 }
+    var LAround := ActiveControl;
+    var LRefused := Assigned(LAround) and (LAround = RefusedField);
+    RefusedField := nil;
+    if not UsesKeyEntry and not LRefused then
     begin
       Exit;
     end;
 
-    var LAround := ActiveControl;
     while Assigned(LAround) and (LAround <> Self) do
     begin
       var LOuter := LAround.Parent;
-      if LAround.TakeBackEdit then
+      { 검색 상자처럼 글칸을 안에 둔 데이터 칸: 안쪽 글만 되돌리면 필드에는 고친 것으로 남아 다시 거절된다 }
+      if (not Result or Assigned(LAround.ValueRestorer)) and LAround.TakeBackEdit then
       begin
-        Exit(True);
+        Result := True;
       end;
 
       LAround := LOuter;
