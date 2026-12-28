@@ -30,6 +30,9 @@ type
     function Becomes(const AClass: string): string; virtual; abstract;
     { ATable, a data set in memory, has its rows from AQuery: the unit has to know }
     procedure FillFrom(const ATable, AQuery: string); virtual; abstract;
+    { the form's class, and the source of its unit ('' none) }
+    function FormClass: string; virtual; abstract;
+    function SourceText: string; virtual; abstract;
     { the component the next notes are about }
     procedure Speak(const AComponent: string); virtual; abstract;
     { kept, but it may work differently; and what is left for a person. ASubject: 'TClass.Property' or 'TClass' }

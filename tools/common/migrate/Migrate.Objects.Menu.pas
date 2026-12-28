@@ -8,7 +8,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, LumiDfm, Migrate.Objects;
+  System.SysUtils, LumiDfm, Migrate.Objects, Migrate.Objects.FinishesEdit;
 {$ENDREGION}
 
 type
@@ -98,6 +98,7 @@ begin
     { letters to press that a menu here never makes up }
     else if not IsIn(Item.Name, ['AutoHotkeys', 'AutoLineReduction']) then
       FForm.ToDo(Item.Line, 'TMenuItem.' + Item.Name, 'a menu item has no ' + Item.Name);
+  SayFinishesEdit(FForm, AItem, 'OnClick', 'TMenuItem', Result.Properties);
   if AItem.Name <> '' then
   begin
     Result.Properties.Add(TDfmProperty.Create('Name', TDfmValue.Create(dvText, AItem.Name), AItem.Line));

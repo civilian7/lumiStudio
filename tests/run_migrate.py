@@ -679,6 +679,33 @@ def spin_checks():
         check(told == ['251', '500', '1760'], 'a spin edit: the program counts as in Delphi', told)
 
 
+# what cancels runs though the value being typed is refused
+
+@side_by_side
+def cancel_checks():
+    def button(name, line=''):
+        return f"  object {name}: TSpeedButton\n    Left = 1\n    Top = 1\n    Width = 23\n    Height = 22\n    OnClick = {name}Click\n{line}  end\n"
+    names = ['Undo', 'Leave', 'Give', 'Send', 'Both', 'Far', 'Held', 'Nested']
+    bodies = {'Undo': 'begin if Rows.State in dsEditModes then Rows.Cancel; end;', 'Leave': 'begin Close; end;', 'Give': 'begin ModalResult := mrCancel; end;',
+              'Send': 'begin { Rows.Cancel } Rows.Post; Caption := \'Rows.Cancel;\'; end;', 'Both': 'begin if Tag = 0 then Rows.Cancel else Rows.Post; end;',
+              'Far': 'begin DropAll; end;', 'Held': 'begin Other.Cancel := True; Tag := 1; end;',
+              'Nested': 'procedure Inside; begin Tag := 2; end; begin Inside; with Rows do Cancel; end;'}
+    code, result = lumi('migrate', source('cancel', {
+        'Main.dfm': form('MainForm', ''.join(map(button, names)) + '  object Other: TButton\n    Left = 1\n    Top = 1\n    Width = 75\n    Height = 25\n  end\n'
+                         '  object Menu: TPopupMenu\n    object Drop: TMenuItem\n      Caption = \'Drop\'\n      OnClick = UndoClick\n    end\n    object Keep: TMenuItem\n      Caption = \'Keep\'\n      OnClick = SendClick\n    end\n  end\n'
+                         '  object Actions: TActionList\n    object Stop: TAction\n      Caption = \'Stop\'\n      OnExecute = UndoClick\n    end\n    object Save: TAction\n      Caption = \'Save\'\n      OnExecute = SendClick\n    end\n  end\n'),
+        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, StdCtrls, Buttons, Menus, ActnList, DB; type TMainForm = class(TForm) Actions: TActionList; Stop, Save: TAction; ' + ''.join(f'{n}: TSpeedButton; ' for n in names) +
+                    'Other: TButton; Menu: TPopupMenu; Drop: TMenuItem; Keep: TMenuItem; ' + ''.join(f'procedure {n}Click(Sender: TObject); ' for n in names) + 'private Rows: TDataSet; procedure DropAll; end;\n'
+                    'implementation {$R *.dfm}\nprocedure TMainForm.DropAll; begin Rows.Cancel; end;\n' + ''.join(f'procedure TMainForm.{n}Click(Sender: TObject); {bodies[n]}\n' for n in names) + 'end.'}),
+        f'--out={WORK / "cancel-out"}')
+    written = (WORK / 'cancel-out/Main.form').read_text('utf-8-sig') if code in (0, 3) else ''
+    runs = [n for n in names if re.search(rf'^  {n}: TSpeedButton {{[^}}]*FinishesEdit = false', written, re.M | re.I)]
+    check(runs == ['Undo', 'Leave', 'Give', 'Nested'], 'what cancels or only closes runs though a value is refused', (runs, written, result))
+    check(written.lower().count('finishesedit = false') == 6 and re.search(r'Stop: TAction {[^}]*FinishesEdit = false', written, re.I) is not None, 'and so do the menu item and the action that cancel', written)
+    report = (WORK / 'cancel-out/migrate-report.md').read_text('utf-8-sig') if written else ''
+    check(len(re.findall('^- todo.*FinishesEdit = False if it cancels', report, re.M)) == 2 and 'FarClick calls DropAll' in report and 'BothClick calls both' in report, 'one that may cancel is told', report)
+
+
 # what the standard controls have of Delphi's by the same name: bevels, a shape that is not filled, a bar without an end,
 # a status bar of one text, thousands in an up-down; and a grid whose class paints twice
 

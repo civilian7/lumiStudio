@@ -208,6 +208,7 @@ type
     FComponents: TStringList;
     { the class of the project's a form comes from, '' none }
     FRootBase: string;
+    FFormClass: string;
     FProjectClasses: TStrings;
     FLines: TStringList;
     FSource, FTarget, FStem: string;
@@ -271,6 +272,8 @@ type
     function HasComponent(const AName: string): Boolean; override;
     function Becomes(const AClass: string): string; override;
     procedure FillFrom(const ATable, AQuery: string); override;
+    function FormClass: string; override;
+    function SourceText: string; override;
     procedure Speak(const AComponent: string); override;
     procedure Check(ALine: Integer; const ASubject, AText: string); override;
     procedure ToDo(ALine: Integer; const ASubject, AText: string); override;
@@ -1636,6 +1639,16 @@ begin
   Result := FComponents.IndexOf(AName) >= 0;
 end;
 
+function TFormMigration.FormClass: string;
+begin
+  Result := FFormClass;
+end;
+
+function TFormMigration.SourceText: string;
+begin
+  Result := UnitText;
+end;
+
 procedure TFormMigration.Speak(const AComponent: string);
 begin
   FComponent := AComponent;
@@ -2565,6 +2578,7 @@ begin
   FButtonList := ARoot.Name + 'Glyphs';
   while FComponents.IndexOf(FButtonList) >= 0 do
     FButtonList := FButtonList + '_';
+  FFormClass := ARoot.TypeName;
   ConvertTree(ARoot, Self);
   ConvertObject(omForm, ARoot, Self);
   FComponent := ARoot.Name;
