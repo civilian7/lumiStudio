@@ -6,7 +6,7 @@
 
 | 명령 | 하는 일 |
 |---|---|
-| `lumi form schema [TButton ...]` | 쓸 수 있는 클래스와 그 속성(형, 열거값, 이벤트)을 JSON 으로. 추측하지 말고 여기서 확인한다 |
+| `lumi form schema [TButton ...]` | 쓸 수 있는 클래스와 그 속성(형, 열거값, 이벤트)을 JSON 으로. 클래스를 지정하면 클래스와 속성의 설명(`description`)도 준다. 추측하지 말고 여기서 확인한다 |
 | `lumi form check X.form [--json]` | 디자이너가 읽는 방식 그대로 검사. 문법·클래스·속성·값·참조 오류를 파일·줄·열·코드로 알려 준다 |
 | `lumi form fmt X.form [--write \| --check]` | 디자이너가 쓰는 한 가지 꼴로 다시 쓴다. 고친 뒤에는 `--write` 로 정규화한다 |
 

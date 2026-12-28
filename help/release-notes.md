@@ -79,6 +79,10 @@ COM 인터페이스 몇 개의 매개변수가 델파이와 같아졌습니다. 
 
 `OleCreatePropertyFrame`은 주소를 받는 델파이 꼴을 더했고, 전에 쓰던 꼴도 그대로 됩니다.
 
+### `lumi form schema`가 속성의 설명도 알려 줍니다
+
+`lumi form schema TButton`처럼 클래스를 지정하면 클래스와 속성마다 무엇에 쓰는지를 `description`으로 함께 줍니다. AI가 이름과 종류만 보고 짐작하지 않아도 됩니다. 설명은 라이브러리 소스의 주석에서 가져옵니다.
+
 ### 설정에 넣은 목록이 저장됩니다
 
 `Application.SaveSettings`로 저장하는 객체에 `TCollection`이나 `TStrings` 속성이 있으면 말없이 빠져서, 프로그램을 다시 켜면 목록이 비어 있었습니다. 이제 JSON 배열로 저장하고 읽습니다. `Application.Config`와 `ObjectToJson`도 같습니다. 목록 항목 안의 `[Secret]` 속성은 저장하지 않으니, 비밀번호는 설정 객체의 속성으로 두십시오.

@@ -29,8 +29,11 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   published
+    { True: it runs }
     property Enabled: Boolean read FEnabled write SetEnabled default True;
+    { milliseconds between two OnTimer; 0: it does not run }
     property Interval: Cardinal read FInterval write SetInterval default 1000;
+    { Interval has passed; runs on the thread that started the timer }
     property OnTimer: TNotifyEvent read FOnTimer write SetOnTimer;
   end;
 

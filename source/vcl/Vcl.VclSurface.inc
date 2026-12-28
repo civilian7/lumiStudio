@@ -234,7 +234,9 @@
     property OnEndDock: TEndDragEvent read FOnEndDock write FOnEndDock;
     property OnCanResize: TCanResizeEvent read FOnCanResize write FOnCanResize;
     property OnConstrainedResize: TConstrainedResizeEvent read FOnConstrainedResize write FOnConstrainedResize;
+    { the wheel was turned towards the user; Handled := True keeps it from scrolling }
     property OnMouseWheelDown: TMouseWheelUpDownEvent read FOnMouseWheelDown write FOnMouseWheelDown;
+    { the wheel was turned away from the user; Handled := True keeps it from scrolling }
     property OnMouseWheelUp: TMouseWheelUpDownEvent read FOnMouseWheelUp write FOnMouseWheelUp;
     function UseRightToLeftAlignment: Boolean; virtual;
     function UseRightToLeftReading: Boolean;
@@ -406,20 +408,31 @@
     property OnResize: TNotifyEvent read FOnResize write FOnResize;
     property OnContextPopup: TContextPopupEvent read FOnContextPopup write FOnContextPopup;
 {$IFNDEF CONTROL_SURFACE_FORM}
+    { the least and the greatest width and height it can be given }
     property Constraints: TSizeConstraints read FConstraints write SetConstraints;
 {$ENDIF}
+    { the space around it, kept free when AlignWithMargins is on }
     property Margins: TMargins read FMargins write AssignMargins;
+    { the space along its inner edges that aligned children leave free }
     property Padding: TPadding read FPadding write AssignPadding;
+    { True: Align keeps Margins free around it }
     property AlignWithMargins: Boolean read FAlignWithMargins write SetAlignWithMargins default False;
     { the right button's menu, as Delphi's: an SC TPopupMenu (Vcl.Bar), shown by SC's controls; told when
       it goes (FreeNotification) }
     property PopupMenu: TComponent read FPopupMenu write SetPopupMenu;
+    { the mouse pointer while it is dragged }
     property DragCursor: TCursor read FDragCursor write FDragCursor default crDrag;
+    { dkDrag: dragged to drop something; dkDock: the control itself is moved and docked }
     property DragKind: TDragKind read FDragKind write FDragKind default dkDrag;
+    { dmAutomatic: pressing the mouse and moving starts a drag; dmManual: the code calls BeginDrag }
     property DragMode: TDragMode read FDragMode write FDragMode default dmManual;
+    { Source was dropped on it }
     property OnDragDrop: TDragDropEvent read FOnDragDrop write FOnDragDrop;
+    { Source is dragged over it; Accept := False refuses it }
     property OnDragOver: TDragOverEvent read FOnDragOver write FOnDragOver;
+    { the drag of this control ended; Target is where it was dropped, nil when it was given up }
     property OnEndDrag: TEndDragEvent read FOnEndDrag write FOnEndDrag;
+    { a drag of this control begins }
     property OnStartDrag: TStartDragEvent read FOnStartDrag write FOnStartDrag;
   public
     procedure Invalidate; override;
