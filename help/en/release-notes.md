@@ -95,7 +95,7 @@ A program hung in `FreeLibrary` when it unloaded a DLL made with lumi that had c
 
 `TZipFile.OnProgress` tells how many bytes are done while a file is added, read or extracted. `ExtractZipFile` and `ZipDirectoryContents` take it as their last argument. An exception raised in the event stops the work, and an archive being written keeps what was added before.
 
-The columns of a `TDBGrid` also have Delphi's name `Columns[I].FieldName`.
+The columns of a `TDBGrid` also have Delphi's name `Columns[I].FieldName`. `TDatabase` has `Open` and `Close`, the same as setting `Connected`.
 
 ### Windows enumerations have their right size
 
