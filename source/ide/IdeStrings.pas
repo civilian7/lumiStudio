@@ -1169,6 +1169,8 @@ resourcestring
   SLogXmlDocNoDeclaration = '설명을 달 선언 위에서 실행하세요';
   SApiClientTab = 'API 클라이언트';
   SApiClientFilter = 'API 컬렉션 (*.lumiapi)|*.lumiapi';
+  SApiClientImportFilter = 'Postman, OpenAPI (*.json;*.yaml;*.yml)|*.json;*.yaml;*.yml';
+  SApiClientNotImported = 'Postman 이나 OpenAPI 3 파일로 읽지 못했습니다: %s';
   SApiClientNoCurl = '클립보드에 curl 명령이 없습니다';
   SServiceRoutesTab = '서비스 경로';
   SServiceRoutesSource = '소스로 이동';
@@ -1299,7 +1301,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1263] of TResStringItem = (
+  IdeStringItems: array[0..1265] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2492,6 +2494,8 @@ const
     (Res: @SLogXmlDocNoDeclaration; Name: 'SLogXmlDocNoDeclaration'),
     (Res: @SApiClientTab; Name: 'SApiClientTab'),
     (Res: @SApiClientFilter; Name: 'SApiClientFilter'),
+    (Res: @SApiClientImportFilter; Name: 'SApiClientImportFilter'),
+    (Res: @SApiClientNotImported; Name: 'SApiClientNotImported'),
     (Res: @SApiClientNoCurl; Name: 'SApiClientNoCurl'),
     (Res: @SServiceRoutesTab; Name: 'SServiceRoutesTab'),
     (Res: @SServiceRoutesSource; Name: 'SServiceRoutesSource'),

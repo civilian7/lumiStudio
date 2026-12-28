@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..695] of TApiMethod = (
+  Methods: array[0..699] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -690,6 +690,7 @@ const
     (Id: 'plugin.unload'; Schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}'),
     (Id: 'project.add'; Schema: ''),
     (Id: 'project.addFile'; Schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}'),
+    (Id: 'project.addMissing'; Schema: ''),
     (Id: 'project.addNewProject'; Schema: ''),
     (Id: 'project.addToRepository'; Schema: ''),
     (Id: 'project.archive'; Schema: '{"type":"object","properties":{"file":{"type":"string","description":"the zip to write (none: under ' +
@@ -910,9 +911,12 @@ const
     (Id: 'toolbar.addButton'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"icon":{"type":"string","description":"an' +
       ' icon name; none: the command''s"}},"required":["command"]}'),
     (Id: 'toolbar.buttons'; Schema: ''),
+    (Id: 'tools.apiClient.environments'; Schema: ''),
     (Id: 'tools.apiClient.importCurl'; Schema: ''),
+    (Id: 'tools.apiClient.importFile'; Schema: ''),
     (Id: 'tools.apiClient.new'; Schema: ''),
     (Id: 'tools.apiClient.open'; Schema: ''),
+    (Id: 'tools.apiClient.run'; Schema: ''),
     (Id: 'tools.apiClient.show'; Schema: ''),
     (Id: 'tools.configureTools'; Schema: ''),
     (Id: 'tools.debuggerOptions'; Schema: ''),

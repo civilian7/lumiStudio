@@ -29,6 +29,11 @@ type
     { the collection saved: to its file, or to a chosen one when it has none }
     procedure Save;
     procedure SaveAs;
+    { a Postman or OpenAPI file chosen and taken in }
+    procedure ImportFile;
+    procedure EditEnvironments;
+    { the folder or request selected in the tree sent, one request after another }
+    procedure Run;
     { the curl command on the clipboard made a request }
     procedure ImportCurl;
     { True when the tab is this tool's }
@@ -53,6 +58,9 @@ type
   TIdeApiClientShell = class helper for TIdeApiClient
     function Shell: TIdeShell; inline;
     procedure SetCaption;
+    { the dialogs of the view, which opens none itself: False without one when nobody is there to answer }
+    function Confirmed(const AText: string): Boolean;
+    function FileChosen(ASave: Boolean; const ATitle: string; var AFileName: string): Boolean;
   end;
 
 function TIdeApiClientShell.Shell: TIdeShell;
@@ -77,6 +85,34 @@ begin
     Tab.Hint := '';
 end;
 
+function TIdeApiClientShell.Confirmed(const AText: string): Boolean;
+begin
+  Result := Vcl.Base.Forms.Application.Unattended or
+    (ShowMessageBox(AText, mkConfirmation, [mbnYes, mbnNo]) = IDYES);
+end;
+
+function TIdeApiClientShell.FileChosen(ASave: Boolean; const ATitle: string; var AFileName: string): Boolean;
+begin
+  if Vcl.Base.Forms.Application.Unattended then
+    Exit(False);
+  var Dialog: Vcl.Base.Dialogs.TFileDialog := nil;
+  if ASave then
+    Dialog := Vcl.Base.Dialogs.TFileSaveDialog.Create(nil)
+  else
+    Dialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
+  try
+    Dialog.Title := ATitle;
+    Dialog.FileName := ExtractFileName(AFileName);
+    if View.FileName <> '' then
+      Dialog.InitialDir := ExtractFilePath(View.FileName);
+    Result := Dialog.Execute(Shell.Handle);
+    if Result then
+      AFileName := Dialog.FileName;
+  finally
+    Dialog.Free;
+  end;
+end;
+
 constructor TIdeApiClient.Create(AShell: Vcl.WinForms.TWinForm);
 begin
   inherited Create;
@@ -95,6 +131,14 @@ begin
       begin
         if AText <> '' then
           Shell.Log(AText);
+      end;
+    View.OnConfirm := function(const AText: string): Boolean
+      begin
+        Result := Confirmed(AText);
+      end;
+    View.OnChooseFile := function(ASave: Boolean; const ATitle: string; var AFileName: string): Boolean
+      begin
+        Result := FileChosen(ASave, ATitle, AFileName);
       end;
     View.OnModifiedChange := procedure(ASender: TObject)
       begin
@@ -144,6 +188,36 @@ begin
   finally
     Dialog.Free;
   end;
+end;
+
+procedure TIdeApiClient.ImportFile;
+begin
+  var Dialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
+  try
+    Dialog.Filter := SRes(@SApiClientImportFilter);
+    if not Dialog.Execute(Shell.Handle) then
+      Exit;
+    Show;
+    if not ConfirmSave then
+      Exit;
+    if not View.ImportFile(Dialog.FileName) and not Vcl.Base.Forms.Application.Unattended then
+      ShowMessageBox(SRes(@SApiClientNotImported, [ExtractFileName(Dialog.FileName)]));
+    SetCaption;
+  finally
+    Dialog.Free;
+  end;
+end;
+
+procedure TIdeApiClient.EditEnvironments;
+begin
+  Show;
+  View.EditEnvironments;
+end;
+
+procedure TIdeApiClient.Run;
+begin
+  Show;
+  View.RunSelected;
 end;
 
 procedure TIdeApiClient.Save;

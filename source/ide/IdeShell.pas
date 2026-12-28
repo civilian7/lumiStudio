@@ -4824,6 +4824,9 @@ begin
   Router.Route('tools.apiClient.show', procedure begin ApiClient.Show; end);
   Router.Route('tools.apiClient.new', procedure begin ApiClient.NewCollection; end);
   Router.Route('tools.apiClient.open', procedure begin ApiClient.OpenCollection; end);
+  Router.Route('tools.apiClient.importFile', procedure begin ApiClient.ImportFile; end);
+  Router.Route('tools.apiClient.environments', procedure begin ApiClient.EditEnvironments; end);
+  Router.Route('tools.apiClient.run', procedure begin ApiClient.Run; end);
   Router.Route('tools.apiClient.importCurl', procedure begin ApiClient.ImportCurl; end);
   Router.Route('tools.serviceRoutes', procedure begin ServiceRoutes.Show; end);
   Router.Route('view.dataExplorer', procedure begin RefreshDataExplorer; ViewPanel('dataExplorer'); end);

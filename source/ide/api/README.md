@@ -567,6 +567,7 @@ Arguments: `name: type`, `?` when optional.
 | `package.remove` | Remove a unit or a required package | path: string?, section: any?, name: string |  |
 | `project.add` | Add to Project |  |  |
 | `project.addFile` | Add a file to the project (copied into its folder, a unit with its form) | path: string |  |
+| `project.addMissing` | Add Missing Units: the units below the project's folder that are not in the project (their folders not on its paths), chosen in a list |  |  |
 | `project.addNewProject` | Add New Project |  |  |
 | `project.addToRepository` | Add to Repository |  |  |
 | `project.archive` | Archive Project: the files git tracks in the project's folder, as they are now, in a zip (default out/archive/<project>-<time>.zip). Result {file, count} | file: string? |  |
@@ -793,9 +794,12 @@ Arguments: `name: type`, `?` when optional.
 
 | Method | Description | Arguments | Result |
 |---|---|---|---|
+| `tools.apiClient.environments` | Edit the environments of the API collection |  |  |
 | `tools.apiClient.importCurl` | Import curl from Clipboard |  |  |
+| `tools.apiClient.importFile` | Import a Postman collection or environment, or an OpenAPI 3 file, into the API client |  |  |
 | `tools.apiClient.new` | New API Collection |  |  |
 | `tools.apiClient.open` | Open API Collection |  |  |
+| `tools.apiClient.run` | Send the requests of the selected API collection folder in order and check them |  |  |
 | `tools.apiClient.show` | Show API Client |  |  |
 | `tools.configureTools` | Configure Tools |  |  |
 | `tools.debuggerOptions` | Debugger Options |  |  |

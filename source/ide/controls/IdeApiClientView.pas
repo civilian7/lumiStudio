@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   lumi-api 화면 — 컬렉션 트리, 요청 편집(메서드·URL·쿼리·헤더·본문·인증), 응답 보기(상태·본문·헤더)를 한 판에 담는다.
+///   lumi-api 화면 — 왼쪽에 컬렉션 트리와 기록, 오른쪽에 요청·폴더·컬렉션·환경·실행 결과의 탭.
 ///   단독 실행 파일(<c>TOOLS\ApiClient</c>)과 IDE 도킹 창이 같은 판을 얹는다.
 /// </summary>
 /// <remarks>
-///   <para>쿼리·헤더·폼 필드는 한 줄에 하나 텍스트로 편집한다(<c>이름: 값</c>·<c>이름=값</c>, 줄 앞 <c>#</c> 는 꺼 둠).</para>
-///   <para>보내기는 작업 스레드에서 한다(토큰 받기 포함) — 화면이 멈추지 않고, 같은 단추로 취소한다.</para>
+///   <para>트리에서 고른 것은 임시 탭에 열린다 — 고치거나 보내거나 두 번 누르기 전에는 다음에 고른 것이 그 자리를 쓴다.</para>
+///   <para>보내기는 작업 스레드에서 한다(토큰 받기 포함) — 화면이 멈추지 않고, 같은 버튼이나 Esc 로 취소한다.</para>
 ///   <para>주의: 대화상자를 띄우지 않는다(저장 확인·파일 고르기는 얹는 쪽이 한다) — IDE 안에서도 같은 판을 쓰고,
 ///   자동 시험이 대화상자에 막히지 않게.</para>
 /// </remarks>
@@ -15,23 +15,24 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Generics.Collections,
+  Vcl.Base.Controls,
   Vcl.WinControls,
   Vcl.WinForms,
   Vcl.Base.Forms,
   Vcl.Panel,
   Vcl.Bar,
-  Vcl.Edit,
   Vcl.ComboBox,
   Vcl.Buttons,
   Vcl.Labels,
   Vcl.TreeView,
   Vcl.Splitter,
   Vcl.PageControl,
-  Vcl.TextEditor.CodeEditor,
   Net.ApiClient.Model,
   Net.ApiClient.Env,
   Net.ApiClient.Runner,
-  Net.ApiClient.History;
+  Net.ApiClient.History,
+  IdeApiClientPages;
 
 type
   /// <summary>상태 알림(얹는 쪽이 상태 표시줄 등에 보인다).</summary>
@@ -40,86 +41,101 @@ type
   /// <summary>trace id 로 로그를 보라는 요청(얹는 쪽이 로그 뷰어를 연다).</summary>
   TApiTraceEvent = reference to procedure(const ATraceId: string);
 
+  /// <summary>예·아니요를 묻는다. 얹는 쪽이 정하지 않았으면 예로 친다.</summary>
+  TApiConfirmEvent = reference to function(const AText: string): Boolean;
+
+  /// <summary>파일 하나를 고른다. 거짓이면 그만둔 것이다.</summary>
+  TApiChooseFileEvent = reference to function(ASave: Boolean; const ATitle: string; var AFileName: string): Boolean;
+
   /// <summary>REST API 테스트 클라이언트 판.</summary>
-  TApiClientView = class(TPanel)
+  TApiClientView = class(TApiWorkspace)
   strict private
-    FCollection: TApiCollection;
     FFileName: string;
-    FEnvs: TApiEnvironments;
-    FRunner: TApiRunner;
-    FHistory: TApiHistory;
-    FCurrent: TApiItem;
-    FLoading: Boolean;
+    { the folder the environments were read from, or written to }
+    FEnvFolder: string;
     FModified: Boolean;
-    FSending: Boolean;
-    FLastResponse: TApiResponse;
+    FBuilding: Boolean;
+    FIsClosing: Boolean;
+    FCollapsed: TList<TApiItem>;
     FOnStatus: TApiStatusEvent;
     FOnShowTrace: TApiTraceEvent;
+    FOnConfirm: TApiConfirmEvent;
+    FOnChooseFile: TApiChooseFileEvent;
     FOnModifiedChange: TNotifyEvent;
 
-    FTopBar: TPanel;
+    FNoVerify: TLabel;
     FEnvCombo: TComboBox;
-    FTitle: TLabel;
-    FLeft: TPanel;
     FLeftTabs: TPageControl;
     FTree: TTreeView;
+    FTreeMenu: TPopupMenu;
     FHistoryTree: TTreeView;
-    FTreeBar: TToolBar;
-    FCenter: TPanel;
-    FNameEdit: TEdit;
-    FReqLine: TPanel;
-    FMethod: TComboBox;
-    FUrl: TEdit;
-    FSend: TButton;
-    FReqTabs: TPageControl;
-    FQueryEdit: TCodeEditor;
-    FHeaderEdit: TCodeEditor;
-    FBodyKind: TComboBox;
-    FBodyType: TEdit;
-    FBodyEdit: TCodeEditor;
-    FAuthKind: TComboBox;
-    FAuthFields: array[0..6] of TEdit;
-    FRespHost: TPanel;
-    FStatus: TLabel;
-    FRespBar: TToolBar;
-    FRespTabs: TPageControl;
-    FRespBody: TCodeEditor;
-    FRespHeaders: TCodeEditor;
+    FPages: TPageControl;
+    { the tab the next selection takes over; nil when every tab was put to use }
+    FPreview: TPageTabSheet;
 
-    procedure BuildUi;
-    function  NewEditor(AParent: TWinControl; const ALanguage: string; AReadOnly: Boolean): TCodeEditor;
+    procedure BuildTop;
+    procedure BuildLeft;
+    procedure BuildPages;
     procedure RebuildTree;
     procedure RebuildHistory;
+    procedure RebuildEnvironments(const ACurrent: string);
+    function CurrentEnvironment: string;
     procedure TreeSelectionChange(ASender: TObject);
+    procedure TreeKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
+    procedure TreeDblClick(ANode: TTreeNode);
+    procedure TreeEdited(ANode: TTreeNode);
+    procedure TreeMoved(ANode: TTreeNode);
+    procedure TreeCanDrop(ADragNode, ANewParent: TTreeNode; AIndex: Integer; var AAllow: Boolean);
+    procedure TreeContextMenu(ANode: TTreeNode; AX, AY: Integer);
+    procedure FillMoveMenu(AMenu: TMenuItem; const AItem: TApiItem);
     procedure HistoryDblClick(ANode: TTreeNode);
-    procedure EditorChanged(ASender: TObject);
-    procedure MethodChanged(ASender: TObject);
-    procedure BodyKindChanged(ASender: TObject);
-    procedure AuthKindChanged(ASender: TObject);
     procedure EnvironmentChanged(ASender: TObject);
-    procedure SendClick(ASender: TObject);
-    procedure LoadEditors(const AItem: TApiItem);
-    procedure CommitEditors;
-    procedure UpdateAuthFields;
-    procedure ShowResponse(const AResponse: TApiResponse);
+    procedure LeftTabChanged(ASender: TObject; ATabIndex: Integer);
+    procedure PageChanged(ASender: TObject; ATabIndex: Integer);
+    procedure PageClosing(ASender: TObject; ATabIndex: Integer; var AAllow: Boolean);
+    function PageOf(ASheet: TPageTabSheet): TApiPage;
+    function FindPage(AClass: TApiPageClass; const AItem: TApiItem): TApiPage;
+    function OpenPage(AClass: TApiPageClass; const AItem: TApiItem; AKeep: Boolean): TApiPage;
+    procedure KeepPage(const APage: TApiPage);
+    procedure ShowTitles;
+    procedure CommitPages;
+    procedure ClosePages(const AItem: TApiItem = nil);
+    procedure ItemsChanged(const ASelected: TApiItem);
+    procedure Replace(const ACollection: TApiCollection; const AFileName: string);
     procedure SetModified(AValue: Boolean);
-    procedure Status(const AText: string);
-    function  SelectedFolder: TApiItem;
-    function  CurrentLookup: TApiLookup;
-    procedure ReloadEnvironments;
-    procedure SelectItem(const AItem: TApiItem);
+    function SelectedItem: TApiItem;
+    function SelectedFolder: TApiItem;
+    function FindNode(const ANodes: TTreeNodes; const AItem: TApiItem): TTreeNode;
+    function GetLastResponse: TApiResponse;
+    function GetPageCount: Integer;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+
+    // TApiWorkspace
+    function NewContext: TApiContext; override;
+    procedure Status(const AText: string); override;
+    procedure Changed(ASender: TObject); override;
+    procedure Answered; override;
+    procedure EnvironmentsChanged(const ACurrent: string); override;
+    procedure RunFolder(const AItem: TApiItem); override;
+    procedure PasteCurl(const ACommand: string); override;
+    function Confirm(const AText: string): Boolean; override;
+    function ChooseFile(ASave: Boolean; const ATitle: string; var AFileName: string): Boolean; override;
+    procedure ShowTrace(const ATraceId: string); override;
+
     /// <summary>새 빈 컬렉션(요청 하나).</summary>
     procedure NewCollection;
     /// <summary>파일을 연다 — 같은 폴더의 환경 파일도 읽는다.</summary>
     procedure OpenFile(const AFileName: string);
     /// <summary>다른 곳에서 만든 컬렉션을 연다(파일 없음). 소유권을 넘겨받는다.</summary>
     procedure TakeCollection(const ACollection: TApiCollection);
+    /// <summary>Postman 컬렉션·환경이나 OpenAPI 파일을 가져온다. 컬렉션이면 지금 것을 대신하고, 환경이면 더한다.
+    ///   실패하면 이유를 상태로 알리고 거짓을 돌려준다.</summary>
+    function ImportFile(const AFileName: string): Boolean;
     /// <summary>저장한다. <c>AFileName</c> 이 비면 지금 파일에.</summary>
     procedure SaveFile(const AFileName: string = '');
-    /// <summary>요청을 보낸다(보내는 중이면 취소).</summary>
+    /// <summary>지금 탭의 요청을 보낸다(보내는 중이면 취소). 폴더나 컬렉션의 탭이면 실행한다.</summary>
     procedure SendOrCancel;
     /// <summary>선택한 폴더(없으면 최상위)에 새 요청.</summary>
     procedure AddRequest;
@@ -127,445 +143,389 @@ type
     procedure AddFolder;
     /// <summary>선택한 항목을 지운다.</summary>
     procedure DeleteSelected;
+    /// <summary>선택한 항목의 복사본을 바로 아래에 만든다.</summary>
+    procedure DuplicateSelected;
+    /// <summary>선택한 항목을 같은 폴더 안에서 한 자리 옮긴다.</summary>
+    procedure MoveSelected(ADown: Boolean);
+    /// <summary>선택한 폴더(요청이면 그것 하나, 없으면 컬렉션)를 실행한다.</summary>
+    procedure RunSelected;
+    /// <summary>항목을 트리에서 고르고 탭으로 연다.</summary>
+    procedure SelectItem(const AItem: TApiItem; AKeep: Boolean = False);
+    /// <summary>환경 탭을 연다.</summary>
+    procedure EditEnvironments;
     /// <summary>curl 명령을 요청으로 가져온다(선택한 폴더에). 실패하면 이유를 상태로 알린다.</summary>
     procedure ImportCurl(const ACommand: string);
     /// <summary>지금 요청을 curl 명령으로(변수를 풀고 인증 헤더 포함). 작업 스레드에서 만들어 <c>ADone</c> 에 준다.</summary>
     procedure ExportCurl(const ADone: TProc<string>);
-    /// <summary>열린 컬렉션.</summary>
-    property Collection: TApiCollection read FCollection;
+    /// <summary>지금 탭(없으면 nil).</summary>
+    function ActivePage: TApiPage;
     /// <summary>열린 파일(새 컬렉션이면 빈 값).</summary>
     property FileName: string read FFileName;
     /// <summary>저장하지 않은 변경이 있는가.</summary>
     property Modified: Boolean read FModified;
-    /// <summary>마지막 응답(없으면 nil).</summary>
-    property LastResponse: TApiResponse read FLastResponse;
-    property Runner: TApiRunner read FRunner;
+    /// <summary>지금 탭의 마지막 응답(없으면 nil).</summary>
+    property LastResponse: TApiResponse read GetLastResponse;
+    property Tree: TTreeView read FTree;
+    property HistoryTree: TTreeView read FHistoryTree;
+    property LeftTabs: TPageControl read FLeftTabs;
+    property PageCount: Integer read GetPageCount;
+    property Pages: TPageControl read FPages;
     property OnStatus: TApiStatusEvent read FOnStatus write FOnStatus;
     property OnShowTrace: TApiTraceEvent read FOnShowTrace write FOnShowTrace;
+    property OnConfirm: TApiConfirmEvent read FOnConfirm write FOnConfirm;
+    property OnChooseFile: TApiChooseFileEvent read FOnChooseFile write FOnChooseFile;
     property OnModifiedChange: TNotifyEvent read FOnModifiedChange write FOnModifiedChange;
   end;
 
 implementation
 
 uses
-  System.IOUtils,
-  System.DateUtils,
-  System.Math,
-  Vcl.Clipbrd,
+  Winapi.Windows,
   System.Lang,
-  Net.ApiClient.Curl;
-
-resourcestring
-  SApiViewEnv = '환경';
-  SApiViewNoEnv = '(환경 없음)';
-  SApiViewCollections = '컬렉션';
-  SApiViewHistory = '기록';
-  SApiViewName = '요청 이름';
-  SApiViewUrl = 'URL — {{변수}} 를 쓸 수 있습니다';
-  SApiViewSend = '보내기';
-  SApiViewCancel = '취소';
-  SApiViewQuery = '쿼리';
-  SApiViewHeaders = '헤더';
-  SApiViewBody = '본문';
-  SApiViewAuth = '인증';
-  SApiViewResBody = '본문';
-  SApiViewResHeaders = '헤더';
-  SApiViewContentType = 'Content-Type (원문일 때)';
-  SApiViewNewRequest = '새 요청';
-  SApiViewNewFolder = '새 폴더';
-  SApiViewNewCollection = '새 컬렉션';
-  SApiViewHintAddRequest = '새 요청';
-  SApiViewHintAddFolder = '새 폴더';
-  SApiViewHintDelete = '삭제';
-  SApiViewHintCopyBody = '응답 본문 복사';
-  SApiViewHintCopyCurl = 'curl 로 복사';
-  SApiViewHintLogs = '이 요청의 서버 로그 보기';
-  SApiViewSending = '보내는 중… %s %s';
-  SApiViewSent = '%d %s · %d ms · %s';
-  SApiViewFailed = '보내지 못했습니다: %s';
-  SApiViewMissing = '값이 없는 변수: %s';
-  SApiViewProblem = '%s — %s';
-  SApiViewCurlImported = 'curl 을 가져왔습니다: %s';
-  SApiViewCurlFailed = 'curl 을 읽지 못했습니다: %s';
-  SApiViewCurlCopied = 'curl 명령을 복사했습니다.';
-  SApiViewSaved = '저장했습니다: %s';
-  SApiViewOpened = '열었습니다: %s (환경 %d개)';
-  SApiViewSecret = '주의: %s';
-  SApiViewNoRequest = '요청을 고르십시오.';
-  SApiViewAuthToken = '토큰';
-  SApiViewAuthUser = '사용자';
-  SApiViewAuthPassword = '비밀번호';
-  SApiViewAuthTokenUrl = '토큰 주소';
-  SApiViewAuthClientId = '클라이언트 ID';
-  SApiViewAuthClientSecret = '클라이언트 비밀';
-  SApiViewAuthScope = '범위(scope)';
-  SApiViewAuthInherit = '위의 것 사용';
-  SApiViewAuthNone = '없음';
-  SApiViewBodyNone = '없음';
-  SApiViewBodyJson = 'JSON';
-  SApiViewBodyForm = '폼(이름=값)';
-  SApiViewBodyRaw = '원문';
-
-const
-  METHODS: array[0..6] of string = ('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS');
-  // 인증 입력 칸 순서 — 종류마다 보이는 칸이 다르다(UpdateAuthFields).
-  AF_TOKEN = 0;
-  AF_USER = 1;
-  AF_PASSWORD = 2;
-  AF_TOKENURL = 3;
-  AF_CLIENTID = 4;
-  AF_CLIENTSECRET = 5;
-  AF_SCOPE = 6;
-
-function SizeText(ABytes: Int64): string;
-begin
-  if ABytes < 1024 then
-  begin
-    Exit(Format('%d B', [ABytes]));
-  end;
-
-  if ABytes < 1024 * 1024 then
-  begin
-    Exit(Format('%.1f KB', [ABytes / 1024]));
-  end;
-
-  Result := Format('%.1f MB', [ABytes / (1024 * 1024)]);
-end;
-
-function LanguageOfType(const AContentType: string): string;
-begin
-  var LType := LowerCase(AContentType);
-  if LType.Contains('json') then
-  begin
-    Exit('JSON');
-  end;
-
-  if LType.Contains('xml') then
-  begin
-    Exit('XML');
-  end;
-
-  if LType.Contains('html') then
-  begin
-    Exit('HTML with Scripts');
-  end;
-
-  Result := 'Text';
-end;
+  Vcl.Graphics,
+  Vcl.Themes,
+  Net.ApiClient.Curl,
+  Net.ApiClient.Import,
+  IdeApiClientStrings;
 
 {$REGION 'TApiClientView'}
 constructor TApiClientView.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FEnvs := TApiEnvironments.Create;
-  FRunner := TApiRunner.Create;
-  FHistory := TApiHistory.Create;
-  FCollection := TApiCollection.Create;
-  BuildUi;
+  FCollapsed := TList<TApiItem>.Create;
+  BuildTop;
+  BuildLeft;
+  BuildPages;
+  NewCollection;
 end;
 
 destructor TApiClientView.Destroy;
 begin
-  if FSending then
-  begin
-    FRunner.Cancel;
-  end;
-
-  FLastResponse.Free;
-  FCollection.Free;
-  FHistory.Free;
-  FRunner.Free;
-  FEnvs.Free;
+  { the tabs first: each cancels what it sends, and its threads are waited for before the engine goes }
+  FIsClosing := True;
+  FPreview := nil;
+  FreeAndNil(FPages);
+  EndThreads;
+  FCollapsed.Free;
   inherited;
 end;
 
-function TApiClientView.NewEditor(AParent: TWinControl; const ALanguage: string; AReadOnly: Boolean): TCodeEditor;
+{$REGION '화면 만들기'}
+procedure TApiClientView.BuildTop;
 begin
-  Result := TCodeEditor.Create(Self);
-  Result.Parent := AParent;
-  Result.Align := alClient;
-  Result.SetLanguage(ALanguage);
-  Result.SetReadOnly(AReadOnly);
-  Result.SetMinimapVisible(False);
-  Result.SetWordWrapActive(False);
-  // 주의: 편집기 테두리는 Windows 테두리라 테마를 따르지 않는다 — 판이 테두리를 맡는다.
-  Result.Border.Style := bsNone;
-  if not AReadOnly then
-  begin
-    Result.OnChange := EditorChanged;
-  end;
-end;
+  var LTop := TPanel.Create(Self);
+  LTop.Parent := Self;
+  LTop.Align := alTop;
+  LTop.Height := ScaleValue(36);
+  LTop.Padding.SetBounds(ScaleValue(8), ScaleValue(4), ScaleValue(8), ScaleValue(4));
+  LTop.TabOrder := 0;
 
-procedure TApiClientView.MethodChanged(ASender: TObject);
-begin
-  EditorChanged(ASender);
-end;
-
-procedure TApiClientView.BodyKindChanged(ASender: TObject);
-begin
-  FBodyType.Visible := FBodyKind.ItemIndex = Ord(abkRaw);
-  if FBodyKind.ItemIndex = Ord(abkJson) then
-  begin
-    FBodyEdit.SetLanguage('JSON');
-  end
-  else
-  begin
-    FBodyEdit.SetLanguage('Text');
-  end;
-
-  EditorChanged(ASender);
-end;
-
-procedure TApiClientView.AuthKindChanged(ASender: TObject);
-begin
-  UpdateAuthFields;
-  EditorChanged(ASender);
-end;
-
-procedure TApiClientView.EnvironmentChanged(ASender: TObject);
-begin
-  Status('');
-end;
-
-procedure TApiClientView.BuildUi;
-begin
-  var LSelf := Self;
-
-  // ── 위: 환경 · 컬렉션 이름 ──
-  FTopBar := TPanel.Create(Self);
-  FTopBar.Parent := Self;
-  FTopBar.Align := alTop;
-  FTopBar.Height := ScaleValue(36);
-  FTopBar.Padding.SetBounds(ScaleValue(8), ScaleValue(4), ScaleValue(8), ScaleValue(4));
+  var LEdit := TButton.Create(Self);
+  LEdit.Parent := LTop;
+  LEdit.Align := alRight;
+  LEdit.Width := ScaleValue(100);
+  LEdit.Caption := SRes(@SApiViewEditEnvironments);
+  LEdit.TabOrder := 1;
+  LEdit.OnClick := procedure(ASender: TObject)
+    begin
+      EditEnvironments;
+    end;
 
   FEnvCombo := TComboBox.Create(Self);
-  FEnvCombo.Parent := FTopBar;
+  FEnvCombo.Parent := LTop;
   FEnvCombo.Align := alRight;
+  FEnvCombo.AlignWithMargins := True;
+  FEnvCombo.Margins.SetBounds(0, 0, ScaleValue(4), 0);
   FEnvCombo.Width := ScaleValue(180);
   FEnvCombo.Hint := SRes(@SApiViewEnv);
   FEnvCombo.ShowHint := True;
+  FEnvCombo.TabOrder := 0;
+  FEnvCombo.OnChange := EnvironmentChanged;
 
-  FTitle := TLabel.Create(Self);
-  FTitle.Parent := FTopBar;
-  FTitle.Align := alClient;
+  FNoVerify := TLabel.Create(Self);
+  FNoVerify.Parent := LTop;
+  FNoVerify.Align := alClient;
+  FNoVerify.Caption := SRes(@SApiViewNoVerify);
+  FNoVerify.TextColor := ThemeColorOr('status.danger', clRed);
+  FNoVerify.Visible := False;
+end;
 
-  // ── 왼쪽: 컬렉션 트리 · 기록 ──
-  FLeft := TPanel.Create(Self);
-  FLeft.Parent := Self;
-  FLeft.Align := alLeft;
-  FLeft.Width := ScaleValue(260);
+procedure TApiClientView.BuildLeft;
+begin
+  var LLeft := TPanel.Create(Self);
+  LLeft.Parent := Self;
+  LLeft.Align := alLeft;
+  LLeft.Width := ScaleValue(220);
+  LLeft.TabOrder := 1;
 
-  FLeftTabs := TPageControl.Create(Self);
-  FLeftTabs.Parent := FLeft;
+  FLeftTabs := ApiNewTabs(Self, LLeft);
   FLeftTabs.Align := alClient;
-  var LCollSheet := FLeftTabs.AddTab(SRes(@SApiViewCollections));
-  var LHistSheet := FLeftTabs.AddTab(SRes(@SApiViewHistory));
+  var LCollections := FLeftTabs.AddTab(SRes(@SApiViewCollections));
+  var LHistory := FLeftTabs.AddTab(SRes(@SApiViewHistory));
 
-  FTreeBar := TToolBar.Create(Self);
-  FTreeBar.Parent := LCollSheet;
-  FTreeBar.Align := alTop;
-  FTreeBar.AddButton('add',
-    procedure
-    begin
-      LSelf.AddRequest;
-    end).Hint := SRes(@SApiViewHintAddRequest);
-  FTreeBar.AddButton('folder-new',
-    procedure
-    begin
-      LSelf.AddFolder;
-    end).Hint := SRes(@SApiViewHintAddFolder);
-  FTreeBar.AddButton('trash',
-    procedure
-    begin
-      LSelf.DeleteSelected;
-    end).Hint := SRes(@SApiViewHintDelete);
+  var LBar := TToolBar.Create(Self);
+  LBar.Parent := LCollections;
+  LBar.Align := alTop;
+  LBar.AddButton('add', procedure begin AddRequest; end).Hint := SRes(@SApiViewNewRequest);
+  LBar.AddButton('folder-new', procedure begin AddFolder; end).Hint := SRes(@SApiViewNewFolder);
+  LBar.AddButton('copy', procedure begin DuplicateSelected; end).Hint := SRes(@SApiViewDuplicate);
+  LBar.AddButton('trash', procedure begin DeleteSelected; end).Hint := SRes(@SApiViewDelete);
+  LBar.AddSeparator;
+  LBar.AddButton('play', procedure begin RunSelected; end).Hint := SRes(@SApiViewRunAll);
 
   FTree := TTreeView.Create(Self);
-  FTree.Parent := LCollSheet;
+  FTree.Parent := LCollections;
   FTree.Align := alClient;
   FTree.ToggleOnNodeClick := False;
+  FTree.ShowHeader := True;
+  FTree.ShowSearch := True;
+  FTree.AllowNodeEdit := True;
+  FTree.AllowDragReorder := True;
   FTree.OnSelectionChange := TreeSelectionChange;
+  FTree.OnKeyDown := TreeKeyDown;
+  FTree.OnNodeDblClick := TreeDblClick;
+  FTree.OnNodeEdited := TreeEdited;
+  FTree.OnNodeMoved := TreeMoved;
+  FTree.OnNodeCanDrop := TreeCanDrop;
+  FTree.OnNodeContextMenu := TreeContextMenu;
 
+  var LHistoryBar := TToolBar.Create(Self);
+  LHistoryBar.Parent := LHistory;
+  LHistoryBar.Align := alTop;
+  LHistoryBar.AddButton('trash',
+    procedure
+    begin
+      if Confirm(SRes(@SApiViewAskClearHistory)) then
+      begin
+        History.Clear;
+        RebuildHistory;
+      end;
+    end).Hint := SRes(@SApiViewClearHistory);
   FHistoryTree := TTreeView.Create(Self);
-  FHistoryTree.Parent := LHistSheet;
+  FHistoryTree.Parent := LHistory;
   FHistoryTree.Align := alClient;
   FHistoryTree.OnNodeDblClick := HistoryDblClick;
 
-  var LLeftSplit := TSplitter.Create(Self);
-  LLeftSplit.Parent := Self;
-  LLeftSplit.Align := alLeft;
-  LLeftSplit.Left := FLeft.Left + FLeft.Width + 1;
-
-  // ── 가운데: 요청 ──
-  FCenter := TPanel.Create(Self);
-  FCenter.Parent := Self;
-  FCenter.Align := alClient;
-
-  FNameEdit := TEdit.Create(Self);
-  FNameEdit.Parent := FCenter;
-  FNameEdit.Align := alTop;
-  FNameEdit.AlignWithMargins := True;
-  FNameEdit.TextHint := SRes(@SApiViewName);
-  FNameEdit.OnChange := EditorChanged;
-
-  FReqLine := TPanel.Create(Self);
-  FReqLine.Parent := FCenter;
-  FReqLine.Align := alTop;
-  FReqLine.Height := ScaleValue(34);
-  FReqLine.Top := FNameEdit.Top + FNameEdit.Height + 1;
-  FReqLine.Padding.SetBounds(ScaleValue(3), ScaleValue(2), ScaleValue(3), ScaleValue(2));
-
-  FMethod := TComboBox.Create(Self);
-  FMethod.Parent := FReqLine;
-  FMethod.Align := alLeft;
-  FMethod.Width := ScaleValue(100);
-  for var LMethod in METHODS do
-  begin
-    FMethod.Items.Add(LMethod);
-  end;
-
-  FMethod.OnChange := MethodChanged;
-
-  FSend := TButton.Create(Self);
-  FSend.Parent := FReqLine;
-  FSend.Align := alRight;
-  FSend.Width := ScaleValue(96);
-  FSend.Caption := SRes(@SApiViewSend);
-  FSend.IconName := 'play';
-  FSend.OnClick := SendClick;
-
-  FUrl := TEdit.Create(Self);
-  FUrl.Parent := FReqLine;
-  FUrl.Align := alClient;
-  FUrl.AlignWithMargins := True;
-  FUrl.Margins.SetBounds(ScaleValue(4), 0, ScaleValue(4), 0);
-  FUrl.TextHint := SRes(@SApiViewUrl);
-  FUrl.OnChange := EditorChanged;
-
-  FReqTabs := TPageControl.Create(Self);
-  FReqTabs.Parent := FCenter;
-  FReqTabs.Align := alTop;
-  FReqTabs.Height := ScaleValue(230);
-  FReqTabs.Top := FReqLine.Top + FReqLine.Height + 1;
-
-  FQueryEdit := NewEditor(FReqTabs.AddTab(SRes(@SApiViewQuery)), 'Text', False);
-  FHeaderEdit := NewEditor(FReqTabs.AddTab(SRes(@SApiViewHeaders)), 'Text', False);
-
-  var LBodySheet := FReqTabs.AddTab(SRes(@SApiViewBody));
-  var LBodyBar := TPanel.Create(Self);
-  LBodyBar.Parent := LBodySheet;
-  LBodyBar.Align := alTop;
-  LBodyBar.Height := ScaleValue(32);
-  LBodyBar.Padding.SetBounds(ScaleValue(3), ScaleValue(2), ScaleValue(3), ScaleValue(2));
-  FBodyKind := TComboBox.Create(Self);
-  FBodyKind.Parent := LBodyBar;
-  FBodyKind.Align := alLeft;
-  FBodyKind.Width := ScaleValue(140);
-  FBodyKind.Items.Add(SRes(@SApiViewBodyNone));
-  FBodyKind.Items.Add(SRes(@SApiViewBodyJson));
-  FBodyKind.Items.Add(SRes(@SApiViewBodyForm));
-  FBodyKind.Items.Add(SRes(@SApiViewBodyRaw));
-  FBodyKind.OnChange := BodyKindChanged;
-
-  FBodyType := TEdit.Create(Self);
-  FBodyType.Parent := LBodyBar;
-  FBodyType.Align := alClient;
-  FBodyType.AlignWithMargins := True;
-  FBodyType.Margins.SetBounds(ScaleValue(6), 0, 0, 0);
-  FBodyType.TextHint := SRes(@SApiViewContentType);
-  FBodyType.OnChange := EditorChanged;
-  FBodyEdit := NewEditor(LBodySheet, 'JSON', False);
-
-  var LAuthSheet := FReqTabs.AddTab(SRes(@SApiViewAuth));
-  LAuthSheet.Padding.SetBounds(ScaleValue(6), ScaleValue(6), ScaleValue(6), ScaleValue(6));
-  FAuthKind := TComboBox.Create(Self);
-  FAuthKind.Parent := LAuthSheet;
-  FAuthKind.Align := alTop;
-  FAuthKind.AlignWithMargins := True;
-  FAuthKind.Items.Add(SRes(@SApiViewAuthInherit));
-  FAuthKind.Items.Add(SRes(@SApiViewAuthNone));
-  FAuthKind.Items.Add('Bearer');
-  FAuthKind.Items.Add('Basic');
-  FAuthKind.Items.Add('OAuth2 password');
-  FAuthKind.Items.Add('OAuth2 client credentials');
-  FAuthKind.OnChange := AuthKindChanged;
-
-  var LHints: TArray<string> := [SRes(@SApiViewAuthToken), SRes(@SApiViewAuthUser),
-    SRes(@SApiViewAuthPassword), SRes(@SApiViewAuthTokenUrl), SRes(@SApiViewAuthClientId),
-    SRes(@SApiViewAuthClientSecret), SRes(@SApiViewAuthScope)];
-  for var I := Low(FAuthFields) to High(FAuthFields) do
-  begin
-    FAuthFields[I] := TEdit.Create(Self);
-    FAuthFields[I].Parent := LAuthSheet;
-    FAuthFields[I].Align := alTop;
-    FAuthFields[I].AlignWithMargins := True;
-    FAuthFields[I].Top := 1000 + I * 40;
-    FAuthFields[I].TextHint := LHints[I];
-    FAuthFields[I].OnChange := EditorChanged;
-  end;
-
-  var LReqSplit := TSplitter.Create(Self);
-  LReqSplit.Parent := FCenter;
-  LReqSplit.Align := alTop;
-  LReqSplit.Top := FReqTabs.Top + FReqTabs.Height + 1;
-
-  // ── 아래: 응답 ──
-  FRespHost := TPanel.Create(Self);
-  FRespHost.Parent := FCenter;
-  FRespHost.Align := alClient;
-
-  FRespBar := TToolBar.Create(Self);
-  FRespBar.Parent := FRespHost;
-  FRespBar.Align := alTop;
-  FRespBar.AddButton('copy',
-    procedure
-    begin
-      if LSelf.FLastResponse <> nil then
-      begin
-        Clipboard.AsText := LSelf.FRespBody.Text;
-      end;
-    end).Hint := SRes(@SApiViewHintCopyBody);
-  FRespBar.AddButton('terminal',
-    procedure
-    begin
-      LSelf.ExportCurl(
-        procedure(ACurl: string)
-        begin
-          Clipboard.AsText := ACurl;
-          LSelf.Status(SRes(@SApiViewCurlCopied));
-        end);
-    end).Hint := SRes(@SApiViewHintCopyCurl);
-  FRespBar.AddButton('list-bullet',
-    procedure
-    begin
-      if (LSelf.FLastResponse <> nil) and Assigned(LSelf.FOnShowTrace) then
-      begin
-        LSelf.FOnShowTrace(LSelf.FLastResponse.TraceId);
-      end;
-    end).Hint := SRes(@SApiViewHintLogs);
-
-  FStatus := TLabel.Create(Self);
-  FStatus.Parent := FRespHost;
-  FStatus.Align := alTop;
-  FStatus.AlignWithMargins := True;
-  FStatus.Margins.SetBounds(ScaleValue(8), ScaleValue(4), ScaleValue(8), ScaleValue(4));
-  FStatus.Top := FRespBar.Top + FRespBar.Height + 1;
-  FStatus.Caption := '';
-
-  FRespTabs := TPageControl.Create(Self);
-  FRespTabs.Parent := FRespHost;
-  FRespTabs.Align := alClient;
-  FRespBody := NewEditor(FRespTabs.AddTab(SRes(@SApiViewResBody)), 'JSON', True);
-  FRespHeaders := NewEditor(FRespTabs.AddTab(SRes(@SApiViewResHeaders)), 'Text', True);
-
-  FEnvCombo.OnChange := EnvironmentChanged;
-
-  // 주의: AddTab 은 더한 탭을 활성으로 만든다 — 다 더한 뒤 첫 탭으로 되돌린다.
+  { AddTab makes its tab the active one }
   FLeftTabs.TabIndex := 0;
-  FReqTabs.TabIndex := 0;
-  FRespTabs.TabIndex := 0;
+  FLeftTabs.OnTabChange := LeftTabChanged;
 
-  NewCollection;
+  var LSplitter := TSplitter.Create(Self);
+  LSplitter.Parent := Self;
+  LSplitter.Align := alLeft;
+  LSplitter.Left := LLeft.Left + LLeft.Width + 1;
+end;
+
+procedure TApiClientView.BuildPages;
+begin
+  FPages := ApiNewTabs(Self, Self);
+  FPages.Align := alClient;
+  FPages.TabOrder := 2;
+  FPages.TabCloseStyle := tcsActiveOrHover;
+  FPages.OnBeforeTabClose := PageClosing;
+  FPages.OnTabChange := PageChanged;
+end;
+{$ENDREGION}
+
+{$REGION '탭'}
+function TApiClientView.PageOf(ASheet: TPageTabSheet): TApiPage;
+begin
+  Result := nil;
+  if ASheet = nil then
+  begin
+    Exit;
+  end;
+
+  for var I := 0 to ASheet.ControlCount - 1 do
+  begin
+    if ASheet.Controls[I] is TApiPage then
+    begin
+      Exit(TApiPage(ASheet.Controls[I]));
+    end;
+  end;
+end;
+
+function TApiClientView.ActivePage: TApiPage;
+begin
+  Result := if FPages = nil then nil else PageOf(FPages.ActivePage);
+end;
+
+function TApiClientView.GetPageCount: Integer;
+begin
+  Result := FPages.PageCount;
+end;
+
+function TApiClientView.FindPage(AClass: TApiPageClass; const AItem: TApiItem): TApiPage;
+begin
+  for var I := 0 to FPages.PageCount - 1 do
+  begin
+    var LPage := PageOf(FPages.Pages[I]);
+    if (LPage <> nil) and (LPage.ClassType = AClass) and (LPage.Item = AItem) then
+    begin
+      Exit(LPage);
+    end;
+  end;
+
+  Result := nil;
+end;
+
+function TApiClientView.OpenPage(AClass: TApiPageClass; const AItem: TApiItem; AKeep: Boolean): TApiPage;
+begin
+  CommitPages;
+  Result := FindPage(AClass, AItem);
+  if Result <> nil then
+  begin
+    FPages.ActivePage := Result.Parent as TPageTabSheet;
+    if AKeep then
+    begin
+      KeepPage(Result);
+    end;
+
+    Exit;
+  end;
+
+  var LPreview := PageOf(FPreview);
+  if (LPreview is TApiRequestPage) and (LPreview.IsSending or (TApiRequestPage(LPreview).Outcome <> nil)) then
+  begin
+    { sent by its own button: it has an answer to keep }
+    KeepPage(LPreview);
+    LPreview := nil;
+  end;
+
+  if (LPreview <> nil) and (LPreview.ClassType = AClass) then
+  begin
+    LPreview.Item := AItem;
+    FPages.ActivePage := FPreview;
+    Result := LPreview;
+  end
+  else
+  begin
+    var LOld := FPreview;
+    var LSheet := FPages.AddTab('');
+    Result := AClass.CreateFor(LSheet, Self);
+    Result.Parent := LSheet;
+    Result.Item := AItem;
+    if LOld <> nil then
+    begin
+      FPages.CloseTab(FPages.IndexOfTab(LOld));
+      FPages.ActivePage := LSheet;
+    end;
+
+    FPreview := LSheet;
+  end;
+
+  if AKeep then
+  begin
+    KeepPage(Result);
+  end;
+
+  Result.ValuesChanged;
+  ShowTitles;
+end;
+
+procedure TApiClientView.KeepPage(const APage: TApiPage);
+begin
+  if (FPreview <> nil) and (APage <> nil) and (APage.Parent = FPreview) then
+  begin
+    FPreview := nil;
+  end;
+end;
+
+procedure TApiClientView.ShowTitles;
+begin
+  for var I := 0 to FPages.PageCount - 1 do
+  begin
+    var LPage := PageOf(FPages.Pages[I]);
+    if LPage <> nil then
+    begin
+      FPages.Pages[I].Caption := LPage.Title;
+      FPages.Pages[I].IconName := LPage.Icon;
+      FPages.Pages[I].TabHint := if LPage.Item <> nil then LPage.Item.Path else '';
+    end;
+  end;
+end;
+
+procedure TApiClientView.CommitPages;
+begin
+  for var I := 0 to FPages.PageCount - 1 do
+  begin
+    var LPage := PageOf(FPages.Pages[I]);
+    if LPage <> nil then
+    begin
+      LPage.Commit;
+    end;
+  end;
+end;
+
+procedure TApiClientView.ClosePages(const AItem: TApiItem);
+begin
+  for var I := FPages.PageCount - 1 downto 0 do
+  begin
+    var LPage := PageOf(FPages.Pages[I]);
+    if (AItem = nil) or ((LPage <> nil) and (LPage.Item <> nil) and ((LPage.Item = AItem) or
+      AItem.Holds(LPage.Item))) then
+    begin
+      FPages.CloseTab(I);
+    end;
+  end;
+end;
+
+procedure TApiClientView.PageClosing(ASender: TObject; ATabIndex: Integer; var AAllow: Boolean);
+begin
+  var LPage := PageOf(FPages.Pages[ATabIndex]);
+  if LPage <> nil then
+  begin
+    LPage.Commit;
+  end;
+
+  if FPages.Pages[ATabIndex] = FPreview then
+  begin
+    FPreview := nil;
+  end;
+end;
+
+procedure TApiClientView.PageChanged(ASender: TObject; ATabIndex: Integer);
+begin
+  if FIsClosing or FBuilding then
+  begin
+    Exit;
+  end;
+
+  CommitPages;
+  var LPage := ActivePage;
+  if LPage = nil then
+  begin
+    Exit;
+  end;
+
+  LPage.ValuesChanged;
+  if LPage.Item <> nil then
+  begin
+    FBuilding := True;
+    try
+      FTree.SelectNode(FindNode(FTree.RootNodes, LPage.Item));
+    finally
+      FBuilding := False;
+    end;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'TApiWorkspace'}
+function TApiClientView.NewContext: TApiContext;
+begin
+  { what another tab has just been given counts as well: the environment, the options }
+  for var LClass in TArray<TApiPageClass>([TApiCollectionPage, TApiEnvironmentPage]) do
+  begin
+    var LPage := FindPage(LClass, if LClass = TApiCollectionPage then Collection.Root else nil);
+    if LPage <> nil then
+    begin
+      LPage.Commit;
+    end;
+  end;
+
+  Result := TApiContext.Create(Collection, Envs, CurrentEnvironment, Session,
+    if FFileName = '' then '' else ExtractFilePath(FFileName));
 end;
 
 procedure TApiClientView.Status(const AText: string);
@@ -590,69 +550,120 @@ begin
   end;
 end;
 
-procedure TApiClientView.EditorChanged(ASender: TObject);
+procedure TApiClientView.Changed(ASender: TObject);
 begin
-  if FLoading then
+  FNoVerify.Visible := not Runner.VerifyCert;
+  if ASender = nil then
   begin
     Exit;
   end;
 
-  SetModified(True);
-  // 이름은 트리에도 바로 보인다.
-  if (ASender = FNameEdit) and (FCurrent <> nil) and (FTree.SelectedNode <> nil) then
+  if ASender is TApiPage then
   begin
-    FTree.SelectedNode.Text := FNameEdit.Text;
+    KeepPage(TApiPage(ASender));
+    var LItem := TApiPage(ASender).Item;
+    var LNode := if LItem = nil then nil else FindNode(FTree.RootNodes, LItem);
+    if (LNode <> nil) and not LItem.IsFolder and (LNode.Badge <> LItem.Method) then
+    begin
+      LNode.Badge := LItem.Method;
+      FTree.Invalidate;
+    end;
+  end;
+
+  SetModified(True);
+end;
+
+procedure TApiClientView.Answered;
+begin
+  if FLeftTabs.TabIndex = 1 then
+  begin
+    RebuildHistory;
+  end;
+
+  if ActivePage <> nil then
+  begin
+    ActivePage.ValuesChanged;
   end;
 end;
 
-procedure TApiClientView.ReloadEnvironments;
+procedure TApiClientView.EnvironmentsChanged(const ACurrent: string);
 begin
-  FEnvs.Free;
-  FEnvs := TApiEnvironments.Create;
-  if FFileName <> '' then
-  begin
-    FEnvs.LoadFromFolder(ExtractFilePath(FFileName));
-  end;
+  RebuildEnvironments(ACurrent);
+end;
 
-  var LKeep := '';
-  if FEnvCombo.ItemIndex > 0 then
-  begin
-    LKeep := FEnvCombo.Items[FEnvCombo.ItemIndex];
-  end;
+function TApiClientView.Confirm(const AText: string): Boolean;
+begin
+  Result := not Assigned(FOnConfirm) or FOnConfirm(AText);
+end;
 
+function TApiClientView.ChooseFile(ASave: Boolean; const ATitle: string; var AFileName: string): Boolean;
+begin
+  Result := Assigned(FOnChooseFile) and FOnChooseFile(ASave, ATitle, AFileName);
+end;
+
+procedure TApiClientView.ShowTrace(const ATraceId: string);
+begin
+  if Assigned(FOnShowTrace) then
+  begin
+    FOnShowTrace(ATraceId);
+  end;
+end;
+
+procedure TApiClientView.RunFolder(const AItem: TApiItem);
+begin
+  var LPage := OpenPage(TApiRunPage, AItem, True);
+  if not LPage.IsSending then
+  begin
+    LPage.Send;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION '환경'}
+function TApiClientView.CurrentEnvironment: string;
+begin
+  { the first line is none }
+  Result := if FEnvCombo.ItemIndex > 0 then FEnvCombo.Items[FEnvCombo.ItemIndex] else '';
+end;
+
+procedure TApiClientView.RebuildEnvironments(const ACurrent: string);
+begin
   FEnvCombo.Items.Clear;
   FEnvCombo.Items.Add(SRes(@SApiViewNoEnv));
-  for var LName in FEnvs.Names do
+  for var LName in Envs.Names do
   begin
     FEnvCombo.Items.Add(LName);
   end;
 
-  var LIndex := -1;
-  if LKeep <> '' then
-  begin
-    LIndex := FEnvCombo.Items.IndexOf(LKeep);
-  end;
-
+  var LIndex := if ACurrent = '' then -1 else FEnvCombo.Items.IndexOf(ACurrent);
   if LIndex < 0 then
   begin
     // 처음 여는 컬렉션은 첫 환경(보통 dev)을 고른다 — 환경 없이 보내면 {{base}} 가 비어 실패한다.
-    LIndex := IfThen(FEnvCombo.Items.Count > 1, 1, 0);
+    LIndex := if FEnvCombo.Items.Count > 1 then 1 else 0;
   end;
 
   FEnvCombo.ItemIndex := LIndex;
 end;
 
-function TApiClientView.CurrentLookup: TApiLookup;
+procedure TApiClientView.EnvironmentChanged(ASender: TObject);
 begin
-  var LEnv := '';
-  if FEnvCombo.ItemIndex > 0 then
+  if ActivePage <> nil then
   begin
-    LEnv := FEnvCombo.Items[FEnvCombo.ItemIndex];
+    ActivePage.ValuesChanged;
   end;
-
-  Result := ApiLookupOf(FEnvs, LEnv, FCollection);
 end;
 
+procedure TApiClientView.EditEnvironments;
+begin
+  var LPage := OpenPage(TApiEnvironmentPage, nil, True) as TApiEnvironmentPage;
+  if CurrentEnvironment <> '' then
+  begin
+    LPage.ShowEnvironment(CurrentEnvironment);
+  end;
+end;
+{$ENDREGION}
+
+{$REGION '트리'}
 procedure TApiClientView.RebuildTree;
 
   procedure AddNodes(const AParentNodes: TTreeNodes; const AItem: TApiItem);
@@ -666,42 +677,396 @@ procedure TApiClientView.RebuildTree;
         LNode.IconName := 'folder';
         AddNodes(LNode.Children, LChild);
         // 주의: 자식을 더한 뒤에 편다 — 빈 노드를 펴면 펼침이 남지 않는다.
-        LNode.Expanded := True;
+        LNode.Expanded := not FCollapsed.Contains(LChild);
       end
       else
       begin
         LNode.IconName := '';
-        LNode.SubText := LChild.Method;
+        LNode.Badge := LChild.Method;
+      end;
+    end;
+  end;
+
+  procedure KeepCollapsed(const ANodes: TTreeNodes);
+  begin
+    for var LNode in ANodes do
+    begin
+      if LNode.HasChildren and not LNode.Expanded then
+      begin
+        FCollapsed.Add(TApiItem(LNode.Data));
+      end;
+
+      KeepCollapsed(LNode.Children);
+    end;
+  end;
+
+begin
+  { a filter hides nodes, it does not close them }
+  FCollapsed.Clear;
+  KeepCollapsed(FTree.RootNodes);
+  FBuilding := True;
+  try
+    FTree.Clear;
+    var LRoot := FTree.RootNodes.Add(Collection.Name);
+    LRoot.Data := Collection.Root;
+    LRoot.IconName := 'globe';
+    LRoot.Bold := True;
+    AddNodes(LRoot.Children, Collection.Root);
+    LRoot.Expanded := True;
+  finally
+    FBuilding := False;
+  end;
+end;
+
+function TApiClientView.FindNode(const ANodes: TTreeNodes; const AItem: TApiItem): TTreeNode;
+begin
+  for var LNode in ANodes do
+  begin
+    if LNode.Data = AItem then
+    begin
+      Exit(LNode);
+    end;
+
+    var LFound := FindNode(LNode.Children, AItem);
+    if LFound <> nil then
+    begin
+      Exit(LFound);
+    end;
+  end;
+
+  Result := nil;
+end;
+
+function TApiClientView.SelectedItem: TApiItem;
+begin
+  var LNode := FTree.SelectedNode;
+  Result := if LNode = nil then nil else TApiItem(LNode.Data);
+end;
+
+function TApiClientView.SelectedFolder: TApiItem;
+begin
+  Result := SelectedItem;
+  if (Result <> nil) and not Result.IsFolder then
+  begin
+    Result := Result.Parent;
+  end;
+
+  if Result = nil then
+  begin
+    Result := Collection.Root;
+  end;
+end;
+
+procedure TApiClientView.SelectItem(const AItem: TApiItem; AKeep: Boolean);
+begin
+  { an item in a closed folder has no line to select }
+  var LFolder := AItem.Parent;
+  while LFolder <> nil do
+  begin
+    var LNode := FindNode(FTree.RootNodes, LFolder);
+    if (LNode <> nil) and not LNode.Expanded then
+    begin
+      LNode.Expanded := True;
+    end;
+
+    LFolder := LFolder.Parent;
+  end;
+
+  FBuilding := True;
+  try
+    FTree.SelectNode(FindNode(FTree.RootNodes, AItem));
+  finally
+    FBuilding := False;
+  end;
+
+  var LClass: TApiPageClass := TApiRequestPage;
+  if AItem = Collection.Root then
+  begin
+    LClass := TApiCollectionPage;
+  end
+  else if AItem.IsFolder then
+  begin
+    LClass := TApiFolderPage;
+  end;
+
+  OpenPage(LClass, AItem, AKeep);
+end;
+
+procedure TApiClientView.TreeSelectionChange(ASender: TObject);
+begin
+  var LItem := SelectedItem;
+  if not FBuilding and not FIsClosing and (LItem <> nil) then
+  begin
+    SelectItem(LItem);
+  end;
+end;
+
+procedure TApiClientView.TreeDblClick(ANode: TTreeNode);
+begin
+  if (ANode <> nil) and (ANode.Data <> nil) then
+  begin
+    SelectItem(TApiItem(ANode.Data), True);
+  end;
+end;
+
+procedure TApiClientView.TreeKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
+begin
+  var LItem := SelectedItem;
+  if LItem = nil then
+  begin
+    Exit;
+  end;
+
+  if (AKey = VK_RETURN) and (AShift = []) then
+  begin
+    AKey := 0;
+    SelectItem(LItem, True);
+    ActivePage.FocusFirst;
+  end
+  else if (AKey = VK_RETURN) and (AShift = [ssCtrl]) then
+  begin
+    AKey := 0;
+    SendOrCancel;
+  end
+  else if (AKey = VK_DELETE) and (AShift = []) then
+  begin
+    { not by the tree's own event: the nodes are made anew here, and the tree goes on with the old ones after it }
+    AKey := 0;
+    DeleteSelected;
+  end
+  else if (AKey = Ord('D')) and (AShift = [ssCtrl]) then
+  begin
+    AKey := 0;
+    DuplicateSelected;
+  end
+  else if (AKey in [VK_UP, VK_DOWN]) and (AShift = [ssAlt]) then
+  begin
+    var LDown := AKey = VK_DOWN;
+    AKey := 0;
+    MoveSelected(LDown);
+  end;
+end;
+
+procedure TApiClientView.TreeEdited(ANode: TTreeNode);
+begin
+  var LItem := TApiItem(ANode.Data);
+  var LName := Trim(ANode.Text);
+  if LName = '' then
+  begin
+    ANode.Text := if LItem = Collection.Root then Collection.Name else LItem.Name;
+    Exit;
+  end;
+
+  ANode.Text := LName;
+  if LItem = Collection.Root then
+  begin
+    Collection.Name := LName;
+  end
+  else
+  begin
+    LItem.Name := LName;
+  end;
+
+  ShowTitles;
+  SetModified(True);
+end;
+
+procedure TApiClientView.TreeCanDrop(ADragNode, ANewParent: TTreeNode; AIndex: Integer; var AAllow: Boolean);
+begin
+  { the collection stays at the top, alone }
+  AAllow := (ANewParent <> nil) and (TApiItem(ADragNode.Data) <> Collection.Root) and
+    TApiItem(ANewParent.Data).IsFolder;
+end;
+
+procedure TApiClientView.TreeMoved(ANode: TTreeNode);
+begin
+  CommitPages;
+  var LItem := TApiItem(ANode.Data);
+  if LItem.MoveTo(TApiItem(ANode.Parent.Data), ANode.Index) then
+  begin
+    SetModified(True);
+    ShowTitles;
+    if ActivePage <> nil then
+    begin
+      { another folder can mean another authentication }
+      ActivePage.ValuesChanged;
+    end;
+  end;
+end;
+
+procedure TApiClientView.FillMoveMenu(AMenu: TMenuItem; const AItem: TApiItem);
+
+  procedure Add(const AFolder: TApiItem; const ACaption: string);
+  begin
+    if (AFolder <> AItem) and not AItem.Holds(AFolder) and (AFolder <> AItem.Parent) then
+    begin
+      AMenu.AddItem(ACaption, procedure(ASender: TObject)
+        begin
+          CommitPages;
+          if AItem.MoveTo(AFolder, -1) then
+          begin
+            ItemsChanged(AItem);
+          end;
+        end, '', 'folder');
+    end;
+
+    for var LChild in AFolder.Items do
+    begin
+      if LChild.IsFolder then
+      begin
+        Add(LChild, LChild.Path);
       end;
     end;
   end;
 
 begin
-  FTree.Clear;
-  AddNodes(FTree.RootNodes, FCollection.Root);
+  Add(Collection.Root, Collection.Name);
+end;
 
-  var LTitle := FCollection.Name;
-  if FFileName <> '' then
+procedure TApiClientView.TreeContextMenu(ANode: TTreeNode; AX, AY: Integer);
+begin
+  if (ANode = nil) or (ANode.Data = nil) then
   begin
-    LTitle := LTitle + '  —  ' + ExtractFileName(FFileName);
+    Exit;
   end;
 
-  FTitle.Caption := LTitle;
+  var LItem := TApiItem(ANode.Data);
+  var LIsRoot := LItem = Collection.Root;
+  FTreeMenu.Free;
+  FTreeMenu := TPopupMenu.Create(Self);
+  FTreeMenu.AddItem(SRes(@SApiViewOpenItem), procedure(ASender: TObject) begin SelectItem(LItem, True); end, 'Enter');
+  FTreeMenu.AddItem(SRes(@SApiViewRunAll), procedure(ASender: TObject) begin RunFolder(LItem); end, '', 'play');
+  FTreeMenu.AddSeparator;
+  FTreeMenu.AddItem(SRes(@SApiViewNewRequest), procedure(ASender: TObject) begin AddRequest; end, '', 'add');
+  FTreeMenu.AddItem(SRes(@SApiViewNewFolder), procedure(ASender: TObject) begin AddFolder; end, '', 'folder-new');
+  FTreeMenu.AddSeparator;
+  FTreeMenu.AddItem(SRes(@SApiViewRename), procedure(ASender: TObject)
+    begin
+      FTree.BeginNodeEdit(FTree.SelectedNode);
+    end, 'F2');
+  if not LIsRoot then
+  begin
+    FTreeMenu.AddItem(SRes(@SApiViewDuplicate), procedure(ASender: TObject) begin DuplicateSelected; end, 'Ctrl+D',
+      'copy');
+    var LMove := FTreeMenu.AddSubmenu(SRes(@SApiViewMoveTo));
+    FillMoveMenu(LMove, LItem);
+    LMove.Enabled := LMove.Count > 0;
+    FTreeMenu.AddSeparator;
+    FTreeMenu.AddItem(SRes(@SApiViewDelete), procedure(ASender: TObject) begin DeleteSelected; end, 'Del', 'trash');
+  end;
+
+  FTreeMenu.Popup(AX, AY);
+end;
+
+procedure TApiClientView.ItemsChanged(const ASelected: TApiItem);
+begin
+  RebuildTree;
+  if ASelected <> nil then
+  begin
+    SelectItem(ASelected);
+  end;
+
+  ShowTitles;
+  SetModified(True);
+end;
+
+procedure TApiClientView.AddRequest;
+begin
+  CommitPages;
+  var LItem := SelectedFolder.AddRequest(SRes(@SApiViewNewRequest), 'GET', '{{base}}/');
+  ItemsChanged(LItem);
+  { it was made to be filled in }
+  SelectItem(LItem, True);
+end;
+
+procedure TApiClientView.AddFolder;
+begin
+  CommitPages;
+  ItemsChanged(SelectedFolder.AddFolder(SRes(@SApiViewNewFolder)));
+  if FTree.CanFocus then
+  begin
+    FTree.SetFocus;
+    FTree.BeginNodeEdit(FTree.SelectedNode);
+  end;
+end;
+
+procedure TApiClientView.DuplicateSelected;
+begin
+  var LItem := SelectedItem;
+  if (LItem = nil) or (LItem = Collection.Root) then
+  begin
+    Exit;
+  end;
+
+  CommitPages;
+  var LCopy := LItem.Duplicate;
+  LCopy.Name := Format(SRes(@SApiViewCopyOf), [LItem.Name]);
+  ItemsChanged(LCopy);
+end;
+
+procedure TApiClientView.DeleteSelected;
+begin
+  var LItem := SelectedItem;
+  if (LItem = nil) or (LItem = Collection.Root) or
+    not Confirm(Format(SRes(@SApiViewAskDelete), [LItem.Name])) then
+  begin
+    Exit;
+  end;
+
+  ClosePages(LItem);
+  var LFolder := LItem.Parent;
+  var LIndex := LFolder.Items.IndexOf(LItem);
+  { the run of it has its own copies, but shows it by this item }
+  LFolder.Items.Delete(LIndex);
+  if LIndex >= LFolder.Items.Count then
+  begin
+    LIndex := LFolder.Items.Count - 1;
+  end;
+
+  ItemsChanged(if LIndex >= 0 then LFolder.Items[LIndex] else LFolder);
+end;
+
+procedure TApiClientView.MoveSelected(ADown: Boolean);
+begin
+  var LItem := SelectedItem;
+  if (LItem = nil) or (LItem = Collection.Root) then
+  begin
+    Exit;
+  end;
+
+  var LIndex := LItem.Parent.Items.IndexOf(LItem) + (if ADown then 1 else -1);
+  if (LIndex >= 0) and (LIndex < LItem.Parent.Items.Count) then
+  begin
+    CommitPages;
+    LItem.MoveTo(LItem.Parent, LIndex);
+    ItemsChanged(LItem);
+  end;
+end;
+
+procedure TApiClientView.RunSelected;
+begin
+  var LItem := SelectedItem;
+  RunFolder(if LItem = nil then Collection.Root else LItem);
+end;
+{$ENDREGION}
+
+{$REGION '기록'}
+procedure TApiClientView.LeftTabChanged(ASender: TObject; ATabIndex: Integer);
+begin
+  if FLeftTabs.TabIndex = 1 then
+  begin
+    RebuildHistory;
+  end;
 end;
 
 procedure TApiClientView.RebuildHistory;
 begin
   FHistoryTree.Clear;
-  for var LEntry in FHistory.Recent(200) do
+  for var LEntry in History.Recent(200) do
   begin
-    var LStatus := IntToStr(LEntry.StatusCode);
-    if LEntry.Error <> '' then
-    begin
-      LStatus := '×';
-    end;
-
+    var LStatus := if LEntry.Error <> '' then '×' else IntToStr(LEntry.StatusCode);
     var LNode := FHistoryTree.RootNodes.Add(Format('%s %s %s', [LStatus, LEntry.Method, LEntry.Url]),
-      FormatDateTime('hh:nn:ss', LEntry.At));
+      FormatDateTime(if Trunc(LEntry.At) = Trunc(Now) then 'hh:nn:ss' else 'mm-dd hh:nn', LEntry.At));
     LNode.Hint := LEntry.RequestJson;
   end;
 end;
@@ -715,338 +1080,224 @@ begin
 
   // 기록의 요청을 지금 폴더에 새 요청으로 되살린다.
   var LItem := ApiItemFromJson(ANode.Hint);
-  var LFolder := SelectedFolder;
-  LItem.Name := LItem.Name + ' (' + SRes(@SApiViewHistory) + ')';
-  var LNew := LFolder.AddRequest(LItem.Name, LItem.Method, LItem.Url);
-  LNew.Query := LItem.Query;
-  LNew.Headers := LItem.Headers;
-  LNew.Body := LItem.Body;
-  LItem.Free;
-  SetModified(True);
-  RebuildTree;
-  FLeftTabs.TabIndex := 0;
-end;
-
-procedure TApiClientView.SelectItem(const AItem: TApiItem);
-
-  function Find(const ANodes: TTreeNodes): TTreeNode;
-  begin
-    for var LNode in ANodes do
-    begin
-      if LNode.Data = AItem then
-      begin
-        Exit(LNode);
-      end;
-
-      var LFound := Find(LNode.Children);
-      if LFound <> nil then
-      begin
-        Exit(LFound);
-      end;
-    end;
-
-    Result := nil;
-  end;
-
-begin
-  var LNode := Find(FTree.RootNodes);
-  if LNode = nil then
-  begin
-    Exit;
-  end;
-
-  // 주의: 코드로 고르면 OnSelectionChange 가 오지 않는다 — 편집기를 여기서 직접 채운다.
-  CommitEditors;
-  FTree.SelectNode(LNode);
-  if not AItem.IsFolder and (FCurrent <> AItem) then
-  begin
-    LoadEditors(AItem);
-  end;
-end;
-
-function TApiClientView.SelectedFolder: TApiItem;
-begin
-  Result := FCollection.Root;
-  var LNode := FTree.SelectedNode;
-  if (LNode = nil) or (LNode.Data = nil) then
-  begin
-    Exit;
-  end;
-
-  var LItem := TApiItem(LNode.Data);
-  if LItem.IsFolder then
-  begin
-    Exit(LItem);
-  end;
-
-  if LItem.Parent <> nil then
-  begin
-    Result := LItem.Parent;
-  end;
-end;
-
-procedure TApiClientView.TreeSelectionChange(ASender: TObject);
-begin
-  CommitEditors;
-  var LNode := FTree.SelectedNode;
-  if (LNode = nil) or (LNode.Data = nil) or TApiItem(LNode.Data).IsFolder then
-  begin
-    Exit;
-  end;
-
-  LoadEditors(TApiItem(LNode.Data));
-end;
-
-procedure TApiClientView.LoadEditors(const AItem: TApiItem);
-begin
-  FLoading := True;
+  var LNew: TApiItem := nil;
   try
-    FCurrent := AItem;
-    FNameEdit.Text := AItem.Name;
-    FMethod.ItemIndex := FMethod.Items.IndexOf(ApiNormalizeMethod(AItem.Method));
-    FUrl.Text := AItem.Url;
-    FQueryEdit.Text := ApiPairsToText(AItem.Query, '=');
-    FHeaderEdit.Text := ApiPairsToText(AItem.Headers, ': ');
-    FBodyKind.ItemIndex := Ord(AItem.Body.Kind);
-    FBodyType.Text := AItem.Body.ContentType;
-    FBodyType.Visible := AItem.Body.Kind = abkRaw;
-    if AItem.Body.Kind = abkForm then
-    begin
-      FBodyEdit.SetLanguage('Text');
-      FBodyEdit.Text := ApiPairsToText(AItem.Body.Fields, '=');
-    end
-    else
-    begin
-      if AItem.Body.Kind = abkJson then
-      begin
-        FBodyEdit.SetLanguage('JSON');
-      end
-      else
-      begin
-        FBodyEdit.SetLanguage('Text');
-      end;
-
-      FBodyEdit.Text := AItem.Body.Text;
-    end;
-
-    FAuthKind.ItemIndex := Ord(AItem.Auth.Kind);
-    FAuthFields[AF_TOKEN].Text := AItem.Auth.Token;
-    FAuthFields[AF_USER].Text := AItem.Auth.Username;
-    FAuthFields[AF_PASSWORD].Text := AItem.Auth.Password;
-    FAuthFields[AF_TOKENURL].Text := AItem.Auth.TokenUrl;
-    FAuthFields[AF_CLIENTID].Text := AItem.Auth.ClientId;
-    FAuthFields[AF_CLIENTSECRET].Text := AItem.Auth.ClientSecret;
-    FAuthFields[AF_SCOPE].Text := AItem.Auth.Scope;
-    UpdateAuthFields;
+    CommitPages;
+    LNew := SelectedFolder.AddRequest(LItem.Name + ' (' + SRes(@SApiViewHistory) + ')', LItem.Method, LItem.Url);
+    LNew.Query := LItem.Query;
+    LNew.Headers := LItem.Headers;
+    LNew.Body := LItem.Body;
+    LNew.Checks := LItem.Checks;
+    LNew.Captures := LItem.Captures;
   finally
-    FLoading := False;
+    LItem.Free;
   end;
+
+  ItemsChanged(LNew);
+  SelectItem(LNew, True);
 end;
+{$ENDREGION}
 
-procedure TApiClientView.CommitEditors;
+{$REGION '열기와 저장'}
+procedure TApiClientView.Replace(const ACollection: TApiCollection; const AFileName: string);
 begin
-  if FCurrent = nil then
-  begin
-    Exit;
+  ClosePages;
+  FBuilding := True;
+  try
+    FTree.Clear;
+  finally
+    FBuilding := False;
   end;
 
-  FCurrent.Name := FNameEdit.Text;
-  if FMethod.ItemIndex >= 0 then
+  FCollection.Free;
+  FCollection := ACollection;
+  FFileName := AFileName;
+  FEnvFolder := '';
+  Envs.Clear;
+  Session.Clear;
+  Runner.ClearCookies;
+  { what was turned off for the last one is not for this one }
+  Runner.VerifyCert := True;
+  FNoVerify.Visible := False;
+  if AFileName <> '' then
   begin
-    FCurrent.Method := FMethod.Items[FMethod.ItemIndex];
+    FEnvFolder := ExtractFilePath(AFileName);
+    Envs.LoadFromFolder(FEnvFolder);
+    Envs.RestoreSecrets(Collection, AFileName);
   end;
 
-  FCurrent.Url := FUrl.Text;
-  FCurrent.Query := ApiPairsFromText(FQueryEdit.Text, '=');
-  FCurrent.Headers := ApiPairsFromText(FHeaderEdit.Text, ': ');
-  FCurrent.Body.Kind := TApiBodyKind(Max(0, FBodyKind.ItemIndex));
-  FCurrent.Body.ContentType := FBodyType.Text;
-  if FCurrent.Body.Kind = abkForm then
-  begin
-    FCurrent.Body.Fields := ApiPairsFromText(FBodyEdit.Text, '=');
-    FCurrent.Body.Text := '';
-  end
-  else
-  begin
-    FCurrent.Body.Fields := nil;
-    FCurrent.Body.Text := FBodyEdit.Text;
-  end;
-
-  FCurrent.Auth.Kind := TApiAuthKind(Max(0, FAuthKind.ItemIndex));
-  FCurrent.Auth.Token := FAuthFields[AF_TOKEN].Text;
-  FCurrent.Auth.Username := FAuthFields[AF_USER].Text;
-  FCurrent.Auth.Password := FAuthFields[AF_PASSWORD].Text;
-  FCurrent.Auth.TokenUrl := FAuthFields[AF_TOKENURL].Text;
-  FCurrent.Auth.ClientId := FAuthFields[AF_CLIENTID].Text;
-  FCurrent.Auth.ClientSecret := FAuthFields[AF_CLIENTSECRET].Text;
-  FCurrent.Auth.Scope := FAuthFields[AF_SCOPE].Text;
-end;
-
-procedure TApiClientView.UpdateAuthFields;
-begin
-  var LKind := TApiAuthKind(Max(0, FAuthKind.ItemIndex));
-  FAuthFields[AF_TOKEN].Visible := LKind = aakBearer;
-  FAuthFields[AF_USER].Visible := LKind in [aakBasic, aakOAuth2Password];
-  FAuthFields[AF_PASSWORD].Visible := LKind in [aakBasic, aakOAuth2Password];
-  FAuthFields[AF_TOKENURL].Visible := LKind in [aakOAuth2Password, aakOAuth2Client];
-  FAuthFields[AF_CLIENTID].Visible := LKind in [aakOAuth2Password, aakOAuth2Client];
-  FAuthFields[AF_CLIENTSECRET].Visible := LKind in [aakOAuth2Password, aakOAuth2Client];
-  FAuthFields[AF_SCOPE].Visible := LKind in [aakOAuth2Password, aakOAuth2Client];
+  RebuildEnvironments('');
+  RebuildTree;
+  var LRequests := Collection.AllRequests;
+  SelectItem(if Length(LRequests) > 0 then LRequests[0] else Collection.Root);
+  SetModified(False);
 end;
 
 procedure TApiClientView.NewCollection;
 begin
-  FCurrent := nil;
-  FCollection.Free;
-  FCollection := TApiCollection.Create;
-  FCollection.Name := SRes(@SApiViewNewCollection);
-  FCollection.Variables := [TApiKeyValue.Create('base', 'http://127.0.0.1:8101')];
-  FCollection.Root.AddRequest(SRes(@SApiViewNewRequest), 'GET', '{{base}}/health/ready');
-  FFileName := '';
-  ReloadEnvironments;
-  RebuildTree;
-  RebuildHistory;
-  var LFirst := FCollection.AllRequests;
-  if Length(LFirst) > 0 then
-  begin
-    SelectItem(LFirst[0]);
-  end;
-
-  SetModified(False);
+  var LCollection := TApiCollection.Create;
+  LCollection.Name := SRes(@SApiViewNewCollection);
+  LCollection.Variables := [TApiKeyValue.Create('base', 'http://127.0.0.1:8101')];
+  LCollection.Root.AddRequest(SRes(@SApiViewNewRequest), 'GET', '{{base}}/health/ready');
+  Replace(LCollection, '');
 end;
 
 procedure TApiClientView.TakeCollection(const ACollection: TApiCollection);
 begin
-  FCurrent := nil;
-  FCollection.Free;
-  FCollection := ACollection;
-  FFileName := '';
-  ReloadEnvironments;
-  RebuildTree;
-  RebuildHistory;
-  var LFirst := FCollection.AllRequests;
-  if Length(LFirst) > 0 then
-  begin
-    SelectItem(LFirst[0]);
-  end;
-
-  SetModified(False);
+  Replace(ACollection, '');
 end;
 
 procedure TApiClientView.OpenFile(const AFileName: string);
 begin
-  var LColl := TApiCollection.LoadFromFile(AFileName);
-  FCurrent := nil;
-  FCollection.Free;
-  FCollection := LColl;
-  FFileName := AFileName;
-  ReloadEnvironments;
-  RebuildTree;
-  RebuildHistory;
-  var LFirst := FCollection.AllRequests;
-  if Length(LFirst) > 0 then
+  var LCollection := TApiCollection.LoadFromFile(AFileName);
+  { what the shared file itself holds, before the kept secrets join it }
+  var LWarnings := ApiCollectionSecretWarnings(LCollection);
+  Replace(LCollection, AFileName);
+  Status(Format(SRes(@SApiViewOpened), [ExtractFileName(AFileName), Length(Envs.Names)]));
+  for var LWarning in Envs.SharedSecretWarnings + LWarnings do
   begin
-    SelectItem(LFirst[0]);
+    Status(Format(SRes(@SApiViewSecret), [LWarning]));
   end;
+end;
 
-  SetModified(False);
-  Status(Format(SRes(@SApiViewOpened), [ExtractFileName(AFileName), Length(FEnvs.Names)]));
-  for var LWarn in FEnvs.SharedSecretWarnings + ApiCollectionSecretWarnings(FCollection) do
-  begin
-    Status(Format(SRes(@SApiViewSecret), [LWarn]));
+function TApiClientView.ImportFile(const AFileName: string): Boolean;
+begin
+  Result := True;
+  try
+    var LImported := ApiImportFile(AFileName);
+    if LImported.Collection <> nil then
+    begin
+      TakeCollection(LImported.Collection);
+      Status(Format(SRes(@SApiViewImported), [Collection.Name, Length(Collection.AllRequests)]));
+    end;
+
+    if LImported.EnvironmentName <> '' then
+    begin
+      CommitPages;
+      { one of that name may hold what was typed here }
+      var LName := LImported.EnvironmentName;
+      var LNumber := 2;
+      while not Envs.Add(LName) do
+      begin
+        LName := Format('%s %d', [LImported.EnvironmentName, LNumber]);
+        Inc(LNumber);
+      end;
+
+      Envs.SetVariables(LName, LImported.Environment);
+      RebuildEnvironments(LName);
+      EditEnvironments;
+      ActivePage.Reload;
+      Status(Format(SRes(@SApiViewEnvImported), [LName]));
+    end;
+
+    for var LWarning in LImported.Warnings do
+    begin
+      Status(Format(SRes(@SApiViewSecret), [LWarning]));
+    end;
+
+    SetModified(True);
+  except
+    { a file of another kind, or one that cannot be read }
+    on E: Exception do
+    begin
+      Result := False;
+      Status(Format(SRes(@SApiViewImportFailed), [E.Message]));
+    end;
   end;
 end;
 
 procedure TApiClientView.SaveFile(const AFileName: string);
 begin
-  CommitEditors;
-  if AFileName <> '' then
-  begin
-    FFileName := AFileName;
-  end;
-
-  if FFileName = '' then
+  CommitPages;
+  var LFileName := if AFileName <> '' then AFileName else FFileName;
+  if LFileName = '' then
   begin
     Exit;
   end;
 
-  if FCollection.Name = SRes(@SApiViewNewCollection) then
+  if Collection.Name = SRes(@SApiViewNewCollection) then
   begin
-    FCollection.Name := ExtractFileName(FFileName).Replace(API_EXT, '');
+    Collection.Name := ExtractFileName(LFileName).Replace(API_EXT, '');
   end;
 
-  FCollection.SaveToFile(FFileName);
+  var LFolder := ExtractFilePath(LFileName);
+  if not SameText(LFolder, FEnvFolder) then
+  begin
+    { the folder can have environments of its own, for the collections beside }
+    Envs.MoveToFolder(LFolder);
+    FEnvFolder := LFolder;
+    RebuildEnvironments(CurrentEnvironment);
+  end;
+
+  { the secrets first: they are not in the collection's file }
+  Envs.KeepSecrets(Collection, LFileName);
+  Envs.SaveToFolder(LFolder);
+  Collection.SaveToFile(LFileName);
+  FFileName := LFileName;
   SetModified(False);
-  RebuildTree;
-  Status(Format(SRes(@SApiViewSaved), [FFileName]));
-  for var LWarn in ApiCollectionSecretWarnings(FCollection) do
+
+  var LRoot := FindNode(FTree.RootNodes, Collection.Root);
+  if LRoot <> nil then
   begin
-    Status(Format(SRes(@SApiViewSecret), [LWarn]));
+    LRoot.Text := Collection.Name;
+    FTree.Invalidate;
+  end;
+
+  ShowTitles;
+  Status(Format(SRes(@SApiViewSaved), [FFileName]));
+  { as the file has it: a token typed here is not in it }
+  var LShared := autofree TApiCollection.FromJson(Collection.ToJson);
+  for var LWarning in ApiCollectionSecretWarnings(LShared) do
+  begin
+    Status(Format(SRes(@SApiViewSecret), [LWarning]));
+  end;
+
+  if ApiPrivateFileExposed(LFolder) then
+  begin
+    Status(Format(SRes(@SApiViewExposed), [API_ENV_PRIVATE_FILE]));
   end;
 end;
+{$ENDREGION}
 
-procedure TApiClientView.AddRequest;
+{$REGION '보내기와 curl'}
+procedure TApiClientView.SendOrCancel;
 begin
-  CommitEditors;
-  var LItem := SelectedFolder.AddRequest(SRes(@SApiViewNewRequest), 'GET', '{{base}}/');
-  RebuildTree;
-  SelectItem(LItem);
-
-  SetModified(True);
-end;
-
-procedure TApiClientView.AddFolder;
-begin
-  CommitEditors;
-  SelectedFolder.AddFolder(SRes(@SApiViewNewFolder));
-  RebuildTree;
-  SetModified(True);
-end;
-
-procedure TApiClientView.DeleteSelected;
-begin
-  var LNode := FTree.SelectedNode;
-  if (LNode = nil) or (LNode.Data = nil) then
+  var LPage := ActivePage;
+  if LPage = nil then
   begin
+    Status(SRes(@SApiViewNoRequest));
     Exit;
   end;
 
-  var LItem := TApiItem(LNode.Data);
-  if (FCurrent = LItem) or ((FCurrent <> nil) and LItem.IsFolder) then
-  begin
-    FCurrent := nil;
-  end;
+  { an answer is kept with its tab }
+  KeepPage(LPage);
+  LPage.Send;
+end;
 
-  var LParent := LItem.Parent;
-  if LParent = nil then
-  begin
-    LParent := FCollection.Root;
-  end;
-
-  LParent.Items.Remove(LItem);
-  RebuildTree;
-  SetModified(True);
+procedure TApiClientView.PasteCurl(const ACommand: string);
+begin
+  ImportCurl(ACommand);
 end;
 
 procedure TApiClientView.ImportCurl(const ACommand: string);
 begin
   try
     var LItem := ApiFromCurl(ACommand);
+    var LNew: TApiItem := nil;
     try
-      CommitEditors;
-      var LNew := SelectedFolder.AddRequest(LItem.Name, LItem.Method, LItem.Url);
+      CommitPages;
+      LNew := SelectedFolder.AddRequest(LItem.Name, LItem.Method, LItem.Url);
       LNew.Query := LItem.Query;
       LNew.Headers := LItem.Headers;
       LNew.Body := LItem.Body;
       LNew.Auth := LItem.Auth;
-      RebuildTree;
-      SelectItem(LNew);
-
-      SetModified(True);
-      Status(Format(SRes(@SApiViewCurlImported), [LNew.Name]));
     finally
       LItem.Free;
     end;
+
+    ItemsChanged(LNew);
+    SelectItem(LNew, True);
+    Status(Format(SRes(@SApiViewCurlImported), [LNew.Name]));
   except
     on E: EApiCurl do
     begin
@@ -1057,154 +1308,25 @@ end;
 
 procedure TApiClientView.ExportCurl(const ADone: TProc<string>);
 begin
-  CommitEditors;
-  if FCurrent = nil then
+  if ActivePage is TApiRequestPage then
+  begin
+    TApiRequestPage(ActivePage).ExportCurl(ADone);
+  end
+  else
   begin
     Status(SRes(@SApiViewNoRequest));
-    Exit;
   end;
-
-  var LItem := FCurrent.Clone;
-  var LColl := FCollection;
-  var LLookup := CurrentLookup;
-  var LRunner := FRunner;
-  var LSelf := Self;
-  TThread.CreateAnonymousThread(
-    procedure
-    begin
-      var LText := '';
-      try
-        try
-          LText := ApiToCurl(LRunner.Prepare(LItem, LColl, LLookup));
-        except
-          on E: Exception do
-          begin
-            LText := '';
-            TThread.Queue(nil,
-              procedure
-              begin
-                LSelf.Status(Format(SRes(@SApiViewFailed), [E.Message]));
-              end);
-          end;
-        end;
-      finally
-        LItem.Free;
-      end;
-
-      if LText <> '' then
-      begin
-        TThread.Queue(nil,
-          procedure
-          begin
-            ADone(LText);
-          end);
-      end;
-    end).Start;
 end;
 
-procedure TApiClientView.SendClick(ASender: TObject);
+function TApiClientView.GetLastResponse: TApiResponse;
 begin
-  SendOrCancel;
+  Result := nil;
+  if (ActivePage is TApiRequestPage) and (TApiRequestPage(ActivePage).Outcome <> nil) then
+  begin
+    Result := TApiRequestPage(ActivePage).Outcome.Response;
+  end;
 end;
-
-procedure TApiClientView.SendOrCancel;
-begin
-  if FSending then
-  begin
-    FRunner.Cancel;
-    Exit;
-  end;
-
-  CommitEditors;
-  if FCurrent = nil then
-  begin
-    Status(SRes(@SApiViewNoRequest));
-    Exit;
-  end;
-
-  var LItem := FCurrent.Clone;
-  // 주의: 복제본은 부모가 없다 — 폴더에서 물려받는 인증을 지금 정해 담아 둔다.
-  LItem.Auth := FCurrent.EffectiveAuth(FCollection.Auth);
-  var LColl := FCollection;
-  var LLookup := CurrentLookup;
-  var LRunner := FRunner;
-  var LHistory := FHistory;
-  var LSelf := Self;
-  FSending := True;
-  FSend.Caption := SRes(@SApiViewCancel);
-  FSend.IconName := 'close';
-  Status(Format(SRes(@SApiViewSending), [LItem.Method, LItem.Url]));
-
-  TThread.CreateAnonymousThread(
-    procedure
-    begin
-      var LResp := LRunner.Send(LItem, LColl, LLookup);
-      try
-        LHistory.Append(LItem, LResp);
-      except
-        // 주의: 기록을 못 남겨도 응답은 보여 준다(파일 잠김 등).
-        on E: Exception do
-        begin
-          LResp.Error := LResp.Error;
-        end;
-      end;
-
-      var LMissing: TArray<string> := nil;
-      try
-        LMissing := LRunner.Prepare(LItem, LColl, LLookup, False).Missing;
-      except
-        on E: Exception do
-        begin
-          LMissing := nil;
-        end;
-      end;
-
-      LItem.Free;
-      TThread.Queue(nil,
-        procedure
-        begin
-          LSelf.FSending := False;
-          LSelf.FSend.Caption := SRes(@SApiViewSend);
-          LSelf.FSend.IconName := 'play';
-          LSelf.ShowResponse(LResp);
-          if Length(LMissing) > 0 then
-          begin
-            LSelf.Status(Format(SRes(@SApiViewMissing), [string.Join(', ', LMissing)]));
-          end;
-
-          LSelf.RebuildHistory;
-        end);
-    end).Start;
-end;
-
-procedure TApiClientView.ShowResponse(const AResponse: TApiResponse);
-begin
-  FLastResponse.Free;
-  FLastResponse := AResponse;
-  if AResponse.Error <> '' then
-  begin
-    FStatus.Caption := Format(SRes(@SApiViewFailed), [AResponse.Error]);
-    FRespBody.Text := '';
-    FRespHeaders.Text := '';
-    Status(FStatus.Caption);
-    Exit;
-  end;
-
-  var LLine := Format(SRes(@SApiViewSent), [AResponse.StatusCode, AResponse.StatusText, AResponse.ElapsedMs,
-    SizeText(Length(AResponse.Body))]);
-  var LTitle, LDetail: string;
-  if AResponse.TryProblem(LTitle, LDetail) then
-  begin
-    LLine := LLine + '  ·  ' + Format(SRes(@SApiViewProblem), [LTitle, LDetail]);
-  end;
-
-  LLine := LLine + '  ·  trace ' + Copy(AResponse.TraceId, 1, 8);
-  FStatus.Caption := LLine;
-  FRespBody.SetLanguage(LanguageOfType(AResponse.ContentType));
-  FRespBody.Text := AResponse.PrettyBody;
-  FRespHeaders.Text := ApiPairsToText(AResponse.Headers, ': ');
-  Status(LLine);
-end;
+{$ENDREGION}
 {$ENDREGION}
 
 end.

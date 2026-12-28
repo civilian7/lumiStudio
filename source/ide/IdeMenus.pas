@@ -305,7 +305,10 @@ resourcestring
   SCmdToolsApiClientShow = '열기(&S)';
   SCmdToolsApiClientNew = '새 컬렉션(&N)';
   SCmdToolsApiClientOpen = '컬렉션 열기(&O)...';
+  SCmdToolsApiClientImportFile = 'Postman·OpenAPI 파일 가져오기(&P)...';
   SCmdToolsApiClientImportCurl = '클립보드의 curl 가져오기(&C)';
+  SCmdToolsApiClientEnvironments = '환경 편집(&E)';
+  SCmdToolsApiClientRun = '선택한 폴더 실행(&R)';
   SCmdToolsServiceRoutes = '서비스 경로(&V)';
   SCmdToolsSettings = '설정 옮기기(&S)';
   SCmdToolsImportDelphiSettings = '델파이 설정 가져오기(&D)...';
@@ -368,7 +371,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..391] of TMenuEntry = (
+  MenuEntries: array[0..395] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -716,7 +719,11 @@ const
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.new'; Title: @SCmdToolsApiClientNew; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.open'; Title: @SCmdToolsApiClientOpen; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'tools.apiClient.importFile'; Title: @SCmdToolsApiClientImportFile; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.importCurl'; Title: @SCmdToolsApiClientImportCurl; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'tools.apiClient.environments'; Title: @SCmdToolsApiClientEnvironments; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'tools.apiClient.run'; Title: @SCmdToolsApiClientRun; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.serviceRoutes'; Title: @SCmdToolsServiceRoutes; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.settings'; Title: @SCmdToolsSettings; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -804,7 +811,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..234] of TMenuIcon = (
+  MenuIcons: array[0..237] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -1021,6 +1028,9 @@ const
     (Id: 'tools.apiClient.new'; Icon: 'file-new'),
     (Id: 'tools.apiClient.open'; Icon: 'file-open'),
     (Id: 'tools.apiClient.importCurl'; Icon: 'terminal'),
+    (Id: 'tools.apiClient.importFile'; Icon: 'file-open'),
+    (Id: 'tools.apiClient.environments'; Icon: 'settings'),
+    (Id: 'tools.apiClient.run'; Icon: 'play'),
     (Id: 'tools.serviceRoutes'; Icon: 'list-bullet'),
     (Id: 'tools.restartElevated'; Icon: 'shield'),
     (Id: 'tools.languageEditor'; Icon: 'globe-outline'),
@@ -1252,7 +1262,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..327] of TResStringItem = (
+  IdeMenuItems: array[0..330] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1544,7 +1554,10 @@ const
     (Res: @SCmdToolsApiClientShow; Name: 'SCmdToolsApiClientShow'),
     (Res: @SCmdToolsApiClientNew; Name: 'SCmdToolsApiClientNew'),
     (Res: @SCmdToolsApiClientOpen; Name: 'SCmdToolsApiClientOpen'),
+    (Res: @SCmdToolsApiClientImportFile; Name: 'SCmdToolsApiClientImportFile'),
     (Res: @SCmdToolsApiClientImportCurl; Name: 'SCmdToolsApiClientImportCurl'),
+    (Res: @SCmdToolsApiClientEnvironments; Name: 'SCmdToolsApiClientEnvironments'),
+    (Res: @SCmdToolsApiClientRun; Name: 'SCmdToolsApiClientRun'),
     (Res: @SCmdToolsServiceRoutes; Name: 'SCmdToolsServiceRoutes'),
     (Res: @SCmdToolsSettings; Name: 'SCmdToolsSettings'),
     (Res: @SCmdToolsImportDelphiSettings; Name: 'SCmdToolsImportDelphiSettings'),
