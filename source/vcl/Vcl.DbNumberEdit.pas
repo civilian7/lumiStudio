@@ -133,6 +133,8 @@ function BcdToDecimal(const AValue: TBcd): TDecimal;
 /// <summary>십진수를 <c>TBcd</c> 로, 정확히.</summary>
 /// <exception cref="ERangeError">64자리를 넘을 때.</exception>
 function DecimalToBcd(const AValue: TDecimal): TBcd;
+/// <summary>필드의 범위(<c>MinValue</c>, <c>MaxValue</c>). 둘 다 0 이면 범위가 없습니다(False).</summary>
+function FieldRange(AField: TField; out AMin, AMax: TDecimal): Boolean;
 
 implementation
 
@@ -176,6 +178,63 @@ begin
   begin
     AField.AsString := AValue.ToString;
   end;
+end;
+
+function FieldRange(AField: TField; out AMin, AMax: TDecimal): Boolean;
+
+  procedure Take(const AFrom, ATo: TDecimal);
+  begin
+    AMin := AFrom;
+    AMax := ATo;
+  end;
+
+begin
+  Take(0, 0);
+
+  if AField is TLongintField then
+  begin
+    Take(TLongintField(AField).MinValue, TLongintField(AField).MaxValue);
+  end
+  else
+  if AField is TLargeintField then
+  begin
+    Take(TLargeintField(AField).MinValue, TLargeintField(AField).MaxValue);
+  end
+  else
+  if AField is TLongWordField then
+  begin
+    Take(TLongWordField(AField).MinValue, TLongWordField(AField).MaxValue);
+  end
+  else
+  if AField is TBCDField then
+  begin
+    Take(TBCDField(AField).MinValue, TBCDField(AField).MaxValue);
+  end
+  else
+  if AField is TFMTBCDField then
+  begin
+    { 글로 주는 범위는 로캘의 소수점으로 적혀 있다 }
+    Take(TDecimal.Parse(TFMTBCDField(AField).MinValue, FormatSettings),
+      TDecimal.Parse(TFMTBCDField(AField).MaxValue, FormatSettings));
+  end
+  else
+  if AField is TFloatField then
+  begin
+    Take(TFloatField(AField).MinValue, TFloatField(AField).MaxValue);
+  end
+  else
+  if AField is TSingleField then
+  begin
+    Take(TDecimal.FromDouble(TSingleField(AField).MinValue, 7), TDecimal.FromDouble(TSingleField(AField).MaxValue, 7));
+  end
+  else
+  if AField is TExtendedField then
+  begin
+    Take(TExtendedField(AField).MinValue, TExtendedField(AField).MaxValue);
+  end;
+
+  { 데이터셋의 규칙과 같다: 둘 다 0 이면 범위가 없다 }
+  Result := not (AMin.IsZero and AMax.IsZero);
 end;
 
 {$REGION 'TDBNumberLink'}
@@ -233,61 +292,8 @@ begin
 end;
 
 function TDBNumberLink.Range(out AMin, AMax: TDecimal): Boolean;
-
-  procedure Take(const AFrom, ATo: TDecimal);
-  begin
-    AMin := AFrom;
-    AMax := ATo;
-  end;
-
 begin
-  Take(0, 0);
-
-  var LField := FLink.Field;
-  if LField is TLongintField then
-  begin
-    Take(TLongintField(LField).MinValue, TLongintField(LField).MaxValue);
-  end
-  else
-  if LField is TLargeintField then
-  begin
-    Take(TLargeintField(LField).MinValue, TLargeintField(LField).MaxValue);
-  end
-  else
-  if LField is TLongWordField then
-  begin
-    Take(TLongWordField(LField).MinValue, TLongWordField(LField).MaxValue);
-  end
-  else
-  if LField is TBCDField then
-  begin
-    Take(TBCDField(LField).MinValue, TBCDField(LField).MaxValue);
-  end
-  else
-  if LField is TFMTBCDField then
-  begin
-    { 글로 주는 범위는 로캘의 소수점으로 적혀 있다 }
-    Take(TDecimal.Parse(TFMTBCDField(LField).MinValue, FormatSettings),
-      TDecimal.Parse(TFMTBCDField(LField).MaxValue, FormatSettings));
-  end
-  else
-  if LField is TFloatField then
-  begin
-    Take(TFloatField(LField).MinValue, TFloatField(LField).MaxValue);
-  end
-  else
-  if LField is TSingleField then
-  begin
-    Take(TDecimal.FromDouble(TSingleField(LField).MinValue, 7), TDecimal.FromDouble(TSingleField(LField).MaxValue, 7));
-  end
-  else
-  if LField is TExtendedField then
-  begin
-    Take(TExtendedField(LField).MinValue, TExtendedField(LField).MaxValue);
-  end;
-
-  { 데이터셋의 규칙과 같다: 둘 다 0 이면 범위가 없다 }
-  Result := not (AMin.IsZero and AMax.IsZero);
+  Result := FieldRange(FLink.Field, AMin, AMax);
 end;
 
 procedure TDBNumberLink.ActiveChange(ASender: TObject);

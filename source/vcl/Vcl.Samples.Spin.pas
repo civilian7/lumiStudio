@@ -10,6 +10,7 @@ uses
   System.UITypes,
   System.Classes,
   System.Types,
+  System.Decimals,
   Winapi.Messages,
   Vcl.WinControls,
   Vcl.Direct2D,
@@ -29,6 +30,9 @@ type
     FIncrement: Double;
     FMax: Double;
     FMin: Double;
+    { 누가 정했는가 — 정하지 않은 기본 범위와 값이 같아도 정한 것이다 }
+    FMaxGiven: Boolean;
+    FMinGiven: Boolean;
     FPageIncrement: Double;
     FHotPart: Integer;          // 스핀 버튼 호버 부위(0=없음, 1=위, 2=아래)
     FPressedPart: Integer;      // 스핀 버튼 눌림 부위(0=없음, 1=위, 2=아래)
@@ -47,6 +51,8 @@ type
     function  FormatValue: string;
     { 칸의 글을 읽는다. 다 치지 않은 글('', '-')은 지금 값이다. False: 담기지 않는 수, AError 가 까닭 }
     function  ReadTyped(out AValue: Double; out AError: string): Boolean;
+    { Double 이 끝자리까지 담지 못하는 수면 까닭. 범위 밖이라 잘릴 수는 여기서 가리지 않는다 }
+    function  DigitsError: string;
     procedure SetDecimalPlaces(AValue: Integer);
     procedure SetMax(AValue: Double);
     procedure SetMin(AValue: Double);
@@ -54,10 +60,21 @@ type
     procedure SyncTextFromValue;
     function  IsIncrementStored: Boolean;
     function  IsMaxStored: Boolean;
+    function  IsMinStored: Boolean;
     function  IsPageIncrementStored: Boolean;
   protected
     { 친 글이 이 칸에 담기는 수인지. 아니면 글과 값을 그대로 두고 까닭을 ErrorText 에 적는다 }
     function  CheckTyped(ATell: Boolean): Boolean;
+    { 친 글을 받을 수 없는 까닭. 빈 글이면 받는다 }
+    function  TypedError: string; virtual;
+    { 친 수를 끝자리까지. 다 치지 않은 글('', '-')이면 False 이고 AError 가 비어 있다 }
+    function  ReadTypedDecimal(out AValue: TDecimal; out AError: string): Boolean;
+    { 처음의 0..100 도 범위인가. 아니면 정한 쪽만 막는다 }
+    function  HasDefaultLimits: Boolean; virtual;
+    { 값을 가두는 범위 }
+    function  LowerLimit: Double; virtual;
+    function  UpperLimit: Double; virtual;
+    function  IsBlankText: Boolean;
     /// <summary>언제나 False — 글자는 <c>Value</c> 를 <c>DecimalPlaces</c> 로 적은 것이다.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
@@ -84,7 +101,7 @@ type
     procedure TextAssigned; override;
     procedure DoExit; override;
     { 사람이 화살표·휠·단추로 값을 옮긴다 }
-    procedure StepBy(ADelta: Double);
+    procedure StepBy(ADelta: Double); virtual;
     { 친 글자를 값으로 확정하고 미뤄 둔 OnChange 를 낸다. 여러 번 불러도 같다 }
     procedure FinishInput; virtual;
     /// <summary>우측 스핀 버튼 영역 예약 너비(device px). 베이스 GetEditContentRect 가
@@ -155,10 +172,10 @@ type
     property DecimalPlaces: Integer read FDecimalPlaces write SetDecimalPlaces default 0;
     /// <summary>위/아래 화살표·휠·스핀 버튼 1회당 증감량.</summary>
     property Increment: Double read FIncrement write FIncrement stored IsIncrementStored;
-    /// <summary>허용 최댓값. <see cref="Min"/> 과 같으면 상한을 두지 않습니다.</summary>
+    /// <summary>허용 최댓값(기본 100).</summary>
     property Max: Double read FMax write SetMax stored IsMaxStored;
     /// <summary>허용 최솟값.</summary>
-    property Min: Double read FMin write SetMin;
+    property Min: Double read FMin write SetMin stored IsMinStored;
     /// <summary>PageUp/PageDown 1회당 증감량.</summary>
     property PageIncrement: Double read FPageIncrement write FPageIncrement stored IsPageIncrementStored;
     /// <summary>
@@ -183,7 +200,6 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  System.Decimals,
   System.Math,
   Winapi.Windows,
   Vcl.Controls,
@@ -198,6 +214,8 @@ const
   { 생성자 기본값 — 이 값이면 .dfm 에 쓰지 않는다. 실수는 default 를 달 수 없어 stored 로 가른다. }
   CSpinDefaultIncrement = 1;
   CSpinDefaultMax = 100;
+  { Double 이 정확히 담는 유효 숫자 }
+  CSpinDigits = 15;
   CSpinDefaultPageIncrement = 10;
 
 constructor TSpinEdit.Create(AOwner: TComponent);
@@ -236,7 +254,27 @@ end;
 
 function TSpinEdit.IsMaxStored: Boolean;
 begin
-  Result := StoredUnlessDefault(Self, FMax = CSpinDefaultMax);
+  Result := StoredUnlessDefault(Self, if HasDefaultLimits then FMax = CSpinDefaultMax else not FMaxGiven);
+end;
+
+function TSpinEdit.IsMinStored: Boolean;
+begin
+  Result := HasDefaultLimits or StoredUnlessDefault(Self, not FMinGiven);
+end;
+
+function TSpinEdit.HasDefaultLimits: Boolean;
+begin
+  Result := True;
+end;
+
+function TSpinEdit.LowerLimit: Double;
+begin
+  Result := if FMinGiven or HasDefaultLimits then FMin else -MaxDouble;
+end;
+
+function TSpinEdit.UpperLimit: Double;
+begin
+  Result := if FMaxGiven or HasDefaultLimits then FMax else MaxDouble;
 end;
 
 function TSpinEdit.IsPageIncrementStored: Boolean;
@@ -263,7 +301,7 @@ end;
 /// </summary>
 function TSpinEdit.ClearValue: Double;
 begin
-  Result := EnsureRange(0, FMin, FMax);
+  Result := EnsureRange(0, LowerLimit, UpperLimit);
 end;
 
 function TSpinEdit.CanShowClearButton: Boolean;
@@ -283,7 +321,8 @@ function TSpinEdit.FormatValue: string;
 begin
   if FDecimalPlaces <= 0 then
   begin
-    Result := FloatToStrF(FValue, ffFixed, 15, 0);
+    { 15 자리까지는 FloatToStrF 의 규칙대로, 그보다 큰 수는 TDecimal 로 모든 자리를 보인다 }
+    Result := if Abs(FValue) < 1E15 then FloatToStrF(FValue, ffFixed, 15, 0) else TDecimal.FromDouble(FValue).Round.ToString;
   end
   else
   begin
@@ -326,27 +365,31 @@ end;
 
 procedure TSpinEdit.SetMax(AValue: Double);
 begin
+  FMaxGiven := True;
   if not SameValue(FMax, AValue) then
   begin
     FMax := AValue;
-    if FValue > FMax then
-    begin
-      SetValue(FMax);
-    end;
     Invalidate;
+  end;
+
+  if FValue > UpperLimit then
+  begin
+    SetValue(FValue);
   end;
 end;
 
 procedure TSpinEdit.SetMin(AValue: Double);
 begin
+  FMinGiven := True;
   if not SameValue(FMin, AValue) then
   begin
     FMin := AValue;
-    if FValue < FMin then
-    begin
-      SetValue(FMin);
-    end;
     Invalidate;
+  end;
+
+  if FValue < LowerLimit then
+  begin
+    SetValue(FValue);
   end;
 end;
 
@@ -358,8 +401,8 @@ end;
 function TSpinEdit.UIARange: TUIARange;
 begin
   Result.Value := FValue;
-  Result.Min := FMin;
-  Result.Max := FMax;
+  Result.Min := LowerLimit;
+  Result.Max := UpperLimit;
   Result.SmallChange := FIncrement;      // 화살표/휠 1회
   Result.LargeChange := FPageIncrement;  // PageUp/PageDown 1회
   Result.ReadOnly := ReadOnly;
@@ -382,12 +425,12 @@ end;
 
 procedure TSpinEdit.SyncValue(AValue: Double);
 begin
-  FValue := EnsureRange(AValue, FMin, FMax);
+  FValue := EnsureRange(AValue, LowerLimit, UpperLimit);
 end;
 
 procedure TSpinEdit.SetValue(AValue: Double);
 begin
-  AValue := EnsureRange(AValue, FMin, FMax);
+  AValue := EnsureRange(AValue, LowerLimit, UpperLimit);
   if not SameValue(FValue, AValue) then
   begin
     FValue := AValue;
@@ -414,28 +457,64 @@ begin
   ClearRuleError;
 end;
 
-function TSpinEdit.ReadTyped(out AValue: Double; out AError: string): Boolean;
+function TSpinEdit.IsBlankText: Boolean;
+begin
+  var LText := Text.Trim;
+  Result := (LText = '') or (LText = '-');
+end;
+
+function TSpinEdit.ReadTypedDecimal(out AValue: TDecimal; out AError: string): Boolean;
 begin
   AError := '';
-  AValue := FValue;
-
-  var LText := Text.Trim;
-  if (LText = '') or (LText = '-') then
-  begin
-    Exit(True);
-  end;
+  AValue := 0;
 
   { 이 칸은 천 단위를 가르지 않는다 — '.' 은 어느 로캘에서나 소수점이다 }
+  Result := not IsBlankText and ReadTypedNumber(Text.Trim.Replace('.', FormatSettings.DecimalSeparator), FDecimalPlaces,
+    AValue, AError);
+end;
+
+function TSpinEdit.ReadTyped(out AValue: Double; out AError: string): Boolean;
+begin
+  AValue := FValue;
+
   var LNumber: TDecimal;
-  Result := ReadTypedNumber(LText.Replace('.', FormatSettings.DecimalSeparator), FDecimalPlaces, LNumber, AError) and
-    LNumber.TryToDouble(AValue);
+  if not ReadTypedDecimal(LNumber, AError) then
+  begin
+    Exit(AError = '');
+  end;
+
+  Result := LNumber.TryToDouble(AValue);
+  if not Result then
+  begin
+    AError := TooManyDigits(CSpinDigits);
+  end;
+end;
+
+function TSpinEdit.DigitsError: string;
+begin
+  var LNumber: TDecimal;
+  var LValue: Double;
+  if ReadTypedDecimal(LNumber, Result) and (LNumber.SignificantDigits > CSpinDigits) and LNumber.TryToDouble(LValue) and
+    (LValue >= LowerLimit) and (LValue <= UpperLimit) then
+  begin
+    Result := TooManyDigits(CSpinDigits);
+  end;
+end;
+
+function TSpinEdit.TypedError: string;
+begin
+  var LValue: Double;
+  if ReadTyped(LValue, Result) and BeforeKept and (Text <> BeforeText) then
+  begin
+    { 손대지 않은 칸은 긴 수여도 그대로 둔다 }
+    Result := DigitsError;
+  end;
 end;
 
 function TSpinEdit.CheckTyped(ATell: Boolean): Boolean;
 begin
-  var LValue: Double;
-  var LError: string;
-  Result := ReadTyped(LValue, LError);
+  var LError := TypedError;
+  Result := LError = '';
   if not Result then
   begin
     SetRuleError(LError);
@@ -492,7 +571,7 @@ begin
 
   if LFits then
   begin
-    var LNew := EnsureRange(LTyped, FMin, FMax);
+    var LNew := EnsureRange(LTyped, LowerLimit, UpperLimit);
     if not SameValue(FValue, LNew) then
     begin
       FValue := LNew;
@@ -513,6 +592,16 @@ procedure TSpinEdit.StepBy(ADelta: Double);
 begin
   if not CheckTyped(True) then
   begin
+    Exit;
+  end;
+
+  { 끝자리를 담지 못하는 수에서 세면 다른 수가 된다 }
+  var LError := DigitsError;
+  if LError <> '' then
+  begin
+    SetRuleError(LError);
+    TellReason(LError);
+
     Exit;
   end;
 
@@ -541,6 +630,12 @@ end;
 
 function TSpinEdit.FinishEdit: Boolean;
 begin
+  { 손대지 않은 칸은 범위 밖의 값이어도 그대로 둔다 }
+  if Vcl.Base.Controls.FinishingInPlace and not BeforeKept and (ErrorText = '') then
+  begin
+    Exit(inherited FinishEdit);
+  end;
+
   if not CheckTyped(True) then
   begin
     Exit(False);
@@ -573,7 +668,7 @@ begin
   { 편집 완료 시 텍스트 → Value 파싱 }
   var LVal: Double;
   var LError: string;
-  if (Text.Trim <> '') and (Text.Trim <> '-') and ReadTyped(LVal, LError) then
+  if not IsBlankText and ReadTyped(LVal, LError) then
   begin
     var LPending := FTypedPending;
     FTypedPending := False;
@@ -669,7 +764,7 @@ begin
   end;
 
   { 부호 — Min < 0 이고 캐럿이 맨 앞(APos = 0)이며 부호가 아직 없을 때 }
-  if (AChar = '-') and (FMin < 0) and (LPos = 0) and (Pos('-', LText) = 0) then
+  if (AChar = '-') and (LowerLimit < 0) and (LPos = 0) and (Pos('-', LText) = 0) then
   begin
     Result := True;
     Exit;
@@ -762,7 +857,7 @@ begin
     var LError: string;
     if ReadTyped(LVal, LError) then
     begin
-      FValue := EnsureRange(LVal, FMin, FMax);
+      FValue := EnsureRange(LVal, LowerLimit, UpperLimit);
     end;
 
     case Key of

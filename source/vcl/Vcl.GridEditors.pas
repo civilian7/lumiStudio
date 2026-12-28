@@ -12,6 +12,8 @@ interface
 uses
   System.Types,
   System.Classes,
+  System.Decimals,
+  Vcl.UIAProvider,
   Vcl.WinControls,
   Vcl.Controls,
   Vcl.ComboBox,
@@ -40,18 +42,38 @@ type
   end;
 
   /// <summary>셀에서 증감 버튼으로 숫자를 조절하는 인플레이스 편집기.</summary>
+  /// <remarks>
+  ///   앱이 정한 범위(열이나 필드)를 넘는 수는 자르지 않고 <c>TNumberEdit</c> 처럼 친 글을 둔 채 까닭을 보인다.
+  ///   증감은 범위 끝에서 멈춘다. 정한 범위가 없으면 어떤 정수든 끝자리까지 그대로다.
+  /// </remarks>
   TGridSpinInplaceEdit = class(TSpinEdit, IGridInplaceEditor)
   private
     { 연 셀의 글과, 열렸을 때 입력란에 보인 글 }
     FCellText: string;
     FShownText: string;
+    FHasHighest: Boolean;
+    FHasLowest: Boolean;
+    FHighest: TDecimal;
+    FLowest: TDecimal;
+    { 이 칸이 보이는 꼴로 적은 글 }
+    function  NumberText(const AValue: TDecimal): string;
+    procedure ShowNumber(const AValue: TDecimal);
+  protected
+    procedure FinishInput; override;
+    { 범위는 TypedError 가 본다 — 치는 동안 값을 가두지 않는다 }
+    function  LowerLimit: Double; override;
+    function  UpperLimit: Double; override;
+    procedure StepBy(ADelta: Double); override;
+    function  TypedError: string; override;
   public
-    /// <summary>열의 범위와 증감 간격을 적용해 숫자 입력란을 표시하고 포커스를 준다. 초기값을 숫자로 읽지 못하면 최솟값을 쓴다.</summary>
+    function  UIARange: TUIARange; override;
+    /// <summary>열의 범위와 증감 간격을 적용해 숫자 입력란을 표시하고 포커스를 준다. 초기값을 숫자로 읽지 못하면 정한 최솟값을,
+    ///   그것도 없으면 0 을 쓴다.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
       const AText: string);
     /// <summary>숫자 설정과 포커스는 활성화 단계에서 끝나며 별도 후처리 없이 반환한다.</summary>
     procedure PostActivate;
-    /// <summary>현재 숫자 값을 문자열로 변환해 반환한다. 친 글이 열에 담기지 않는 수면 <c>AAccepted</c>가 <c>False</c>다.</summary>
+    /// <summary>현재 숫자 값을 문자열로 변환해 반환한다. 비웠으면 셀의 글 그대로다. 친 글이 열에 담기지 않거나 범위를 넘는 수면 <c>AAccepted</c>가 <c>False</c>다.</summary>
     function  GetValue(out AAccepted: Boolean): string;
     /// <summary>셀 위의 숫자 입력란을 숨긴다.</summary>
     procedure Deactivate;
@@ -155,9 +177,9 @@ implementation
 uses
   System.SysUtils,
   System.Math,
-  System.Decimals,
   System.Async,
-  Winapi.Windows;
+  Winapi.Windows,
+  Vcl.Edit;
 {$ENDREGION}
 
 { ISO 꼴 날짜(YYYY-MM-DD, 뒤에 시각이 붙을 수 있다)를 읽는다. 시각 부분은 구분 문자까지 그대로 ASuffix 로 돌려준다. }
@@ -268,50 +290,36 @@ end;
 {$ENDREGION}
 
 {$REGION 'TGridSpinInplaceEdit'}
+const
+  { Double 이 정확히 담는 유효 숫자 }
+  CDoubleDigits = 15;
+
 procedure TGridSpinInplaceEdit.Activate(const ACellRect: TRect;
   const AContext: TInplaceEditContext; const AText: string);
 begin
   Font.Assign(TCustomControl(Parent).Font);
   BaseFontSize := Font.Size;   // 부모(그리드)가 대입한 폰트를 기준값으로 재씨앗(밀도 오인 방지)
 
+  FHasLowest := AContext.HasMinValue;
+  FHasHighest := AContext.HasMaxValue;
+  FLowest := if FHasLowest then TDecimal.FromDouble(AContext.MinValue) else 0;
+  FHighest := if FHasHighest then TDecimal.FromDouble(AContext.MaxValue) else 0;
+
   { DecimalPlaces 를 먼저 — SetDecimalPlaces 가 Increment/PageIncrement 를 리셋하므로 }
-  if (Frac(AContext.MinValue) = 0) and (Frac(AContext.MaxValue) = 0) and
-     (Frac(AContext.Increment) = 0) then
-  begin
-    DecimalPlaces := 0;
-  end
-  else
-  begin
-    DecimalPlaces := 2;
-  end;
-
+  DecimalPlaces := if FLowest.IsInteger and FHighest.IsInteger and (Frac(AContext.Increment) = 0) then 0 else 2;
   Alignment := AContext.Alignment;
-
-  Min := AContext.MinValue;
-  Max := AContext.MaxValue;
   Increment := AContext.Increment;
 
   { 주의: 셀 값은 그리드가 숫자로 판정하는 규칙(천 단위 쉼표·점 소수)으로도 읽는다 — 로캘로만 읽으면 「1,234.5」 를
-    못 읽어 최소값으로 열렸다.
-    주의: 범위 밖 값은 범위를 넓혀 그대로 연다 — 열의 기본 범위(0..100)로 잘라 열면 250 에서 ▲ 한 번에 100 이 됐다.
-    사용자가 범위 안으로 옮기는 것은 막지 않는다. }
-  var LInit: Double;
+    못 읽어 최소값으로 열렸다. 범위 밖 값도 그대로 연다. }
+  var LInit: TDecimal;
   if not TryReadNumber(AText, LInit) then
   begin
-    LInit := AContext.MinValue;
+    LInit := FLowest;
   end;
 
-  if LInit < Min then
-  begin
-    Min := LInit;
-  end;
-
-  if LInit > Max then
-  begin
-    Max := LInit;
-  end;
-
-  Value := LInit;
+  ShowNumber(LInit);
+  ClearRuleError;
   FCellText := AText;
   FShownText := Text;
 
@@ -324,10 +332,138 @@ procedure TGridSpinInplaceEdit.PostActivate;
 begin
 end;
 
+function TGridSpinInplaceEdit.NumberText(const AValue: TDecimal): string;
+begin
+  Result := AValue.Round(DecimalPlaces).ToText(DecimalPlaces, FormatSettings.DecimalSeparator);
+end;
+
+procedure TGridSpinInplaceEdit.ShowNumber(const AValue: TDecimal);
+begin
+  var LValue: Double;
+  if AValue.TryToDouble(LValue) then
+  begin
+    SyncValue(LValue);
+  end;
+
+  { 글은 값이 아니라 수에서 적는다 — Double 은 열여섯 자리부터 끝자리가 달라진다 }
+  Text := NumberText(AValue);
+end;
+
+function TGridSpinInplaceEdit.LowerLimit: Double;
+begin
+  Result := -MaxDouble;
+end;
+
+function TGridSpinInplaceEdit.UpperLimit: Double;
+begin
+  Result := MaxDouble;
+end;
+
+function TGridSpinInplaceEdit.UIARange: TUIARange;
+begin
+  Result := inherited UIARange;
+  if FHasLowest then
+  begin
+    Result.Min := FLowest.ToDouble;
+  end;
+
+  if FHasHighest then
+  begin
+    Result.Max := FHighest.ToDouble;
+  end;
+end;
+
+function TGridSpinInplaceEdit.TypedError: string;
+begin
+  { 손대지 않은 셀은 범위 밖의 값이어도 그대로 둔다 }
+  var LNumber: TDecimal;
+  if (Text = FShownText) or not ReadTypedDecimal(LNumber, Result) then
+  begin
+    Exit(if Text = FShownText then '' else Result);
+  end;
+
+  if (FHasLowest and (LNumber < FLowest)) or (FHasHighest and (LNumber > FHighest)) then
+  begin
+    Result := OutsideRange((if FHasLowest then NumberText(FLowest) else ''),
+      (if FHasHighest then NumberText(FHighest) else ''));
+  end;
+end;
+
+procedure TGridSpinInplaceEdit.StepBy(ADelta: Double);
+begin
+  var LNumber: TDecimal;
+  var LError: string;
+  if not ReadTypedDecimal(LNumber, LError) then
+  begin
+    if LError <> '' then
+    begin
+      SetRuleError(LError);
+      TellReason(LError);
+
+      Exit;
+    end;
+
+    { 비운 칸은 지금 값에서 센다 }
+    LNumber := TDecimal.FromDouble(Value);
+  end;
+
+  LNumber := LNumber + TDecimal.FromDouble(ADelta);
+  if FHasLowest and (LNumber < FLowest) then
+  begin
+    LNumber := FLowest;
+  end;
+
+  if FHasHighest and (LNumber > FHighest) then
+  begin
+    LNumber := FHighest;
+  end;
+
+  if NumberText(LNumber) = Text then
+  begin
+    Exit;
+  end;
+
+  BeginUserChange;
+  try
+    ShowNumber(LNumber);
+  finally
+    EndUserChange;
+  end;
+
+  if Assigned(FOnChange) then
+  begin
+    FOnChange(Self);
+  end;
+end;
+
+procedure TGridSpinInplaceEdit.FinishInput;
+begin
+  { 비운 셀은 값이 아니다. 지운 숫자가 남아 저장되지 않게 셀의 글을 다시 보인다 }
+  if IsBlankText then
+  begin
+    ForgetTyped;
+    Text := FShownText;
+
+    Exit;
+  end;
+
+  { 조상은 글을 Double 에서 다시 적는다 }
+  var LNumber: TDecimal;
+  var LError: string;
+  if ReadTypedDecimal(LNumber, LError) and (LNumber.SignificantDigits > CDoubleDigits) then
+  begin
+    CheckTyped(False);
+
+    Exit;
+  end;
+
+  inherited;
+end;
+
 function TGridSpinInplaceEdit.GetValue(out AAccepted: Boolean): string;
 begin
   { 고치지 않은 셀은 그대로 둔다 — 읽지 못한 글(1,5)이 최솟값으로, 12.5 가 자릿수에 맞춰 바뀌지 않게 }
-  if Text = FShownText then
+  if (Text = FShownText) or IsBlankText then
   begin
     AAccepted := True;
 
@@ -335,7 +471,11 @@ begin
   end;
 
   AAccepted := CheckTyped(False);
-  Result := FloatToStr(Value);
+
+  var LNumber: TDecimal;
+  var LError: string;
+  Result := if ReadTypedDecimal(LNumber, LError) and (LNumber.IsInteger or (LNumber.SignificantDigits > CDoubleDigits))
+    then LNumber.ToString else FloatToStr(Value);
 end;
 
 procedure TGridSpinInplaceEdit.Deactivate;

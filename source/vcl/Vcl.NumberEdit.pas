@@ -817,19 +817,7 @@ begin
     Exit;
   end;
 
-  if LHasMin and LHasMax then
-  begin
-    Result := Format(SLangDef('input.range', '%s 이상 %s 이하로 입력하십시오.'), [FormatValue(LMin), FormatValue(LMax)]);
-  end
-  else
-  if LHasMin then
-  begin
-    Result := Format(SLangDef('input.range.min', '%s 이상으로 입력하십시오.'), [FormatValue(LMin)]);
-  end
-  else
-  begin
-    Result := Format(SLangDef('input.range.max', '%s 이하로 입력하십시오.'), [FormatValue(LMax)]);
-  end;
+  Result := OutsideRange((if LHasMin then FormatValue(LMin) else ''), (if LHasMax then FormatValue(LMax) else ''));
 end;
 
 procedure TCustomNumberEdit.RulesChanged;
@@ -2425,6 +2413,12 @@ end;
 
 function TCustomNumberEdit.FinishEdit: Boolean;
 begin
+  { 손대지 않은 칸은 범위 밖의 값이어도 그대로 둔다 }
+  if Vcl.Base.Controls.FinishingInPlace and not BeforeKept and not Unfinished and not CalculatorOpen then
+  begin
+    Exit(inherited FinishEdit);
+  end;
+
   Result := LeaveByKey;
   if Result then
   begin

@@ -821,6 +821,22 @@ it:
 
 What the program writes itself (`SQL`, `SQLUpdate`, `SQLDelete`) is sent as it is.
 
+## Work that is running when the program ends
+
+A program always ends, whatever its thread pool (`TTask`, `TParallel`) does:
+
+- Work that has begun gets `TThreadPool.ExitTimeout` (`System.Threading`) to end: 10 seconds
+  for all of it together. The main thread runs what such work asks of it with `Synchronize`.
+- Work that has not begun does not begin any more.
+- What has not ended by then is left, and a note says where its code begins, on which thread it
+  runs and for how long. The note goes to the log file (`TLog`, when the program uses it), the
+  error output of a console program and the debugger. The exit code stays as it was.
+
+`TThreadPool.ExitTimeout := INFINITE` waits as long as it takes, as Delphi does: one task that never
+returns then keeps the program from ending. A thread of the program's own (`TThread`,
+`CreateAnonymousThread`) is not waited for, as in Delphi. Work that must not be cut off is
+better waited for before the program ends (`ITask.Wait`).
+
 ## Log relay
 
 `TLogRelay.Install` (`System.Log.Relay`) sends the program's log (`TLog`) to a

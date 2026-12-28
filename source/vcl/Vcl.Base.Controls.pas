@@ -134,6 +134,34 @@ type
     function Dragging: Boolean; virtual;
   end;
 
+  { What scrolls the content of a control (Vcl.ScrollContent.TScrollContent, for a scroll box and a form). The control
+    asks it where its children go and tells it what became of them. AContainer is the control asking: one scroll may
+    serve two of them, a form and the panel its content is on. }
+  TContentScroll = class
+  public
+    { AChild stays where it is while the content moves: the scroll bars, a form's menu bar and status bar. Those at an
+      edge get their place first }
+    function StaysPut(AContainer, AChild: TControl): Boolean; virtual; abstract;
+    { AArea is what those at the edges left: without the room of the scroll bars }
+    procedure TakeBars(AContainer: TControl; var AArea: TRectF); virtual; abstract;
+    { the size the anchors of the children follow }
+    procedure AnchorSize(AContainer: TControl; var AWidth, AHeight: Single); virtual; abstract;
+    { how far the content is moved up and left }
+    function ScrolledBy: TPointF; virtual; abstract;
+    { True: the content is seen in AView only (AContainer's coordinates), under what stays put }
+    function ClipsTo(AContainer: TControl; out AView: TRectF): Boolean; virtual; abstract;
+    { the children have been laid out }
+    procedure LaidOut(AContainer: TControl); virtual; abstract;
+    { AChild was moved or sized by SetBounds }
+    procedure ChildMoved(AContainer, AChild: TControl); virtual; abstract;
+    { AChild is no longer among the children, and may be half destroyed: only to be compared }
+    procedure ChildTaken(AContainer, AChild: TControl); virtual; abstract;
+    { the focus came to ATarget, somewhere inside }
+    procedure FocusCame(AContainer, ATarget: TControl); virtual; abstract;
+    { the wheel turned over something inside, and nothing used it. True: used }
+    function WheelLeft(AContainer: TControl; ADelta: Integer; AKeys: Word): Boolean; virtual; abstract;
+  end;
+
   { the application's events (Delphi's shapes; places in the control's units) }
   TMouseEvent = procedure(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single) of object;
   TMouseMoveEvent = procedure(Sender: TObject; Shift: TShiftState; X, Y: Single) of object;
@@ -176,6 +204,11 @@ type
     FChildren: TList;
     { on a window's overlay layer: the mouse goes to it (TWinControl.AddOverlay) }
     FOverlayHitTest: Boolean;
+    FKeepsPlace: Boolean;
+    { how many focus events of this control are running, and whether it was freed in one of them }
+    FFocusEvents: Integer;
+    FFreedInEvent: Boolean;
+    FContentScroll: TContentScroll;
     FLeft, FTop, FWidth, FHeight: Single;
     FVisible, FEnabled, FTabStop: Boolean;
     FParentColor, FParentFont: Boolean;
@@ -199,6 +232,7 @@ type
     FTransitionKnown: Boolean;
     FTransitionFrom, FTransitionTo: TStyle;
     FTransitionStart: QWord;
+    procedure FocusEventDone;
     function CascadedStyle(const APart: string): TStyle;
     { AStyle's colors as the transition shows them at ANow; True while it runs }
     function BlendTransition(var AStyle: TStyle; ANow: QWord): Boolean;
@@ -310,6 +344,8 @@ type
     function FocusWithoutTabStop: Boolean; virtual;
     procedure Tick; virtual;
     procedure LayoutChildren; virtual;
+    { what scrolls the content; nil: nothing does. Not owned }
+    property ContentScroll: TContentScroll read FContentScroll write FContentScroll;
     { A container that lays its children out once for many changes: LayoutChildren only notes that something changed,
       and SettleLayout, asked right before its window is painted or shown, does the work. True: something moved. It
       moves nothing while the window is painted. FollowLayout: ask this one }
@@ -413,6 +449,9 @@ type
     property AutomationProvider: IInterface read FAutomationProvider write FAutomationProvider;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    { freed by its own OnExit or OnEnter: the memory stays until the event returns, what overrides DoExit goes on with
+      this control after inherited }
+    procedure FreeInstance; override;
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Single); virtual;
     { the control whose place this one's Left and Top are for its user: itself - or, for a form that lives in a
       frame inside another window (an MDI child), that frame }
@@ -473,6 +512,9 @@ type
     function UndoEdit: Boolean; virtual;
     { What is in it now counts as the value UndoEdit puts back: it was just saved }
     procedure KeepEdit; virtual;
+    { A command did not run because of what is typed here, and AHint says how to take it back: shows it with the reason,
+      where the control shows one. False: it shows none }
+    function TellWayBack(const AHint: string): Boolean; virtual;
     { Puts the control's value where it is kept - a data control's into its field. Set by what binds the control;
       called by FinishEdit and when the focus leaves, before OnExit }
     property ValueWriter: TNotifyEvent read FValueWriter write FValueWriter;
@@ -563,6 +605,9 @@ type
     property TabOrder: Integer read FTabOrder write FTabOrder default 0;
     property Align: TAlign read FAlign write SetAlign default alNone;
     property Anchors: TAnchors read FAnchors write FAnchors default [akLeft, akTop];
+    { In a form that scrolls (AutoScroll) it stays where it is, and its place does not count for how far the form
+      scrolls. True from the start for a menu bar, a caption bar, a ribbon, a status bar and a dialog's row of buttons }
+    property KeepsPlace: Boolean read FKeepsPlace write FKeepsPlace;
     property Hint: string read FHint write FHint;
     property Cursor: TCursor read FCursor write FCursor default 0;
     { CSS classes (.primary), separated by spaces }
@@ -806,6 +851,8 @@ const
 
 procedure UILock;
 procedure UIUnlock;
+{ A control tells, while the wheel is delivered to it, that it had no use for it: what is around it may scroll }
+procedure WheelNotUsed;
 
 var
   { CSS transitions end at once (a test run, which reads colours right after a change: Application.Unattended
@@ -859,10 +906,19 @@ var
   KeyNotUsed: Word;
   { Vcl.Forms': finishes the field being typed into, see FinishEditBefore }
   EditFinisher: function(ACommand: TObject): Boolean;
+  { the field being finished stays in use: what is edited inside a control (a grid's cell) is written and goes on being
+    edited, and nothing is touched that the person did not change. Set around FinishEdit for a command on a form without
+    KeyEntry }
+  FinishingInPlace: Boolean;
+  { the control whose refused text kept a command from running: the next Esc takes that back, on every form. Only to be
+    compared: the control may be gone meanwhile }
+  RefusedField: TControl;
+  { the message the program's message loop is handling now; 0 outside it }
+  DispatchedMessage: Cardinal;
 
-{ A command is about to run that did not take the focus: a shortcut, a tool button, a menu item. On a form with KeyEntry
-  what is being typed is made the value first. ACommand: the action or command it runs, or nil. False: what was typed
-  is no value; do not run it }
+{ A command is about to run that did not take the focus: a shortcut, a tool button, a menu item. What is being typed is
+  made the value first; the focus, the selection and the caret stay. ACommand: the action or command it runs, or nil.
+  False: what was typed is no value; do not run it }
 function FinishEditBefore(ACommand: TObject = nil): Boolean;
 
 { Something that cancels runs until EndGiveUp, which takes what this gave: what is being typed in AWindow is left alone.
@@ -937,6 +993,13 @@ var
   GWinControls: TList;
   { a window is handing a wheel to a control (WM_MOUSEWHEEL): one coming back to a window then goes no further }
   WheelDispatching: Boolean;
+  { no control took the wheel being delivered (WheelNotUsed) }
+  WheelUnused: Boolean;
+
+procedure WheelNotUsed;
+begin
+  WheelUnused := True;
+end;
 
 procedure UILock;
 begin
@@ -1007,6 +1070,22 @@ begin
     UIUnlock;
   end;
   inherited Destroy;
+end;
+
+procedure TControl.FreeInstance;
+begin
+  if FFocusEvents > 0 then
+    FFreedInEvent := True
+  else
+    inherited FreeInstance;
+end;
+
+{ last in the event: the memory of a control freed in it goes here }
+procedure TControl.FocusEventDone;
+begin
+  Dec(FFocusEvents);
+  if FFreedInEvent and (FFocusEvents = 0) then
+    FreeInstance;
 end;
 
 procedure TControl.SetParentComponent(AParent: TComponent);
@@ -1108,7 +1187,11 @@ begin
     UIUnlock;
   end;
   if Assigned(Left_) then
+  begin
     Left_.ChildRemoved(Self);
+    if Assigned(Left_.FContentScroll) then
+      Left_.FContentScroll.ChildTaken(Left_, Self);
+  end;
   if Assigned(FParent) then
     FParent.ChildInserted(Self);
   if Assigned(FParent) then
@@ -1200,6 +1283,8 @@ begin
     BoundsChanged(WasMoved, Resized);
     if Assigned(FParent) then
       FParent.ChildBoundsChanged(Self);
+    if Assigned(FParent) and Assigned(FParent.FContentScroll) then
+      FParent.FContentScroll.ChildMoved(FParent, Self);
     { only then: a parent that places its children while it paints would be asked to paint again for ever }
     Changed;
   end;
@@ -1390,6 +1475,8 @@ begin
   begin
     var Outer := Around.FParent;
     Around.FocusedInside(Self);
+    if Assigned(Around.FContentScroll) then
+      Around.FContentScroll.FocusCame(Around, Self);
     Around := Outer;
   end;
 end;
@@ -1523,11 +1610,17 @@ var
   I: Integer;
   C: TControl;
 begin
+  { scrolled content is there only where it is seen }
+  var Seen: TRectF;
+  var Hidden := Assigned(FContentScroll) and FContentScroll.ClipsTo(Self, Seen) and
+    not ((X >= Seen.Left) and (Y >= Seen.Top) and (X < Seen.Right) and (Y < Seen.Bottom));
   { a child with a margin (a thin line) first: beside it, it wins over its neighbours }
   for I := FChildren.Count - 1 downto 0 do
   begin
     C := TControl(FChildren[I]);
     if not C.FVisible or not C.HitTestVisible then
+      Continue;
+    if Hidden and not FContentScroll.StaysPut(Self, C) then
       Continue;
     var Margin := C.HitMargin;
     if (Margin > 0) and (X >= C.FLeft - Margin) and (Y >= C.FTop - Margin) and (X < C.FLeft + C.FWidth + Margin) and
@@ -1537,6 +1630,8 @@ begin
   for I := FChildren.Count - 1 downto 0 do
   begin
     C := TControl(FChildren[I]);
+    if Hidden and not FContentScroll.StaysPut(Self, C) then
+      Continue;
     var Zoom := ContentZoom(C);
     if C.FVisible and C.HitTestVisible and (X >= C.FLeft) and (Y >= C.FTop) and
       (X < C.FLeft + C.FWidth * Zoom) and (Y < C.FTop + C.FHeight * Zoom) then
@@ -1602,10 +1697,53 @@ begin
 end;
 
 procedure TControl.LayoutChildren;
+type
+  TWhich = (All, OnlyThoseStaying, OnlyThoseMoving);
 var
   I: Integer;
   C: TControl;
   L, T, R, B: Single;
+
+  { the children at the edges: each keeps its margins (AlignMargins) around it, inside the space it takes, and stands
+    AMoved up and left of there }
+  procedure PlaceEdges(AWhich: TWhich; const AMoved: TPointF);
+  begin
+    for var Index := 0 to FChildren.Count - 1 do
+    begin
+      var Child := TControl(FChildren[Index]);
+      if not Child.FVisible or (Child.FAlign in [alNone, alClient]) then Continue;
+      if (AWhich <> All) and (FContentScroll.StaysPut(Self, Child) <> (AWhich = OnlyThoseStaying)) then Continue;
+      var M := Child.AlignMargins;
+      case Child.FAlign of
+        alTop:
+          begin
+            Child.FLeft := L + M.Left - AMoved.X; Child.FTop := T + M.Top - AMoved.Y;
+            Child.FWidth := NonNegative(R - L - M.Left - M.Right);
+            T := T + M.Top + Child.FHeight + M.Bottom;
+          end;
+        alBottom:
+          begin
+            Child.FLeft := L + M.Left - AMoved.X; Child.FTop := B - M.Bottom - Child.FHeight - AMoved.Y;
+            Child.FWidth := NonNegative(R - L - M.Left - M.Right);
+            B := B - M.Top - Child.FHeight - M.Bottom;
+          end;
+        alLeft:
+          begin
+            Child.FLeft := L + M.Left - AMoved.X; Child.FTop := T + M.Top - AMoved.Y;
+            Child.FHeight := NonNegative(B - T - M.Top - M.Bottom);
+            L := L + M.Left + Child.FWidth + M.Right;
+          end;
+        alRight:
+          begin
+            Child.FLeft := R - M.Right - Child.FWidth - AMoved.X; Child.FTop := T + M.Top - AMoved.Y;
+            Child.FHeight := NonNegative(B - T - M.Top - M.Bottom);
+            R := R - M.Left - Child.FWidth - M.Right;
+          end;
+      else
+      end;
+    end;
+  end;
+
 begin
   { the sizes before, to tell the children whose size this changes }
   var OldSizes: TArray<TPointF>;
@@ -1613,10 +1751,14 @@ begin
   for I := 0 to FChildren.Count - 1 do
     OldSizes[I] := PointF(TControl(FChildren[I]).FWidth, TControl(FChildren[I]).FHeight);
   { anchored (alNone) children follow the change of this control's size }
+  var AnchorWidth := FWidth;
+  var AnchorHeight := FHeight;
+  if Assigned(FContentScroll) then
+    FContentScroll.AnchorSize(Self, AnchorWidth, AnchorHeight);
   if FLaidOut then
   begin
-    var DW := FWidth - FLaidOutWidth;
-    var DH := FHeight - FLaidOutHeight;
+    var DW := AnchorWidth - FLaidOutWidth;
+    var DH := AnchorHeight - FLaidOutHeight;
     if (DW <> 0) or (DH <> 0) then
       for I := 0 to FChildren.Count - 1 do
       begin
@@ -1628,43 +1770,31 @@ begin
           if akTop in C.FAnchors then C.FHeight := C.FHeight + DH else C.FTop := C.FTop + DH;
       end;
   end;
-  FLaidOutWidth := FWidth;
-  FLaidOutHeight := FHeight;
+  FLaidOutWidth := AnchorWidth;
+  FLaidOutHeight := AnchorHeight;
   FLaidOut := True;
   var Area := AlignRect;
   L := Area.Left;
   T := Area.Top;
   R := Area.Right;
   B := Area.Bottom;
-  { each aligned child keeps its margins (AlignMargins) around it, inside the space it takes }
-  for I := 0 to FChildren.Count - 1 do
+  var Moved := PointF(0, 0);
+  var BarRoom := PointF(0, 0);
+  if not Assigned(FContentScroll) then
+    PlaceEdges(All, Moved)
+  else
   begin
-    C := TControl(FChildren[I]);
-    if not C.FVisible or (C.FAlign in [alNone, alClient]) then Continue;
-    var M := C.AlignMargins;
-    case C.FAlign of
-      alTop:
-        begin
-          C.FLeft := L + M.Left; C.FTop := T + M.Top; C.FWidth := NonNegative(R - L - M.Left - M.Right);
-          T := T + M.Top + C.FHeight + M.Bottom;
-        end;
-      alBottom:
-        begin
-          C.FLeft := L + M.Left; C.FTop := B - M.Bottom - C.FHeight; C.FWidth := NonNegative(R - L - M.Left - M.Right);
-          B := B - M.Top - C.FHeight - M.Bottom;
-        end;
-      alLeft:
-        begin
-          C.FLeft := L + M.Left; C.FTop := T + M.Top; C.FHeight := NonNegative(B - T - M.Top - M.Bottom);
-          L := L + M.Left + C.FWidth + M.Right;
-        end;
-      alRight:
-        begin
-          C.FLeft := R - M.Right - C.FWidth; C.FTop := T + M.Top; C.FHeight := NonNegative(B - T - M.Top - M.Bottom);
-          R := R - M.Left - C.FWidth - M.Right;
-        end;
-    else
-    end;
+    { what stays put has the edges of the window; the rest is laid out in what is left of it, beside the scroll bars }
+    PlaceEdges(OnlyThoseStaying, Moved);
+    Area := TRectF.Create(L, T, R, B);
+    FContentScroll.TakeBars(Self, Area);
+    BarRoom := PointF(R - Area.Right, B - Area.Bottom);
+    L := Area.Left;
+    T := Area.Top;
+    R := Area.Right;
+    B := Area.Bottom;
+    Moved := FContentScroll.ScrolledBy;
+    PlaceEdges(OnlyThoseMoving, Moved);
   end;
   for I := 0 to FChildren.Count - 1 do
   begin
@@ -1674,6 +1804,18 @@ begin
       var M := C.AlignMargins;
       C.FLeft := L + M.Left; C.FTop := T + M.Top;
       C.FWidth := NonNegative(R - L - M.Left - M.Right); C.FHeight := NonNegative(B - T - M.Top - M.Bottom);
+      if Assigned(FContentScroll) then
+        if FContentScroll.StaysPut(Self, C) then
+        begin
+          { a panel the content is on: under the scroll bars too }
+          C.FWidth := C.FWidth + BarRoom.X;
+          C.FHeight := C.FHeight + BarRoom.Y;
+        end
+        else
+        begin
+          C.FLeft := C.FLeft - Moved.X;
+          C.FTop := C.FTop - Moved.Y;
+        end;
     end;
   end;
   for I := 0 to FChildren.Count - 1 do
@@ -1683,6 +1825,8 @@ begin
     if (I < Length(OldSizes)) and ((OldSizes[I].X <> C.FWidth) or (OldSizes[I].Y <> C.FHeight)) then
       C.SizeChanged;
   end;
+  if Assigned(FContentScroll) then
+    FContentScroll.LaidOut(Self);
 end;
 
 procedure TControl.Resize; begin end;
@@ -1700,20 +1844,34 @@ function TControl.FocusWithoutTabStop: Boolean; begin Result := False; end;
 
 procedure TControl.EnteredMoved(AEntered: Boolean);
 begin
-  EnteredChanged(AEntered);
-  if AEntered and Assigned(FOnEnter) then
-    FOnEnter(Self)
-  else if not AEntered and Assigned(FOnExit) then
-    FOnExit(Self);
+  Inc(FFocusEvents);
+  try
+    EnteredChanged(AEntered);
+    if FFreedInEvent then
+      Exit;
+    if AEntered and Assigned(FOnEnter) then
+      FOnEnter(Self)
+    else if not AEntered and Assigned(FOnExit) then
+      FOnExit(Self);
+  finally
+    FocusEventDone;
+  end;
 end;
 
 procedure TControl.FocusMoved(AFocused: Boolean);
 begin
-  FocusChanged(AFocused);
-  if AFocused and Assigned(FOnEnter) then
-    FOnEnter(Self)
-  else if not AFocused and Assigned(FOnExit) then
-    FOnExit(Self);
+  Inc(FFocusEvents);
+  try
+    FocusChanged(AFocused);
+    if FFreedInEvent then
+      Exit;
+    if AFocused and Assigned(FOnEnter) then
+      FOnEnter(Self)
+    else if not AFocused and Assigned(FOnExit) then
+      FOnExit(Self);
+  finally
+    FocusEventDone;
+  end;
 end;
 
 procedure TControl.Click;
@@ -1898,6 +2056,7 @@ begin
     Result := FValueRestorer(Result) or Result;
 end;
 procedure TControl.KeepEdit; begin end;
+function TControl.TellWayBack(const AHint: string): Boolean; begin Result := False; end;
 
 function TControl.ValueRefused(out AReason: string): Boolean;
 begin
@@ -3308,9 +3467,28 @@ procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
       if Assigned(ADesigner) and C.AcceptsControls then
         ADesigner.PaintBackground(C, FCanvas);
       TellDrawn(C, X, Y);
+      var Seen: TRectF;
+      var Clipped := Assigned(C.FContentScroll) and C.FContentScroll.ClipsTo(C, Seen);
       for I := 0 to C.FChildren.Count - 1 do
       begin
         K := TControl(C.FChildren[I]);
+        { scrolled content does not reach over what stays put, a form's menu bar }
+        if Clipped and not C.FContentScroll.StaysPut(C, K) then
+        begin
+          if K.FVisible and (K.FLeft < Seen.Right) and (K.FTop < Seen.Bottom) and (K.FLeft + K.FWidth > Seen.Left) and
+            (K.FTop + K.FHeight > Seen.Top) then
+          begin
+            FCanvas.SetOrigin(X, Y);
+            FCanvas.PushClip(Seen.Left, Seen.Top, Seen.Width, Seen.Height);
+            try
+              PaintTree(K, X + K.FLeft, Y + K.FTop, ADesigner);
+            finally
+              FCanvas.SetOrigin(X, Y);
+              FCanvas.PopClip;
+            end;
+          end;
+          Continue;
+        end;
         { one wholly outside its parent is clipped away to nothing (a long list in a scroll box: most of it) -
           it and what is in it are not walked }
         if K.FVisible and (K.FLeft < C.FWidth) and (K.FTop < C.FHeight) and (K.FLeft + K.FWidth > 0) and
@@ -4361,11 +4539,23 @@ begin
         if Assigned(Wheeled) then
         try
           WheelDispatching := True;
+          WheelUnused := False;
           var WheelDone := False;
           if Assigned(Wheeled.FOnMouseWheel) then
             Wheeled.FOnMouseWheel(Wheeled, SmallInt(HiWord(AWParam)), WheelDone);
           if not WheelDone then
             Wheeled.WheelTurned(SmallInt(HiWord(AWParam)), LoWord(AWParam));
+          { what is around it and scrolls: a form, or a scroll box around a control that does not pass the wheel on }
+          var Around: TControl := nil;
+          if WheelUnused then
+            Around := Wheeled.FParent;
+          while WheelUnused and Assigned(Around) do
+          begin
+            if Assigned(Around.FContentScroll) and
+              Around.FContentScroll.WheelLeft(Around, SmallInt(HiWord(AWParam)), LoWord(AWParam)) then
+              WheelUnused := False;
+            Around := Around.FParent;
+          end;
         finally
           WheelDispatching := False;
         end;

@@ -176,6 +176,7 @@ type
     function TextLiteral(const AText: string; AIndent: Integer): string;
     function ScalarText(AInstance: TObject; AInfo: PPropInfo; AIndent: Integer): string;
     function SameValue(AInstance, APrototype: TObject; AInfo: PPropInfo): Boolean;
+    function GivenAnyway(AInstance, APrototype: TObject; AInfo: PPropInfo): Boolean;
     procedure WriteValueLines(const AName, AValue: string; AIndent: Integer);
     function ObjectLines(AInstance, APrototype: TObject; AIndent: Integer): TArray<string>;
     function CollectionText(ACollection: TCollection; AIndent: Integer): TArray<string>;
@@ -269,6 +270,19 @@ begin
     Exit(Method.Code = PrototypeMethod.Code);
   end;
   Result := ScalarText(AInstance, AInfo, 0) = ScalarText(APrototype, PrototypeInfo, 0);
+end;
+
+{ a number that was given although it is the one shown while none is (a grid column's MaxValue, 100): its stored
+  specifier tells the two apart, and without the line the limit would be gone. A component of an inherited form is
+  always asked to store, so that one tells nothing. }
+function TFormWriter.GivenAnyway(AInstance, APrototype: TObject; AInfo: PPropInfo): Boolean;
+begin
+  Result := False;
+  if (AInfo^.PropType^.Kind <> tkFloat) or not Assigned(APrototype) or
+    ((AInstance is TComponent) and (csAncestor in TComponent(AInstance).ComponentState)) then
+    Exit;
+  var PrototypeInfo := GetPropInfo(APrototype, string(AInfo^.Name));
+  Result := Assigned(PrototypeInfo) and IsStoredProp(AInstance, AInfo) and not IsStoredProp(APrototype, PrototypeInfo);
 end;
 
 procedure TFormWriter.WriteValueLines(const AName, AValue: string; AIndent: Integer);
@@ -490,7 +504,8 @@ begin
             else if not SameValue(AInstance, APrototype, Info) and (ScalarText(AInstance, Info, AIndent) <> '') then
               Events.Add(Pad(AIndent) + Name + ' = ' + ScalarText(AInstance, Info, AIndent));
         else
-          if Assigned(Info^.SetProc) and not SameValue(AInstance, APrototype, Info) then
+          if Assigned(Info^.SetProc) and (not SameValue(AInstance, APrototype, Info) or
+            GivenAnyway(AInstance, APrototype, Info)) then
           begin
             var Text := ScalarText(AInstance, Info, AIndent);
             if Text <> '' then

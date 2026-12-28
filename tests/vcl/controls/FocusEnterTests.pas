@@ -24,6 +24,15 @@ uses
 type
   TExitAction = (eaNone, eaTakeBack, eaRaise, eaMoveOn, eaHideOther, eaFreeOther, eaFreeSelf);
 
+  { owned by a control or a form: asks for its window while that is being freed }
+  TWindowAsker = class(TComponent)
+  private
+    FAsked: TComponent;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+  end;
+
   TFocusEnterTests = class(TTestCase)
   private
     FForm: TForm;
@@ -52,6 +61,9 @@ type
     procedure Exit_HidesTheTarget;
     procedure Exit_FreesTheTarget;
     procedure Exit_FreesItself;
+    procedure Exit_FreesItself_LeavesNoWindow;
+    procedure Entered_FreesItself;
+    procedure Freed_MakesNoWindow;
     procedure Freed_WithTheFocus;
     procedure Cleared_LeavesAll;
     procedure NoTabStop_TakesTheFocus;
@@ -365,6 +377,101 @@ begin
   FAction := eaFreeSelf;
   FFar.SetFocus;
   Chk.AreEqual('-E3 -B -A +D +E4', Heard);
+end;
+
+{ the windows the controls and forms of this thread get their messages in }
+function MessageWindows: Integer;
+
+  function OfClass(const AName: UnicodeString): Integer;
+  begin
+    Result := 0;
+    var Window := FindWindowExW(HWND_MESSAGE, 0, PWideChar(AName), nil);
+    while Window <> 0 do
+    begin
+      if GetWindowThreadProcessId(Window, nil) = GetCurrentThreadId then
+        Inc(Result);
+      Window := FindWindowExW(HWND_MESSAGE, Window, PWideChar(AName), nil);
+    end;
+  end;
+
+begin
+  Result := OfClass('SC.ControlMessageWindow') + OfClass('SC.FormMessageWindow');
+end;
+
+function CountForm(AWindow: HWND; AParam: LPARAM): BOOL; stdcall;
+begin
+  { not the input method's: they come and go }
+  var Name: array[0..63] of WideChar;
+  if (GetClassNameW(AWindow, @Name[0], Length(Name)) > 0) and (Pos('IME', string(PWideChar(@Name[0]))) = 0) then
+    Inc(PInteger(AParam)^);
+  Result := True;
+end;
+
+function TopWindows: Integer;
+begin
+  Result := 0;
+  EnumThreadWindows(GetCurrentThreadId, @CountForm, LPARAM(@Result));
+end;
+
+constructor TWindowAsker.Create(AOwner: TComponent);
+begin
+  inherited;
+  FAsked := AOwner;
+end;
+
+destructor TWindowAsker.Destroy;
+begin
+  if FAsked is TForm then
+  begin
+    TForm(FAsked).HandleNeeded;
+    TForm(FAsked).MessageHandle;
+  end
+  else
+    TEdit(FAsked).HandleNeeded;
+  inherited;
+end;
+
+{ the edit went on after its OnExit and made a window for itself, gone as it was: the next message to that window was an
+  access violation (2026-12-28) }
+procedure TFocusEnterTests.Exit_FreesItself_LeavesNoWindow;
+begin
+  FreeAndNil(FForm);
+  var Before := MessageWindows;
+  SetUp;
+  FDeep.SetFocus;
+  FAction := eaFreeSelf;
+  FFar.SetFocus;
+  FreeAndNil(FForm);
+  Chk.AreEqual(Before, MessageWindows);
+end;
+
+procedure TFocusEnterTests.Entered_FreesItself;
+begin
+  FreeAndNil(FForm);
+  var Before := MessageWindows;
+  SetUp;
+  FFar.OnEnter := Left;
+  FLoose.OnExit := nil;
+  FAction := eaFreeSelf;
+  FFar.SetFocus;
+  Chk.IsTrue(FForm.FocusedControl = nil, 'no one has the focus');
+  FreeAndNil(FForm);
+  Chk.AreEqual(Before, MessageWindows);
+end;
+
+procedure TFocusEnterTests.Freed_MakesNoWindow;
+begin
+  FreeAndNil(FForm);
+  var Before := MessageWindows;
+  var TopsBefore := TopWindows;
+  var Form := TForm.CreateNew(nil);
+  TWindowAsker.Create(Form);
+  var Edit := TEdit.Create(Form);
+  TWindowAsker.Create(Edit);
+  Edit.Parent := Form;
+  Form.Free;
+  Chk.AreEqual(Before, MessageWindows, 'for messages');
+  Chk.AreEqual(TopsBefore, TopWindows, 'of the form');
 end;
 
 { the ones around it are left when the focus goes on }

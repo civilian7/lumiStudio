@@ -727,6 +727,7 @@ constructor TCaptionBar.Create(AOwner: TComponent);
 begin
   FAlive := TAsync.NewAliveToken;
   inherited;
+  KeepsPlace := True;
 
   FActive := True;
   FShowTitle := True;

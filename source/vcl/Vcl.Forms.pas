@@ -34,6 +34,7 @@ uses
   System.Lang,
   System.Link,
   Vcl.Panel,
+  Vcl.ScrollContent,
   Vcl.ScrollBox,
   Vcl.UIAProvider,
   Vcl.Style,
@@ -108,7 +109,19 @@ type
     FUIAHost: TUIAHost;
     procedure WMGetObject(var AMessage: TMessage); message WM_GETOBJECT;
   private
-    { 델파이 이름의 막대 — 처음 물을 때 만든다(값만 든다). }
+    { AutoScroll 인 동안 내용을 굴리는 것 }
+    FScrollContent: TFormScrollContent;
+    { 폼 파일까지 다 읽었다 — 그 전에는 자식의 자리가 아직 정해지지 않아 굴리지 않는다 }
+    FFormFileDone: Boolean;
+    procedure UpdateScrolling;
+  protected
+    procedure SetAutoScroll(AValue: Boolean); override;
+    procedure FormFileApplied(ASizeFromFile: Boolean); override;
+    function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
+    procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
+    procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+  private
+    { 델파이 이름의 막대 — 처음 물을 때 만든다. AutoScroll 이 꺼져 있는 동안은 값만 든다. }
     FHorzScrollBar: TControlScrollBar;
     FVertScrollBar: TControlScrollBar;
     function  GetHorzScrollBar: TControlScrollBar;
@@ -540,16 +553,9 @@ type
     ///   창을 만들지 않는다. 받은 객체는 <c>Screen</c> 의 것이니 해제하지 않는다.
     /// </remarks>
     property Monitor: TMonitor read GetMonitor;
-    /// <summary>
-    ///   델파이 이름의 폼 스크롤 막대. <b>값만 간직한다</b> — 폼은 스스로 스크롤하지 않는다.
-    /// </summary>
-    /// <remarks>
-    ///   옮겨 온 코드의 <c>HorzScrollBar.Tracking := True</c>·<c>VertScrollBar.Position := 0</c> 이 그대로 되게 한다.
-    ///   <c>Range</c> 를 주어도 막대가 나타나거나 내용이 움직이지 않는다 — 내용을 굴리려면 <c>TScrollBox</c> 를 얹는다.
-    ///   <c>Position</c> 은 0 과 <c>Range</c> 사이에 머문다.
-    /// </remarks>
-    property HorzScrollBar: TControlScrollBar read GetHorzScrollBar write SetHorzScrollBar;
-    property VertScrollBar: TControlScrollBar read GetVertScrollBar write SetVertScrollBar;
+    /// <summary><paramref name="AControl"/>(안쪽 어디에 있든)이 보이게 꼭 필요한 만큼만 굴린다. <c>AutoScroll</c> 이 꺼져 있으면
+    ///   아무 일도 하지 않는다.</summary>
+    procedure ScrollInView(AControl: Vcl.Base.Controls.TControl);
     /// <summary>MDI 자식 폼을 두른 틀. 자식으로 떠 있지 않으면 nil.</summary>
     property MdiFrame: TMdiChildFrame read FMdiFrame;
 
@@ -803,6 +809,29 @@ type
     /// <summary>caSettings 동작 버튼 클릭 시 발화됩니다.</summary>
     property OnCaptionSettings: TNotifyEvent read FOnCaptionSettings write FOnCaptionSettings;
   published
+    /// <summary>
+    ///   폼보다 내용이 크면 폼이 스스로 스크롤합니다. 기본 False.
+    /// </summary>
+    /// <remarks>
+    ///   <para>주의: 델파이는 기본이 True 다 — 옮겨 온 폼이 스크롤에 기대고 있으면 켠다.</para>
+    ///   <para>캡션바, 메뉴 막대, 리본, 상태 표시줄, 대화상자의 단추 줄은 제자리에 있고 그 사이의 내용만 굴러간다(컨트롤의
+    ///   <c>KeepsPlace</c>). 그것들은 다른 정렬 컨트롤보다 먼저 가장자리에 놓인다. 다른 막대도 제자리에 두려면
+    ///   <c>KeepsPlace := True</c> 를 준다.</para>
+    ///   <para>정렬한 컨트롤은 막대의 안쪽에 맞춰지고 내용과 함께 움직인다. 오른쪽·아래에 앵커를 건 것은 폼의 크기와
+    ///   막대를 따라가며, 그래도 밖에 있을 때만 범위에 든다. 글쇠나 코드로 포커스가 가려진 칸에 가면 따라가 보이고,
+    ///   마우스로 누른 칸은 그 자리에 둔다.</para>
+    ///   <para>MDI 메인 폼과 디자이너에서는 굴리지 않는다.</para>
+    /// </remarks>
+    property AutoScroll default False;
+    /// <summary>
+    ///   델파이 이름의 폼 스크롤 막대. <c>AutoScroll</c> 일 때 폼을 굴리고, 꺼져 있으면 값만 간직한다.
+    /// </summary>
+    /// <remarks>
+    ///   <c>Position</c> 은 지금 위치, <c>Range</c> 는 내용의 최소 크기, <c>Margin</c> 은 내용 끝의 여백이고, <c>Visible</c> 을 끄면
+    ///   그 방향의 막대가 없다(코드로는 굴러간다).
+    /// </remarks>
+    property HorzScrollBar: TControlScrollBar read GetHorzScrollBar write SetHorzScrollBar;
+    property VertScrollBar: TControlScrollBar read GetVertScrollBar write SetVertScrollBar;
     /// <summary>
     ///   폼이 <b>확인·예로 닫히기 직전</b>에 불립니다. <c>AError</c> 를 채우면 닫히지 않고, 그 글을 <c>AFocus</c> 칸의
     ///   말풍선으로(칸이 없으면 경고 상자로) 보여 준 뒤 그 칸에 포커스를 둡니다.
@@ -1481,6 +1510,7 @@ uses
   Vcl.Buttons,
   Vcl.Commands,
   Vcl.DialogFooter,
+  Vcl.FormFile,
   Vcl.MdiWindows,
   Vcl.ShortCuts,
   Vcl.Styles,
@@ -2225,11 +2255,39 @@ begin
   Result := Application.FieldKeys.Press(LField, AShortCut, ARepeated);
 end;
 
+var
+  GFinishingEdit: Boolean;
+
+{ 명령이 칸 때문에 돌지 않았다. ERefusal: 필드가 낸 예외, 칸이 스스로 막았으면 nil }
+procedure CommandRefused(AForm: TCustomForm; ERefusal: Exception);
+begin
+  var LField := AForm.ActiveControl;
+  RefusedField := LField;
+  { 없던 일로 하는 예외는 말없이 끝난다. 접근 위반 같은 것은 칸의 값 탓이 아니다 }
+  if not Assigned(LField) or (ERefusal is EAbort) or (ERefusal is EExternal) then
+  begin
+    Exit;
+  end;
+
+  var LHint := SLangDef('input.escape', 'Esc 키를 누르면 입력하기 전 값으로 되돌립니다.');
+  if Assigned(ERefusal) then
+  begin
+    SetRefusalHint(ERefusal, LHint);
+  end;
+
+  var LAround := LField;
+  while Assigned(LAround) and (LAround <> AForm) and not LAround.TellWayBack(LHint) do
+  begin
+    LAround := LAround.Parent;
+  end;
+end;
+
 { Vcl.Base.Controls.FinishEditBefore 가 부른다 }
 function FinishEditBeforeCommand(ACommand: TObject): Boolean;
 begin
   Result := True;
-  if not Application.FinishBeforeCommands or
+  { 확정하는 중에 난 이벤트가 단추를 눌렀거나, 타이머가 눌렀다(사람은 아직 치고 있다) }
+  if GFinishingEdit or (Vcl.Base.Controls.DispatchedMessage = WM_TIMER) or not Application.FinishBeforeCommands or
     ((ACommand is TContainedAction) and not TContainedAction(ACommand).FinishesEditFirst) or
     ((ACommand is TCommand) and not TCommand(ACommand).FinishesEdit) then
   begin
@@ -2250,12 +2308,66 @@ begin
 
   { MDI: 툴바는 메인 폼에, 치던 칸은 자식 폼에 있다 }
   var LForm := InnermostForm(LActive.FocusedControl);
-  if Assigned(LForm) and LForm.UsesKeyEntry then
+  if not Assigned(LForm) or (csDesigning in LForm.ComponentState) then
   begin
-    Result := LForm.FinishFocusedEdit;
-    if Result then
+    Exit;
+  end;
+
+  var LField := LForm.ActiveControl;
+  var LEntry := LForm.UsesKeyEntry;
+  var LFrom, LTo: Cardinal;
+  LFrom := 0;
+  LTo := 0;
+  if not LEntry and Assigned(LField) then
+  begin
+    LField.Perform(EM_GETSEL, WPARAM(@LFrom), LPARAM(@LTo));
+  end;
+
+  GFinishingEdit := True;
+  Vcl.Base.Controls.FinishingInPlace := not LEntry;
+  RefusedField := nil;
+  try
+    try
+      Result := LForm.FinishFocusedEdit;
+    except
+      on E: Exception do
+      begin
+        CommandRefused(LForm, E);
+
+        raise;
+      end;
+    end;
+
+    if not Result then
     begin
-      LForm.KeepFocusedEdit;
+      CommandRefused(LForm, nil);
+    end;
+  finally
+    Vcl.Base.Controls.FinishingInPlace := False;
+    GFinishingEdit := False;
+  end;
+
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  if LEntry then
+  begin
+    LForm.KeepFocusedEdit;
+    Exit;
+  end;
+
+  { 값이 되며 글이 다듬어진 칸(1234 가 1234.00)도 치던 자리에서 이어 친다 }
+  if Assigned(LField) and (LForm.ActiveControl = LField) then
+  begin
+    var LNowFrom, LNowTo: Cardinal;
+    LNowFrom := 0;
+    LNowTo := 0;
+    LField.Perform(EM_GETSEL, WPARAM(@LNowFrom), LPARAM(@LNowTo));
+    if (LNowFrom <> LFrom) or (LNowTo <> LTo) then
+    begin
+      LField.Perform(EM_SETSEL, LFrom, LTo);
     end;
   end;
 end;
@@ -2451,6 +2563,10 @@ begin
     FControlsCreated := True;
     CreateControls;
   end;
+
+  { CreateNew 는 폼 파일을 읽지 않아 FormFileApplied 가 오지 않는다 }
+  FFormFileDone := True;
+  UpdateScrolling;
 
   { 델파이: MDI 자식은 만들어지면 곧 보인다(MDIAutoShow 를 끄면 Show 를 부를 때까지 기다린다).
     MDI 메인 폼이 없으면 그대로 둔다 — Show 가 제 창으로 띄운다. }
@@ -2716,6 +2832,7 @@ end;
 
 destructor TCustomForm.Destroy;
 begin
+  FreeAndNil(FScrollContent);
   FreeAndNil(FFieldKeys);
 
   { MDI 자식: 틀이 먼저 간다 — 작업 영역이 다음 창을 활성으로 만든다 }
@@ -2771,6 +2888,73 @@ begin
   FreeAndNil(FScopeSheet);
   FreeAndNil(FHorzScrollBar);
   FreeAndNil(FVertScrollBar);
+end;
+
+procedure TCustomForm.UpdateScrolling;
+begin
+  { MDI 메인 폼의 내용은 자식 창들의 작업 영역이고, 그것은 스스로 굴러간다 }
+  var LScrolls := AutoScroll and FFormFileDone and (FormStyle <> fsMDIForm) and
+    (ComponentState * [csDesigning, csDestroying] = []) and not FormDesignActive;
+
+  if LScrolls and not Assigned(FScrollContent) then
+  begin
+    FScrollContent := TFormScrollContent.Create(Self, FPanelMain);
+    FScrollContent.Start(GetHorzScrollBar, GetVertScrollBar);
+  end
+  else
+  if not LScrolls then
+  begin
+    FreeAndNil(FScrollContent);
+  end;
+end;
+
+procedure TCustomForm.SetAutoScroll(AValue: Boolean);
+begin
+  inherited;
+
+  UpdateScrolling;
+end;
+
+procedure TCustomForm.FormFileApplied(ASizeFromFile: Boolean);
+begin
+  inherited;
+
+  FFormFileDone := True;
+  UpdateScrolling;
+end;
+
+function TCustomForm.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean;
+begin
+  Result := inherited DoMouseWheel(AShift, AWheelDelta, AMousePos);
+  if not Result and Assigned(FScrollContent) then
+  begin
+    Result := FScrollContent.Wheel(AShift, AWheelDelta);
+  end;
+end;
+
+procedure TCustomForm.MouseMove(AShift: TShiftState; AX, AY: Integer);
+begin
+  { 막대를 끄는 동안의 마우스는 폼의 것이 아니다 }
+  if not Assigned(FScrollContent) or not FScrollContent.DragMove(AShift, AX, AY) then
+  begin
+    inherited;
+  end;
+end;
+
+procedure TCustomForm.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  if not Assigned(FScrollContent) or not FScrollContent.DragEnd(AButton, AShift, AX, AY) then
+  begin
+    inherited;
+  end;
+end;
+
+procedure TCustomForm.ScrollInView(AControl: Vcl.Base.Controls.TControl);
+begin
+  if Assigned(FScrollContent) then
+  begin
+    FScrollContent.ScrollInView(AControl);
+  end;
 end;
 
 function TCustomForm.GetHorzScrollBar: TControlScrollBar;
@@ -3080,8 +3264,7 @@ begin
   Font.Name := SLang('system.font');
   Font.Size := 9;
   Position := poDesigned;
-  { 폼 자체 스크롤 안 함 — 시스템 스크롤바 번쩍임 차단(CreateParams WS_SCROLL 제거와 함께).
-    스크롤이 필요한 콘텐츠는 자식 TScrollBox 가 담당. }
+  { 켜야 스크롤한다. 막대는 스스로 그린다 — 시스템 스크롤바의 번쩍임이 없다(CreateParams 의 WS_SCROLL 제거와 함께). }
   AutoScroll := False;
   FCaptionBarHeight := CAPTION_BAR_H_DEFAULT;
   FMdiOptions := [mdoIconsFollowResize];
@@ -3617,8 +3800,7 @@ begin
   inherited;
   { 리사이즈 시 자식 영역을 부모가 다시 칠하지 않도록 — 흰색 깜빡임 방지.
     자식 컨트롤이 자기 영역을 책임지고 그리므로 부모(폼)는 가려진 영역 스킵. }
-  { 시스템 스크롤바 차단 — 폼은 자체 스크롤하지 않는다(콘텐츠 스크롤은 자식 TScrollBox 담당).
-    AutoScroll:=False(InitializeNewForm) 와 함께 WS_HSCROLL/WS_VSCROLL 을 제거해
+  { 시스템 스크롤바 차단 — AutoScroll 도 막대를 스스로 그린다. WS_HSCROLL/WS_VSCROLL 을 제거해
     리사이즈 중 Realign 이 토글하는 두꺼운 시스템 스크롤바 번쩍임을 원천 제거한다. }
   Params.Style := (Params.Style or WS_CLIPCHILDREN) and not (WS_HSCROLL or WS_VSCROLL);
   {$IFDEF USE_COMPOSITED}
@@ -4398,6 +4580,7 @@ end;
 procedure TCustomForm.FormStyleChanged(AOld: TFormStyle);
 begin
   inherited;
+  UpdateScrolling;
 
   { 델파이는 FormStyle 이 바뀌면 창을 다시 만든다: MDI 자식이던 폼은 영역을 떠나 제 창이 된다 }
   if (AOld = fsMDIChild) and Assigned(FMdiFrame) and (ComponentState * [csDestroying, csLoading] = []) then
@@ -5804,18 +5987,22 @@ begin
 
   if AKey = VK_ESCAPE then
   begin
-    if not UsesKeyEntry then
+    { 이 칸이 명령을 막았으면 되돌리는 것이 먼저다. 취소 단추로 가면 화면을 버리지 않고는 빠져나갈 길이 없다 }
+    var LAround := ActiveControl;
+    var LRefused := Assigned(LAround) and (LAround = RefusedField);
+    RefusedField := nil;
+    if not UsesKeyEntry and not LRefused then
     begin
       Exit;
     end;
 
-    var LAround := ActiveControl;
     while Assigned(LAround) and (LAround <> Self) do
     begin
       var LOuter := LAround.Parent;
-      if LAround.TakeBackEdit then
+      { 검색 상자처럼 글칸을 안에 둔 데이터 칸: 안쪽 글만 되돌리면 필드에는 고친 것으로 남아 다시 거절된다 }
+      if (not Result or Assigned(LAround.ValueRestorer)) and LAround.TakeBackEdit then
       begin
-        Exit(True);
+        Result := True;
       end;
 
       LAround := LOuter;

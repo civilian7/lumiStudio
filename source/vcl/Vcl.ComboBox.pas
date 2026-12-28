@@ -1894,7 +1894,8 @@ begin
   end;
 
   { a read-only combo takes no key that changes the value or opens the list to pick one }
-  if ReadOnly and (not ListOpen) and ((Key in [VK_UP, VK_DOWN, VK_F4]) or ((Key = VK_SPACE) and PicksOnly)) then
+  if ReadOnly and (not ListOpen) and ((Key in [VK_UP, VK_DOWN]) or ((Key = VK_F4) and not (ssAlt in Shift)) or
+    ((Key = VK_SPACE) and PicksOnly)) then
   begin
     Key := 0;
 
@@ -1942,8 +1943,8 @@ begin
         end;
     end;
 
-  { Alt+Down / F4 — 어느 스타일에서나 목록을 연다(윈도우 콤보의 관용). }
-  if ((Key in [VK_DOWN, VK_UP]) and (ssAlt in Shift)) or (Key = VK_F4) then
+  { Alt+Down / F4 — 어느 스타일에서나 목록을 연다(윈도우 콤보의 관용). Alt+F4 는 폼을 닫는 키다. }
+  if ((Key in [VK_DOWN, VK_UP]) and (ssAlt in Shift)) or ((Key = VK_F4) and not (ssAlt in Shift)) then
   begin
     Key := 0;
     ShowDropdown;

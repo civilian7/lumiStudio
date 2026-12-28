@@ -1235,7 +1235,7 @@ const
     (Key: 'tab.inactive';    Hex: '#2D2D2D'),
     (Key: 'tab.hover';       Hex: '#37373D'),
     (Key: 'text';            Hex: '#D4D4D4'),
-    (Key: 'text.secondary';  Hex: '#808080'),
+    (Key: 'text.secondary';  Hex: '#A0A0A0'),
     (Key: 'text.disabled';   Hex: '#5A5A5A'),
     (Key: 'text.inverse';    Hex: '#FFFFFF'),
     (Key: 'text.link';       Hex: '#479EF5'),
