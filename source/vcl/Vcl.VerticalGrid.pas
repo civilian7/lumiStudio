@@ -247,8 +247,9 @@ type
     procedure SetRows(AValue: TVertGridRows);
     procedure SetShowCategories(AValue: Boolean);
     procedure SetShowRecordHeader(AValue: Boolean);
-    function  IsRowsStored: Boolean;
   protected
+    { 폼 파일에 행을 적는가 }
+    function  IsRowsStored: Boolean; virtual;
     { 이 행의 셀을 여는 편집기에 줄 것. 데이터 그리드는 필드의 범위를 더한다 }
     function  EditContext(ARow: Integer): TInplaceEditContext; virtual;
     /// <summary>디자인 중 그 점의 행.</summary>

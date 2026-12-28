@@ -818,7 +818,7 @@ const
       'TSegmentedButton TDBComboBox TDBLookupCombo TDBComboEdit TDBRadioGroup TShellTreeComboBox'),
     (Kind: mkCheck; Classes: 'TCheckBox TCustomCheckBox TRadioButton TSwitch TDBCheckBox TDBSwitch TDBRadioButton'),
     (Kind: mkGroup; Classes: 'TGroupBox TCustomGroupBox TPageTabSheet TTabSheet'),
-    (Kind: mkGrid; Classes: 'TGrid TCustomGrid TDBGrid TCustomDBGrid TPivotGrid'),
+    (Kind: mkGrid; Classes: 'TGrid TCustomGrid TDBGrid TCustomDBGrid TPivotGrid TCustomVerticalGrid'),
     (Kind: mkList; Classes: 'TListView TCustomListView TTreeView TCustomTreeView TListBox TCustomListBox TDBListBox ' +
       'TDBListView TDBTreeView TShellTreeView TShellListView'),
     (Kind: mkPopup; Classes: 'TPopupMenu'),

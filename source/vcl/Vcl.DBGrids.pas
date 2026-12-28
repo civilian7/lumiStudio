@@ -381,6 +381,8 @@ type
   TDBVerticalGrid = class(TVerticalGrid)
   strict private
     FAutoRows: Boolean;
+    { 디자이너에서 자동으로 만든 직후의 행들. 달라졌으면 사용자가 고친 것이다 }
+    FAutoRowsAsMade: TBytes;
     FCursor: IDataCursor;
     /// 커서가 만들어질 때의 데이터셋(바뀌면 커서를 다시 만든다)
     FCursorDataSet: TDataSet;
@@ -400,6 +402,10 @@ type
     function  Cursor: IDataCursor;
     /// <summary>행의 <c>DataField</c> 에 대응하는 커서 필드 인덱스. 없으면 -1.</summary>
     function  FieldIndexOfRow(ARow: Integer): Integer;
+    { 행 모두를 적은 것(견주려고) }
+    function  RowsWritten: TBytes;
+    { 디자이너에서 고친 자동 행은 사용자의 것이 된다 }
+    procedure KeepChangedRows;
     { 행의 필드가 보이는 글을 앱이 정하는지(OnGetText) }
     function  HasOwnText(ARow: Integer): Boolean;
     function  GetDataSource: TDataSource;
@@ -418,6 +424,7 @@ type
     procedure DataLinkCancelled;
     procedure BeforeGiveUp; override;
 
+    function  IsRowsStored: Boolean; override;
     function  GetCellText(ARow, ARecord: Integer): string; override;
     function  ReadCellValue(ARow, ARecord: Integer; out AValue: TGridCellValue): Boolean; override;
     function  ShownFormat(ARow: Integer): string; override;
@@ -2169,6 +2176,38 @@ begin
   Result := LCursor.IndexOfField(LRow.DataField);
 end;
 
+function TDBVerticalGrid.RowsWritten: TBytes;
+begin
+  var Stream := TBytesStream.Create;
+  try
+    var Writer := TWriter.Create(Stream, 4096);
+    try
+      Writer.WriteCollection(Rows);
+    finally
+      Writer.Free;
+    end;
+    Result := Copy(Stream.Bytes, 0, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TDBVerticalGrid.KeepChangedRows;
+begin
+  if not FAutoRows or not (csDesigning in ComponentState) then
+    Exit;
+  var Now := RowsWritten;
+  if (Length(Now) <> Length(FAutoRowsAsMade)) or not CompareMem(Pointer(Now), Pointer(FAutoRowsAsMade), Length(Now)) then
+    FAutoRows := False;
+end;
+
+{ 필드에서 저절로 나온 행은 적지 않는다. 적으면 다음에 열 때 정해 둔 행이 되어, 필드가 바뀌어도 따라가지 않는다 }
+function TDBVerticalGrid.IsRowsStored: Boolean;
+begin
+  KeepChangedRows;
+  Result := inherited and not (FAutoRows and (csDesigning in ComponentState));
+end;
+
 procedure TDBVerticalGrid.AutoCreateRows;
 begin
   var LDs := FDataLink.DataSet;
@@ -2177,6 +2216,7 @@ begin
     Exit;
   end;
 
+  KeepChangedRows;
   // 사용자가 직접 정의한 행(자동생성 아님)이 있으면 건드리지 않는다.
   if (Rows.Count > 0) and not FAutoRows then
   begin
@@ -2218,6 +2258,9 @@ begin
       LRow.DisplayFormat := TDateTimeField(LField).DisplayFormat;
     end;
   end;
+
+  if csDesigning in ComponentState then
+    FAutoRowsAsMade := RowsWritten;
 end;
 
 procedure TDBVerticalGrid.RefreshRecordCount;
@@ -2436,6 +2479,7 @@ begin
     { 닫힌 데이터셋을 붙든 커서를 남겨 두지 않는다. }
     ReleaseCursor;
 
+    KeepChangedRows;
     if FAutoRows then
     begin
       Rows.Clear;

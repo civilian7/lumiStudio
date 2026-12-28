@@ -1,0 +1,16 @@
+program VerticalGridTest;
+
+{ TDBVerticalGrid in the designer: the rows made from the fields are not written to the form file, the ones the user
+  defined or changed are. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  VerticalGridTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

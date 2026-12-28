@@ -4108,22 +4108,22 @@ begin
       end else
       if Right.IsSingle then
       begin
-        Result := Math.SameValue(Left.AsOrdinal, Right.AsSingle);
+        Result := Math.SameValue(Double(Left.AsOrdinal), Right.AsSingle);
       end else
       if Right.IsDouble then
       begin
-        Result := Math.SameValue(Left.AsOrdinal, Right.AsDouble);
+        Result := Math.SameValue(Double(Left.AsOrdinal), Right.AsDouble);
       end
       else
       begin
-        Result := Math.SameValue(Left.AsOrdinal, Right.AsExtended);
+        Result := Math.SameValue(Double(Left.AsOrdinal), Right.AsExtended);
       end;
     end else
     if Left.IsSingle then
     begin
       if Right.IsOrdinal then
       begin
-        Result := Math.SameValue(Left.AsSingle, Right.AsOrdinal);
+        Result := Math.SameValue(Left.AsSingle, Double(Right.AsOrdinal));
       end else
       if Right.IsSingle then
       begin
@@ -4142,7 +4142,7 @@ begin
     begin
       if Right.IsOrdinal then
       begin
-        Result := Math.SameValue(Left.AsDouble, Right.AsOrdinal);
+        Result := Math.SameValue(Left.AsDouble, Double(Right.AsOrdinal));
       end else
       if Right.IsSingle then
       begin
@@ -4161,7 +4161,7 @@ begin
     begin
       if Right.IsOrdinal then
       begin
-        Result := Math.SameValue(Left.AsExtended, Right.AsOrdinal);
+        Result := Math.SameValue(Left.AsExtended, Double(Right.AsOrdinal));
       end else
       if Right.IsSingle then
       begin

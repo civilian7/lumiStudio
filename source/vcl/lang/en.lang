@@ -4192,6 +4192,7 @@ Vcl.DBReg.SDBSwitchDescription=Switches a field's value on or off.
 Vcl.DBReg.SDBSliderDescription=Chooses a field's value with a slider.
 Vcl.DBReg.SDBRatingDescription=Shows and chooses a field's value as a star rating.
 Vcl.DBReg.SDBColorButtonDescription=A color picker button bound to a field.
+Vcl.DBReg.SDBVerticalGridDescription=Shows and edits the current record, one row for each field.
 Vcl.PivotReg.SPivotGridDescription=A pivot table: fields placed on the row, column and value areas are aggregated.
 Vcl.PivotReg.SPivotFieldListDescription=A pivot table's field list: drag fields onto the row, column and value areas.
 Vcl.PivotReg.SDBPivotLinkDescription=Connects a dataset to a pivot table; when the dataset changes the pivot is computed again.

@@ -41,6 +41,10 @@ The window's driver options now include `sslmode` and `sslca` for MySQL, and `en
 
 Value lists (`TValueListEditor`) are fixed too. Esc while editing a value cancels that value instead of closing the window. Enter opens the chosen row instead of pressing the window's default button, and confirming a value no longer turns over a check on the next row. Moving through combo, spin and check rows with the arrows leaves their values alone.
 
+### A grid that shows one record vertically
+
+`TDBVerticalGrid` is on the palette under Data Controls. It shows and edits the current record, one row for each field. Without rows of your own, it follows the dataset's fields.
+
 ### Stored floating-point numbers read back exactly
 
 A `Double` saved in settings, INI, YAML, the registry, form files, or a memory data set's XML or CSV reads back as the same value. Only 15 significant digits were kept before. Existing files are read as before.

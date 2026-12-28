@@ -103,7 +103,8 @@ PACKAGES = [
                            ('Vcl.DataControls', 'TDBDateTimePicker', 'DateTimePicker'),
                            ('Vcl.DataControls', 'TDBMonthCalendar', 'MonthCalendar'), ('Vcl.DataControls', 'TDBSwitch', 'Switch'),
                            ('Vcl.DataControls', 'TDBSlider', 'Slider'), ('Vcl.DataControls', 'TDBRating', 'Rating'),
-                           ('Vcl.DataControls', 'TDBColorButton', 'Button')]),
+                           ('Vcl.DataControls', 'TDBColorButton', 'Button'),
+                           ('Vcl.DBGrids', 'TDBVerticalGrid', 'Grid')]),
     ]),
     # the pivot grid and its field list; the link that feeds it a dataset with the data controls
     ('vclpivot', 'source/vcl/vclpivot.fpk', 'Vcl.PivotReg', [
@@ -311,6 +312,8 @@ DESCRIPTIONS = {
                      'A spreadsheet that works as Excel does: formulas, formats, .xlsx files read and written.'),
     # vcldb
     'TDBGrid': ('데이터셋의 행을 표로 보여 주고 편집합니다.', "Shows and edits a dataset's rows in a grid."),
+    'TDBVerticalGrid': ('현재 레코드를 필드마다 한 행으로 보여 주고 편집합니다.',
+                        'Shows and edits the current record, one row for each field.'),
     'TDBNavigator': ('데이터셋을 옮겨 다니고 편집하는 단추 줄입니다.', 'Buttons to move through and edit a dataset.'),
     'TDBText': ('필드 값을 글자로 보여 줍니다.', "Shows a field's value as text."),
     'TDBEdit': ('필드에 연결한 한 줄 입력 칸입니다.', 'A single-line text box bound to a field.'),

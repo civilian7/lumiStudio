@@ -11,6 +11,8 @@ requires
   rtlwin,
   rtl,
   dbrtl,
+  netbase,
+  httpbase,
   nethttp,
   dbrest,
   vcl,

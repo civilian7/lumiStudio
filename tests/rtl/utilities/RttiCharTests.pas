@@ -25,6 +25,7 @@ type
     procedure String_PropertyTakesAChar;
     procedure Number_IsStillNoString;
     procedure Same_CharsCompare;
+    procedure Same_IntegerWithAFraction;
   end;
 
 implementation
@@ -173,6 +174,16 @@ begin
   Chk.WillRaise(procedure begin TValue.From<Integer>(65).AsString; end, EInvalidCast, 'AsString of a number');
   var Text: string := '?';
   Chk.IsFalse(TValue.From<Integer>(65).TryAsType<string>(Text), 'TryAsType');
+end;
+
+{ past 2^24 a Single has no place left for the fraction }
+procedure TRttiCharTests.Same_IntegerWithAFraction;
+begin
+  var Whole := TValue.From<Integer>(16777217);
+  Chk.IsFalse(TValue.SameValue(Whole, TValue.From<Double>(16777217.75)), 'an integer and more than it');
+  Chk.IsFalse(TValue.SameValue(TValue.From<Double>(16777217.75), Whole), 'the other way round');
+  Chk.IsFalse(TValue.SameValue(Whole, TValue.From<Single>(16777216)), 'a Single one less');
+  Chk.IsTrue(TValue.SameValue(Whole, TValue.From<Double>(16777217)), 'the same');
 end;
 
 procedure TRttiCharTests.Same_CharsCompare;
