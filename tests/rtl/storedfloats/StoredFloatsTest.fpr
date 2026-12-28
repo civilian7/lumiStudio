@@ -1,0 +1,15 @@
+program StoredFloatsTest;
+
+{ A Double that is saved and read again is the same to the last bit, wherever the platform keeps it as a text. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  StoredFloatsTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

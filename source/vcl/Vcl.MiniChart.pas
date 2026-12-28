@@ -642,7 +642,7 @@ begin
     end;
 
     { 로케일 무관하게 저장한다 — .dfm 이 다른 소수점 기호를 쓰는 PC 로 옮겨가도 읽힌다. }
-    Result := Result + FloatToStr(FValues[I], TFormatSettings.Invariant);
+    Result := Result + FloatToStoredStr(FValues[I], TFormatSettings.Invariant);
   end;
 end;
 

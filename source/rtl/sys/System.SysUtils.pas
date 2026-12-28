@@ -779,6 +779,10 @@ Function FloatToStr(Value: Currency): String;
 Function FloatToStr(Value: Currency; Const FormatSettings: TFormatSettings): String;
 Function FloatToStr(Value: Comp): String;
 Function FloatToStr(Value: Comp; Const FormatSettings: TFormatSettings): String;
+{ beyond Delphi: the text of a number that is kept (a file, the registry) and not shown: the fewest digits that read back
+  as the same bits, where FloatToStr stops at 15 digits; -0 keeps its sign. Nan and the infinities are FloatToStr's }
+Function FloatToStoredStr(const Value: Double): String;
+Function FloatToStoredStr(const Value: Double; Const FormatSettings: TFormatSettings): String;
 Function StrToFloat(Const S : String) : Extended;
 Function StrToFloat(Const S : String; Const FormatSettings: TFormatSettings) : Extended;
 Function StrToFloatDef(Const S: String; Const Default: Extended): Extended;
@@ -10705,6 +10709,23 @@ begin
   Result:=FloatToStr(Value,DefaultFormatSettings);
 end;
 
+
+
+Function FloatToStoredStr(const Value: Double; Const FormatSettings: TFormatSettings): String;
+
+begin
+  if PInt64(@Value)^=Low(Int64) then
+    Result:='-0'
+  else
+    Result:=Value.ToString(FormatSettings);
+end;
+
+
+Function FloatToStoredStr(const Value: Double): String;
+
+begin
+  Result:=FloatToStoredStr(Value,DefaultFormatSettings);
+end;
 
 
 Function FloatToText(Buffer: PAnsiChar; Value: Extended; format: TFloatFormat; Precision, Digits: Integer; Const FormatSettings: TFormatSettings): Longint;

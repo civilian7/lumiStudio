@@ -364,7 +364,11 @@ begin
     Token.Kind := tkNumber;
     Token.Text := Ch;
     Advance;
-    while (Position <= Length(Source)) and CharInSet(Source[Position], ['0'..'9', '.', 'A'..'F', 'a'..'f', 'x']) do
+    { the sign of an exponent: 1.5E-7 }
+    var Hexadecimal := (Ch = '$') or ((Position <= Length(Source)) and (Source[Position] = '$'));
+    while (Position <= Length(Source)) and (CharInSet(Source[Position], ['0'..'9', '.', 'A'..'F', 'a'..'f', 'x']) or
+      (not Hexadecimal and CharInSet(Source[Position], ['+', '-']) and CharInSet(Source[Position - 1], ['E', 'e']) and
+      (Position < Length(Source)) and CharInSet(Source[Position + 1], ['0'..'9']))) do
     begin
       Token.Text := Token.Text + Source[Position];
       Advance;

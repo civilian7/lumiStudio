@@ -6,20 +6,10 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 ## Values lost or stored wrongly
 
-### Floating-point numbers in settings and INI files lose their last digits
-
-- **When**: a `Double` is saved in `System.Settings` settings, an INI file, a YAML file, or the registry through `System.Win.RegistryExt`. Only 15 significant digits are kept, so the value read back can differ slightly.
-- **What to do**: save the text from `Value.ToString` and read it with `StrToFloat`. Handle amounts as `TDecimal` or `Currency` and save them as text.
-
 ### The database rounds decimals without telling
 
 - **When**: a value has more decimals than its column. In MySQL and Oracle, a fraction put into an integer column gives no error either. For integer columns in PostgreSQL and SQL Server, lumi refuses the value, except for `abs(:value)` and `+:value` in PostgreSQL.
 - **What to do**: turn on `TDatabase.RaiseOnDecimalLoss` to get an exception. It is on for a `TDatabase` newly placed in the designer; turn it on yourself for one made in code or on an older form. Round values that you pass directly to SQL statements first.
-
-### Floating-point parameters in MyBatis carry only 15 digits
-
-- **When**: a mapper parameter is a `Double` with more than 15 significant digits. `TDecimal` and `Currency` are not affected.
-- **What to do**: use `TDecimal` for the parameter.
 
 ### Values pasted into a grid are not checked against the limits
 

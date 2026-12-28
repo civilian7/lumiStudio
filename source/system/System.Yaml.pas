@@ -1105,7 +1105,7 @@ procedure TYamlNode.SetFloat(const AKey: string; AValue: Double);
 begin
   var LFS := TFormatSettings.Create;
   LFS.DecimalSeparator := '.';
-  SetTyped(AKey, FloatToStr(AValue, LFS));
+  SetTyped(AKey, FloatToStoredStr(AValue, LFS));
 end;
 
 procedure TYamlNode.SetNull(const AKey: string);
@@ -2932,7 +2932,7 @@ procedure TYaml.SetFloat(const ASection, AKey: string; AValue: Double);
 begin
   var LFS := TFormatSettings.Create;
   LFS.DecimalSeparator := '.';
-  SetStr(ASection, AKey, FloatToStr(AValue, LFS));
+  SetStr(ASection, AKey, FloatToStoredStr(AValue, LFS));
 end;
 
 procedure TYaml.SetInt(const ASection, AKey: string; AValue: Integer);
