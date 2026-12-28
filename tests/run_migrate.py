@@ -1107,6 +1107,17 @@ def ansi_call_checks():
         check(subprocess.run([next((WORK / 'ansi-calls-out').rglob('Ansi.exe'))], timeout=30).returncode == 42, 'ANSI text: measured as the wide one is')
 
 
+# a short string constant with letters outside ASCII: a string
+@side_by_side
+def short_text_checks():
+    code, result = lumi('migrate', source('short-text', {'Days.dpr': "program Days; const Day: array[1..2] of string[2] = ('일', '월'); Code: string[3] = 'ab'; var Room: string[4]; "
+        "begin Room := Code; if (Day[2] = '월') and (Room = 'ab') then Halt(42); end."}), f'--out={WORK / "short-text-out"}')
+    text = (WORK / 'short-text-out/Days.fpr').read_text('utf-8-sig')
+    check('of string = (' in text and 'Code: string[3]' in text and 'Room: string[4]' in text, 'short text: the constant with such letters is a string', text)
+    code, result = lumi('build', WORK / 'short-text-out')
+    check(code == 0, 'short text: the program builds', (result['diagnostics'], text))
+
+
 # an address in a message: whole
 @side_by_side
 def message_cast_checks():
