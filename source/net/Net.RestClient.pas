@@ -399,6 +399,12 @@ begin
       Exit;
     end;
 
+    // 프로그램이 끝나는 중이다(여기서는 취소할 다른 길이 없다) — 다시 보내면 끝나는 것만 늦어진다
+    if (Result.StatusCode = 0) and (Result.Error = 'Cancelled') then
+    begin
+      Exit;
+    end;
+
     // 주의: 503 은 서버가 요청을 처리하다 멈췄을 수도 있다 — POST·PATCH 를 다시 보내면 두 번 반영될 수 있다.
     //   429 는 「처리하지 않고 거절했다」이므로 메서드와 상관없이 다시 보낸다.
     if (Result.StatusCode <> 429) and not FRetryUnsafeMethods

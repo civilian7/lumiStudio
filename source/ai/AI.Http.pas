@@ -243,6 +243,9 @@ begin
   var Attempt: TAiAttempt;
   if (AReply.StatusCode = 0) and HasEnded then
     Attempt := AttemptOf(AReply)
+  else if (AReply.StatusCode = 0) and (AReply.Error = 'Cancelled') then
+    { not by the caller, whose call has ended by then: the program is ending, and sending again only holds it up }
+    Attempt := TAiAttempt.Failed(aoCancelled, 'Cancelled')
   else if AReply.StatusCode = 0 then
     { the HTTP client's own words: 408 when nothing came for the idle time }
     Attempt := TAiAttempt.Failed(if AReply.Error.StartsWith('408') then aoTimedOut else aoOffline,
