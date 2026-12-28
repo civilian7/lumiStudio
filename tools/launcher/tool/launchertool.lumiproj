@@ -1,5 +1,4 @@
 {
-	"paths": ["../src"],
 	"optimization": 2,
 	"optimize": true,
 	"main": "launchertool.fpr",

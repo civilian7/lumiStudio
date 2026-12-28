@@ -87,7 +87,7 @@ const
     (an application's too); vcllottie Lottie (lumithorvg.dll); vclwebview web pages (lumiwebview.dll); vclterminal the terminal (lumishell.dll); vclmermaid
     diagrams (lumimermaid.dll); vclscript the paint box a script draws (over script); vclchartbase what charts are drawn with (the figure, the axes, panes), vclchart the chart;
     vclx the remaining widgets, vclpivot, vclbarcode,
-    vclboards, vcldock, vclinspector, vclreport (reports: the component, the preview, the designer; over report), vclapp (an application's frame), appshell and vclshell (a business application's shell), vclai (a chat with an AI service, over ai), vclphonelink (a phone in the same network: the QR code of its address, over phonelink and vclbarcode) by feature; designide the form designer (a design host's, an application's with a designer);
+    vclboards, vcldock, vclinspector, vclreport (reports: the component, the preview, the designer; over report), vclapp (an application's frame), appshell and vclshell (a business application's shell), vclai (a chat with an AI service, over ai), vclphonelink (a phone in the same network: the QR code of its address, over phonelink and vclbarcode), vcllauncher (updates: the small launcher program and what an application shows of a new version) by feature; designide the form designer (a design host's, an application's with a designer);
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
     components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
     dataexcel Excel and a database (import, link, sync, XLReport); sheet a spreadsheet's workbook without the screen (formulas, .xlsx),
@@ -96,10 +96,10 @@ const
     clients (requests, REST, upload, lines), netserver what servers share (modules, authentication, filters), phonelink a phone in the same network without the screen (over netserver), netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and httptls); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..64] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'netbase', 'tlsbase', 'httpbase', 'httptls', 'httpserver', 'net', 'nettls', 'nethttp', 'netserver', 'phonelink', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..65] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'netbase', 'tlsbase', 'httpbase', 'httptls', 'httpserver', 'net', 'nettls', 'nethttp', 'netserver', 'phonelink', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclx', 'vclsheet',
-    'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'vclphonelink', 'designide', 'testing');
+    'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'vclphonelink', 'vcllauncher', 'designide', 'testing');
 
 type
   TControlPackage = record
@@ -122,8 +122,8 @@ const
     other widgets; the inspector; vclreport reports on the screen and their designer (over report); vclapp an application's frame; appshell a business shell's contracts
     and state without a window, vclshell its form and screens; vclxweb what draws with web pages over those;
     vclai a chat with an AI service (over ai); vclphonelink a phone in the same network (over phonelink and
-    vclbarcode); designide the form designer }
-  ControlPackages: array[0..31] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
+    vclbarcode); vcllauncher an application's updates (the launcher, the title bar's parts); designide the form designer }
+  ControlPackages: array[0..32] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
     (Name: 'vclctrls'; Base: '148000000'), (Name: 'vclgrid'; Base: '170000000'), (Name: 'vcldb'; Base: '130000000'),
     (Name: 'vclpivot'; Base: '161000000'), (Name: 'vclbarcode'; Base: '162000000'),
     (Name: 'vclboards'; Base: '164000000'), (Name: 'vcldock'; Base: '166000000'),
@@ -137,7 +137,7 @@ const
     (Name: 'vclinspector'; Base: '167000000'), (Name: 'vclreport'; Base: '172000000'), (Name: 'vclapp'; Base: '168000000'),
     (Name: 'appshell'; Base: '16A000000'), (Name: 'vclshell'; Base: '16C000000'),
     (Name: 'vclxweb'; Base: '15F000000'), (Name: 'vclai'; Base: '165000000'),
-    (Name: 'vclphonelink'; Base: '125000000'), (Name: 'designide'; Base: '178000000'));
+    (Name: 'vclphonelink'; Base: '125000000'), (Name: 'vcllauncher'; Base: '12E000000'), (Name: 'designide'; Base: '178000000'));
 
   { the places of the other packages (their image bases, with NetPackages' and ControlPackages'); a new package takes
     one that "lumi lib places" gives as free. The design-time packages are from 180000000 up. The last two are
@@ -1985,7 +1985,9 @@ begin
     Lines.Add('version ' + LibBuildVersion);
     Lines.Add(Compiler + ' ' + FileMark(Compiler));
     Lines.Add(FileMark(ToolchainUnits + 'rtl\system.ppu'));
-    for var Setting in ['platform.cfg', 'source\net\net.cfg', 'source\vcl\vcl.cfg', 'source\package.inc'] do
+    { the last is in its unit ($embedstr): the compiler does not see that it changed }
+    for var Setting in ['platform.cfg', 'source\net\net.cfg', 'source\vcl\vcl.cfg', 'source\package.inc',
+      'source\vcl\Launcher\Launcher.Texts.en.lang'] do
       Lines.Add(FileMark(PlatformDir + Setting));
     { the lists of units }
     for var Folder in ['rtl', 'data', 'net', 'ai', 'report', 'vcl', 'testing'] do
@@ -2158,7 +2160,7 @@ begin
     ClearDir(LibDir + 'rtl\');
     ClearDir(RedistDir);
   end;
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, sheet, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, netbase, tlsbase, httpbase, httptls, httpserver, net, nettls, nethttp, netserver, phonelink, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclx, vclsheet, vclreport, appshell, vclshell, vclai, vclphonelink, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, sheet, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, netbase, tlsbase, httpbase, httptls, httpserver, net, nettls, nethttp, netserver, phonelink, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclx, vclsheet, vclreport, appshell, vclshell, vclai, vclphonelink, vcllauncher, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := True;
   if not LibIncremental then
@@ -4125,6 +4127,30 @@ begin
   end;
 end;
 
+{ the file of one of the project's "resources": relative to the project, or $(LUMI)/.... A sample may name one in a
+  checkout of the platform beside it (../lumi/source/vcl/TextEditor/Highlighters/JSON.json); without the checkout it is
+  the same file of this installation. Files alone: a folder of "paths" there stays what it is, as the platform's units
+  come from its library and never from its sources }
+function ResourceFileOf(const AFile: string): string;
+const
+  Checkout = '../lumi/';
+begin
+  Result := ProjectPath(AFile);
+  if FileExists(Result) then
+    Exit;
+
+  var Named := AFile.Replace('\', '/').ToLower;
+  while Named.StartsWith('../../') do
+    Delete(Named, 1, Length('../'));
+  if Named.StartsWith(Checkout) then
+  begin
+    { its own letters: the lower-case copy is for the comparison }
+    var OwnFile := PlatformDir + Copy(AFile, Length(AFile) - (Length(Named) - Length(Checkout)) + 1, MaxInt).Replace('/', '\');
+    if FileExists(OwnFile) then
+      Result := OwnFile;
+  end;
+end;
+
 { the .rc (the generated lines, then the project file's "resources") into out\dcu\resources.res and its unit }
 function PrepareResourcesScript(AGenerated: TStringList): Boolean;
 begin
@@ -4140,7 +4166,7 @@ begin
     for var Index := 0 to (if Assigned(List) then List.Count else 0) - 1 do
     begin
       var Item := List.O[Index];
-      var FileName := ExpandFileName(ProjectDir + JStr(Item, 'file'));
+      var FileName := ResourceFileOf(JStr(Item, 'file'));
       var Name := UpperCase(JStr(Item, 'name'));
       var Kind := UpperCase(if Item.Types['type'] = jdtString then Item.S['type'] else 'RCDATA');
       if not FileExists(FileName) then
@@ -4377,7 +4403,7 @@ begin
       { "resources" may be from any folder }
       if Project.Types['resources'] = jdtArray then
         for var I := 0 to Project.A['resources'].Count - 1 do
-          Files.Add(FileStamp(ExpandFileName(ProjectDir + JStr(Project.A['resources'].O[I], 'file'))));
+          Files.Add(FileStamp(ResourceFileOf(JStr(Project.A['resources'].O[I], 'file'))));
 
       Files.Sort;
       Lines.AddStrings(Files);

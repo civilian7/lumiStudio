@@ -1,0 +1,32 @@
+package vcllauncher;
+
+{ An application's updates: the launcher (RunLauncher, a small program of a few lines that needs no form and no package)
+  and what the application shows: the card and the chip of a new version, the chip of the program, the language and theme
+  buttons of the title bar, the sponsors' link. tools\launcher\docs\launcher.md. Not called launcher, as its unit
+  Launcher is. Its own package, as an application without updates needs none of it. }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  vcl,
+  vclctrls,
+  vclx;
+
+contains
+  Launcher.Http,
+  Launcher.Releases,
+  Launcher.Install,
+  Launcher.Texts,
+  Launcher.Progress,
+  Launcher,
+  Launcher.Client,
+  Launcher.TitlePart,
+  Launcher.Prompt,
+  Launcher.Chip,
+  Launcher.Sponsor,
+  Launcher.TitleTools;
+
+end.
