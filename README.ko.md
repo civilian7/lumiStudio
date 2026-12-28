@@ -106,6 +106,7 @@ python -I tests\run_tests.py      회귀 테스트 실행
 ## 문서
 
 - [플랫폼 참조](help/platform-reference.md)(영어)
+- [0.4.0에서 바뀐 것](help/release-notes.md)
 - [알려진 문제](help/known-issues.md)
 - [오픈소스 라이선스](docs/open-source-licenses.md)
 - [감사의 말](docs/acknowledgements.md)

@@ -106,6 +106,7 @@ Run `lumi` without arguments for the list of commands. The reference for the com
 ## Documentation
 
 - [Platform reference](help/platform-reference.md)
+- [What changed in 0.4.0](help/en/release-notes.md)
 - [Known issues](help/en/known-issues.md)
 - [Open source licenses](docs/open-source-licenses.en.md)
 - [Acknowledgements](docs/acknowledgements.en.md)
