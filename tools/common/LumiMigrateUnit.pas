@@ -556,11 +556,12 @@ begin
   ConvertSource(smNames, Self);
   ReadMembers;
   ConvertSource(smEnd, Self);
-  { the names it says that nothing in it declares; SysInit.HInstance: SysInit is every module's own, not a name to ask the compiler about }
+  { the names it says that nothing in it declares; SysInit.HInstance: SysInit is every module's own, not a name to ask
+    the compiler about. Windows.SIZE is changed to TSize already (Migrate.Source.SizeType): the old name is not asked about }
   for var I := 0 to High(FTokens) do
     if (FTokens[I].Kind = tkIdentifier) and ((I = 0) or not FTokens[I - 1].IsWord('.')) and not Among(FTokens[I].Text, Keywords) and
       (FLocal.IndexOf(FTokens[I].Lower) < 0) and not IsProjects(FTokens[I].Text) and
-      not (FTokens[I].IsWord('SysInit') and (I < High(FTokens)) and FTokens[I + 1].IsWord('.')) then
+      not (FTokens[I].IsWord('SysInit') and (I < High(FTokens)) and FTokens[I + 1].IsWord('.')) and not (FTokens[I].IsWord('SIZE') and IsEdited(I)) then
       if IsPlain(FTokens[I].Text) then
         Names.Add(FTokens[I].Lower);
   { Delphi takes any letter in a name }

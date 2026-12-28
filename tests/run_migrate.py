@@ -1146,6 +1146,21 @@ def column_title_checks():
     check(code == 0, 'column title: the program builds', (result['diagnostics'], text))
 
 
+# Windows.SIZE: the same thing, with the name TSize has
+@side_by_side
+def size_type_checks():
+    code, result = lumi('migrate', source('size-type', {'Sizes.dpr': "program Sizes; uses Windows; var S: SIZE;\n"
+        "function Get: SIZE; begin Result.cx := 3; Result.cy := 4; end;\n"
+        "begin S := Get; Halt(S.cx + S.cy); end."}), f'--out={WORK / "size-type-out"}')
+    text = (WORK / 'size-type-out/Sizes.fpr').read_text('utf-8-sig')
+    check(not result['migrate'].get('todo'), 'the size of a window: nothing left to do', result)
+    check(': TSize' in text and ': SIZE' not in text, 'the size of a window: the type has the name TSize has', text)
+    code, result = lumi('build', WORK / 'size-type-out')
+    check(code == 0, 'the size of a window: the program builds', (result['diagnostics'], text))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'size-type-out').rglob('Sizes.exe'))], timeout=30).returncode == 7, 'the size of a window: cx and cy')
+
+
 # a base class chosen by a condition: not FireMonkey's
 @side_by_side
 def conditional_base_checks():
