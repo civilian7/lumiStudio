@@ -29,7 +29,7 @@ bin\lumi uses <project|folder> [--why=Unit] [--check] [--dot [--out=file]] [--js
                                    what the units use of each other, and which do so in a circle (Unit dependencies below)
 bin\lumi format <project|folder|file> [--check] [--json]   the sources' white space put in order
                                    (--check: nothing written, exit 1 when a source is not formatted)
-bin\lumi run   <project> [-- args]  build and start the application (a service project: lumiserver with it);
+bin\lumi run   <project> [-- args]  build and start the application;
                                    what is behind -- goes to the application as it is
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
                                    the unit that calls a service (Service projects below)
@@ -1123,40 +1123,11 @@ taken for it.
 
 ## Service projects
 
-A project whose `.lumiproj` names a server's configuration, `"server": "config/server.json"`, is a service: a package
-`lumiserver` loads. The server is a repository of its own, lumiServer, whose `build.ps1` adds it to the platform
-(`lumi lib add`; `lumi lib` builds it again from then on), with the project template. File > New > Project > Server service makes one with its tests.
+A project whose `.lumiproj` names a server's configuration (`"server": "config/server.json"`) is a service: a package
+that a server program loads. That server is not part of this release, so such a project cannot be run or packaged with it.
 
-- `lumi build` looks at the service's routes once the package is made and writes what they say to `out\openapi.json`
-  (OpenAPI 3.1).
-- `lumi run` starts `lumiserver` with that configuration and the package. A request without a token may do everything
-  then, so the server must listen on an address of this machine. Run in the IDE does the same under the debugger:
-  breakpoints, steps and variables work in the package.
-- `lumi client` writes the unit that calls the service (`client\<Title>.Client.pas`, or the file `"client"` names) and
-  `openapi.json` beside the project file: the routes as the clients out there know them. Keep it with the sources. Given
-  a document instead of a project, it writes the unit alone. A file (`application/octet-stream`) is a `TBytes`, as the
-  body that is sent and as the answer.
-- `lumi check` compares the routes with that `openapi.json`. What breaks a client is an error; what is only added is not
-  told.
-- `lumi package` makes `out\dist`, a folder that runs where it is copied to: `releases\<version>\` has lumiserver with
-  what it runs on, `services\` with the package, `lumiserverctl`, the console and a `manifest.json` with the SHA-256 of
-  every file; `current.txt` names the release, `config\server.json` is the project's. The version is that of
-  `versionInfo`. `package.files` go into `services\`, `package.exclude` and `package.loads` work as for a program, `sign`
-  signs the files before the manifest is written. There is no installer. On the server:
-  `releases\<version>\lumiserver.exe supervise config\server.json --installation .`; a release whose files are not
-  those of its manifest does not start. For another version copy its folder into `releases\` and
-  `lumiserverctl release use <version>` (or History in the console): it is compared with its manifest and checked with
-  the configuration by its own lumiserver, and takes over from the one that runs without a request lost. When it does
-  not come up the one of before has never stopped. `release list` shows them, `rollback` takes the last change back. Changing a service there makes a release of
-  its own, `1.2.0+1`; releases nobody needs any more are deleted by hand. The supervisor and the console stay those of
-  the release they were started from until they are started again. The `config\server.json` on the server is its own: leave it there.
-- A supervised server is not stopped for another configuration, another release or a restart: a second process starts
-  beside the first, gets the connections once it is ready, and the first answers what it was asked, for
-  `limits.drainSeconds` at the most. Both run for that time: each has its own database connections (`maxPool`), and what
-  a service keeps in memory or does by itself is there twice. A server on a plain `--services` folder is still stopped
-  when its packages change, since it has their files open.
-- Tools > Service Routes lists the routes; a double click goes to where one is registered, and Open in API Client makes a
-  request of each.
+`lumi client openapi.json` needs no server: from an OpenAPI 3.1 document it writes the unit that calls the service. A
+file (`application/octet-stream`) is a `TBytes`, as the body that is sent and as the answer.
 
 | Case | Diagnostic |
 |---|---|
@@ -1164,7 +1135,7 @@ A project whose `.lumiproj` names a server's configuration, `"server": "config/s
 | `lumi check`: a route is gone, a type is another, a field or a role is needed now, a limit is narrower (an error) | `LUMI0081` |
 | `lumi client`: the document has something no Pascal type is made for (an error) | `LUMI0082` |
 | `lumi run`: the server's configuration is not there, or the server ended with an error | `LUMI0083` |
-| The server is not in this platform: it is the lumiServer repository, added with `lumi lib add` | `LUMI0084` |
+| The server is not in this platform | `LUMI0084` |
 | `lumi lib`, `lumi lib add`: two packages have the same place in memory (`imageBase`); the message has a free one | `LUMI0085` |
 | `lumi lib add`, or `lumi lib` after it: the folder's packages or programs do not build | `LUMI0086` |
 
@@ -1484,7 +1455,7 @@ them, which you publish on GitHub.
 
 - The file is yours to change: it is not written again without `--force`. New
   projects are added by hand, or by writing it again.
-- A service project is left out (LUMI0091): lumiServer is not on the runner.
+- A service project is left out (LUMI0091): its server is not on the runner.
 - A project with a `"sign"` section is built but not packaged (LUMI0092): its
   certificate is not on the runner. Package it on your PC.
 

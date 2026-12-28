@@ -7247,11 +7247,11 @@ begin
   for var Found in CiProjectsIn(Folder, Repository) do
   begin
     var ProjectFolder := IncludeTrailingPathDelimiter(Repository) + Found.Folder.Replace('/', '\');
-    { lumiServer is not in the release a runner installs }
+    { the server is not in the release a runner installs }
     if Found.Kind = cpService then
     begin
       AddDiag(ProjectFileFor(ProjectFolder), 0, 0, 'warning', 'LUMI0091',
-        'a service is left out: it needs lumiServer, which the runner does not have');
+        'a service is left out: its server is not on the runner');
       Continue;
     end;
     if Found.Signs and (Found.Kind = cpProgram) then
@@ -9894,8 +9894,8 @@ begin
 
     if IsServiceProject and not FileExists(RuntimeDir + 'lumiserver.exe') then
     begin
-      AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0084', 'a service needs lumiServer, a product of its own, ' +
-        'which is not in this platform: lumi lib add <the folder of lumiServer>');
+      AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0084', 'a service needs its server (lumiserver.exe), ' +
+        'which is not in this platform');
       Report(Command, False);
       Halt(1);
     end;

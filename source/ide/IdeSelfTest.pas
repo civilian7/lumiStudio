@@ -9664,7 +9664,7 @@ begin
 end;
 
 { a service project from its template: the routes, where they are registered, the API client's requests, and Run: lumiserver
-  under the debugger, stopped in the service by a request (needs lumiServer, whose template it is: lumi lib add) }
+  under the debugger, stopped in the service by a request (only where the server was added: lumi lib add) }
 procedure TestServiceProject;
 begin
   if not FileExists(ExtractFilePath(ParamStr(0)) + 'lumiserver.exe') then

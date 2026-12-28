@@ -352,7 +352,7 @@ begin
 
   if (AProject.Kind = cpService) and not FOptions.HasServer then
   begin
-    Say('  left out ' + AProject.Folder + ': a service needs lumiServer, which is not in this platform');
+    Say('  left out ' + AProject.Folder + ': the server a service needs is not in this platform');
     Exit;
   end;
   if not RunStep(AProject, 'build', []) then
