@@ -58,6 +58,7 @@ PACKAGES = [
                       ('Vcl.RangeControls', 'TScrollBar', 'ScrollBar'), ('Vcl.CheckControls', 'TGroupBox', 'GroupBox'),
                       ('Vcl.RadioGroup', 'TRadioGroup', 'RadioGroup'), ('Vcl.CheckGroup', 'TCheckGroup', 'CheckGroup')]),
         ('Additional', [('Vcl.Buttons', 'TSpeedButton', 'SpeedButton'), ('Vcl.Mask', 'TMaskEdit', 'MaskEdit'),
+                        ('Vcl.IPEdit', 'TIPEdit', 'IPEdit'),
                         ('Vcl.Shape', 'TShape', 'Shape'), ('Vcl.Bevel', 'TBevel', 'Bevel'),
                         ('Vcl.ScrollBox', 'TScrollBox', 'ScrollBox'), ('Vcl.Splitter', 'TSplitter', 'Splitter'),
                         ('Vcl.FlowPanel', 'TFlowPanel', 'FlowPanel'), ('Vcl.GridPanel', 'TGridPanel', 'GridPanel'),
@@ -198,7 +199,7 @@ PACKAGES = [
 # in the table's order
 DELPHI_ORDER = '''TMenuBar TPopupMenu TLabel TEdit TMemo TButton TCheckBox TRadioButton TListBox TComboBox TScrollBar TGroupBox
 TRadioGroup TCheckGroup TPanel TActionList
-TSpeedButton TMaskEdit TImage TShape TBevel TScrollBox TSplitter TFlowPanel TGridPanel TFieldPanel TFieldBox TFieldHeading
+TSpeedButton TMaskEdit TIPEdit TImage TShape TBevel TScrollBox TSplitter TFlowPanel TGridPanel TFieldPanel TFieldBox TFieldHeading
 TValueListEditor TLinkLabel
 TSpinEdit TPaintBox TGrid
 TTabControl TPageControl TSlider TProgressBar TUpDown TDateTimePicker TMonthCalendar TTreeView TListView TStatusBar
@@ -285,6 +286,8 @@ DESCRIPTIONS = {
     'TWizard': ('정해진 순서대로 단계를 넘기며 입력을 받습니다. 단계마다 페이지가 하나입니다.',
                 'Takes input step by step in a set order, a page for each step.'),
     'TSpinEdit': ('위아래 단추로 숫자를 바꾸는 입력 칸입니다.', 'A number box with up and down buttons.'),
+    'TIPEdit': ('IPv4 주소를 네 칸으로 나누어 받는 입력 칸입니다. 한 칸에 0부터 255까지 들어갑니다.',
+                'A box for an IPv4 address in four parts, each from 0 to 255.'),
     'TNumberEdit': ('정수, 실수, 통화를 받는 숫자 입력 칸입니다. 천 단위 구분 기호, 계산기, 범위 검사를 갖추고 있습니다.', 'A number box for whole numbers, reals and currency, with thousands separators, a calculator and range checks.'),
     'TPaintBox': ('OnPaint 에서 직접 그리는 영역입니다.', 'An area its OnPaint draws.'),
     'TTabControl': ('탭 줄과 내용 영역 하나입니다.', 'A row of tabs over one content area.'),
@@ -505,7 +508,10 @@ HIDDEN = {
     'vclctrls': [('Vcl.ToolButton', 'TToolButton',
                   ['OnDblClick', 'OnMouseDown', 'OnMouseUp', 'OnMouseMove', 'OnMouseEnter', 'OnMouseLeave',
                    'OnMouseWheel', 'OnKeyDown', 'OnKeyUp', 'OnKeyPress', 'OnEnter', 'OnExit', 'OnResize',
-                   'OnContextPopup', 'OnDragDrop', 'OnDragOver', 'OnEndDrag', 'OnStartDrag'])],
+                   'OnContextPopup', 'OnDragDrop', 'OnDragOver', 'OnEndDrag', 'OnStartDrag']),
+                 # an address has a form of its own: these have nothing to do in it
+                 ('Vcl.IPEdit', 'TIPEdit',
+                  ['CharCase', 'MaxLength', 'MinLength', 'NumbersOnly', 'PasswordChar', 'TrimMode'])],
 }
 
 # a package's property editors (Delphi's RegisterPropertyEditor), for string properties by class and name:

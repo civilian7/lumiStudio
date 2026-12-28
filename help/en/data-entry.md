@@ -54,6 +54,32 @@ There are several boxes for numbers. Use `TNumberEdit` on a new screen.
 | `TCalcEdit` | The older box with a calculator; the compiler suggests `TNumberEdit`. It is never empty and has no commas while you type. The value is a `Double`. |
 | `TEdit` with `NumbersOnly` | A number nobody calculates with, such as a postcode or a telephone number. It is text. A pasted `010-1234-5678` loses its separators; what would become another number, such as `1234.50` or `-5`, is refused and the reason shown. |
 
+## Boxes for IP addresses
+
+`TIPEdit` takes an IPv4 address in four parts. It is on the palette's **Additional** page.
+
+**Typing.** A dot or a space goes on to the next part and selects it. Three digits, or a number that cannot grow such as `26`, go on by themselves; a dot typed out of habit after that does not skip another part. The arrows, Backspace and Delete cross from one part to the next. Home, End, Ctrl+Left and Ctrl+Right go to either end of the address, and Tab to the next control. Digits go in with a Korean input method switched on too.
+
+**Numbers above 255.** They are not turned into 255. The number stays as typed and is shown as an error at once, and Tab and Enter do not leave until it is corrected.
+
+**Half an address.** You may leave the box, but it is shown as an error, `ValidateInput` returns False and the form's default button is held back. `Text` keeps the dots, as in `192.168..`, so nothing reads it as an address. With all four parts empty, `Text` is an empty string.
+
+**Leading zeros.** `010` becomes `10`, because some programs read a number that starts with 0 as octal.
+
+**Pasting and copying.** A whole address such as `192.168.0.1` replaces all four parts; white space around it is ignored. A number of up to three digits goes into the current part only. What is no address, such as one with a port or `/24`, is refused and the reason shown. Copy and Cut take the whole address unless you have selected a part of it yourself.
+
+```pascal
+if IPEdit1.IsEmpty then                    // all four parts are empty; 0.0.0.0 is not
+  UseDefault
+else if IPEdit1.TryGetAddress(Address) then  // a Cardinal: 192.168.0.1 is $C0A80001
+  Connect(TIpAddress.FromUInt32(Address));   // Net.IpUtils
+
+IPEdit1.Text := '10.0.0.1';
+IPEdit1.Octets[3] := 20;                   // 10.0.0.20
+```
+
+`Address` is the same value, but reading it raises `EConvertError` while the address is not complete. So does setting `Text` to something that is no address, and the old value stays. IPv6 addresses are not taken.
+
 ## Filling a combo box and a list box from JSON
 
 `LoadFromJson` puts in a list of codes a server gave. `TComboBox`, `TListBox` and their data-aware versions follow the same rules.

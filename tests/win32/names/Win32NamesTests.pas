@@ -7,6 +7,7 @@ uses
   Winapi.CommonTypes,
   Winapi.Security.Credentials,
   Winapi.UI.Notifications,
+  Winapi.UrlMon,
   Winapi.WinRT,
   System.SysUtils,
   System.Variants,
@@ -76,6 +77,7 @@ type
     procedure PlainNamesAreWide;
     procedure Result_PartsAreDelphis;
     procedure Enumerations_HaveWindowsSize;
+    procedure UrlMon_IsDelphis;
     { _OVERLAPPED, tagVARIANT and SIZE were not there: their sizes are dcc64's (2026-12-28) }
     procedure Tags_OfTheOtherUnits;
     procedure SmallNames;
@@ -625,6 +627,20 @@ begin
   Chk.AreEqual(Integer(SHARD_PATHW), Integer(SHARD_PATH), 'SHARD_PATH');
   var Pick: FONTENUMPROC := nil;
   Chk.IsTrue(not Assigned(Pick), 'FONTENUMPROC');
+end;
+
+procedure TWin32NamesTests.UrlMon_IsDelphis;
+begin
+  var Download: function(Caller: IUnknown; URL, FileName: PChar; Reserved: DWORD; StatusCB: IBindStatusCallback): HResult; stdcall
+    := URLDownloadToFile;
+  Chk.IsTrue(Assigned(Download));
+  { this program as a file: address }
+  var Copied := ChangeFileExt(ParamStr(0), '.copy');
+  Chk.AreEqual(S_OK, URLDownloadToFile(nil, PChar('file:///' + StringReplace(ParamStr(0), '\', '/', [rfReplaceAll])), PChar(Copied), 0, nil));
+  Chk.IsTrue(FileExists(Copied));
+  SysUtils.DeleteFile(Copied);
+  Chk.AreEqual(5, BINDSTATUS_DOWNLOADINGDATA);
+  Chk.AreEqual(Integer($800C0008), INET_E_DOWNLOAD_FAILURE);
 end;
 
 procedure TWin32NamesTests.Enumerations_HaveWindowsSize;

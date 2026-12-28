@@ -63,6 +63,7 @@ type
     procedure Combo_TextSetByCodeIsNoChange;
     procedure Spin_ValueIsOneChange;
     procedure AutoSelect_IsForTheKeyboard;
+    procedure DoubleClick_SelectsTheWord;
     procedure OwnColors_AreDrawn;
   end;
 
@@ -503,6 +504,26 @@ begin
   FEdit.AutoSelect := False;
   FEdit.SetFocus;
   Chk.AreEqual(0, FEdit.SelLength);
+end;
+
+procedure TEditsTests.DoubleClick_SelectsTheWord;
+begin
+  FHost.Show;
+  FEdit.Text := 'one two';
+  var At := FEdit.ClientToScreen(Point(12, 12));
+  Winapi.Windows.ScreenToClient(FHost.Handle, At);
+  var Place := MakeLParam(At.X, At.Y);
+  SendMessage(FHost.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Place);
+  SendMessage(FHost.Handle, WM_LBUTTONUP, 0, Place);
+  SendMessage(FHost.Handle, WM_LBUTTONDBLCLK, MK_LBUTTON, Place);
+  SendMessage(FHost.Handle, WM_LBUTTONUP, 0, Place);
+  Chk.AreEqual('one', FEdit.SelText);
+
+  { a password does not show where its words end }
+  FEdit.PasswordChar := '*';
+  FEdit.SelLength := 0;
+  SendMessage(FHost.Handle, WM_LBUTTONDBLCLK, MK_LBUTTON, Place);
+  Chk.AreEqual(7, FEdit.SelLength);
 end;
 
 procedure TEditsTests.OwnColors_AreDrawn;

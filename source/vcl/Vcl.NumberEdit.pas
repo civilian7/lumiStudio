@@ -317,6 +317,7 @@ type
     procedure PasteText(const AText: string); override;
     procedure PaintOverlay(AD2D: TD2DCanvas); override;
     function  RightReservedWidth: Integer; override;
+    procedure SelectWordAt(APos: Integer); override;
     procedure SetMessageText(const AValue: string); override;
     function  ShownText: string; override;
     procedure TextAssigned; override;
@@ -2498,6 +2499,12 @@ begin
   FinishInput;
 
   inherited;
+end;
+
+procedure TCustomNumberEdit.SelectWordAt(APos: Integer);
+begin
+  { 쉼표와 소수점이 있어도 수 하나다 }
+  SelectAll;
 end;
 
 procedure TCustomNumberEdit.SetMessageText(const AValue: string);

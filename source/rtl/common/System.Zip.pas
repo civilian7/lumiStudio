@@ -63,6 +63,11 @@ type
   ///   <c>zmReadWrite</c> adds entries to an existing one (the new entries take the place of its central directory,
   ///   which <c>Close</c> writes again). The archive is complete only after <c>Close</c> (or <c>Free</c>).
   /// </remarks>
+  /// <summary>How far an entry has come: Position is the uncompressed bytes done, of Header.UncompressedSize. FileName is
+  /// the entry's name; while it is extracted, the file being written. An exception raised here stops the work: an archive
+  /// being written keeps the entries it had, a file being extracted is not made.</summary>
+  TZipProgressEvent = procedure(Sender: TObject; FileName: string; Header: TZipHeader; Position: Int64) of object;
+
   TZipFile = class
   strict private
     FMode: TZipMode;
@@ -73,6 +78,7 @@ type
     FCount: Integer;
     FComment: RawByteString;
     FUTF8Support: Boolean;
+    FOnProgress: TZipProgressEvent;
 
     function GetFileCount: Integer;
     function GetFileName(AIndex: Integer): string;
@@ -90,7 +96,9 @@ type
     procedure ReadCentralDirectory;
     procedure WriteCentralDirectory;
     procedure AddEntry(const AHeader: TZipHeader);
-    function ReadData(AIndex: Integer): TBytes;
+    procedure Progress(const AName: string; const AHeader: TZipHeader; APosition: Int64);
+    function ReadData(AIndex: Integer; const AShownName: string = ''): TBytes;
+    function TargetOf(AIndex: Integer; const APath: string; ACreateSubdirs: Boolean): string;
   public
     constructor Create;
     destructor Destroy; override;
@@ -100,10 +108,10 @@ type
     /// <summary>Whether the stream holds a ZIP archive this unit can read; its position is kept.</summary>
     class function IsValid(AStream: TStream): Boolean; overload; static;
     /// <summary>Extracts every entry of an archive under a folder.</summary>
-    class procedure ExtractZipFile(const AZipFileName, APath: string); static;
+    class procedure ExtractZipFile(const AZipFileName, APath: string; AProgress: TZipProgressEvent = nil); static;
     /// <summary>Makes an archive of the files under a folder (the folder's subfolders as paths).</summary>
     class procedure ZipDirectoryContents(const AZipFileName, APath: string;
-      ACompression: TZipCompression = zcDeflate); static;
+      ACompression: TZipCompression = zcDeflate; AProgress: TZipProgressEvent = nil); static;
 
     /// <summary>Opens an archive file. zmWrite creates (or empties) it.</summary>
     procedure Open(const AZipFileName: string; AOpenMode: TZipMode); overload;
@@ -150,6 +158,8 @@ type
     property FileInfos: TArray<TZipHeader> read GetFileInfos;
     /// <summary>The archive's comment.</summary>
     property Comment: string read GetComment write SetComment;
+    /// <summary>Called while an entry is added, read or extracted, and once when it is done.</summary>
+    property OnProgress: TZipProgressEvent read FOnProgress write FOnProgress;
     /// <summary>Names without flag bit 11 are read as UTF-8 too (default True); off: as code page 437.</summary>
     property UTF8Support: Boolean read FUTF8Support write FUTF8Support;
   end;
@@ -271,7 +281,14 @@ begin
   Result := StringReplace(AName, '\', '/', [rfReplaceAll]);
 end;
 
-function DeflateBytes(const AData: TBytes): TBytes;
+const
+  { between two calls of OnProgress }
+  PROGRESS_STEP = 65536;
+
+type
+  TStepProc = reference to procedure(APosition: Int64);
+
+function DeflateBytes(const AData: TBytes; const AStep: TStepProc): TBytes;
 begin
   Result := nil;
   var LStream: z_stream;
@@ -284,9 +301,25 @@ begin
   try
     SetLength(Result, deflateBound(LStream, Length(AData)) + 16);
     LStream.next_in := PByte(Pointer(AData));
-    LStream.avail_in := Length(AData);
     LStream.next_out := PByte(Pointer(Result));
     LStream.avail_out := Length(Result);
+    var LDone: Int64 := 0;
+    if Assigned(AStep) then
+    begin
+      while Length(AData) - LDone > PROGRESS_STEP do
+      begin
+        LStream.avail_in := PROGRESS_STEP;
+        if (System.ZLib.deflate(LStream, Z_NO_FLUSH) <> Z_OK) or (LStream.avail_in <> 0) then
+        begin
+          raise EZipException.Create('deflate');
+        end;
+
+        Inc(LDone, PROGRESS_STEP);
+        AStep(LDone);
+      end;
+    end;
+
+    LStream.avail_in := Length(AData) - LDone;
     if System.ZLib.deflate(LStream, Z_FINISH) <> Z_STREAM_END then
     begin
       raise EZipException.Create('deflate');
@@ -298,7 +331,7 @@ begin
   end;
 end;
 
-function InflateBytes(const AData: TBytes; ASize: Cardinal; out AResult: TBytes): Boolean;
+function InflateBytes(const AData: TBytes; ASize: Cardinal; const AStep: TStepProc; out AResult: TBytes): Boolean;
 begin
   AResult := nil;
   SetLength(AResult, ASize);
@@ -318,7 +351,21 @@ begin
     LStream.next_in := PByte(Pointer(AData));
     LStream.avail_in := Length(AData);
     LStream.next_out := PByte(Pointer(AResult));
-    LStream.avail_out := ASize;
+    if Assigned(AStep) then
+    begin
+      while ASize - LStream.total_out > PROGRESS_STEP do
+      begin
+        LStream.avail_out := PROGRESS_STEP;
+        if (System.ZLib.inflate(LStream, Z_NO_FLUSH) <> Z_OK) or (LStream.avail_out <> 0) then
+        begin
+          Exit(False);
+        end;
+
+        AStep(LStream.total_out);
+      end;
+    end;
+
+    LStream.avail_out := ASize - LStream.total_out;
     var LCode := System.ZLib.inflate(LStream, Z_FINISH);
     Result := ((LCode = Z_STREAM_END) or (LCode = Z_BUF_ERROR) or (LCode = Z_OK)) and (LStream.total_out = ASize);
   finally
@@ -389,10 +436,11 @@ begin
   end;
 end;
 
-class procedure TZipFile.ExtractZipFile(const AZipFileName, APath: string);
+class procedure TZipFile.ExtractZipFile(const AZipFileName, APath: string; AProgress: TZipProgressEvent);
 begin
   var LZip := TZipFile.Create;
   try
+    LZip.OnProgress := AProgress;
     LZip.Open(AZipFileName, zmRead);
     LZip.ExtractAll(APath);
   finally
@@ -400,11 +448,13 @@ begin
   end;
 end;
 
-class procedure TZipFile.ZipDirectoryContents(const AZipFileName, APath: string; ACompression: TZipCompression);
+class procedure TZipFile.ZipDirectoryContents(const AZipFileName, APath: string; ACompression: TZipCompression;
+  AProgress: TZipProgressEvent);
 begin
   var LRoot := IncludeTrailingPathDelimiter(ExpandFileName(APath));
   var LZip := TZipFile.Create;
   try
+    LZip.OnProgress := AProgress;
     LZip.Open(AZipFileName, zmWrite);
     var LPending := TStringList.Create;
     try
@@ -848,10 +898,24 @@ begin
     raise EZipException.CreateFmt(SZipNotSupported, [AArchiveFileName, Ord(ACompression)]);
   end;
 
+  var LUtf8: Boolean;
+  var LHeader := Default(TZipHeader);
+  LHeader.FileName := EncodeName(AArchiveFileName, LUtf8);
+  LHeader.CompressionMethod := Ord(ACompression);
+  LHeader.UncompressedSize := Length(AData);
+  var LStep: TStepProc := nil;
+  if Assigned(FOnProgress) then
+  begin
+    LStep := procedure(APosition: Int64)
+      begin
+        Progress(AArchiveFileName, LHeader, APosition);
+      end;
+  end;
+
   var LData: TBytes;
   if ACompression = zcDeflate then
   begin
-    LData := DeflateBytes(AData);
+    LData := DeflateBytes(AData, LStep);
   end
   else
   begin
@@ -864,8 +928,6 @@ begin
     raise EZipException.CreateFmt(SZipTooLarge, [AArchiveFileName]);
   end;
 
-  var LUtf8: Boolean;
-  var LHeader: TZipHeader;
   LHeader.MadeByVersion := VERSION_MADE_BY;
   if ACompression = zcDeflate then
   begin
@@ -876,18 +938,15 @@ begin
     LHeader.RequiredVersion := VERSION_STORED;
   end;
 
-  LHeader.FileName := EncodeName(AArchiveFileName, LUtf8);
   LHeader.Flag := 0;
   if LUtf8 then
   begin
     LHeader.Flag := FLAG_UTF8;
   end;
 
-  LHeader.CompressionMethod := Ord(ACompression);
   LHeader.ModifiedDateTime := DosDateTime(Now);
   LHeader.CRC32 := Crc32Of(AData);
   LHeader.CompressedSize := Length(LData);
-  LHeader.UncompressedSize := Length(AData);
   LHeader.FileNameLength := Length(LHeader.FileName);
   LHeader.ExtraFieldLength := 0;
   LHeader.FileCommentLength := 0;
@@ -897,6 +956,9 @@ begin
   LHeader.LocalHeaderOffset := UInt32(LOffset);
   LHeader.ExtraField := nil;
   LHeader.FileComment := '';
+
+  { before anything is written: a handler that stops the work leaves the archive as it was }
+  Progress(AArchiveFileName, LHeader, LHeader.UncompressedSize);
 
   PutU32(FStream, SIG_LOCAL);
   PutU16(FStream, LHeader.RequiredVersion);
@@ -952,7 +1014,15 @@ begin
   Result := -1;
 end;
 
-function TZipFile.ReadData(AIndex: Integer): TBytes;
+procedure TZipFile.Progress(const AName: string; const AHeader: TZipHeader; APosition: Int64);
+begin
+  if Assigned(FOnProgress) then
+  begin
+    FOnProgress(Self, AName, AHeader, APosition);
+  end;
+end;
+
+function TZipFile.ReadData(AIndex: Integer; const AShownName: string): TBytes;
 begin
   CheckReading;
   CheckIndex(AIndex);
@@ -986,12 +1056,22 @@ begin
     raise EZipException.Create(SZipBroken);
   end;
 
+  var LShownName := if AShownName = '' then LName else AShownName;
+  var LStep: TStepProc := nil;
+  if Assigned(FOnProgress) then
+  begin
+    LStep := procedure(APosition: Int64)
+      begin
+        Progress(LShownName, LHeader, APosition);
+      end;
+  end;
+
   var LPacked := ReadExact(FStream, LHeader.CompressedSize);
   if LHeader.CompressionMethod = Ord(zcStored) then
   begin
     Result := LPacked;
   end
-  else if not InflateBytes(LPacked, LHeader.UncompressedSize, Result) then
+  else if not InflateBytes(LPacked, LHeader.UncompressedSize, LStep, Result) then
   begin
     raise EZipException.CreateFmt(SZipDataError, [LName]);
   end;
@@ -1000,6 +1080,8 @@ begin
   begin
     raise EZipException.CreateFmt(SZipCrcError, [LName]);
   end;
+
+  Progress(LShownName, LHeader, LHeader.UncompressedSize);
 end;
 
 procedure TZipFile.Read(AIndex: Integer; out ABytes: TBytes);
@@ -1036,9 +1118,10 @@ begin
   Read(LIndex, AStream, ALocalHeader);
 end;
 
-procedure TZipFile.Extract(AIndex: Integer; const APath: string; ACreateSubdirs: Boolean);
+function TZipFile.TargetOf(AIndex: Integer; const APath: string; ACreateSubdirs: Boolean): string;
 begin
-  var LData := ReadData(AIndex);
+  CheckReading;
+  CheckIndex(AIndex);
   var LName := StringReplace(DecodeName(FFiles[AIndex]), '/', PathDelim, [rfReplaceAll]);
   if not ACreateSubdirs then
   begin
@@ -1047,13 +1130,18 @@ begin
 
   { an entry must not leave the folder (..\ in its name) }
   var LRoot := IncludeTrailingPathDelimiter(ExpandFileName(APath));
-  var LTarget := ExpandFileName(LRoot + LName);
-  if not SameText(Copy(LTarget, 1, Length(LRoot)), LRoot) then
+  Result := ExpandFileName(LRoot + LName);
+  if not SameText(Copy(Result, 1, Length(LRoot)), LRoot) then
   begin
     raise EZipException.Create(SZipBroken);
   end;
+end;
 
-  if (LName = '') or (LName[Length(LName)] = PathDelim) then
+procedure TZipFile.Extract(AIndex: Integer; const APath: string; ACreateSubdirs: Boolean);
+begin
+  var LTarget := TargetOf(AIndex, APath, ACreateSubdirs);
+  var LData := ReadData(AIndex, LTarget);
+  if LTarget[Length(LTarget)] = PathDelim then
   begin
     ForceDirectories(LTarget);
     Exit;
