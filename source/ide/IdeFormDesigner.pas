@@ -2985,7 +2985,7 @@ begin
   var Name := Shell.FreeFormName('Form');
   var UnitName := Shell.FreeName('Unit', '.pas', '.form');
   Result := Name;
-  var UnitFile := IncludeTrailingPathDelimiter(Shell.FFolder) + UnitName + '.pas';
+  var UnitFile := Shell.ProjectArea.NewFileFolder + UnitName + '.pas';
   var FormFile := ChangeFileExt(UnitFile, '.form');
   Shell.WriteSourceFile(UnitFile,
     'unit ' + UnitName + ';' + sLineBreak + sLineBreak +

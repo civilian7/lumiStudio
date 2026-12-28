@@ -25,6 +25,10 @@ type
     RecordRead, RecordOutput: string;
     RecordWarnings, RecordHints: Integer;
     BuildCancelled: Boolean;
+    { the units the program NamedOf (its name, time and folders) names with a file, as last read: the tree asks for them
+      every other second }
+    NamedOf: string;
+    NamedUnits: TArray<string>;
     { the project (its folder, no '\' at its end) Shell.LastBuildOk and LastOutput tell of }
     LastBuildFolder: string;
     { the project group (Delphi's .groupproj): a .lumigroup file listing project folders (relative to it); '' none }
@@ -72,6 +76,14 @@ type
     { the project's units, and the units that have a form file (Ctrl+F12, Shift+F12) }
     function ProjectUnits: TArray<string>;
     function ProjectForms: TArray<string>;
+    { AFolder's project's own folders of sources, full names without a last '\': the project's, its program's and the
+      "paths" below it (those outside are libraries it uses) }
+    function SourceFolders(const AFolder: string): TArray<string>;
+    { the files in them and the units the program names with a file ("X in 'below\X.pas'", their forms with them),
+      without the ones taken out of the project. Read from the disk: what another program added is in it }
+    function SourceFiles(const AFolder: string): TArray<string>;
+    { where the open project's new units go, and the files added from elsewhere: its program's folder, '\' last }
+    function NewFileFolder: string;
     { File > Save Project As: the project's files (not its build output, lib, .git) copied into AFolder, which
       is opened then; '' or why not }
     function SaveProjectAs(const AFolder: string): string;
@@ -112,8 +124,9 @@ type
     function AddProjectToGroup(const AFolder: string): Boolean;
     { a project out of the group (its files stay) }
     function RemoveProjectFromGroup(const AFolder: string): Boolean;
-    { Project > Add to Project (Shift+F11): files copied into the project's folder (a lumi project is its folder); one
-      of the folder's taken out before comes back }
+    { Project > Add to Project (Shift+F11). A file below the project's folder stays where it is: one taken out before
+      comes back, one in a folder that is not on the unit path puts it there (.lumiproj "paths"). A file from elsewhere
+      is copied into NewFileFolder }
     function AddFilesToProject(const AFiles: TArray<string>): Integer;
     { Project > Remove from Project for a file: kept on disk, listed in the project file's "exclude" - the project
       manager, the searches and Code Insight leave it out -, a unit (its form with it) out of the program's uses }
@@ -182,7 +195,7 @@ implementation
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
   System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.UnitGraph, IdeShell, IdeStrings,
-  IdeMenus, LumiProjectFile, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine;
+  IdeMenus, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine;
 {$ENDREGION}
 
 type
@@ -397,9 +410,24 @@ begin
   if Length(Kept) <> Length(Excluded) then
     WriteExcludedFiles(Shell.FFolder, Kept);
 
+  var Root := IncludeTrailingPathDelimiter(ExpandFileName(Shell.FFolder));
   for var Source in AFiles do
   begin
-    var Target := TPath.Combine(Shell.FFolder, ExtractFileName(Source));
+    if FileExists(Source) and SameText(Copy(ExpandFileName(Source), 1, Length(Root)), Root) then
+    begin
+      if IsListed(ExtractFileDir(ExpandFileName(Source)), SourceFolders(Shell.FFolder)) or
+        not SameText(ExtractFileExt(Source), '.pas') then
+        Continue;
+      var Paths := ReadProjectSetting(Shell.FFolder, 'paths');
+      var Folder := ExtractFileDir(ExtractRelativePath(Root, ExpandFileName(Source))).Replace('\', '/');
+      WriteProjectSettings(Shell.FFolder, ReadProjectSetting(Shell.FFolder, 'main'),
+        if Paths = '' then Folder else Paths + ';' + Folder, ReadProjectSetting(Shell.FFolder, 'unitScopes'));
+      Shell.Log(SRes(@SProjectFileAdded, [Source]));
+      Inc(Result);
+      Continue;
+    end;
+
+    var Target := NewFileFolder + ExtractFileName(Source);
     if not FileExists(Source) or SameText(ExpandFileName(Source), ExpandFileName(Target)) then
       Continue;
     if FileExists(Target) then
@@ -483,9 +511,22 @@ begin
     TFile.ReadAllText(Script, TEncoding.UTF8).Contains(CustomScriptName + '"');
 end;
 
+{ the nearest folder above AFileName that holds a project file; '' none }
+function ProjectFolderAbove(const AFileName: string): string;
+begin
+  Result := ExtractFileDir(ExpandFileName(AFileName));
+  while not HasProjectFile(Result) do
+  begin
+    var Above := ExtractFileDir(Result);
+    if (Above = '') or (Above = Result) then
+      Exit('');
+    Result := Above;
+  end;
+end;
+
 function TIdeProject.CanRemoveFile(const AFileName: string): Boolean;
 begin
-  Result := (AFileName <> '') and FileExists(AFileName) and HasProjectFile(ExtractFileDir(ExpandFileName(AFileName))) and
+  Result := (AFileName <> '') and FileExists(AFileName) and (ProjectFolderAbove(AFileName) <> '') and
     not IsProjectFileName(AFileName) and not SameText(AFileName, GroupFile);
 end;
 
@@ -493,7 +534,7 @@ function TIdeProject.RemoveFileFromProject(const AFileName: string): Boolean;
 begin
   Result := False;
   var FileName := ExpandFileName(AFileName);
-  var Folder := ExtractFileDir(FileName);
+  var Folder := ProjectFolderAbove(FileName);
   if not CanRemoveFile(FileName) then
     Exit;
 
@@ -2734,20 +2775,84 @@ begin
   Result := not DirectoryExists(Folder);
 end;
 
+function TIdeProject.SourceFolders(const AFolder: string): TArray<string>;
+begin
+  Result := nil;
+  if AFolder = '' then
+    Exit;
+
+  var Root := ExcludeTrailingPathDelimiter(ExpandFileName(AFolder));
+  Result := [Root];
+  var Main := ReadProjectSetting(Root, 'main');
+  var Named: TArray<string> := [ExtractFileDir(Main.Replace('/', '\'))];
+  for var Path in Named + ReadProjectSetting(Root, 'paths').Split([';'], TStringSplitOptions.ExcludeEmpty) do
+  begin
+    { $(LUMI): the platform's }
+    if (Trim(Path) = '') or Path.Contains('$(') then
+      Continue;
+    var Folder := ExcludeTrailingPathDelimiter(ExpandFileName(TPath.Combine(Root, Trim(Path).Replace('/', '\'))));
+    if SameText(Copy(Folder, 1, Length(Root) + 1), Root + '\') and DirectoryExists(Folder) and not IsListed(Folder, Result) then
+      Result := Result + [Folder];
+  end;
+end;
+
+function TIdeProject.SourceFiles(const AFolder: string): TArray<string>;
+begin
+  Result := nil;
+  var Folders := SourceFolders(AFolder);
+  if (Folders = nil) or not DirectoryExists(Folders[0]) then
+    Exit;
+
+  var Excluded := ExcludedFiles(AFolder);
+  for var Folder in Folders do
+    for var FileName in TDirectory.GetFiles(Folder) do
+      if not IsListed(FileName, Excluded) then
+        Result := Result + [FileName];
+
+  var Main := ReadProjectSetting(AFolder, 'main');
+  if Main = '' then
+    Exit;
+  Main := ExpandFileName(TPath.Combine(Folders[0], Main.Replace('/', '\')));
+  if not FileExists(Main) then
+    Exit;
+  var Stamp := Main + '|' + DateTimeToStr(TFile.GetLastWriteTime(Main)) + '|' + string.Join('|', Folders);
+  if Stamp <> NamedOf then
+  begin
+    NamedUnits := NamedUnitFiles(Main, Folders);
+    NamedOf := Stamp;
+  end;
+  for var UnitFile in NamedUnits do
+    for var FileName in [ExpandFileName(UnitFile), ChangeFileExt(ExpandFileName(UnitFile), '.form')] do
+      if SameText(Copy(FileName, 1, Length(Folders[0]) + 1), Folders[0] + '\') and FileExists(FileName) and
+        not IsListed(FileName, Excluded) and not IsListed(FileName, Result) then
+        Result := Result + [FileName];
+end;
+
+function TIdeProject.NewFileFolder: string;
+begin
+  Result := IncludeTrailingPathDelimiter(Shell.FFolder);
+  var Main := ProjectMainFile;
+  if Main = '' then
+    Exit;
+  var Folder := ExtractFilePath(ExpandFileName(Main));
+  if SameText(Copy(Folder, 1, Length(Result)), Result) and DirectoryExists(Folder) then
+    Result := Folder;
+end;
+
 function TIdeProject.ProjectUnits: TArray<string>;
 begin
   Result := nil;
-  if Shell.FFolder <> '' then
-    for var UnitFile in TDirectory.GetFiles(Shell.FFolder, '*.pas') do
-      Result := Result + [UnitFile];
+  for var FileName in SourceFiles(Shell.FFolder) do
+    if SameText(ExtractFileExt(FileName), '.pas') then
+      Result := Result + [FileName];
 end;
 
 function TIdeProject.ProjectForms: TArray<string>;
 begin
   Result := nil;
-  if Shell.FFolder <> '' then
-    for var FormFile in TDirectory.GetFiles(Shell.FFolder, '*.form') do
-      Result := Result + [FormFile];
+  for var FileName in SourceFiles(Shell.FFolder) do
+    if SameText(ExtractFileExt(FileName), '.form') then
+      Result := Result + [FileName];
 end;
 
 end.

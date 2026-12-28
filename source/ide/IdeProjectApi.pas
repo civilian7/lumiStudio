@@ -120,7 +120,8 @@ begin
       ACall.Result := Shell.ProjectArea.AddFilesToProject([Source]) > 0;
       if ACall.Result then
         EmitEvent('project.fileAdded', ['project', Shell.FFolder, 'path',
-          TPath.Combine(Shell.FFolder, ExtractFileName(Source))]);
+          if SameText(Copy(ExpandFileName(Source), 1, Length(Shell.FFolder) + 1), Shell.FFolder + '\') then ExpandFileName(Source)
+            else Shell.ProjectArea.NewFileFolder + ExtractFileName(Source)]);
     end, 'project', '', '', '', Shell);
   RegisterCommand('project.option', function: string begin Result := 'A project option'; end,
     procedure(ACall: TCommandCall)

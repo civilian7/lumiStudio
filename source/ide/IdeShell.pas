@@ -438,6 +438,9 @@ type
     FilesWatch: THandle;
     FilesWatchFolder: string;
     FilesWatchDue: UInt64;
+    { the project tree's: the sources it shows (ProjectSourcesNow) and when they are compared again }
+    ProjectTreeSources: string;
+    ProjectTreeDue: UInt64;
     { the Tools menu's programs (%LOCALAPPDATA%\Lumi\lumiStudio\tools.json) }
     ExternalTools: TArray<TExternalTool>;
     EditorArea, EditorBar: TPanel;
@@ -1132,6 +1135,11 @@ type
     procedure RefreshFileExplorerKeeping;
     { from the status timer: the watch on the project folder, a change - the file explorer again }
     procedure WatchProjectFiles;
+    { the open project's sources on the disk, one text; it changes when a tool outside adds a unit, takes one away or
+      writes the project file's paths }
+    function ProjectSourcesNow: string;
+    { the project tree filled again, its nodes open and chosen as they were }
+    procedure RefreshProjectTreeKeeping;
     { a dock panel shown wherever it is (closed or hidden: back), and in front }
     procedure ShowDockPanel(const AId: string);
     procedure ShowHost(AHost: TDockHost);
@@ -6589,7 +6597,65 @@ begin
   begin
     FilesWatchDue := 0;
     RefreshFileExplorerKeeping;
+    ProjectTreeDue := 0;
   end;
+  { a project file written in place makes no signal: looked at every other second }
+  if GetTickCount64 >= ProjectTreeDue then
+  begin
+    ProjectTreeDue := GetTickCount64 + 2000;
+    if ProjectSourcesNow <> ProjectTreeSources then
+      RefreshProjectTreeKeeping;
+  end;
+end;
+
+function TIdeShell.ProjectSourcesNow: string;
+begin
+  Result := string.Join('|', ProjectArea.SourceFiles(FFolder));
+end;
+
+{ a node's place: the texts from the root to it }
+function NodePlace(ANode: TTreeNode): string;
+begin
+  Result := '';
+  while Assigned(ANode) do
+  begin
+    Result := '|' + ANode.Text + Result;
+    ANode := ANode.Parent;
+  end;
+end;
+
+procedure TIdeShell.RefreshProjectTreeKeeping;
+begin
+  { open or closed, by the node's place: a new node keeps what it is made with }
+  var Places := autofree TDictionary<string, Boolean>.Create;
+  var Chosen := NodePlace(Tree.SelectedNode);
+  var Visit: TProc<TTreeNodes, Boolean> := nil;
+  var Found: TTreeNode := nil;
+  Visit := procedure(ANodes: TTreeNodes; AIsRestoring: Boolean)
+    begin
+      for var Index := 0 to ANodes.Count - 1 do
+      begin
+        var Node := ANodes[Index];
+        if Node.Children.Count > 0 then
+        begin
+          var IsOpen: Boolean;
+          if not AIsRestoring then
+            Places.AddOrSetValue(NodePlace(Node), Node.Expanded)
+          else if Places.TryGetValue(NodePlace(Node), IsOpen) then
+            Node.Expanded := IsOpen;
+          Visit(Node.Children, AIsRestoring);
+        end;
+        if AIsRestoring and (Chosen <> '') and (NodePlace(Node) = Chosen) then
+          Found := Node;
+      end;
+    end;
+  Visit(Tree.RootNodes, False);
+  FillProjectTree;
+  Visit(Tree.RootNodes, True);
+  Visit := nil;
+  if Assigned(Found) then
+    Tree.SelectNode(Found);
+  Tree.Invalidate;
 end;
 
 procedure TIdeShell.FilesPin(const AFolder: string);
@@ -7267,21 +7333,31 @@ procedure TIdeShell.FillProjectTree;
   begin
     if not DirectoryExists(AFolder) then
       Exit;
-    var Programs, Units, Forms, Others: TArray<string>;
     { the program (.lumiproj "main", a .fpr or a .pas) is the project itself: Project > View Source }
     var MainName := ProjectArea.ReadProjectSetting(AFolder, 'main');
     { the files taken out of the project (Remove from Project): kept on disk, not listed }
     var Excluded := ProjectArea.ExcludedFiles(AFolder);
-    for var FileName in TDirectory.GetFiles(AFolder) do
+    var Root := IncludeTrailingPathDelimiter(ExpandFileName(AFolder));
+    { a folder of the sources below the project's (src\engine): its node under those of the folders above it }
+    var FolderNodes := autofree TDictionary<string, TTreeNode>.Create;
+    var NodeOf: TFunc<string, TTreeNode> := nil;
+    NodeOf := function(AFileFolder: string): TTreeNode
+      begin
+        if Length(AFileFolder) < Length(Root) then
+          Exit(ANode);
+        if FolderNodes.TryGetValue(LowerCase(AFileFolder), Result) then
+          Exit;
+        Result := NodeOf(ExtractFileDir(AFileFolder)).AddChild(ExtractFileName(AFileFolder));
+        Result.IconName := 'folder';
+        FolderNodes.Add(LowerCase(AFileFolder), Result);
+      end;
+    var Units, Forms, Others: TArray<string>;
+    for var FileName in ProjectArea.SourceFiles(AFolder) do
     begin
       if (MainName <> '') and SameText(ExtractFileName(FileName), ExtractFileName(MainName)) then
         Continue;
-      if IsListed(ExpandFileName(FileName), Excluded) then
-        Continue;
       var Extension := LowerCase(ExtractFileExt(FileName));
-      if (Extension = '.fpr') or (Extension = '.dpr') or (Extension = '.fpk') or (Extension = '.dpk') then
-        Programs := Programs + [FileName]
-      else if Extension = '.pas' then
+      if Extension = '.pas' then
         Units := Units + [FileName]
       else if Extension = '.form' then
         Forms := Forms + [FileName]
@@ -7295,11 +7371,13 @@ procedure TIdeShell.FillProjectTree;
         Result.Hint := AFileName;
         Result.IconName := ProjectFileIcon(AFileName);
       end;
-    { the program is the project itself: Project > View Source (Delphi's) }
+    { the folders first, in their order }
+    for var FileName in Units + Forms + Others do
+      NodeOf(ExtractFileDir(FileName));
     var Paired: TArray<string> := nil;
     for var FileName in Units do
     begin
-      var UnitNode := Add(ANode, FileName);
+      var UnitNode := Add(NodeOf(ExtractFileDir(FileName)), FileName);
       var FormFile := ChangeFileExt(FileName, '.form');
       if FileExists(FormFile) then
       begin
@@ -7312,9 +7390,10 @@ procedure TIdeShell.FillProjectTree;
     end;
     for var FileName in Forms do
       if not IsListed(FileName, Paired) then
-        Add(ANode, FileName);
+        Add(NodeOf(ExtractFileDir(FileName)), FileName);
     for var FileName in Others do
-      Add(ANode, FileName);
+      Add(NodeOf(ExtractFileDir(FileName)), FileName);
+    NodeOf := nil;
 
     { the project's documents (LumiDocs: .lumiproj "docs", else its *.md and docs\), under their folders }
     var Documents := ProjectDocuments(AFolder, ProjectArea.ReadProjectSetting(AFolder, 'docs').Split([';'], TStringSplitOptions.ExcludeEmpty));
@@ -7324,7 +7403,6 @@ procedure TIdeShell.FillProjectTree;
     DocNode.IconName := 'project-documents';
     DocNode.Tag := ProjectNodeDocFolder + Length(DocFolders);
     DocFolders := DocFolders + [ExcludeTrailingPathDelimiter(AFolder)];
-    var Root := IncludeTrailingPathDelimiter(ExpandFileName(AFolder));
     for var Document in Documents do
     begin
       if IsListed(ExpandFileName(Document), Excluded) then
@@ -7392,6 +7470,7 @@ procedure TIdeShell.FillProjectTree;
 begin
   Tree.RootNodes.Clear;
   DocFolders := nil;
+  ProjectTreeSources := ProjectSourcesNow;
   if ProjectArea.GroupFile = '' then
   begin
     if FFolder = '' then
@@ -12792,7 +12871,7 @@ begin
   if SameText(OldUnitName, OldName) then
     UnitText := UnitText.Replace('''' + NewName + '.form''', '''' + NewUnitName + '.form''').Replace('unit ' + NewName + ';',
       'unit ' + NewUnitName + ';');
-  var Folder := IncludeTrailingPathDelimiter(FFolder);
+  var Folder := ProjectArea.NewFileFolder;
   TFile.WriteAllText(Folder + NewUnitName + '.pas', UnitText, TEncoding.UTF8);
   TFile.WriteAllText(Folder + NewUnitName + '.form', FormText, TEncoding.UTF8);
   AddToProgram(NewUnitName);
@@ -14139,7 +14218,7 @@ end;
 { Unit1.pas, Unit2.pas, ...: the first name free in the project folder }
 function TIdeShell.FreeName(const APrefix, AExtension, APairedExtension: string): string;
 begin
-  var Folder := IncludeTrailingPathDelimiter(FFolder);
+  var Folder := ProjectArea.NewFileFolder;
   var Number := 0;
   repeat
     Inc(Number);
@@ -14150,7 +14229,7 @@ end;
 
 function TIdeShell.FreeFormName(const APrefix: string): string;
 begin
-  var Folder := IncludeTrailingPathDelimiter(FFolder);
+  var Folder := ProjectArea.NewFileFolder;
   { the names the folder's form files give their forms ("form Form1: TForm1 {") }
   var Taken := TStringList.Create;
   try
@@ -14180,7 +14259,7 @@ procedure TIdeShell.NewUnit;
 begin
   NeedFolder;
   var Name := FreeName('Unit', '.pas');
-  var Path := IncludeTrailingPathDelimiter(FFolder) + Name + '.pas';
+  var Path := ProjectArea.NewFileFolder + Name + '.pas';
   WriteSourceFile(Path, 'unit ' + Name + ';' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak +
     'implementation' + sLineBreak + sLineBreak + 'end.' + sLineBreak);
   OpenFolder(FFolder);
@@ -14375,7 +14454,7 @@ begin
   NeedFolder;
   var Name := FreeFormName('DataModule');
   var UnitName := FreeName('Unit', '.pas', '.form');
-  var Folder := IncludeTrailingPathDelimiter(FFolder);
+  var Folder := ProjectArea.NewFileFolder;
   WriteSourceFile(Folder + UnitName + '.pas',
     'unit ' + UnitName + ';' + sLineBreak + sLineBreak +
     'interface' + sLineBreak + sLineBreak +
@@ -14401,7 +14480,7 @@ begin
   NeedFolder;
   var Name := FreeFormName('Frame');
   var UnitName := FreeName('Unit', '.pas', '.form');
-  var Folder := IncludeTrailingPathDelimiter(FFolder);
+  var Folder := ProjectArea.NewFileFolder;
   WriteSourceFile(Folder + UnitName + '.pas',
     'unit ' + UnitName + ';' + sLineBreak + sLineBreak +
     'interface' + sLineBreak + sLineBreak +

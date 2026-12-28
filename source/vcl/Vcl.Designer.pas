@@ -248,6 +248,8 @@ type
     procedure PaintOverlay(AForm: TWinControl; ACanvas: TCanvas); override;
     { Delphi's design grid: dots on the form and in its containers }
     procedure PaintBackground(AControl: TControl; ACanvas: TCanvas); override;
+    { a dotted frame }
+    procedure PaintBlank(AControl: TControl; ACanvas: TCanvas); override;
     procedure Modified; override;
     function GetRoot: TComponent; override;
     function IsInheritedComponent(AComponent: TComponent): Boolean; override;
@@ -2553,6 +2555,29 @@ begin
   while Step < 8 do
     Step := Step + FGrid;
   ACanvas.FillDots(0, 0, AControl.Width, AControl.Height, Round(Step), GridColor);
+end;
+
+procedure TFormDesigner.PaintBlank(AControl: TControl; ACanvas: TCanvas);
+begin
+  const Dash = 3;
+  var Right := AControl.Width - 1;
+  var Bottom := AControl.Height - 1;
+  var X: Single := 0;
+  while X <= Right do
+  begin
+    var Length := Min(Dash, AControl.Width - X);
+    ACanvas.FillRect(X, 0, Length, 1, MultiColor);
+    ACanvas.FillRect(X, Bottom, Length, 1, MultiColor);
+    X := X + 2 * Dash;
+  end;
+  var Y: Single := 0;
+  while Y <= Bottom do
+  begin
+    var Length := Min(Dash, AControl.Height - Y);
+    ACanvas.FillRect(0, Y, 1, Length, MultiColor);
+    ACanvas.FillRect(Right, Y, 1, Length, MultiColor);
+    Y := Y + 2 * Dash;
+  end;
 end;
 
 procedure TFormDesigner.PaintOverlay(AForm: TWinControl; ACanvas: TCanvas);

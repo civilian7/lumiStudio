@@ -1081,7 +1081,7 @@ begin
     end;
     { the project's other units, from disk }
     if Shell.FFolder <> '' then
-      for var FileName in TDirectory.GetFiles(Shell.FFolder, '*.pas') do
+      for var FileName in Shell.ProjectArea.ProjectUnits do
         if Seen.IndexOf(FileName) < 0 then
           Result := Result + [Outlines.Outline(FileName, TFile.ReadAllText(FileName, TEncoding.UTF8))];
     { the units this one uses, open or not (the platform's own among them): the names the colours and tips know do
@@ -1834,7 +1834,7 @@ function TIdeCodeInsight.DeclarationAt(AEditor: TCodeEditor; const APosition: TT
         (Outlines.Outline(Shell.Tabs.Pages[Index].Hint, TCodeEditor(Shell.Tabs.Pages[Index].Controls[0]).Text) = AOutline) then
         Exit(Shell.Tabs.Pages[Index].Hint);
     if Shell.FFolder <> '' then
-      for var FileName in TDirectory.GetFiles(Shell.FFolder, '*.pas') do
+      for var FileName in Shell.ProjectArea.ProjectUnits do
         if Outlines.Contains(FileName) and (Outlines.Outline(FileName, TFile.ReadAllText(FileName, TEncoding.UTF8)) = AOutline) then
           Exit(FileName);
     var SourceFile: string;
@@ -2857,7 +2857,7 @@ begin
   end;
   { the project's units }
   if Shell.FFolder <> '' then
-    for var UnitFile in TDirectory.GetFiles(Shell.FFolder, '*.pas') do
+    for var UnitFile in Shell.ProjectArea.ProjectUnits do
       AddItem(ChangeFileExt(ExtractFileName(UnitFile), ''), 'unit');
   { the components a form can use }
   for var ComponentClass in RegisteredFormClasses do

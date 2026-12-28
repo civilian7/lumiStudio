@@ -357,6 +357,7 @@ type
     /// <summary>측정에는 화면에 실제로 남는 글자만 쓴다('&amp;' 표식 제외).</summary>
     function  MeasureCaption: string; override;
   public
+    function  PaintsNothing: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. DoPaint 처럼 가운데에 놓인 첫 줄의 것.</summary>
     function TextBaseline: Single; override;
@@ -1890,6 +1891,11 @@ end;
 procedure TCustomLabel.UIAExpandSelf(const AExpand: Boolean);
 begin
   // 라벨은 ExpandCollapse 패턴 미지원 — 무동작.
+end;
+
+function TCustomLabel.PaintsNothing: Boolean;
+begin
+  Result := FTransparent and not FRequired and (Trim(GetLabelText) = '');
 end;
 
 function TCustomLabel.GetLabelText: string;
