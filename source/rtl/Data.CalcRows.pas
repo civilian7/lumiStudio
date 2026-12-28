@@ -25,6 +25,11 @@ type
   private
     FFilterBuffer: TRecordBuffer;
     FFilterBufferRow: Int64;
+    { LookAt: the record shown (0: none), and what the active buffer had and the state was }
+    FLookedRecNo: Integer;
+    FLookedRow: Int64;
+    FBeforeLook: TBytes;
+    FStateBeforeLook: TDataSetState;
   protected
     { ---- what the descendant tells ---- }
     { the row OnFilterRecord is being asked about; -1: none }
@@ -38,6 +43,8 @@ type
     function  InternalCalcField(AIndex: Integer): TField; virtual; abstract;
     function  EditedInternalCalc: TArray<Variant>; virtual; abstract;
     function  SameInternalCalc(AIndex: Integer; const ALeft, ARight: Variant): Boolean; virtual;
+    { the row that is record ARecNo (from 1) of what is shown; -1: there is no such record }
+    function  RowOfRecNo(ARecNo: Integer): Int64; virtual; abstract;
     { this row is to be calculated; AOnlyBlank: only when it has nothing in these fields yet }
     function  WantsInternalCalc(ARow: Int64; AOnlyBlank: Boolean): Boolean; virtual; abstract;
 
@@ -68,6 +75,13 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    { The fields, RecNo, the bookmark and UpdateStatus are those of record ARecNo (from 1) until LookBack, and State is
+      dsBrowse. The data set stays on its record, an edit goes on, and nobody is told: a grid reads the row it paints
+      so. False: there is no such record. Only for reading; not across anything that moves or closes the data set }
+    function  LookAt(ARecNo: Integer): Boolean;
+    procedure LookBack;
+    { the record LookAt shows; 0: none }
+    property LookedRecNo: Integer read FLookedRecNo;
   end;
 
 implementation
@@ -89,6 +103,51 @@ begin
   var NoLeft := VarIsNull(ALeft) or VarIsEmpty(ALeft);
   var NoRight := VarIsNull(ARight) or VarIsEmpty(ARight);
   Result := if NoLeft or NoRight then NoLeft = NoRight else VarCompareValue(ALeft, ARight) = vrEqual;
+end;
+
+function TCalcRowsDataSet.LookAt(ARecNo: Integer): Boolean;
+begin
+  LookBack;
+  if not (State in [dsBrowse, dsEdit, dsInsert]) or (Pointer(ActiveBuffer) = nil) then
+    Exit(False);
+
+  var Row := RowOfRecNo(ARecNo);
+  if Row < 0 then
+    Exit(False);
+
+  var Buffer := ActiveBuffer;
+  SetLength(FBeforeLook, SizeOf(TRowBuffer) + CalcFieldsSize);
+  Move(Pointer(Buffer)^, FBeforeLook[0], Length(FBeforeLook));
+  FStateBeforeLook := SetTempState(dsBrowse);
+  FLookedRecNo := ARecNo;
+  FLookedRow := Row;
+  try
+    ClearCalcFields(TRecBuf(Buffer));
+    PRowBuffer(Buffer).Row := Row;
+    PRowBuffer(Buffer).BookmarkFlag := bfCurrent;
+    PRowBuffer(Buffer).Bookmark := Row;
+    GetCalcFields(TRecBuf(Buffer));
+  except
+    LookBack;
+    raise;
+  end;
+  Result := True;
+end;
+
+procedure TCalcRowsDataSet.LookBack;
+begin
+  if FLookedRecNo = 0 then
+    Exit;
+
+  FLookedRecNo := 0;
+  { closed, or gone elsewhere, meanwhile: the buffer is another record's by now }
+  if State <> dsBrowse then
+    Exit;
+  RestoreState(FStateBeforeLook);
+  var Buffer := ActiveBuffer;
+  if (Pointer(Buffer) <> nil) and (PRowBuffer(Buffer).Row = FLookedRow) and
+     (Length(FBeforeLook) = SizeOf(TRowBuffer) + CalcFieldsSize) then
+    Move(FBeforeLook[0], Pointer(Buffer)^, Length(FBeforeLook));
 end;
 
 {$REGION 'fkCalculated, fkLookup'}
@@ -188,7 +247,7 @@ end;
 {$REGION 'fkInternalCalc'}
 function TCalcRowsDataSet.CalculatesEdit: Boolean;
 begin
-  Result := EditsRow and (State in [dsCalcFields, dsInternalCalc]) and (Pointer(CalcBuffer) = Pointer(ActiveBuffer));
+  Result := EditsRow and (FLookedRecNo = 0) and (State in [dsCalcFields, dsInternalCalc]) and (Pointer(CalcBuffer) = Pointer(ActiveBuffer));
 end;
 
 function TCalcRowsDataSet.CalculatesInternal: Boolean;

@@ -9478,6 +9478,30 @@ begin
     'TForm1', ['Button1Click', 'Button2Click'], Gone);
   Check('empty handlers removed', (Length(Gone) = 1) and (Gone[0] = 'Button1Click') and
     not Stripped.Contains('Button1Click') and Stripped.Contains('procedure TForm1.Button2Click'), Stripped);
+  { Delphi's events of the data grid and the scroll bar: each one's handler written with its own parameters }
+  var HandlerFile := ExtractFilePath(MainFile) + 'Unit1.pas';
+  var BeforeHandlers := Shell.UnitText(HandlerFile);
+  ExecuteCommand('designer.add', '{"class":"TDBGrid","x":8,"y":200}');
+  var DataGrid := NewDesign.Designer.ComponentOf(NewDesign.Designer.Selected);
+  ExecuteCommand('designer.add', '{"class":"TScrollBar","x":8,"y":160}');
+  var Bar := NewDesign.Designer.ComponentOf(NewDesign.Designer.Selected);
+  for var Event in ['OnCellClick', 'OnTitleClick', 'OnDrawColumnCell'] do
+    Shell.CreateEventHandler(NewDesign, DataGrid, Event);
+  Shell.CreateEventHandler(NewDesign, Bar, 'OnScroll');
+  var HandlersText := Shell.UnitText(HandlerFile);
+  Check('events: Delphi''s of the data grid and the scroll bar',
+    HandlersText.Contains('procedure TForm1.' + DataGrid.Name + 'CellClick(Column: TColumn);') and
+    HandlersText.Contains('procedure TForm1.' + DataGrid.Name + 'TitleClick(Column: TColumn);') and
+    HandlersText.Contains('procedure TForm1.' + DataGrid.Name + 'DrawColumnCell(Sender: TObject; const Rect: TRect; ' +
+      'DataCol: Integer; Column: TColumn; State: TGridDrawState);') and
+    HandlersText.Contains('procedure TForm1.' + Bar.Name + 'Scroll(Sender: TObject; ScrollCode: TScrollCode; ' +
+      'var ScrollPos: Integer);'), HandlersText);
+  for var Made in [DataGrid, Bar] do
+  begin
+    NewDesign.Designer.Select(Made as Vcl.Base.Controls.TControl);
+    NewDesign.Designer.DeleteSelected;
+  end;
+  Shell.SetUnitText(HandlerFile, BeforeHandlers, False);
 end;
 
 { the application's manual alone (LUMI_SELFTEST_ONLY=manual), in a project of its own beside the result }

@@ -111,6 +111,9 @@ type
     ///   일반적이지 않고, 그리드는 어차피 <c>TDataSource</c> 를 아는 컴포넌트다.
     /// </remarks>
     FCursor: IDataCursor;
+    { StandOnRow: 처리기가 그리는 동안 필드가 읽는 데이터 행(-1 = 없음)과 거기 선 방법 }
+    FStandRow: Integer;
+    FStandHow: (shLive, shLooked, shMoved);
     { 같은 커서의 값 읽기 — 칸마다 인터페이스를 묻지 않는다 }
     FNumbers: IDecimalCursor;
     { 열마다 지난번에 찾은 필드. 이름이 그대로인지 보고 쓴다 }
@@ -120,6 +123,8 @@ type
     procedure AutoCreateColumns;
     procedure ForgetCells;
     procedure OpenPaintScan(const ACursor: IDataCursor);
+    { 데이터셋의 현재 레코드가 그 행이고 편집 중이다 — 치고 있는 값은 거기서만 읽힌다 }
+    function  IsEditedRow(const ACursor: IDataCursor; ARow: Integer): Boolean;
     { 칸의 글을 이 바인더가 주는지. 앱이 OnGetCellText 를 바꿔 끼웠으면 False: 그때는 보이는 그 글이 값이다 }
     function  GivesCellText: Boolean;
     function  GetDataSource: TDataSource;
@@ -190,6 +195,19 @@ type
     /// <summary>페인트 스캔을 닫는다.</summary>
     /// <param name="AWasReading"><c>BeginPaintScan</c> 이 준 이전 상태.</param>
     procedure EndPaintScan(AWasReading: Boolean);
+    /// <summary>이 데이터 행의 레코드를 필드로 읽을 수 있는지. 레코드가 없는 줄(맨 아래 추가 행)이면 False.</summary>
+    function  CanStandOnRow(ARow: Integer): Boolean;
+    /// <summary>
+    ///   <c>StepBack</c> 까지 필드의 값·<c>RecNo</c> 가 이 데이터 행의 것이 되게 한다. 현재 레코드는 옮기지
+    ///   않고, 편집도 이어지며, 스크롤 이벤트도 없다.
+    /// </summary>
+    /// <remarks>
+    ///   우리 데이터셋은 <c>TCalcRowsDataSet.LookAt</c> 으로 읽는다. 그 밖의 데이터셋은 그리는 스캔으로 커서를
+    ///   옮겼다 되돌린다 — 편집 중에는 옮길 수 없으므로 편집하는 행에만 설 수 있다.
+    /// </remarks>
+    /// <returns>섰으면 True.</returns>
+    function  StandOnRow(ARow: Integer): Boolean;
+    procedure StepBack;
     /// <summary>data-aware 전용 키를 처리한다(Esc 취소·Insert 삽입·Ctrl+Delete 삭제).</summary>
     /// <param name="AKey">키 코드. 처리했으면 0 으로 만든다.</param>
     /// <param name="AShift">보조키.</param>
@@ -240,6 +258,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Lang,
+  Data.CalcRows,
   Vcl.DataSetBinding,
   Vcl.DbMapping,
   Vcl.Base.Forms,
@@ -379,6 +398,7 @@ begin
   FValueCache := TDictionary<Int64, TGridCellValue>.Create;
   FAlive := TAsync.NewAliveToken;
   FEditGridRow := -1;
+  FStandRow := -1;
 
   FGrid.DataMode := gdmVirtual;
   FGrid.OnGetCellText := HandleGetCellText;
@@ -894,6 +914,25 @@ begin
     Exit;
   end;
 
+  if FStandRow >= 0 then
+  begin
+    if ARow = FStandRow then
+    begin
+      AText := LCursor.GetAsString(LFieldIndex);
+      Exit;
+    end;
+
+    { 서 있는 채로 읽으면 스캔이 그 행을 현재 레코드로 알고 거기로 되돌아온다 }
+    var LStandRow := FStandRow;
+    StepBack;
+    try
+      HandleGetCellText(ASender, ACol, ARow, AText);
+    finally
+      StandOnRow(LStandRow);
+    end;
+    Exit;
+  end;
+
   { 주의: 편집·삽입 중인 <b>현재</b> 레코드는 이동 없이 라이브 값에서 읽는다. 사용자가 친 값은
     아직 확정되지 않아 임의 행 접근으로는 보이지 않는다. 삽입 중인 레코드는 레코드 수 밖(맨 아래 새 행)일 수
     있어 범위 검사보다 먼저 본다. }
@@ -951,6 +990,79 @@ begin
     FReadingCells := True;
     FPaintScanOpen := True;
     ACursor.BeginScan;
+  end;
+end;
+
+function TGridDataBinder.IsEditedRow(const ACursor: IDataCursor; ARow: Integer): Boolean;
+begin
+  Result := (ARow >= 0) and (ACursor.State in [dstEdit, dstInsert]) and (ACursor.RecNo = ARow);
+end;
+
+function TGridDataBinder.CanStandOnRow(ARow: Integer): Boolean;
+begin
+  var LCursor := Cursor;
+  Result := (LCursor <> nil) and (ARow >= 0) and (IsEditedRow(LCursor, ARow) or (ARow < LCursor.RecordCount) and
+    ((FDataLink.DataSet is TCalcRowsDataSet) or not (LCursor.State in [dstEdit, dstInsert])));
+end;
+
+function TGridDataBinder.StandOnRow(ARow: Integer): Boolean;
+begin
+  StepBack;
+  Result := CanStandOnRow(ARow);
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  var LCursor := Cursor;
+  if IsEditedRow(LCursor, ARow) then
+  begin
+    FStandHow := shLive;
+  end
+  else
+  if FDataLink.DataSet is TCalcRowsDataSet then
+  begin
+    FStandHow := shLooked;
+    if not TCalcRowsDataSet(FDataLink.DataSet).LookAt(ARow + 1) then
+    begin
+      Exit(False);
+    end;
+  end
+  else
+  begin
+    FStandHow := shMoved;
+    OpenPaintScan(LCursor);
+    LCursor.BeginScan;
+    LCursor.MoveTo(ARow);
+    if LCursor.RecNo <> ARow then
+    begin
+      LCursor.EndScan;
+      Exit(False);
+    end;
+  end;
+
+  FStandRow := ARow;
+end;
+
+procedure TGridDataBinder.StepBack;
+begin
+  if FStandRow < 0 then
+  begin
+    Exit;
+  end;
+
+  FStandRow := -1;
+  case FStandHow of
+    shLooked:
+      if FDataLink.DataSet is TCalcRowsDataSet then
+      begin
+        TCalcRowsDataSet(FDataLink.DataSet).LookBack;
+      end;
+    shMoved:
+      if FCursor <> nil then
+      begin
+        FCursor.EndScan;
+      end;
   end;
 end;
 
@@ -1025,6 +1137,24 @@ begin
   Result := LKind <> gvkText;
   if not Result then
   begin
+    Exit;
+  end;
+
+  if FStandRow >= 0 then
+  begin
+    if ARow = FStandRow then
+    begin
+      AValue := ReadValueOf(FNumbers, LKind, LField, -1);
+      Exit;
+    end;
+
+    var LStandRow := FStandRow;
+    StepBack;
+    try
+      Result := ReadValue(ACol, ARow, AValue);
+    finally
+      StandOnRow(LStandRow);
+    end;
     Exit;
   end;
 

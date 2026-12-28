@@ -752,6 +752,10 @@ type
   /// </remarks>
   TGridSortRowsEvent = procedure(Sender: TObject; const AKeys: TArray<TSortKey>;
     var AMap: TArray<Integer>; var AHandled: Boolean) of object;
+  /// <summary>칸의 상태(델파이의 <c>Vcl.Grids.TGridDrawState</c>) — <c>TDBGrid.OnDrawColumnCell</c> 이 받는다.</summary>
+  TGridDrawStateKind = (gdSelected, gdFocused, gdFixed, gdRowSelected, gdHotTrack, gdPressed);
+  TGridDrawState = set of TGridDrawStateKind;
+
   TDrawCellEvent = procedure(Sender: TObject; AD2D: TD2DCanvas; ACol, ARow: Integer; ARect: TRect; var AHandled: Boolean) of object;
 
   /// <summary>컬럼 머리글에 무엇을 적을지.</summary>
@@ -1469,6 +1473,8 @@ type
   /// <summary>
   ///   <see cref="TGridColumn"/> 의 컬렉션. 폼 디자이너에서 컬럼을 만들고 편집합니다.
   /// </summary>
+  TGridColumnClass = class of TGridColumn;
+
   TGridColumns = class(TControlOwnedCollection)
   private
     function GetItem(AIndex: Integer): TGridColumn;
@@ -1485,7 +1491,7 @@ type
     /// </remarks>
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
   public
-    constructor Create(AOwner: TCustomGrid);
+    constructor Create(AOwner: TCustomGrid; AColumnClass: TGridColumnClass = nil);
 
     /// <summary>빈 컬럼을 추가합니다.</summary>
     /// <returns>추가된 컬럼.</returns>
@@ -1659,6 +1665,37 @@ type
   ///   좌측 고정 · 우측 고정). 복제 시절에는 한쪽만 고쳐지는 일이 실제로 있었다 —
   ///   삭제 행 취소선이 고정 컬럼에만 그려지지 않았다.
   /// </remarks>
+  /// <summary>칸의 내용을 누가 그리는지.</summary>
+  TGridCellPainter = (
+    /// <summary>그리드가 그린다.</summary>
+    gcpGrid,
+    /// <summary>그리드가 그리고, 행을 다 그린 뒤 처리기가 그 위에 그린다.</summary>
+    gcpGridThenHandler,
+    /// <summary>처리기가 그린다. 그리드는 선택 표시도 없는 바탕만 칠한다.</summary>
+    gcpHandler
+  );
+
+  /// <summary>처리기가 그릴 칸 하나.</summary>
+  TGridHandledCell = record
+    Col: Integer;
+    /// <summary>화면 행 번호.</summary>
+    Row: Integer;
+    /// <summary>데이터 행 번호.</summary>
+    DataRow: Integer;
+    /// <summary>칸. 격자선은 들지 않는다.</summary>
+    Bounds: TRect;
+    /// <summary>그려도 되는 자리 — 격자선은 들고, 고정 컬럼에 가린 부분은 빠진다.</summary>
+    Clip: TRect;
+    /// <summary>선택 강조가 칠해졌는지.</summary>
+    Selected: Boolean;
+    /// <summary>그 강조가 행 선택의 것인지.</summary>
+    RowSelected: Boolean;
+    /// <summary>그리드가 칠한 바탕색·글자색·글꼴 모양.</summary>
+    Ground: TColor;
+    FontColor: TColor;
+    FontStyle: TFontStyles;
+  end;
+
   TRowPaintCtx = record
     /// <summary>화면 행 번호(그룹 모드에서는 표시 행).</summary>
     Row: Integer;
@@ -1680,6 +1717,8 @@ type
     GroupIndent: Integer;
     /// <summary>들여쓰기를 적용할 첫 보이는 컬럼. 없으면 -1.</summary>
     FirstVisCol: Integer;
+    /// <summary>지금 그리는 컬럼들이 보이는 자리(스크롤 영역이나 고정 영역).</summary>
+    Pane: TRect;
   end;
 
   /// <summary>
@@ -2303,7 +2342,6 @@ type
     /// <param name="AX">컨트롤 좌표 X.</param>
     /// <param name="AY">컨트롤 좌표 Y.</param>
     /// <returns>컬럼 인덱스. 없으면 -1.</returns>
-    function CellColAtPos(AX, AY: Integer): Integer;
     /// <summary>
     ///   같은 줄에서 좌/우로 이웃한 컬럼.
     /// </summary>
@@ -2464,6 +2502,8 @@ type
     /// <param name="ABottom">푸터 하단 Y.</param>
     procedure PaintFooterCell(ACol, AX, AWidth, ATop, ABottom: Integer);
     procedure PaintCell(ACol, ARow, AX, AY, AW, AH: Integer);
+    { 선택도 호버도 아닌 행의 바탕색 }
+    function  RowGround(ARow: Integer): TColor;
     procedure PaintFooter;
     procedure PaintHeader;
     procedure PaintHScrollBar;
@@ -2793,6 +2833,38 @@ type
     /// <param name="AY">컨트롤 좌표 Y.</param>
     /// <returns>컬럼 인덱스. 헤더 영역이 아니거나 빈자리면 -1.</returns>
     function  HeaderColAtPos(AX, AY: Integer): Integer;
+    /// <summary>좌표에 있는 컬럼 — 행 안의 줄까지 본다. <c>ColAtX</c> 는 첫 줄만 잡는다.</summary>
+    /// <param name="AX">컨트롤 좌표 X.</param>
+    /// <param name="AY">컨트롤 좌표 Y.</param>
+    /// <returns>컬럼 인덱스. 없으면 -1.</returns>
+    function  CellColAtPos(AX, AY: Integer): Integer;
+    /// <summary>컬럼들의 클래스. 생성자에서 불린다.</summary>
+    function  ColumnClass: TGridColumnClass; virtual;
+    /// <summary>자료 영역의 칸을 왼쪽 단추로 눌렀다. 기반은 <see cref="OnCellClick"/> 을 부른다.</summary>
+    /// <param name="ACol">현재 컬럼.</param>
+    /// <param name="ADataRow">데이터 행.</param>
+    /// <param name="AOnColumn">컬럼 위를 눌렀는지. False 면 인디케이터나 마지막 컬럼 오른쪽이다.</param>
+    procedure CellPressed(ACol, ADataRow: Integer; AOnColumn: Boolean); virtual;
+    /// <summary>컬럼 머리글을 왼쪽 단추로 눌렀다 — 필터 단추와 폭 조절 경계는 빼고.</summary>
+    procedure HeaderPressed(ACol: Integer); virtual;
+    /// <summary>이 데이터 행의 칸을 누가 그리는지. 칸마다 묻는다.</summary>
+    function  CellPainter(ADataRow: Integer): TGridCellPainter; virtual;
+    /// <summary>처리기가 그릴 칸. 그리는 것은 <see cref="PaintHandledCells"/> 에서 한다.</summary>
+    procedure QueueHandledCell(const ACell: TGridHandledCell); virtual;
+    /// <summary>
+    ///   보이는 행을 다 그렸다 — 모아 둔 칸을 그린다. 한꺼번에 그려야 Direct2D 와 GDI 가 한 번만 바뀐다
+    ///   (<c>Vcl.CanvasFrame</c>: 바뀔 때마다 화면을 읽는다).
+    /// </summary>
+    procedure PaintHandledCells; virtual;
+    /// <summary>
+    ///   칸에 보이는 것이 한 줄의 글뿐이면 그 글.
+    /// </summary>
+    /// <returns>체크·진행바·그림·단추·두 줄·찾기 강조·NULL 표시처럼 글만으로 그릴 수 없으면 False.</returns>
+    function  PlainCellText(ACol, ADataRow: Integer; out AText: string): Boolean;
+    /// <summary>칸의 내용을 <c>Canvas.Font</c> 로 다시 그린다(그리는 중에만). 바탕은 칠하지 않는다.</summary>
+    procedure PaintCellAgain(ACol, ARow: Integer; const ARect, AClip: TRect);
+    /// <summary>행의 글꼴(<c>::item</c> 까지 입힌 것).</summary>
+    procedure AssignItemFont(AFont: TFont);
     /// <summary>컬럼 헤더 한 칸의 사각형. 그리는 쪽과 같은 규칙으로 구한다.</summary>
     /// <param name="ACol">컬럼 인덱스.</param>
     /// <returns>컨트롤 좌표 사각형. 슬롯이 없으면 빈 사각형.</returns>
@@ -4843,6 +4915,7 @@ uses
   System.Json,
   System.JsonHelpers,
   Vcl.Bar,
+  Vcl.Color,
   System.CrashReport,
   System.Csv,         { 붙여넣기 — 따옴표로 감싼 탭 구분 값 }
   Vcl.Edit,
@@ -6164,9 +6237,14 @@ end;
 
 {$REGION 'TGridColumns'}
 
-constructor TGridColumns.Create(AOwner: TCustomGrid);
+constructor TGridColumns.Create(AOwner: TCustomGrid; AColumnClass: TGridColumnClass);
 begin
-  inherited Create(AOwner, TGridColumn);
+  if AColumnClass = nil then
+  begin
+    AColumnClass := TGridColumn;
+  end;
+
+  inherited Create(AOwner, AColumnClass);
 end;
 
 function TGridColumns.Add: TGridColumn;
@@ -6330,7 +6408,7 @@ begin
   FAutoFitMaxWidth := DefaultAutoFitMaxWidth;
   FAutoFitPadding := AUTOFIT_PAD_96;
   FCol := 0;
-  FColumns := TGridColumns.Create(Self);
+  FColumns := TGridColumns.Create(Self, ColumnClass);
   FDetailColumns := TGridColumns.Create(Self);
   FDetailIndent := 24;      // 96DPI 논리값
   FDetailRowHeight := 0;    // 0 = 마스터 행 높이와 동일
@@ -19614,6 +19692,7 @@ begin
        not FColumns[LHdrCol].CheckExclusive then
     begin
       ToggleHeaderCheck(LHdrCol);
+      HeaderPressed(LHdrCol);
 
       if Assigned(FOnHeaderClick) then
       begin
@@ -19725,6 +19804,7 @@ begin
           end;
 
           DoSort;
+          HeaderPressed(I);
 
           if Assigned(FOnHeaderClick) then
             FOnHeaderClick(Self, I);
@@ -19759,6 +19839,11 @@ begin
       if LCol >= 0 then
       begin
         FHeaderClickCol := LCol;
+        if LHdrCol >= 0 then
+        begin
+          HeaderPressed(LHdrCol);
+        end;
+
         if CanMoveColumn(LCol) then
         begin
           StartMovingColumn(LCol, X, Y);
@@ -19956,8 +20041,7 @@ begin
 
   Invalidate;
 
-  if Assigned(FOnCellClick) then
-    FOnCellClick(Self, FCol, LDataRow);
+  CellPressed(FCol, LDataRow, LCol >= 0);
 
   { ekButton 셀 클릭: 눌림 표시 + OnCellButtonClick 발생 (편집 진입 없음) }
   if (Button = mbLeft) and (LCol >= 0) and
@@ -20868,7 +20952,11 @@ begin
     PaintRow(LRow, LY);
     LY := LY + GetActualRowHeight(LRow);
   end;
+
   PopPartFont;
+
+  { 처리기가 예외를 내도 부분 글꼴이 남지 않게 되돌린 뒤에 부른다 }
+  PaintHandledCells;
 
   var LDataEndY := LY; { 마지막 데이터 행 아래 Y — 세로선 확장 시작점 }
 
@@ -22494,6 +22582,101 @@ begin
   LD.DrawHLine(0, ClientWidth, LBot - 1, FColors.HeaderLine);
 end;
 
+function TCustomGrid.ColumnClass: TGridColumnClass;
+begin
+  Result := TGridColumn;
+end;
+
+procedure TCustomGrid.CellPressed(ACol, ADataRow: Integer; AOnColumn: Boolean);
+begin
+  if Assigned(FOnCellClick) then
+  begin
+    FOnCellClick(Self, ACol, ADataRow);
+  end;
+end;
+
+procedure TCustomGrid.HeaderPressed(ACol: Integer);
+begin
+  // 기반은 할 일이 없다 — OnHeaderClick 은 정렬 단추와 전체 체크가 스스로 부른다.
+end;
+
+function TCustomGrid.CellPainter(ADataRow: Integer): TGridCellPainter;
+begin
+  Result := gcpGrid;
+end;
+
+procedure TCustomGrid.QueueHandledCell(const ACell: TGridHandledCell);
+begin
+end;
+
+procedure TCustomGrid.PaintHandledCells;
+begin
+end;
+
+function TCustomGrid.PlainCellText(ACol, ADataRow: Integer; out AText: string): Boolean;
+begin
+  AText := '';
+  if (GetEffectiveEditorKind(ACol) in [ekCheckBox, ekProgress, ekImage, ekButton]) or
+     (FColumns[ACol].SubTextColumn >= 0) or (CellHighlightText(ACol) <> '') then
+  begin
+    Exit(False);
+  end;
+
+  var LText := GetCell(ACol, ADataRow);
+  if LText = NullMarker then
+  begin
+    Exit(FNullStyle = nsNone);
+  end;
+
+  if LText.StartsWith('(BLOB') and LText.EndsWith(')') then
+  begin
+    Exit(False);
+  end;
+
+  Result := True;
+  AText := if GetEffectiveEditorKind(ACol) = ekMemo then
+    LText.Replace(#13#10, ' ', [rfReplaceAll]).Replace(#10, ' ', [rfReplaceAll]).Replace(#13, ' ', [rfReplaceAll])
+    else FormatDisplayValue(LText, FColumns[ACol], ADataRow);
+end;
+
+procedure TCustomGrid.PaintCellAgain(ACol, ARow: Integer; const ARect, AClip: TRect);
+begin
+  D2D.PopStyleFont;
+  D2D.PushClip(AClip);
+  try
+    D2D.SetFont(Canvas.Font.Name, Canvas.Font.Size, fsBold in Canvas.Font.Style, fsItalic in Canvas.Font.Style);
+    PaintCell(ACol, ARow, ARect.Left, ARect.Top, ARect.Width, ARect.Height);
+  finally
+    D2D.PopClip;
+    PushPartFont(FItemPartStyle);
+  end;
+end;
+
+procedure TCustomGrid.AssignItemFont(AFont: TFont);
+begin
+  AFont.Assign(Font);
+  if FItemPartStyle.FontName <> '' then
+  begin
+    AFont.Name := FItemPartStyle.FontName;
+  end;
+
+  if FItemPartStyle.FontSize > 0 then
+  begin
+    AFont.Size := FItemPartStyle.FontSize;
+  end;
+
+  if FItemPartStyle.FontStyleSet then
+  begin
+    AFont.Style := FItemPartStyle.FontStyle;
+  end;
+end;
+
+function TCustomGrid.RowGround(ARow: Integer): TColor;
+begin
+  Result := if (goAlternateRows in FOptions) and (FAlternateRowInterval > 0) and
+    ((ARow div FAlternateRowInterval) mod 2 = 1) then FColors.AltRow else FColors.Background;
+end;
+
 procedure TCustomGrid.PaintDataCell(const ACtx: TRowPaintCtx;
   ACol, AX, AWidth: Integer; AFillBg: Boolean);
 var
@@ -22513,6 +22696,59 @@ begin
 
   var LCellSelected := IsCellSelected(ACol, ACtx.Row);
 
+  { 병합된 칸은 뒤에 PaintMergedCells 가 통째로 그린다 }
+  var LPainter := CellPainter(ACtx.DataRow);
+  var LMerge: TMergeRange;
+  if (LPainter <> gcpGrid) and ACtx.HasRowMerge and FindMerge(ACol, ACtx.Row, LMerge) then
+  begin
+    LPainter := gcpGrid;
+  end;
+
+  var LHandled := Default(TGridHandledCell);
+  if LPainter <> gcpGrid then
+  begin
+    LHandled.Col := ACol;
+    LHandled.Row := ACtx.Row;
+    LHandled.DataRow := ACtx.DataRow;
+    LHandled.Bounds := Rect(AX, LY, AX + AWidth, LY + LH);
+    LHandled.Clip := TRect.Intersect(LHandled.Bounds, ACtx.Pane);
+    LHandled.Selected := ((ACtx.RowSelected and SelectionCoversColumn(ACol)) or LCellSelected) and ACtx.SelVisible and
+      not IsRangeActiveCell(ACol, ACtx.Row);
+    LHandled.RowSelected := LHandled.Selected and ACtx.RowSelected;
+    LHandled.Ground := RowGround(ACtx.Row);
+    LHandled.FontColor := FColors.FontColor;
+    if goGridLines in FOptions then
+    begin
+      { 아래 선은 미리보기 밴드가 있으면 밴드 밑에 있고, 여러 줄로 쌓은 행에서는 마지막 줄에만 있다 }
+      var LLine := System.Math.Max(1, Round(FGridLineWidth));
+      Dec(LHandled.Bounds.Right, LLine);
+      if LHandled.Bounds.Bottom = RowTop(ACtx.Row) + GetActualRowHeight(ACtx.Row) then
+      begin
+        Dec(LHandled.Bounds.Bottom, LLine);
+      end;
+    end;
+
+    if (ACol = ACtx.FirstVisCol) and (ACtx.GroupIndent > 0) and (AWidth > ACtx.GroupIndent + 8) then
+    begin
+      Inc(LHandled.Bounds.Left, ACtx.GroupIndent);
+    end;
+  end;
+
+  if LPainter = gcpHandler then
+  begin
+    LD.FillRect(Rect(AX, LY, AX + AWidth, LY + LH), LHandled.Ground);
+    if goGridLines in FOptions then
+    begin
+      LD.DrawVLine(AX + AWidth - 1, LY, LY + LH, FColors.GridLine, 1.0, FGridLineWidth);
+    end;
+
+    QueueHandledCell(LHandled);
+    Exit;
+  end;
+
+  LHandled.Ground := if (FHoverRow = ACtx.Row) and not (ACtx.RowSelected and SelectionCoversWholeRow) then
+    BlendColor(ACtx.BgColor, FColors.Selection, 0.18) else ACtx.BgColor;
+
   { 셀 스타일의 글꼴 모양은 선택·수정된 셀에서도 남는다. 배경과 글자색은 일반 셀에만. }
   var LCondMatch := EvalCellStyle(ACol, ACtx.DataRow, LCondBg, LCondFg, LCondStyle);
 
@@ -22520,18 +22756,22 @@ begin
   begin
     { 범위 안이라도 활성 셀은 비워 둔다 — 배경을 확실히 덮어야 앞 패스가 칠한 색이 남지 않는다. }
     LD.FillRect(Rect(AX, LY, AX + AWidth, LY + LH), ACtx.BgColor);
+    LHandled.Ground := ACtx.BgColor;
+    LHandled.Selected := False;
     Canvas.Font.Color := ACtx.FontColor;
   end
   else
   if ((ACtx.RowSelected and SelectionCoversColumn(ACol)) or LCellSelected) and ACtx.SelVisible then
   begin
     LD.FillRect(Rect(AX, LY, AX + AWidth, LY + LH), FColors.Selection);
+    LHandled.Ground := FColors.Selection;
     Canvas.Font.Color := FColors.SelectionFont;
   end
   else if (ACtx.RowState = rsNormal) and (FChangeTracker <> nil) and
           FChangeTracker.IsCellModified(ACol, ACtx.DataRow) then
   begin
     LD.FillRect(Rect(AX, LY, AX + AWidth, LY + LH), FColors.ModifiedBg);
+    LHandled.Ground := FColors.ModifiedBg;
     Canvas.Font.Color := ACtx.FontColor;
   end
   else
@@ -22540,7 +22780,10 @@ begin
     if LCondMatch then
     begin
       if LCondBg <> clDefault then
+      begin
         LD.FillRect(Rect(AX, LY, AX + AWidth, LY + LH), LCondBg);
+        LHandled.Ground := LCondBg;
+      end;
 
       if LCondFg <> clDefault then
         Canvas.Font.Color := LCondFg
@@ -22566,6 +22809,17 @@ begin
 
   if LCondMatch and (LCondStyle <> []) then
     D2D.SetFont(Font.Name, Font.Size, fsBold in LCondStyle, fsItalic in LCondStyle);
+
+  if LPainter <> gcpGrid then
+  begin
+    LHandled.FontColor := Canvas.Font.Color;
+    if LCondMatch then
+    begin
+      LHandled.FontStyle := LCondStyle;
+    end;
+
+    QueueHandledCell(LHandled);
+  end;
 
   if (ACol = ACtx.FirstVisCol) and (ACtx.GroupIndent > 0) and (AWidth > ACtx.GroupIndent + 8) then
     PaintCell(ACol, ACtx.Row, AX + ACtx.GroupIndent, LY, AWidth - ACtx.GroupIndent, LH)
@@ -22729,6 +22983,7 @@ begin
 
   { ---- Pass 1: 비고정 컬럼 (D2D 클리핑) ---- }
   LD.PushClip(Rect(LScrollAreaLeft, AY, LScrollAreaRight, AY + LH));
+  LCtx.Pane := Rect(LScrollAreaLeft, AY, LScrollAreaRight, Min(AY + LH, DataBottom));
 
   for var S := 0 to High(LSlots) do
   begin
@@ -22762,6 +23017,7 @@ begin
   if HasFixedSlots(gfkLeft) then
   begin
     LD.PushClip(Rect(LIndOfs, AY, LScrollAreaLeft, AY + LH));
+    LCtx.Pane := Rect(LIndOfs, AY, LScrollAreaLeft, Min(AY + LH, DataBottom));
 
     for var S := 0 to High(LSlots) do
     begin
@@ -22791,6 +23047,7 @@ begin
   if HasFixedSlots(gfkRight) then
   begin
     LD.PushClip(Rect(LScrollAreaRight, AY, LDR, AY + LH));
+    LCtx.Pane := Rect(LScrollAreaRight, AY, LDR, Min(AY + LH, DataBottom));
 
     for var S := 0 to High(LSlots) do
     begin

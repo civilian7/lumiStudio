@@ -21,11 +21,27 @@ uses
   Vcl.HintWindow,
   Vcl.ScrollBarRenderer,
   Vcl.ScrollController,
+  Vcl.StdCtrls,      { TScrollCode · TScrollEvent — TScrollBar.OnScroll }
   Vcl.SliderDecor,   { 슬라이더 장식 어휘 — TRangeSlider 와 공유 }
   Vcl.UIAProvider,
   Vcl.UIAutomation,
   Vcl.Color;
 {$ENDREGION}
+
+type
+  { 폼 유닛에는 TScrollBar 와 함께 이 유닛만 들어올 수 있다 — OnScroll 처리기의 타입이 여기서도 보이게 한다 }
+  TScrollCode = Vcl.StdCtrls.TScrollCode;
+  TScrollEvent = Vcl.StdCtrls.TScrollEvent;
+const
+  scLineUp = System.UITypes.scLineUp;
+  scLineDown = System.UITypes.scLineDown;
+  scPageUp = System.UITypes.scPageUp;
+  scPageDown = System.UITypes.scPageDown;
+  scPosition = System.UITypes.scPosition;
+  scTrack = System.UITypes.scTrack;
+  scTop = System.UITypes.scTop;
+  scBottom = System.UITypes.scBottom;
+  scEndScroll = System.UITypes.scEndScroll;
 
 type
   /// <summary>
@@ -757,24 +773,34 @@ type
     FPosition: Integer;
     FRepeatPart: TScrollBarPart;
     FRepeater: TScrollRepeater;
+    { 사용자가 마우스 단추를, 글쇠를 누르고 있다 — 놓을 때 scEndScroll 을 보낸다 }
+    FScrolling: Boolean;
+    FKeyScrolling: Boolean;
     FSmallChange: Integer;
 
     FOnChange: TNotifyEvent;
     FOnMarkDraw: TScrollMarkDrawEvent;
+    FOnScroll: TScrollEvent;
     FOnScrollHint: TScrollHintEvent;
     FOnScrollInfo: TScrollInfoEvent;
 
     procedure ArrowStep(APart: TScrollBarPart);
     procedure DoScrollInfo;
+    procedure EndKeyScroll;
+    { 누르고 있던 것을 놓았다. AAtThumb: 끌던 썸을 놓았다 }
+    procedure EndUserScroll(AAtThumb: Boolean);
     function  GetThumbRect: TRect;
     function  GetTrackLength: Integer;
     function  GetThumbLength: Integer;
     procedure RepeatStep(ASender: TObject);
+    procedure RepeatWhilePressed(APart: TScrollBarPart);
     procedure SetMarks(const AValue: TScrollMarks);
     procedure SetOnMarkDraw(AValue: TScrollMarkDrawEvent);
     procedure StartRepeat(APart: TScrollBarPart);
     procedure StopRepeat;
     procedure UpdateScrollHint;
+    { 사용자가 APosition 으로 옮기려 한다: 처리기에 묻고, 처리기가 정한 자리로 옮긴다 }
+    procedure UserScroll(ACode: TScrollCode; ACause: TScrollCause; APosition: Integer);
     /// <summary>공용 렌더러(TScrollBarRenderer)에 넘길 상태 스냅샷.
     ///   Min/Max/Position/PageSize 를 ContentSize/ViewSize/Offset 으로 환산한다.</summary>
     function  BarState: TScrollBarState;
@@ -786,10 +812,17 @@ type
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
   protected
+    procedure CancelPointerTracking; override;
+    procedure DoExit; override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     /// <summary>방향키·PageUp/PageDown·Home/End 를 이 컨트롤이 받는다(윈도우 스크롤바와 같다).</summary>
     function  WantKeyDlgCode: Word; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure KeyUp(var Key: Word; Shift: TShiftState); override;
+    /// <summary>사용자가 스크롤바를 움직였다. 여기서 <see cref="OnScroll"/> 을 부른다.</summary>
+    /// <param name="ScrollCode">무엇으로 움직였는지.</param>
+    /// <param name="ScrollPos">옮겨 갈 자리. 바꾸면 그 자리로 간다.</param>
+    procedure Scroll(ScrollCode: TScrollCode; var ScrollPos: Integer); virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -887,6 +920,16 @@ type
     ///   위치가 바뀔 때 발생합니다. 원인까지 알아야 하면 <see cref="OnScrollInfo"/> 를 쓰십시오.
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
+    /// <summary>
+    ///   사용자가 움직일 때 <b>자리가 바뀌기 전</b>에 발생합니다. <c>Position</c> 은 아직 옛 자리이고
+    ///   <c>ScrollPos</c> 가 옮겨 갈 자리입니다 — 바꾸면 그 자리로 갑니다. 그 뒤 자리가 실제로 바뀌었으면
+    ///   <see cref="OnChange"/> 가 옵니다.
+    /// </summary>
+    /// <remarks>
+    ///   놓으면 <c>scEndScroll</c> 이 옵니다. 끝에 닿아 자리가 그대로여도 발생합니다.
+    ///   주의: 코드에서 <see cref="Position"/> 을 바꾼 것에는 오지 않습니다.
+    /// </remarks>
+    property OnScroll: TScrollEvent read FOnScroll write FOnScroll;
     /// <summary>스크롤바에 직접 그릴 기회를 주는 콜백(썸 앞/뒤 2단계).</summary>
     property OnScrollBarDraw: TScrollMarkDrawEvent read FOnMarkDraw write SetOnMarkDraw;
     /// <summary>위치가 바뀔 때마다 원인·위치와 함께 호출됩니다.</summary>
@@ -3318,17 +3361,48 @@ procedure TScrollBar.ArrowStep(APart: TScrollBarPart);
 begin
   var LStep := System.Math.Max(1, FSmallChange);
 
-  FCause := sccArrow;
-
   if APart = sbpArrowLess then
   begin
-    Position := FPosition - LStep;
+    UserScroll(scLineUp, sccArrow, FPosition - LStep);
   end
   else
   if APart = sbpArrowMore then
   begin
-    Position := FPosition + LStep;
+    UserScroll(scLineDown, sccArrow, FPosition + LStep);
   end;
+end;
+
+procedure TScrollBar.Scroll(ScrollCode: TScrollCode; var ScrollPos: Integer);
+begin
+  if Assigned(FOnScroll) then
+  begin
+    FOnScroll(Self, ScrollCode, ScrollPos);
+  end;
+end;
+
+procedure TScrollBar.UserScroll(ACode: TScrollCode; ACause: TScrollCause; APosition: Integer);
+begin
+  var LTarget := EnsureRange(APosition, FMin, FMax);
+  Scroll(ACode, LTarget);
+
+  { 원인은 처리기 뒤에 적는다 — 처리기가 코드로 자리를 옮기면 그것은 sccProgram 이다 }
+  FCause := ACause;
+  try
+    Position := LTarget;
+  finally
+    { 자리가 그대로면 DoScrollInfo 가 돌지 않아 원인이 남는다 }
+    FCause := sccProgram;
+  end;
+end;
+
+procedure TScrollBar.EndUserScroll(AAtThumb: Boolean);
+begin
+  if AAtThumb then
+  begin
+    UserScroll(scPosition, sccThumbDrag, FPosition);
+  end;
+
+  UserScroll(scEndScroll, sccProgram, FPosition);
 end;
 
 procedure TScrollBar.RepeatStep(ASender: TObject);
@@ -3359,6 +3433,15 @@ begin
 
   { 타이머를 못 걸어도 누른 순간의 1스텝은 이미 처리됐다 — 반복만 포기한다. }
   FRepeater.Start;
+end;
+
+procedure TScrollBar.RepeatWhilePressed(APart: TScrollBarPart);
+begin
+  { OnScroll 처리기가 대화상자를 열었다면 단추는 이미 떨어졌고, 놓은 소식은 다시 오지 않는다 }
+  if FScrolling then
+  begin
+    StartRepeat(APart);
+  end;
 end;
 
 procedure TScrollBar.StopRepeat;
@@ -3558,7 +3641,10 @@ begin
     LPage := System.Math.Max(1, FPageSize);
   end;
 
-  case TScrollBarRenderer.HitTest(BarState, AX, AY) of
+  var LPart := TScrollBarRenderer.HitTest(BarState, AX, AY);
+  FScrolling := LPart <> sbpNone;
+
+  case LPart of
     sbpThumb:
       begin
         FDragging := True;
@@ -3580,25 +3666,23 @@ begin
       begin
         // 즉시 1스텝 + 누르고 있으면 자동 반복(Windows 동작)
         ArrowStep(sbpArrowLess);
-        StartRepeat(sbpArrowLess);
+        RepeatWhilePressed(sbpArrowLess);
       end;
 
     sbpArrowMore:
       begin
         ArrowStep(sbpArrowMore);
-        StartRepeat(sbpArrowMore);
+        RepeatWhilePressed(sbpArrowMore);
       end;
 
     sbpTrackBefore:
       begin
-        FCause := sccTrackPage;
-        Position := FPosition - LPage;
+        UserScroll(scPageUp, sccTrackPage, FPosition - LPage);
       end;
 
     sbpTrackAfter:
       begin
-        FCause := sccTrackPage;
-        Position := FPosition + LPage;
+        UserScroll(scPageDown, sccTrackPage, FPosition + LPage);
       end;
   end;
 end;
@@ -3622,8 +3706,7 @@ begin
 
     if (LTrack - LThumb) > 0 then
     begin
-      FCause := sccThumbDrag;
-      Position := FDragStartValue + MulDiv(LDelta, FMax - FMin, LTrack - LThumb);
+      UserScroll(scTrack, sccThumbDrag, FDragStartValue + MulDiv(LDelta, FMax - FMin, LTrack - LThumb));
     end;
   end
   else
@@ -3649,16 +3732,54 @@ end;
 
 procedure TScrollBar.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
+  CancelPointerTracking;
+
+  inherited;
+end;
+
+procedure TScrollBar.CancelPointerTracking;
+begin
+  inherited;
+
   StopRepeat;
   HideScrollHint;
 
+  var LAtThumb := FDragging;
   if FDragging then
   begin
     FDragging := False;
     Invalidate;
   end;
 
+  if FScrolling then
+  begin
+    FScrolling := False;
+    EndUserScroll(LAtThumb);
+  end;
+end;
+
+procedure TScrollBar.DoExit;
+begin
+  { 글쇠를 누른 채 초점이 떠나면 놓은 소식(KeyUp)이 오지 않는다 }
+  EndKeyScroll;
+
   inherited;
+end;
+
+procedure TScrollBar.EndKeyScroll;
+begin
+  if FKeyScrolling then
+  begin
+    FKeyScrolling := False;
+    EndUserScroll(False);
+  end;
+end;
+
+procedure TScrollBar.KeyUp(var Key: Word; Shift: TShiftState);
+begin
+  inherited;
+
+  EndKeyScroll;
 end;
 
 procedure TScrollBar.CMMouseEnter(var AMsg: TMessage);
@@ -3688,14 +3809,19 @@ function TScrollBar.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMou
 begin
   Result := True;
 
-  FCause := sccWheel;
   if AWheelDelta > 0 then
   begin
-    Position := FPosition - FPageSize;
+    UserScroll(scPageUp, sccWheel, FPosition - FPageSize);
   end
   else
   begin
-    Position := FPosition + FPageSize;
+    UserScroll(scPageDown, sccWheel, FPosition + FPageSize);
+  end;
+
+  { 휠은 놓는 때가 따로 없다. 썸을 끄는 중이면 그것을 놓을 때 온다 }
+  if not FScrolling then
+  begin
+    UserScroll(scEndScroll, sccProgram, FPosition);
   end;
 end;
 
@@ -3715,43 +3841,28 @@ begin
     LPage := System.Math.Max(1, FPageSize);
   end;
 
-  var LNew := FPosition;
   case Key of
-    VK_UP, VK_LEFT:
-      begin
-        FCause := sccArrow;
-        LNew := FPosition - LSmall;
-      end;
-    VK_DOWN, VK_RIGHT:
-      begin
-        FCause := sccArrow;
-        LNew := FPosition + LSmall;
-      end;
-    VK_PRIOR:
-      begin
-        FCause := sccTrackPage;
-        LNew := FPosition - LPage;
-      end;
-    VK_NEXT:
-      begin
-        FCause := sccTrackPage;
-        LNew := FPosition + LPage;
-      end;
-    VK_HOME:
-      begin
-        FCause := sccProgram;
-        LNew := FMin;
-      end;
-    VK_END:
-      begin
-        FCause := sccProgram;
-        LNew := FMax;
-      end;
+    VK_UP, VK_LEFT, VK_DOWN, VK_RIGHT, VK_PRIOR, VK_NEXT, VK_HOME, VK_END:
+      FKeyScrolling := True;
   else
     Exit;
   end;
 
-  Position := LNew;
+  case Key of
+    VK_UP, VK_LEFT:
+      UserScroll(scLineUp, sccArrow, FPosition - LSmall);
+    VK_DOWN, VK_RIGHT:
+      UserScroll(scLineDown, sccArrow, FPosition + LSmall);
+    VK_PRIOR:
+      UserScroll(scPageUp, sccTrackPage, FPosition - LPage);
+    VK_NEXT:
+      UserScroll(scPageDown, sccTrackPage, FPosition + LPage);
+    VK_HOME:
+      UserScroll(scTop, sccProgram, FMin);
+    VK_END:
+      UserScroll(scBottom, sccProgram, FMax);
+  end;
+
   Key := 0;
 end;
 
@@ -3876,7 +3987,8 @@ end;
 procedure TScrollBar.UIARangeSetValue(const AValue: Double);
 begin
   // SetPosition 이 EnsureRange 로 FMin..FMax 클램프를 수행한다.
-  Position := Round(AValue);
+  UserScroll(scPosition, sccProgram, Round(AValue));
+  UserScroll(scEndScroll, sccProgram, FPosition);
 end;
 
 function TScrollBar.UIAExpanded: Boolean;

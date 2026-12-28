@@ -32,8 +32,9 @@ type
     goFixedRowClick, goFixedHotTrack, goFixedRowDefAlign);
   TGridOptions = set of TGridOption;
   TGridDrawingStyle = (gdsClassic, gdsThemed, gdsGradient);
-  TGridDrawStateKind = (gdSelected, gdFocused, gdFixed, gdRowSelected, gdHotTrack, gdPressed);
-  TGridDrawState = set of TGridDrawStateKind;
+  { the platform's: TDBGrid.OnDrawColumnCell has it too }
+  TGridDrawStateKind = Vcl.Grid.TGridDrawStateKind;
+  TGridDrawState = Vcl.Grid.TGridDrawState;
   { what the pressed mouse does }
   TGridState = (gsNormal, gsSelecting, gsRowSizing, gsColSizing, gsRowMoving, gsColMoving);
   TGridCoord = record

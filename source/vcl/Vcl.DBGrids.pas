@@ -19,7 +19,9 @@ uses
   System.Classes,
   System.Decimals,
   System.SysUtils,
+  System.Types,
   Winapi.Windows,
+  Vcl.Graphics,
   Vcl.WinControls,
   Data.DB,
   Vcl.BandGrid,
@@ -92,6 +94,59 @@ type
   TDBGridOption = Vcl.GridDataBinder.TDBGridOption;
   TDBGridOptions = Vcl.GridDataBinder.TDBGridOptions;
 
+  { 델파이의 Vcl.Grids 에 있는 타입 — 처리기의 매개변수라 TDBGrid 와 함께 보이게 한다 }
+  TGridDrawState = Vcl.Grid.TGridDrawState;
+const
+  gdSelected = Vcl.Grid.gdSelected;
+  gdFocused = Vcl.Grid.gdFocused;
+  gdFixed = Vcl.Grid.gdFixed;
+  gdRowSelected = Vcl.Grid.gdRowSelected;
+  gdHotTrack = Vcl.Grid.gdHotTrack;
+  gdPressed = Vcl.Grid.gdPressed;
+
+type
+  TCustomDBGrid = class;
+  TColumn = class;
+
+  /// <summary><see cref="TColumn"/> 의 머리글(델파이의 <c>TColumnTitle</c>).</summary>
+  TColumnTitle = class(TPersistent)
+  strict private
+    FColumn: TColumn;
+    function  GetCaption: string;
+    procedure SetCaption(const AValue: string);
+  public
+    constructor Create(AColumn: TColumn);
+    property Caption: string read GetCaption write SetCaption;
+  end;
+
+  /// <summary>
+  ///   <see cref="TDBGrid"/> 의 컬럼. 델파이의 이름(<c>Field</c>·<c>FieldName</c>·<c>Title.Caption</c>)으로도 쓸 수 있다.
+  /// </summary>
+  /// <remarks>
+  ///   주의: <c>Grid.Columns[0]</c> 의 타입은 <see cref="TGridColumn"/> 이고 그 <c>Title</c> 은 글이다.
+  ///   여기의 <c>Title.Caption</c> 은 이벤트가 준 <c>Column</c> 이나 <c>TColumn(Grid.Columns[0])</c> 에서 쓴다.
+  /// </remarks>
+  TColumn = class(TGridColumn)
+  strict private
+    FTitleView: TColumnTitle;
+    function  GetField: TField;
+    function  GetFieldName: string;
+    function  GetTitle: TColumnTitle;
+    procedure SetFieldName(const AValue: string);
+  public
+    destructor Destroy; override;
+    /// <summary>이 컬럼이 보이는 필드. 데이터셋이 없거나 그런 필드가 없으면 nil.</summary>
+    property Field: TField read GetField;
+    /// <summary><c>DataField</c> 의 델파이 이름.</summary>
+    property FieldName: string read GetFieldName write SetFieldName;
+    /// <summary>머리글. 글은 <c>Title.Caption</c>.</summary>
+    property Title: TColumnTitle read GetTitle;
+  end;
+
+  TDBGridClickEvent = procedure(Column: TColumn) of object;
+  TDrawColumnCellEvent = procedure(Sender: TObject; const Rect: TRect; DataCol: Integer; Column: TColumn;
+    State: TGridDrawState) of object;
+
   /// <summary>TDataSource 바인딩 data-aware 그리드.</summary>
   /// <remarks>
   ///   주의: <b>헤더 정렬(<c>goSorting</c>)을 켜기 전에 읽을 것.</b> 이 클래스는
@@ -131,6 +186,26 @@ type
   TCustomDBGrid = class(TGrid)
   strict private
     FBinder: TGridDataBinder;
+    FDefaultDrawing: Boolean;
+    { 이번 그리기에서 OnDrawColumnCell 이 그릴 칸 }
+    FHandledCells: TList<TGridHandledCell>;
+    { 처리기가 지금 그리는 칸. Row 가 -1 이면 그리는 중이 아니다 }
+    FHandledCell: TGridHandledCell;
+    { 그리는 동안의 Canvas 원래 클립(0 = 없음) }
+    FCanvasClip: HRGN;
+    { 왼쪽 단추로 누른 칸이나 머리글의 컬럼. 놓을 때 클릭인지 정한다 }
+    FPressedColumn: TColumn;
+    FPressedTitle: Boolean;
+    FPressedRow: Integer;
+    FPressedAt: TPoint;
+    FOnCellClick: TDBGridClickEvent;
+    FOnDrawColumnCell: TDrawColumnCellEvent;
+    FOnTitleClick: TDBGridClickEvent;
+    procedure ClipToHandledCell;
+    procedure DrawHandledCell;
+    { 누른 자리에서 놓았는지 }
+    function  ReleasedOnPressed(AX, AY: Integer): Boolean;
+    procedure SetDefaultDrawing(AValue: Boolean);
     function  GetDataSource: TDataSource;
     function  GetDbOptions: TDBGridOptions;
     procedure SetDataSource(AValue: TDataSource);
@@ -139,6 +214,12 @@ type
     procedure TakeGridKey(var Key: Word; Shift: TShiftState); override;
     { dgEditing 을 끈 그리드에서 편집기가 열리면 친 것이 어디에도 들어가지 않는다 }
     function CanEdit: Boolean; override;
+    function  ColumnClass: TGridColumnClass; override;
+    procedure CellPressed(ACol, ADataRow: Integer; AOnColumn: Boolean); override;
+    procedure HeaderPressed(ACol: Integer); override;
+    function  CellPainter(ADataRow: Integer): TGridCellPainter; override;
+    procedure QueueHandledCell(const ACell: TGridHandledCell); override;
+    procedure PaintHandledCells; override;
     /// <summary>
     ///   클릭·키 입력으로 선택이 바뀐 뒤 데이터셋 커서를 그 행으로 맞춘다.
     /// </summary>
@@ -181,6 +262,16 @@ type
     procedure BindLookup(ACol: Integer; ADataSource: TDataSource;
       const AKeyField: string; const ADisplayField: string = '');
 
+    /// <summary>
+    ///   <see cref="OnDrawColumnCell"/> 안에서 칸의 내용을 그리드가 그리게 한다. 바탕은 지금의
+    ///   <c>Canvas.Brush</c>, 글은 <c>Canvas.Font</c> 로 그리므로, 색만 바꾸려면 그 둘을 바꾸고 부른다.
+    /// </summary>
+    /// <param name="Rect">처리기가 받은 칸.</param>
+    /// <param name="DataCol">처리기가 받은 컬럼 번호.</param>
+    /// <param name="Column">처리기가 받은 컬럼.</param>
+    /// <param name="State">처리기가 받은 상태.</param>
+    procedure DefaultDrawColumnCell(const Rect: TRect; DataCol: Integer; Column: TColumn; State: TGridDrawState);
+
     /// <summary>데이터 배선. 커서 접근 등 세부가 필요할 때 쓴다.</summary>
     property Binder: TGridDataBinder read FBinder;
   published
@@ -192,6 +283,31 @@ type
       default [dgEditing, dgConfirmDelete];
     /// <summary>행을 데이터셋에서 읽으므로 기본이 가상 모드다.</summary>
     property DataMode default gdmVirtual;
+    /// <summary>
+    ///   <see cref="OnDrawColumnCell"/> 앞에 그리드가 칸을 그리는지. <c>False</c> 면 바탕만 칠한다 — 선택
+    ///   표시도 처리기의 몫이고, 처리기가 없으면 칸이 비어 보인다.
+    /// </summary>
+    property DefaultDrawing: Boolean read FDefaultDrawing write SetDefaultDrawing default True;
+    /// <summary>
+    ///   칸을 클릭했을 때 — 누른 칸에서 단추를 놓았을 때 발생합니다. 데이터셋은 이미 그 행에 있습니다.
+    /// </summary>
+    /// <remarks>인디케이터·머리글·필터 행·빈자리, 키보드 이동, 끌어서 범위를 고른 것에는 오지 않습니다.</remarks>
+    property OnCellClick: TDBGridClickEvent read FOnCellClick write FOnCellClick;
+    /// <summary>
+    ///   칸을 그릴 때 발생합니다. <c>Canvas</c> 에 그린 것이 그 칸에 나옵니다. 처리기 안에서 필드의 값과
+    ///   <c>RecNo</c> 는 그 행의 것입니다.
+    /// </summary>
+    /// <remarks>
+    ///   <c>DefaultDrawing</c> 이 True 면 그리드가 이미 그린 위에 그립니다. 색만 바꾸려면 <c>Canvas.Brush.Color</c>·
+    ///   <c>Canvas.Font.Color</c> 를 바꾸고 <see cref="DefaultDrawColumnCell"/> 을 부르십시오.
+    ///   주의: 처리기 안에서 데이터셋을 옮기거나 닫으면 안 됩니다. 칸 밖에 그린 것은 잘립니다.
+    /// </remarks>
+    property OnDrawColumnCell: TDrawColumnCellEvent read FOnDrawColumnCell write FOnDrawColumnCell;
+    /// <summary>
+    ///   컬럼 머리글을 클릭했을 때 — 누른 머리글에서 단추를 놓았을 때 발생합니다. 정렬 단추를 눌러도 옵니다.
+    /// </summary>
+    /// <remarks>컬럼을 끌어 옮기거나 폭을 바꾼 것, 필터 단추, 인디케이터 머리글에는 오지 않습니다.</remarks>
+    property OnTitleClick: TDBGridClickEvent read FOnTitleClick write FOnTitleClick;
   end;
 
   [ComponentPlatforms(pfidWindows)]
@@ -621,18 +737,86 @@ end;
 
 {$REGION 'TDBGrid'}
 
+const
+  { 칸 테두리와 글 사이 — TD2DCanvas.DrawTextRect 의 기본 여백과 같게 }
+  CellTextPadding = 4;
+
+constructor TColumnTitle.Create(AColumn: TColumn);
+begin
+  inherited Create;
+
+  FColumn := AColumn;
+end;
+
+function TColumnTitle.GetCaption: string;
+begin
+  Result := TGridColumn(FColumn).Title;
+end;
+
+procedure TColumnTitle.SetCaption(const AValue: string);
+begin
+  TGridColumn(FColumn).Title := AValue;
+end;
+
+destructor TColumn.Destroy;
+begin
+  FreeAndNil(FTitleView);
+
+  inherited;
+end;
+
+function TColumn.GetField: TField;
+begin
+  var LGrid := Grid;
+  Result := nil;
+  if (LGrid is TCustomDBGrid) and (TCustomDBGrid(LGrid).DataSource <> nil) and
+     (TCustomDBGrid(LGrid).DataSource.DataSet <> nil) and (DataField <> '') then
+  begin
+    Result := TCustomDBGrid(LGrid).DataSource.DataSet.FindField(DataField);
+  end;
+end;
+
+function TColumn.GetFieldName: string;
+begin
+  Result := DataField;
+end;
+
+procedure TColumn.SetFieldName(const AValue: string);
+begin
+  DataField := AValue;
+end;
+
+function TColumn.GetTitle: TColumnTitle;
+begin
+  if FTitleView = nil then
+  begin
+    FTitleView := TColumnTitle.Create(Self);
+  end;
+
+  Result := FTitleView;
+end;
+
 constructor TCustomDBGrid.Create(AOwner: TComponent);
 begin
   inherited;
 
+  FDefaultDrawing := True;
+  FHandledCell.Row := -1;
+  FHandledCells := TList<TGridHandledCell>.Create;
   FBinder := TGridDataBinder.Create(Self);
 end;
 
 destructor TCustomDBGrid.Destroy;
 begin
   FreeAndNil(FBinder);
+  FreeAndNil(FHandledCells);
 
   inherited;
+end;
+
+function TCustomDBGrid.ColumnClass: TGridColumnClass;
+begin
+  Result := TColumn;
 end;
 
 procedure TCustomDBGrid.BindLookup(ACol: Integer; ADataSource: TDataSource;
@@ -706,17 +890,246 @@ end;
 
 procedure TCustomDBGrid.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
+  FPressedColumn := nil;
+  FPressedAt := Point(AX, AY);
+
   inherited;
 
   FBinder.SyncDataSetToRow;
 end;
 
+procedure TCustomDBGrid.CellPressed(ACol, ADataRow: Integer; AOnColumn: Boolean);
+begin
+  inherited;
+
+  if AOnColumn and (ACol >= 0) and (ACol < Columns.Count) then
+  begin
+    FPressedColumn := Columns[ACol] as TColumn;
+    FPressedTitle := False;
+    FPressedRow := ADataRow;
+  end;
+end;
+
+procedure TCustomDBGrid.HeaderPressed(ACol: Integer);
+begin
+  inherited;
+
+  FPressedColumn := Columns[ACol] as TColumn;
+  FPressedTitle := True;
+end;
+
+function TCustomDBGrid.ReleasedOnPressed(AX, AY: Integer): Boolean;
+begin
+  { 누르는 동안 컬럼이 다시 만들어졌을 수 있다 — 사라진 것을 건드리지 않게 목록에서 찾는다 }
+  var LCol := -1;
+  for var I := 0 to Columns.Count - 1 do
+  begin
+    if Columns[I] = FPressedColumn then
+    begin
+      LCol := I;
+      Break;
+    end;
+  end;
+
+  if LCol < 0 then
+  begin
+    Exit(False);
+  end;
+
+  if FPressedTitle then
+  begin
+    Exit(HeaderColAtPos(AX, AY) = LCol);
+  end;
+
+  { 반쯤 가린 칸을 누르면 그 칸이 다 보이게 밀린다 — 마우스가 그대로면 클릭이다 }
+  Result := (Abs(AX - FPressedAt.X) <= Mouse.DragThreshold) and (Abs(AY - FPressedAt.Y) <= Mouse.DragThreshold) or
+    (CellColAtPos(AX, AY) = LCol) and (MapRow(RowAtPos(AX, AY)) = FPressedRow);
+end;
+
 procedure TCustomDBGrid.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
+  { 기반이 컬럼을 옮기기 전의 자리로 본다 — 옮긴 뒤에는 늘 누른 컬럼이 마우스 밑에 있다 }
+  var LClicked := (AButton = mbLeft) and (FPressedColumn <> nil) and ReleasedOnPressed(AX, AY);
+  var LColumn := FPressedColumn;
+  FPressedColumn := nil;
+
   inherited;
 
   { 드래그로 선택을 끌고 다닌 경우 놓는 시점의 행이 최종이다. }
   FBinder.SyncDataSetToRow;
+
+  if not LClicked then
+  begin
+    Exit;
+  end;
+
+  { 처리기가 그리드를 없앨 수 있다 — 부른 뒤에는 아무것도 하지 않는다 }
+  if FPressedTitle then
+  begin
+    if Assigned(FOnTitleClick) then
+    begin
+      FOnTitleClick(LColumn);
+    end;
+  end
+  else
+  if Assigned(FOnCellClick) and (DataSource <> nil) and (DataSetCurrentRow(DataSource.DataSet) = FPressedRow) then
+  begin
+    { 레코드가 없는 줄(맨 아래 추가 행)이면 데이터셋은 다른 행에 있다 — 그 행을 클릭한 것으로 알리지 않는다 }
+    FOnCellClick(LColumn);
+  end;
+end;
+
+procedure TCustomDBGrid.SetDefaultDrawing(AValue: Boolean);
+begin
+  if FDefaultDrawing <> AValue then
+  begin
+    FDefaultDrawing := AValue;
+    Invalidate;
+  end;
+end;
+
+function TCustomDBGrid.CellPainter(ADataRow: Integer): TGridCellPainter;
+begin
+  if (csDesigning in ComponentState) or (FDefaultDrawing and not Assigned(FOnDrawColumnCell)) or
+     not FBinder.CanStandOnRow(ADataRow) then
+  begin
+    Exit(gcpGrid);
+  end;
+
+  Result := if FDefaultDrawing then gcpGridThenHandler else gcpHandler;
+end;
+
+procedure TCustomDBGrid.QueueHandledCell(const ACell: TGridHandledCell);
+begin
+  if Assigned(FOnDrawColumnCell) and not ACell.Clip.IsEmpty then
+  begin
+    FHandledCells.Add(ACell);
+  end;
+end;
+
+procedure TCustomDBGrid.PaintHandledCells;
+begin
+  if FHandledCells.Count = 0 then
+  begin
+    Exit;
+  end;
+
+  var LRegion := CreateRectRgn(0, 0, 0, 0);
+  FCanvasClip := if GetClipRgn(Canvas.Handle, LRegion) = 1 then LRegion else 0;
+  try
+    for var I := 0 to FHandledCells.Count - 1 do
+    begin
+      FHandledCell := FHandledCells[I];
+      if ((I > 0) and (FHandledCells[I - 1].DataRow = FHandledCell.DataRow)) or
+         FBinder.StandOnRow(FHandledCell.DataRow) then
+      begin
+        DrawHandledCell;
+      end;
+    end;
+  finally
+    FHandledCells.Clear;
+    FHandledCell.Row := -1;
+    FBinder.StepBack;
+    SelectClipRgn(Canvas.Handle, FCanvasClip);
+    FCanvasClip := 0;
+    DeleteObject(LRegion);
+    Canvas.Font.Assign(Font);
+  end;
+end;
+
+procedure TCustomDBGrid.ClipToHandledCell;
+begin
+  SelectClipRgn(Canvas.Handle, FCanvasClip);
+  IntersectClipRect(Canvas.Handle, FHandledCell.Clip.Left, FHandledCell.Clip.Top, FHandledCell.Clip.Right,
+    FHandledCell.Clip.Bottom);
+end;
+
+procedure TCustomDBGrid.DrawHandledCell;
+begin
+  if FHandledCell.Col >= Columns.Count then
+  begin
+    Exit;   // 앞 칸의 처리기가 컬럼을 지웠다
+  end;
+
+  ClipToHandledCell;
+  AssignItemFont(Canvas.Font);
+  Canvas.Font.Color := FHandledCell.FontColor;
+  Canvas.Font.Style := Canvas.Font.Style + FHandledCell.FontStyle;
+  Canvas.Brush.Style := bsSolid;
+  Canvas.Brush.Color := FHandledCell.Ground;
+
+  var LState: TGridDrawState := [];
+  if FHandledCell.Selected then
+  begin
+    Include(LState, gdSelected);
+  end;
+
+  if FHandledCell.RowSelected then
+  begin
+    Include(LState, gdRowSelected);
+  end;
+
+  if (FHandledCell.Row = Row) and (FHandledCell.Col = Col) then
+  begin
+    Include(LState, gdFocused);
+  end;
+
+  FOnDrawColumnCell(Self, FHandledCell.Bounds, FHandledCell.Col, Columns[FHandledCell.Col] as TColumn, LState);
+end;
+
+procedure TCustomDBGrid.DefaultDrawColumnCell(const Rect: TRect; DataCol: Integer; Column: TColumn; State: TGridDrawState);
+begin
+  if Column = nil then
+  begin
+    Exit;
+  end;
+
+  Canvas.FillRect(Rect);
+
+  var LPainting := FHandledCell.Row >= 0;
+  var LDataRow := -1;
+  if LPainting then
+  begin
+    LDataRow := FHandledCell.DataRow;
+  end
+  else
+  if DataSource <> nil then
+  begin
+    LDataRow := DataSetCurrentRow(DataSource.DataSet);
+  end;
+
+  if LDataRow < 0 then
+  begin
+    Exit;
+  end;
+
+  var LText: string;
+  if PlainCellText(Column.Index, LDataRow, LText) then
+  begin
+    if LText = '' then
+    begin
+      Exit;
+    end;
+
+    var LArea := Rect;
+    LArea.Inflate(-CellTextPadding, 0);
+    var LFormat: TTextFormat := [tfSingleLine, tfVerticalCenter, tfEndEllipsis, tfNoPrefix];
+    case CellAlignment(Column.Index, LDataRow) of
+      taRightJustify:
+        Include(LFormat, tfRight);
+      taCenter:
+        Include(LFormat, tfCenter);
+    end;
+
+    Canvas.TextRect(LArea, LText, LFormat);
+  end
+  else
+  if LPainting then
+  begin
+    { 체크·진행바·그림 같은 것은 그리드가 Direct2D 로 그린다 }
+    PaintCellAgain(Column.Index, FHandledCell.Row, Rect, FHandledCell.Clip);
+    ClipToHandledCell;
+  end;
 end;
 
 procedure TCustomDBGrid.Notification(AComponent: TComponent; AOperation: TOperation);

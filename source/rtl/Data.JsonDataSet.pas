@@ -250,6 +250,7 @@ type
     function  SaveTargetOf(AKind: TSaveKind; out AMode: TSaveCallMode): string; virtual;
     { 계산 필드 — TCalcRowsDataSet 이 묻는다 }
     function  FilteredRow: Int64; override;
+    function  RowOfRecNo(ARecNo: Integer): Int64; override;
     function  ShowsNoRow: Boolean; override;
     function  EditsRow: Boolean; override;
     function  InternalCalcCount: Integer; override;
@@ -1425,6 +1426,11 @@ end;
 
 function TJsonDataSet.GetRecNo: Integer;
 begin
+  if LookedRecNo > 0 then
+  begin
+    Exit(LookedRecNo);
+  end;
+
   if (FCurrentRecord < 0) or (FCurrentRecord >= FView.Count) then
   begin
     Result := 0;
@@ -2801,6 +2807,11 @@ begin
 end;
 
 {$REGION '계산 필드'}
+function TJsonDataSet.RowOfRecNo(ARecNo: Integer): Int64;
+begin
+  Result := if (ARecNo >= 1) and (ARecNo <= FView.Count) then FView[ARecNo - 1] else -1;
+end;
+
 function TJsonDataSet.FilteredRow: Int64;
 begin
   Result := FFilterItemIdx;

@@ -58,7 +58,6 @@
     "alCustom": "no alCustom (OnAlignPosition): place the control in the OnResize of what it is on"
   },
   "types": {
-    "TGridDrawState": ["TGridDrawStateKind = (gdSelected, gdFocused, gdFixed, gdRowSelected, gdHotTrack, gdPressed)", "TGridDrawState = set of TGridDrawStateKind"],
     "TGridCoord": ["TGridCoord = record X, Y: Integer; end"],
     "TGridRect": ["TGridRect = record Left, Top, Right, Bottom: Integer; end"],
     "TCustomDrawState": ["TCustomDrawStateKind = (cdsSelected, cdsGrayed, cdsDisabled, cdsChecked, cdsFocused, cdsDefault, cdsHot, cdsMarked, cdsIndeterminate, cdsShowKeyboardCues, cdsNearHot, cdsOtherSideHot, cdsDropHilited)", "TCustomDrawState = set of TCustomDrawStateKind"],
@@ -747,12 +746,9 @@
       "Columns[].ImeMode": "drop",
       "Columns[].DropDownRows": "drop",
       "Columns[].PopupMenu": {"report": "the grid's own PopupMenu"},
-      "Columns[].Color": {"dropIf": ["clWindow"], "report": "a column's color: ConditionalFormats, or OnDrawCell"},
-      "Columns[].Font": {"report": "a column's font: OnDrawCell"},
+      "Columns[].Color": {"dropIf": ["clWindow"], "report": "a column's color: ConditionalFormats, or OnDrawColumnCell"},
+      "Columns[].Font": {"report": "a column's font: OnDrawColumnCell"},
       "Columns[].ButtonStyle": {"dropIf": ["cbsAuto", "cbsNone"], "report": "EditorKind"},
-      "OnTitleClick": {"to": "OnHeaderClick", "check": "its handler's parameters are others"},
-      "OnCellClick": {"check": "its handler's parameters are others"},
-      "OnDrawColumnCell": {"to": "OnDrawCell", "check": "its handler's parameters are others"},
       "OnColEnter": {"report": "OnSelectionChanged"},
       "OnColExit": {"report": "OnSelectionChanged"},
       "OnEditButtonClick": {"to": "OnCellButtonClick", "check": "its handler's parameters are others"}

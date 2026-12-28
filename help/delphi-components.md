@@ -291,6 +291,28 @@ A key goes through these in order, and ends at the first that uses it:
   `OnKeyPress` in two halves.
 - **Barcode scanner:** what `TBarcodeScanner` takes is not told to the form.
 
+## Clicks and drawing of a TDBGrid, and OnScroll of a scroll bar
+
+`OnCellClick`, `OnTitleClick`, `OnDrawColumnCell`, `DefaultDrawColumnCell` and `DefaultDrawing` of `TDBGrid`, and `OnScroll` of
+`TScrollBar`, have Delphi's parameters, so handlers are taken over as they are. `Vcl.DBGrids` has `TColumn` and `TGridDrawState`,
+`Vcl.StdCtrls` has `TScrollCode`. The grid's own events with a column and a row number, `OnHeaderClick` and `OnDrawCell`, are
+there as well.
+
+- **`TColumn`** in a handler has `Field`, `FieldName` and `Title.Caption` besides what a column of `TGrid` has. `Columns[0]` in code
+  is a `TGridColumn`: write `Columns[0].Title` for the title and `Columns[0].DataField`, or `TColumn(Columns[0])` for Delphi's names.
+- **`OnCellClick`** comes when the button is released, with the data set on the record of that row. It does not come when the button
+  is released on another cell (a range was selected), nor on the blank row below the records, on a group row or for a closed data
+  set. With whole rows selected it tells the column under the pointer; Delphi's grid tells the first one.
+- **`OnTitleClick`** does not come after the title was dragged to another place. Delphi's grid calls it then.
+- **`OnDrawColumnCell`** comes for each cell of a record that is seen. `Column.Field`, `RecNo` and the other fields are the row's,
+  also while a record is edited, and the data set does not move. With a data set that is not one of the platform's, the other rows
+  are drawn by the grid while a record is edited.
+  - What is drawn stays within the cell.
+  - `DefaultDrawing = False` leaves the cell empty for the handler. The lines and the frame of the current cell are drawn all the same.
+  - Merged cells are drawn by the grid. So is everything in the form designer.
+- **`OnScroll`** comes before the position changes and before `OnChange`; the handler may change `ScrollPos`. Setting `Position` in
+  code calls `OnChange` only. The wheel calls it with `scPageUp` or `scPageDown`; Delphi's scroll bar does not move with the wheel.
+
 ## Classes of your own on a standard control
 
 - **Text and keys:** `GetSelText` of an edit and a memo is what `SelText` reads, and `DoKeyDown` gets each key after the form's
