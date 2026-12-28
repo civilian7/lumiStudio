@@ -410,10 +410,13 @@ begin
       var Last := I + 4;
       while (Last + 2 <= High(Tokens)) and Tokens[Last + 1].IsWord('.') do
         Inc(Last, 2);
-      { the first says it: a later one of the same name is another unit's, for itself }
-      if not SameText(Tokens[I].Text, Tokens[Last].Text) and not ADeclared.ContainsKey(LowerCase(Tokens[I].Text)) then
+      { the first says it: a later one of the same name is another unit's, for itself. Except where the first is on
+        FireMonkey's root: a branch of a condition that is never compiled here }
+      var Above: string;
+      if not SameText(Tokens[I].Text, Tokens[Last].Text) and (not ADeclared.TryGetValue(LowerCase(Tokens[I].Text), Above) or
+        (SameText(Above, 'TFmxObject') and not SameText(Tokens[Last].Text, Above))) then
       begin
-        ADeclared.Add(LowerCase(Tokens[I].Text), Tokens[Last].Text);
+        ADeclared.AddOrSetValue(LowerCase(Tokens[I].Text), Tokens[Last].Text);
         ReadMembers(Tokens[I].Text, I + 3);
       end;
     end
