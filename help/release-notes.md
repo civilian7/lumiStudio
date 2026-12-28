@@ -57,6 +57,20 @@ DSN으로 접속하거나 다른 데이터베이스의 ODBC 드라이버를 쓰�
 
 `MakeResult`, `IsError`, `HResultCode`, `HResultFacility`, `HResultSeverity`, `HResultFromWin32`, `HResultFromNT`를 쓸 수 있습니다. 값은 델파이와 같습니다. 다만 `HResultFromWin32`에 이미 HRESULT인 음수를 넘기면 Windows SDK처럼 그대로 돌려줍니다.
 
+### Windows API 이름과 매개변수를 델파이에 더 맞췄습니다
+
+`_OVERLAPPED`, `_SECURITY_ATTRIBUTES`, `tagVARIANT`처럼 C 구조체 태그에서 온 이름을 700개 넘게 더했습니다. `ACCESS_MASK`, `SIZE`, `FOURCC`, `TBStr`, `PBStr`, `TCAGUID`, `CLSCTX_INPROC`, `varObject`도 쓸 수 있습니다. `TCanvas.LockCount`를 더했고, `TCanvas.Lock`은 이제 `Unlock`할 때까지 다른 스레드를 실제로 기다리게 합니다.
+
+COM 인터페이스 몇 개의 매개변수가 델파이와 같아졌습니다. 이 인터페이스를 구현하거나 부르는 코드는 고쳐야 할 수 있습니다.
+
+- `IEnumMoniker`, `IEnumString`, `IEnumUnknown`, `IEnumSTATDATA`, `IEnumSTATSTG`, `IEnumOLEVERB`, `IEnumConnections`, `IEnumConnectionPoints`, `IEnumSTATPROPSTG`, `IEnumSTATPROPSETSTG`, `IEnumShellItems`의 `Next`는 요소를 주소가 아니라 변수로 받습니다. `Next(1, @Item, @Fetched)`는 `Next(1, Item, @Fetched)`로 고칩니다. 포인터 변수 `P`를 넘기던 코드는 `P^`로 고쳐야 합니다. 그대로 두어도 컴파일되지만 `P` 자체를 덮어씁니다.
+- 개수의 타입도 바뀌었습니다. `IEnumSTATPROPSTG`와 `IEnumSTATPROPSETSTG`는 `Cardinal` 그대로이고, `IEnumShellItems`는 받은 개수만, 나머지는 달라는 개수까지 `Longint`입니다.
+- `IEnumIDList`, `IEnumFullIDList`, `IEnumGUID`, `IEnumAssocHandlers`, `IEnumExplorerCommand`, `IEnumObjects`, `IEnumResources`의 `Next`는 요소와 받은 개수를 모두 변수로 받습니다(`Next(1, Item, Fetched)`). 개수 자리에 `nil`을 넘길 수 없습니다. `IEnumOleDocumentViews`의 개수는 `Longint`입니다.
+- `IEnumVARIANT.Next`, `IPropertyBag.Read`, `IPropertyBag.Write`의 값은 `OleVariant`입니다.
+- `IPersistPropertyBag.Load`와 `Save`의 인터페이스 매개변수에는 `const`가 붙고, `IErrorLog.AddError`는 `PExcepInfo`를 받습니다.
+
+`OleCreatePropertyFrame`은 주소를 받는 델파이 꼴을 더했고, 전에 쓰던 꼴도 그대로 됩니다.
+
 ### 설치하면 바탕 화면에 바로 가기가 생깁니다
 
 설치할 때 "바탕 화면에 바로 가기 만들기"가 처음부터 선택되어 있습니다. 필요 없으면 끄십시오. 0.4.0에서 업데이트하면 그때 고른 대로 합니다.

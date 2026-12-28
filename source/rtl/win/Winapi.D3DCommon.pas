@@ -11,6 +11,9 @@ interface
 uses export
   Win32.Graphics.Direct3D;
 
+type
+  _D3D_SHADER_MACRO = D3D_SHADER_MACRO;
+
 implementation
 
 end.

@@ -309,8 +309,8 @@ begin
   if AEnum = nil then
     Exit;
   var Item: PWSTR := nil;
-  var Fetched: Cardinal := 0;
-  while (Length(Result) < AMax) and (AEnum.Next(1, @Item, @Fetched) = S_OK) and (Fetched = 1) do
+  var Fetched: Longint := 0;
+  while (Length(Result) < AMax) and (AEnum.Next(1, Item, @Fetched) = S_OK) and (Fetched = 1) do
   begin
     Result := Result + [string(PWideChar(Item))];
     CoTaskMemFree(Item);

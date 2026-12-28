@@ -18,6 +18,14 @@ type
   PCompositionForm = ^TCompositionForm;
   TCandidateForm = CANDIDATEFORM;
   PCandidateForm = ^TCandidateForm;
+  { C's structure tags (Win32.Delphi, which has the others, is not passed on here) }
+  tagCOMPOSITIONFORM = COMPOSITIONFORM;
+  tagCANDIDATEFORM = CANDIDATEFORM;
+  tagCANDIDATELIST = CANDIDATELIST;
+  tagREGISTERWORDA = REGISTERWORDA;
+  tagREGISTERWORDW = REGISTERWORDW;
+  tagSTYLEBUFA = STYLEBUFA;
+  tagSTYLEBUFW = STYLEBUFW;
 
 function ImmGetConversionStatus(hImc: HIMC; var Conversion, Sentence: DWORD): BOOL; overload;
 function ImmSetConversionStatus(hImc: HIMC; Conversion, Sentence: DWORD): BOOL; overload;

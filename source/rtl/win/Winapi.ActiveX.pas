@@ -55,6 +55,9 @@ type
   POleStr = PWideChar;
   LPOLESTR = PWideChar;
   PPOleStr = ^POleStr;
+  { Delphi's: an automation string as its characters (SysAllocString's), not a WideString }
+  TBStr = POleStr;
+  PBStr = ^TBStr;
   { Delphi's names of a GUID used as an interface or class id, and the arrays COM passes by pointer }
   TIID = TGUID;
   TCLSID = TGUID;
@@ -70,11 +73,17 @@ type
   PDispIDList = ^TDispIDList;
   TMultiQIArray = array[0..65535] of TMultiQI;
   PMultiQIArray = ^TMultiQIArray;
+  { Delphi's name of CAUUID (ISpecifyPropertyPages.GetPages) }
+  TCAGUID = CAUUID;
+  PCAGUID = ^TCAGUID;
 
 const
   { the base interfaces' ids as constants (Delphi's Winapi.Ole2 has them; System.Win.ComObj uses them) }
   IID_IUnknown: TGUID = '{00000000-0000-0000-C000-000000000046}';
   IID_IDispatch: TGUID = '{00020400-0000-0000-C000-000000000046}';
+
+  { the SDK's macro, which the metadata does not have }
+  CLSCTX_INPROC = CLSCTX_INPROC_SERVER or CLSCTX_INPROC_HANDLER;
 
 { Delphi's untyped forms (the index and the value by reference) }
 function SafeArrayPutElement(psa: PSafeArray; const rgIndices; const pv): HResult; overload; stdcall;
@@ -97,6 +106,11 @@ function RegisterDragDrop(wnd: HWND; dropTarget: IDropTarget): HResult; stdcall;
 { Delphi's form (the effects are Longint, as IDropSource's and IDropTarget's); the SDK's is Win32.System.Ole's }
 function DoDragDrop(const dataObj: IDataObject; const dropSource: IDropSource; dwOKEffects: Longint;
   var dwEffect: Longint): HResult; stdcall; overload; external 'ole32.dll' name 'DoDragDrop';
+
+{ Delphi's form: the objects and the pages by their address (@Control, List.pElems); the SDK's is Win32.System.Ole's }
+function OleCreatePropertyFrame(hwndOwner: HWND; x, y: Integer; lpszCaption: POleStr; cObjects: Integer; pObjects: Pointer;
+  cPages: Integer; pPageCLSIDs: Pointer; lcid: LCID; dwReserved: Longint; pvReserved: Pointer): HResult; stdcall; overload;
+  external 'oleaut32.dll' name 'OleCreatePropertyFrame';
 
 implementation
 

@@ -778,11 +778,13 @@ sealed class Gen
         var name = ParamName(p.HasValue ? R.GetString(p.Value.Name) : fallbackName, used);
         if (comSignature && p.HasValue && ComDelphiParams.TryGetValue(methodKey + R.GetString(p.Value.Name), out var delphi))
         {
+            // the SDK's own form as well, for the pointer type it names (PIShellItem): code may use it
+            var sdk = Pas(t, unit);
             // "[out|var|const] [type]": no type is the metadata's own (a pointer's target), "untyped" none at all
             var words = delphi.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var mode = words.Length > 0 && words[0] is "out" or "var" or "const" ? words[0] + " " : "";
             var type = words.Length > (mode.Length > 0 ? 1 : 0) ? words[^1]
-                : mode.Length > 0 && mode != "const " && t is PtrTy target ? Pas(target.Elem, unit) : Pas(t, unit);
+                : mode.Length > 0 && mode != "const " && t is PtrTy target ? Pas(target.Elem, unit) : sdk;
             return type == "untyped" ? mode + name : mode + name + ": " + type;
         }
         if (refs && t is PtrTy pt && p.HasValue)
@@ -899,6 +901,70 @@ sealed class Gen
         ["IEnumFORMATETC.Next.rgelt"] = "out untyped",
         ["IEnumFORMATETC.Next.pceltFetched"] = "PLongint",
         ["IEnumFORMATETC.Skip.celt"] = "Longint",
+        // the other enumerators and the property bag, as Delphi's Winapi.ActiveX has them (each measured with dcc64).
+        // IEnumCATEGORYINFO is not here: no form tried matched Delphi's
+        ["IEnumMoniker.Next.celt"] = "Longint",
+        ["IEnumMoniker.Next.rgelt"] = "out untyped",
+        ["IEnumMoniker.Next.pceltFetched"] = "PLongint",
+        ["IEnumMoniker.Skip.celt"] = "Longint",
+        ["IEnumString.Next.celt"] = "Longint",
+        ["IEnumString.Next.rgelt"] = "out untyped",
+        ["IEnumString.Next.pceltFetched"] = "PLongint",
+        ["IEnumString.Skip.celt"] = "Longint",
+        ["IEnumUnknown.Next.celt"] = "Longint",
+        ["IEnumUnknown.Next.rgelt"] = "out untyped",
+        ["IEnumUnknown.Next.pceltFetched"] = "PLongint",
+        ["IEnumUnknown.Skip.celt"] = "Longint",
+        ["IEnumSTATDATA.Next.celt"] = "Longint",
+        ["IEnumSTATDATA.Next.rgelt"] = "out untyped",
+        ["IEnumSTATDATA.Next.pceltFetched"] = "PLongint",
+        ["IEnumSTATDATA.Skip.celt"] = "Longint",
+        ["IEnumSTATSTG.Next.celt"] = "Longint",
+        ["IEnumSTATSTG.Next.rgelt"] = "out untyped",
+        ["IEnumSTATSTG.Next.pceltFetched"] = "PLongint",
+        ["IEnumSTATSTG.Skip.celt"] = "Longint",
+        ["IEnumOLEVERB.Next.celt"] = "Longint",
+        ["IEnumOLEVERB.Next.rgelt"] = "out untyped",
+        ["IEnumOLEVERB.Next.pceltFetched"] = "PLongint",
+        ["IEnumOLEVERB.Skip.celt"] = "Longint",
+        ["IEnumConnections.Next.cConnections"] = "Longint",
+        ["IEnumConnections.Next.rgcd"] = "out untyped",
+        ["IEnumConnections.Next.pcFetched"] = "PLongint",
+        ["IEnumConnections.Skip.cConnections"] = "Longint",
+        ["IEnumConnectionPoints.Next.cConnections"] = "Longint",
+        ["IEnumConnectionPoints.Next.ppCP"] = "out untyped",
+        ["IEnumConnectionPoints.Next.pcFetched"] = "PLongint",
+        ["IEnumConnectionPoints.Skip.cConnections"] = "Longint",
+        ["IEnumOleDocumentViews.Next.cViews"] = "Longint",
+        ["IEnumOleDocumentViews.Next.pcFetched"] = "var Longint",
+        ["IEnumOleDocumentViews.Skip.cViews"] = "Longint",
+        ["IEnumVARIANT.Next.rgVar"] = "var OleVariant",
+        ["IEnumGUID.Next.rgelt"] = "out",
+        ["IEnumGUID.Next.pceltFetched"] = "out",
+        ["IEnumSTATPROPSTG.Next.rgelt"] = "out untyped",
+        ["IEnumSTATPROPSETSTG.Next.rgelt"] = "out untyped",
+        ["IPropertyBag.Read.pVar"] = "var OleVariant",
+        ["IPropertyBag.Read.pErrorLog"] = "const",
+        ["IPropertyBag.Write.pVar"] = "const OleVariant",
+        ["IPersistPropertyBag.Load.pPropBag"] = "const",
+        ["IPersistPropertyBag.Load.pErrorLog"] = "const",
+        ["IPersistPropertyBag.Save.pPropBag"] = "const",
+        ["IErrorLog.AddError.pExcepInfo"] = "PEXCEPINFO",
+        // Winapi.ShlObj's (IEnumExtraSearch stays the SDK's: Delphi's has a pointer more than the interface)
+        ["IEnumIDList.Next.rgelt"] = "out",
+        ["IEnumIDList.Next.pceltFetched"] = "var",
+        ["IEnumFullIDList.Next.rgelt"] = "out",
+        ["IEnumFullIDList.Next.pceltFetched"] = "out",
+        ["IEnumShellItems.Next.rgelt"] = "out untyped",
+        ["IEnumShellItems.Next.pceltFetched"] = "PLongint",
+        ["IEnumAssocHandlers.Next.rgelt"] = "out",
+        ["IEnumAssocHandlers.Next.pceltFetched"] = "var",
+        ["IEnumExplorerCommand.Next.pUICommand"] = "out",
+        ["IEnumExplorerCommand.Next.pceltFetched"] = "var",
+        ["IEnumResources.Next.psir"] = "var",
+        ["IEnumResources.Next.pceltFetched"] = "var",
+        ["IEnumObjects.Next.rgelt"] = "var",
+        ["IEnumObjects.Next.pceltFetched"] = "var",
     };
 
     // trailing parameters that C/C++ lets a caller leave out get a Pascal default:
@@ -1707,7 +1773,8 @@ sealed class Gen
         {
             var equals = entry.IndexOf('=');
             var tag = equals < 0 ? entry : entry[..equals];
-            var meta = equals < 0 ? tag["tag".Length..] : entry[(equals + 1)..];
+            // tagMSG, _OVERLAPPED, _tagOLECMD: the structure is what is behind the prefix
+            var meta = equals < 0 ? Regex.Replace(tag, "^_?(tag)?", "") : entry[(equals + 1)..];
             // a structure renamed for its function has a _ behind (tagTRACKMOUSEEVENT: TRACKMOUSEEVENT_)
             var found = structsEmitted.FirstOrDefault(s => s.Item1.Equals(meta, StringComparison.OrdinalIgnoreCase)
                 || s.Item1.Equals(meta + "_", StringComparison.OrdinalIgnoreCase));

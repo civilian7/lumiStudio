@@ -57,6 +57,20 @@ When `EditorMode` was turned on before the grid was first painted, in `OnShow` f
 
 `MakeResult`, `IsError`, `HResultCode`, `HResultFacility`, `HResultSeverity`, `HResultFromWin32` and `HResultFromNT` are there, with Delphi's results. The one difference: `HResultFromWin32` returns a negative value, which is an HRESULT already, as it is, like the Windows SDK.
 
+### More of Delphi's Windows API names and parameters
+
+More than 700 names from C structure tags are there, such as `_OVERLAPPED`, `_SECURITY_ATTRIBUTES` and `tagVARIANT`. So are `ACCESS_MASK`, `SIZE`, `FOURCC`, `TBStr`, `PBStr`, `TCAGUID`, `CLSCTX_INPROC` and `varObject`. `TCanvas.LockCount` is new, and `TCanvas.Lock` now really makes other threads wait until `Unlock`.
+
+Some COM interfaces now have Delphi's parameters. Code that implements or calls them may need a change:
+
+- `Next` of `IEnumMoniker`, `IEnumString`, `IEnumUnknown`, `IEnumSTATDATA`, `IEnumSTATSTG`, `IEnumOLEVERB`, `IEnumConnections`, `IEnumConnectionPoints`, `IEnumSTATPROPSTG`, `IEnumSTATPROPSETSTG` and `IEnumShellItems` takes the element as a variable, not its address. Write `Next(1, Item, @Fetched)` for `Next(1, @Item, @Fetched)`. Code that passed a pointer variable `P` must pass `P^`: unchanged it still compiles, but overwrites `P` itself.
+- The types of the counts changed too. `IEnumSTATPROPSTG` and `IEnumSTATPROPSETSTG` keep `Cardinal`. `IEnumShellItems` has a `Longint` for the fetched count only, and the others for the requested count as well.
+- `Next` of `IEnumIDList`, `IEnumFullIDList`, `IEnumGUID`, `IEnumAssocHandlers`, `IEnumExplorerCommand`, `IEnumObjects` and `IEnumResources` takes both the element and the fetched count as variables (`Next(1, Item, Fetched)`), so the count cannot be `nil`. The counts of `IEnumOleDocumentViews` are `Longint`.
+- The values of `IEnumVARIANT.Next`, `IPropertyBag.Read` and `IPropertyBag.Write` are `OleVariant`.
+- The interface parameters of `IPersistPropertyBag.Load` and `Save` are `const`, and `IErrorLog.AddError` takes a `PExcepInfo`.
+
+`OleCreatePropertyFrame` has Delphi's form, which takes addresses, beside the one it had.
+
 ### The installer adds a desktop shortcut
 
 "Create a desktop shortcut" is now selected from the start. Clear it if you do not want one. An update from 0.4.0 keeps the choice you made then.

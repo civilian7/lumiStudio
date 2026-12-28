@@ -1241,7 +1241,7 @@ begin
     // DisplayName/PathName/Icon 이 올바르게 해석된다.
     // AbsoluteID(FFullPIDL) 는 TShellFolder 가 소유하므로
     // ILClone 으로 별도 복제본을 노드에 보유한다.
-    while LEnum.Next(1, @LChildPidl, @LFetched) = S_OK do
+    while LEnum.Next(1, LChildPidl, LFetched) = S_OK do
     begin
       try
         var LChild := TShellFolder.Create(LHolder, LChildPidl, LFolderSF);

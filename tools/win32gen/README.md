@@ -41,7 +41,7 @@ namespace to get the methods.
 | `const GUID*` | `constref TGUID`: pass an interface name (`ID2D1Factory`) |
 | COM method returning a structure | leading `out` parameter (MSVC member-function ABI) |
 | interface methods | `overload` (a derived interface never hides a base method) |
-| COM methods Delphi declares its own way (`IDataObject`, `IDropSource`, `IEnumFORMATETC`) | Delphi's parameter forms (`Longint`, its `out` / `var`, an untyped buffer): `ComDelphiParams` in `Program.cs`, so a class written for Delphi implements the interface |
+| COM methods Delphi declares its own way (`IDataObject`, `IDropSource`, the enumerators `IEnum...`, `IPropertyBag`) | Delphi's parameter forms (`Longint`, its `out` / `var`, an untyped buffer): `ComDelphiParams` in `Program.cs`, so a class written for Delphi implements the interface |
 | unions | variant records |
 | `DECLSPEC_ALIGN` | not in the metadata: `align` in `win32gen.json` (e.g. `SLIST_ENTRY`) |
 | interfaces inside a union (`VARIANT`, `PROPVARIANT`) | `Pointer` (FPC allows no reference-counted field in a variant record; Delphi's `TVarData` does the same) |
@@ -82,7 +82,8 @@ a type with `const` or `var` before it is taken by reference (`ExtTextOut` and
 `nil`; that form stays). What is listed for a W function holds for its A one.
 
 `delphiTags` lists the C structure tags Delphi's units declare beside the
-structure's name (`tagENHMETARECORD`).
+structure's name (`tagENHMETARECORD`, `_OVERLAPPED`). Only tags Delphi has are listed, by
+its unit; `tag=STRUCTURE` names the structure when the tag does not.
 
 `inlineBase` names the structures C++ derives from another one: the base's
 fields are written in their place, as Delphi's records and C have them
