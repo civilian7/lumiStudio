@@ -1342,6 +1342,8 @@ begin
       if not Drop then
       begin
         var Rule := Rules.O[Key];
+        { an empty collection carries nothing there is to be told of }
+        Drop := (Rule.S['report'] <> '') and (Inner.Value.Kind = dvCollection) and (Inner.Value.Items.Count = 0);
         for var J := 0 to Rule.A['dropIf'].Count - 1 do
           Drop := Drop or Inner.Value.IsWord(Rule.A['dropIf'].S[J]);
         if not Drop then
