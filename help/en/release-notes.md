@@ -35,6 +35,12 @@ Connections through a DSN or another database's ODBC driver do not change.
 
 The installer carries the platform's sources and line information. Ctrl+click opens platform units, code completion lists the members it used to miss, and error reports show files and line numbers. The sources are there to read: changing them does not affect your builds.
 
+### Encryption options in the database connection window
+
+The window's driver options now include `sslmode` and `sslca` for MySQL, and `encrypt`, `trustservercertificate` and `driver` for SQL Server. When a connection test fails, the whole error is shown and the option to change is selected.
+
+Value lists (`TValueListEditor`) are fixed too. Esc while editing a value cancels that value instead of closing the window. Enter opens the chosen row instead of pressing the window's default button, and confirming a value no longer turns over a check on the next row. Moving through combo, spin and check rows with the arrows leaves their values alone.
+
 ### Stored floating-point numbers read back exactly
 
 A `Double` saved in settings, INI, YAML, the registry, form files, or a memory data set's XML or CSV reads back as the same value. Only 15 significant digits were kept before. Existing files are read as before.
