@@ -41,6 +41,10 @@ The window's driver options now include `sslmode` and `sslca` for MySQL, and `en
 
 Value lists (`TValueListEditor`) are fixed too. Esc while editing a value cancels that value instead of closing the window. Enter opens the chosen row instead of pressing the window's default button, and confirming a value no longer turns over a check on the next row. Moving through combo, spin and check rows with the arrows leaves their values alone.
 
+### lumiZip and lumiLog build with an installed lumiStudio alone
+
+The 0.4.0 installer did not include the update launcher's units (`Launcher.*`), so both samples needed a checkout of the lumi repository beside them. The units are now part of the library, in the `vcllauncher` package. You can remove `../lumi/tools/launcher/src` from a project's `paths` or leave it there. In the lumi repository the sources are now in `source/vcl/Launcher`.
+
 ### The installer adds a desktop shortcut
 
 "Create a desktop shortcut" is now selected from the start. Clear it if you do not want one. An update from 0.4.0 keeps the choice you made then.
