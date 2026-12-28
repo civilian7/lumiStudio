@@ -21,6 +21,7 @@ contains
   System.Win.ComConst,
   Winapi.ActiveX,
   System.Win.ComObj,
+  System.Win.ComServ,
   System.Win.StdVCL,
   Winapi.ShlObj,
   Winapi.MSXML,

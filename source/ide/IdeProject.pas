@@ -90,6 +90,14 @@ type
     { some of the missing units into the open project: their folders on its unit path, the other units of those folders
       left out ("exclude"). How many came in }
     function AddMissingUnits(const AUnits: TArray<string>): Integer;
+    { the open project's units nothing of it uses: no unit that is compiled with the program names them, or the program
+      alone does and has nothing of theirs in its text. ADoubtful: the ones of these that may do something by being there
+      (an initialization, a form another makes by its name) }
+    function UnusedUnits(out ADoubtful: TArray<string>): TArray<string>;
+    { Project > Remove Unused Units: out of the project (the program's uses with them); their files stay }
+    procedure UnusedUnitsDialog;
+    { Project > Library Interface: what the callers of the library's exports need, in the chosen languages, in out\sdk }
+    procedure LibraryInterfaceDialog;
     { Project > Add Missing Units }
     procedure MissingUnitsDialog;
     { File > Save Project As: the project's files (not its build output, lib, .git) copied into AFolder, which
@@ -202,8 +210,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
-  System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.UnitGraph, IdeShell, IdeStrings,
-  IdeMenus, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine;
+  System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.Lexer, Insight.UnitGraph, IdeShell, IdeStrings,
+  IdeMenus, LumiLibraryApi, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine;
 {$ENDREGION}
 
 type
@@ -2932,6 +2940,224 @@ begin
   finally
     Dialog.Free;
   end;
+end;
+
+function TIdeProject.UnusedUnits(out ADoubtful: TArray<string>): TArray<string>;
+
+  { the names AOutline declares, at any depth: a unit is also used by a method of a helper or a value of an enumeration }
+  procedure Declared(ANode: TOutlineNode; ANames: TDictionary<string, Boolean>);
+  const
+    AttributeSuffix = 'attribute';
+  begin
+    for var I := 0 to ANode.Count - 1 do
+    begin
+      var Child := ANode[I];
+      if Child.Kind = okUses then
+        Continue;
+      var Name := LowerCase(Child.Name);
+      if Name <> '' then
+      begin
+        ANames.AddOrSetValue(Name, True);
+        { [OleMember] is OleMemberAttribute }
+        if Name.EndsWith(AttributeSuffix) then
+          ANames.AddOrSetValue(Copy(Name, 1, Length(Name) - Length(AttributeSuffix)), True);
+      end;
+      Declared(Child, ANames);
+    end;
+  end;
+
+begin
+  Result := nil;
+  ADoubtful := nil;
+  var Main := ProjectMainFile;
+  if (Main = '') or not FileExists(Main) then
+    Exit;
+  Main := ExpandFileName(Main);
+
+  { the units there are to be used: the project's, and the ones on its paths and below its folder, through which one of the
+    project's may be used }
+  var Own := ProjectUnits;
+  var Files: TArray<string> := [Main] + Own;
+  for var FileName in MissingUnits(Shell.FFolder) do
+    Files := Files + [FileName];
+  for var Path in ReadProjectSetting(Shell.FFolder, 'paths').Split([';'], TStringSplitOptions.ExcludeEmpty) do
+  begin
+    var Folder := ExpandFileName(TPath.Combine(Shell.FFolder, Trim(Path).Replace('/', '\')));
+    if DirectoryExists(Folder) then
+      for var FileName in TDirectory.GetFiles(Folder, '*.pas') do
+        if not IsListed(FileName, Files) then
+          Files := Files + [FileName];
+  end;
+  var Outlines: TArray<TOutline> := nil;
+  for var FileName in Files do
+    Outlines := Outlines + [Shell.CodeInsight.Outlines.Outline(FileName, Shell.UnitText(FileName))];
+  var Graph := BuildUnitGraph(Outlines, Files);
+
+  { the words of the program, and of the files it takes in as text: a unit named there is used }
+  var Words := autofree TDictionary<string, Boolean>.Create;
+  var ProgramWords := autofree TDictionary<string, Boolean>.Create;
+  for var Token in Tokenize(Shell.UnitText(Main)) do
+    if Token.Kind = tkIdentifier then
+      ProgramWords.AddOrSetValue(Token.Lower, True);
+  for var FileName in Shell.SearchFiles('*.inc', Shell.FFolder) do
+    for var Token in Tokenize(Shell.UnitText(FileName)) do
+      if Token.Kind = tkIdentifier then
+        Words.AddOrSetValue(Token.Lower, True);
+
+  var Count := Length(Files);
+  var Reached: TArray<Boolean> := nil;
+  SetLength(Reached, Count);
+  var Queue: TArray<Integer> := nil;
+  var Reach := procedure(AUnit: Integer)
+    begin
+      if (AUnit < 0) or Reached[AUnit] then
+        Exit;
+      Reached[AUnit] := True;
+      Queue := Queue + [AUnit];
+    end;
+
+  { from the program: the units whose names it uses }
+  var IsPackage := IsPackageFileName(Main);
+  var Doubtful: TArray<string> := nil;
+  Reached[0] := True;
+  for var Use in Graph.Units[0].Used do
+  begin
+    if Use.Target < 0 then
+      Continue;
+    var Names := autofree TDictionary<string, Boolean>.Create;
+    Declared(Outlines[Use.Target].Root, Names);
+    var IsNamed := IsPackage;
+    for var Name in Names.Keys do
+      IsNamed := IsNamed or ProgramWords.ContainsKey(Name);
+    if IsNamed then
+    begin
+      Reach(Use.Target);
+      Continue;
+    end;
+    var HasEffect := FileExists(ChangeFileExt(Files[Use.Target], '.form'));
+    var Previous := '';
+    for var Token in Tokenize(Shell.UnitText(Files[Use.Target])) do
+    begin
+      if Token.Kind <> tkIdentifier then
+        Continue;
+      HasEffect := HasEffect or (Token.Lower = 'initialization') or (Token.Lower = 'finalization') or
+        (Previous = 'class') and ((Token.Lower = 'constructor') or (Token.Lower = 'destructor'));
+      Previous := Token.Lower;
+    end;
+    { what it uses is used while it is there }
+    if HasEffect then
+    begin
+      Doubtful := Doubtful + [Files[Use.Target]];
+      for var Below in Graph.Units[Use.Target].Used do
+        Reach(Below.Target);
+    end;
+  end;
+  { a package's own are in its "contains": every word of its text }
+  for var I := 1 to Count - 1 do
+  begin
+    var Name := LowerCase(Graph.Units[I].Name);
+    var Last := Copy(Name, LastDelimiter('.', Name) + 1, MaxInt);
+    if Words.ContainsKey(Last) or IsPackage and ProgramWords.ContainsKey(Last) then
+      Reach(I);
+  end;
+
+  var Next := 0;
+  while Next < Length(Queue) do
+  begin
+    for var Use in Graph.Units[Queue[Next]].Used do
+      Reach(Use.Target);
+    Inc(Next);
+  end;
+
+  for var I := 1 to Length(Own) do
+    if not Reached[I] and not SameText(Files[I], Main) then
+    begin
+      Result := Result + [Files[I]];
+      if IsListed(Files[I], Doubtful) then
+        ADoubtful := ADoubtful + [Files[I]];
+    end;
+end;
+
+procedure TIdeProject.UnusedUnitsDialog;
+begin
+  var Doubtful: TArray<string>;
+  var Unused := UnusedUnits(Doubtful);
+  if Length(Unused) = 0 then
+  begin
+    Shell.Log(SRes(@SNoUnusedUnits));
+    Exit;
+  end;
+
+  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectRemoveUnused)), dsMedium);
+  try
+    var List := TListBox.Create(Dialog);
+    List.Parent := Dialog;
+    List.ShowCheckBoxes := True;
+    for var FileName in Unused do
+      List.Items.Add(ExtractRelativePath(IncludeTrailingPathDelimiter(Shell.FFolder), FileName)).Checked :=
+        not IsListed(FileName, Doubtful);
+    Shell.DialogButtons(Dialog);
+    Shell.ArrangeDialog(Dialog, []);
+    if Dialog.ShowModal <> mrOk then
+      Exit;
+
+    for var I := 0 to High(Unused) do
+      if List.Items[I].Checked then
+        RemoveFileFromProject(Unused[I]);
+  finally
+    Dialog.Free;
+  end;
+end;
+
+procedure TIdeProject.LibraryInterfaceDialog;
+begin
+  var Main := ProjectMainFile;
+  if (Main = '') or not FileExists(Main) or not IsLibrarySource(Shell.UnitText(Main)) then
+  begin
+    Shell.Log(SRes(@SNotALibrary), okWarning);
+    Exit;
+  end;
+  var Units := ProjectUnits;
+  var Texts: TArray<string> := nil;
+  for var FileName in Units do
+    Texts := Texts + [Shell.UnitText(FileName)];
+  var Api := autofree TLibraryApi.Create(Main, Shell.UnitText(Main), Units, Texts, ChangeFileExt(ExtractFileName(Main), '.dll'));
+  if Length(Api.Routines) = 0 then
+  begin
+    Shell.Log(SRes(@SNoLibraryExports), okWarning);
+    Exit;
+  end;
+
+  var Languages: TApiLanguages := [];
+  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectLibraryInterface)), dsSmall);
+  try
+    var List := TListBox.Create(Dialog);
+    List.Parent := Dialog;
+    List.ShowCheckBoxes := True;
+    for var Title in [SRes(@SApiPascalUnit), SRes(@SApiCHeader), SRes(@SApiCSharpClass)] do
+      List.Items.Add(Title).Checked := True;
+    Shell.DialogButtons(Dialog);
+    Shell.ArrangeDialog(Dialog, []);
+    if Dialog.ShowModal <> mrOk then
+      Exit;
+    for var I := 0 to List.Items.Count - 1 do
+      if List.Items[I].Checked then
+        Include(Languages, TApiLanguage(I));
+  finally
+    Dialog.Free;
+  end;
+
+  var Folder := TPath.Combine(Shell.FFolder, 'out\sdk');
+  ForceDirectories(Folder);
+  for var Item in Api.Files(Languages) do
+  begin
+    var Target := TPath.Combine(Folder, Item.Name);
+    TFile.WriteAllText(Target, Item.Text, TEncoding.UTF8);
+    Shell.Log(Target);
+    Shell.OpenFile(Target);
+  end;
+  for var Problem in Api.Problems do
+    Shell.Log(Problem, okWarning);
 end;
 
 function TIdeProject.ProjectUnits: TArray<string>;

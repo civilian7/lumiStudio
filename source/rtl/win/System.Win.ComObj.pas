@@ -922,11 +922,22 @@ implementation
          if printcom then
         WriteLn('CreateInstance: ', GUIDToString(IID));
 {$endif}
-        comObject := CreateComObject(UnkOuter);
-        if comObject.GetInterface(IID, Obj) then
-          Result := S_OK
-        else
-          Result := E_NOINTERFACE;
+        { an exception does not cross into the caller's code; an object without the interface asked for goes again }
+        Pointer(Obj) := nil;
+        try
+          comObject := CreateComObject(UnkOuter);
+          comObject.ObjAddRef;
+          try
+            Result := comObject.ObjQueryInterface(IID, Obj);
+          finally
+            comObject.ObjRelease;
+          end;
+        except
+          on E: EOleSysError do
+            Result := E.ErrorCode;
+          on E: Exception do
+            Result := E_FAIL;
+        end;
       end;
 
 
@@ -947,8 +958,11 @@ implementation
          if printcom then
         WriteLn('GetLicInfo');
 {$endif}
-        RunError(217);
-        Result:=0;
+        { a container asks before it makes the object: there is no licence to have }
+        licInfo.cbLicInfo := SizeOf(licInfo);
+        licInfo.fRuntimeKeyAvail := False;
+        licInfo.fLicVerified := True;
+        Result := S_OK;
       end;
 
 
@@ -958,8 +972,8 @@ implementation
          if printcom then
         WriteLn('RequestLicKey');
 {$endif}
-        RunError(217);
-        Result:=0;
+        bstrKey := nil;
+        Result := E_NOTIMPL;
       end;
 
 
@@ -971,8 +985,7 @@ implementation
          if printcom then
         WriteLn('CreateInstanceLic');
 {$endif}
-        RunError(217);
-        Result:=0;
+        Result := CreateInstance(unkOuter, iid, vObject);
       end;
 
 

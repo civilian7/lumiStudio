@@ -33,6 +33,8 @@ bin\lumi run   <project> [-- args]  build and start the application;
                                    what is behind -- goes to the application as it is
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
                                    the unit that calls a service (Service projects below)
+bin\lumi header <library project> [--lang=pascal,c,csharp] [--out=dir] [--json]
+                                   the declarations a DLL's callers need: a Pascal unit, a C header, a C# class (out\sdk)
 bin\lumi package <project> [--config=name] [--check] [--eject] [--dist]
                                    build, gather out\dist, sign, make the Inno Setup installer (Installers below)
                                    (--dist: out\dist alone, signed, no installer: for another packer, such as
