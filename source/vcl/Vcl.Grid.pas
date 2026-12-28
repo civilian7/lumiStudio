@@ -156,17 +156,56 @@ type
     Reason: string;
   end;
 
-  /// <summary>붙여넣은 값 가운데 들어가지 못한 것이 있다. 나머지는 이미 들어갔다.</summary>
+  /// <summary>붙여넣은 값 가운데 들어가지 못한 것이 있다. 나머지는 이미 들어갔다(<see cref="Changed"/>).</summary>
   EGridPasteRefused = class(Exception)
   private
     FCells: TArray<TGridRefusedCell>;
     FChanged: Integer;
+    FDroppedLines: Integer;
   public
+    constructor Create(const AMessage: string; const ACells: TArray<TGridRefusedCell>; AChanged, ADroppedLines: Integer);
+
     /// <summary>값이 들어가지 못한 셀. 셀의 값은 그대로다.</summary>
     property Cells: TArray<TGridRefusedCell> read FCells;
     /// <summary>값이 바뀐 셀 수.</summary>
     property Changed: Integer read FChanged;
+    /// <summary>붙일 행이 없어 버린 줄 수. 데이터 그리드만 센다.</summary>
+    property DroppedLines: Integer read FDroppedLines;
   end;
+
+  /// <summary>데이터 그리드가 여러 행을 저장하지 않았거나, 저장하다 실패해 모두 되돌렸다. 바뀐 행은 없다.</summary>
+  EGridRowsNotSaved = class(EGridPasteRefused)
+  private
+    FViewRow: Integer;
+  public
+    constructor Create(const AMessage: string; const ACells: TArray<TGridRefusedCell>; ADroppedLines, AViewRow: Integer);
+
+    /// <summary>저장하지 못한 행 — 시작할 때 화면에 보이던 행(0부터). 어느 한 행의 탓이 아니면 -1.</summary>
+    property ViewRow: Integer read FViewRow;
+  end;
+
+  /// <summary>여러 셀에 한꺼번에 쓸 때의 셀 하나.</summary>
+  TGridCellWrite = record
+    Col: Integer;
+    /// <summary>데이터 행.</summary>
+    DataRow: Integer;
+    /// <summary>쓰기 시작할 때 화면에 보이던 행(0부터).</summary>
+    ViewRow: Integer;
+    /// <summary>붙이려던 글.</summary>
+    Text: string;
+    /// <summary>셀에 둘 값. 룩업 열이면 코드다.</summary>
+    Value: string;
+  end;
+
+  /// <summary>
+  ///   데이터 그리드가 여러 행을 고쳐 저장하기 전에 묻는다. 처리기가 있으면 확인 창은 뜨지 않는다.
+  /// </summary>
+  /// <param name="ARowCount">값이 바뀌는 행 수.</param>
+  /// <param name="ARefused">값을 받지 못해 바꾸지 않을 셀과 그 까닭.</param>
+  /// <param name="ADroppedLines">행이 모자라 붙이지 못하는 줄 수.</param>
+  /// <param name="ASave">True 로 두면 저장한다. 처음 값은 False 이고, False 면 아무것도 바꾸지 않는다.</param>
+  TGridConfirmSaveRowsEvent = procedure(ASender: TObject; ARowCount: Integer; const ARefused: TArray<TGridRefusedCell>;
+    ADroppedLines: Integer; var ASave: Boolean) of object;
 
   /// <summary>셀 값을 어디서 가져올지.</summary>
   TGridDataMode = (
@@ -2970,10 +3009,27 @@ type
     function DoValidateEdit(ACol, ADataRow: Integer; const AValue: string; out AErrorText: string): Boolean;
     { 열지 않은 셀에 넣을 글을 그 셀의 편집기와 앱의 검증이 받는가. 받지 않으면 까닭이 있다 }
     function AcceptsValue(ACol, ADataRow: Integer; const AValue: string; out AError: string): Boolean;
+    { 행이 어떤 상태든 이 셀이 이 값을 받는가 — AcceptsValue 에서 RowWriteError 를 뺀 것 }
+    function AcceptsText(ACol, ADataRow: Integer; const AValue: string; out AError: string): Boolean;
+    { 읽기 전용이거나 OnCanEdit 가 막아 값과 상관없이 쓸 수 없는 셀 }
+    function CellWriteBlocked(ACol, ADataRow: Integer): Boolean;
     { AStopped: 마지막 셀에서 붙여넣기를 멈췄다 }
     function RefusedText(const ACells: TArray<TGridRefusedCell>; AStopped: Boolean): string;
-    { PasteFromClipboard 가 클립보드의 글로 부른다 }
-    function PasteText(const AText: string): Integer;
+    { 셀마다 한 줄. 많으면 앞의 몇 개와 남은 수 }
+    function RefusedList(const ACells: TArray<TGridRefusedCell>; AStopped: Boolean): string;
+    { PasteFromClipboard 가 클립보드의 글로 부른다. AAsk: 사용자가 시킨 일이라 물어봐도 된다 }
+    function PasteText(const AText: string; AAsk: Boolean = False): Integer;
+    { 행이 저장되는 레코드인가. 그러면 여러 행에 쓰는 일은 WriteRows 를 거치고, 모자란 줄도 알린다 }
+    function SavesRecords: Boolean; virtual;
+    { 레코드가 아직 없는 맨 아래 새 행 }
+    function IsAppendRow(ADataRow: Integer): Boolean; virtual;
+    { 둘 이상의 행에 닿는 쓰기를 통째로 맡는다. 데이터 그리드는 모두 저장하거나 하나도 바꾸지 않는다.
+      False 면 맡지 않았다: 호출한 쪽이 ACells(바뀌는 셀만 남아 있을 수 있다)를 한 셀씩 쓴다. ARefused 는 이미 거절한 셀 }
+    function WriteRows(var ACells: TArray<TGridCellWrite>; var ARefused: TArray<TGridRefusedCell>; ADroppedLines: Integer;
+      AAsk: Boolean; out AChanged: Integer): Boolean; virtual;
+    { ACells 가 둘 이상의 행에 닿고 그 행이 레코드면 WriteRows 에 맡긴다 }
+    function WroteRows(var ACells: TArray<TGridCellWrite>; var ARefused: TArray<TGridRefusedCell>; ADroppedLines: Integer;
+      AAsk: Boolean; out AChanged: Integer): Boolean;
     /// <summary><c>OnEditCommitted</c> 를 쏜다. 값이 실제로 셀에 들어간 뒤에만 부른다.</summary>
     procedure DoEditCommitted(ACol, ADataRow: Integer; const AOldValue, ANewValue: string);
     /// <summary>거부된 편집기에 포커스를 되돌린다. 재진입은 한 번만.</summary>
@@ -3397,8 +3453,11 @@ type
     ///   <para>값은 <see cref="EditCellValue"/> 를 거치므로 변경 추적(<see cref="ChangeTracker"/>)에
     ///   기록되고, 늘린 행까지 포함해 실행취소 한 번으로 돌아간다.</para>
     ///   주의: 따옴표로 <b>시작</b>하지만 닫히지 않는 값은 끝까지 한 셀로 읽힌다(엑셀과 같은 규칙).
+    ///   <para>데이터 그리드에서 둘 이상의 행에 닿으면 창을 띄우지 않고 <c>OnConfirmSaveRows</c> 에 묻는다. 처리기가 없으면 아무것도
+    ///   바꾸지 않고 <see cref="EGridRowsNotSaved"/> 를 낸다. 사용자가 시킨 붙여넣기는 <see cref="EditPaste"/> 로 부른다.</para>
     /// </remarks>
     /// <exception cref="EGridPasteRefused">들어가지 못한 셀이 있을 때. 다른 셀은 이미 들어갔다.</exception>
+    /// <exception cref="EGridRowsNotSaved">데이터 그리드에서 여러 행을 저장하지 않았을 때. 바뀐 행은 없다.</exception>
     function  PasteFromClipboard: Integer;
     /// <summary>
     ///   사용자 편집과 같은 경로로 셀 하나에 값을 씁니다 — 편집 가능 여부 확인, 변경 추적,
@@ -3456,7 +3515,8 @@ type
     procedure EditCut;
     /// <summary><see cref="CopyToClipboard"/> 를 부른다.</summary>
     procedure EditCopy;
-    /// <summary><see cref="PasteFromClipboard"/> 를 부른다.</summary>
+    /// <summary>사용자가 시킨 붙여넣기(Ctrl+V, 메뉴, 툴바). <see cref="PasteFromClipboard"/> 와 같되, 데이터 그리드에서 여러 행에
+    ///   닿으면 저장하기 전에 확인 창으로 묻는다.</summary>
     procedure EditPaste;
     /// <summary>선택된 행을 모두 지운다. 행마다 <c>DeleteRow</c> 를 부르므로 되돌리기에 한 걸음씩 남는다.</summary>
     procedure EditDelete;
@@ -7588,6 +7648,41 @@ begin
   Result := '';
 end;
 
+function TCustomGrid.SavesRecords: Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomGrid.IsAppendRow(ADataRow: Integer): Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomGrid.WriteRows(var ACells: TArray<TGridCellWrite>; var ARefused: TArray<TGridRefusedCell>;
+  ADroppedLines: Integer; AAsk: Boolean; out AChanged: Integer): Boolean;
+begin
+  AChanged := 0;
+  Result := False;
+end;
+
+function TCustomGrid.WroteRows(var ACells: TArray<TGridCellWrite>; var ARefused: TArray<TGridRefusedCell>;
+  ADroppedLines: Integer; AAsk: Boolean; out AChanged: Integer): Boolean;
+begin
+  AChanged := 0;
+  var LManyRows := False;
+  for var I := 1 to High(ACells) do
+  begin
+    if ACells[I].DataRow <> ACells[0].DataRow then
+    begin
+      LManyRows := True;
+
+      Break;
+    end;
+  end;
+
+  Result := LManyRows and SavesRecords and WriteRows(ACells, ARefused, ADroppedLines, AAsk, AChanged);
+end;
+
 function TCustomGrid.EditContext(ACol: Integer): TInplaceEditContext;
 begin
   Result := FColumns[ACol].ToEditContext;
@@ -7933,10 +8028,16 @@ end;
 function TCustomGrid.AcceptsValue(ACol, ADataRow: Integer; const AValue: string; out AError: string): Boolean;
 begin
   AError := RowWriteError(ADataRow);
+  Result := (AError = '') and AcceptsText(ACol, ADataRow, AValue, AError);
+end;
+
+function TCustomGrid.AcceptsText(ACol, ADataRow: Integer; const AValue: string; out AError: string): Boolean;
+begin
+  AError := '';
 
   { 비우는 것은 수가 아니다 }
   var LRule: IGridCellRule;
-  if (AError = '') and (AValue <> '') and (AValue <> NullMarker) and Supports(ResolveInplaceEditor(ACol), IGridCellRule, LRule) then
+  if (AValue <> '') and (AValue <> NullMarker) and Supports(ResolveInplaceEditor(ACol), IGridCellRule, LRule) then
   begin
     AError := LRule.CellError(EditContext(ACol), AValue);
   end;
@@ -7949,11 +8050,17 @@ begin
 end;
 
 function TCustomGrid.RefusedText(const ACells: TArray<TGridRefusedCell>; AStopped: Boolean): string;
+begin
+  Result := Format(SLangDef('grid.paste.refused', '붙여넣지 못한 셀이 %d개 있습니다.'), [Length(ACells)]) +
+    RefusedList(ACells, AStopped);
+end;
+
+function TCustomGrid.RefusedList(const ACells: TArray<TGridRefusedCell>; AStopped: Boolean): string;
 const
   CShown = 10;
   CTextLength = 40;
 begin
-  Result := Format(SLangDef('grid.paste.refused', '붙여넣지 못한 셀이 %d개 있습니다.'), [Length(ACells)]);
+  Result := '';
   for var I := 0 to Min(Length(ACells), CShown) - 1 do
   begin
     { 멈춘 셀은 목록이 길어도 보인다 }
@@ -7983,6 +8090,24 @@ begin
   begin
     Result := Result + sLineBreak + SLangDef('grid.paste.refused.stopped', '여기서 붙여넣기를 멈췄습니다. 나머지는 붙이지 않았습니다.');
   end;
+end;
+
+constructor EGridPasteRefused.Create(const AMessage: string; const ACells: TArray<TGridRefusedCell>;
+  AChanged, ADroppedLines: Integer);
+begin
+  inherited Create(AMessage);
+
+  FCells := ACells;
+  FChanged := AChanged;
+  FDroppedLines := ADroppedLines;
+end;
+
+constructor EGridRowsNotSaved.Create(const AMessage: string; const ACells: TArray<TGridRefusedCell>;
+  ADroppedLines, AViewRow: Integer);
+begin
+  inherited Create(AMessage, ACells, 0, ADroppedLines);
+
+  FViewRow := AViewRow;
 end;
 
 procedure TCustomGrid.DoEditCommitted(ACol, ADataRow: Integer; const AOldValue, ANewValue: string);
@@ -15005,26 +15130,54 @@ begin
   Result := if goReadOnly in FOptions then 0 else PasteText(Clipboard.AsText);
 end;
 
-function TCustomGrid.PasteText(const AText: string): Integer;
+function TCustomGrid.PasteText(const AText: string; AAsk: Boolean): Integer;
 var
   LRefused: TArray<TGridRefusedCell>;
   LStopped: Boolean;
 
-  procedure Refuse(ACol, ADataRow, AViewRow: Integer; const AText, AReason: string);
+  procedure Refuse(const AWrite: TGridCellWrite; const AReason: string);
   begin
     var LCell: TGridRefusedCell;
-    LCell.Col := ACol;
-    LCell.DataRow := ADataRow;
-    LCell.ViewRow := AViewRow;
-    LCell.Text := AText;
+    LCell.Col := AWrite.Col;
+    LCell.DataRow := AWrite.DataRow;
+    LCell.ViewRow := AWrite.ViewRow;
+    LCell.Text := AWrite.Text;
     LCell.Reason := AReason;
     LRefused := LRefused + [LCell];
+  end;
+
+  { 줄마다 대상 행 하나 — 시작 열부터 화면 차례로 }
+  function CellWrites(ATargets, AViewRows, AVisCols: TList<Integer>; AStartColPos: Integer;
+    const ALines: TArray<TArray<string>>): TArray<TGridCellWrite>;
+  begin
+    Result := nil;
+    var LCount := 0;
+    for var I := 0 to High(ALines) do
+    begin
+      for var J := 0 to Min(High(ALines[I]), AVisCols.Count - 1 - AStartColPos) do
+      begin
+        if LCount = Length(Result) then
+        begin
+          SetLength(Result, Max(16, LCount * 2));
+        end;
+
+        Result[LCount].Col := AVisCols[AStartColPos + J];
+        Result[LCount].DataRow := ATargets[I];
+        Result[LCount].ViewRow := AViewRows[I];
+        Result[LCount].Text := ALines[I][J];
+        Result[LCount].Value := PastedToStored(Result[LCount].Col, ALines[I][J]);
+        Inc(LCount);
+      end;
+    end;
+
+    SetLength(Result, LCount);
   end;
 
 begin
   Result := 0;
   LRefused := nil;
   LStopped := False;
+  var LDropped := 0;
 
   if goReadOnly in FOptions then
   begin
@@ -15131,7 +15284,35 @@ begin
           Inc(LView);
         end;
 
+        { 이미 있는 레코드 아래의 새 행에는 이어 쓰지 않는다 — 값을 넣으면 앞의 레코드가 말없이 저장되고 새 레코드가 생긴다. }
+        if (LTargets.Count > 1) and IsAppendRow(LTargets.Last) then
+        begin
+          LTargets.Delete(LTargets.Count - 1);
+        end;
+
         var LMissing := LWanted - LTargets.Count;
+        var LWrites: TArray<TGridCellWrite> := nil;
+
+        if SavesRecords then
+        begin
+          if (LMissing > 0) and Assigned(FOnPasteOverflow) then
+          begin
+            var LIgnored := False;
+            FOnPasteOverflow(Self, LMissing, LIgnored);
+          end;
+
+          LWrites := CellWrites(LTargets, LViewRows, LVisCols, LStartColPos, Copy(LLines, LFirstLine, LTargets.Count));
+          if WroteRows(LWrites, LRefused, LMissing, AAsk, Result) then
+          begin
+            LRefused := nil;   { 저장하기 전에 알렸다 }
+
+            Exit;
+          end;
+
+          { 알릴 처리기가 없으면 끝에 함께 알린다 }
+          LDropped := if Assigned(FOnPasteOverflow) then 0 else LMissing;
+          LMissing := 0;
+        end;
 
         BeginUpdate;
         try
@@ -15168,61 +15349,50 @@ begin
             end;
           end;
 
-          for var LR := 0 to LTargets.Count - 1 do
+          if not SavesRecords then
           begin
-            if LStopped then
-            begin
-              Break;
-            end;
+            LWrites := CellWrites(LTargets, LViewRows, LVisCols, LStartColPos, Copy(LLines, LFirstLine, LTargets.Count));
+          end;
 
-            var LCells := LLines[LFirstLine + LR];
-            for var LC := 0 to High(LCells) do
-            begin
-              var LColPos := LStartColPos + LC;
-              if LColPos >= LVisCols.Count then
+          for var LWrite in LWrites do
+          begin
+            { 받지 않는 값은 자르거나 바꾸지 않는다. 그 셀만 두고 나머지를 마저 붙인 뒤 한 번에 알린다. }
+            var LReason: string;
+            try
+              if EditCellValue(LWrite.Col, LWrite.DataRow, LWrite.Value, LReason) then
               begin
+                Inc(Result);
+              end
+              else
+              if LReason <> '' then
+              begin
+                Refuse(LWrite, LReason);
+              end;
+            except
+              on E: EConvertError do
+              begin
+                Refuse(LWrite, E.Message);
+              end;
+
+              on E: EAbort do
+              begin
+                if LRefused = nil then
+                begin
+                  raise;
+                end;
+
+                LStopped := True;
+
                 Break;
               end;
 
-              var LCol := LVisCols[LColPos];
-              { 받지 않는 값은 자르거나 바꾸지 않는다. 그 셀만 두고 나머지를 마저 붙인 뒤 한 번에 알린다. }
-              var LReason: string;
-              try
-                if EditCellValue(LCol, LTargets[LR], PastedToStored(LCol, LCells[LC]), LReason) then
-                begin
-                  Inc(Result);
-                end
-                else
-                if LReason <> '' then
-                begin
-                  Refuse(LCol, LTargets[LR], LViewRows[LR], LCells[LC], LReason);
-                end;
-              except
-                on E: EConvertError do
-                begin
-                  Refuse(LCol, LTargets[LR], LViewRows[LR], LCells[LC], E.Message);
-                end;
+              { 값의 잘못인지 알 수 없다(데이터셋이 앞 행을 저장하지 못했을 수도 있다) — 여기서 멈춘다 }
+              on E: Exception do
+              begin
+                Refuse(LWrite, E.Message);
+                E.Message := RefusedText(LRefused, True);
 
-                on E: EAbort do
-                begin
-                  if LRefused = nil then
-                  begin
-                    raise;
-                  end;
-
-                  LStopped := True;
-
-                  Break;
-                end;
-
-                { 값의 잘못인지 알 수 없다(데이터셋이 앞 행을 저장하지 못했을 수도 있다) — 여기서 멈춘다 }
-                on E: Exception do
-                begin
-                  Refuse(LCol, LTargets[LR], LViewRows[LR], LCells[LC], E.Message);
-                  E.Message := RefusedText(LRefused, True);
-
-                  raise;
-                end;
+                raise;
               end;
             end;
           end;
@@ -15247,13 +15417,16 @@ begin
 
   TLog.Instance.Debug(SRes(@SGridPasteCellsChangedFormat, [Result]), 'GRID');
 
-  if LRefused <> nil then
+  if (LRefused <> nil) or (LDropped > 0) then
   begin
-    var LError := EGridPasteRefused.Create(RefusedText(LRefused, LStopped));
-    LError.FCells := LRefused;
-    LError.FChanged := Result;
+    var LText := if LRefused <> nil then RefusedText(LRefused, LStopped) else '';
+    if LDropped > 0 then
+    begin
+      LText := (if LText = '' then '' else LText + sLineBreak) +
+        Format(SLangDef('grid.paste.dropped', '행이 모자라 %d줄은 붙여넣지 않았습니다.'), [LDropped]);
+    end;
 
-    raise LError;
+    raise EGridPasteRefused.Create(LText, LRefused, Result, LDropped);
   end;
 end;
 
@@ -15376,10 +15549,9 @@ begin
   Result := EditCellValue(ACol, ADataRow, AValue, LError);
 end;
 
-function TCustomGrid.EditCellValue(ACol, ADataRow: Integer; const AValue: string; out AError: string): Boolean;
+function TCustomGrid.CellWriteBlocked(ACol, ADataRow: Integer): Boolean;
 begin
-  AError := '';
-  Result := False;
+  Result := True;
 
   if (goReadOnly in FOptions) or (ACol < 0) or (ACol >= FColumns.Count) or (ADataRow < 0) then
   begin
@@ -15411,6 +15583,19 @@ begin
     begin
       Exit;
     end;
+  end;
+
+  Result := False;
+end;
+
+function TCustomGrid.EditCellValue(ACol, ADataRow: Integer; const AValue: string; out AError: string): Boolean;
+begin
+  AError := '';
+  Result := False;
+
+  if CellWriteBlocked(ACol, ADataRow) then
+  begin
+    Exit;
   end;
 
   var LOld := GetCell(ACol, ADataRow);
@@ -17925,7 +18110,7 @@ begin
               LMenu.AddItem(SLangDef('grid.menu.paste', '붙여넣기'),
                 procedure(Sender: TObject)
                 begin
-                  PasteFromClipboard;
+                  EditPaste;
                 end);
             end;
 
@@ -18342,7 +18527,7 @@ begin
 
   if LCtrl and (Key = Ord('V')) then
   begin
-    PasteFromClipboard;
+    EditPaste;
     Key := 0;
 
     Exit;
@@ -22169,8 +22354,43 @@ begin
   end;
 
   var LKeyCol: Integer;
-  var LTracked := (FChangeTracker <> nil) and not KeyedCheckColumn(ACol, LKeyCol);
+  var LKeyed := KeyedCheckColumn(ACol, LKeyCol);
+  var LTracked := (FChangeTracker <> nil) and not LKeyed;
   var LChanged := False;
+
+  { 필드에 붙은 열이면 행마다 레코드가 바뀐다 — 한 셀씩 쓰면 첫 레코드만 바뀌고 나머지는 말없이 버려진다. }
+  if SavesRecords and not LKeyed and (FColumns[ACol].DataField <> '') then
+  begin
+    var LList := autofree TList<TGridCellWrite>.Create;
+    for var I := 0 to GetRowCount - 1 do
+    begin
+      var LWrite := Default(TGridCellWrite);
+      LWrite.Col := ACol;
+      LWrite.DataRow := MapRow(I);
+      LWrite.ViewRow := I;
+      LWrite.Text := LNewVal;
+      LWrite.Value := LNewVal;
+      if (LWrite.DataRow >= 0) and not IsAppendRow(LWrite.DataRow) and CanCheckRow(ACol, LWrite.DataRow) and
+        (GridIsChecked(GetCell(ACol, LWrite.DataRow)) <> GridIsChecked(LNewVal)) then
+      begin
+        LList.Add(LWrite);
+      end;
+    end;
+
+    var LWrites := LList.ToArray;
+    var LRefused: TArray<TGridRefusedCell> := nil;
+    var LCount: Integer;
+    if WroteRows(LWrites, LRefused, 0, True, LCount) then
+    begin
+      Invalidate;
+      if LCount > 0 then
+      begin
+        DoCheckChange(ACol);
+      end;
+
+      Exit;
+    end;
+  end;
 
   { 헤더 체크는 열 전체를 한 번에 바꾼다 — 실행취소도 한 번이어야 한다.
     행별로 못 고르는 행은 건드리지 않는다. }
@@ -22179,7 +22399,7 @@ begin
     for var I := 0 to GetRowCount - 1 do
     begin
       var LDataRow := MapRow(I);
-      if (LDataRow < 0) or not CanCheckRow(ACol, LDataRow) then
+      if (LDataRow < 0) or IsAppendRow(LDataRow) or not CanCheckRow(ACol, LDataRow) then
       begin
         Continue;
       end;
@@ -27647,6 +27867,15 @@ begin
 end;
 
 procedure TCustomGrid.EditCut;
+
+  function BlankCell(ACol, AViewRow, ADataRow: Integer): TGridCellWrite;
+  begin
+    Result := Default(TGridCellWrite);
+    Result.Col := ACol;
+    Result.DataRow := ADataRow;
+    Result.ViewRow := AViewRow;
+  end;
+
 begin
   { 그리드에는 '잘라내기' 가 따로 없다 — 복사한 뒤 지운다(셀 편집기가 열려 있지 않을 때). }
   CopyToClipboard;
@@ -27655,34 +27884,50 @@ begin
     아무것도 지우지 않아 잘라내기가 복사와 같아진다. }
   if (FSelectionMode <> smRow) and (FSelectedRows.Count = 0) then
   begin
+    var LList := autofree TList<TGridCellWrite>.Create;
+    if FSelection.RangeCount > 0 then
+    begin
+      var LBounds := FSelection.Bounds;
+      for var R := LBounds.Top to LBounds.Bottom do
+      begin
+        var LDataRow := MapRow(R);
+        if (LDataRow < 0) or IsAppendRow(LDataRow) then
+        begin
+          Continue;
+        end;
+
+        for var C := LBounds.Left to LBounds.Right do
+        begin
+          if FSelection.Contains(C, R) and IsColumnDisplayed(C) then
+          begin
+            LList.Add(BlankCell(C, R, LDataRow));
+          end;
+        end;
+      end;
+    end
+    else
+    if (FCol >= 0) and (FRow >= 0) and (MapRow(FRow) >= 0) then
+    begin
+      LList.Add(BlankCell(FCol, FRow, MapRow(FRow)));
+    end;
+
+    var LWrites := LList.ToArray;
+    var LRefused: TArray<TGridRefusedCell> := nil;
+    var LChanged: Integer;
+    if WroteRows(LWrites, LRefused, 0, True, LChanged) then
+    begin
+      Invalidate;
+
+      Exit;
+    end;
+
     BeginUndoBatch;
     try
       BeginUpdate;
       try
-        if FSelection.RangeCount > 0 then
+        for var LWrite in LWrites do
         begin
-          var LBounds := FSelection.Bounds;
-          for var R := LBounds.Top to LBounds.Bottom do
-          begin
-            var LDataRow := MapRow(R);
-            if LDataRow < 0 then
-            begin
-              Continue;
-            end;
-
-            for var C := LBounds.Left to LBounds.Right do
-            begin
-              if FSelection.Contains(C, R) and IsColumnDisplayed(C) then
-              begin
-                EditCellValue(C, LDataRow, '');
-              end;
-            end;
-          end;
-        end
-        else
-        if (FCol >= 0) and (FRow >= 0) and (MapRow(FRow) >= 0) then
-        begin
-          EditCellValue(FCol, MapRow(FRow), '');
+          EditCellValue(LWrite.Col, LWrite.DataRow, '');
         end;
       finally
         EndUpdate;
@@ -27706,7 +27951,10 @@ end;
 
 procedure TCustomGrid.EditPaste;
 begin
-  PasteFromClipboard;
+  if not (goReadOnly in FOptions) then
+  begin
+    PasteText(Clipboard.AsText, True);
+  end;
 end;
 
 procedure TCustomGrid.EditDelete;

@@ -31,6 +31,7 @@ contains
   Vcl.DbValueCtrls,
   Vcl.MemTable,
   Vcl.GridDataBinder,
+  Vcl.GridRowSaver,
   Vcl.DbMoreCtrls;
 
 end.

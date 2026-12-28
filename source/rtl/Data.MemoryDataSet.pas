@@ -29,6 +29,7 @@ uses
   System.SyncObjs,
   Data.DB,
   Data.CalcRows,
+  Data.RowBatch,
   Data.FmtBcd,   // TBcd — TSortCell/TPreparedKey(정렬/Locate 사전추출 캐시) 필드 시그니처에 필요
   System.Json,      // TJsonObject — BuildJsonDatasetBody/ApplyJsonDatasetBody 시그니처에 필요(Phase 3 T2)
   System.Xml.Api;   // HXmlNode — LoadXmlDatasetNode(중첩 XML 재귀 파서) 시그니처에 필요(Phase 3 T2)
@@ -686,7 +687,7 @@ type
   ///   NULL 이 든 비교는 맞지 않는 것으로 본다. 타입이 맞지 않는 식은 예외가 난다.</para>
   ///   <para>팔레트에 올라가는 것은 파생 <c>TMemoryDataSet</c> 입니다.</para>
   /// </remarks>
-  TCustomMemoryDataSet = class(TCalcRowsDataSet)
+  TCustomMemoryDataSet = class(TCalcRowsDataSet, IRowBatch)
   strict private
     FFieldLabels: TStrings;                    // 필드 이름=한글 이름 — 열 때 DisplayLabel 로 옮긴다
     FSchema: TArray<TMemoryFieldDef>;
@@ -738,6 +739,10 @@ type
     FLogChanges: Boolean;                      // False 면 상태/스냅샷/저널 추적 완전 중단
     FJournal: TList<TChangeEntry>;           // 순서 있는 변경 저널 — Undo/SavePoint 전용(Task 5)
     FNextSeq: Int64;                           // FJournal 엔트리 Seq 발급 카운터(단조 증가)
+    FInRowBatch: Boolean;                      // IRowBatch 로 여러 행을 고치는 중
+    FRowBatchLost: Boolean;                    // 그 사이 행을 비워 되돌아올 곳이 없다
+    FRowBatchLogged: Boolean;                  // 시작할 때의 LogChanges
+    FRowBatchPoint: Int64;                     // 되돌아올 SavePoint
     FStatusFilter: TRowUpdateStatusSet;         // 표시할 행 상태 집합([]=기본, susDeleted 제외 전체)
     FAutoIncStart: Int64;                      // ftAutoInc 채번 시작값(기본 1)
     FAutoIncStep: Int64;                       // ftAutoInc 채번 증분(기본 1)
@@ -1029,6 +1034,18 @@ type
     function  CanResolveIndex: Boolean; virtual;
     // 서버로 보내지 않은 변경이 있으면 예외 — 행을 통째로 바꾸기 전에
     procedure CheckNoUnsentChanges;
+    { IRowBatch — 변경 기록(저널)으로 되돌린다. 추적을 끈 데이터셋도 그동안만 켠다.
+      주의: DoImmediateFlush 를 재정의해 다른 곳에 쓰는 파생 클래스는 이것들도 재정의해 그곳도 함께 되돌려야 한다. }
+    function  RowBatchError: string; virtual;
+    function  RowBatchStores: Boolean; virtual;
+    procedure BeginRowBatch; virtual;
+    procedure CheckRowBatch; virtual;
+    procedure CommitRowBatch; virtual;
+    procedure RollbackRowBatch; virtual;
+    // 여러 행을 고치는 중이면 예외 — 행 번호나 변경 기록을 버리는 일 앞에
+    procedure CheckNoRowBatch;
+    // 그 사이 행을 비워 저널로는 되돌릴 수 없다
+    property  RowBatchLost: Boolean read FRowBatchLost;
     // 보이지 않는 행과 지운 것으로 표시된 행까지 센 행 수
     function  StoredRowCount: Integer;
     // 메모리 테이블의 EmptyTable·DeleteTable. 주의: 여기서 공개하지 않는다 — TQuery·TTable 에서 부르면 서버의
@@ -7930,6 +7947,7 @@ begin
     FUnset.Clear;
     FVisible.Clear;
     FJournal.Clear;
+    FRowBatchLost := FInRowBatch;
     FSortKeys := nil;
     FIndexFieldNames := '';
     FIndexName := '';
@@ -10367,6 +10385,7 @@ var
   LOrig: TMemoryRow;
   LToRemoveTail: TList<Integer>;
 begin
+  CheckNoRowBatch;
   if Active and (State in [dsEdit, dsInsert]) then
     Cancel;
 
@@ -10532,6 +10551,7 @@ end;
 
 procedure TCustomMemoryDataSet.MergeChangeLog;
 begin
+  CheckNoRowBatch;
   LockData;
   try
     // susDeleted 행은 물리적으로 제거 (raw 인덱스가 앞으로 당겨진다).
@@ -10582,6 +10602,76 @@ begin
   FLogChanges := AValue;
 end;
 
+function TCustomMemoryDataSet.RowBatchError: string;
+begin
+  Result := '';
+end;
+
+function TCustomMemoryDataSet.RowBatchStores: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TCustomMemoryDataSet.CheckNoRowBatch;
+begin
+  if FInRowBatch then
+  begin
+    raise EDatabaseError.Create(SRes(@SRowBatchLocked));
+  end;
+end;
+
+procedure TCustomMemoryDataSet.BeginRowBatch;
+begin
+  CheckNoRowBatch;
+  CheckBrowseMode;
+
+  FRowBatchLogged := FLogChanges;
+  FRowBatchPoint := GetSavePoint;
+  FRowBatchLost := False;
+  FLogChanges := True;
+  FInRowBatch := True;
+end;
+
+procedure TCustomMemoryDataSet.CheckRowBatch;
+begin
+  if not Active or not FInRowBatch or FRowBatchLost or (GetSavePoint < FRowBatchPoint) then
+  begin
+    raise EDatabaseError.Create(SRes(@SRowBatchClosed));
+  end;
+end;
+
+procedure TCustomMemoryDataSet.CommitRowBatch;
+begin
+  FInRowBatch := False;
+  // 추적하지 않던 데이터셋은 지금의 값이 기준이다
+  LogChanges := FRowBatchLogged;
+end;
+
+procedure TCustomMemoryDataSet.RollbackRowBatch;
+begin
+  if not FInRowBatch then
+  begin
+    Exit;
+  end;
+
+  FInRowBatch := False;
+  try
+    if Active and (State in [dsEdit, dsInsert]) then
+    begin
+      Cancel;
+    end;
+
+    if FRowBatchLost then
+    begin
+      raise EDatabaseError.Create(SRes(@SRowBatchClosed));
+    end;
+
+    SetSavePoint(FRowBatchPoint);
+  finally
+    LogChanges := FRowBatchLogged;
+  end;
+end;
+
 function TCustomMemoryDataSet.StoredRowCount: Integer;
 begin
   Result := FStore.RowCount;
@@ -10621,6 +10711,7 @@ end;
 
 procedure TCustomMemoryDataSet.MergeRows(const ARawRows: TArray<Integer>);
 begin
+  CheckNoRowBatch;
   if Length(ARawRows) = 0 then
   begin
     Exit;
@@ -10743,6 +10834,7 @@ end;
 
 function TCustomMemoryDataSet.SaveDelta(AMaxErrors: Integer): Integer;
 begin
+  CheckNoRowBatch;
   if Active then
   begin
     CheckBrowseMode;   // 고치던 행도 저장할 것이다
@@ -11654,6 +11746,7 @@ end;
 
 procedure TCustomMemoryDataSet.ClearDataKeepFields;
 begin
+  CheckNoRowBatch;
   FStore.Clear;
   FRowStatus.Clear;
   FOriginal.Clear;
@@ -16721,6 +16814,7 @@ var
   LType: Byte;
   LHasDelta: Boolean;
 begin
+  CheckNoRowBatch;
   CheckNoUnsentChanges;
   if Active then
   begin

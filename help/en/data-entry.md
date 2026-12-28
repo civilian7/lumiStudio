@@ -318,6 +318,31 @@ if Grid1.FooterUnreadCount(3) > 0 then
   ShowMessage('The amount column has values that are no numbers.');
 ```
 
+### Pasting over several rows of a data grid
+
+When pasted values change two or more rows of a `TDBGrid` or `TDBBandGrid`, the user is asked "Rows to change and save: 12. Continue?". The same message lists the cells that cannot take their value and the lines there is no row for. The button chosen at first is No, and nothing changes when the user stops there.
+
+- All the rows are saved in one transaction. If one row fails, all of them are taken back and the message says which row failed and why.
+- Inside a transaction your program has already started, a savepoint is used and committing is left to the program. On an ODBC connection, several rows are not saved in that case.
+- A query with `CachedUpdates` on, and a table in memory, change only the rows in memory. If one fails, all are taken back too.
+- A data set that cannot take rows back, such as `TRestDataSet`, does not change several rows and says why.
+- No rows are added. A row that was being edited is saved first, after the question, so it stays saved even if the other rows fail.
+- When only one row changes, nothing is asked and nothing is saved yet. The row is saved when it is left, as after typing.
+
+The same holds for cutting cells of several rows and for the check box in a column header that changes every row.
+
+`PasteFromClipboard` called from code shows no message. For several rows it asks `OnConfirmSaveRows`; without a handler it changes nothing and raises `EGridRowsNotSaved`. With a handler, the handler is asked instead of the user when the user pastes, too.
+
+```pascal
+procedure TForm1.DBGrid1ConfirmSaveRows(ASender: TObject; ARowCount: Integer;
+  const ARefused: TArray<TGridRefusedCell>; ADroppedLines: Integer; var ASave: Boolean);
+begin
+  ASave := (ARefused = nil) and (ADroppedLines = 0);
+end;
+```
+
+Handlers such as `BeforePost` and `AfterPost` are called for each row while the rows are saved. Calling `Commit` or `Refresh` there raises an exception, and all rows are taken back. What a handler does outside the database, such as a request it sends or a file it writes, cannot be taken back, nor can tables without transactions, such as MyISAM in MySQL.
+
 ## Grid checks remembered by key
 
 A check in a check column (`ekCheckBox`) is the cell's value, so it is gone after a reload. Give the column's `CheckKeyColumn` the index of the column that holds the key, and the check is remembered by the row's key. Fill all the rows again and the rows with the same keys come back checked.

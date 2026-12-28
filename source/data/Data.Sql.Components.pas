@@ -34,6 +34,7 @@ uses
   Data.Sql.Connection.Pool,
   Data.Sql.QueryResult,
   Data.MemoryDataSet,
+  Data.RowBatch,
   Data.Sql.MyBatis;
 {$ENDREGION}
 
@@ -102,6 +103,10 @@ resourcestring
   SRefreshRecordRowNoLongerExists = 'RefreshRecord: 행이 더 이상 존재하지 않습니다';
   SDatabaseNothingToOpen = 'TDatabase: DatabaseName 과 URI 가 모두 비어 있습니다';
   STableNameEmpty = 'TTable: TableName 이 비어 있습니다';
+  SRowBatchOdbcInTransaction = 'ODBC 연결에서는 이미 시작한 트랜잭션 안에서 여러 행을 함께 저장할 수 없습니다. 이 트랜잭션을 끝낸 뒤 다시 하십시오';
+  SRowBatchTransactionHeld = '여러 행을 함께 저장하는 동안에는 트랜잭션을 확정하거나 되돌릴 수 없습니다';
+  SRowBatchConnectionClosed = '여러 행을 함께 저장하는 동안 데이터베이스 연결이 닫혔습니다';
+  SRowBatchReloadFailed = '데이터베이스의 값을 다시 읽지 못해 저장되었는지 알 수 없습니다. 저장 오류: %s. 다시 읽기 오류: %s';
 
 type
   /// <summary>
@@ -298,6 +303,8 @@ type
     FTxLease: IDbLease;
     // Commit 이 예외를 냈고 되돌리기까지 마쳤다 — 이어서 부르는 Rollback 은 할 일이 없다.
     FTxCommitFailed: Boolean;
+    // 여러 행을 함께 저장하는 쿼리가 트랜잭션을 붙잡고 있다. 이벤트 처리기가 Commit 하면 앞의 행만 남는다.
+    FTxHeld: Boolean;
     procedure RollbackOnServer;
 
     procedure ApplyCommandTimeout;
@@ -311,6 +318,10 @@ type
     procedure SetParams(AValue: TStrings);
     procedure SetPool(AValue: TDBPool);
     procedure SetPooling(AValue: TPoolingOptions);
+    procedure CheckTransactionFree;
+  private
+    { TCustomQuery 의 IRowBatch 가 쓴다. 붙잡은 동안 Commit 과 Rollback 은 예외, 연결을 닫으면 풀린다. }
+    property  TransactionHeld: Boolean read FTxHeld write FTxHeld;
   protected
     procedure DoClose; virtual;
     procedure DoOpen; virtual;
@@ -714,6 +725,8 @@ type
     // 캐시 모드(True)면 델타 누적 후 ApplyUpdates 로 일괄 반영, 즉시 모드(False, 기본)면
     //   Post/Delete 마다 write-through. LogChanges 를 동반 토글한다.
     FCachedUpdates: Boolean;
+    FBatchDatabase: TDatabase;   // 여러 행을 함께 저장하는 동안 트랜잭션을 붙잡은 연결
+    FBatchOwnsTransaction: Boolean;
     FRereading: Boolean;   // RereadRows 가 도는 동안 — 보내지 않은 변경이 있어도 다시 읽는다
     FConnection: TDatabase;
     // 마지막 조회가 준 열 가운데 소수 자리를 아는 것. 필드가 만들어진 뒤 ColumnDecimals 로 옮긴다.
@@ -984,6 +997,13 @@ type
     ///   연결 없음·재진입(<c>FApplying</c>) 시에는 아무 것도 하지 않고 반환한다.
     /// </summary>
     function  HasUnsentChanges: Boolean; override;
+    { IRowBatch — 즉시 모드면 트랜잭션으로 묶는다. 프로그램이 시작한 트랜잭션 안이면 savepoint 로 묶고 확정은 프로그램에 맡긴다. }
+    function  RowBatchError: string; override;
+    function  RowBatchStores: Boolean; override;
+    procedure BeginRowBatch; override;
+    procedure CheckRowBatch; override;
+    procedure CommitRowBatch; override;
+    procedure RollbackRowBatch; override;
     procedure DoImmediateFlush(AKind: TRowChangeKind; ARawRowIdx: Integer;
       const AOldRow: TMemoryRow; var ANewRow: TMemoryRow); override;
     /// <summary>
@@ -2441,6 +2461,8 @@ end;
 
 procedure TDatabase.DoClose;
 begin
+  FTxHeld := False;
+
   // 활성 트랜잭션이 있으면 암묵적 커밋 없이 롤백 후 진행한다 — 연결을 닫으면서 미완료
   //   트랜잭션을 조용히 커밋해버리면 사용자 의도와 다른 데이터 변경이 영구히 남을 수 있다.
   if InTransaction then
@@ -2555,8 +2577,17 @@ begin
   end;
 end;
 
+procedure TDatabase.CheckTransactionFree;
+begin
+  if FTxHeld then
+  begin
+    raise EDatabaseError.Create(SRes(@SRowBatchTransactionHeld));
+  end;
+end;
+
 procedure TDatabase.Commit;
 begin
+  CheckTransactionFree;
   if not InTransaction then
   begin
     raise EDatabaseError.Create(SRes(@SNoActiveTransaction));
@@ -2597,6 +2628,7 @@ end;
 
 procedure TDatabase.Rollback;
 begin
+  CheckTransactionFree;
   if FTxCommitFailed and not InTransaction then
   begin
     FTxCommitFailed := False;
@@ -4660,6 +4692,7 @@ end;
 
 procedure TCustomQuery.SetCachedUpdates(AValue: Boolean);
 begin
+  CheckNoRowBatch;
   if FCachedUpdates = AValue then
   begin
     Exit;
@@ -4860,6 +4893,168 @@ end;
 function TCustomQuery.HasUnsentChanges: Boolean;
 begin
   Result := FCachedUpdates and (ChangeCount > 0);
+end;
+
+const
+  ROWS_POINT = 'lumi_rows';
+
+function TCustomQuery.RowBatchStores: Boolean;
+begin
+  Result := not FCachedUpdates and (FConnection <> nil);
+end;
+
+function TCustomQuery.RowBatchError: string;
+begin
+  Result := inherited;
+  if (Result <> '') or not RowBatchStores then
+  begin
+    Exit;
+  end;
+
+  if FConnection.TransactionHeld then
+  begin
+    Exit(SRes(@SRowBatchTransactionHeld));
+  end;
+
+  { ODBC 로 붙는 데이터베이스 가운데는 savepoint 가 없는 것이 있다. 거기서는 프로그램의 트랜잭션을 통째로 되돌리는 수밖에 없다. }
+  if FConnection.InTransaction and (FConnection.Driver = dbODBC) then
+  begin
+    Result := SRes(@SRowBatchOdbcInTransaction);
+  end;
+end;
+
+procedure TCustomQuery.BeginRowBatch;
+begin
+  CheckNoRowBatch;
+  CheckBrowseMode;
+
+  if not RowBatchStores then
+  begin
+    FBatchDatabase := nil;
+    inherited;
+
+    Exit;
+  end;
+
+  var LError := RowBatchError;
+  if LError <> '' then
+  begin
+    raise EDatabaseError.Create(LError);
+  end;
+
+  FBatchOwnsTransaction := not FConnection.InTransaction;
+  if FBatchOwnsTransaction then
+  begin
+    FConnection.StartTransaction;
+  end
+  else
+  begin
+    FConnection.Connection.BeginSavepoint(ROWS_POINT);
+  end;
+
+  FBatchDatabase := FConnection;
+  FBatchDatabase.TransactionHeld := True;
+  inherited;
+end;
+
+procedure TCustomQuery.CheckRowBatch;
+begin
+  inherited;
+
+  if (FBatchDatabase <> nil) and ((FBatchDatabase <> FConnection) or not FBatchDatabase.TransactionHeld) then
+  begin
+    raise EDatabaseError.Create(SRes(@SRowBatchConnectionClosed));
+  end;
+end;
+
+procedure TCustomQuery.CommitRowBatch;
+begin
+  if FBatchDatabase = nil then
+  begin
+    inherited;
+
+    Exit;
+  end;
+
+  try
+    CheckRowBatch;
+    if FBatchOwnsTransaction then
+    begin
+      FBatchDatabase.TransactionHeld := False;
+      FBatchDatabase.Commit;
+    end
+    else
+    begin
+      FBatchDatabase.Connection.ReleaseSavepoint(ROWS_POINT);
+      FBatchDatabase.TransactionHeld := False;
+    end;
+  except
+    on E: Exception do
+    begin
+      { 확정이 실패하면 TDatabase 가 이미 되돌렸다. 끊긴 연결에서는 서버가 확정했는지 알 수 없으므로 다시 읽어 맞춘다. }
+      var LProblem := '';
+      try
+        RollbackRowBatch;
+        if Active then
+        begin
+          RereadRows;
+        end;
+      except
+        on EReload: Exception do
+        begin
+          LProblem := EReload.Message;
+        end;
+      end;
+
+      if LProblem <> '' then
+      begin
+        raise ERowBatchUnknown.Create(SRes(@SRowBatchReloadFailed, [E.Message, LProblem]));
+      end;
+
+      raise;
+    end;
+  end;
+
+  FBatchDatabase := nil;
+  inherited;
+end;
+
+procedure TCustomQuery.RollbackRowBatch;
+begin
+  var LDatabase := FBatchDatabase;
+  FBatchDatabase := nil;
+
+  try
+    if (LDatabase <> nil) and LDatabase.TransactionHeld then
+    begin
+      LDatabase.TransactionHeld := False;
+      if FBatchOwnsTransaction then
+      begin
+        LDatabase.Rollback;
+      end
+      else
+      begin
+        LDatabase.Connection.RollbackToSavepoint(ROWS_POINT);
+        LDatabase.Connection.ReleaseSavepoint(ROWS_POINT);
+      end;
+    end;
+  finally
+    { 닫았다가 다시 연 데이터셋에는 되돌릴 기록이 없고, 그 행은 되돌리기 전에 읽은 것일 수 있다 }
+    var LReread := RowBatchLost and Active and (LDatabase <> nil);
+    try
+      inherited;
+    except
+      if not LReread then
+      begin
+        raise;
+      end;
+    end;
+
+    if LReread then
+    begin
+      RereadRows;
+    end;
+  end;
 end;
 
 procedure TCustomQuery.DoImmediateFlush(AKind: TRowChangeKind; ARawRowIdx: Integer;
@@ -6009,6 +6204,8 @@ var
   LRolledBack: Boolean;
   LOwnTx: Boolean;
 begin
+  TMemoryDataSetAccess(ASource).CheckNoRowBatch;
+
   var LOwnRows := ASource = Self;
   ADone := nil;
   SetLength(ADone, Length(ADelta));
@@ -7423,7 +7620,7 @@ end;
 {$ENDREGION}
 
 var
-  ComponentsTexts: array[0..52] of TResStringItem;
+  ComponentsTexts: array[0..56] of TResStringItem;
 
 initialization
   ComponentsTexts[0].Res := @SDbConnectionProviderFactoryNotRegistered; ComponentsTexts[0].Name := 'SDbConnectionProviderFactoryNotRegistered';
@@ -7479,6 +7676,10 @@ initialization
   ComponentsTexts[50].Res := @SFractionInIntegerField; ComponentsTexts[50].Name := 'SFractionInIntegerField';
   ComponentsTexts[51].Res := @SDigitsLostInField; ComponentsTexts[51].Name := 'SDigitsLostInField';
   ComponentsTexts[52].Res := @SNumberTooLongForField; ComponentsTexts[52].Name := 'SNumberTooLongForField';
+  ComponentsTexts[53].Res := @SRowBatchOdbcInTransaction; ComponentsTexts[53].Name := 'SRowBatchOdbcInTransaction';
+  ComponentsTexts[54].Res := @SRowBatchTransactionHeld; ComponentsTexts[54].Name := 'SRowBatchTransactionHeld';
+  ComponentsTexts[55].Res := @SRowBatchConnectionClosed; ComponentsTexts[55].Name := 'SRowBatchConnectionClosed';
+  ComponentsTexts[56].Res := @SRowBatchReloadFailed; ComponentsTexts[56].Name := 'SRowBatchReloadFailed';
   RegisterLangStrings('Data.Sql.Components', ComponentsTexts);
   RegisterObjectPropertyCheck(TMapper, CheckMapperValues);
 

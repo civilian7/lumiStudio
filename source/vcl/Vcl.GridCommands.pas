@@ -336,7 +336,7 @@ begin
   var LPaste := Register(gcPaste,
     procedure
     begin
-      FGrid.PasteFromClipboard;
+      FGrid.EditPaste;
     end);
   LPaste.EnabledPredicate :=
     function: Boolean

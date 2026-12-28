@@ -872,21 +872,22 @@ begin
   end;
 end;
 
-{ a data set edits one record: what goes to the others was lost without a word }
+{ a data set edits one record: several are saved together or not at all, and code has to ask for it: tests\vcl\gridrows }
 procedure TCellLimitTests.Paste_OneRecordAtATime;
 begin
   OpenGrid(True, 25);
-  Chk.AreEqual('0,1: 50;1,1: 8;', Paste('60'#9'7'#13#10'50'#9'8'));
-  FData.Post;
-  Chk.AreEqual('60', FGrid.Cells[0, 0]);
-  Chk.AreEqual('7', FGrid.Cells[1, 0]);
+  Paste('60'#9'7'#13#10'50'#9'8');
+  Chk.AreNotEqual('', FToldText);
+  Chk.IsTrue(FData.State = dsBrowse);
+  Chk.AreEqual('25', FGrid.Cells[0, 0]);
+  Chk.AreEqual('1', FGrid.Cells[1, 0]);
   Chk.AreEqual('25', FGrid.Cells[0, 1]);
   Chk.AreEqual('1', FGrid.Cells[1, 1]);
   { nothing went into the first one: the second takes it }
   FGrid.Columns[0].MaxValue := 100;
   Chk.AreEqual('0,0: 256;', Paste('256'#13#10'50'));
   FData.Post;
-  Chk.AreEqual('60', FGrid.Cells[0, 0]);
+  Chk.AreEqual('25', FGrid.Cells[0, 0]);
   Chk.AreEqual('50', FGrid.Cells[0, 1]);
 end;
 

@@ -319,6 +319,31 @@ if Grid1.FooterUnreadCount(3) > 0 then
   ShowMessage('금액 열에 숫자가 아닌 값이 있습니다.');
 ```
 
+### 데이터 그리드의 여러 행에 붙여넣기
+
+`TDBGrid`와 `TDBBandGrid`에서 붙인 값이 둘 이상의 행을 바꾸면 "12개 행을 수정해 저장합니다. 계속하시겠습니까?"라고 묻습니다. 받을 수 없는 셀과 행이 모자라 남는 줄도 그 창에 보입니다. 처음 고른 단추는 "아니요"이고, 그만두면 아무것도 바뀌지 않습니다.
+
+- 모든 행을 트랜잭션 하나로 저장합니다. 한 행이라도 실패하면 모두 되돌리고 어느 행이 왜 실패했는지 알립니다.
+- 프로그램이 이미 시작한 트랜잭션 안이면 savepoint로 묶고, 확정은 프로그램에 맡깁니다. ODBC 연결에서는 이때 여러 행을 저장하지 않습니다.
+- `CachedUpdates`를 켠 쿼리와 메모리 표는 메모리의 행만 바꿉니다. 실패하면 똑같이 모두 되돌립니다.
+- `TRestDataSet`처럼 되돌릴 수 없는 데이터셋은 여러 행을 바꾸지 않고 까닭을 알립니다.
+- 새 행은 만들지 않습니다. 편집 중이던 행은 확인한 뒤 먼저 저장하므로, 다른 행이 실패해도 그 행은 저장된 채 남습니다.
+- 바뀌는 행이 하나면 묻지도 저장하지도 않습니다. 칸에 친 것과 같이 행을 떠날 때 저장합니다.
+
+잘라내기로 여러 행의 칸을 비울 때와 머리글의 체크로 모든 행을 바꿀 때도 같습니다.
+
+코드에서 부른 `PasteFromClipboard`는 창을 띄우지 않습니다. 여러 행에 닿으면 `OnConfirmSaveRows`에 묻고, 처리기가 없으면 아무것도 바꾸지 않고 `EGridRowsNotSaved` 예외를 냅니다. 처리기가 있으면 사용자가 붙여넣을 때도 확인 창 대신 처리기에 묻습니다.
+
+```pascal
+procedure TForm1.DBGrid1ConfirmSaveRows(ASender: TObject; ARowCount: Integer;
+  const ARefused: TArray<TGridRefusedCell>; ADroppedLines: Integer; var ASave: Boolean);
+begin
+  ASave := (ARefused = nil) and (ADroppedLines = 0);
+end;
+```
+
+저장하는 동안 `BeforePost`와 `AfterPost` 같은 처리기는 행마다 불립니다. 거기서 `Commit`이나 `Refresh`를 부르면 예외가 나고 모두 되돌립니다. 다른 곳에 보낸 요청이나 파일처럼 데이터베이스 밖에서 한 일은 되돌리지 못합니다. MySQL의 MyISAM처럼 트랜잭션이 없는 테이블도 되돌리지 못합니다.
+
 ## 그리드 체크를 키로 기억
 
 체크 열(`ekCheckBox`)의 체크는 셀 값이라 다시 조회하면 사라집니다. 컬럼의 `CheckKeyColumn`에 키가 든 컬럼의 번호를 주면 체크를 그 행의 키로 기억합니다. 행을 모두 다시 채워도 같은 키의 행은 체크된 채 나옵니다.

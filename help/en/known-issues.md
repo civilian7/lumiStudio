@@ -11,11 +11,6 @@ What was deliberately made different from Delphi is not listed. If you run into 
 - **When**: a value has more decimals than its column. In MySQL and Oracle, a fraction put into an integer column gives no error either. For integer columns in PostgreSQL and SQL Server, lumi refuses the value, except for `abs(:value)` and `+:value` in PostgreSQL.
 - **What to do**: turn on `TDatabase.RaiseOnDecimalLoss` to get an exception. It is on for a `TDatabase` newly placed in the designer; turn it on yourself for one made in code or on an older form. Round values that you pass directly to SQL statements first.
 
-### Only one row at a time can be pasted into a data grid
-
-- **When**: you paste over several existing rows of a `TDBGrid` or `TDBBandGrid`. A data set edits one record at a time, so only the first row goes in, and you are told about the cells that did not.
-- **What to do**: paste one row at a time and save it. For many rows, set them in code, with `Edit` and `Post` for each record.
-
 ### A spin box changes values outside its limits without telling
 
 - **When**: you type a number outside the `Min` and `Max` you set on a `TSpinEdit` or `TDBSpinEdit`. With `Max` at 100, typing 1000 stores 100.

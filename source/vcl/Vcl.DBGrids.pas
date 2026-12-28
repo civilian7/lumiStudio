@@ -46,6 +46,7 @@ type
   TDBBandGrid = class(TBandGrid)
   strict private
     FBinder: TGridDataBinder;
+    FOnConfirmSaveRows: TGridConfirmSaveRowsEvent;
     function  GetDataSource: TDataSource;
     function  GetDbOptions: TDBGridOptions;
     procedure SetDataSource(AValue: TDataSource);
@@ -64,6 +65,10 @@ type
     function  IsRealColumn(ACol: Integer): Boolean; override;
     function  EditContext(ACol: Integer): TInplaceEditContext; override;
     function  RowWriteError(ADataRow: Integer): string; override;
+    function  SavesRecords: Boolean; override;
+    function  IsAppendRow(ADataRow: Integer): Boolean; override;
+    function  WriteRows(var ACells: TArray<TGridCellWrite>; var ARefused: TArray<TGridRefusedCell>; ADroppedLines: Integer;
+      AAsk: Boolean; out AChanged: Integer): Boolean; override;
     function  ColumnValueKind(ACol: Integer): TGridValueKind; override;
     function  ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean; override;
     function  ShownFormat(ACol: Integer): string; override;
@@ -81,6 +86,13 @@ type
       default [dgEditing, dgConfirmDelete];
     /// <summary>데이터 배선이 가상 모드로 둔다(<see cref="TGridDataBinder"/>).</summary>
     property DataMode default gdmVirtual;
+    /// <summary>붙여넣기, 잘라내기, 머리글의 전체 체크가 둘 이상의 행을 고쳐 저장하기 전에 묻는다. 처리기가 있으면 확인 창 대신 이것에 묻는다.</summary>
+    /// <remarks>
+    ///   <c>ASave</c> 를 True 로 두면 모든 행을 트랜잭션 하나로 저장하고, 실패하면 모두 되돌린 뒤 <c>EGridRowsNotSaved</c> 를 낸다.
+    ///   False(처음 값)면 아무것도 바꾸지 않는다. 처리기가 없으면 사용자의 붙여넣기는 확인 창으로 묻고,
+    ///   코드가 부른 <c>PasteFromClipboard</c> 는 저장하지 않고 예외를 낸다.
+    /// </remarks>
+    property OnConfirmSaveRows: TGridConfirmSaveRowsEvent read FOnConfirmSaveRows write FOnConfirmSaveRows;
   end;
 
 
@@ -131,6 +143,7 @@ type
   TCustomDBGrid = class(TGrid)
   strict private
     FBinder: TGridDataBinder;
+    FOnConfirmSaveRows: TGridConfirmSaveRowsEvent;
     function  GetDataSource: TDataSource;
     function  GetDbOptions: TDBGridOptions;
     procedure SetDataSource(AValue: TDataSource);
@@ -157,6 +170,10 @@ type
     function  IsRealColumn(ACol: Integer): Boolean; override;
     function  EditContext(ACol: Integer): TInplaceEditContext; override;
     function  RowWriteError(ADataRow: Integer): string; override;
+    function  SavesRecords: Boolean; override;
+    function  IsAppendRow(ADataRow: Integer): Boolean; override;
+    function  WriteRows(var ACells: TArray<TGridCellWrite>; var ARefused: TArray<TGridRefusedCell>; ADroppedLines: Integer;
+      AAsk: Boolean; out AChanged: Integer): Boolean; override;
     function  ColumnValueKind(ACol: Integer): TGridValueKind; override;
     function  ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean; override;
     function  ShownFormat(ACol: Integer): string; override;
@@ -192,6 +209,13 @@ type
       default [dgEditing, dgConfirmDelete];
     /// <summary>행을 데이터셋에서 읽으므로 기본이 가상 모드다.</summary>
     property DataMode default gdmVirtual;
+    /// <summary>붙여넣기, 잘라내기, 머리글의 전체 체크가 둘 이상의 행을 고쳐 저장하기 전에 묻는다. 처리기가 있으면 확인 창 대신 이것에 묻는다.</summary>
+    /// <remarks>
+    ///   <c>ASave</c> 를 True 로 두면 모든 행을 트랜잭션 하나로 저장하고, 실패하면 모두 되돌린 뒤 <c>EGridRowsNotSaved</c> 를 낸다.
+    ///   False(처음 값)면 아무것도 바꾸지 않는다. 처리기가 없으면 사용자의 붙여넣기는 확인 창으로 묻고,
+    ///   코드가 부른 <c>PasteFromClipboard</c> 는 저장하지 않고 예외를 낸다.
+    /// </remarks>
+    property OnConfirmSaveRows: TGridConfirmSaveRowsEvent read FOnConfirmSaveRows write FOnConfirmSaveRows;
   end;
 
   [ComponentPlatforms(pfidWindows)]
@@ -445,6 +469,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.GridRowSaver,
   { TDataSetCursor — 룩업 소스로 데이터셋을 감싸는 커서. }
   Vcl.DataSetBinding,
   Data.MemoryDataSet,
@@ -572,6 +597,22 @@ end;
 function TDBBandGrid.RowWriteError(ADataRow: Integer): string;
 begin
   Result := FBinder.RowWriteError(ADataRow);
+end;
+
+function TDBBandGrid.SavesRecords: Boolean;
+begin
+  Result := FBinder.Cursor <> nil;
+end;
+
+function TDBBandGrid.IsAppendRow(ADataRow: Integer): Boolean;
+begin
+  Result := FBinder.IsAppendRow(ADataRow);
+end;
+
+function TDBBandGrid.WriteRows(var ACells: TArray<TGridCellWrite>; var ARefused: TArray<TGridRefusedCell>; ADroppedLines: Integer;
+  AAsk: Boolean; out AChanged: Integer): Boolean;
+begin
+  Result := SaveGridRows(Self, FBinder, FOnConfirmSaveRows, ACells, ARefused, ADroppedLines, AAsk, AChanged);
 end;
 
 function TDBBandGrid.EditContext(ACol: Integer): TInplaceEditContext;
@@ -776,6 +817,22 @@ end;
 function TCustomDBGrid.RowWriteError(ADataRow: Integer): string;
 begin
   Result := FBinder.RowWriteError(ADataRow);
+end;
+
+function TCustomDBGrid.SavesRecords: Boolean;
+begin
+  Result := FBinder.Cursor <> nil;
+end;
+
+function TCustomDBGrid.IsAppendRow(ADataRow: Integer): Boolean;
+begin
+  Result := FBinder.IsAppendRow(ADataRow);
+end;
+
+function TCustomDBGrid.WriteRows(var ACells: TArray<TGridCellWrite>; var ARefused: TArray<TGridRefusedCell>; ADroppedLines: Integer;
+  AAsk: Boolean; out AChanged: Integer): Boolean;
+begin
+  Result := SaveGridRows(Self, FBinder, FOnConfirmSaveRows, ACells, ARefused, ADroppedLines, AAsk, AChanged);
 end;
 
 function TCustomDBGrid.EditContext(ACol: Integer): TInplaceEditContext;
