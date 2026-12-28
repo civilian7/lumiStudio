@@ -9860,10 +9860,10 @@ begin
   if Ident<0 then
     exit;
   { System's, by name: the Win32 headers' FindResourceW (PWSTR) is in scope too; type 6 is RT_STRING }
-  Info:=System.FindResource(System.HInstance,PAnsiChar(PtrUInt(Ident shr 4+1)),PAnsiChar(PtrUInt(6)));
+  Info:=System.FindResource({$IFDEF MSWINDOWS}System.MainInstance{$ELSE}System.HInstance{$ENDIF},PAnsiChar(PtrUInt(Ident shr 4+1)),PAnsiChar(PtrUInt(6)));
   if Info=0 then
     exit;
-  Data:=System.LoadResource(System.HInstance,Info);
+  Data:=System.LoadResource({$IFDEF MSWINDOWS}System.MainInstance{$ELSE}System.HInstance{$ENDIF},Info);
   if Data=0 then
     exit;
   try

@@ -72,12 +72,12 @@ begin
       var WindowClass := Default(WNDCLASSEXW);
       WindowClass.cbSize := SizeOf(WindowClass);
       WindowClass.lpfnWndProc := @TimerWindowProc;
-      WindowClass.hInstance := HInstance;
+      WindowClass.hInstance := MainInstance;
       WindowClass.lpszClassName := TimerWindowClass;
       RegisterClassExW(WindowClass);
       ClassRegistered := True;
     end;
-    ThreadTimerWindow := CreateWindowExW(0, TimerWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, HInstance, nil);
+    ThreadTimerWindow := CreateWindowExW(0, TimerWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, MainInstance, nil);
   end;
   Result := ThreadTimerWindow;
 end;

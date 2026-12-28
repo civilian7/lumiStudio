@@ -4753,7 +4753,7 @@ begin
     IconSize := Length(TFile.ReadAllBytes(DefaultIcon))
   else
   begin
-    var Embedded := autofree TResourceStream.Create(HInstance, 'DEFAULTAPPICON', RT_RCDATA);
+    var Embedded := autofree TResourceStream.Create(MainInstance, 'DEFAULTAPPICON', RT_RCDATA);
     IconSize := Embedded.Size;
   end;
   Check('new project icon', (Length(IconBytes) = IconSize) and
@@ -12045,7 +12045,7 @@ begin
     { each type's icon in lumiStudio.exe: the resource its negative index names }
     var IconsMissing := '';
     for var Spec in AssociationSpecs do
-      if (Spec.IconIndex >= 0) or (FindResource(HInstance, PChar(NativeUInt(-Spec.IconIndex)), RT_GROUP_ICON) = 0) then
+      if (Spec.IconIndex >= 0) or (FindResource(MainInstance, PChar(NativeUInt(-Spec.IconIndex)), RT_GROUP_ICON) = 0) then
         IconsMissing := IconsMissing + ' ' + Spec.Extension;
     Check('options: file type icons', IconsMissing = '', 'missing:' + IconsMissing);
     var AssociationsAnswer := ExecuteCommand('options.fileAssociations');
