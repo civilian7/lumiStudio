@@ -1929,6 +1929,71 @@ begin
     [BoolToStr(Done, True), Why, BoolToStr(OnPalette, True), BoolToStr(Removed, True), Requires]));
 end;
 
+{ a project as another tool lays it out: the program and its units in src, more in src\engine }
+procedure TestProjectFolders;
+
+  function TreeText(ANodes: TTreeNodes): string;
+  begin
+    Result := '';
+    for var I := 0 to ANodes.Count - 1 do
+      if ANodes[I].Tag = 0 then
+        Result := Result + ANodes[I].Text + (if ANodes[I].Children.Count > 0 then '(' + TreeText(ANodes[I].Children) + ')' else '') + ' ';
+  end;
+
+begin
+  var Folder := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'projectfolders';
+  if DirectoryExists(Folder) then
+    TDirectory.Delete(Folder, True);
+  ForceDirectories(Folder + '\src\engine');
+  ForceDirectories(Folder + '\src\other');
+  TFile.WriteAllText(Folder + '\Tool.lumiproj', '{ "main": "src/Tool.fpr", "paths": ["src", "src/engine", "../elsewhere"] }');
+  TFile.WriteAllText(Folder + '\src\Tool.fpr', 'program Tool;'#13#10#13#10'uses'#13#10'  MainUnit;'#13#10#13#10'begin'#13#10'end.'#13#10);
+  var UnitText := function(AName: string): string
+    begin
+      Result := 'unit ' + AName + ';'#13#10#13#10'interface'#13#10#13#10'implementation'#13#10#13#10'end.'#13#10;
+    end;
+  TFile.WriteAllText(Folder + '\src\MainUnit.pas', 'unit MainUnit;'#13#10#13#10'interface'#13#10#13#10'uses'#13#10 +
+    '  Classes, Vcl.Base.Forms, Vcl.Labels;'#13#10#13#10'type'#13#10'  TMainForm = class(TForm)'#13#10'  published'#13#10 +
+    '    Empty: TLabel;'#13#10'  end;'#13#10#13#10'implementation'#13#10#13#10'{$R *.form}'#13#10#13#10'end.'#13#10);
+  TFile.WriteAllText(Folder + '\src\MainUnit.form', 'format 1'#10#10'form MainForm: TMainForm {'#10'  Width = 400'#10 +
+    '  Height = 200'#10'  Empty: TLabel {'#10'    AutoSize = false'#10'    Bounds = (40, 40, 160, 24)'#10'  }'#10'}'#10, TEncoding.UTF8);
+  for var Name in ['engine\Core', 'other\Loose'] do
+    TFile.WriteAllText(Folder + '\src\' + Name + '.pas', UnitText(ExtractFileName(Name)));
+
+  var FolderBefore := Shell.FFolder;
+  Shell.OpenFolder(Folder);
+  try
+    var AsOpened := TreeText(Shell.Tree.RootNodes);
+    { made by a tool outside, in a folder of the project }
+    TFile.WriteAllText(Folder + '\src\engine\Added.pas', UnitText('Added'));
+    Shell.ProjectTreeDue := 0;
+    Shell.WatchProjectFiles;
+    var AfterAdded := TreeText(Shell.Tree.RootNodes);
+    Check('project folders: the units below the project, one made outside', Shell.Tree.RootNodes[0].Children[2].Expanded and
+      (AsOpened = 'Tool(src(engine(Core.pas ) MainUnit.pas(MainUnit.form ) ) ) ') and
+      (AfterAdded = 'Tool(src(engine(Added.pas Core.pas ) MainUnit.pas(MainUnit.form ) ) ) ') and
+      (Length(Shell.ProjectArea.ProjectUnits) = 3) and (Length(Shell.ProjectArea.ProjectForms) = 1), AsOpened + '| ' + AfterAdded);
+
+    { a file below the project's folder is added where it is }
+    var Count := Shell.ProjectArea.AddFilesToProject([Folder + '\src\other\Loose.pas', Folder + '\src\MainUnit.pas']);
+    Check('project folders: added where it is', (Count = 1) and not FileExists(Folder + '\Loose.pas') and
+      not FileExists(Folder + '\MainUnit.pas') and (Pos('other(Loose.pas', TreeText(Shell.Tree.RootNodes)) > 0) and
+      SameText(Shell.ProjectArea.NewFileFolder, Folder + '\src\'), Shell.ProjectArea.ReadProjectSetting(Folder, 'paths'));
+
+    var Design := Shell.FormDesigner.OpenDesign(Folder + '\src\MainUnit.form');
+    Pump;
+    var Blank := Design.Surface.FindComponent('Empty') as Vcl.Labels.TLabel;
+    var WasBlank := Blank.PaintsNothing;
+    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'projectfolders.bmp');
+    Blank.Caption := 'x';
+    Check('designer: an empty transparent label is blank', WasBlank and not Blank.PaintsNothing, '');
+  finally
+    Shell.CloseProject;
+    if FolderBefore <> '' then
+      Shell.OpenFolder(FolderBefore);
+  end;
+end;
+
 procedure TestProjectMenu;
 begin
   var Folder := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'projectmenu';
@@ -9929,6 +9994,8 @@ begin
     TestModelTab(AEditor)
   else if SameText(AName, 'refactorings') then
     TestRefactorings(AEditor)
+  else if SameText(AName, 'projectFolders') then
+    TestProjectFolders
   else if SameText(AName, 'projectMenu') then
     TestProjectMenu
   else if SameText(AName, 'componentMenu') then
@@ -12891,6 +12958,8 @@ begin
     if Length(Shell.FormDesigner.Designs) > 0 then
       Shell.Inspector.Component := Shell.FormDesigner.Designs[0].Surface.FindComponent('NameEdit');
     Shell.SaveScreenshot(ParamStr(1));
+    { last: it opens a project of its own }
+    TestProjectFolders;
   finally
     { git's folder is hidden and its objects read-only (TDirectory.Delete leaves them): everything, by hand }
     RemoveTree(Project);

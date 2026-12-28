@@ -7394,6 +7394,8 @@ procedure TIdeShell.FillProjectTree;
     for var FileName in Others do
       Add(NodeOf(ExtractFileDir(FileName)), FileName);
     NodeOf := nil;
+    for var FolderNode in FolderNodes.Values do
+      FolderNode.Expanded := True;
 
     { the project's documents (LumiDocs: .lumiproj "docs", else its *.md and docs\), under their folders }
     var Documents := ProjectDocuments(AFolder, ProjectArea.ReadProjectSetting(AFolder, 'docs').Split([';'], TStringSplitOptions.ExcludeEmpty));
