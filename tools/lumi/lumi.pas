@@ -8227,6 +8227,45 @@ begin
     end;
 end;
 
+{ "PhoneForm in 'Phone\PhoneForm.pas'": Delphi takes that file, whatever another folder holds under the name. The other
+  one is no part of a program: it would be compiled in its place, and its form mixed into the one of the same class.
+  AShadowed: the files to leave out, told of by the caller }
+procedure FindShadowed(APrograms, AUnits, AShadowed: TStrings);
+begin
+  var Named := autofree TStringList.Create;
+  var Placed := autofree TStringList.Create;
+  var Bare := autofree TStringList.Create;
+  Placed.CaseSensitive := False;
+  Bare.CaseSensitive := False;
+  for var FileName in APrograms do
+  begin
+    var Text := ReadSourceText(FileName, MigrateCodePage);
+    var Here := autofree TStringList.Create;
+    Here.CaseSensitive := False;
+    for var Place in UnitFilesIn(Text) do
+    begin
+      Named.Add(ExpandFileName(ExtractFilePath(FileName) + Place));
+      Here.Add(ChangeFileExt(ExtractFileName(Place), ''));
+    end;
+    Placed.AddStrings(Here);
+    { a program that uses the name without a place finds it on its search path: any of them may be meant }
+    for var Name in UsedUnits(Text) do
+      if Here.IndexOf(Name) < 0 then
+        Bare.Add(Name);
+  end;
+  for var FileName in AUnits do
+  begin
+    var Name := ChangeFileExt(ExtractFileName(FileName), '');
+    if (Placed.IndexOf(Name) < 0) or (Bare.IndexOf(Name) >= 0) then
+      Continue;
+    var IsNamed := False;
+    for var Other in Named do
+      IsNamed := IsNamed or SameText(Other, FileName);
+    if not IsNamed then
+      AShadowed.Add(FileName);
+  end;
+end;
+
 function MigrateCommand(out ATodo: Boolean): Boolean;
 begin
   ATodo := False;
@@ -8291,6 +8330,16 @@ begin
   Projects.AddStrings(Packages);
   if IsProject and (Files.Count = 0) and (Units.Count = 0) and (Programs.Count = 0) then
     raise Exception.Create('no Delphi form, unit or program (*.dfm, *.pas, *.dpr) in ' + Source);
+  var Shadowed := autofree TStringList.Create;
+  if IsProject then
+    FindShadowed(Projects, Units, Shadowed);
+  for var FileName in Shadowed do
+  begin
+    Units.Delete(Units.IndexOf(FileName));
+    var Form := Files.IndexOf(ChangeFileExt(FileName, '.dfm'));
+    if Form >= 0 then
+      Files.Delete(Form);
+  end;
   var LibraryUnits := autofree TStringList.Create;
   if Assigned(MigrateExtension) then
     MigrateExtension.FindUnits(LibraryUnits);
@@ -8522,6 +8571,15 @@ begin
     if Resolver.Resolve(Item.Name).Adapter <> '' then
       PlatformUnitOf('TComponent');
   var Notes := autofree TList<TMigrateNote>.Create;
+  for var FileName in Shadowed do
+  begin
+    var Left := Default(TMigrateNote);
+    Left.Grade := mgCheck;
+    Left.Source := FileName;
+    Left.Subject := ChangeFileExt(ExtractFileName(FileName), '');
+    Left.Text := 'the programs name another file of this unit ("in ..."): this one is left out';
+    Notes.Add(Left);
+  end;
   { what the units have to know of the forms }
   var Facts := autofree TObjectDictionary<string, TFormFacts>.Create([doOwnsValues]);
   var UnitCount := 0;
