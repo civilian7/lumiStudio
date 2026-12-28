@@ -1,0 +1,11 @@
+package OwnPkg;
+
+requires
+  rtl,
+  vcl,
+  vclctrls;
+
+contains
+  Module.Own;
+
+end.

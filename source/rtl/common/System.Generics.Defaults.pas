@@ -514,7 +514,9 @@ type
         // tkClassRef
         (Selector: False; Instance: @Comparer_Pointer_Instance),
         // tkPointer
-        (Selector: False; Instance: @Comparer_Pointer_Instance)
+        (Selector: False; Instance: @Comparer_Pointer_Instance),
+        // tkMRecord - no type information has it
+        (Selector: True;  SelectorInstance: @TComparerService.SelectBinaryComparer)
       );
   public
     class function LookupComparer(ATypeInfo: PTypeInfo; ASize: SizeInt): Pointer; static;
@@ -2932,7 +2934,8 @@ begin
   FEqualityComparerInstances[tkHelper]       := TInstance.Create(False, @FEqualityComparer_Pointer_Instance);
   FEqualityComparerInstances[tkFile]         := TInstance.CreateSelector(TMethod(TSelectMethod(THashService<T>.SelectBinaryEqualityComparer)).Code);
   FEqualityComparerInstances[tkClassRef]     := TInstance.Create(False, @FEqualityComparer_Pointer_Instance);
-  FEqualityComparerInstances[tkPointer]      := TInstance.Create(False, @FEqualityComparer_Pointer_Instance)
+  FEqualityComparerInstances[tkPointer]      := TInstance.Create(False, @FEqualityComparer_Pointer_Instance);
+  FEqualityComparerInstances[tkMRecord]      := TInstance.CreateSelector(TMethod(TSelectMethod(THashService<T>.SelectBinaryEqualityComparer)).Code)
 end;
 
 { TExtendedHashService }
@@ -3149,6 +3152,7 @@ begin
   FExtendedEqualityComparerInstances[tkFile]         := TInstance.CreateSelector(TMethod(TSelectMethod(TExtendedHashService<T>.SelectBinaryEqualityComparer)).Code);
   FExtendedEqualityComparerInstances[tkClassRef]     := TInstance.Create(False, @FExtendedEqualityComparer_Pointer_Instance);
   FExtendedEqualityComparerInstances[tkPointer]      := TInstance.Create(False, @FExtendedEqualityComparer_Pointer_Instance);
+  FExtendedEqualityComparerInstances[tkMRecord]      := TInstance.CreateSelector(TMethod(TSelectMethod(TExtendedHashService<T>.SelectBinaryEqualityComparer)).Code);
 end;
 
 { TEqualityComparer<T> }

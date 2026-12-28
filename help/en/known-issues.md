@@ -64,7 +64,6 @@ What was deliberately made different from Delphi is not listed. If you run into 
 | Text is garbled | `SetString(S, @Source[I], N)` where `S` is a `string` | Pass `PChar(@Source[I])` |
 | The result is inexact or infinite | A number is written directly in a call to a function that takes both `Single` and `Double`: `LdExp(1, 1015)`. It is calculated as `Single` | Write the type: `Double(1)` |
 | Values are read in the wrong order | Several arguments of one call read the same stream: `Apply(ReadByte, ReadBool)`. The rightmost is evaluated first | Read into variables in order, then pass them |
-| A resource is not found | Code in a package reads its resource with `HInstance`, which is the program's handle | Use `FindClassHInstance(TMyClass)` |
 
 ### Does not compile
 

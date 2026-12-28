@@ -2602,9 +2602,9 @@ begin
   if csDesigning in ComponentState then
     FTheme := TTextEditorTheme.Create(FHighlighter);
 
-  { Mouse wheel scroll cursors: from this unit's module (HInstance is the program's in a package) }
+  { Mouse wheel scroll cursors: this unit's resources }
   for var LIndex := 0 to 7 do
-    FMouse.ScrollCursors[LIndex] := LoadCursor(FindClassHInstance(TCustomTextEditor), PChar(TResourceBitmap.MouseMoveScroll + IntToStr(LIndex)));
+    FMouse.ScrollCursors[LIndex] := LoadCursor(HInstance, PChar(TResourceBitmap.MouseMoveScroll + IntToStr(LIndex)));
 
   { Update character constraints }
   SizeOrFontChanged;

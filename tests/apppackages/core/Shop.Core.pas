@@ -37,7 +37,7 @@ uses
 
 function ResourceText(AClass: TClass; const AName: string): string;
 begin
-  { the package's own module: HInstance is the program's }
+  { of the package AClass is in, which may be another one than this unit's }
   var Resource := TResourceStream.Create(FindClassHInstance(AClass), AName, RT_RCDATA);
   try
     var Bytes: TBytes;

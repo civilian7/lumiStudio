@@ -1,0 +1,1 @@
+{ "main": "LinkedApp.fpr", "runtimePackages": true, "packages": ["../own"] }

@@ -1,0 +1,14 @@
+program LinkedApp;
+
+{ linked with OwnPkg }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  Module.Own;
+{$ENDREGION}
+
+begin
+  WriteLn(ModuleReport);
+end.

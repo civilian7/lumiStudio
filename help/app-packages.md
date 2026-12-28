@@ -85,10 +85,10 @@ var FormClass := GetClass('TReportForm');
 
 ## 리소스
 
-폼 파일(`.form`)과 프로젝트 파일의 `resources`는 그 패키지의 `.fpl`에 들어갑니다. 패키지 안의 코드에서도 `HInstance`는 앱의 것이므로, 패키지의 리소스는 그 패키지 클래스의 모듈에서 읽습니다.
+폼 파일(`.form`)과 프로젝트 파일의 `resources`는 그 패키지의 `.fpl`에 들어갑니다. 패키지 안의 코드에서 `HInstance`는 그 패키지의 것이므로, 델파이처럼 제 리소스를 그대로 읽습니다. 앱의 리소스는 `MainInstance`로 읽고, 다른 패키지의 리소스는 그 패키지 클래스의 모듈(`FindClassHInstance(TReportForm)`)에서 읽습니다.
 
 ```pascal
-var Stream := TResourceStream.Create(FindClassHInstance(TReportForm), 'LAYOUT', RT_RCDATA);
+var Stream := TResourceStream.Create(HInstance, 'LAYOUT', RT_RCDATA);
 ```
 
 ### 폼이 읽는 파일

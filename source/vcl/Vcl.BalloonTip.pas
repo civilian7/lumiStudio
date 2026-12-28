@@ -186,7 +186,7 @@ begin
 
   FillChar(LWndClass, SizeOf(LWndClass), 0);
   LWndClass.lpfnWndProc   := @TBalloonTip.WndProcStatic;
-  LWndClass.hInstance     := MainInstance;
+  LWndClass.hInstance     := ProgramInstance;
   LWndClass.lpszClassName := BALLOON_CLASS;
   LWndClass.hCursor       := LoadCursor(0, IDC_ARROW);
   RegisterClass(LWndClass);
@@ -205,7 +205,7 @@ begin
     BALLOON_CLASS, '',
     WS_POPUP,
     0, 0, 0, 0,
-    0, 0, MainInstance, nil);
+    0, 0, ProgramInstance, nil);
 
   if FHandle <> 0 then
   begin

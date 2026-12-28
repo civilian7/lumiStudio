@@ -2843,7 +2843,7 @@ begin
       var WindowClass := Default(TWndClassExW);
       WindowClass.cbSize := SizeOf(WindowClass);
       WindowClass.lpfnWndProc := @UtilityWindowProc;
-      WindowClass.hInstance := MainInstance;
+      WindowClass.hInstance := ProgramInstance;
       WindowClass.lpszClassName := UtilityWindowClass;
       RegisterClassExW(WindowClass);
       UtilityClassRegistered := True;
@@ -2855,9 +2855,9 @@ begin
     CreateParams(Params);
     if Params.Style and WS_POPUP <> 0 then
       FUtilityWindow := CreateWindowExW(Params.ExStyle, UtilityWindowClass, nil, Params.Style and not WS_VISIBLE,
-        Params.X, Params.Y, Params.Width, Params.Height, Params.WndParent, 0, MainInstance, nil)
+        Params.X, Params.Y, Params.Width, Params.Height, Params.WndParent, 0, ProgramInstance, nil)
     else
-      FUtilityWindow := CreateWindowExW(0, UtilityWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, MainInstance, nil);
+      FUtilityWindow := CreateWindowExW(0, UtilityWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, ProgramInstance, nil);
     SetWindowLongPtrW(FUtilityWindow, GWLP_USERDATA, LONG_PTR(Self));
   end;
   Result := FUtilityWindow;

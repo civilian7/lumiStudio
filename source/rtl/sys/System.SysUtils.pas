@@ -4220,6 +4220,9 @@ procedure UnloadPackage(Module: HMODULE);
 function FindClassHInstance(AClass: TClass): HMODULE;
 { Delphi's: the module whose resources AInstance's are (a language's resource module there; here AInstance) }
 function FindResourceHInstance(AInstance: HMODULE): HMODULE;
+{ The module the program's own resources and window classes belong to: the program, also in the code of a package - or
+  the library that brings its own RTL, where MainInstance is 0 (as in Delphi) and the program is somebody else's }
+function ProgramInstance: HMODULE;
 
 procedure GetFormatSettings;
 procedure GetLocaleFormatSettings(LCID: Integer; var FormatSettings: TFormatSettings); platform;
@@ -5000,6 +5003,15 @@ function FindClassHInstance(AClass: TClass): HMODULE;
 function FindResourceHInstance(AInstance: HMODULE): HMODULE;
   begin
     Result:=AInstance;
+  end;
+
+
+function ProgramInstance: HMODULE;
+  var
+    Manager: TResourceManager;
+  begin
+    GetResourceManager(Manager);
+    Result:=Manager.HINSTANCEFunc();
   end;
 
 
@@ -9860,10 +9872,10 @@ begin
   if Ident<0 then
     exit;
   { System's, by name: the Win32 headers' FindResourceW (PWSTR) is in scope too; type 6 is RT_STRING }
-  Info:=System.FindResource({$IFDEF MSWINDOWS}System.MainInstance{$ELSE}System.HInstance{$ENDIF},PAnsiChar(PtrUInt(Ident shr 4+1)),PAnsiChar(PtrUInt(6)));
+  Info:=System.FindResource(ProgramInstance,PAnsiChar(PtrUInt(Ident shr 4+1)),PAnsiChar(PtrUInt(6)));
   if Info=0 then
     exit;
-  Data:=System.LoadResource({$IFDEF MSWINDOWS}System.MainInstance{$ELSE}System.HInstance{$ENDIF},Info);
+  Data:=System.LoadResource(ProgramInstance,Info);
   if Data=0 then
     exit;
   try

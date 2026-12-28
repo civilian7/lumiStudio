@@ -1,0 +1,31 @@
+program StaticApp;
+
+{ everything in the program; StaticApp <library.dll> then asks the library, which has a platform of its own, in the same
+  process }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  Winapi.Windows,
+  System.SysUtils,
+  Module.Own;
+{$ENDREGION}
+
+type
+  TWriteReport = procedure; stdcall;
+
+begin
+  WriteLn(ModuleReport);
+  Flush(Output);
+  if ParamCount = 1 then
+  begin
+    var Loaded := LoadLibrary(PChar(ParamStr(1)));
+    if Loaded = 0 then
+      RaiseLastOSError;
+    var WriteReport: TWriteReport;
+    @WriteReport := GetProcAddress(Loaded, 'WriteReport');
+    WriteReport();
+    { not unloaded: FreeLibrary does not return once the library has had a window }
+  end;
+end.

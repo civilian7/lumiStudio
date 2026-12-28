@@ -523,8 +523,8 @@ type
     procedure LoadFromStream(AStream: TStream); override;
     procedure SaveToStream(AStream: TStream); override;
     { Delphi's: a BITMAP resource of a module, by name (24 and 32 bit, as LoadFromStream) }
-    { a bitmap of the program's or a package's resources. AInstance is the module that has it: HInstance is the
-      program's in a package too, FindClassHInstance(ClassType) the one a class is in }
+    { AInstance is the module that has the resource: HInstance the one the calling unit is in, MainInstance the
+      program, FindClassHInstance(ClassType) the one a class is in }
     procedure LoadFromResourceName(AInstance: THandle; const AResName: string);
     procedure LoadFromResourceID(AInstance: THandle; AResID: Integer);
     property Canvas: TCanvas read GetCanvas;

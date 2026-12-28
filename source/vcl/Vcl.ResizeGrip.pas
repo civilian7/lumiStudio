@@ -697,11 +697,11 @@ begin
     { 클래스에 배경 brush 를 등록하지 않음 — 클래스 brush 는 프로세스 종료까지 캐시되어
       테마 변경 후에도 옛 색으로 그려짐. 직접 WM_PAINT 시점에 채움. }
     var LWndClass: TWndClass;
-    if not GetClassInfo(MainInstance, 'SCDragLine', LWndClass) then
+    if not GetClassInfo(ProgramInstance, 'SCDragLine', LWndClass) then
     begin
       FillChar(LWndClass, SizeOf(LWndClass), 0);
       LWndClass.lpfnWndProc := @DefWindowProc;
-      LWndClass.hInstance := MainInstance;
+      LWndClass.hInstance := ProgramInstance;
       LWndClass.hbrBackground := 0;
       LWndClass.lpszClassName := 'SCDragLine';
       Winapi.Windows.RegisterClass(LWndClass);
@@ -712,7 +712,7 @@ begin
       'SCDragLine', nil,
       WS_POPUP or WS_VISIBLE,
       LX, LY, LW, LH,
-      LForm.Handle, 0, MainInstance, nil);
+      LForm.Handle, 0, ProgramInstance, nil);
 
     { 첫 표시 — 명시 칠. }
     var LDC := GetDC(FDragLineWnd);

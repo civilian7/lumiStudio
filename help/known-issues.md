@@ -64,7 +64,6 @@ lumiStudio 0.5.0에서 아직 고치지 못한 문제와 피하는 방법입니�
 | 글자가 깨집니다 | `SetString(S, @Source[I], N)`에서 `S`가 `string`일 때 | `PChar(@Source[I])`로 넘깁니다 |
 | 결과가 부정확하거나 무한대가 됩니다 | `Single`과 `Double`을 모두 받는 함수에 숫자를 바로 적을 때: `LdExp(1, 1015)`. `Single`로 계산합니다 | `Double(1)`처럼 타입을 적습니다 |
 | 읽는 순서가 뒤바뀝니다 | 한 호출의 인자 여러 개가 같은 스트림을 읽을 때: `Apply(ReadByte, ReadBool)`. 오른쪽부터 계산합니다 | 변수에 차례로 받아 넘깁니다 |
-| 리소스를 찾지 못합니다 | 패키지 안의 코드가 `HInstance`로 리소스를 읽을 때. 실행 파일의 핸들입니다 | `FindClassHInstance(TMyClass)`를 씁니다 |
 
 ### 컴파일되지 않는 것
 

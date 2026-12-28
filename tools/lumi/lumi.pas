@@ -4002,7 +4002,7 @@ end;
 // of them, lumires makes it a .res, a unit of the build's own (LumiResources, in out\dcu) links it and the
 // compiler adds that unit to the program (--project-uses). TResourceStream reads them by name. A package's unit is
 // LumiResources_<package>, one of its contained units (-Fa): its resources are in the .fpl, found by the module's handle
-// (FindClassHInstance of a class of the package; HInstance is the program's).
+// (HInstance in the package's code).
 // A program also gets what Delphi's Application and Version Info pages make: its manifest ("manifest": auto, the
 // default; none; or a file), its icon ("icon": MAINICON), its title ("title": the LUMITITLE string
 // Application.Title reads) and its version information ("versionInfo": version, language, strings).

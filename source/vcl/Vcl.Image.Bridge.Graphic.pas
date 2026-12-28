@@ -61,8 +61,8 @@ type
     /// <summary>
     ///   모듈의 <c>RT_RCDATA</c> 자원에서 읽는다 — 델파이 <c>TPngImage</c> 의 것. 형식은 스트림에서처럼 알아본다.
     /// </summary>
-    /// <param name="Instance">자원이 든 모듈. 패키지 안에서도 <c>HInstance</c> 는 실행 파일이다 — 패키지의 자원은
-    ///   <c>FindClassHInstance(ClassType)</c> 을 준다.</param>
+    /// <param name="Instance">자원이 든 모듈. <c>HInstance</c> 는 부르는 유닛이 든 모듈(패키지면 그 패키지),
+    ///   <c>MainInstance</c> 는 실행 파일이다.</param>
     /// <remarks>자원이 없으면 그 이름을 말하는 <c>EResNotFound</c>. 있던 그림은 그대로다.</remarks>
     procedure LoadFromResourceName(Instance: THandle; const Name: string);
     procedure LoadFromResourceID(Instance: THandle; ResID: Integer);

@@ -72,6 +72,7 @@ unit System.TypInfo;
        tkFile = System.tkFile;
        tkClassRef = System.tkClassRef;
        tkPointer = System.tkPointer;
+       tkMRecord = System.tkMRecord;
 
     type
 

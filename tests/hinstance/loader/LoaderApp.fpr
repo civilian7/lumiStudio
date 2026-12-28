@@ -1,0 +1,20 @@
+program LoaderApp;
+
+{ loads OwnPkg while it runs }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  Vcl.Forms;
+{$ENDREGION}
+
+begin
+  var Package := LoadPackage('OwnPkg.fpl');
+  var Reporter := GetClass('TModuleReporter').Create;
+  WriteLn(Reporter.ToString);
+  Reporter.Free;
+  UnloadPackage(Package);
+end.

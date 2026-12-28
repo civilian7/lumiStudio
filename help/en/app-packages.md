@@ -85,10 +85,10 @@ A package's forms are registered by name when it is loaded, so `GetClass` finds 
 
 ## Resources
 
-The form files and the project file's `resources` are in the package's `.fpl`. `HInstance` is the program's even in a package's code: read a package's resource from the module of one of its classes.
+The form files and the project file's `resources` are in the package's `.fpl`. In a package's code `HInstance` is the package's, as in Delphi, so it reads its own resources with it. The app's are read with `MainInstance`, another package's from the module of one of its classes (`FindClassHInstance(TReportForm)`).
 
 ```pascal
-var Stream := TResourceStream.Create(FindClassHInstance(TReportForm), 'LAYOUT', RT_RCDATA);
+var Stream := TResourceStream.Create(HInstance, 'LAYOUT', RT_RCDATA);
 ```
 
 ### Files a form reads
