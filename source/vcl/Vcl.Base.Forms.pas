@@ -110,10 +110,6 @@ type
     function VisibleIsValue: Boolean;
     function HasStyleVisible: Boolean;
     procedure ShowInParent;
-    function GetFormLeft: Single;
-    function GetFormTop: Single;
-    procedure SetFormLeft(AValue: Single);
-    procedure SetFormTop(AValue: Single);
     procedure SetOnDropFiles(AValue: TDropFilesEvent);
     procedure AcceptDroppedFiles;
     function ShowModalInside(AHost: TWinControl): Integer;
@@ -158,7 +154,12 @@ type
     procedure AskPlacing(var APlace: WINDOWPOS);
   protected
     function WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT; override;
-    procedure Paint(ACanvas: TCanvas); override;
+    { its place; in a designer's area the typed one, not where it is drawn }
+    function GetFormLeft: Single;
+    function GetFormTop: Single;
+    procedure SetFormLeft(AValue: Single);
+    procedure SetFormTop(AValue: Single);
+    procedure Paint(ACanvas: TCanvas); overload; override;
     { shown or not: False until it is shown, and True shows it as Show does (Delphi) }
     function GetVisible: Boolean; override;
     procedure SetVisible(AValue: Boolean); override;
@@ -1055,7 +1056,7 @@ begin
     Exit;
   var Form := FormOfWindow(AWindow);
   var Client: TRect;
-  if not Assigned(Form) or not GetClientRect(AWindow, Client) then
+  if not Assigned(Form) or not Win32.UI.WindowsAndMessaging.GetClientRect(AWindow, Client) then
     Exit;
   var Origin := Default(TPoint);
   ClientToScreen(AWindow, Origin);
@@ -1763,7 +1764,7 @@ begin
   begin
     var Window, Client: TRect;
     GetWindowRect(FHandle, Window);
-    GetClientRect(FHandle, Client);
+    Win32.UI.WindowsAndMessaging.GetClientRect(FHandle, Client);
     FFrameWidth := Window.Width - Client.Width;
     FFrameHeight := Window.Height - Client.Height;
   end;
@@ -1909,7 +1910,7 @@ begin
   begin
     { the client area in DIPs, the window around it }
     var Client: TRect;
-    GetClientRect(FHandle, Client);
+    Win32.UI.WindowsAndMessaging.GetClientRect(FHandle, Client);
     var S := Scale;
     var WantedWidth := Round(Width * S);
     var WantedHeight := Round(Height * S);
@@ -2446,7 +2447,7 @@ begin
     Exit;
   { room for it, its caption and a margin }
   var Client: TRect;
-  if not GetClientRect(Host.Handle, Client) then
+  if not Win32.UI.WindowsAndMessaging.GetClientRect(Host.Handle, Client) then
     Exit;
   var Scale := Host.Scale;
   if (Client.Width / Scale < Width + 40) or (Client.Height / Scale < Height + ModalCaptionHeight + 40) then
@@ -2478,7 +2479,7 @@ end;
 function TForm.ShowModalInside(AHost: TWinControl): Integer;
 begin
   var Client: TRect;
-  GetClientRect(AHost.Handle, Client);
+  Win32.UI.WindowsAndMessaging.GetClientRect(AHost.Handle, Client);
   var HostWidth := Client.Width / AHost.Scale;
   var HostHeight := Client.Height / AHost.Scale;
   var Scrim := TModalScrim.Create(nil);
@@ -2698,6 +2699,7 @@ end;
 procedure TForm.Paint(ACanvas: TCanvas);
 begin
   ACanvas.PaintBox(0, 0, Width, Height, ComputedStyle);
+  inherited Paint(ACanvas);
 end;
 
 function TForm.WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT;
@@ -3392,7 +3394,7 @@ begin
   try
   Render;
   Stage := 'dib';
-  GetClientRect(FHandle, R);
+  Win32.UI.WindowsAndMessaging.GetClientRect(FHandle, R);
   W := R.Right;
   H := R.Bottom;
   FillChar(BI, SizeOf(BI), 0);
@@ -3975,7 +3977,7 @@ begin
   if Host = 0 then
     Host := ADialog;
   var Client: TRect;
-  GetClientRect(Host, Client);
+  Win32.UI.WindowsAndMessaging.GetClientRect(Host, Client);
   var Bottom := Client.Bottom - Margin;
   var StripTop := ErrorButtonStripTop(Host, Client);
   if StripTop > 0 then

@@ -31,7 +31,7 @@ interface
 uses
   Winapi.Windows, SysUtils, Classes, Types, Math,
   Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.Graphics.Dxgi.Common,
-  Vcl.Graphics, Vcl.CanvasWalk, Vcl.Base.Controls;
+  Vcl.Graphics, Vcl.CanvasWalk;
 
 type
   { where a control's own coordinates are on a target, in the target's pixels }
@@ -100,7 +100,8 @@ type
 
   TControlGround = class(TCanvasGround)
   private
-    FControl: Vcl.Base.Controls.TControl;
+    { a TControl: Vcl.Base.Controls uses this unit }
+    FControl: TComponent;
     { the canvas whose objects the device context has: the control's Canvas or one that joined }
     FUser: Vcl.Graphics.TCanvas;
     FJoined: TList;
@@ -138,7 +139,7 @@ type
     procedure Renew(ACanvas: Vcl.Graphics.TCanvas); override;
   public
     { ADC: the device context of the control's Canvas }
-    constructor Create(AControl: Vcl.Base.Controls.TControl; ADC: HDC);
+    constructor Create(AControl: TComponent; ADC: HDC);
     destructor Destroy; override;
     { the device context of the control's Canvas }
     property Context: HDC read FDC;
@@ -157,10 +158,11 @@ var
   CanvasOverlays: Integer = 0;
   { how often a frame was read (a test counts them) }
   FrameReadings: Integer = 0;
-  { the ground of a control's Canvas, nil if it was not asked for yet (Vcl.WinControls) }
-  ControlCanvasGround: function(AControl: Vcl.Base.Controls.TControl): TControlGround = nil;
 
 implementation
+
+uses
+  Vcl.Base.Controls;
 
 const
   { The alpha of a pixel nothing was drawn on. GDI writes 0 there, a bitmap with alpha its own, mostly 255; the color
@@ -661,7 +663,7 @@ end;
 
 { ---- TControlGround ---- }
 
-constructor TControlGround.Create(AControl: Vcl.Base.Controls.TControl; ADC: HDC);
+constructor TControlGround.Create(AControl: TComponent; ADC: HDC);
 begin
   inherited Create;
   FControl := AControl;
@@ -769,8 +771,8 @@ end;
 function TControlGround.AreaToKeep(const AOwn: TRect): TRect;
 begin
   Result := AOwn;
-  var Parent := FControl.Parent;
-  if (Parent = nil) or not Assigned(ControlCanvasGround) then
+  var Parent := TControl(FControl).Parent;
+  if (Parent = nil) then
     Exit;
   var Place := PlaceOn(FFrame.Target, FFrame.Transform, FFrame.Width, FFrame.Height);
   for var I := 0 to Parent.ChildCount - 1 do
@@ -778,16 +780,16 @@ begin
     var Sibling := Parent.Children[I];
     if (Sibling = FControl) or not Sibling.Visible then
       Continue;
-    var Ground := ControlCanvasGround(Sibling);
+    var Ground := (if Sibling is TSurfaceControl then TSurfaceControl(Sibling).DrawnGround else nil);
     var ReadsNext := if Assigned(Ground) and (Ground.FPaintedIn <> 0)
       then Ground.FReadsFrame and (Ground.FPaintedIn <> FrameWalk)
-      else Sibling.ClassType = FControl.ClassType;
+      else Sibling.ClassType = TControl(FControl).ClassType;
     if not ReadsNext then
       Continue;
 
     var Its := Place;
-    Its.Left := Place.Left + (Sibling.Left - FControl.Left) * Place.ScaleX;
-    Its.Top := Place.Top + (Sibling.Top - FControl.Top) * Place.ScaleY;
+    Its.Left := Place.Left + (Sibling.Left - TControl(FControl).Left) * Place.ScaleX;
+    Its.Top := Place.Top + (Sibling.Top - TControl(FControl).Top) * Place.ScaleY;
     Its.Width := Sibling.Width * Place.ScaleX;
     Its.Height := Sibling.Height * Place.ScaleY;
     var Area := AreaOf(Its);
@@ -853,7 +855,7 @@ end;
 
 function TControlGround.OnWindow: Boolean;
 begin
-  var Window := FControl.WindowControl;
+  var Window := TControl(FControl).WindowControl;
   Result := Assigned(Window) and Window.PaintsOn(FFrame.Target);
 end;
 
@@ -921,7 +923,7 @@ procedure TControlGround.PrepareOverlay(ACanvas: Vcl.Graphics.TCanvas);
 begin
   if csDestroying in FControl.ComponentState then
     Exit;
-  var Window := FControl.WindowControl;
+  var Window := TControl(FControl).WindowControl;
   if Window = nil then
     Exit;
   var Target := Window.PaintedTarget;
@@ -930,13 +932,13 @@ begin
   if FOverlay = nil then
   begin
     var Left, Top: Single;
-    FControl.WindowOrigin(Left, Top);
+    TControl(FControl).WindowOrigin(Left, Top);
     var Transform := Default(D2D_MATRIX_3X2_F);
     Transform.m11 := 1;
     Transform.m22 := 1;
     Transform.dx := Left;
     Transform.dy := Top;
-    FOverlay := MakePicture(ACanvas, PlaceOn(Target, Transform, FControl.Width, FControl.Height), False);
+    FOverlay := MakePicture(ACanvas, PlaceOn(Target, Transform, TControl(FControl).Width, TControl(FControl).Height), False);
     if FOverlay = nil then
       Exit;
     FOverlay.TakeFrame(Target);

@@ -1,6 +1,6 @@
 unit Vcl.Base.Controls;
 
-{ Controls: TControl (windowless) and TWinControl (owns the window that its
+{ Controls: TControl (windowless), TSurfaceControl (what the VCL's controls and forms share) and TWinControl (owns the window that its
   windowless children are drawn into; TForm in Vcl.Base.Forms is the one in use).
 
   Threading: every control property may be read and written from any thread.
@@ -15,13 +15,125 @@ unit Vcl.Base.Controls;
 interface
 
 uses
-  { first: the names of the units after it win (TColor is Vcl.Base.Graphics') }
-  System.UITypes, SysUtils, Classes, Types, Win32.Foundation, Win32.UI.WindowsAndMessaging, Win32.UI.Input.KeyboardAndMouse,
+  { first: the names of the units after them win (TColor is Vcl.Base.Graphics', TCanvas too; the VCL's are qualified) }
+  Winapi.Windows, Winapi.Messages, Vcl.Graphics, Vcl.CanvasFrame, System.UITypes, SysUtils, Classes, Types, Win32.Foundation, Win32.UI.WindowsAndMessaging, Win32.UI.Input.KeyboardAndMouse,
   Win32.Graphics.Gdi, Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.System.Threading, Win32.System.Diagnostics.Debug,
   Win32.Macros, Vcl.Styles, Vcl.Base.Graphics;
 
 
 const
+  { Delphi's control messages }
+  CM_BASE = $B000;
+  CM_ACTIVATE = CM_BASE + 0;
+  CM_DEACTIVATE = CM_BASE + 1;
+  CM_GOTFOCUS = CM_BASE + 2;
+  CM_LOSTFOCUS = CM_BASE + 3;
+  CM_CANCELMODE = CM_BASE + 4;
+  CM_DIALOGKEY = CM_BASE + 5;
+  CM_DIALOGCHAR = CM_BASE + 6;
+  CM_FOCUSCHANGED = CM_BASE + 7;
+  CM_PARENTFONTCHANGED = CM_BASE + 8;
+  CM_PARENTCOLORCHANGED = CM_BASE + 9;
+  CM_HITTEST = CM_BASE + 10;
+  CM_VISIBLECHANGED = CM_BASE + 11;
+  CM_ENABLEDCHANGED = CM_BASE + 12;
+  CM_COLORCHANGED = CM_BASE + 13;
+  CM_FONTCHANGED = CM_BASE + 14;
+  CM_CURSORCHANGED = CM_BASE + 15;
+  CM_CTL3DCHANGED = CM_BASE + 16;
+  CM_PARENTCTL3DCHANGED = CM_BASE + 17;
+  CM_TEXTCHANGED = CM_BASE + 18;
+  CM_MOUSEENTER = CM_BASE + 19;
+  CM_MOUSELEAVE = CM_BASE + 20;
+  CM_MENUCHANGED = CM_BASE + 21;
+  CM_APPKEYDOWN = CM_BASE + 22;
+  CM_APPSYSCOMMAND = CM_BASE + 23;
+  CM_BUTTONPRESSED = CM_BASE + 24;
+  CM_SHOWINGCHANGED = CM_BASE + 25;
+  CM_ENTER = CM_BASE + 26;
+  CM_EXIT = CM_BASE + 27;
+  CM_DESIGNHITTEST = CM_BASE + 28;
+  CM_ICONCHANGED = CM_BASE + 29;
+  CM_WANTSPECIALKEY = CM_BASE + 30;
+  CM_INVOKEHELP = CM_BASE + 31;
+  CM_WINDOWHOOK = CM_BASE + 32;
+  CM_RELEASE = CM_BASE + 33;
+  CM_SHOWHINTCHANGED = CM_BASE + 34;
+  CM_PARENTSHOWHINTCHANGED = CM_BASE + 35;
+  CM_SYSCOLORCHANGE = CM_BASE + 36;
+  CM_WININICHANGE = CM_BASE + 37;
+  CM_FONTCHANGE = CM_BASE + 38;
+  CM_TIMECHANGE = CM_BASE + 39;
+  CM_TABSTOPCHANGED = CM_BASE + 40;
+  CM_UIACTIVATE = CM_BASE + 41;
+  CM_UIDEACTIVATE = CM_BASE + 42;
+  CM_DOCWINDOWACTIVATE = CM_BASE + 43;
+  CM_CONTROLLISTCHANGE = CM_BASE + 44;
+  CM_GETDATALINK = CM_BASE + 45;
+  CM_CHILDKEY = CM_BASE + 46;
+  CM_DRAG = CM_BASE + 47;
+  CM_HINTSHOW = CM_BASE + 48;
+  CM_DIALOGHANDLE = CM_BASE + 49;
+  CM_ISTOOLCONTROL = CM_BASE + 50;
+  CM_RECREATEWND = CM_BASE + 51;
+  CM_INVALIDATE = CM_BASE + 52;
+  CM_SYSFONTCHANGED = CM_BASE + 53;
+  CM_CONTROLCHANGE = CM_BASE + 54;
+  CM_CHANGED = CM_BASE + 55;
+  CM_DOCKCLIENT = CM_BASE + 56;
+  CM_UNDOCKCLIENT = CM_BASE + 57;
+  CM_FLOAT = CM_BASE + 58;
+  CM_BORDERCHANGED = CM_BASE + 59;
+  CM_BIDIMODECHANGED = CM_BASE + 60;
+  CM_PARENTBIDIMODECHANGED = CM_BASE + 61;
+  CM_ALLCHILDRENFLIPPED = CM_BASE + 62;
+  CM_ACTIONUPDATE = CM_BASE + 63;
+  CM_ACTIONEXECUTE = CM_BASE + 64;
+  CM_HINTSHOWPAUSE = CM_BASE + 65;
+  CM_DOCKNOTIFICATION = CM_BASE + 66;
+  CM_MOUSEWHEEL = CM_BASE + 67;
+  CM_ISSHORTCUT = CM_BASE + 68;
+  CM_INVALIDATEDOCKHOST = CM_BASE + 70;
+  CM_SETACTIVECONTROL = CM_BASE + 71;
+  CM_POPUPHWNDDESTROY = CM_BASE + 72;
+  CM_CREATEPOPUP = CM_BASE + 73;
+  CM_DESTROYHANDLE = CM_BASE + 74;
+  CM_MOUSEACTIVATE = CM_BASE + 75;
+  CM_CONTROLLISTCHANGING = CM_BASE + 76;
+  CM_BUFFEREDPRINTCLIENT = CM_BASE + 77;
+  CM_UNTHEMECONTROL = CM_BASE + 78;
+  CM_DOUBLEBUFFEREDCHANGED = CM_BASE + 79;
+  CM_PARENTDOUBLEBUFFEREDCHANGED = CM_BASE + 80;
+  CM_STYLECHANGED = CM_BASE + 81;
+  CM_THEMECHANGED = CM_BASE + 82;
+  CM_GESTURE = CM_BASE + 83;
+  CM_CUSTOMGESTURESCHANGED = CM_BASE + 84;
+  CM_GESTUREMANAGERCHANGED = CM_BASE + 85;
+  CM_STANDARDGESTURESCHANGED = CM_BASE + 86;
+  CM_INPUTLANGCHANGE = CM_BASE + 87;
+  CM_TABLETOPTIONSCHANGED = CM_BASE + 88;
+  CM_PARENTTABLETOPTIONSCHANGED = CM_BASE + 89;
+  CM_CUSTOMSTYLECHANGED = CM_BASE + 90;
+  CM_SYSFONTSALLCHANGED = CM_BASE + 91;
+  CM_PARENTVISIBLECHANGED = CM_BASE + 92;
+  CM_SYSCOMMAND = CM_BASE + 93;
+  CM_REMOTESESSIONSTATUSCHANGED = CM_BASE + 94;
+
+  { control notifications (Delphi's reflected messages) }
+  CN_BASE = $BC00;
+  CN_CHARTOITEM = CN_BASE + WM_CHARTOITEM;
+  CN_COMMAND = CN_BASE + WM_COMMAND;
+  { Delphi's names: a windowless control has no child edit window to reflect these from, so they are never sent }
+  CN_CTLCOLOREDIT = CN_BASE + WM_CTLCOLOREDIT;
+  CN_CTLCOLORSTATIC = CN_BASE + WM_CTLCOLORSTATIC;
+  CN_KEYDOWN = CN_BASE + WM_KEYDOWN;
+  CN_KEYUP = CN_BASE + WM_KEYUP;
+  CN_CHAR = CN_BASE + WM_CHAR;
+  CN_SYSKEYDOWN = CN_BASE + WM_SYSKEYDOWN;
+  CN_SYSCHAR = CN_BASE + WM_SYSCHAR;
+  CN_NOTIFY = CN_BASE + WM_NOTIFY;
+  CN_DRAWITEM = CN_BASE + WM_DRAWITEM;
+
   mbLeft = System.UITypes.mbLeft;
   mbRight = System.UITypes.mbRight;
   mbMiddle = System.UITypes.mbMiddle;
@@ -85,6 +197,122 @@ type
 
   TWinControl = class;
   TDesigner = class;
+
+  TControlStyleFlag = (csAcceptsControls, csCaptureMouse, csDesignInteractive, csClickEvents,
+    csFramed, csSetCaption, csOpaque, csDoubleClicks, csFixedWidth, csFixedHeight, csNoDesignVisible,
+    csReplicatable, csNoStdEvents, csDisplayDragImage, csReflector, csActionClient, csMenuEvents,
+    csNeedsBorderPaint, csParentBackground, csPannable, csAlignWithMargins, csGestures,
+    csNeedsDesignDisabledState, csOverrideStylePaint);
+  TControlStyle = set of TControlStyleFlag;
+
+  TControlStateFlag = (csLButtonDown, csClicked, csPalette, csReadingState, csAlignmentNeeded,
+    csFocusing, csCreating, csPaintCopy, csCustomPaint, csDestroyingHandle, csDocking,
+    csDesignerHide, csPanning, csRecreating, csAligning, csGlassPaint, csPrintClient);
+  TControlState = set of TControlStateFlag;
+
+  TMouseEvent = procedure(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer) of object;
+  TMouseMoveEvent = procedure(Sender: TObject; Shift: TShiftState; X, Y: Integer) of object;
+  TMouseWheelEvent = procedure(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
+    MousePos: TPoint; var Handled: Boolean) of object;
+
+  { one type under both names: a unit that uses System.UITypes too had two }
+  TDragMode = System.UITypes.TDragMode;
+  TDragKind = System.UITypes.TDragKind;
+  TDragState = System.UITypes.TDragState;
+  { what is being dragged (Delphi's): a class of its own may stand for the control, given in OnStartDrag }
+  TDragObject = class
+  end;
+  TDragDropEvent = procedure(Sender, Source: TObject; X, Y: Integer) of object;
+  TDragOverEvent = procedure(Sender, Source: TObject; X, Y: Integer; State: TDragState; var Accept: Boolean) of object;
+  TEndDragEvent = procedure(Sender, Target: TObject; X, Y: Integer) of object;
+  TStartDragEvent = procedure(Sender: TObject; var DragObject: TDragObject) of object;
+
+  { Delphi's spacing around (Margins, used when AlignWithMargins) and inside
+    (Padding) a control }
+  TMargins = class(TPersistent)
+  private
+    FLeft, FTop, FRight, FBottom: Integer;
+    FOnChange: TNotifyEvent;
+    procedure SetValue(AIndex, AValue: Integer);
+  protected
+    class function DefaultValue: Integer; virtual;
+    { Delphi's: the starting values of a new instance (3, Padding 0) }
+    class procedure InitDefaults(Margins: TMargins); virtual;
+  public
+    { Delphi's: the control the margins belong to (kept, not used here) }
+    constructor Create(Control: TControl = nil); virtual;
+    procedure Assign(Source: TPersistent); override;
+    procedure SetBounds(ALeft, ATop, ARight, ABottom: Integer);
+    property OnChange: TNotifyEvent read FOnChange write FOnChange;
+  published
+    { the space kept free on the left }
+    property Left: Integer index 0 read FLeft write SetValue default 3;
+    { the space kept free above }
+    property Top: Integer index 1 read FTop write SetValue default 3;
+    { the space kept free on the right }
+    property Right: Integer index 2 read FRight write SetValue default 3;
+    { the space kept free below }
+    property Bottom: Integer index 3 read FBottom write SetValue default 3;
+  end;
+
+  TPadding = class(TMargins)
+  protected
+    class function DefaultValue: Integer; override;
+  published
+    property Left default 0;
+    property Top default 0;
+    property Right default 0;
+    property Bottom default 0;
+  end;
+
+  TBiDiMode = (bdLeftToRight, bdRightToLeft, bdRightToLeftNoAlign, bdRightToLeftReadingOnly);
+  TImeMode = (imDisable, imClose, imOpen, imDontCare, imSAlpha, imAlpha, imHira, imSKata, imKata,
+    imChinese, imSHanguel, imHanguel);
+  TImeName = type string;
+  TInteractiveGesture = (igZoom, igPan, igRotate, igTwoFingerTap, igPressAndTap);
+  TInteractiveGestures = set of TInteractiveGesture;
+  TInteractiveGestureOption = (igoPanSingleFingerHorizontal, igoPanSingleFingerVertical, igoPanInertia,
+    igoPanGutter, igoParentPassthrough);
+  TInteractiveGestureOptions = set of TInteractiveGestureOption;
+  { a control's message entry (Delphi's Classes.TWndMethod) }
+  TWndMethod = procedure(var Message: TMessage) of object;
+
+  { VCL styles' parts (the platform has no VCL styles: data only) }
+  TStyleElement = (seFont, seClient, seBorder);
+  TStyleElements = set of TStyleElement;
+
+  { VCL: a control's touch settings (data: the platform delivers no gestures yet) }
+  TTouchManager = class(TPersistent)
+  private
+    FGestureManager: TComponent;
+    FInteractiveGestures: TInteractiveGestures;
+    FInteractiveGestureOptions: TInteractiveGestureOptions;
+  public
+    procedure Assign(Source: TPersistent); override;
+  published
+    property GestureManager: TComponent read FGestureManager write FGestureManager;
+    property InteractiveGestures: TInteractiveGestures read FInteractiveGestures write FInteractiveGestures;
+    property InteractiveGestureOptions: TInteractiveGestureOptions read FInteractiveGestureOptions
+      write FInteractiveGestureOptions;
+  end;
+
+  { VCL: a component that shows hints its own way (data here: Application shows hints) }
+  TCustomHint = class(TComponent)
+  end;
+
+  TDragDockObject = class(TObject);
+  TDockDropEvent = procedure(Sender: TObject; Source: TDragDockObject; X, Y: Integer) of object;
+  TDockOverEvent = procedure(Sender: TObject; Source: TDragDockObject; X, Y: Integer; State: TDragState;
+    var Accept: Boolean) of object;
+  TGetSiteInfoEvent = procedure(Sender: TObject; DockClient: TControl; var InfluenceRect: TRect;
+    MousePos: TPoint; var CanDock: Boolean) of object;
+  TStartDockEvent = procedure(Sender: TObject; var DragObject: TDragDockObject) of object;
+  TUnDockEvent = procedure(Sender: TObject; Client: TControl; NewTarget: TControl;
+    var Allow: Boolean) of object;
+  TCanResizeEvent = procedure(Sender: TObject; var NewWidth, NewHeight: Integer; var Resize: Boolean) of object;
+  TConstrainedResizeEvent = procedure(Sender: TObject; var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer) of object;
+  TMouseWheelUpDownEvent = procedure(Sender: TObject; Shift: TShiftState; MousePos: TPoint;
+    var Handled: Boolean) of object;
 
   { what Vcl.Forms' IDesignerHook of a designer is made on: it may be held longer than the designer lives,
     Designer is nil then }
@@ -169,9 +397,9 @@ type
   end;
 
   { the application's events (Delphi's shapes; places in the control's units) }
-  TMouseEvent = procedure(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single) of object;
-  TMouseMoveEvent = procedure(Sender: TObject; Shift: TShiftState; X, Y: Single) of object;
-  TMouseWheelEvent = procedure(Sender: TObject; WheelDelta: Integer; var Handled: Boolean) of object;
+  TPointEvent = procedure(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single) of object;
+  TPointMoveEvent = procedure(Sender: TObject; Shift: TShiftState; X, Y: Single) of object;
+  TWheelEvent = procedure(Sender: TObject; WheelDelta: Integer; var Handled: Boolean) of object;
   TKeyStage = (ksDown, ksPress, ksUp);
   TKeyEvent = procedure(Sender: TObject; var Key: Word; Shift: TShiftState) of object;
   TKeyPressEvent = procedure(Sender: TObject; var Key: Char) of object;
@@ -201,9 +429,9 @@ type
     FValueRestorer: TValueRestoreEvent;
     FRefusalAsker: TRefusalEvent;
     FTypedTextKeeper: TTypedTextEvent;
-    FOnMouseDown, FOnMouseUp: TMouseEvent;
-    FOnMouseMove: TMouseMoveEvent;
-    FOnMouseWheel: TMouseWheelEvent;
+    FOnMouseDown, FOnMouseUp: TPointEvent;
+    FOnMouseMove: TPointMoveEvent;
+    FOnMouseWheel: TWheelEvent;
     FOnKeyDown, FOnKeyUp: TKeyEvent;
     FOnKeyPress: TKeyPressEvent;
     FOnContextPopup: TContextPopupEvent;
@@ -586,6 +814,8 @@ type
       ScreenToClient / ClientToScreen with the window of a form that has one }
     function ScreenToPixels(const APoint: TPoint): TPoint;
     function PixelsToScreen(const APoint: TPoint): TPoint;
+    { a screen pixel in its own units, whole }
+    function PointFromScreen(const APoint: TPoint): TPoint;
     { On a window's overlay layer: the mouse was pressed outside it. True: it closes (a drop-down) and the press
       ends there; False (the default): the press goes on to what is under it. }
     function OverlayOutsidePress: Boolean; virtual;
@@ -648,17 +878,17 @@ type
     { it was double-clicked }
     property OnDblClick: TNotifyEvent read FOnDblClick write FOnDblClick;
     { a mouse button went down over it; X and Y are from its top left corner }
-    property OnMouseDown: TMouseEvent read FOnMouseDown write FOnMouseDown;
+    property OnMouseDown: TPointEvent read FOnMouseDown write FOnMouseDown;
     { the mouse button that went down over it came up }
-    property OnMouseUp: TMouseEvent read FOnMouseUp write FOnMouseUp;
+    property OnMouseUp: TPointEvent read FOnMouseUp write FOnMouseUp;
     { the mouse moved over it }
-    property OnMouseMove: TMouseMoveEvent read FOnMouseMove write FOnMouseMove;
+    property OnMouseMove: TPointMoveEvent read FOnMouseMove write FOnMouseMove;
     { the mouse came over it }
     property OnMouseEnter: TNotifyEvent read FOnMouseEnter write FOnMouseEnter;
     { the mouse left it }
     property OnMouseLeave: TNotifyEvent read FOnMouseLeave write FOnMouseLeave;
     { the wheel was turned over it; Handled := True keeps it from scrolling }
-    property OnMouseWheel: TMouseWheelEvent read FOnMouseWheel write FOnMouseWheel;
+    property OnMouseWheel: TWheelEvent read FOnMouseWheel write FOnMouseWheel;
     { a key went down while it has the focus; Key is a VK_ code, Key := 0 swallows it }
     property OnKeyDown: TKeyEvent read FOnKeyDown write FOnKeyDown;
     { a key came up while it has the focus }
@@ -676,10 +906,467 @@ type
   end;
   TControlClass = class of TControl;
 
+  { What the VCL's controls and forms are written against, on the platform's control: font, color, canvas, the input in
+    VCL's virtual methods, painting through Paint, VCL layout, the VCL events and data properties. Vcl.WinControls'
+    TCustomWinControl and, over TWinControl, every form descend from it. What only the one or the other has is there:
+    this is what they share, and where they answer differently there is a virtual method. No Left, Top, Width and Height
+    of its own: the units here compute with TControl's (Single); the two publish them as Integer. }
+  TSurfaceControl = class(TControl)
+  protected
+    { VCL's: the scale the control is measured at (DIPs: 96) }
+    FCurrentPPI: Integer;
+    { VCL's: the DPI the control was last scaled to }
+    FPixelsPerInch: Integer;
+    { a WM_MOUSEWHEEL handler has asked DoMouseWheel for the wheel MouseWheel is delivering: not asked again }
+    FWheelAsked: Boolean;
+    { the key flags of the wheel message being delivered (WheelTurned): what MouseWheel tells the control }
+    FWheelKeys: Word;
+    FWheelKeysKnown: Boolean;
+  private
+    { VCL's: what is left of the wheel's turning after the whole notches OnMouseWheelDown / Up were told of }
+    FWheelAccumulator: Integer;
+    FWindowText: PChar;
+    FCustomHint: TCustomHint;
+    FParentCustomHint: Boolean;
+    FAutoSize: Boolean;
+    FBiDiMode: TBiDiMode;
+    FBorderWidth: Integer;
+    FAlignLevel: Integer;
+    FCtl3D: Boolean;
+    FParentCtl3D: Boolean;
+    FCanvas: Vcl.Graphics.TCanvas;
+    { what FCanvas draws on: the form's frame }
+    FCanvasGround: TControlGround;
+    FParentBiDiMode: Boolean;
+    FHelpContext: THelpContext;
+    FHelpKeyword: string;
+    FImeMode: TImeMode;
+    FImeName: TImeName;
+    { what SetIme and Win32NLSEnableIME took off the window drawing the control (HIMC), and that window }
+    FImeWindow: HWND;
+    FImeContext: THandle;
+    FImeOffWindow: HWND;
+    FImeOffContext: THandle;
+    FStyleElements: TStyleElements;
+    FTouch: TTouchManager;
+    FHelpType: THelpType;
+    FDockSite: Boolean;
+    FUseDockManager: Boolean;
+    FOnDockDrop: TDockDropEvent;
+    FOnDockOver: TDockOverEvent;
+    FOnGetSiteInfo: TGetSiteInfoEvent;
+    FOnStartDock: TStartDockEvent;
+    FOnUnDock: TUnDockEvent;
+    FOnEndDock: TEndDragEvent;
+    FOnCanResize: TCanResizeEvent;
+    FOnConstrainedResize: TConstrainedResizeEvent;
+    FOnMouseWheelDown: TMouseWheelUpDownEvent;
+    FOnMouseWheelUp: TMouseWheelUpDownEvent;
+    { the library fills Font in: that is not the program's }
+    FGivingFont: Boolean;
+    FControlStyle: TControlStyle;
+    FControlState: TControlState;
+    FShowHint: Boolean;
+    FParentShowHint: Boolean;
+    FParentDoubleBuffered: Boolean;
+    FParentBackground: Boolean;
+    FMargins: TMargins;
+    FAlignWithMargins: Boolean;
+    FDragCursor: TCursor;
+    FDragKind: TDragKind;
+    FDragMode: TDragMode;
+    FOnDragDrop: TDragDropEvent;
+    FOnDragOver: TDragOverEvent;
+    FOnEndDrag: TEndDragEvent;
+    FOnStartDrag: TStartDragEvent;
+    FPaintTarget: ID2D1RenderTarget;
+    { the place of the double-click DblClick answers, while it runs }
+    FDblClickAt: TPoint;
+    FDblClickKnown: Boolean;
+    FInAlign: Boolean;
+    FOnDblClick: TNotifyEvent;
+    FOnMouseDown: TMouseEvent;
+    FOnMouseUp: TMouseEvent;
+    FOnMouseMove: TMouseMoveEvent;
+    FOnMouseEnter: TNotifyEvent;
+    FOnMouseLeave: TNotifyEvent;
+    FOnMouseWheel: TMouseWheelEvent;
+    FOnKeyDown: TKeyEvent;
+    FOnKeyUp: TKeyEvent;
+    FOnKeyPress: TKeyPressEvent;
+    FOnEnter: TNotifyEvent;
+    FOnExit: TNotifyEvent;
+    FOnResize: TNotifyEvent;
+    FOnContextPopup: TContextPopupEvent;
+    procedure FontChanged(Sender: TObject);
+    procedure SetFont(AValue: TFont);
+    procedure SetParentShowHint(AValue: Boolean);
+    procedure SetShowHint(AValue: Boolean);
+    function IsShowHintStored: Boolean;
+    function GetCurrentPPI: Integer;
+    procedure SpacingChanged(Sender: TObject);
+    procedure AssignMargins(AValue: TMargins);
+    procedure AssignPadding(AValue: TPadding);
+    procedure SetAlignWithMargins(AValue: Boolean);
+    procedure SetImeMode(AValue: TImeMode);
+    procedure TakeImeOff;
+    procedure PutImeBack;
+    procedure RestoreIme;
+    procedure ImeFocusChanged(AFocused: Boolean);
+    procedure SetControlStyle(AValue: TControlStyle);
+    function GetClientWidthI: Integer;
+    function GetClientHeightI: Integer;
+    procedure SetClientWidthI(AValue: Integer);
+    procedure SetClientHeightI(AValue: Integer);
+  protected
+    { ---- what its two descendants set as well ---- }
+    FFont: TFont;
+    FColor: System.UITypes.TColor;
+    FParentFont: Boolean;
+    FParentColor: Boolean;
+    { ParentFont, ParentColor were set to True, not only born so: the parent's is taken, and each time it changes. The
+      controls here are born with ParentColor True and the theme's look, which has to stay }
+    FFollowsFont: Boolean;
+    { the program set Font (or a part of it): the form's font (FormFontForChildren) is not taken. A form's, a frame's:
+      its children take it }
+    FFontOwn: Boolean;
+    { the text color the library gave (GiveFontColor) }
+    FGivenFontColor: System.UITypes.TColor;
+    FFollowsColor: Boolean;
+    { Color was set. A form is painted with it; without it the style sheet says what the form is painted with }
+    FColorSet: Boolean;
+    { clNone was set, and reads as that }
+    FColorIsNone: Boolean;
+    FTakingFont: Boolean;
+    FPopupMenu: TComponent;
+    FPadding: TPadding;
+    FOnClick: TNotifyEvent;
+    { the program turned the input method off (Win32NLSEnableIME) }
+    FImeOff: Boolean;
+    { DoubleBuffered's. A value: the frame shows a control's painting at once, whatever it says }
+    FDoubleBuffered: Boolean;
+    { ---- where a control and a form differ ---- }
+    { a message Perform sends: to the handlers; a control's goes in at its WindowProc }
+    procedure Deliver(var Message: TMessage); virtual;
+    { the handle the input method is asked for: the window that draws it; a control's own (Handle), made for it when
+      ANeeded }
+    function KeyHandle(ANeeded: Boolean): HWND; virtual;
+    { its children are laid out when the space around or inside it changes }
+    function LaysOut: Boolean; virtual;
+    { whole units, as code gives them }
+    procedure PlaceAt(ALeft, ATop, AWidth, AHeight: Integer); virtual;
+    { Font has become its own, or its parent's again (FFontOwn) }
+    procedure FontOwnerChanged; virtual;
+    { the program changed Font. True: what follows from it was done already }
+    function FontSettled: Boolean; virtual;
+    { Font.Color was set to what it was }
+    procedure FontColorKept(Sender: TObject); virtual;
+    procedure ControlStyleChanged; virtual;
+    { ParentColor is taken: Color is not its own any more }
+    procedure DropColor; virtual;
+    { the picture PaintGdiOnTarget shows, drawn on DC (Canvas is on it) }
+    procedure PaintOnMemory(DC: HDC); virtual;
+    function IsColorSet: Boolean;
+    function GetColor: System.UITypes.TColor; virtual;
+    procedure SetColor(AValue: System.UITypes.TColor); virtual;
+    procedure TurnImeOff(AOff: Boolean);
+    { gives back the input method and the canvas: before the window they belong to goes }
+    procedure LetGo;
+    function GetWindowProc: TWndMethod; virtual;
+    procedure SetWindowProc(AValue: TWndMethod); virtual;
+    { VCL: size to the content (a control that can measures in its override) }
+    procedure SetAutoSize(AValue: Boolean); virtual;
+    procedure SetBorderWidth(AValue: Integer);
+    procedure SetPopupMenu(AValue: TComponent);
+    function GetLeftI: Integer;
+    procedure SetLeftI(AValue: Integer);
+    function GetTopI: Integer;
+    procedure SetTopI(AValue: Integer);
+    function GetWidthI: Integer;
+    procedure SetWidthI(AValue: Integer);
+    function GetHeightI: Integer;
+    procedure SetHeightI(AValue: Integer);
+    function GetCanvas: Vcl.Graphics.TCanvas;
+    function GetPaintTarget: ID2D1RenderTarget;
+    function GetTouch: TTouchManager;
+    procedure SetTouch(AValue: TTouchManager);
+    { VCL: a drag that began here was not dropped (also a press that never became one) }
+    procedure DragCanceled; virtual;
+    { DragMode = dmAutomatic: a press at X, Y may begin a drag (not on a scroll bar) }
+    function CanDragFrom(X, Y: Integer): Boolean; virtual;
+    { VCL touch gestures the control takes part in (data: the platform does not
+      deliver gestures yet) }
+    procedure DoGetGestureOptions(var Gestures: TInteractiveGestures; var Options: TInteractiveGestureOptions); virtual;
+    { Delphi's: the input method made ImeMode when the control gets the keyboard focus (after WM_SETFOCUS), and put
+      back when it goes. AWindow: the control's Handle - the window drawing it is the one changed }
+    procedure SetIme; overload;
+    procedure SetIme(AWindow: HWND); overload; virtual;
+    procedure ResetIme; overload;
+    procedure ResetIme(AWindow: HWND); overload; virtual;
+    { the input method's state while this control has the focus (imDontCare: as the user left it), and its name
+      (data: the input method stays the user's) }
+    property ImeMode: TImeMode read FImeMode write SetImeMode default imDontCare;
+    property ImeName: TImeName read FImeName write FImeName;
+    { VCL: the text CreateWnd gives the window (data: owned, freed with the control) }
+    property WindowText: PChar read FWindowText write FWindowText;
+    { VCL: a hint component that shows this control's hint (data: Application shows hints) }
+    property CustomHint: TCustomHint read FCustomHint write FCustomHint;
+    property ParentCustomHint: Boolean read FParentCustomHint write FParentCustomHint default True;
+    { VCL styles' parts the style draws (data: the platform has no VCL styles) }
+    property StyleElements: TStyleElements read FStyleElements write FStyleElements default [seFont, seClient, seBorder];
+    { touch and gesture settings (data: no gestures are delivered yet) }
+    property Touch: TTouchManager read GetTouch write SetTouch;
+    property AutoSize: Boolean read FAutoSize write SetAutoSize default False;
+    { VCL: a margin inside the control, around the client area the children use }
+    property BorderWidth: Integer read FBorderWidth write SetBorderWidth default 0;
+    property ParentBiDiMode: Boolean read FParentBiDiMode write FParentBiDiMode default True;
+    property HelpContext: THelpContext read FHelpContext write FHelpContext default 0;
+    property HelpKeyword: string read FHelpKeyword write FHelpKeyword;
+    { VCL's 3-D border look (data: the platform draws its own borders) }
+    property Ctl3D: Boolean read FCtl3D write FCtl3D default True;
+    property ParentCtl3D: Boolean read FParentCtl3D write FParentCtl3D default True;
+    property HelpType: THelpType read FHelpType write FHelpType default htContext;
+    { VCL docking (data: the platform does not dock) }
+    property DockSite: Boolean read FDockSite write FDockSite default False;
+    property UseDockManager: Boolean read FUseDockManager write FUseDockManager default False;
+    property OnDockDrop: TDockDropEvent read FOnDockDrop write FOnDockDrop;
+    property OnDockOver: TDockOverEvent read FOnDockOver write FOnDockOver;
+    property OnGetSiteInfo: TGetSiteInfoEvent read FOnGetSiteInfo write FOnGetSiteInfo;
+    property OnStartDock: TStartDockEvent read FOnStartDock write FOnStartDock;
+    property OnUnDock: TUnDockEvent read FOnUnDock write FOnUnDock;
+    property OnEndDock: TEndDragEvent read FOnEndDock write FOnEndDock;
+    property OnCanResize: TCanResizeEvent read FOnCanResize write FOnCanResize;
+    property OnConstrainedResize: TConstrainedResizeEvent read FOnConstrainedResize write FOnConstrainedResize;
+    { the wheel was turned towards the user; Handled := True keeps it from scrolling }
+    property OnMouseWheelDown: TMouseWheelUpDownEvent read FOnMouseWheelDown write FOnMouseWheelDown;
+    { the wheel was turned away from the user; Handled := True keeps it from scrolling }
+    property OnMouseWheelUp: TMouseWheelUpDownEvent read FOnMouseWheelUp write FOnMouseWheelUp;
+    function UseRightToLeftAlignment: Boolean; virtual;
+    function UseRightToLeftReading: Boolean;
+    { ---- the platform's input, in VCL's terms ---- }
+    procedure MouseButtonDown(AButton: TMouseButton; X, Y: Single; AShift: TShiftState); override;
+    procedure MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState); override;
+    procedure MouseMove(X, Y: Single; AShift: TShiftState); override;
+    procedure MouseEnter; override;
+    procedure MouseLeave; override;
+    procedure MouseWheel(ADelta: Integer); override;
+    procedure WheelTurned(ADelta: Integer; AKeys: Word); override;
+    procedure DoubleClick(X, Y: Single); override;
+    procedure KeyChar(AChar: WideChar); override;
+    procedure FocusChanged(AFocused: Boolean); override;
+    procedure EnteredChanged(AEntered: Boolean); override;
+    procedure KeyFocusChanged(AFocused: Boolean); override;
+    function FocusWithoutTabStop: Boolean; override;
+    procedure ContextPopup(X, Y: Single; var AHandled: Boolean); override;
+    function WantKeys: TWantKeys; override;
+    { a designer's container: VCL's csAcceptsControls (a panel, a group box, a scroll box) }
+    function AcceptsControls: Boolean; override;
+    procedure EnabledChanged; override;
+    procedure VisibleChanged; override;
+    procedure ShownChanged; override;
+    procedure Resize; override;
+    procedure Paint(ACanvas: TCanvas); overload; override;
+    { the platform's layout, through VCL's AdjustClientRect / AlignControls }
+    function AlignRect: TRectF; override;
+    procedure LayoutChildren; override;
+    { VCL: Margins keep their space when AlignWithMargins }
+    function AlignMargins: TRectF; override;
+
+    { VCL: the client area the children are aligned in (shrink it for a border) }
+    procedure AdjustClientRect(var Rect: TRect); virtual;
+    { VCL: lay the children out in Rect; the base runs the platform's layout }
+    procedure AlignControls(AControl: TControl; var Rect: TRect); virtual;
+
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); overload; virtual;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); overload; virtual;
+    procedure MouseMove(Shift: TShiftState; X, Y: Integer); overload; virtual;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure KeyUp(var Key: Word; Shift: TShiftState); override;
+    procedure KeyPress(var Key: Char); virtual;
+    procedure Click; virtual;
+    procedure DblClick; virtual;
+    { where the double-click DblClick answers was, in client pixels: the message's own place (the cursor may have
+      moved since, and posted input - a test, UI Automation - has no cursor there at all); the cursor's place for a
+      DblClick called from code }
+    function DblClickPos: TPoint;
+    procedure DoEnter; virtual;
+    procedure DoExit; virtual;
+    function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; virtual;
+    { VCL: a whole notch of the wheel OnMouseWheel did not take - towards the user (Down) or away (Up); the base
+      runs OnMouseWheelDown / OnMouseWheelUp }
+    function DoMouseWheelDown(Shift: TShiftState; MousePos: TPoint): Boolean; virtual;
+    function DoMouseWheelUp(Shift: TShiftState; MousePos: TPoint): Boolean; virtual;
+    procedure DoContextPopup(MousePos: TPoint; var Handled: Boolean); virtual;
+    { they send CM_CONTROLLISTCHANGE and CM_CONTROLCHANGE }
+    procedure ChildInserted(AChild: TControl); override;
+    procedure ChildRemoved(AChild: TControl); override;
+    procedure Paint; overload; virtual;
+    { Delphi's: the children drawn on DC at their places, from First on (nil, or not a child: all of them). None has a
+      window here, so it is every visible child. While the frame paints this control (Paint, a WM_PAINT handler) it does
+      nothing: the frame draws the children next, over whatever the control painted }
+    procedure PaintControls(DC: HDC; First: TControl);
+    { VCL's frame entry: the base calls Paint. DC is 0 on the platform's frame; otherwise Canvas is on DC meanwhile }
+    procedure PaintWindow(DC: HDC); virtual;
+    { the control through a bitmap (PaintsWithGdi) }
+    procedure PaintGdiOnTarget;
+    { Paint may draw on Canvas without it. True: the whole control is painted into a bitmap that begins black and
+      hides what is under it, at 96 DPI - and a WM_PAINT handler of the class is asked for the painting }
+    function PaintsWithGdi: Boolean; virtual;
+    function GetParentColor: Boolean; override;
+    function GetParentFont: Boolean; override;
+    procedure SetParentFont(AValue: Boolean); override;
+    procedure SetParentColor(AValue: Boolean); override;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); overload; virtual;
+    { VCL's two-argument form (a ported control overrides it): the three-argument one calls it }
+    procedure ChangeScale(M, D: Integer); overload; virtual;
+    { VCL: the control's own area (ClientRect reads it; a ported control overrides it) }
+    function GetClientRect: TRect; virtual;
+    { the render target while Paint runs (nil otherwise); its transform puts
+      the control's top left at 0, 0. What Canvas has drawn so far is on it when this is read: who keeps it and draws
+      with Canvas in between reads it again }
+    property PaintTarget: ID2D1RenderTarget read GetPaintTarget;
+    { what Canvas draws in Paint is put onto the frame with it (1: opaque) }
+    function CanvasOpacity: Single; virtual;
+    property ParentFont: Boolean read FParentFont write SetParentFont default True;
+    property ParentColor: Boolean read FParentColor write SetParentColor default True;
+    { the ShowHint of its parent, whatever that is now. Setting ShowHint ends it }
+    property ParentShowHint: Boolean read FParentShowHint write SetParentShowHint default True;
+    property ParentDoubleBuffered: Boolean read FParentDoubleBuffered write FParentDoubleBuffered;
+    property ParentBackground: Boolean read FParentBackground write FParentBackground;
+    { Not set, it reads as in Delphi: the color of what the control is on, or clWindow (BornWindowColored). A background in
+      the control's own Style is its color too }
+    property Color: System.UITypes.TColor read GetColor write SetColor stored IsColorSet;
+    property OnClick: TNotifyEvent read FOnClick write FOnClick;
+    property OnDblClick: TNotifyEvent read FOnDblClick write FOnDblClick;
+    property OnMouseDown: TMouseEvent read FOnMouseDown write FOnMouseDown;
+    property OnMouseUp: TMouseEvent read FOnMouseUp write FOnMouseUp;
+    property OnMouseMove: TMouseMoveEvent read FOnMouseMove write FOnMouseMove;
+    property OnMouseEnter: TNotifyEvent read FOnMouseEnter write FOnMouseEnter;
+    property OnMouseLeave: TNotifyEvent read FOnMouseLeave write FOnMouseLeave;
+    property OnMouseWheel: TMouseWheelEvent read FOnMouseWheel write FOnMouseWheel;
+    property OnKeyDown: TKeyEvent read FOnKeyDown write FOnKeyDown;
+    property OnKeyUp: TKeyEvent read FOnKeyUp write FOnKeyUp;
+    property OnKeyPress: TKeyPressEvent read FOnKeyPress write FOnKeyPress;
+    property OnEnter: TNotifyEvent read FOnEnter write FOnEnter;
+    property OnExit: TNotifyEvent read FOnExit write FOnExit;
+    property OnResize: TNotifyEvent read FOnResize write FOnResize;
+    property OnContextPopup: TContextPopupEvent read FOnContextPopup write FOnContextPopup;
+    { the space around it, kept free when AlignWithMargins is on }
+    property Margins: TMargins read FMargins write AssignMargins;
+    { the space along its inner edges that aligned children leave free }
+    property Padding: TPadding read FPadding write AssignPadding;
+    { True: Align keeps Margins free around it }
+    property AlignWithMargins: Boolean read FAlignWithMargins write SetAlignWithMargins default False;
+    { the right button's menu, as Delphi's: an SC TPopupMenu (Vcl.Bar), shown by SC's controls; told when
+      it goes (FreeNotification) }
+    property PopupMenu: TComponent read FPopupMenu write SetPopupMenu;
+    { the mouse pointer while it is dragged }
+    property DragCursor: TCursor read FDragCursor write FDragCursor default System.UITypes.crDrag;
+    { dkDrag: dragged to drop something; dkDock: the control itself is moved and docked }
+    property DragKind: TDragKind read FDragKind write FDragKind default dkDrag;
+    { dmAutomatic: pressing the mouse and moving starts a drag; dmManual: the code calls BeginDrag }
+    property DragMode: TDragMode read FDragMode write FDragMode default dmManual;
+    { Source was dropped on it }
+    property OnDragDrop: TDragDropEvent read FOnDragDrop write FOnDragDrop;
+    { Source is dragged over it; Accept := False refuses it }
+    property OnDragOver: TDragOverEvent read FOnDragOver write FOnDragOver;
+    { the drag of this control ended; Target is where it was dropped, nil when it was given up }
+    property OnEndDrag: TEndDragEvent read FOnEndDrag write FOnEndDrag;
+    { a drag of this control begins }
+    property OnStartDrag: TStartDragEvent read FOnStartDrag write FOnStartDrag;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    { a message to it: its WindowProc and its handlers, at once }
+    function Perform(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM): LRESULT;
+    procedure Invalidate; override;
+    { CanvasGround, nil when Canvas was not asked for yet }
+    property DrawnGround: TControlGround read FCanvasGround;
+    { what Canvas draws on, for another canvas of the control (TControlCanvas) }
+    function CanvasGround: TControlGround;
+    { the parent was invalidated (Delphi: a control without a window of its own is drawn again with it) }
+    procedure ParentInvalidated; virtual;
+    { Delphi's: DrawText's flags for the control's reading direction (BiDiMode) - left and right change places when it
+      aligns from the right, DT_RTLREADING when it reads so }
+    function DrawTextBiDiModeFlags(AFlags: Longint): Longint;
+    function DrawTextBiDiModeFlagsReadingOnly: Longint;
+    { Delphi's: the control and what is in it drawn onto a canvas or a device context at X, Y, a pixel for each of its
+      Width and Height whatever the monitor's scale is; what shows through it is what the target has there. It has to
+      be on a form that has its window }
+    procedure PaintTo(ADC: HDC; X, Y: Integer); overload;
+    procedure PaintTo(ACanvas: Vcl.Graphics.TCanvas; X, Y: Integer); overload;
+    { the scale the control is measured at: DIPs (96); the target scales }
+    property CurrentPPI: Integer read GetCurrentPPI;
+    property ControlStyle: TControlStyle read FControlStyle write SetControlStyle;
+    { Delphi's. What changes here: csLButtonDown and csClicked (the left button went down on it; csClicked with
+      csClickEvents - taken out before the button comes up there is no Click), csAligning (its children are being laid
+      out) and csPaintCopy (PaintTo draws it, with csReplicatable). The others are never set }
+    property ControlState: TControlState read FControlState write FControlState;
+    property Font: TFont read FFont write SetFont;
+    property ShowHint: Boolean read HintShown write SetShowHint stored IsShowHintStored;
+    function HintShown: Boolean; override;
+    function FontForChildren: TPersistent; override;
+    function ColorForChildren: System.UITypes.TColor; override;
+    { the font of the form, or of the frame, that has one of its own, as it comes to a child of this control; nil: neither
+      has. Every child whose own font was not set takes it, ParentFont or not (Delphi's children are born with
+      ParentFont True) }
+    function FormFontForChildren: TPersistent; override;
+    { Font as the library wants it: not as the program's }
+    procedure GiveFont(const AName: string; ASize: Integer);
+    procedure GiveFontSize(ASize: Integer);
+    procedure GiveFontColor(AColor: System.UITypes.TColor);
+    { Font was set, and is not what a new one has }
+    function IsFontOwn: Boolean;
+    procedure ParentFontChanged; override;
+    { the font is another one, before CM_FONTCHANGED tells so: what is measured with it is out of date, also for a
+      descendant that answers the message without inherited }
+    procedure FontApplied; virtual;
+    { Color is another one, before CM_COLORCHANGED tells so (as FontApplied) }
+    procedure ColorApplied; virtual;
+    procedure ParentColorChanged; override;
+    property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
+    { right-to-left reading (data: the platform lays out left to right); public, as Delphi's }
+    property BiDiMode: TBiDiMode read FBiDiMode write FBiDiMode default bdLeftToRight;
+    { VCL's GDI canvas, on a screen-compatible memory DC: SC measures text with it }
+    property Canvas: Vcl.Graphics.TCanvas read GetCanvas;
+  public
+    { the helper's, as the class's own: Delphi code reaches them unqualified,
+      also in units that do not use Vcl.WinControls }
+    property ClientRect: TRect read GetClientRect;
+    property ClientWidth: Integer read GetClientWidthI write SetClientWidthI;
+    property ClientHeight: Integer read GetClientHeightI write SetClientHeightI;
+    { VCL: no layout until the matching EnableAlign (nested), then one }
+    procedure DisableAlign;
+    procedure EnableAlign;
+    { VCL: between the two }
+    function AlignDisabled: Boolean;
+    { VCL: a value at the control's scale - DIPs here, so the value itself }
+    function ScaleValue(AValue: Integer): Integer; overload;
+    function ScaleValue(AValue: Double): Double; overload;
+    { VCL: move every child by the delta (scrolling the content) }
+    procedure ScrollBy(DeltaX, DeltaY: Integer);
+    { VCL drag and drop: is the dragged object accepted here / it was dropped
+      here (the base asks OnDragOver / calls OnDragDrop) }
+    procedure DragOver(Source: TObject; X, Y: Integer; State: TDragState; var Accept: Boolean); virtual;
+    procedure DragDrop(Source: TObject; X, Y: Integer); virtual;
+    { the platform's, told in VCL's methods and events }
+    function DragStep(AStep: TDragStep; var AOther: TObject; X, Y: Integer): Boolean; override;
+    { VCL: start dragging this control - at once, or when the mouse has moved Threshold pixels with the button
+      down (-1: Mouse.DragThreshold). Until then the control gets the mouse as ever. Esc cancels. }
+    procedure BeginDrag(Immediate: Boolean; Threshold: Integer = -1);
+    { VCL: end the drag that began here, as if the button were released now (Drop) or Esc pressed }
+    procedure EndDrag(Drop: Boolean);
+    function Dragging: Boolean;
+    { VCL: the control can take the focus now (visible, enabled, its parents too) }
+    function CanFocus: Boolean; virtual;
+    { VCL: the character message to OnKeyPress; True when it took the key (#0) }
+    function DoKeyPress(var Message: TWMKey): Boolean;
+  end;
+
   { A control with a window: paints its windowless children with Direct2D and
     routes mouse and keyboard input to them. Creating the window is left to
     the descendant (TForm). }
-  TWinControl = class(TControl)
+  TWinControl = class(TSurfaceControl)
   private
     FTarget: ID2D1HwndRenderTarget;
     { FTarget has a whole frame }
@@ -893,6 +1580,17 @@ const
   anValue = 2;
   anGone = 3;
 
+const
+  { the message-only windows of the controls: GWLP_USERDATA has the control }
+  UtilityWindowClass = 'SC.ControlMessageWindow';
+
+{ the control a message-only window stands for; nil for a real window }
+function WindowlessControlOf(AHandle: HWND): TControl;
+{ the window a control without one of its own takes its keys and input method through (the window drawing it),
+  APoint (the control's, logical) made that window's pixels; AHandle itself, APoint as it is, for a real window -
+  Vcl.Ime's: a windowless control's Handle is a message-only window the input method never talks to }
+function KeyWindowOf(AHandle: HWND; var APoint: TPoint): HWND;
+
 procedure UILock;
 procedure UIUnlock;
 { A control tells, while the wheel is delivered to it, that it had no use for it: what is around it may scroll }
@@ -979,7 +1677,7 @@ implementation
 uses
   System.Math,
   Win32.Graphics.Dxgi.Common,
-  Vcl.CanvasWalk;
+  Vcl.CanvasWalk, Winapi.Imm, System.Lang, Vcl.Ime, Vcl.ControlDrag;
 
 function FinishEditBefore(ACommand: TObject): Boolean;
 begin
@@ -1581,6 +2279,22 @@ begin
   WindowOrigin(OX, OY);
   Result.X := Result.X - Round(OX * Window.Scale);
   Result.Y := Result.Y - Round(OY * Window.Scale);
+end;
+
+function TControl.PointFromScreen(const APoint: TPoint): TPoint;
+var
+  X, Y: Single;
+begin
+  WindowOrigin(X, Y);
+  var Window := WindowControl;
+  if not Assigned(Window) then
+    Exit(APoint);
+  var Pixel := APoint;
+  if Window.FHandle <> 0 then
+    ScreenToClient(Window.FHandle, Pixel);
+  var Scale := Window.Scale;
+  Result.X := Round(Pixel.X / Scale - X);
+  Result.Y := Round(Pixel.Y / Scale - Y);
 end;
 
 function TControl.PixelsToScreen(const APoint: TPoint): TPoint;
@@ -2284,6 +2998,1493 @@ function TControl.AutomationReadOnly: Boolean; begin Result := True; end;
 procedure TControl.SetAutomationValue(const AValue: string); begin end;
 function TControl.AutomationCanInvoke: Boolean; begin Result := False; end;
 procedure TControl.AutomationInvoke; begin end;
+
+{ ---- TMargins / TPadding ---- }
+
+constructor TMargins.Create(Control: TControl);
+begin
+  inherited Create;
+  InitDefaults(Self);
+end;
+
+class procedure TMargins.InitDefaults(Margins: TMargins);
+begin
+  Margins.FLeft := DefaultValue;
+  Margins.FTop := DefaultValue;
+  Margins.FRight := DefaultValue;
+  Margins.FBottom := DefaultValue;
+end;
+
+class function TMargins.DefaultValue: Integer;
+begin
+  Result := 3;
+end;
+
+class function TPadding.DefaultValue: Integer;
+begin
+  Result := 0;
+end;
+
+procedure TMargins.SetValue(AIndex, AValue: Integer);
+begin
+  case AIndex of
+    0: FLeft := AValue;
+    1: FTop := AValue;
+    2: FRight := AValue;
+    3: FBottom := AValue;
+  end;
+  if Assigned(FOnChange) then
+    FOnChange(Self);
+end;
+
+procedure TMargins.SetBounds(ALeft, ATop, ARight, ABottom: Integer);
+begin
+  FLeft := ALeft;
+  FTop := ATop;
+  FRight := ARight;
+  FBottom := ABottom;
+  if Assigned(FOnChange) then
+    FOnChange(Self);
+end;
+
+procedure TMargins.Assign(Source: TPersistent);
+begin
+  if Source is TMargins then
+    SetBounds(TMargins(Source).FLeft, TMargins(Source).FTop, TMargins(Source).FRight, TMargins(Source).FBottom)
+  else
+    inherited Assign(Source);
+end;
+procedure TTouchManager.Assign(Source: TPersistent);
+begin
+  if Source is TTouchManager then
+  begin
+    var Other := TTouchManager(Source);
+    FGestureManager := Other.FGestureManager;
+    FInteractiveGestures := Other.FInteractiveGestures;
+    FInteractiveGestureOptions := Other.FInteractiveGestureOptions;
+  end
+  else
+    inherited Assign(Source);
+end;
+
+{ the control a message-only window stands for; nil for a real window }
+function WindowlessControlOf(AHandle: HWND): TControl;
+begin
+  Result := nil;
+  if AHandle = 0 then
+    Exit;
+  var Name: array[0..63] of WideChar;
+  if (GetClassNameW(AHandle, @Name[0], Length(Name)) = 0) or (string(PWideChar(@Name[0])) <> UtilityWindowClass) or
+    (GetWindowLongPtrW(AHandle, GWL_STYLE) and WS_POPUP <> 0) then
+    Exit;
+  Result := TControl(GetWindowLongPtrW(AHandle, GWLP_USERDATA));
+end;
+
+function KeyWindowOf(AHandle: HWND; var APoint: TPoint): HWND;
+begin
+  Result := AHandle;
+  var Control := WindowlessControlOf(AHandle);
+  if Control = nil then
+    Exit;
+  var Window := Control.WindowControl;
+  if (Window = nil) or (Window.Handle = 0) then
+    Exit;
+  var Scale := Window.Scale;
+  var OnScreen := Control.PixelsToScreen(Point(Round(APoint.X * Scale), Round(APoint.Y * Scale)));
+  ScreenToClient(Window.Handle, OnScreen);
+  APoint := OnScreen;
+  Result := Window.Handle;
+end;
+
+
+{ ---- TSurfaceControl ---- }
+
+type
+  { Changed is protected }
+  TDrawnCanvas = class(Vcl.Graphics.TCanvas);
+
+constructor TSurfaceControl.Create(AOwner: TComponent);
+begin
+  { first: the constructors after it lay out already (SetBounds) }
+  FCurrentPPI := USER_DEFAULT_SCREEN_DPI;
+  FParentBiDiMode := True;
+  FCtl3D := True;
+  FParentCtl3D := True;
+  FImeMode := imDontCare;
+  FPixelsPerInch := USER_DEFAULT_SCREEN_DPI;
+  FParentCustomHint := True;
+  FStyleElements := [seFont, seClient, seBorder];
+  FFont := TFont.Create;
+  FFont.OnChange := FontChanged;
+  FFont.OnColorKept := FontColorKept;
+  FGivenFontColor := clNone;
+  FColor := clBtnFace;
+  FParentFont := True;
+  FParentColor := True;
+  FParentShowHint := True;
+  FControlStyle := [csCaptureMouse, csClickEvents, csSetCaption, csDoubleClicks];
+  FMargins := TMargins.Create;
+  FMargins.OnChange := SpacingChanged;
+  FPadding := TPadding.Create;
+  FPadding.OnChange := SpacingChanged;
+  FDragCursor := System.UITypes.crDrag;
+  inherited Create(AOwner);
+end;
+
+destructor TSurfaceControl.Destroy;
+begin
+  LetGo;
+  FreeAndNil(FTouch);
+  StrDispose(FWindowText);
+  FWindowText := nil;
+  FreeAndNil(FFont);
+  FreeAndNil(FMargins);
+  FreeAndNil(FPadding);
+  inherited Destroy;
+end;
+
+procedure TSurfaceControl.LetGo;
+begin
+  PutImeBack;
+  RestoreIme;
+  if not Assigned(FCanvas) then
+    Exit;
+  { not Handle: a program may have left another one there }
+  var DC := FCanvasGround.Context;
+  TDrawnCanvas(FCanvas).OwnContext := 0;
+  FreeAndNil(FCanvasGround);
+  TDrawnCanvas(FCanvas).Ground := nil;
+  DeleteDC(DC);
+  FreeAndNil(FCanvas);
+end;
+
+{ ---- where a control and a form differ: a form's way ---- }
+
+procedure TSurfaceControl.Deliver(var Message: TMessage);
+begin
+  Dispatch(Message);
+end;
+
+function TSurfaceControl.KeyHandle(ANeeded: Boolean): HWND;
+begin
+  var Window := WindowControl;
+  Result := if Assigned(Window) then Window.FHandle else 0;
+end;
+
+function TSurfaceControl.LaysOut: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TSurfaceControl.PlaceAt(ALeft, ATop, AWidth, AHeight: Integer);
+begin
+  SetBounds(ALeft, ATop, AWidth, AHeight);
+end;
+
+procedure TSurfaceControl.FontOwnerChanged;
+begin
+end;
+
+function TSurfaceControl.FontSettled: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TSurfaceControl.FontColorKept(Sender: TObject);
+begin
+end;
+
+procedure TSurfaceControl.ControlStyleChanged;
+begin
+end;
+
+procedure TSurfaceControl.DropColor;
+begin
+  SetColor(clDefault);
+end;
+
+procedure TSurfaceControl.PaintOnMemory(DC: HDC);
+begin
+  Paint;
+end;
+
+function TSurfaceControl.IsColorSet: Boolean;
+begin
+  Result := FColorSet or FColorIsNone;
+end;
+
+function TSurfaceControl.GetColor: System.UITypes.TColor;
+begin
+  Result := if FColorSet then FColor else ColorForChildren;
+end;
+
+procedure TSurfaceControl.SetColor(AValue: System.UITypes.TColor);
+begin
+  FParentColor := False;
+  FFollowsColor := False;
+  var IsSet := (AValue <> clDefault) and (AValue <> clNone);
+  ColorSetByProgram(Vcl.Styles.spBackground, IsSet);
+  if (IsSet = FColorSet) and (not IsSet or (AValue = FColor)) then
+    Exit;
+  FColorSet := IsSet;
+  FColor := if IsSet then AValue else clBtnFace;
+  ColorApplied;
+  Perform(CM_COLORCHANGED, 0, 0);
+  Invalidate;
+  TellChildrenColor;
+end;
+
+{ what the form is painted with: its Color when that was set (OwnBackground), else its style sheet's background }
+function TSurfaceControl.ColorForChildren: System.UITypes.TColor;
+begin
+  Result := inherited ColorForChildren;
+  if Result = clNone then
+    Result := FColor;
+end;
+
+function TSurfaceControl.FormFontForChildren: TPersistent;
+begin
+  Result := if IsFontOwn then FFont else nil;
+end;
+
+{ the font itself, not what the style sheet makes of it: that is applied to the control as to its parent }
+procedure TSurfaceControl.ParentFontChanged;
+begin
+  if not Assigned(Parent) or not FFollowsFont then
+    Exit;
+  var Source := Parent.FontForChildren;
+  if not (Source is TFont) then
+    Exit;
+  FTakingFont := True;
+  try
+    FFont.Assign(Source);
+  finally
+    FTakingFont := False;
+  end;
+end;
+
+procedure TSurfaceControl.KeyChar(AChar: WideChar);
+begin
+  { the form's window procedure calls this for the WM_CHAR its own handlers have seen: sent again it came back here, and
+    a letter typed while the form itself had the focus filled the stack (2026-12-27) }
+  var Key: Char := Char(AChar);
+  KeyPress(Key);
+end;
+
+procedure TSurfaceControl.Resize;
+begin
+  if Assigned(FOnResize) then
+    FOnResize(Self);
+end;
+
+procedure TSurfaceControl.Click;
+begin
+  if Assigned(FOnClick) then
+    FOnClick(Self);
+end;
+
+function TSurfaceControl.GetWindowProc: TWndMethod;
+begin
+  Result := nil;
+end;
+
+procedure TSurfaceControl.SetWindowProc(AValue: TWndMethod);
+begin
+end;
+
+{ ---- the same for both ---- }
+
+function TSurfaceControl.Perform(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM): LRESULT;
+begin
+  var Message := Default(TMessage);
+  Message.Msg := AMsg;
+  Message.WParam := AWParam;
+  Message.LParam := ALParam;
+  Deliver(Message);
+  Result := Message.Result;
+end;
+
+{ where the pointer is now (screen pixels) }
+function CursorPlace: TPoint;
+begin
+  if not Winapi.Windows.GetCursorPos(Result) then
+    Result := Point(0, 0);
+end;
+
+procedure TSurfaceControl.SetControlStyle(AValue: TControlStyle);
+begin
+  FControlStyle := AValue;
+  ControlStyleChanged;
+end;
+
+procedure TSurfaceControl.FontChanged(Sender: TObject);
+begin
+  if not FTakingFont then
+  begin
+    FParentFont := False;
+    FFollowsFont := False;
+    if not FGivingFont then
+    begin
+      FFontOwn := True;
+      FontOwnerChanged;
+      if FontSettled then
+        Exit;
+    end;
+  end;
+  FontApplied;
+  Perform(CM_FONTCHANGED, 0, 0);
+  Invalidate;
+  TellChildrenFont;
+end;
+
+procedure TSurfaceControl.SetParentFont(AValue: Boolean);
+begin
+  FParentFont := AValue;
+  FFollowsFont := AValue;
+  FFontOwn := not AValue;
+  FontOwnerChanged;
+  if AValue then
+    ParentFontChanged;
+end;
+
+procedure TSurfaceControl.SetParentColor(AValue: Boolean);
+begin
+  if AValue then
+    FColorIsNone := False;
+  if AValue and FColorSet then
+    DropColor;
+  FParentColor := AValue;
+  FFollowsColor := AValue;
+  if AValue then
+    ParentColorChanged;
+end;
+
+procedure TSurfaceControl.Invalidate;
+begin
+  inherited Invalidate;
+  { what was drawn on Canvas outside Paint goes with the next painting }
+  if Assigned(FCanvasGround) then
+    FCanvasGround.Invalidated;
+  if CanvasOverlays = 0 then
+    Exit;
+  for var I := 0 to ChildCount - 1 do
+    if Children[I] is TSurfaceControl then
+      TSurfaceControl(Children[I]).ParentInvalidated;
+end;
+
+procedure TSurfaceControl.PaintControls(DC: HDC; First: TControl);
+begin
+  if Assigned(FPaintTarget) then
+    Exit;
+  var Window := WindowControl;
+  if (Window = nil) or (Window.FHandle = 0) then
+    Exit;
+  var Starting := 0;
+  if Assigned(First) then
+    for var I := 0 to ChildCount - 1 do
+      if Children[I] = First then
+        Starting := I;
+  for var I := Starting to ChildCount - 1 do
+  begin
+    var Child := Children[I];
+    if Child.Visible then
+      Window.PaintControlTo(Child, DC, Round(Child.Left), Round(Child.Top));
+  end;
+end;
+
+procedure TSurfaceControl.Paint(ACanvas: TCanvas);
+var
+  Old: D2D_MATRIX_3X2_F;
+begin
+  var Target := ACanvas.PlacingTarget;
+  if not Assigned(Target) then
+    Exit;
+  Target.GetTransform(Old);
+  { this control's top left at 0, 0 (the platform's canvas works in form
+    coordinates through its origin) }
+  var Moved := Old;
+  Moved.dx := Old.dx + ACanvas.OriginX * Old.m11;
+  Moved.dy := Old.dy + ACanvas.OriginY * Old.m22;
+  Target.SetTransform(Moved);
+  var Clip := Default(D2D_RECT_F);
+  Clip.right := Width;
+  Clip.bottom := Height;
+  Target.PushAxisAlignedClip(Clip, D2D1_ANTIALIAS_MODE_ALIASED);
+  { a control painted while another paints (the ground DrawParentBackground asks for) gives the frame back }
+  var OuterPaint := FPaintTarget;
+  var OuterDC: HDC;
+  var OuterFrame := Vcl.Graphics.PaintFrameNow(OuterDC);
+  FPaintTarget := Target;
+  { the control's Canvas.Handle stands for this frame while it paints }
+  GetCanvas;
+  var FrameDC := FCanvasGround.Context;
+  Vcl.Graphics.SetPaintFrame(FrameDC, Target);
+  { as in Delphi Paint begins on the painting's device context, whatever Handle was set to before, and leaves none }
+  var ContextBefore := TDrawnCanvas(FCanvas).BeginContext(FrameDC);
+  { and what is drawn on it goes onto the frame }
+  var OuterPainting: TPaintingFrame;
+  FCanvasGround.BeginFrame(Target, Moved, Width, Height, CanvasOpacity, OuterPainting);
+  try
+    PaintWindow(0);
+  finally
+    FCanvasGround.EndFrame(OuterPainting);
+    TDrawnCanvas(FCanvas).EndContext(ContextBefore);
+    if OuterPaint = nil then
+      FCanvas.Handle := 0;
+    Vcl.Graphics.SetPaintFrame(OuterDC, OuterFrame);
+    FPaintTarget := OuterPaint;
+    Target.PopAxisAlignedClip;
+    Target.SetTransform(Old);
+  end;
+end;
+
+procedure TSurfaceControl.PaintGdiOnTarget;
+begin
+  var PaintWidth := ClientWidth;
+  var PaintHeight := ClientHeight;
+  if (PaintWidth <= 0) or (PaintHeight <= 0) then
+    Exit;
+  var Info := Default(Winapi.Windows.TBitmapInfo);
+  Info.bmiHeader.biSize := SizeOf(Info.bmiHeader);
+  Info.bmiHeader.biWidth := PaintWidth;
+  Info.bmiHeader.biHeight := -PaintHeight;
+  Info.bmiHeader.biPlanes := 1;
+  Info.bmiHeader.biBitCount := 32;
+  Info.bmiHeader.biCompression := BI_RGB;
+  var Bits: Pointer := nil;
+  var Dib := Winapi.Windows.CreateDIBSection(0, Info, DIB_RGB_COLORS, Bits, 0, 0);
+  if Dib = 0 then
+    Exit;
+  var MemoryDC := CreateCompatibleDC(0);
+  var OldBitmap := SelectObject(MemoryDC, Dib);
+  try
+    var PaintCanvas := GetCanvas;
+    var ContextBefore := TDrawnCanvas(PaintCanvas).BeginContext(MemoryDC);
+    try
+      PaintOnMemory(MemoryDC);
+    finally
+      TDrawnCanvas(PaintCanvas).EndContext(ContextBefore);
+    end;
+    GdiFlush;
+    { GDI leaves the alpha byte 0: the bitmap ignores it }
+    var Properties := Default(D2D1_BITMAP_PROPERTIES);
+    Properties.pixelFormat.format := DXGI_FORMAT(87) { DXGI_FORMAT_B8G8R8A8_UNORM };
+    Properties.pixelFormat.alphaMode := D2D1_ALPHA_MODE_IGNORE;
+    Properties.dpiX := 96;
+    Properties.dpiY := 96;
+    var Size := Default(D2D_SIZE_U);
+    Size.width := PaintWidth;
+    Size.height := PaintHeight;
+    var Bitmap: ID2D1Bitmap := nil;
+    if Succeeded(FPaintTarget.CreateBitmap(Size, Bits, PaintWidth * 4, Properties, Bitmap)) then
+    begin
+      var Destination := Default(D2D_RECT_F);
+      Destination.right := PaintWidth;
+      Destination.bottom := PaintHeight;
+      FrameTouched := True;
+      FPaintTarget.DrawBitmap(Bitmap, @Destination);
+    end;
+  finally
+    SelectObject(MemoryDC, OldBitmap);
+    DeleteDC(MemoryDC);
+    DeleteObject(Dib);
+  end;
+end;
+
+{ ---- its place, in whole units ---- }
+
+function TSurfaceControl.GetLeftI: Integer;
+begin
+  Result := Round(Left);
+end;
+
+procedure TSurfaceControl.SetLeftI(AValue: Integer);
+begin
+  Left := AValue;
+end;
+
+function TSurfaceControl.GetTopI: Integer;
+begin
+  Result := Round(Top);
+end;
+
+procedure TSurfaceControl.SetTopI(AValue: Integer);
+begin
+  Top := AValue;
+end;
+
+function TSurfaceControl.GetWidthI: Integer;
+begin
+  Result := Round(Width);
+end;
+
+procedure TSurfaceControl.SetWidthI(AValue: Integer);
+begin
+  Width := AValue;
+end;
+
+function TSurfaceControl.GetHeightI: Integer;
+begin
+  Result := Round(Height);
+end;
+
+procedure TSurfaceControl.SetHeightI(AValue: Integer);
+begin
+  Height := AValue;
+end;
+
+function TSurfaceControl.GetClientRect: TRect;
+begin
+  Result := Rect(0, 0, GetWidthI, GetHeightI);
+end;
+
+function TSurfaceControl.GetClientWidthI: Integer;
+begin
+  Result := GetWidthI;
+end;
+
+function TSurfaceControl.GetClientHeightI: Integer;
+begin
+  Result := GetHeightI;
+end;
+
+procedure TSurfaceControl.SetClientWidthI(AValue: Integer);
+begin
+  SetWidthI(AValue);
+end;
+
+procedure TSurfaceControl.SetClientHeightI(AValue: Integer);
+begin
+  SetHeightI(AValue);
+end;
+
+procedure TSurfaceControl.ScrollBy(DeltaX, DeltaY: Integer);
+begin
+  DisableAlign;
+  try
+    for var I := 0 to ChildCount - 1 do
+    begin
+      var Child := Children[I];
+      var ToLeft := Round(Child.Left) + DeltaX;
+      var ToTop := Round(Child.Top) + DeltaY;
+      if Child is TSurfaceControl then
+        TSurfaceControl(Child).PlaceAt(ToLeft, ToTop, Round(Child.Width), Round(Child.Height))
+      else
+        Child.SetBounds(ToLeft, ToTop, Round(Child.Width), Round(Child.Height));
+    end;
+  finally
+    Dec(FAlignLevel);
+  end;
+  Invalidate;
+end;
+
+procedure LayOutAgain(AControl: TControl);
+begin
+  { VCL: no aligning before the control has its window }
+  if (AControl is TSurfaceControl) and not TSurfaceControl(AControl).LaysOut then
+    Exit;
+  AControl.LayoutChildren;
+  AControl.Invalidate;
+end;
+
+procedure TSurfaceControl.SpacingChanged(Sender: TObject);
+begin
+  if Assigned(Parent) then
+    LayOutAgain(Parent);
+  LayOutAgain(Self);
+end;
+
+procedure TSurfaceControl.SetIme;
+begin
+  SetIme(KeyHandle(True));
+end;
+
+procedure TSurfaceControl.ResetIme;
+begin
+  ResetIme(KeyHandle(False));
+end;
+
+procedure TSurfaceControl.TakeImeOff;
+begin
+  if FImeOffWindow <> 0 then
+    Exit;
+  var Unused := Point(0, 0);
+  FImeOffWindow := KeyWindowOf(KeyHandle(True), Unused);
+  FImeOffContext := THandle(ImmAssociateContext(FImeOffWindow, 0));
+end;
+
+function TSurfaceControl.ScaleValue(AValue: Integer): Integer;
+begin
+  Result := AValue;
+end;
+
+function TSurfaceControl.ScaleValue(AValue: Double): Double;
+begin
+  Result := AValue;
+end;
+
+procedure TSurfaceControl.DragOver(Source: TObject; X, Y: Integer; State: TDragState; var Accept: Boolean);
+begin
+  Accept := Assigned(FOnDragOver);
+  if Accept then
+    FOnDragOver(Self, Source, X, Y, State, Accept);
+end;
+
+procedure TSurfaceControl.DragDrop(Source: TObject; X, Y: Integer);
+begin
+  if Assigned(FOnDragDrop) then
+    FOnDragDrop(Self, Source, X, Y);
+end;
+
+procedure TSurfaceControl.BeginDrag(Immediate: Boolean; Threshold: Integer);
+begin
+  if (FDragKind = dkDrag) and not (csDesigning in ComponentState) then
+    StartDrag(Self, FDragCursor, Immediate, Threshold);
+end;
+
+procedure TSurfaceControl.EndDrag(Drop: Boolean);
+begin
+  if DragSource = Self then
+    FinishDrag(Drop);
+end;
+
+function TSurfaceControl.CanDragFrom(X, Y: Integer): Boolean;
+begin
+  Result := True;
+end;
+
+function TSurfaceControl.DragStep(AStep: TDragStep; var AOther: TObject; X, Y: Integer): Boolean;
+begin
+  Result := False;
+  case AStep of
+    dsStart:
+      begin
+        { the press is a drag now: no click, and what the control does with a moving mouse ends }
+        FControlState := FControlState - [csLButtonDown, csClicked];
+        Perform(CM_CANCELMODE, 0, 0);
+        var DragObject: TDragObject := nil;
+        if Assigned(FOnStartDrag) then
+          FOnStartDrag(Self, DragObject);
+        if Assigned(DragObject) then
+          AOther := DragObject;
+      end;
+    dsEnter, dsMove, dsLeave:
+      begin
+        var State := case AStep of dsEnter: dsDragEnter; dsLeave: dsDragLeave; else dsDragMove;
+        DragOver(AOther, X, Y, State, Result);
+      end;
+    dsDrop:
+      DragDrop(AOther, X, Y);
+    dsEnd:
+      if Assigned(FOnEndDrag) then
+        FOnEndDrag(Self, AOther, X, Y);
+    dsCancel:
+      DragCanceled;
+  end;
+end;
+
+function TSurfaceControl.Dragging: Boolean;
+begin
+  Result := DragSource = Self;
+end;
+
+function TSurfaceControl.GetTouch: TTouchManager;
+begin
+  if FTouch = nil then
+    FTouch := TTouchManager.Create;
+  Result := FTouch;
+end;
+
+procedure TSurfaceControl.SetTouch(AValue: TTouchManager);
+begin
+  GetTouch.Assign(AValue);
+end;
+
+function TSurfaceControl.DoKeyPress(var Message: TWMKey): Boolean;
+begin
+  var Key: Char := Char(Message.CharCode);
+  KeyPress(Key);
+  Message.CharCode := Ord(Key);
+  Result := Key = #0;
+end;
+
+procedure TSurfaceControl.DragCanceled;
+begin
+end;
+
+procedure TSurfaceControl.DoGetGestureOptions(var Gestures: TInteractiveGestures; var Options: TInteractiveGestureOptions);
+begin
+end;
+
+function TSurfaceControl.CanFocus: Boolean;
+begin
+  Result := inherited CanFocus;
+end;
+
+procedure TSurfaceControl.DisableAlign;
+begin
+  Inc(FAlignLevel);
+end;
+
+function TSurfaceControl.AlignDisabled: Boolean;
+begin
+  Result := FAlignLevel > 0;
+end;
+
+procedure TSurfaceControl.EnableAlign;
+begin
+  if FAlignLevel > 0 then
+  begin
+    Dec(FAlignLevel);
+    if FAlignLevel = 0 then
+      LayoutChildren;
+  end;
+end;
+
+function TSurfaceControl.GetCanvas: Vcl.Graphics.TCanvas;
+begin
+  if not Assigned(FCanvas) then
+  begin
+    FCanvas := Vcl.Graphics.TCanvas.Create;
+    var DC := CreateCompatibleDC(0);
+    TDrawnCanvas(FCanvas).OwnContext := DC;
+    FCanvas.Font.Assign(FFont);
+    FCanvasGround := TControlGround.Create(Self, DC);
+    TDrawnCanvas(FCanvas).Ground := FCanvasGround;
+  end;
+  Result := FCanvas;
+end;
+
+function TSurfaceControl.GetPaintTarget: ID2D1RenderTarget;
+begin
+  if CanvasFramesPending <> 0 then
+    SettleCanvasFrames(Pointer(FPaintTarget));
+  FrameTouched := True;
+  Result := FPaintTarget;
+end;
+
+function TSurfaceControl.CanvasGround: TControlGround;
+begin
+  GetCanvas;
+  Result := FCanvasGround;
+end;
+
+function TSurfaceControl.CanvasOpacity: Single;
+begin
+  Result := 1;
+end;
+
+procedure TSurfaceControl.ParentInvalidated;
+begin
+end;
+
+function TSurfaceControl.GetCurrentPPI: Integer;
+begin
+  Result := FCurrentPPI;
+end;
+
+function TSurfaceControl.UseRightToLeftAlignment: Boolean;
+begin
+  Result := FBiDiMode = bdRightToLeft;
+end;
+
+function TSurfaceControl.UseRightToLeftReading: Boolean;
+begin
+  Result := FBiDiMode <> bdLeftToRight;
+end;
+
+function TSurfaceControl.DrawTextBiDiModeFlags(AFlags: Longint): Longint;
+begin
+  Result := AFlags;
+  { the middle stays }
+  if UseRightToLeftAlignment and (Result and DT_CENTER = 0) then
+    Result := Result xor DT_RIGHT;
+  Result := Result or DrawTextBiDiModeFlagsReadingOnly;
+end;
+
+function TSurfaceControl.DrawTextBiDiModeFlagsReadingOnly: Longint;
+begin
+  Result := if UseRightToLeftReading then DT_RTLREADING else 0;
+end;
+
+procedure TSurfaceControl.PaintTo(ADC: HDC; X, Y: Integer);
+begin
+  var Window := WindowControl;
+  if (Window = nil) or (Window.Handle = 0) then
+    raise EInvalidOperation.CreateFmt('%s: PaintTo needs a control on a form that has its window', [Name]);
+  var Before := FControlState;
+  if csReplicatable in FControlStyle then
+    Include(FControlState, csPaintCopy);
+  try
+    Window.PaintControlTo(Self, ADC, X, Y);
+  finally
+    if not (csPaintCopy in Before) then
+      Exclude(FControlState, csPaintCopy);
+  end;
+end;
+
+procedure TSurfaceControl.PaintTo(ACanvas: Vcl.Graphics.TCanvas; X, Y: Integer);
+begin
+  PaintTo(ACanvas.Handle, X, Y);
+  TDrawnCanvas(ACanvas).Changed;
+end;
+
+procedure TSurfaceControl.SetAutoSize(AValue: Boolean);
+begin
+  if FAutoSize <> AValue then
+  begin
+    FAutoSize := AValue;
+    Invalidate;
+  end;
+end;
+
+procedure TSurfaceControl.FontApplied;
+begin
+end;
+
+procedure TSurfaceControl.GiveFontSize(ASize: Integer);
+begin
+  var Before := FGivingFont;
+  FGivingFont := True;
+  try
+    FFont.Size := ASize;
+  finally
+    FGivingFont := Before;
+  end;
+end;
+
+procedure TSurfaceControl.GiveFont(const AName: string; ASize: Integer);
+begin
+  var Before := FGivingFont;
+  FGivingFont := True;
+  try
+    FFont.Name := AName;
+    FFont.Size := ASize;
+  finally
+    FGivingFont := Before;
+  end;
+end;
+
+procedure TSurfaceControl.GiveFontColor(AColor: System.UITypes.TColor);
+begin
+  FGivenFontColor := AColor;
+  var Before := FGivingFont;
+  FGivingFont := True;
+  try
+    FFont.Color := AColor;
+  finally
+    FGivingFont := Before;
+  end;
+end;
+
+function TSurfaceControl.IsFontOwn: Boolean;
+begin
+  Result := FFontOwn and not (SameText(FFont.Name, SLang('system.font')) and (FFont.Size = 9) and (FFont.Style = []) and
+    ((FFont.Color = clWindowText) or (FFont.Color = FGivenFontColor)) and (FFont.Charset = DEFAULT_CHARSET) and
+    (FFont.Pitch = fpDefault) and (FFont.Orientation = 0) and (FFont.Quality = fqDefault));
+end;
+
+procedure TSurfaceControl.ColorApplied;
+begin
+end;
+
+procedure TSurfaceControl.SetFont(AValue: TFont);
+begin
+  FFont.Assign(AValue);
+end;
+
+function TSurfaceControl.GetParentColor: Boolean;
+begin
+  Result := FParentColor;
+end;
+
+function TSurfaceControl.GetParentFont: Boolean;
+begin
+  Result := FParentFont;
+end;
+
+function TSurfaceControl.FontForChildren: TPersistent;
+begin
+  Result := FFont;
+end;
+
+procedure TSurfaceControl.ParentColorChanged;
+begin
+  if not FFollowsColor or not Assigned(Parent) then
+    Exit;
+  var ParentsColor := Parent.ColorForChildren;
+  if (ParentsColor = clNone) or (ParentsColor = FColor) then
+    Exit;
+  FColor := ParentsColor;
+  ColorApplied;
+  Perform(CM_COLORCHANGED, 0, 0);
+  Invalidate;
+  TellChildrenColor;
+end;
+
+function TSurfaceControl.HintShown: Boolean;
+begin
+  Result := if FParentShowHint and Assigned(Parent) then Parent.HintShown else FShowHint;
+end;
+
+procedure TSurfaceControl.SetShowHint(AValue: Boolean);
+begin
+  FShowHint := AValue;
+  FParentShowHint := False;
+end;
+
+procedure TSurfaceControl.SetParentShowHint(AValue: Boolean);
+begin
+  { what it was following stays }
+  if FParentShowHint and not AValue then
+    FShowHint := HintShown;
+  FParentShowHint := AValue;
+end;
+
+function TSurfaceControl.IsShowHintStored: Boolean;
+begin
+  Result := not FParentShowHint;
+end;
+
+procedure TSurfaceControl.MouseButtonDown(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
+begin
+  if AButton = mbLeft then
+  begin
+    Include(FControlState, csLButtonDown);
+    if csClickEvents in FControlStyle then
+      Include(FControlState, csClicked);
+  end;
+  MouseDown(AButton, AShift, Round(X), Round(Y));
+  if FreedInEvent then
+    Exit;
+  if (AButton = mbLeft) and (FDragMode = dmAutomatic) and not (ssDouble in AShift) and CanDragFrom(Round(X), Round(Y)) then
+    BeginDrag(False);
+end;
+
+procedure TSurfaceControl.MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
+begin
+  var WasDown := (AButton = mbLeft) and (csClicked in FControlState);
+  if AButton = mbLeft then
+    FControlState := FControlState - [csLButtonDown, csClicked];
+  MouseUp(AButton, AShift, Round(X), Round(Y));
+  if WasDown and not FreedInEvent and (csClickEvents in FControlStyle) and (X >= 0) and (Y >= 0) and
+    (X < inherited Width) and (Y < inherited Height) then
+    Click;
+end;
+
+procedure TSurfaceControl.MouseMove(X, Y: Single; AShift: TShiftState);
+begin
+  MouseMove(AShift, Round(X), Round(Y));
+end;
+
+procedure TSurfaceControl.MouseEnter;
+begin
+  Perform(CM_MOUSEENTER, 0, LPARAM(Self));
+  if Assigned(FOnMouseEnter) then
+    FOnMouseEnter(Self);
+end;
+
+procedure TSurfaceControl.MouseLeave;
+begin
+  Perform(CM_MOUSELEAVE, 0, LPARAM(Self));
+  if Assigned(FOnMouseLeave) then
+    FOnMouseLeave(Self);
+end;
+
+procedure TSurfaceControl.WheelTurned(ADelta: Integer; AKeys: Word);
+begin
+  var KeysBefore := FWheelKeys;
+  var KnownBefore := FWheelKeysKnown;
+  FWheelKeys := AKeys;
+  FWheelKeysKnown := True;
+  try
+    inherited WheelTurned(ADelta, AKeys);
+  finally
+    FWheelKeys := KeysBefore;
+    FWheelKeysKnown := KnownBefore;
+  end;
+end;
+
+procedure TSurfaceControl.MouseWheel(ADelta: Integer);
+var
+  Keys: Word;
+  Pos: TPoint;
+begin
+  { the keys the wheel was turned with are the message's (VCL: KeysToShiftState(Message.Keys)); a wheel that came
+    without a message has the keyboard's and the buttons' state now }
+  if FWheelKeysKnown then
+    Keys := FWheelKeys
+  else
+  begin
+    Keys := 0;
+    if GetKeyState(VK_SHIFT) < 0 then Keys := Keys or MK_SHIFT;
+    if GetKeyState(VK_CONTROL) < 0 then Keys := Keys or MK_CONTROL;
+    if GetKeyState(VK_LBUTTON) < 0 then Keys := Keys or MK_LBUTTON;
+    if GetKeyState(VK_RBUTTON) < 0 then Keys := Keys or MK_RBUTTON;
+    if GetKeyState(VK_MBUTTON) < 0 then Keys := Keys or MK_MBUTTON;
+  end;
+  Pos := CursorPlace;
+  { a WM_MOUSEWHEEL handler (SC's) comes first, as for a VCL window: it reads the keys in the low word, as it would
+    Windows' own message }
+  FWheelAsked := False;
+  var Handled := Perform(WM_MOUSEWHEEL, WPARAM(Cardinal(Keys) or (Cardinal(Word(SmallInt(ADelta))) shl 16)),
+    LPARAM(MakeLong(Word(Pos.X), Word(Pos.Y)))) <> 0;
+  { a handler that asked DoMouseWheel and was told no (TCustomControl's) is not followed by a second asking: the
+    events ran twice for one notch }
+  if not Handled then
+    if FWheelAsked or not DoMouseWheel(MouseKeysToShiftState(Keys), ADelta, Pos) then
+      WheelNotUsed;
+end;
+
+procedure TSurfaceControl.DoubleClick(X, Y: Single);
+begin
+  if not (csDoubleClicks in FControlStyle) then
+    Exit;
+  FDblClickAt := Point(Round(X), Round(Y));
+  FDblClickKnown := True;
+  try
+    DblClick;
+  finally
+    FDblClickKnown := False;
+  end;
+end;
+
+function TSurfaceControl.DblClickPos: TPoint;
+begin
+  if FDblClickKnown then
+    Result := FDblClickAt
+  else
+    Result := PointFromScreen(CursorPlace);
+end;
+
+procedure TSurfaceControl.SetIme(AWindow: HWND);
+begin
+  if FImeMode = imDontCare then
+    Exit;
+  var Unused := Point(0, 0);
+  var KeyWindow := KeyWindowOf(AWindow, Unused);
+  if KeyWindow <> FImeWindow then
+    RestoreIme;
+  FImeWindow := KeyWindow;
+  var Context := HIMC(FImeContext);
+  ImeApply(KeyWindow, FImeMode, Context);
+  FImeContext := THandle(Context);
+end;
+
+procedure TSurfaceControl.ResetIme(AWindow: HWND);
+begin
+  RestoreIme;
+end;
+
+procedure TSurfaceControl.RestoreIme;
+begin
+  var Context := HIMC(FImeContext);
+  ImeRestore(FImeWindow, Context);
+  FImeContext := 0;
+  FImeWindow := 0;
+end;
+
+procedure TSurfaceControl.SetImeMode(AValue: TImeMode);
+begin
+  if FImeMode = AValue then
+    Exit;
+  RestoreIme;
+  FImeMode := AValue;
+  if Focused then
+    SetIme;
+end;
+
+procedure TSurfaceControl.TurnImeOff(AOff: Boolean);
+begin
+  FImeOff := AOff;
+  if not AOff then
+    PutImeBack
+  else if Focused then
+    TakeImeOff;
+end;
+
+procedure TSurfaceControl.PutImeBack;
+begin
+  if (FImeOffWindow <> 0) and (FImeOffContext <> 0) then
+    ImmAssociateContext(FImeOffWindow, HIMC(FImeOffContext));
+  FImeOffWindow := 0;
+  FImeOffContext := 0;
+end;
+
+procedure TSurfaceControl.ImeFocusChanged(AFocused: Boolean);
+begin
+  if AFocused then
+  begin
+    SetIme;
+    if FImeOff then
+      TakeImeOff;
+  end
+  else
+  begin
+    PutImeBack;
+    ResetIme;
+  end;
+end;
+
+procedure TSurfaceControl.FocusChanged(AFocused: Boolean);
+begin
+  if AFocused then
+  begin
+    Perform(CM_ENTER, 0, 0);
+    Perform(WM_SETFOCUS, 0, 0);
+    ImeFocusChanged(True);
+    DoEnter;
+  end
+  else
+  begin
+    Perform(CM_EXIT, 0, 0);
+    Perform(WM_KILLFOCUS, 0, 0);
+    ImeFocusChanged(False);
+    DoExit;
+  end;
+  Invalidate;
+end;
+
+procedure TSurfaceControl.EnteredChanged(AEntered: Boolean);
+begin
+  if AEntered then
+  begin
+    Perform(CM_ENTER, 0, 0);
+    DoEnter;
+  end
+  else
+  begin
+    Perform(CM_EXIT, 0, 0);
+    DoExit;
+  end;
+end;
+
+procedure TSurfaceControl.KeyFocusChanged(AFocused: Boolean);
+begin
+  Perform(if AFocused then WM_SETFOCUS else WM_KILLFOCUS, 0, 0);
+  ImeFocusChanged(AFocused);
+  Invalidate;
+end;
+
+function TSurfaceControl.FocusWithoutTabStop: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TSurfaceControl.ContextPopup(X, Y: Single; var AHandled: Boolean);
+var
+  Pos: TPoint;
+begin
+  if (X < 0) and (Y < 0) then
+    Pos := Point(-1, -1)
+  else
+    Pos := Point(Round(X), Round(Y));
+  DoContextPopup(Pos, AHandled);
+end;
+
+function TSurfaceControl.WantKeys: TWantKeys;
+begin
+  var Code := Perform(WM_GETDLGCODE, 0, 0);
+  Result := [];
+  if Code and (DLGC_WANTARROWS or DLGC_WANTALLKEYS) <> 0 then Include(Result, wkArrows);
+  { Tab for DLGC_WANTTAB alone, as VCL's CNKeyDown: a memo or a grid that wants all keys still lets Tab go on }
+  if Code and DLGC_WANTTAB <> 0 then Include(Result, wkTab);
+  if Code and DLGC_WANTALLKEYS <> 0 then Result := Result + [wkEnter, wkEscape];
+  { VCL's CNKeyDown asks CM_WANTSPECIALKEY before CM_DIALOGKEY: a control answering it takes the key itself (an
+    edit's SpecialKeys, a combo with its list open) - not the default or cancel button }
+  if Perform(CM_WANTSPECIALKEY, VK_RETURN, 0) <> 0 then Include(Result, wkEnter);
+  if Perform(CM_WANTSPECIALKEY, VK_ESCAPE, 0) <> 0 then Include(Result, wkEscape);
+  { Tab for the control that has the focus alone (an edit's eskTab): a grid's cell editor goes to the next cell }
+  if Perform(CM_WANTSPECIALKEY, VK_TAB, 0) <> 0 then Include(Result, wkTab);
+end;
+
+procedure TSurfaceControl.EnabledChanged;
+begin
+  Perform(CM_ENABLEDCHANGED, 0, 0);
+end;
+
+procedure TSurfaceControl.VisibleChanged;
+begin
+  Perform(CM_VISIBLECHANGED, Ord(Visible), 0);
+end;
+
+procedure TSurfaceControl.ShownChanged;
+begin
+  Perform(CM_SHOWINGCHANGED, 0, 0);
+end;
+
+function TSurfaceControl.AcceptsControls: Boolean;
+begin
+  Result := csAcceptsControls in FControlStyle;
+end;
+
+function TSurfaceControl.AlignRect: TRectF;
+begin
+  var R := Rect(0, 0, Round(inherited Width), Round(inherited Height));
+  AdjustClientRect(R);
+  { Padding: the space kept free inside, around the aligned children }
+  Result := Types.RectF(R.Left + FPadding.Left, R.Top + FPadding.Top, R.Right - FPadding.Right,
+    R.Bottom - FPadding.Bottom);
+end;
+
+function TSurfaceControl.AlignMargins: TRectF;
+begin
+  Result := Default(TRectF);
+  if FAlignWithMargins and Assigned(FMargins) then
+  begin
+    Result.Left := FMargins.Left;
+    Result.Top := FMargins.Top;
+    Result.Right := FMargins.Right;
+    Result.Bottom := FMargins.Bottom;
+  end;
+end;
+
+procedure TSurfaceControl.LayoutChildren;
+begin
+  if FAlignLevel > 0 then
+    Exit;
+  if FInAlign then
+  begin
+    inherited LayoutChildren;
+    Exit;
+  end;
+  FInAlign := True;
+  Include(FControlState, csAligning);
+  try
+    var R := Rect(0, 0, Round(inherited Width), Round(inherited Height));
+    AdjustClientRect(R);
+    AlignControls(nil, R);
+  finally
+    Exclude(FControlState, csAligning);
+    FInAlign := False;
+  end;
+end;
+
+procedure TSurfaceControl.AssignMargins(AValue: TMargins);
+begin
+  FMargins.Assign(AValue);
+end;
+
+procedure TSurfaceControl.AssignPadding(AValue: TPadding);
+begin
+  FPadding.Assign(AValue);
+end;
+
+procedure TSurfaceControl.SetAlignWithMargins(AValue: Boolean);
+begin
+  if FAlignWithMargins <> AValue then
+  begin
+    FAlignWithMargins := AValue;
+    SpacingChanged(Self);
+  end;
+end;
+
+procedure TSurfaceControl.AdjustClientRect(var Rect: TRect);
+begin
+  Rect.Inflate(-FBorderWidth, -FBorderWidth);
+end;
+
+procedure TSurfaceControl.SetBorderWidth(AValue: Integer);
+begin
+  AValue := Max(0, AValue);
+  if FBorderWidth <> AValue then
+  begin
+    FBorderWidth := AValue;
+    LayoutChildren;
+    Invalidate;
+  end;
+end;
+
+procedure TSurfaceControl.SetPopupMenu(AValue: TComponent);
+begin
+  if FPopupMenu = AValue then
+    Exit;
+
+  if Assigned(FPopupMenu) then
+    FPopupMenu.RemoveFreeNotification(Self);
+  FPopupMenu := AValue;
+  if Assigned(FPopupMenu) then
+    FPopupMenu.FreeNotification(Self);
+end;
+
+procedure TSurfaceControl.AlignControls(AControl: TControl; var Rect: TRect);
+begin
+  { re-enters LayoutChildren, which (FInAlign) runs the platform's layout }
+  if FInAlign then
+    LayoutChildren
+  else
+  begin
+    FInAlign := True;
+    try
+      LayoutChildren;
+    finally
+      FInAlign := False;
+    end;
+  end;
+end;
+
+procedure TSurfaceControl.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Assigned(FOnMouseDown) then
+    FOnMouseDown(Self, Button, Shift, X, Y);
+end;
+
+procedure TSurfaceControl.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Assigned(FOnMouseUp) then
+    FOnMouseUp(Self, Button, Shift, X, Y);
+end;
+
+procedure TSurfaceControl.MouseMove(Shift: TShiftState; X, Y: Integer);
+begin
+  if Assigned(FOnMouseMove) then
+    FOnMouseMove(Self, Shift, X, Y);
+end;
+
+procedure TSurfaceControl.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  if Assigned(FOnKeyDown) then
+    FOnKeyDown(Self, Key, Shift);
+end;
+
+procedure TSurfaceControl.KeyUp(var Key: Word; Shift: TShiftState);
+begin
+  if Assigned(FOnKeyUp) then
+    FOnKeyUp(Self, Key, Shift);
+end;
+
+procedure TSurfaceControl.KeyPress(var Key: Char);
+begin
+  if Assigned(FOnKeyPress) then
+    FOnKeyPress(Self, Key);
+end;
+
+procedure TSurfaceControl.DblClick;
+begin
+  if Assigned(FOnDblClick) then
+    FOnDblClick(Self);
+end;
+
+procedure TSurfaceControl.DoEnter;
+begin
+  if Assigned(FOnEnter) then
+    FOnEnter(Self);
+end;
+
+procedure TSurfaceControl.DoExit;
+begin
+  WriteValue;
+  if Assigned(FOnExit) then
+    FOnExit(Self);
+end;
+
+function TSurfaceControl.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean;
+begin
+  Result := False;
+  if Assigned(FOnMouseWheel) then
+    FOnMouseWheel(Self, Shift, WheelDelta, MousePos, Result);
+  { VCL: what OnMouseWheel left, a whole notch (WHEEL_DELTA, 120) at a time, to OnMouseWheelDown / OnMouseWheelUp }
+  if not Result then
+  begin
+    Inc(FWheelAccumulator, WheelDelta);
+    while Abs(FWheelAccumulator) >= 120 do
+    begin
+      var TowardsUser := FWheelAccumulator < 0;
+      FWheelAccumulator := Abs(FWheelAccumulator) - 120;
+      if TowardsUser then
+      begin
+        if FWheelAccumulator <> 0 then
+          FWheelAccumulator := -FWheelAccumulator;
+        Result := DoMouseWheelDown(Shift, MousePos);
+      end
+      else
+        Result := DoMouseWheelUp(Shift, MousePos);
+    end;
+  end;
+end;
+
+function TSurfaceControl.DoMouseWheelDown(Shift: TShiftState; MousePos: TPoint): Boolean;
+begin
+  Result := False;
+  if Assigned(FOnMouseWheelDown) then
+    FOnMouseWheelDown(Self, Shift, MousePos, Result);
+end;
+
+function TSurfaceControl.DoMouseWheelUp(Shift: TShiftState; MousePos: TPoint): Boolean;
+begin
+  Result := False;
+  if Assigned(FOnMouseWheelUp) then
+    FOnMouseWheelUp(Self, Shift, MousePos, Result);
+end;
+
+procedure TSurfaceControl.DoContextPopup(MousePos: TPoint; var Handled: Boolean);
+begin
+  if Assigned(FOnContextPopup) then
+    FOnContextPopup(Self, MousePos, Handled);
+end;
+
+procedure TSurfaceControl.ChildInserted(AChild: TControl);
+begin
+  inherited;
+  if not (csDestroying in ComponentState) then
+  begin
+    Perform(CM_CONTROLLISTCHANGE, WPARAM(AChild), 1);
+    Perform(CM_CONTROLCHANGE, WPARAM(AChild), 1);
+  end;
+end;
+
+procedure TSurfaceControl.ChildRemoved(AChild: TControl);
+begin
+  inherited;
+  if not (csDestroying in ComponentState) then
+  begin
+    Perform(CM_CONTROLCHANGE, WPARAM(AChild), 0);
+    Perform(CM_CONTROLLISTCHANGE, WPARAM(AChild), 0);
+  end;
+end;
+
+procedure TSurfaceControl.Paint;
+begin
+end;
+
+procedure TSurfaceControl.PaintWindow(DC: HDC);
+begin
+  { Direct2D and Canvas in Paint go onto the frame as they come; a class that asks for a bitmap of its own
+    (PaintsWithGdi) paints on that }
+  if (DC = 0) and Assigned(FPaintTarget) and PaintsWithGdi then
+  begin
+    PaintGdiOnTarget;
+    Exit;
+  end;
+
+  if DC = 0 then
+  begin
+    Paint;
+    Exit;
+  end;
+
+  var PaintCanvas := GetCanvas;
+  var ContextBefore := TDrawnCanvas(PaintCanvas).BeginContext(DC);
+  try
+    Paint;
+  finally
+    TDrawnCanvas(PaintCanvas).EndContext(ContextBefore);
+  end;
+end;
+
+function TSurfaceControl.PaintsWithGdi: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TSurfaceControl.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  ChangeScale(M, D);
+end;
+
+procedure TSurfaceControl.ChangeScale(M, D: Integer);
+begin
+end;
 
 { ---- CSS ---- }
 
@@ -3743,7 +5944,7 @@ begin
   else
     SettleLayouts;
   FPaintSkipped := False;
-  GetClientRect(FHandle, R);
+  Win32.UI.WindowsAndMessaging.GetClientRect(FHandle, R);
   { a target made for another window (the handle was made again): drawing there would leave this one blank }
   if (FTarget <> nil) and (FTarget.GetHwnd <> FHandle) then
     DiscardTarget;

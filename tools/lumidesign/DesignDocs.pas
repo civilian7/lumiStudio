@@ -24,16 +24,12 @@ type
         destructor Destroy; override;
       end;
   private
-    { unit or include file name (lower case) -> its path }
+    { unit file name (lower case) -> its path }
     FFiles: TDictionary<string, string>;
     FSources: TObjectDictionary<string, TSource>;
-    FLines: TDictionary<string, TArray<string>>;
-    function LinesOf(const AFileName: string): TArray<string>;
     { nil: no source of it here }
     function SourceOf(const AUnitName: string): TSource;
     function OwnWords(AClass: TClass; const AProperty: string): string;
-    { the class's declaration goes on in an include file (Vcl.VclSurface.inc) }
-    function WordsInIncludes(ASource: TSource; ADeclared: TOutlineNode; const AProperty: string): string;
   public
     { ASourceDir: the folder with the units, its subfolders too }
     constructor Create(const ASourceDir: string);
@@ -80,29 +76,16 @@ begin
   inherited Create;
   FFiles := TDictionary<string, string>.Create;
   FSources := TObjectDictionary<string, TSource>.Create([doOwnsValues]);
-  FLines := TDictionary<string, TArray<string>>.Create;
   if TDirectory.Exists(ASourceDir) then
-    for var Mask in ['*.pas', '*.inc'] do
-      for var FileName in TDirectory.GetFiles(ASourceDir, Mask, TSearchOption.soAllDirectories) do
-        FFiles.TryAdd(LowerCase(ExtractFileName(FileName)), FileName);
+    for var FileName in TDirectory.GetFiles(ASourceDir, '*.pas', TSearchOption.soAllDirectories) do
+      FFiles.TryAdd(LowerCase(ExtractFileName(FileName)), FileName);
 end;
 
 destructor TPropertyDocs.Destroy;
 begin
-  FLines.Free;
   FSources.Free;
   FFiles.Free;
   inherited;
-end;
-
-function TPropertyDocs.LinesOf(const AFileName: string): TArray<string>;
-begin
-  if FLines.TryGetValue(AFileName, Result) then
-    Exit;
-  var Lines := autofree TStringList.Create;
-  Lines.LoadFromFile(AFileName, TEncoding.UTF8);
-  Result := Lines.ToStringArray;
-  FLines.Add(AFileName, Result);
 end;
 
 function TPropertyDocs.SourceOf(const AUnitName: string): TSource;
@@ -116,29 +99,13 @@ begin
   begin
     Result := TSource.Create;
     FSources.Add(FileKey, Result);
-    Result.Lines := LinesOf(FileName);
+    var Lines := autofree TStringList.Create;
+    Lines.LoadFromFile(FileName, TEncoding.UTF8);
+    Result.Lines := Lines.ToStringArray;
     Result.Outline := ParseOutline(string.Join(sLineBreak, Result.Lines));
   end
   else
     FSources.Add(FileKey, nil);
-end;
-
-function TPropertyDocs.WordsInIncludes(ASource: TSource; ADeclared: TOutlineNode; const AProperty: string): string;
-begin
-  Result := '';
-  for var I := ADeclared.Line - 1 to ADeclared.EndLine - 1 do
-  begin
-    if not ASource.Lines[I].TrimLeft.StartsWith('{$I') then
-      Continue;
-    var Directive := TRegEx.Match(ASource.Lines[I], '^\s*\{\$I(?:NCLUDE)?\s+''?([\w.]+)''?\s*\}', [roIgnoreCase]);
-    var FileName: string;
-    if not Directive.Success or not FFiles.TryGetValue(LowerCase(Directive.Groups[1].Value), FileName) then
-      Continue;
-    var Lines := LinesOf(FileName);
-    for var J := 0 to High(Lines) do
-      if Lines[J].TrimLeft.StartsWith('property ' + AProperty + ':', True) then
-        Exit(UserWords(DeclarationComment(Lines, J + 1)));
-  end;
 end;
 
 function TPropertyDocs.OwnWords(AClass: TClass; const AProperty: string): string;
@@ -151,8 +118,8 @@ begin
   if Declared = nil then
     Exit;
   var Node := Declared.Find(AProperty, okProperty);
-  Result := if Node = nil then WordsInIncludes(Source, Declared, AProperty)
-    else UserWords(DeclarationComment(Source.Lines, Node.Line));
+  if Assigned(Node) then
+    Result := UserWords(DeclarationComment(Source.Lines, Node.Line));
 end;
 
 function TPropertyDocs.Description(AClass: TClass; const AProperty: string): string;

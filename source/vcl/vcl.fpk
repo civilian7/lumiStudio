@@ -26,6 +26,7 @@ contains
   Vcl.Base.Dialogs,
   Vcl.Base.ExtCtrls,
   Vcl.Base.Forms,
+  Vcl.ControlDrag,
   Vcl.Base.Graphics,
   Vcl.Base.StdCtrls,
   Vcl.Blink,

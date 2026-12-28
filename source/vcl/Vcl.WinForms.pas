@@ -16,10 +16,6 @@ unit Vcl.WinForms;
   - Application is the platform's; what SC also asks of it (CancelHint,
     HandleMessage) is a helper. }
 
-{$MACRO ON}
-{$DEFINE CONTROL_SURFACE_CLASS := TCustomWinForm}
-{$DEFINE CONTROL_SURFACE_FORM}
-
 interface
 
 uses
@@ -81,13 +77,9 @@ type
   THelpEvent = function(Command: Word; Data: THelpEventData; var CallHelp: Boolean): Boolean of object;
 
   TCustomWinForm = class(Vcl.Base.Forms.TForm)
-    { the VCL control surface SC's forms override and use (as SC's controls) }
-    {$DEFINE CONTROL_SURFACE_DECL}
-    {$I Vcl.VclSurface.inc}
-    {$UNDEF CONTROL_SURFACE_DECL}
   private
     { WindowProc set to another's method (a hook); nil: the form's own }
-    FWindowProc: Vcl.WinControls.TWndMethod;
+    FWindowProc: TWndMethod;
     { a message-only window for a form shown inside another (no Handle): SetTimer, PostMessage }
     FMessageWindow: HWND;
     { destroyed, and that window with it: no other is made }
@@ -133,6 +125,10 @@ type
     function GetPixelsPerInch: Integer;
     procedure SetPixelsPerInch(AValue: Integer);
   private
+    function GetLeftI: Integer;
+    procedure SetLeftI(AValue: Integer);
+    function GetTopI: Integer;
+    procedure SetTopI(AValue: Integer);
     procedure SetPopupParent(AValue: TCustomWinForm);
     procedure SetIcon(AValue: TIcon);
     procedure IconChanged(Sender: TObject);
@@ -143,14 +139,20 @@ type
     { where DefaultMonitor says to open; 0: as it comes }
     function MonitorToOpenOn: HMONITOR;
     procedure MoveToMonitor(AMonitor: HMONITOR);
-    function GetWindowProc: Vcl.WinControls.TWndMethod;
-    procedure SetWindowProc(AValue: Vcl.WinControls.TWndMethod);
     { what WindowProc is before anyone sets it: the message handled, by Windows too when nothing else does }
     procedure OwnWindowProc(var Message: TMessage);
     { the form's part of a window message }
     function HandleWindowMessage(AMsg: Cardinal; AWParam: Win32.Foundation.WPARAM; ALParam: Win32.Foundation.LPARAM;
       out AHandled: Boolean): Win32.Foundation.LRESULT;
   protected
+    function GetWindowProc: TWndMethod; override;
+    procedure SetWindowProc(AValue: TWndMethod); override;
+    { the theme's text color stays the theme's }
+    function FontSettled: Boolean; override;
+    { The form's background. Set, it goes over the style sheet and the form's Style, and stays when the theme changes; a
+      system color (clBtnFace, clWindow) is the theme's. clDefault (clNone too) gives it back to the style sheet. Read,
+      it is what was set, or the color the form is painted with }
+    property Color;
     { CM_TEXTCHANGED, as the VCL sends it }
     procedure CaptionChanged; override;
     { ---- the platform's form, in VCL's terms ---- }
@@ -191,7 +193,15 @@ type
     { Delphi's: the actions of the controls showing on the form updated, whenever the application is idle (the form's
       window visible and enabled). Tool bars and menus update theirs themselves }
     procedure UpdateActions; virtual;
+  published
+    { whole units, as in Delphi, and published: the inspector and the form file see them, a descendant can republish them
+      (property Width;) }
+    property Left: Integer read GetLeftI write SetLeftI;
+    property Top: Integer read GetTopI write SetTopI;
+    property Width: Integer read GetWidthI write SetWidthI;
+    property Height: Integer read GetHeightI write SetHeightI;
   public
+    function OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean; override;
     { the window SetTimer and PostMessage take: Handle, or for a form shown inside another (ShowInside, no window
       of its own) a message-only one, its messages to this form's WndProc }
     function MessageHandle: HWND;
@@ -227,7 +237,7 @@ type
       With no control focused the form gets the keys whatever this says }
     { the entry of the window's messages, as Delphi's: a hook set here sees each before the form, and calls the one it
       replaced for those it does not keep }
-    property WindowProc: Vcl.WinControls.TWndMethod read GetWindowProc write SetWindowProc;
+    property WindowProc: TWndMethod read GetWindowProc write SetWindowProc;
     property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
     { a shown window's own state, changed by its user too; before it is shown, how it will be }
     property WindowState: TWindowState read GetWindowState write SetWindowState default wsNormal;
@@ -466,14 +476,22 @@ type
 
 
   { Delphi's form translucency (a layered window) }
-  { inherits the control helper: a helper for TWinForm would hide it otherwise }
-  TFormHelper = class helper(TControlHelper) for Vcl.Base.Forms.TForm
+  { Left, Top and Handle are the control helper's: TForm's own of these names (Single; 0 for a form shown inside another)
+    would come before it }
+  TFormHelper = class helper for Vcl.Base.Forms.TForm
   private
+    function GetLeftI: Integer;
+    procedure SetLeftI(AValue: Integer);
+    function GetTopI: Integer;
+    procedure SetTopI(AValue: Integer);
     function GetAlphaBlend: Boolean;
     procedure SetAlphaBlend(AValue: Boolean);
     function GetAlphaBlendValue: Byte;
     procedure SetAlphaBlendValue(AValue: Byte);
   public
+    function Handle: HWND;
+    property Left: Integer read GetLeftI write SetLeftI;
+    property Top: Integer read GetTopI write SetTopI;
     property AlphaBlend: Boolean read GetAlphaBlend write SetAlphaBlend;
     property AlphaBlendValue: Byte read GetAlphaBlendValue write SetAlphaBlendValue;
   end;
@@ -649,13 +667,44 @@ end;
 
 { ---- TCustomWinForm ---- }
 
-type
-  { Changed is protected }
-  TDrawnCanvas = class(Vcl.Graphics.TCanvas);
+{ its own (in a designer's area the typed place, not where it is drawn) }
+function TCustomWinForm.GetLeftI: Integer;
+begin
+  Result := Round(GetFormLeft);
+end;
 
-{$DEFINE CONTROL_SURFACE_IMPL}
-{$I Vcl.VclSurface.inc}
-{$UNDEF CONTROL_SURFACE_IMPL}
+procedure TCustomWinForm.SetLeftI(AValue: Integer);
+begin
+  SetFormLeft(AValue);
+end;
+
+function TCustomWinForm.GetTopI: Integer;
+begin
+  Result := Round(GetFormTop);
+end;
+
+procedure TCustomWinForm.SetTopI(AValue: Integer);
+begin
+  SetFormTop(AValue);
+end;
+
+function TCustomWinForm.FontSettled: Boolean;
+begin
+  { the theme's text color stays the theme's: it is not a color the program chose, and is not saved }
+  Result := IsFontOwn and (FGivenFontColor <> clNone) and (FFont.Color = FGivenFontColor);
+  if Result then
+    GiveFontColor(clWindowText);
+end;
+
+function TCustomWinForm.OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean;
+begin
+  { its own Style goes over Color, the style sheets do not }
+  Result := (FColorSet or (FFollowsColor and Assigned(Parent))) and not OwnStyleHasBackground;
+  if Result then
+    AColor := StyleColorOfColor(FColor)
+  else
+    AColor := Default(Vcl.Styles.TStyleColor);
+end;
 
 procedure TCustomWinForm.CaptionChanged;
 begin
@@ -665,8 +714,6 @@ end;
 
 constructor TCustomWinForm.Create(AOwner: TComponent);
 begin
-  { first: the platform's constructor already lays out (SetBounds) }
-  SurfaceCreate;
   inherited Create(AOwner);
   PrepareNewForm;
   ReadFormFile;
@@ -700,7 +747,6 @@ end;
 constructor TCustomWinForm.CreateNew(AOwner: TComponent; Dummy: Integer);
 begin
   { not through the virtual Create, as in Delphi: a form whose Create calls inherited CreateNew came back here for ever }
-  SurfaceCreate;
   inherited Create(AOwner);
   PrepareNewForm;
   SkipFormFile;
@@ -782,7 +828,8 @@ begin
     FMessageWindow := 0;
   end;
   FMessageWindowGone := True;
-  SurfaceDestroy;
+  { while the window is there }
+  LetGo;
   inherited Destroy;
   FIcon.Free;
   FPopupChildren.Free;
@@ -1413,23 +1460,12 @@ begin
   Free;
 end;
 
-function FormWindowProc(AControl: Vcl.Base.Controls.TControl): Vcl.WinControls.TWndMethod;
-begin
-  Result := if AControl is TCustomWinForm then TCustomWinForm(AControl).WindowProc else nil;
-end;
-
-procedure SetFormWindowProc(AControl: Vcl.Base.Controls.TControl; AValue: Vcl.WinControls.TWndMethod);
-begin
-  if AControl is TCustomWinForm then
-    TCustomWinForm(AControl).WindowProc := AValue;
-end;
-
-function TCustomWinForm.GetWindowProc: Vcl.WinControls.TWndMethod;
+function TCustomWinForm.GetWindowProc: TWndMethod;
 begin
   Result := if Assigned(FWindowProc) then FWindowProc else OwnWindowProc;
 end;
 
-procedure TCustomWinForm.SetWindowProc(AValue: Vcl.WinControls.TWndMethod);
+procedure TCustomWinForm.SetWindowProc(AValue: TWndMethod);
 begin
   FWindowProc := AValue;
 end;
@@ -2394,6 +2430,31 @@ end;
 
 { ---- TFormHelper ---- }
 
+function TFormHelper.Handle: HWND;
+begin
+  Result := Vcl.Base.Controls.TControl(Self).Handle;
+end;
+
+function TFormHelper.GetLeftI: Integer;
+begin
+  Result := Vcl.Base.Controls.TControl(Self).Left;
+end;
+
+procedure TFormHelper.SetLeftI(AValue: Integer);
+begin
+  Vcl.Base.Controls.TControl(Self).Left := AValue;
+end;
+
+function TFormHelper.GetTopI: Integer;
+begin
+  Result := Vcl.Base.Controls.TControl(Self).Top;
+end;
+
+procedure TFormHelper.SetTopI(AValue: Integer);
+begin
+  Vcl.Base.Controls.TControl(Self).Top := AValue;
+end;
+
 function TFormHelper.GetAlphaBlend: Boolean;
 begin
   Result := (Handle <> 0) and (GetWindowLongW(Handle, GWL_EXSTYLE) and WS_EX_LAYERED <> 0);
@@ -2604,65 +2665,6 @@ begin
     raise EInvalidOperation.CreateFmt('Control ''%s'' has no parent window', [AControl.Name]);
 end;
 
-function FormSurfaceValue(AControl: Vcl.Base.Controls.TControl; AKind: Integer; AStore: Boolean;
-  var AValue: Integer): Boolean;
-begin
-  Result := AControl is TCustomWinForm;
-  if not Result then
-    Exit;
-  var Form := TCustomWinForm(AControl);
-  case AKind of
-    0:
-      if AStore then
-        Form.HelpContext := AValue
-      else
-        AValue := Form.HelpContext;
-    1:
-      if AStore then
-        Form.DoubleBuffered := AValue <> 0
-      else
-        AValue := Ord(Form.DoubleBuffered);
-    2:
-      if AStore then
-        Form.BiDiMode := TBiDiMode(AValue)
-      else
-        AValue := Ord(Form.BiDiMode);
-    3:
-      if AStore then
-        Form.ControlState := StateOfBits(AValue)
-      else
-        AValue := BitsOfState(Form.ControlState);
-    4:
-      if AStore then
-        Form.SetColor(TColor(AValue))
-      else
-        AValue := Integer(Form.GetColor);
-  end;
-end;
-
-function FormPadding(AControl: Vcl.Base.Controls.TControl; out APadding: TPadding): Boolean;
-begin
-  Result := AControl is TCustomWinForm;
-  if Result then
-    APadding := TCustomWinForm(AControl).FPadding;
-end;
-
-function FormHelpKeyword(AControl: Vcl.Base.Controls.TControl; AStore: Boolean; var AValue: string): Boolean;
-begin
-  Result := AControl is TCustomWinForm;
-  if not Result then
-    Exit;
-  if AStore then
-    TCustomWinForm(AControl).FHelpKeyword := AValue
-  else
-    AValue := TCustomWinForm(AControl).FHelpKeyword;
-end;
-
-function FormKeyPress(AControl: Vcl.Base.Controls.TControl; var Message: TWMKey): Boolean;
-begin
-  Result := (AControl is TCustomWinForm) and TCustomWinForm(AControl).DoKeyPress(Message);
-end;
-
 { the hover tip: the pointer still for HintPause shows the hint of what is under it; a move, a button or the wheel
   takes it away (a thread's mouse hook, a timer of the thread: the main one) }
 var
@@ -2727,24 +2729,12 @@ begin
   Result := CallNextHookEx(HoverHook, ACode, AWParam, ALParam);
 end;
 
-function GroundOfForm(AForm: Vcl.Base.Controls.TControl): TControlGround;
-begin
-  Result := if AForm is TCustomWinForm then TCustomWinForm(AForm).CanvasGround else nil;
-end;
-
 initialization
   FormFileSets := @IsSetByFormFile;
   RegisterFrameBase(TCustomFrame);
-  FormCanvasGround := GroundOfForm;
   HoverHook := SetWindowsHookEx(WH_MOUSE, @HoverHookProc, 0, GetCurrentThreadId);
   Screen := TScreen.Create;
   AddStyleListener(ReadScreenFonts);
-  SurfaceKeyPressHook := FormKeyPress;
-  FormSurfaceValueHook := FormSurfaceValue;
-  FormPaddingHook := FormPadding;
-  FormWindowProcGetter := FormWindowProc;
-  FormWindowProcSetter := SetFormWindowProc;
-  FormHelpKeywordHook := FormHelpKeyword;
   ActionIdleHook := UpdateActionsOnIdle;
 
 finalization
