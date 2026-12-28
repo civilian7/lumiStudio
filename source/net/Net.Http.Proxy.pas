@@ -30,7 +30,8 @@ type
     class function TryParse(const AText: string; out AProxy: TProxySettings): Boolean; static;
     /// <summary>HTTPS_PROXY, HTTP_PROXY, ALL_PROXY 순으로(각각 소문자 이름도)와 NO_PROXY. 없으면 거짓.</summary>
     class function FromEnvironment(out AProxy: TProxySettings): Boolean; static;
-    /// <summary>Windows: 이 사용자의 인터넷 설정. 다른 OS 와, 꺼져 있을 때는 거짓. 자동 구성 스크립트는 읽지 않는다.</summary>
+    /// <summary>Windows: 이 사용자의 인터넷 설정(꺼져 있으면 거짓, 자동 구성 스크립트는 읽지 않는다). Linux: FromEnvironment 와
+    /// 같다.</summary>
     class function FromSystem(out AProxy: TProxySettings): Boolean; static;
     /// <summary>Windows 설정의 두 글(ProxyServer, ProxyOverride)을 읽는다.</summary>
     class function TryParseSystem(const AServer, AOverride: string; out AProxy: TProxySettings): Boolean; static;
@@ -245,10 +246,10 @@ begin
     and (Enabled <> 0) and TryParseSystem(InternetText('ProxyServer'), InternetText('ProxyOverride'), AProxy);
 end;
 {$ELSE}
+{ there is no setting of the system to ask: the variables are what programs go by here }
 class function TProxySettings.FromSystem(out AProxy: TProxySettings): Boolean;
 begin
-  AProxy := Default(TProxySettings);
-  Result := False;
+  Result := FromEnvironment(AProxy);
 end;
 {$ENDIF}
 

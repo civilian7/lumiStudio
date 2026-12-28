@@ -40,6 +40,9 @@ uses
   Net.Http.Proxy,
   Net.Http.CookieJar,
   Net.Http.Client.Exchange,
+  {$IFNDEF MSWINDOWS}
+  Net.Charset.Linux,
+  {$ENDIF}
   {$I Net.Backend.inc};
 {$ENDREGION}
 
@@ -648,6 +651,7 @@ begin
   begin
     if SameAsciiText(Name, 'iso-8859-1') or SameAsciiText(Name, 'us-ascii') then
       Exit(Latin1ToText(@Body[0], Length(Body)));
+    {$IFDEF MSWINDOWS}
     try
       var Encoding := TEncoding.GetEncoding(Name);
       try
@@ -660,6 +664,11 @@ begin
       { a name nobody knows, or bytes it cannot read }
       on Exception do;
     end;
+    {$ELSE}
+    var Converted: string;
+    if TryDecodeCharset(Name, Body, Converted) then
+      Exit(Converted);
+    {$ENDIF}
   end;
 
   var Start := 0;

@@ -357,7 +357,9 @@ begin
   begin
     { somebody may be waiting for this thread: a pool of tasks, or the program itself }
     Result := EventOrGate(AEvent, CloseBegun);
-    if not Result then
+    { the event too may have been set by the end of the program: the end of the call follows the gate at once, and a
+      thread that wakes late finds both }
+    if not Result or (State <> StateRuns) then
       StayIfMain;
     Exit;
   end;
@@ -372,7 +374,7 @@ begin
   if OwnThread <> nil then
     Exit(WaitOn(AEvent));
   Result := EventOrGate(AEvent, AllStopped);
-  if not Result then
+  if not Result or (State <> StateRuns) then
     StayIfMain;
 end;
 
@@ -465,8 +467,18 @@ begin
   begin
     if (Thread <> Ender) and ((Thread.FRest = RestNot) or ACodeGoes
       and (Thread.FRest in [RestWaiting, RestOutside, RestParkedInside]))
-      and not ThreadGone(NativeUInt(Thread.Handle)) and Freeze(NativeUInt(Thread.Handle), GiveUpAt) then
-      Thread.FRest := RestFrozen;
+      and not ThreadGone(NativeUInt(Thread.Handle)) then
+      if Freeze(NativeUInt(Thread.Handle), GiveUpAt) then
+        Thread.FRest := RestFrozen
+      {$IFDEF LINUX}
+      else
+      begin
+        { it cannot be stopped and it would run on into a heap that is gone: the process ends here and now, and what
+          would still have been finalized is not }
+        Flush(Output);
+        ProcessEndNow(ExitCode);
+      end
+      {$ENDIF};
     Thread := Thread.FFollowing;
   end;
 end;

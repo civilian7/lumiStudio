@@ -284,7 +284,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Internal.OsApi;
+  {$IFDEF MSWINDOWS}System.Internal.OsApi{$ELSE}Net.Random.Linux{$ENDIF};
 {$ENDREGION}
 
 resourcestring

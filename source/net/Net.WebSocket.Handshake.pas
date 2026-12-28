@@ -125,10 +125,40 @@ implementation
 
 {$REGION 'uses'}
 uses
+  {$IFDEF MSWINDOWS}
   System.Hash.Crypto.SHA1,
   System.Base64,
   System.Internal.OsApi;
+  {$ELSE}
+  { the platform's hash and base64 units are written for Win64 only; these are the compiler's own }
+  System.Hash,
+  System.NetEncoding,
+  Net.Random.Linux;
+  {$ENDIF}
 {$ENDREGION}
+
+function Base64Of(const ABytes: TBytes): string;
+begin
+  {$IFDEF MSWINDOWS}
+  Result := TBase64.Encode(ABytes);
+  {$ELSE}
+  Result := TNetEncoding.Base64String.EncodeBytesToString(ABytes);
+  {$ENDIF}
+end;
+
+/// SHA-1, 20 bytes
+function Sha1Of(const ABytes: TBytes): TBytes;
+begin
+  {$IFDEF MSWINDOWS}
+  var Digest := TSHA1.HashBytes(ABytes);
+  SetLength(Result, 20);
+  Move(Digest, Result[0], 20);
+  {$ELSE}
+  var Hash := THashSHA1.Create;
+  Hash.Update(ABytes);
+  Result := Hash.HashAsBytes;
+  {$ENDIF}
+end;
 
 resourcestring
   SWsKeyRandom = '시스템 난수를 얻지 못함(%d)';
@@ -193,7 +223,7 @@ begin
   var Status := OsRandomBytes(@Seed[0], Length(Seed));
   if Status <> 0 then
     raise ENetError.CreateFmt(SWsKeyRandom, [Status]);
-  Result := TBase64.Encode(Seed);
+  Result := Base64Of(Seed);
 end;
 
 function WebSocketIsKey(const AText: string): Boolean;
@@ -213,12 +243,7 @@ end;
 
 function WebSocketAccept(const AKey: string): string;
 begin
-  var Digest := TSHA1.HashBytes(TEncoding.UTF8.GetBytes(AKey + AcceptSuffix));
-  var Raw: TBytes := nil;
-  SetLength(Raw, Length(Digest));
-  for var I := 0 to High(Digest) do
-    Raw[I] := Digest[I];
-  Result := TBase64.Encode(Raw);
+  Result := Base64Of(Sha1Of(TEncoding.UTF8.GetBytes(AKey + AcceptSuffix)));
 end;
 
 { the extension list: RFC 6455, 9.1 }
