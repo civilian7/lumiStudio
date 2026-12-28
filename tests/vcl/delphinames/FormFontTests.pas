@@ -107,12 +107,6 @@ begin
   Result := Format('%s %d %s %s', [AFont.Name, AFont.Height, ColorToString(AFont.Color), if fsBold in AFont.Style then 'bold' else 'normal']);
 end;
 
-{ without the form's own command list, which has no name and could not be read again }
-function SavedText(AForm: TCustomForm): string;
-begin
-  Result := SaveFormFile(AForm).Replace('  : TActionList {' + #10 + '  }' + #10, '');
-end;
-
 constructor TFormFontForm.Create(AOwner: TComponent);
 begin
   inherited;
@@ -314,7 +308,7 @@ begin
   var Form := TFormFontForm.CreateNew(nil);
   try
     LoadFormText(Form, Text, 'font.form');
-    var Saved := SavedText(Form);
+    var Saved := SaveFormFile(Form);
     Chk.IsTrue(Saved.Contains('Name = "Tahoma"') and Saved.Contains('Color = 8388608') and Saved.Contains('Arial'), Saved);
     Chk.AreEqual(2, Length(Saved.Split(['Font = {'])) - 1, 'the form''s and the big label''s: ' + Saved);
   finally
@@ -338,8 +332,8 @@ begin
         Born.Free;
       end;
       Form.Plain.Font := New;
-      LoadFormText(Again, SavedText(Form), 'font.form');
-      Chk.AreEqual(Look(New), Look(Again.Plain.Font), SavedText(Form));
+      LoadFormText(Again, SaveFormFile(Form), 'font.form');
+      Chk.AreEqual(Look(New), Look(Again.Plain.Font), SaveFormFile(Form));
     finally
       New.Free;
     end;

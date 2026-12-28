@@ -28,6 +28,7 @@ uses
   FormFontTests,
   ParentLookTests,
   FormColorTests,
+  FormSurfaceTests,
   ControlColorTests,
   LabelFontTests,
   LivePropertyTests,

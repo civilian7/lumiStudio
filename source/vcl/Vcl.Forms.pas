@@ -811,10 +811,9 @@ type
     property OnCaptionSettings: TNotifyEvent read FOnCaptionSettings write FOnCaptionSettings;
   published
     /// <summary>
-    ///   폼보다 내용이 크면 폼이 스스로 스크롤합니다. 기본 False.
+    ///   폼보다 내용이 크면 폼이 스스로 스크롤합니다. 기본 False(델파이와 같다).
     /// </summary>
     /// <remarks>
-    ///   <para>주의: 델파이는 기본이 True 다 — 옮겨 온 폼이 스크롤에 기대고 있으면 켠다.</para>
     ///   <para>캡션바, 메뉴 막대, 리본, 상태 표시줄, 대화상자의 단추 줄은 제자리에 있고 그 사이의 내용만 굴러간다(컨트롤의
     ///   <c>KeepsPlace</c>). 그것들은 다른 정렬 컨트롤보다 먼저 가장자리에 놓인다. 다른 막대도 제자리에 두려면
     ///   <c>KeepsPlace := True</c> 를 준다.</para>
