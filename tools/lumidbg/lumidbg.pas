@@ -3235,6 +3235,9 @@ begin
   LoadedBases := TList<UInt64>.Create;
   LoadedNames := TStringList.Create;
   EmitLock := TCriticalSection.Create;
+  { the answers are UTF-8, as the commands are: they were in this PC's code page, and a path or a text in Korean came
+    out broken (no coverage for a project in such a folder) }
+  SetTextCodePage(Output, CP_UTF8);
   Lines := TLineTable.Create;
   Breakpoints := TList<TBreakpoint>.Create;
   Threads := TDictionary<Cardinal, THandle>.Create;

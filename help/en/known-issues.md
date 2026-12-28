@@ -71,6 +71,12 @@ What was deliberately made different from Delphi is not listed. If you run into 
 | Row heights differ from Excel | `TSpreadsheet` with a file that has rows without a height of their own | Set the row heights in Excel and save |
 | The build does not report a wrong CSS property name | Rules for a control type such as `Button` or `Edit` | If the look does not change, check the spelling of the property first |
 
+## IDE
+
+| Symptom | When | What to do |
+|---|---|---|
+| The source of a platform unit does not open, and code completion misses some members. Error reports show addresses instead of line numbers | lumiStudio was installed with the installer, which does not carry the platform's sources | Read the sources in the [repository](https://github.com/civilian7/lumiStudio) |
+
 ## Compiler
 
 ### Compiles, but the result can differ

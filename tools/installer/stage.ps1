@@ -105,9 +105,10 @@ foreach ($File in @('profile.txt')) {
   if (Test-Path (Join-Path $Toolchain $File)) { Copy-Item (Join-Path $Toolchain $File) (Join-Path $Out "toolchain\$File") }
 }
 
-# what is committed, from git: the help documents, the license texts, the README files
+# what is committed, from git: the help documents, the license texts, the README files, and package.inc, which every
+# package a user makes includes (lumi looks for it in source\: an installed lumiStudio built no package without it)
 $Archive = Join-Path $Out '_git.tar'
-& git -C $Root archive --format=tar -o $Archive HEAD help docs/licenses docs/open-source-licenses.md docs/open-source-licenses.en.md README.md README.ko.md LICENSE platform.cfg
+& git -C $Root archive --format=tar -o $Archive HEAD help docs/licenses docs/open-source-licenses.md docs/open-source-licenses.en.md README.md README.ko.md LICENSE platform.cfg source/package.inc
 if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
 & "$env:SystemRoot\System32\tar.exe" -xf $Archive -C $Out
 Remove-Item $Archive

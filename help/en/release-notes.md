@@ -298,6 +298,9 @@ end;
 ## Main fixes
 
 - 0.3.1 could fail to build projects when it was installed in a folder with Korean characters or on another PC. This is fixed.
+- An installed lumiStudio could not build a component package. It can now, and install it.
+- Test coverage is shown for a project in a folder with a Korean name too.
+- A shell that ended before its terminal was on the screen stayed marked as running. Its end and exit code are reported now.
 - The DLLs for databases, barcodes and other features now all load on a fresh Windows without the Visual C++ runtime.
 - Conversions between text and numbers are 1.5 to 30 times faster, depending on the value.
 - The compiled file of a unit that was deleted or renamed is no longer used in a build.
