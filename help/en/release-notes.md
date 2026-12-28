@@ -165,6 +165,7 @@ Warnings 4144, 4145 and 4146 are new. 4144 tells of a call that is calculated as
 
 ## Main fixes
 
+- On a display scaled to more than 100%, a visible code editor made the rest of the window draw at 100%. This concerned lumiStudio and every application with a code editor.
 - Setting a form's `WindowProc` did nothing. `CloseToTray` and `MinimizeToTray` of `TTrayIcon` did not work because of it.
 - lumiStudio did not start again after an update was installed. It does from the update of 0.4.0 to 0.5.0 on. When a file is not saved, or another program uses a file to be installed, the installation does not begin and says why.
 - A design package that does not fit the updated lumiStudio disappeared without a word. It stays on the list, and when its source is there you are asked whether to build and install it again.

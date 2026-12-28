@@ -20710,8 +20710,7 @@ begin
   if not BeginD2DPaint then
     Exit;
 
-  // 좌표는 물리 픽셀 → DCRT DPI 96 고정(1 DIP=1px). RT 를 렌더러에 주입.
-  D2D.RenderTarget.SetDpi(96, 96);
+  // 좌표는 논리 단위다. 렌더타깃은 창 전체의 것이라 DPI 를 바꾸지 않는다: 바꾸면 뒤에 그리는 컨트롤이 100% 배율로 나온다.
   FD2DRenderer.SetTarget(D2D.RenderTarget);
 
   // GDI 렌더와 동일 폰트(FFonts.Text). 크기는 픽셀 em(Abs(Height))을 DIP 로.
