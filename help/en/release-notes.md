@@ -29,6 +29,12 @@ On a PC that has only the old driver that comes with Windows (`SQL Server`), `tr
 
 Connections through a DSN or another database's ODBC driver do not change.
 
+## New features
+
+### The platform's sources in an installed lumiStudio
+
+The installer carries the platform's sources and line information. Ctrl+click opens platform units, code completion lists the members it used to miss, and error reports show files and line numbers. The sources are there to read: changing them does not affect your builds.
+
 ## Known issues
 
 Problems that are not fixed yet, and how to avoid them, are in [Known issues](known-issues.md).
