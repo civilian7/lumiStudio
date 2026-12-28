@@ -1974,6 +1974,18 @@ begin
       (AfterAdded = 'Tool(src(engine(Added.pas Core.pas ) MainUnit.pas(MainUnit.form ) ) ) ') and
       (Length(Shell.ProjectArea.ProjectUnits) = 3) and (Length(Shell.ProjectArea.ProjectForms) = 1), AsOpened + '| ' + AfterAdded);
 
+    { units in folders that are not on the project's path: the chosen one in, the other of its folder left out }
+    ForceDirectories(Folder + '\src\late');
+    ForceDirectories(Folder + '\out\dcu');
+    for var Name in ['src\late\Wanted', 'src\late\Spare', 'out\dcu\Made'] do
+      TFile.WriteAllText(Folder + '\' + Name + '.pas', UnitText(ExtractFileName(Name)));
+    var Missing := string.Join('|', Shell.ProjectArea.MissingUnits(Folder)).Replace(Folder + '\src\', '');
+    Shell.ProjectArea.AddMissingUnits([Folder + '\src\late\Wanted.pas']);
+    var Units := string.Join('|', Shell.ProjectArea.ProjectUnits);
+    Check('project folders: missing units', (Missing = 'late\Spare.pas|late\Wanted.pas|other\Loose.pas') and
+      (Pos('Wanted.pas', Units) > 0) and (Pos('Spare.pas', Units) = 0) and
+      (string.Join('|', Shell.ProjectArea.MissingUnits(Folder)) = Folder + '\src\other\Loose.pas'), Missing);
+
     { a file below the project's folder is added where it is }
     var Count := Shell.ProjectArea.AddFilesToProject([Folder + '\src\other\Loose.pas', Folder + '\src\MainUnit.pas']);
     Check('project folders: added where it is', (Count = 1) and not FileExists(Folder + '\Loose.pas') and

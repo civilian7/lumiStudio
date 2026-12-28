@@ -84,6 +84,14 @@ type
     function SourceFiles(const AFolder: string): TArray<string>;
     { where the open project's new units go, and the files added from elsewhere: its program's folder, '\' last }
     function NewFileFolder: string;
+    { the units below AFolder that its project does not have: in folders that are not on its unit path. Not looked into:
+      build output, hidden folders and the ones of another project; not told: what was taken out of the project }
+    function MissingUnits(const AFolder: string): TArray<string>;
+    { some of the missing units into the open project: their folders on its unit path, the other units of those folders
+      left out ("exclude"). How many came in }
+    function AddMissingUnits(const AUnits: TArray<string>): Integer;
+    { Project > Add Missing Units }
+    procedure MissingUnitsDialog;
     { File > Save Project As: the project's files (not its build output, lib, .git) copied into AFolder, which
       is opened then; '' or why not }
     function SaveProjectAs(const AFolder: string): string;
@@ -2837,6 +2845,93 @@ begin
   var Folder := ExtractFilePath(ExpandFileName(Main));
   if SameText(Copy(Folder, 1, Length(Result)), Result) and DirectoryExists(Folder) then
     Result := Folder;
+end;
+
+function TIdeProject.MissingUnits(const AFolder: string): TArray<string>;
+begin
+  Result := nil;
+  if (AFolder = '') or not DirectoryExists(AFolder) then
+    Exit;
+
+  var Known := SourceFiles(AFolder) + ExcludedFiles(AFolder);
+  var Folders: TArray<string> := [ExcludeTrailingPathDelimiter(ExpandFileName(AFolder))];
+  var Next := 0;
+  while Next < Length(Folders) do
+  begin
+    for var FileName in TDirectory.GetFiles(Folders[Next], '*.pas') do
+      if not IsListed(FileName, Known) then
+        Result := Result + [FileName];
+    for var Below in TDirectory.GetDirectories(Folders[Next]) do
+    begin
+      var Name := ExtractFileName(Below);
+      if Name.StartsWith('.') or Name.StartsWith('__') or IsListed(Name, ['out', 'lib', 'bin', 'node_modules']) or
+        HasProjectFile(Below) then
+        Continue;
+      Folders := Folders + [Below];
+    end;
+    Inc(Next);
+  end;
+end;
+
+function TIdeProject.AddMissingUnits(const AUnits: TArray<string>): Integer;
+begin
+  Result := 0;
+  if Length(AUnits) = 0 then
+    Exit;
+
+  var Folders: TArray<string> := nil;
+  for var FileName in AUnits do
+    if not IsListed(ExtractFileDir(FileName), Folders) then
+      Folders := Folders + [ExtractFileDir(FileName)];
+  var Excluded := ExcludedFiles(Shell.FFolder);
+  var Before := Length(Excluded);
+  for var FileName in MissingUnits(Shell.FFolder) do
+    if IsListed(ExtractFileDir(FileName), Folders) and not IsListed(FileName, AUnits) then
+      Excluded := Excluded + [FileName];
+  if Length(Excluded) > Before then
+    WriteExcludedFiles(Shell.FFolder, Excluded);
+  AddFilesToProject(AUnits);
+  Result := Length(AUnits);
+end;
+
+procedure TIdeProject.MissingUnitsDialog;
+begin
+  var Missing := MissingUnits(Shell.FFolder);
+  if Length(Missing) = 0 then
+  begin
+    Shell.Log(SRes(@SNoMissingUnits));
+    Exit;
+  end;
+
+  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectAddMissing)), dsMedium);
+  try
+    var List := TListBox.Create(Dialog);
+    List.Parent := Dialog;
+    List.ShowCheckBoxes := True;
+    { a unit whose name the project has already, or the list, is not chosen: which of the two is compiled would depend on
+      the order of the folders }
+    var Names: TArray<string> := nil;
+    for var FileName in ProjectUnits do
+      Names := Names + [ExtractFileName(FileName)];
+    for var FileName in Missing do
+    begin
+      List.Items.Add(ExtractRelativePath(IncludeTrailingPathDelimiter(Shell.FFolder), FileName)).Checked :=
+        not IsListed(ExtractFileName(FileName), Names);
+      Names := Names + [ExtractFileName(FileName)];
+    end;
+    Shell.DialogButtons(Dialog);
+    Shell.ArrangeDialog(Dialog, []);
+    if Dialog.ShowModal <> mrOk then
+      Exit;
+
+    var Chosen: TArray<string> := nil;
+    for var I := 0 to High(Missing) do
+      if List.Items[I].Checked then
+        Chosen := Chosen + [Missing[I]];
+    AddMissingUnits(Chosen);
+  finally
+    Dialog.Free;
+  end;
 end;
 
 function TIdeProject.ProjectUnits: TArray<string>;

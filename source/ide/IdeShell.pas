@@ -4538,6 +4538,8 @@ begin
         ProjectArea.RemoveProjectFromGroup(Folder);
     end);
 
+  Router.Route('project.addMissing', procedure begin ProjectArea.MissingUnitsDialog; end);
+
   Router.Route('project.add', procedure
     begin
       var FileDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
@@ -11447,7 +11449,7 @@ end;
 procedure TIdeShell.SetListPanelMenus;
 begin
   SetTreePanelMenu('project', Tree, TreeNodeDblClick, ['project.addNewProject', 'file.new.document', 'project.group.add', 'project.group.activate', '-',
-    'project.add', 'project.remove', '-', 'project.compileAll', 'project.buildAll', '-', 'project.compile',
+    'project.add', 'project.addMissing', 'project.remove', '-', 'project.compileAll', 'project.buildAll', '-', 'project.compile',
     'project.build', 'project.syntaxCheck', 'project.buildAllConfigurations', '-', 'project.viewSource', 'project.options', '-',
     'file.saveAll']);
   SetTreePanelMenu('files', FileTree, FileTreeDblClick, ['project.add']);

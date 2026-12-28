@@ -207,6 +207,7 @@ resourcestring
   SCmdRefactorUseUnit = '유닛 사용(&E)...';
   SCmdProject = '프로젝트(&P)';
   SCmdProjectAdd = '프로젝트에 추가(&A)...';
+  SCmdProjectAddMissing = '누락된 유닛 추가(&F)...';
   SCmdProjectRemove = '프로젝트에서 제거(&R)...';
   SCmdProjectViewSource = '소스 보기(&V)';
   SCmdProjectGroupMenu = '프로젝트 그룹(&J)';
@@ -367,7 +368,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..390] of TMenuEntry = (
+  MenuEntries: array[0..391] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -597,6 +598,7 @@ const
     (Level: 1; Id: 'refactor.useUnit'; Title: @SCmdRefactorUseUnit; Shortcut: 'Alt+F11'; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 0; Id: 'project'; Title: @SCmdProject; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'project.add'; Title: @SCmdProjectAdd; Shortcut: 'Shift+F11'; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 1; Id: 'project.addMissing'; Title: @SCmdProjectAddMissing; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.remove'; Title: @SCmdProjectRemove; Shortcut: ''; IsMenu: False; When: 'removable'; Hidden: False),
     (Level: 1; Id: 'project.viewSource'; Title: @SCmdProjectViewSource; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -1250,7 +1252,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..326] of TResStringItem = (
+  IdeMenuItems: array[0..327] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1444,6 +1446,7 @@ const
     (Res: @SCmdRefactorUseUnit; Name: 'SCmdRefactorUseUnit'),
     (Res: @SCmdProject; Name: 'SCmdProject'),
     (Res: @SCmdProjectAdd; Name: 'SCmdProjectAdd'),
+    (Res: @SCmdProjectAddMissing; Name: 'SCmdProjectAddMissing'),
     (Res: @SCmdProjectRemove; Name: 'SCmdProjectRemove'),
     (Res: @SCmdProjectViewSource; Name: 'SCmdProjectViewSource'),
     (Res: @SCmdProjectGroupMenu; Name: 'SCmdProjectGroupMenu'),

@@ -192,6 +192,7 @@ resourcestring
   SRemoveFromGroupAsk = '%s 프로젝트를 그룹에서 제거할까요?';
   SAlreadyInGroup = '%s 프로젝트는 이미 그룹에 있습니다.';
   SLanguageNotAdded = '''%s'' 언어를 추가할 수 없습니다. 이미 있거나 코드가 올바르지 않습니다.';
+  SNoMissingUnits = '누락된 유닛이 없습니다';
   SProjectFileExists = '같은 이름의 파일이 프로젝트에 있어 추가하지 않았습니다: %s';
   SProjectFileAdded = '프로젝트에 추가했습니다: %s';
   SRenameConflict = '%s 은(는) 이미 쓰이고 있습니다: %s. 그래도 바꾸시겠습니까?';
@@ -1298,7 +1299,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1262] of TResStringItem = (
+  IdeStringItems: array[0..1263] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1381,6 +1382,7 @@ const
     (Res: @SRemoveFromGroupAsk; Name: 'SRemoveFromGroupAsk'),
     (Res: @SAlreadyInGroup; Name: 'SAlreadyInGroup'),
     (Res: @SLanguageNotAdded; Name: 'SLanguageNotAdded'),
+    (Res: @SNoMissingUnits; Name: 'SNoMissingUnits'),
     (Res: @SProjectFileExists; Name: 'SProjectFileExists'),
     (Res: @SProjectFileAdded; Name: 'SProjectFileAdded'),
     (Res: @SRenameConflict; Name: 'SRenameConflict'),

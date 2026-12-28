@@ -92,6 +92,9 @@
     "project.add": {
       "description": "Add to Project"
     },
+    "project.addMissing": {
+      "description": "Add Missing Units: the units below the project's folder that are not in the project (their folders not on its paths), chosen in a list"
+    },
     "project.addNewProject": {
       "description": "Add New Project"
     },

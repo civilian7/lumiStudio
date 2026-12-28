@@ -246,6 +246,7 @@ refactor|리팩터링(&O)|Refact&or|
   refactor.useUnit|유닛 사용(&E)...|Us&e Unit...|Alt+F11|code
 project|프로젝트(&P)|&Project|
   project.add|프로젝트에 추가(&A)...|&Add to Project...|Shift+F11|project
+  project.addMissing|누락된 유닛 추가(&F)...|&Find Missing Units...||project
   project.remove|프로젝트에서 제거(&R)...|&Remove from Project...||removable
   project.viewSource|소스 보기(&V)|&View Source||project
   -
