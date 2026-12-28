@@ -26,6 +26,9 @@ uses
   System.Math,
   System.SyncObjs,
   Net.Types,
+  {$IFDEF NETFAULTS}
+  Net.Faults,
+  {$ENDIF}
   Net.Lanes,
   Net.Threads,
   Net.Deadlines,
@@ -136,7 +139,7 @@ type
     function StartOut(const AHost: string; const AAddresses: TArray<TNetAddress>; APort: Word; AProtocol: TNetProtocol;
       AConnectMs: Integer; const ABegun: TLinkEvent; out AError: TNetError): TNetLink;
     function TakeSocket(ASocket: TBackendSocket; AOnPoolFloor: Boolean): TNetError;
-    procedure Recycle(ASlot: Pointer);
+    function Recycle(ASlot: Pointer): Boolean;
   public
     Options: TLinkOptions;
     OnProtocol: TProtocolFactory;
@@ -481,7 +484,7 @@ end;
 { from any thread. An old handle may take the mark from the connection that is there now: then that one is asked twice }
 procedure AskOnce(ASlot: PLinkSlot; var AAskedOf: Int64; AKind: TOpKind; AGeneration: Int64; const AReason: TNetError);
 begin
-  if AAskedOf = AGeneration then
+  if (AAskedOf = AGeneration) or (ASlot.Generation <> AGeneration) then
     Exit;
   { before the mark: with no memory for it, nothing has been asked }
   var Item: TLinkOp;
@@ -626,6 +629,8 @@ begin
   end;
 end;
 
+{ Whoever waits for the group goes on as soon as this is done, so nothing of this connection may still be in the hands
+  of the thread that does it: DrainWork calls it with every item freed, and nobody else does }
 procedure TryRecycle(ASlot: PLinkSlot);
 begin
   if (ASlot.State <> lsEnded) or not ASlot.NoticesOver or ASlot.ReadPosted or not LinkIdle(ASlot.Link) then
@@ -677,7 +682,16 @@ begin
   ASlot.AddressesTried := 0;
   ASlot.AttemptError := TNetError.None;
   ASlot.ConnectError := TNetError.None;
-  ASlot.Group.Recycle(ASlot);
+  if not ASlot.Group.Recycle(ASlot) then
+  begin
+    { DrainWork comes back here }
+    ASlot.State := lsEnded;
+    ASlot.NoticesOver := True;
+    Exit;
+  end;
+  {$IFDEF NETFAULTS}
+  PauseAfterRecycle;
+  {$ENDIF}
 end;
 
 procedure FreeSends(var AFirst, ALast: TSendOp);
@@ -753,7 +767,6 @@ begin
       Error := TNetError.Make(nfCancelled, 'closed before it was connected');
     Emit(ASlot, TEndNotice.Create(nkConnectFailed, Error));
   end;
-  TryRecycle(ASlot);
 end;
 
 procedure Sooner(var ADue: Int64; ATime: Int64); inline;
@@ -1887,10 +1900,7 @@ procedure HandleEvent(ASlot: PLinkSlot; const AEvent: TBackendEvent);
 begin
   { of a socket this slot had before }
   if LinkLate(ASlot.Link, AEvent) then
-  begin
-    TryRecycle(ASlot);
     Exit;
-  end;
 
   case AEvent.Kind of
     bkReadable:
@@ -1922,7 +1932,6 @@ begin
         PumpRead(ASlot, True);
       end;
   end;
-  TryRecycle(ASlot);
 end;
 
 { an exception in the protocol lane is a fault of the library or a lack of memory: that connection ends }
@@ -1974,10 +1983,7 @@ begin
           okResumeRead:
             PumpRead(ASlot, False);
           okNoticesOver:
-            begin
-              ASlot.NoticesOver := True;
-              TryRecycle(ASlot);
-            end;
+            ASlot.NoticesOver := True;
           okExpired:
             Expired(ASlot);
         end;
@@ -2135,6 +2141,8 @@ begin
         Continue;
     end;
 
+    if ASlot.State = lsEnded then
+      TryRecycle(ASlot);
     var Item := TLinkOp(ASlot.Work.Take);
     if Item = nil then
       Break;
@@ -2559,12 +2567,16 @@ begin
   end;
 end;
 
-procedure TLinkGroup.Recycle(ASlot: Pointer);
+{ False: something came into its lane meanwhile, and that has to be done first }
+function TLinkGroup.Recycle(ASlot: Pointer): Boolean;
 begin
   var Slot := PLinkSlot(ASlot);
   var Waiting: Pointer := nil;
   Registry.Enter;
   try
+    Result := not Slot.Work.HasItems;
+    if not Result then
+      Exit;
     { from here on every handle of the old connection is out of date. In one step with leaving the list: a Stop that
       found the slot with its new generation would cut the connection that gets it next }
     var Fresh := TInterlocked.Increment(LastGeneration);
@@ -2776,26 +2788,41 @@ begin
 end;
 
 procedure TLinkGroup.Abort(const AReason: TNetError);
+var
+  Owned: TArray<PLinkSlot>;
 begin
-  var Links: TArray<TNetLink>;
-  Registry.Enter;
+  Owned := nil;
+  var OwnedCount := 0;
   try
-    Links := CurrentLinks;
-    { nothing is added any more. Said before it is done: afterwards the group may have been resumed }
-    FAllTold := FStopping;
-  finally
-    Registry.Leave;
-  end;
-  try
-    for var Link in Links do
-    begin
-      var Slot := PLinkSlot(Link.FSlot);
-      AskOnce(Slot, Slot.AbortAskedOf, okAbort, Link.FGeneration, AReason);
+    { Under the lock all of them: a slot is not given back while its lane holds something (Recycle). So whoever waits
+      for the end after this finds none of these items left }
+    Registry.Enter;
+    try
+      SetLength(Owned, FCount);
+      var Slot := PLinkSlot(FFirst);
+      while Slot <> nil do
+      begin
+        if Slot.AbortAskedOf <> Slot.Generation then
+        begin
+          var Item := AbortOp(Slot.Generation, AReason);
+          TInterlocked.Exchange(Slot.AbortAskedOf, Slot.Generation);
+          if Slot.Work.Push(Item) then
+          begin
+            Owned[OwnedCount] := Slot;
+            Inc(OwnedCount);
+          end;
+        end;
+        Slot := Slot.NextSlot;
+      end;
+      { nothing is added any more }
+      FAllTold := FStopping;
+    finally
+      Registry.Leave;
     end;
-  except
-    { no memory }
-    FAllTold := False;
-    raise;
+  finally
+    { an owner has to empty his lanes, whatever happened }
+    for var I := 0 to OwnedCount - 1 do
+      DrainWork(Owned[I], False);
   end;
 end;
 

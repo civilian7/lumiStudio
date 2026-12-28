@@ -15,6 +15,10 @@ type
   /// <summary>줄에 넣는 일감 하나. 넣은 뒤에는 줄을 비우는 쪽의 것이다.</summary>
   TLaneItem = class
     NextItem: TLaneItem;
+    {$IFDEF NETFAULTS}
+    class function NewInstance: TObject; override;
+    procedure FreeInstance; override;
+    {$ENDIF}
   end;
 
   TLane = record
@@ -35,12 +39,29 @@ implementation
 
 {$REGION 'uses'}
 uses
+  {$IFDEF NETFAULTS}
+  Net.Faults,
+  {$ENDIF}
   System.SyncObjs;
 {$ENDREGION}
 
 var
   { only its address is used }
   OwnedMark: Byte;
+
+{$IFDEF NETFAULTS}
+class function TLaneItem.NewInstance: TObject;
+begin
+  Result := inherited NewInstance;
+  TInterlocked.Increment(LaneItems);
+end;
+
+procedure TLaneItem.FreeInstance;
+begin
+  inherited;
+  TInterlocked.Decrement(LaneItems);
+end;
+{$ENDIF}
 
 function TLane.TryEnter: Boolean;
 begin

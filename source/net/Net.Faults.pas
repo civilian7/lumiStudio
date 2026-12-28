@@ -27,9 +27,14 @@ var
   AcceptFaults: Integer;
   /// <summary>소켓에 쓴 횟수.</summary>
   SocketWrites: Integer;
+  /// <summary>연결이 자리를 돌려준 뒤 그 스레드가 이만큼 쉰다(밀리초). 그 뒤에 남은 일이 있으면 드러난다.</summary>
+  AfterRecycleMs: Integer;
+  /// <summary>지금 있는 일감의 수.</summary>
+  LaneItems: Integer;
 
 function AcceptFails: Boolean;
 procedure DelayResolve;
+procedure PauseAfterRecycle;
 
 implementation
 
@@ -58,6 +63,12 @@ procedure DelayResolve;
 begin
   if ResolveDelayMs > 0 then
     Sleep(ResolveDelayMs);
+end;
+
+procedure PauseAfterRecycle;
+begin
+  if AfterRecycleMs > 0 then
+    Sleep(AfterRecycleMs);
 end;
 
 end.
