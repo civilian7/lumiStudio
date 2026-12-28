@@ -499,7 +499,7 @@ begin
 
   var Server := TStandInServer.Create(ASessionClass);
   try
-    var Address := Format('%s://tester@127.0.0.1:%d/standin?sslmode=disable', [AScheme, Server.Port]);
+    var Address := Format('%s://tester@127.0.0.1:%d/standin?sslmode=disable&encrypt=no', [AScheme, Server.Port]);
 
     { 1. a pool with a command timeout: a statement on a connection that stopped answering ends with an error
          within the limit, the connection is marked broken, and the pool drops it when it comes back }
@@ -637,7 +637,7 @@ begin
   var Other := TDatabase.Create(nil);
   try
     { one connection only: every borrower gets the same one }
-    Pool.URI := Format('%s://tester@127.0.0.1:%d/standin?sslmode=disable', [AScheme, Server.Port]);
+    Pool.URI := Format('%s://tester@127.0.0.1:%d/standin?sslmode=disable&encrypt=no', [AScheme, Server.Port]);
     Pool.Dialect := ADialect;
     Pool.Password := 'secret';
     Pool.MaxTotal := 1;
@@ -716,7 +716,7 @@ begin
   var Server := TStandInServer.Create(ASessionClass);
   try
     Server.SilentAfterLogin := True;
-    var Address := Format('%s://tester@127.0.0.1:%d/standin?sslmode=disable', [AScheme, Server.Port]);
+    var Address := Format('%s://tester@127.0.0.1:%d/standin?sslmode=disable&encrypt=no', [AScheme, Server.Port]);
     var Error := '';
     var Watch := TStopwatch.StartNew;
     try

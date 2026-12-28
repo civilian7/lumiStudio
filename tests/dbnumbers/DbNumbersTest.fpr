@@ -702,7 +702,7 @@ begin
 
   var Server := TStandInServer.Create(TSqlServerSession);
   try
-    var Database := Connect(dbSQLServer, Format('mssql://tester:x@127.0.0.1:%d/standin', [Server.Port]));
+    var Database := Connect(dbSQLServer, Format('mssql://tester:x@127.0.0.1:%d/standin?encrypt=no', [Server.Port]));
     try
       { one parameter at a time: this server answers no question, so a statement may end with an error - what it was
         asked is what counts }
@@ -1213,7 +1213,7 @@ begin
   CheckServer('PostgreSQL', TPostgresSession, dbPostgreSQL, 'postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable',
     'select amount from pay where id = :id', PostgresNumeric, True);
   if TOdbcDrivers.HasModernSqlServerDriver then
-    CheckServer('SQL Server', TSqlServerSession, dbSQLServer, 'mssql://tester:x@127.0.0.1:%d/standin',
+    CheckServer('SQL Server', TSqlServerSession, dbSQLServer, 'mssql://tester:x@127.0.0.1:%d/standin?encrypt=no',
       'select amount from pay', 106, False);
 end;
 
@@ -1266,7 +1266,7 @@ begin
   CheckServer('PostgreSQL', TPostgresSession, dbPostgreSQL, 'postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable',
     'select amount from pay where id = :id', PostgresNumeric, TEncoding.ASCII.GetBytes('1.00'));
   if TOdbcDrivers.HasModernSqlServerDriver then
-    CheckServer('SQL Server', TSqlServerSession, dbSQLServer, 'mssql://tester:x@127.0.0.1:%d/standin',
+    CheckServer('SQL Server', TSqlServerSession, dbSQLServer, 'mssql://tester:x@127.0.0.1:%d/standin?encrypt=no',
       'select amount from pay', 106, nil);
 end;
 {$ENDREGION}

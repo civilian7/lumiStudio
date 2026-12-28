@@ -267,7 +267,7 @@ end;
 
 const
   { this lumi's release (IdeVersion in source\ide\IdeShell.pas) }
-  LumiVersion = '0.4.0';
+  LumiVersion = '0.5.0';
 
 procedure AddDiag(const AFile: string; ALine, ACol: Integer; const ASeverity, ACode, AMessage: string);
 var

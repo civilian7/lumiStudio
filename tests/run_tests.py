@@ -243,8 +243,9 @@ db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 80 and all(line.startswith('ok ') for line in db_lines),
       'dbredact: a failed connection does not name the password', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
 # 2e'''-a3. the MySQL driver's TLS settings (sslmode, ssl, sslverify, sslca) against stand-in servers the test runs
-#       itself, with and without CLIENT_SSL: where TLS is required and the server has none, nothing is sent; an
-#       unencrypted connection nobody asked for is a warning in the log, once for a server
+#       itself, with and without CLIENT_SSL: where TLS is required (the default) and the server has none, nothing is
+#       sent; an unencrypted connection of sslmode=prefer is a warning in the log, once for a server. SQL Server: the
+#       encryption the ODBC driver asks for (skipped without Microsoft's)
 code, result = lumi('build', ROOT / 'tests' / 'dbtls')
 check(code == 0 and result.get('ok'), 'dbtls: the MySQL TLS test builds',
       str([d['message'] for d in result.get('diagnostics', [])]))
@@ -362,6 +363,13 @@ run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / 'db' / 'mysql_p
                      timeout=120, creationflags=FLAGS)
 plugin_line = run.stdout.decode('utf-8', 'replace').strip()
 check(run.returncode == 0, 'mysql: authentication plugins beside libmariadb.dll', plugin_line)
+# 2e'''. lumiodbc's connection strings: SQL Server encrypted by default with each of Microsoft's drivers, nothing added for
+#       a DSN or another database's driver (skipped without Visual Studio)
+run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / 'db' / 'odbc_connection_string.py')], capture_output=True,
+                     timeout=600, creationflags=FLAGS)
+odbc_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0 and odbc_lines and all(line.startswith('ok ') for line in odbc_lines),
+      'odbc: SQL Server connections are encrypted by default', '\n'.join(line for line in odbc_lines if not line.startswith('ok ')))
 # 2e'''. UI Automation: every pattern a control advertises is implemented (tools/uia/check_patterns.py)
 run = subprocess.run([sys.executable, '-I', '-X', 'utf8', str(ROOT / 'tools' / 'uia' / 'check_patterns.py')],
                      capture_output=True, timeout=120, creationflags=FLAGS)

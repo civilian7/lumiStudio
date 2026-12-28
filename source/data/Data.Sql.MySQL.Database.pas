@@ -140,7 +140,7 @@ type
     ///   <c>require</c>(TLS 필수, 인증서 확인 없음), <c>verify-full</c>(TLS 필수, 인증서와 호스트 이름 확인,
     ///   <c>sslca=PEM 파일</c> 로 CA 지정). <c>require</c>·<c>verify-full</c> 은 서버가 TLS 를 못 하면 로그인을
     ///   보내기 전에 실패한다. 옛 표기 <c>sslverify=0</c> 은 require, <c>ssl=1</c>·<c>sslca</c> 는 verify-full 이다.
-    ///   아무것도 적지 않으면 서버가 TLS 를 할 때는 verify-full, 못 할 때는 평문으로 붙는다.
+    ///   아무것도 적지 않으면 verify-full 이다. TLS 를 못 하는 서버에는 <c>prefer</c> 나 <c>disable</c> 을 적어야 붙는다.
     /// </param>
     procedure Open(const AURI: string);
 
@@ -252,8 +252,8 @@ type
     /// <summary>주 연결 핸들이 nil이 아니면 True를 반환합니다.</summary>
     property Connected: Boolean read GetConnected;
     /// <summary>
-    ///   연결이 TLS 로 암호화되어 있으면 True. 주소에 <c>sslmode</c> 를 적지 않았거나 <c>prefer</c> 로 적었는데 서버가
-    ///   TLS 를 못 하면 False 인 채로 열리고, 그 서버(호스트:포트)에 대해 프로세스에서 한 번 경고를 로그에 남깁니다.
+    ///   연결이 TLS 로 암호화되어 있으면 True. 주소에 <c>sslmode=prefer</c> 를 적었는데 서버가 TLS 를 못 하면 False 인
+    ///   채로 열리고, 그 서버(호스트:포트)에 대해 프로세스에서 한 번 경고를 로그에 남깁니다.
     /// </summary>
     property Encrypted: Boolean read GetEncrypted;
     /// <summary>연결에 사용한 URI를 표시용으로 저장합니다. 파싱에 성공하면 비밀번호와 쿼리 옵션을 뺍니다.</summary>
@@ -347,7 +347,7 @@ var
   GUnencryptedWarned: TStringList;
   GUnencryptedLock: TCriticalSection;
 
-{ 암호화를 끄라고 하지 않았는데(sslmode 없음, prefer) 서버가 TLS 를 못 해 평문으로 열린 연결을 경고로 남긴다.
+{ sslmode=prefer 인데 서버가 TLS 를 못 해 평문으로 열린 연결을 경고로 남긴다.
   주의: 호스트와 포트만 적는다 — 계정 이름·비밀번호·주소의 나머지는 넣지 않는다. }
 procedure WarnUnencrypted(const AHost: string; APort: Integer);
 begin
@@ -367,9 +367,9 @@ begin
   end;
 
   TLog.Instance.Warn(Format(
-    'MySQL %s: the connection is not encrypted - the server does not offer TLS and the address does not require it. ' +
-    'Put sslmode=require in the address to refuse a server without TLS, or sslmode=disable to accept it and ' +
-    'silence this warning. From version 0.5.0 an address without sslmode will require TLS.', [LServer]), 'DB');
+    'MySQL %s: the connection is not encrypted - the server does not offer TLS and the address allows that ' +
+    '(sslmode=prefer). Turn TLS on at the server and take sslmode=prefer out of the address to require it, or put ' +
+    'sslmode=disable to accept the connection as it is and silence this warning.', [LServer]), 'DB');
 end;
 
 constructor TMySQLDatabase.Create;
@@ -563,10 +563,9 @@ begin
   else
     FConnectionURI := RedactConnectionString(AURI);
 
-  { 암호화 여부. 끄라고 하지 않았는데 평문으로 열렸으면 알린다(0.5.0 부터는 기본이 TLS 필수다). }
+  { 암호화 여부. prefer 가 평문으로 내려갔으면 알린다. 적지 않은 주소는 TLS 필수라 평문으로 열리지 않는다. }
   FCipherName := LumiMysql_SslCipher(LHandle);
-  if (FCipherName = '') and LParsed and
-    (LumiMysql_TlsMode(LHandle) in [LumiMysql_TLS_LEGACY, LumiMysql_TLS_PREFER]) then
+  if (FCipherName = '') and LParsed and (LumiMysql_TlsMode(LHandle) = LumiMysql_TLS_PREFER) then
     WarnUnencrypted(LParams.Host, LParams.Port);
 
   { Meta handle for metadata queries — failure is non-fatal but observable.
