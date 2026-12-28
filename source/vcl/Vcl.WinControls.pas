@@ -678,11 +678,13 @@ type
     FWindowProc: TWndMethod;
     procedure SetCaption(const AValue: TCaption);
     function GetHandle: HWND;
-    procedure EnsureWindowCreated;
     procedure DoActionChange(Sender: TObject);
     procedure TrackActionClient;
     procedure HoldToLimits(var AWidth, AHeight: Integer);
   protected
+    { CreateWnd and the first Resize, once: at the first paint, or sooner by a control that opens an editor in itself -
+      that Resize would end the editing just begun, typed text and all }
+    procedure EnsureWindowCreated;
     { ---- actions (VCL) ---- }
     function GetAction: TBasicAction; virtual;
     procedure SetAction(AValue: TBasicAction); virtual;
