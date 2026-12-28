@@ -1,5 +1,5 @@
 {
-	"paths": ["../../src", "../../../../tests/common"],
+	"paths": ["../../../../tests/common"],
 	"main": "TitleToolsTest.fpr",
 	"title": "TitleToolsTest",
 	"outputDir": "../../out/tests"

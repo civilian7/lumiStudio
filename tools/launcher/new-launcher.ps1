@@ -31,7 +31,6 @@ if (Test-Path $target) { throw "$target exists already" }
 if ($title.Contains("'")) { throw 'a title without quotation marks, please' }
 
 New-Item -ItemType Directory $target | Out-Null
-$source = [IO.Path]::GetRelativePath($target, (Join-Path $PSScriptRoot 'src')).Replace('\', '/')
 $key = if ($PublicKey) { "`n  Settings.PublicKey := '$PublicKey';" } else { '' }
 $from = (@($(if ($Repository) { "  Settings.Repository := '$Repository';" }), $(if ($Server) { "  Settings.Server := '$Server';" })) | Where-Object { $_ }) -join "`n"
 @"
@@ -53,7 +52,8 @@ $from
 end.
 "@ | Set-Content (Join-Path $target "${name}Launcher.fpr") -Encoding utf8NoBOM
 
-$launcher = [ordered]@{ paths = @($source); main = "${name}Launcher.fpr"; title = $title; appType = 'gui'
+# no path to the launcher's units: they are in the library (vcllauncher)
+$launcher = [ordered]@{ main = "${name}Launcher.fpr"; title = $title; appType = 'gui'
     optimize = $true; optimization = 2; stripSymbols = $true; runtimePackages = $false; outputDir = '../out/launcher' }
 if ($settings.icon) { $launcher.icon = '../' + $settings.icon.Replace('\', '/') }
 $launcher | ConvertTo-Json | Set-Content (Join-Path $target "${name}Launcher.lumiproj") -Encoding utf8NoBOM

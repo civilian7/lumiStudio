@@ -118,15 +118,16 @@ foreach ($File in @('profile.txt')) {
 # what is committed, from git: the help documents, the license texts, the README files, package.inc, which every
 # package a user makes includes (lumi looks for it in source\: an installed lumiStudio built no package without it), and
 # the platform's sources: units, include files, forms, the packages' .fpk and the compiler options lumi lib add reads.
-# Not the IDE's own (source\ide: in no package a program can use), nor resources, icons, data and generators
+# Not the IDE's own (source\ide: in no package a program can use), nor resources, icons, data and generators - but the
+# syntax definitions: a program with an editor links them by their place in source\ (the lumiLog sample)
 $Sources = @('pas', 'pp', 'inc', 'fpk', 'form', 'cfg' | ForEach-Object { ":(glob)source/**/*.$_" }) +
-  @(':(glob)source/**/LICENSE*', ':(exclude)source/ide')
+  @(':(glob)source/vcl/TextEditor/Highlighters/*.json', ':(glob)source/**/LICENSE*', ':(exclude)source/ide')
 $Archive = Join-Path $Out '_git.tar'
 & git -C $Root archive --format=tar -o $Archive HEAD help docs/licenses docs/open-source-licenses.md docs/open-source-licenses.en.md README.md README.ko.md LICENSE platform.cfg @Sources
 if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
 & "$env:SystemRoot\System32\tar.exe" -xf $Archive -C $Out
 Remove-Item $Archive
-foreach ($Needed in 'package.inc', 'rtl\common\System.Classes.pas', 'vcl\Vcl.Forms.pas', 'net\net.cfg') {
+foreach ($Needed in 'package.inc', 'rtl\common\System.Classes.pas', 'vcl\Vcl.Forms.pas', 'vcl\TextEditor\Highlighters\JSON.json', 'net\net.cfg') {
   if (-not (Test-Path (Join-Path $Out "source\$Needed"))) { throw "the staged sources have no $Needed" }
 }
 

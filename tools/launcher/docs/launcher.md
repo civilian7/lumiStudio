@@ -1,6 +1,6 @@
 # 런처
 
-앱을 GitHub 릴리스나 자체 서버에서 업데이트하는 작은 프로그램이다. 앱이 새 버전을 알리고, 사용자가 업데이트를 고르면 런처가 받아서 교체한 뒤 앱을 다시 띄운다. 앱마다 `RunLauncher`를 부르는 몇 줄짜리 런처를 따로 만들고 실제 동작은 `src`의 유닛을 함께 쓴다. 런처는 DLL 없이 혼자 동작한다(약 2.4 MB).
+앱을 GitHub 릴리스나 자체 서버에서 업데이트하는 작은 프로그램이다. 앱이 새 버전을 알리고, 사용자가 업데이트를 고르면 런처가 받아서 교체한 뒤 앱을 다시 띄운다. 앱마다 `RunLauncher`를 부르는 몇 줄짜리 런처를 따로 만들고 실제 동작은 라이브러리의 `vcllauncher` 패키지에 있는 유닛(소스는 `source\vcl\Launcher`)을 함께 쓴다. 런처는 DLL 없이 혼자 동작한다(약 2.4 MB).
 
 ## 앱에 붙이기
 
@@ -17,7 +17,7 @@ pwsh new-launcher.ps1 <앱 프로젝트 폴더> -Server https://example.com/myap
 "versionInfo": { "version": "1.0.0" }
 ```
 
-앱 프로젝트의 `paths`에 lumiStudio의 `tools/launcher/src`를 더하고 `Launcher.Prompt`를 쓴다.
+앱에서 `Launcher.Prompt`를 쓴다. 유닛은 lumiStudio의 라이브러리에 들어 있어서 프로젝트의 `paths`에 더할 것이 없다. 예전에 적어 둔 `../lumi/tools/launcher/src`는 지워도 되고, 폴더가 없으면 그냥 지나친다.
 
 ```pascal
 Chip := TUpdateChip.Create(Self);        // 원하는 자리에 둔다. 새 버전이 있을 때만 보인다
@@ -246,7 +246,7 @@ lumi build tests\app
 python -I tests\run.py
 ```
 
-로컬 서버가 GitHub과 자체 서버(`server_`로 시작하는 시험)를 대신한다. 서버 주소를 바꾸고 http를 받는 기능은 `LAUNCHER_TEST`로 빌드한 시험용 런처에만 있다.
+로컬 서버가 GitHub과 자체 서버(`server_`로 시작하는 시험)를 대신한다. 서버 주소를 바꾸고 http를 받는 기능은 `LAUNCHER_TEST`로 빌드한 시험용 런처에만 있다. 그래서 이 두 프로젝트는 라이브러리의 유닛이 아니라 소스(`source\vcl\Launcher`)로 빌드한다.
 
 제목 표시줄 단추와 후원 링크의 시험은 따로 있다. 브라우저는 열리지 않는다.
 
