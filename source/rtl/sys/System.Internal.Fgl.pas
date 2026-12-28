@@ -26,7 +26,7 @@ unit System.Internal.Fgl;
 interface
 
 uses
-  types, sysutils, System.Internal.SortBase;
+  Types, SysUtils, System.Internal.SortBase;
 
 const
   MaxListSize = Maxint div 16;
@@ -434,7 +434,7 @@ type
 implementation
 
 uses
-  rtlconsts;
+  RTLConsts;
 
 {****************************************************************************
                              TFPSList

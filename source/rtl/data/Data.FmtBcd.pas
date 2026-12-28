@@ -834,7 +834,7 @@ INTERFACE
 IMPLEMENTATION
 
   USES
-    classes, System.Decimals, System.Internal.FloatText {$ifopt r+}, sysconst {$endif};
+    Classes, System.Decimals, System.Internal.FloatText {$ifopt r+}, SysConst {$endif};
 
   type
     TFMTBcdFactory = CLASS(TPublishableVarianttype, IVarKeyComparer)

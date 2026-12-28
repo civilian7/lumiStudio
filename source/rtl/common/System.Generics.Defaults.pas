@@ -101,9 +101,9 @@ type
 
   TInterface = class
   public
-    function QueryInterface(constref {%H-}IID: TGUID;{%H-} out Obj): HResult; stdcall; virtual;
-    function _AddRef: LongInt; stdcall; virtual; abstract;
-    function _Release: LongInt; stdcall;  virtual; abstract;
+    function QueryInterface(constref {%H-}IID: TGUID;{%H-} out Obj): HResult; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF}; virtual;
+    function _AddRef: LongInt; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF}; virtual; abstract;
+    function _Release: LongInt; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};  virtual; abstract;
   end;
 
   { TRawInterface }

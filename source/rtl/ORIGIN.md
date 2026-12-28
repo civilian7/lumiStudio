@@ -2,7 +2,7 @@
 
 The units of `sys`, `common`, `win` and `data` are the platform's RTL above System: SysUtils, Classes, the
 generic collections, IOUtils, Data.DB, the Winapi.* units and the rest. lumi lib builds them into the rtl, rtlwin and
-dbrtl packages (`units.txt`: the list, `paths.txt`: the folders, `rtl.cfg`: the options they are compiled with).
+dbrtl packages (`units.txt`: the list, `units-windows.txt`: Windows' own beside it, `paths.txt`: the folders, `rtl.cfg`: the options they are compiled with).
 `win32` is the Windows API itself, generated from Microsoft's metadata by `tools\win32gen` (never edited by hand).
 
 Most of them started as copies of Free Pascal's RTL and packages, from MoonCompiler commit

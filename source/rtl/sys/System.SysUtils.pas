@@ -987,6 +987,9 @@ type
 
    THandle = System.THandle;
 
+   { a module is System's pointer-sized one, not the API binding's (elsewhere than Windows a THandle is 32 bits) }
+   HMODULE = System.HMODULE;
+
    { Delphi's unit has the name, and code qualifies it (System.SysUtils.TBytes): System's type, not another one }
    TBytes = System.TBytes;
 
@@ -4247,7 +4250,7 @@ procedure EndExpectedMemoryLeaks;
 implementation
 
   uses
-    sysconst,
+    SysConst,
     System.Internal.FloatText,
     System.Internal.WinDirs,
     System.Internal.LeakTrack;
@@ -4421,7 +4424,10 @@ procedure RegisterModuleThreadvars(Module: HMODULE);
 procedure InitializeModuleStrings(Module: HMODULE);
 {$if declared(RegisterResourceStringTables)}
   begin
+    { only where a WideString is COM's, whose constants have no value until set }
+{$if declared(InitializeWideConstants)}
     InitializeWideConstants(GetProcAddress(Module,'FPC_WIDEINITTABLES'));
+{$endif}
     RegisterResourceStringTables(GetProcAddress(Module,'FPC_RESOURCESTRINGTABLES'),
       GetProcAddress(Module,'FPC_RESSTRINITTABLES'));
   end;
@@ -4987,6 +4993,7 @@ function LoadPackage(const Name: string): HMODULE;
 
 
 function FindClassHInstance(AClass: TClass): HMODULE;
+{$ifdef MSWINDOWS}
   var
     Module: HMODULE;
   begin
@@ -4995,6 +5002,11 @@ function FindClassHInstance(AClass: TClass): HMODULE;
       GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,PWideChar(Pointer(AClass)),Module) then
       Result:=Module;
   end;
+{$else}
+  begin
+    raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['FindClassHInstance']);
+  end;
+{$endif}
 
 
 function FindResourceHInstance(AInstance: HMODULE): HMODULE;
@@ -10044,6 +10056,9 @@ Var
   DS,TS,Point : Char;
   Buf : ShortString;
   I : Integer;
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+  Number : Double;
+{$endif}
 
 Begin
   L:=Length(S);
@@ -10075,7 +10090,18 @@ Begin
     Point:='.';
 
   case ValueType of
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+    { an Extended of 80 bits (not the Double it is on Win64): the Double that is read, widened }
+    fvExtended:
+      begin
+        Number:=0;
+        Result:=TextToDouble(PChar(Pointer(S))+(Lo-1),L,Point,0,Number);
+        Extended(Value):=Number;
+      end;
+    fvDouble,fvReal:
+{$else}
     fvDouble,fvExtended,fvReal:
+{$endif}
       Result:=TextToDouble(PChar(Pointer(S))+(Lo-1),L,Point,0,Double(Value));
     fvSingle:
       Result:=TextToSingle(PChar(Pointer(S))+(Lo-1),L,Point,0,Single(Value));
@@ -10457,7 +10483,12 @@ Begin
   DS:=FormatSettings.DecimalSeparator;
   { Nan and the infinities are the same text in every format }
   if (ValueType<>fvCurrency) and
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+     { every caller passes an Extended, here one of 80 bits }
+     (TExtended80Rec(Value).Exp = $7FFF) then
+{$else}
      (PQWord(@Value)^ and $7FF0000000000000=$7FF0000000000000) then
+{$endif}
     begin
     FixedText(Extended(Aligned(Value)),False,0,GeneralText);
     SetAsciiResult(GeneralText);
@@ -11207,6 +11238,10 @@ begin
       { a Double or a Single: what is shown of it is ruled in System.Internal.FloatText, as for FloatToStrF }
       if ValueType = fvSingle then
         Number := Single(Value)
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+      else if ValueType = fvExtended then
+        Number := Extended(Value)
+{$endif}
       else
         Number := Double(Value);
       Result.Digits[0] := #0;

@@ -199,8 +199,8 @@ type
   /// </summary>
   TOwnedValue = class(TValueObject, IValue)
   protected
-    function _AddRef: Integer; stdcall;
-    function _Release: Integer; stdcall;
+    function _AddRef: Integer; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
+    function _Release: Integer; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
   end;
 
   /// <summary>대소문자를 구분하지 않는 그룹 이름으로 값 집합을 관리하는 인터페이스.</summary>

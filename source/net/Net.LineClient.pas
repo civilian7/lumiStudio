@@ -155,7 +155,7 @@ type
     class procedure FarewellPosted(AOwner: Pointer; const AEvent: TBackendEvent); static;
   protected
     { the last reference may go in a handler of this very object }
-    function _Release: Integer; stdcall;
+    function _Release: Integer; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
   public
     constructor Create(const ATlsMode: TLineTlsMode = ltmNone); reintroduce;
     /// <summary>연결을 끊고, 도는 처리기가 끝나기를 기다린다. 자기 처리기 안에서 마지막 참조가 없어지면 기다리지 않고 뒤에서

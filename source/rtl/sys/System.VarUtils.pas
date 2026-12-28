@@ -26,7 +26,7 @@ Unit System.VarUtils;
 Interface
 
 uses
-  sysutils,
+  SysUtils,
   System.Internal.FloatText,
 {$ifdef USE_WINDOWS_OLE_FUNCTIONS}
   Types;

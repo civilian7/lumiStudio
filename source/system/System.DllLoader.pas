@@ -74,7 +74,7 @@ type
     /// </remarks>
     /// <param name="ADllName">DLL 파일명 (예: <c>lumimath.dll</c>).</param>
     /// <returns>모듈 핸들. 못 읽으면 0.</returns>
-    class function  Load(const ADllName: string): HMODULE; static;
+    class function  Load(const ADllName: string): System.HMODULE; static;
     /// <summary>지정한 DLL 의 비트수에 맞는 절대경로를 찾는다.</summary>
     /// <remarks>
     ///   찾는 순서는 환경변수 <c>FB_DLL</c> → <c>PATH</c> 의 각 항목이며,
@@ -340,7 +340,7 @@ begin
     SetDllDirectory(PChar(LEnvDir));
 end;
 
-class function TDllLoader.Load(const ADllName: string): HMODULE;
+class function TDllLoader.Load(const ADllName: string): System.HMODULE;
 begin
   { 주의: 이름만으로 찾을 때 <b>현재 폴더</b>는 보지 않는다 — 파일 대화상자로 연 폴더 같은 곳에 같은 이름의 DLL 이
     있으면 그것이 올라온다. 따로 정한 DLL 폴더가 없을 때만 건드린다(있으면 이미 현재 폴더가 빠져 있다);

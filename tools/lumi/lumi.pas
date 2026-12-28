@@ -584,8 +584,9 @@ begin
         AddDiag(WorkDir + 'lumimm.pas', 0, 0, 'error', 'LUMI0002', Trim(Line));
 end;
 
-{ System-level units from the toolchain into lib\win64\base, then the platform's RTL units (source\rtl\units.txt,
-  in the folders of paths.txt) in one compiler run, with the options their sources were written for (rtl.cfg) }
+{ System-level units from the toolchain into lib\win64\base, then the platform's RTL units (source\rtl\units.txt
+  and units-windows.txt, in the folders of paths.txt) in one compiler run, with the options their sources were written
+  for (rtl.cfg) }
 function BuildRtl: Boolean;
 begin
   var BaseDir := LibDir + 'base\';
@@ -609,6 +610,10 @@ begin
   var Driver := TStringList.Create;
   try
     Units.LoadFromFile(SourceDir + 'units.txt');
+    { and the units of the target alone (win64 is the one lumi builds) }
+    var TargetUnits := autofree TStringList.Create;
+    TargetUnits.LoadFromFile(SourceDir + 'units-windows.txt');
+    Units.AddStrings(TargetUnits);
     Paths.LoadFromFile(SourceDir + 'paths.txt');
     Driver.Add('unit rtl_all;');
     Driver.Add('');

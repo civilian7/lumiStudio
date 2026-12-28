@@ -18,7 +18,7 @@ unit Data.DB;
 
 interface
 
-uses Classes,SysUtils,Variants,FmtBCD,MaskUtils,System.Generics.Collections,System.Decimals;
+uses Classes,SysUtils,Variants,FmtBcd,MaskUtils,System.Generics.Collections,System.Decimals;
 
 const
 
@@ -2659,7 +2659,7 @@ procedure CheckDecimalLoss(const AName: string; const AValue: TDecimal; ALimit: 
 
 implementation
 
-uses DBConsts,SysConst,typinfo,System.Lang,System.Internal.FloatText;
+uses DBConsts,SysConst,TypInfo,System.Lang,System.Internal.FloatText;
 
 { ---------------------------------------------------------------------
     Auxiliary functions

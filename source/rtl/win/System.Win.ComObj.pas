@@ -23,7 +23,7 @@ unit System.Win.ComObj;
 
     uses
       { the platform's Winapi.Windows and Winapi.ActiveX (Win32.*), not FPC's windows and activex }
-      Winapi.Windows,Types,Variants,Sysutils,Winapi.ActiveX,classes;
+      Winapi.Windows,Types,Variants,SysUtils,Winapi.ActiveX,Classes;
 
     type
       EOleError = class(Exception);
@@ -335,7 +335,7 @@ implementation
 
     uses
       { not FPC's Ole2 (on its windows unit): the platform's Winapi.ActiveX has it all }
-      ComConst, {$ifndef dummy_reg} Registry, {$endif} RtlConsts;
+      ComConst, {$ifndef dummy_reg} Registry, {$endif} RTLConsts;
 
     var
       Uninitializing : boolean;

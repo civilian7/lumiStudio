@@ -24,7 +24,7 @@ unit System.Internal.StreamEx;
 Interface
 
 uses
-  Classes, SysUtils, RtlConsts;
+  Classes, SysUtils, RTLConsts;
 
 const
   MIN_BUFFER_SIZE = 128;

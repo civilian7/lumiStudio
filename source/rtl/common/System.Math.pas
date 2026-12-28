@@ -52,7 +52,7 @@ interface
 
 
     uses
-       sysutils, types;
+       SysUtils, Types;
 
 {$IFDEF FPDOC_MATH}
 Type
@@ -109,14 +109,9 @@ Const
       const
          MinFloat = MinFloat128;
          MaxFloat = MaxFloat128;
-{$elseif defined(FPC_HAS_TYPE_EXTENDED)}
-      type
-         Float = extended;
-
-      const
-         MinFloat = MinExtended;
-         MaxFloat = MaxExtended;
-{$ELSE}
+{$else}
+      { a Double on every target, also where Extended has 80 bits: the unit's double-double arithmetic and its
+        results are Win64's }
       type
          Float = double;
 
@@ -5304,9 +5299,7 @@ function copysign(x,y: float): float;
 begin
 {$if defined(FPC_HAS_TYPE_FLOAT128)}
   {$error copysign not yet implemented for float128}
-{$elseif defined(FPC_HAS_TYPE_EXTENDED)}
-  TSplitExtended(x).w:=(TSplitExtended(x).w and $7fff) or (TSplitExtended(y).w and $8000);
-{$ELSE}
+{$else}
   {$if defined(FPC_BIG_ENDIAN) or defined(FPC_DOUBLE_HILO_SWAPPED)}
   TSplitDouble(x).cards[0]:=(TSplitDouble(x).cards[0] and $7fffffff) or (TSplitDouble(y).cards[0] and longword($80000000));
   {$else}

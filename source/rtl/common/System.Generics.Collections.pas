@@ -39,7 +39,7 @@ unit System.Generics.Collections;
 interface
 
 uses
-    RtlConsts, Classes, SysUtils, System.Internal.Generics.MemoryExpanders, System.Generics.Defaults,
+    RTLConsts, Classes, SysUtils, System.Internal.Generics.MemoryExpanders, System.Generics.Defaults,
     System.Internal.Generics.Helpers, System.Internal.Generics.Strings, Types, Rtti, TypInfo;
 
 {.$define EXTRA_WARNINGS}

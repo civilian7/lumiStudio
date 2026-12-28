@@ -108,6 +108,35 @@ type
     class property Handle: THandle read FHandle;
   end;
 
+{$ELSE}
+
+{ 리눅스 구현은 아직 없다. 타이머를 만들면 조용히 안 도는 대신 ENotImplemented 가 난다. }
+uses
+  System.SysUtils,
+  System.SysConst;
+
+type
+  TTimerProc = reference to procedure;
+  TTimerMethod = procedure of object;
+
+  PTimer = ^TQueuedTimer;
+  TQueuedTimer = record
+    Id: Int64;
+    Interval: Cardinal;
+    Proc: TTimerProc;
+    Method: TTimerMethod;
+  end;
+
+  TTimerQueue = class
+  public
+    class function New(AInterval: Cardinal; AProc: TTimerProc; ADueTime: Cardinal = 0): PTimer; overload;
+    class function New(AInterval: Cardinal; AMethod: TTimerMethod; ADueTime: Cardinal = 0): PTimer; overload;
+    class function Once(ADelay: Cardinal; AProc: TTimerProc): PTimer;
+    class function Count: Integer;
+    class procedure Remove(var ATimer: PTimer);
+    class procedure SetInterval(ATimer: PTimer; AInterval: Cardinal);
+  end;
+
 {$ENDIF}
 
 implementation
@@ -427,6 +456,40 @@ begin
   finally
     FLock.Leave;
   end;
+end;
+
+{$ELSE}
+
+class function TTimerQueue.New(AInterval: Cardinal; AProc: TTimerProc; ADueTime: Cardinal): PTimer;
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TTimerQueue.New']);
+end;
+
+class function TTimerQueue.New(AInterval: Cardinal; AMethod: TTimerMethod; ADueTime: Cardinal): PTimer;
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TTimerQueue.New']);
+end;
+
+class function TTimerQueue.Once(ADelay: Cardinal; AProc: TTimerProc): PTimer;
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TTimerQueue.Once']);
+end;
+
+{ 타이머를 만들 수 없으니 있는 타이머도 없다 }
+class function TTimerQueue.Count: Integer;
+begin
+  Result := 0;
+end;
+
+class procedure TTimerQueue.Remove(var ATimer: PTimer);
+begin
+  if Assigned(ATimer) then
+    raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TTimerQueue.Remove']);
+end;
+
+class procedure TTimerQueue.SetInterval(ATimer: PTimer; AInterval: Cardinal);
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TTimerQueue.SetInterval']);
 end;
 
 {$ENDIF}

@@ -40,7 +40,7 @@ function EmulateEnterTimeout(aTimeout : Cardinal; aTryEnter : TTryEnterProc; aPa
 
 implementation
 
-uses sysutils;
+uses SysUtils;
 
 
 Type

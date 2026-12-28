@@ -1,9 +1,7 @@
-# the RTL units lumi lib builds (with what they use: sharedtypes, winrtl ...)
+# the RTL units lumi lib builds for every system (with what they use: sharedtypes, winrtl ...); Windows' own are in
+# units-windows.txt
 System.Character
 System.Classes
-System.Win.ComConst
-System.Win.ComObj
-System.Win.StdVCL
 System.Contnrs
 System.Internal.Cpu
 System.Internal.CTypes
@@ -28,7 +26,6 @@ lnfodwrf
 System.MaskUtils
 System.Math
 System.Internal.Pcre2
-System.Win.Registry
 System.RTLConsts
 System.Rtti
 System.Internal.SortBase
@@ -63,4 +60,3 @@ System.Generics.Defaults
 System.Generics.Collections
 System.Generics.Concurrent
 System.WideStrUtils
-System.Win.WinRT

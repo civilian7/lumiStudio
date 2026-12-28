@@ -29,14 +29,14 @@ unit System.Classes;
 interface
 
 uses
-  rtlconsts,
-  sysutils,
-  types,
+  RTLConsts,
+  SysUtils,
+  Types,
   System.Internal.SortBase,
 {$ifdef FPC_TESTGENERICS}
   System.Internal.Fgl,
 {$endif}
-  typinfo,
+  TypInfo,
 {$ifdef FPC_USE_INTRINSICS}
   intrinsics,
 {$endif}
@@ -805,10 +805,10 @@ type
     FOwnerInterface: IInterface;
   protected
     { IInterface }
-    function _AddRef: Longint; stdcall;
-    function _Release: Longint; stdcall;
+    function _AddRef: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
+    function _Release: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
   public
-    function QueryInterface(constref IID: TGUID; out Obj): HResult; virtual; stdcall;
+    function QueryInterface(constref IID: TGUID; out Obj): HResult; virtual; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
     procedure AfterConstruction; override;
   end;
 
@@ -2592,9 +2592,9 @@ type
     procedure ValidateContainer(AComponent: TComponent); dynamic;
     procedure ValidateInsert(AComponent: TComponent); dynamic;
     { IUnknown }
-    function QueryInterface(constref IID: TGUID; out Obj): Hresult; virtual; stdcall;
-    function _AddRef: Longint; stdcall;
-    function _Release: Longint; stdcall;
+    function QueryInterface(constref IID: TGUID; out Obj): Hresult; virtual; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
+    function _AddRef: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
+    function _Release: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
     function iicrGetComponent: TComponent;
     { IDispatch }
     function GetTypeInfoCount(out Count: Integer): HResult; stdcall;
@@ -3304,7 +3304,7 @@ type
 implementation
 
 uses
-  sysconst,
+  SysConst,
   System.Internal.FloatText;
 
 {$DEFINE HAS_TTHREAD_GETSYSTEMTIMES}
@@ -13400,7 +13400,7 @@ begin
 end;
 
 
-function TInterfacedPersistent._AddRef: Longint;stdcall;
+function TInterfacedPersistent._AddRef: Longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if assigned(FOwnerInterface) then
     Result:=FOwnerInterface._AddRef
@@ -13409,7 +13409,7 @@ begin
 end;
 
 
-function TInterfacedPersistent._Release: Longint;stdcall;
+function TInterfacedPersistent._Release: Longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if assigned(FOwnerInterface) then
     Result:=FOwnerInterface._Release
@@ -13418,7 +13418,7 @@ begin
 end;
 
 
-function TInterfacedPersistent.QueryInterface(constref IID: TGUID; out Obj): HResult;stdcall;
+function TInterfacedPersistent.QueryInterface(constref IID: TGUID; out Obj): HResult;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if GetInterface(IID, Obj) then
     Result:=0
@@ -14801,7 +14801,7 @@ begin
     Result := False;
 end;
 
-function TComponent.QueryInterface(constref IID: TGUID; out Obj): HResult;stdcall;
+function TComponent.QueryInterface(constref IID: TGUID; out Obj): HResult;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if Assigned(VCLComObject) then
     Result := IVCLComObject(VCLComObject).QueryInterface(IID, Obj)
@@ -14812,7 +14812,7 @@ begin
     Result := E_NOINTERFACE;
 end;
 
-function TComponent._AddRef: Longint;stdcall;
+function TComponent._AddRef: Longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if Assigned(VCLComObject) then
     Result := IVCLComObject(VCLComObject)._AddRef
@@ -14820,7 +14820,7 @@ begin
     Result := -1;
 end;
 
-function TComponent._Release: Longint;stdcall;
+function TComponent._Release: Longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if Assigned(VCLComObject) then
     Result := IVCLComObject(VCLComObject)._Release
@@ -22468,6 +22468,7 @@ begin
     RaiseLastOSError;
 end;
 
+{$ifdef MSWINDOWS}
 function AllocateHWnd(Method: TWndMethod): HWND;
 const
   WindowClassName = WideString('MoonCompiler.Classes.HiddenWindow');
@@ -22514,6 +22515,18 @@ begin
     RaiseLastOSError;
   FreeObjectInstance(Instance);
 end;
+{$else}
+{ windows and their messages are Windows' }
+function AllocateHWnd(Method: TWndMethod): HWND;
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['AllocateHWnd']);
+end;
+
+procedure DeallocateHWnd(Wnd: HWND);
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['DeallocateHWnd']);
+end;
+{$endif}
 
 
 initialization

@@ -636,7 +636,7 @@ implementation
 
 uses
   {$IFDEF USE_WINDOWS_UNIT} Winapi.Windows, {$ENDIF} { the platform's (Win32.*), not FPC's windows }
-  sysconst,
+  SysConst,
   System.Internal.FloatText;
 
 const

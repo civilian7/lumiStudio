@@ -28,7 +28,7 @@ Uses
   {$endif XMLREG}
     Classes,
     SysUtils,
-    inifiles;
+    IniFiles;
 
 {
     This file is part of the Free Pascal run time library.

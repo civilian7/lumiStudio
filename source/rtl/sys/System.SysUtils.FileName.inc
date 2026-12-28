@@ -137,7 +137,10 @@ var
   TempFile, TempResult: UnicodeString;
 {$endif}
 begin
-{$if not defined(SYSUTILSUNICODE)}
+{$if not defined(MSWINDOWS)}
+  { short names are Windows' own: elsewhere the name as it is }
+  Result:=FileName;
+{$elseif not defined(SYSUTILSUNICODE)}
   TempFile:=FileName;
   SetLength(TempResult,Max_Path);
   SetLength(TempResult,GetShortPathNameW(PWideChar(TempFile), PWideChar(TempResult),Length(TempResult)));

@@ -25,10 +25,10 @@ unit System.SyncObjs;
 interface
 
 uses
-  system.timespan,
+  System.TimeSpan,
   DateUtils,
   Classes, // TThread
-  sysutils, Types;
+  SysUtils, Types;
 
 type
   PSecurityAttributes = Pointer;
@@ -349,7 +349,8 @@ Type
 
 implementation
 
-uses System.Internal.WinRtl; { the platform: winrtl, not FPC's windows unit }
+uses System.Internal.WinRtl, { the platform: winrtl, not FPCs windows unit }
+  SysConst;
 
 
 Resourcestring
@@ -838,6 +839,7 @@ begin
 end;
 
 class function THandleObject.WaitForMultiple(const HandleObjs: THandleObjectArray; Timeout: Cardinal; AAll: Boolean; out SignaledObj: THandleObject; UseCOMWait: Boolean = False; Len: Integer = 0): TWaitResult;
+{$ifdef MSWINDOWS}
 const COWAIT_DEFAULT = 0;
       COWAIT_WAITALL = 1;
       RPC_S_CALLPENDING = HRESULT($80010115);
@@ -906,6 +908,13 @@ begin
       Result := wrError;
   end;
 end;
+{$else}
+{ waiting on several handles at once is Windows' own }
+begin
+  SignaledObj:=nil;
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['THandleObject.WaitForMultiple']);
+end;
+{$endif}
 
 destructor THandleObject.Destroy;
 begin
@@ -922,6 +931,10 @@ begin
   if Name<>'' then
     FHandle:=TEventHandle(CreateEventW(EventAttributes,AManualReset,InitialState,PWideChar(Name)))
   else
+  {$ELSEIF NOT DEFINED(MSWINDOWS)}
+  { a name other processes open the event by: without it the event would be this process's own, silently }
+  if Name<>'' then
+    raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TEventObject with a name']);
   {$ENDIF}
     FHandle := BasicEventCreate(EventAttributes, AManualReset, InitialState, Name);
   if (FHandle=Nil) then

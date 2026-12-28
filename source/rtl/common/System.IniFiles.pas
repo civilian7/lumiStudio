@@ -53,7 +53,7 @@ unit System.IniFiles;
 
 interface
 
-uses classes, sysutils, contnrs;
+uses Classes, SysUtils, Contnrs;
 
 type
 

@@ -1359,7 +1359,7 @@ begin
   if not RenameFile(PartPath, ADestPath) then
   begin
     raise EHttpRequest.CreateFmt('Download: cannot move %s to %s (%s)',
-      [PartPath, ADestPath, SysErrorMessage(GetLastError)]);
+      [PartPath, ADestPath, SysErrorMessage(GetLastOSError)]);
   end;
 end;
 

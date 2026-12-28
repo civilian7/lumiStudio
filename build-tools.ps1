@@ -20,7 +20,8 @@ New-Item -ItemType Directory -Force -Path $Out, (Join-Path $Root 'bin') | Out-Nu
 
 # The tools run on the platform's RTL, not the toolchain's: before there is a lumi to build it (lumi lib), the
 # RTL is built here from the same inputs - System and the native objects from the toolchain (the compiler's
-# contract), the units of source\rtl\units.txt, the Win32.* bindings and Winapi.* - with source\rtl\rtl.cfg,
+# contract), the units of source\rtl\units.txt and units-windows.txt, the Win32.* bindings and Winapi.* -
+# with source\rtl\rtl.cfg,
 # into out\tools\rtl. lumi lib builds the same into lib\win64.
 $Base = Join-Path $Out 'base'
 $Rtl = Join-Path $Out 'rtl'
@@ -35,7 +36,7 @@ foreach ($unit in 'system', 'objpas', 'sysinit', 'sysdelay', 'fpintres') {
 Copy-Item (Join-Path $Units 'rtl\moonzlib_*.o'), (Join-Path $Units 'libpcre\libmoonpcre*.a') $Base -Force
 $names = @()
 $src = Join-Path $Root 'source\rtl'
-foreach ($line in Get-Content (Join-Path $src 'units.txt')) {
+foreach ($line in Get-Content (Join-Path $src 'units.txt'), (Join-Path $src 'units-windows.txt')) {
   if ($line.Trim() -eq '' -or $line.StartsWith('#')) { continue }
   $names += $line.Trim()
 }

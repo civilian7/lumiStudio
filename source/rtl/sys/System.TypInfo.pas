@@ -1353,7 +1353,7 @@ function DerefTypeInfoPtr(Info: PPTypeInfo): PTypeInfo; inline;
 
 Implementation
 
-uses rtlconsts;
+uses RTLConsts;
 
 type
   PMethod = ^TMethod;

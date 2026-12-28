@@ -43,7 +43,7 @@ uses
   Classes,
   SysUtils,
   Math,
-  typinfo;
+  TypInfo;
 
 Const
   { with the Delphi extended RTTI enabled the context serves public
@@ -942,9 +942,9 @@ type
 {$IFDEF USE_THUNK_CLASS}
     Procedure HandleThunkQueryInterface(iid : tguid;out Result : longint;out aIntf); virtual;
 {$ENDIF}
-    function QueryInterface(constref aIID: TGuid; out aObj): LongInt;stdcall; reintroduce; virtual;
-    function _AddRef : longint;stdcall; reintroduce; virtual;
-    function _Release : longint;stdcall; reintroduce; virtual;
+    function QueryInterface(constref aIID: TGuid; out aObj): LongInt;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF}; reintroduce; virtual;
+    function _AddRef : longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF}; reintroduce; virtual;
+    function _Release : longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF}; reintroduce; virtual;
 
     procedure HandleUserCallback(aUserData: Pointer; const aArgs: TValueArray; out aResult: TValue);
   public
@@ -1099,7 +1099,7 @@ uses
 {$ifdef USE_WINDOWS_UNIT}
   System.Internal.WinRtl,
 {$endif}
-  sysconst,
+  SysConst,
   System.Internal.Fgl;
 
 
@@ -8579,7 +8579,7 @@ begin
   inherited Destroy;
 end;
 
-function TVirtualInterface.QueryInterface(constref aIID: TGuid; out aObj): LongInt;stdcall;
+function TVirtualInterface.QueryInterface(constref aIID: TGuid; out aObj): LongInt;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
 {$IFDEF USE_THUNK_CLASS}
    Result:=ITHUNK.QueryInterface(aIID,aObj);
@@ -8596,12 +8596,12 @@ begin
 {$ENDIF}
 end;
 
-function TVirtualInterface._AddRef : longint;stdcall;
+function TVirtualInterface._AddRef : longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   Result:=Inherited _AddRef;
 end;
 
-function TVirtualInterface._Release : longint;stdcall;
+function TVirtualInterface._Release : longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   Result:=Inherited _Release;
 end;

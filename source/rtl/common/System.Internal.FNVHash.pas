@@ -19,7 +19,7 @@ unit System.Internal.FNVHash;
 interface
 
 uses
-  sysutils, types;
+  SysUtils, Types;
 
 Const
   // FNV 32-bit hash, see http://www.isthe.com/chongo/src/fnv/hash_32.c

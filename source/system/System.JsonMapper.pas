@@ -237,7 +237,7 @@ begin
     else if AValue.IsCurrency then
       AArr.AddCurrency(AValue.AsCurrency)
     else
-      AArr.Add(AValue.AsExtended);
+      AArr.Add(Double(AValue.AsExtended));
   tkEnumeration:
     if (AValue.TypeInfo^.Kind = tkBool) then
       AArr.Add(AValue.AsOrdinal <> 0)

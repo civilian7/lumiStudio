@@ -598,12 +598,17 @@ begin
   FDirectorySeparatorChar   := System.DirectorySeparator;
   FPathSeparator            := System.PathSeparator;
 
+{$ifdef MSWINDOWS}
   if Length(DriveSeparator)>0 then
   begin
     FVolumeSeparatorChar     := DriveSeparator
   end
   else
     FVolumeSeparatorChar    :=#0;
+{$else}
+  { no volumes: DriveSeparator is an empty string here }
+  FVolumeSeparatorChar := #0;
+{$endif}
 end;
 
 class function TPath.IsValidPathChar(const AChar: Char): Boolean;
