@@ -396,20 +396,8 @@ begin
     Exit;
   end;
 
-  try
-    var LValue := TJsonBaseObject.Parse(Result);
-    try
-      Result := LValue.ToJSON(ApiJsonConfig, False);
-    finally
-      LValue.Free;
-    end;
-  except
-    // 주의: 깨진 JSON 은 그대로 보여 준다 — 서버가 무엇을 보냈는지가 곧 진단 정보다.
-    on E: EJsonException do
-    begin
-      Result := BodyText;
-    end;
-  end;
+  { what the server sent, only its spaces changed: broken JSON is what it said, and stays }
+  Result := ApiIndentJson(Result);
 end;
 
 function TApiResponse.TryProblem(out ATitle, ADetail: string): Boolean;

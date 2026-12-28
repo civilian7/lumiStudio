@@ -240,22 +240,12 @@ end;
 
 procedure SplitUrl(const AItem: TApiItem; const AUrl: string);
 begin
-  var LQuestion := Pos('?', AUrl);
-  AItem.Url := if LQuestion = 0 then AUrl else Copy(AUrl, 1, LQuestion - 1);
-  if (LQuestion = 0) or (Length(AItem.Query) > 0) then
+  var LQuery: TApiKeyValues;
+  AItem.Url := ApiSplitUrl(AUrl, LQuery);
+  { the list beside the address says more: what is off, what it is for }
+  if Length(AItem.Query) = 0 then
   begin
-    Exit;
-  end;
-
-  for var LPart in Copy(AUrl, LQuestion + 1, MaxInt).Split(['&']) do
-  begin
-    if LPart <> '' then
-    begin
-      var LEqual := Pos('=', LPart);
-      var LName := if LEqual = 0 then LPart else Copy(LPart, 1, LEqual - 1);
-      var LValue := if LEqual = 0 then '' else Copy(LPart, LEqual + 1, MaxInt);
-      AItem.Query := AItem.Query + [TApiKeyValue.Create(TNetEncoding.URL.Decode(LName), TNetEncoding.URL.Decode(LValue))];
-    end;
+    AItem.Query := LQuery;
   end;
 end;
 
@@ -605,24 +595,6 @@ begin
   Result := ExampleOf(ARoot, Child(AMedia, 'schema'), 0);
 end;
 
-function Indented(const AJson: string): string;
-begin
-  Result := AJson;
-  try
-    var LValue := TJsonBaseObject.Parse(AJson);
-    try
-      Result := TrimRight(LValue.ToJSON(ApiJsonConfig, False));
-    finally
-      LValue.Free;
-    end;
-  except
-    on E: EJsonException do
-    begin
-      Result := AJson;
-    end;
-  end;
-end;
-
 procedure ReadOpenApiBody(const ARoot, AOperation: TJsonObject; const AItem: TApiItem);
 begin
   var LContent := Child(Resolve(ARoot, Child(AOperation, 'requestBody')), 'content');
@@ -650,7 +622,7 @@ begin
   if LowerCase(LType).Contains('json') then
   begin
     AItem.Body.Kind := abkJson;
-    AItem.Body.Text := Indented(BodyExample(ARoot, LMedia));
+    AItem.Body.Text := ApiIndentJson(BodyExample(ARoot, LMedia));
     if not SameText(LType, 'application/json') then
     begin
       AItem.Headers := AItem.Headers + [TApiKeyValue.Create('Content-Type', LType)];

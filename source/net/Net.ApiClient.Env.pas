@@ -52,6 +52,9 @@ type
     procedure LoadFromFolder(const AFolder: string);
     /// <summary>바뀐 파일만 쓴다.</summary>
     procedure SaveToFolder(const AFolder: string);
+    /// <summary>다른 폴더에 저장하기 전에 부른다. 그 폴더에 이미 있던 환경과 다른 컬렉션의 비밀 값을 합치고(같은 이름은
+    ///   이쪽 값), 여기 있던 컬렉션들의 비밀 값은 옮기지 않는다. 다음 <c>SaveToFolder</c> 가 모두 쓴다.</summary>
+    procedure MoveToFolder(const AFolder: string);
     /// <summary>읽은 뒤 바뀌었는가.</summary>
     function Changed: Boolean;
     /// <summary>같은 내용의 새 묶음(보내는 스레드에 넘긴다).</summary>
@@ -769,6 +772,43 @@ begin
   begin
     ApiWriteText(TPath.Combine(AFolder, API_ENV_FILE), TextOf(False));
     FSharedChanged := False;
+  end;
+end;
+
+procedure TApiEnvironments.MoveToFolder(const AFolder: string);
+begin
+  for var I := FItems.Count - 1 downto 0 do
+  begin
+    if FItems[I].Name.StartsWith(COLLECTION_MARK) then
+    begin
+      FItems.Delete(I);
+    end;
+  end;
+
+  FSharedChanged := FItems.Count > 0;
+  FHiddenChanged := FItems.Count > 0;
+  var LThere := autofree TApiEnvironments.Create;
+  LThere.LoadFromFolder(AFolder);
+  for var LOther in LThere.FItems do
+  begin
+    var LItem := Need(LOther.Name);
+    { a secret is in both lists: ours are the ones from before either was added to }
+    var LOurs := LItem.Shared + LItem.Hidden;
+    for var LPair in LOther.Shared do
+    begin
+      if IndexOfPair(LOurs, LPair.Name) < 0 then
+      begin
+        LItem.Shared := LItem.Shared + [LPair];
+      end;
+    end;
+
+    for var LPair in LOther.Hidden do
+    begin
+      if IndexOfPair(LOurs, LPair.Name) < 0 then
+      begin
+        LItem.Hidden := LItem.Hidden + [LPair];
+      end;
+    end;
   end;
 end;
 

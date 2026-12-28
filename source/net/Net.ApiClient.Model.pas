@@ -263,6 +263,13 @@ function ApiPairsFromText(const AText: string; const ASeparator: string): TApiKe
 /// <summary>값이 비밀을 직접 담았는가 — 비었거나 <c>{{변수}}</c>·<c>env:</c> 참조면 아니다.</summary>
 function ApiIsLiteral(const AValue: string): Boolean;
 
+/// <summary>주소에서 <c>?</c> 뒤의 쿼리를 떼어 낸다. 떼어 낸 이름과 값은 인코딩을 푼 것이다.</summary>
+function ApiSplitUrl(const AUrl: string; out AQuery: TApiKeyValues): string;
+
+/// <summary>JSON 글을 들여쓴다. 빈칸만 바꾼다: 수의 자릿수, 키 순서, <c>{{변수}}</c> 는 적힌 그대로다. 짝이 맞지 않으면
+///   그대로 돌려준다.</summary>
+function ApiIndentJson(const AText: string): string;
+
 /// <summary>인증을 싣는 헤더인가(Authorization, Cookie, X-API-Key …).</summary>
 function ApiIsSecretHeader(const AName: string): Boolean;
 
@@ -280,6 +287,7 @@ const
 implementation
 
 uses
+  System.NetEncoding,
   System.Lang,
   System.Classes,
   System.IOUtils;
@@ -374,6 +382,148 @@ begin
 
   var LOpen := Pos('{{', LValue);
   Result := (LOpen = 0) or (Pos('}}', LValue, LOpen + 2) = 0);
+end;
+
+function ApiSplitUrl(const AUrl: string; out AQuery: TApiKeyValues): string;
+begin
+  AQuery := nil;
+  var LQuestion := Pos('?', AUrl);
+  if LQuestion = 0 then
+  begin
+    Exit(AUrl);
+  end;
+
+  Result := Copy(AUrl, 1, LQuestion - 1);
+  for var LPart in Copy(AUrl, LQuestion + 1, MaxInt).Split(['&']) do
+  begin
+    if LPart <> '' then
+    begin
+      var LEqual := Pos('=', LPart);
+      var LName := if LEqual = 0 then LPart else Copy(LPart, 1, LEqual - 1);
+      var LValue := if LEqual = 0 then '' else Copy(LPart, LEqual + 1, MaxInt);
+      AQuery := AQuery + [TApiKeyValue.Create(TNetEncoding.URL.Decode(LName), TNetEncoding.URL.Decode(LValue))];
+    end;
+  end;
+end;
+
+function ApiIndentJson(const AText: string): string;
+const
+  { deeper than any real document; what is deeper is left as it came }
+  MAX_LEVEL = 200;
+var
+  LOut: TStringBuilder;
+  LLevel: Integer;
+
+  procedure NewLine;
+  begin
+    LOut.Append(#10).Append(' ', LLevel * 2);
+  end;
+
+begin
+  Result := AText;
+  LLevel := 0;
+  LOut := TStringBuilder.Create(Length(AText) * 2);
+  try
+    var I := 1;
+    while I <= Length(AText) do
+    begin
+      var LChar := AText[I];
+      if LChar <= ' ' then
+      begin
+        Inc(I);
+        Continue;
+      end;
+
+      { a text, and a variable outside one, as they are }
+      if (LChar = '"') or ((LChar = '{') and (I < Length(AText)) and (AText[I + 1] = '{')) then
+      begin
+        var LStart := I;
+        if LChar = '{' then
+        begin
+          I := Pos('}}', AText, I + 2) + 1;
+          if I = 1 then
+          begin
+            Exit;
+          end;
+        end
+        else
+        begin
+          Inc(I);
+          while (I <= Length(AText)) and (AText[I] <> '"') do
+          begin
+            I := I + (if AText[I] = '\' then 2 else 1);
+          end;
+
+          if I > Length(AText) then
+          begin
+            Exit;
+          end;
+        end;
+
+        LOut.Append(Copy(AText, LStart, I - LStart + 1));
+        Inc(I);
+        Continue;
+      end;
+
+      if CharInSet(LChar, ['{', '[']) then
+      begin
+        var LNext := I + 1;
+        while (LNext <= Length(AText)) and (AText[LNext] <= ' ') do
+        begin
+          Inc(LNext);
+        end;
+
+        if (LNext <= Length(AText)) and CharInSet(AText[LNext], ['}', ']']) then
+        begin
+          LOut.Append(LChar).Append(AText[LNext]);
+          I := LNext + 1;
+          Continue;
+        end;
+
+        Inc(LLevel);
+        if LLevel > MAX_LEVEL then
+        begin
+          Exit;
+        end;
+
+        LOut.Append(LChar);
+        NewLine;
+      end
+      else if CharInSet(LChar, ['}', ']']) then
+      begin
+        Dec(LLevel);
+        if LLevel < 0 then
+        begin
+          Exit;
+        end;
+
+        NewLine;
+        LOut.Append(LChar);
+      end
+      else if LChar = ',' then
+      begin
+        LOut.Append(LChar);
+        NewLine;
+      end
+      else if LChar = ':' then
+      begin
+        LOut.Append(': ');
+      end
+      else
+      begin
+        LOut.Append(LChar);
+      end;
+
+      Inc(I);
+    end;
+
+    if LLevel = 0 then
+    begin
+      Result := LOut.ToString;
+    end;
+  finally
+    LOut.Free;
+  end;
 end;
 
 function ApiIsSecretHeader(const AName: string): Boolean;

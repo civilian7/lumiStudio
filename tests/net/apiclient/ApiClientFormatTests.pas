@@ -21,6 +21,8 @@ type
     procedure Environments_SecretWithoutValueIsMissing;
     procedure Mask_AllWritings;
     procedure Items_MoveAndDuplicate;
+    procedure Json_Indented;
+    procedure Environments_MovedToAnotherFolder;
     procedure JsonPath_Values;
     procedure Checks_Compare;
     procedure Captures_IntoTheSession;
@@ -251,6 +253,44 @@ begin
   Chk.AreEqual(2, LColl.Items.Count);
   Chk.AreEqual(2, Integer(Length(LColl.AllRequests)));
   Chk.AreEqual('f/g/r', LCopy.Requests[0].Path);
+end;
+
+procedure TApiClientFormatTests.Environments_MovedToAnotherFolder;
+begin
+  var LDir := NewFolder;
+  try
+    TFile.WriteAllText(TPath.Combine(LDir, API_ENV_FILE), '{"dev":{"base":"theirs","user":"u","pw":"env:"},"qa":{"x":"1"}}');
+    TFile.WriteAllText(TPath.Combine(LDir, API_ENV_PRIVATE_FILE), '{"dev":{"pw":"their-pw"},"*b.lumiapi":{"k":"v"}}');
+    var LEnvs := autofree TApiEnvironments.Create;
+    LEnvs.SetShared('dev', 'base', 'ours');
+    LEnvs.SetPrivate('*old.lumiapi', 'k', 'left-behind');
+    LEnvs.MoveToFolder(LDir);
+    LEnvs.SaveToFolder(LDir);
+
+    var LBack := autofree TApiEnvironments.Create;
+    LBack.LoadFromFolder(LDir);
+    var LValue: string;
+    Chk.IsTrue(LBack.TryGet('dev', 'base', LValue));
+    Chk.AreEqual('ours', LValue);
+    Chk.IsTrue(LBack.TryGet('dev', 'pw', LValue));
+    Chk.AreEqual('their-pw', LValue);
+    Chk.IsTrue(LBack.Has('qa'), 'what was there stays');
+    var LPrivate := TFile.ReadAllText(TPath.Combine(LDir, API_ENV_PRIVATE_FILE));
+    Chk.IsTrue(LPrivate.Contains('*b.lumiapi'), 'so do the secrets of the collection beside');
+    Chk.IsFalse(LPrivate.Contains('left-behind'), 'those of the old folder do not come along');
+  finally
+    TDirectory.Delete(LDir, True);
+  end;
+end;
+
+procedure TApiClientFormatTests.Json_Indented;
+begin
+  Chk.AreEqual('{'#10'  "a": 1.10,'#10'  "b": ['#10'    {{x}},'#10'    "c:,\"{"'#10'  ],'#10'  "e": {}'#10'}',
+    ApiIndentJson('{"a":1.10,"b":[{{x}},"c:,\"{"],"e":{ }}'), 'only the spaces change');
+  for var LText in ['{"a":', 'plain', '"open', '}{'] do
+  begin
+    Chk.AreEqual(LText, ApiIndentJson(LText));
+  end;
 end;
 
 procedure TApiClientFormatTests.JsonPath_Values;

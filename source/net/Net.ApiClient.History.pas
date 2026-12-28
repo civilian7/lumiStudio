@@ -51,7 +51,7 @@ type
     /// <summary>기록을 비운다.</summary>
     procedure Clear;
     /// <summary>기록 파일 위치.</summary>
-    property FileName: string read FFileName;
+    property FileName: string read FFileName write FFileName;
     /// <summary>이 수를 넘으면 오래된 것부터 버린다(덧붙일 때 가끔 정리). 기본 2000.</summary>
     property MaxEntries: Integer read FMaxEntries write FMaxEntries;
   end;
