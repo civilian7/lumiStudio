@@ -83,9 +83,9 @@ Some COM interfaces now have Delphi's parameters. Code that implements or calls 
 
 With a class named, as in `lumi form schema TButton`, the class and each property come with a `description`, so an AI need not guess from the name and the kind. The words are the comments in the library's sources.
 
-### A text hint can stay while the box has the focus
+### A text hint stays until something is typed
 
-With `TextHintWhenFocused` on, `TEdit` and its kin show the hint (`Placeholder`) as long as the box is empty, focused or not: for a search box that has the focus as the window opens. By default it goes with the focus, as before.
+The hint (`Placeholder`) of `TEdit`, `TComboBox` and their kin went as soon as the box got the focus. It now goes when typing begins. Delphi's `TextHint` goes with the focus.
 
 ### Lists in the settings are saved
 

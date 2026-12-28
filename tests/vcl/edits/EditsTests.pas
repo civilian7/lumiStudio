@@ -47,7 +47,7 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
-    procedure TextHintWhenFocused_ShowsWhileEmpty;
+    procedure TextHint_StaysUntilTyping;
     procedure Edit_AnswersAsWin32;
     procedure Memo_AnswersAsWin32;
     procedure Memo_WrappedRowsAreLines;
@@ -584,14 +584,13 @@ begin
   end;
 end;
 
-procedure TEditsTests.TextHintWhenFocused_ShowsWhileEmpty;
+procedure TEditsTests.TextHint_StaysUntilTyping;
 begin
   var Search := TEdit.Create(FHost);
   Search.Parent := FHost;
   Search.SetBounds(10, 250, 200, 26);
   Search.SearchIcon := True;
   Search.TextHint := 'WWWWWWWWWW';
-  Chk.IsFalse(Search.TextHintWhenFocused, 'the default is Delphi''s');
   FHost.Show;
   Search.SetFocus;
   Application.ProcessMessages;
@@ -613,8 +612,6 @@ begin
             Inc(Result);
     end;
   try
-    Chk.AreEqual(0, Drawn(), 'focused: no hint');
-    Search.TextHintWhenFocused := True;
     Chk.IsTrue(Drawn() > 50, 'focused and empty: the hint');
     Search.Text := 'i';
     Chk.AreEqual(0, Drawn(), 'a text: no hint');

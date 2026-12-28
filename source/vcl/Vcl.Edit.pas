@@ -169,7 +169,6 @@ type
       돌아오면서 다시 열린다 — 끝없이 열린다. }
     FKeyboardShowing: Boolean;
     FPlaceholder: string;
-    FTextHintWhenFocused: Boolean;
     { 생성자 사슬이 끝난 뒤의 안내문(AfterConstruction) — 이 값이면 .dfm 에 쓰지 않는다. }
     FDefaultPlaceholder: string;
     FRestoring: Boolean;
@@ -354,7 +353,6 @@ type
     procedure SetReadOnly(AValue: Boolean);
     procedure SetSelText(const AValue: string);
     procedure SetPlaceholder(const AValue: string);
-    procedure SetTextHintWhenFocused(AValue: Boolean);
     procedure SetSelStart(AValue: Integer);
     procedure SetSelLength(AValue: Integer);
     procedure SetLangKey(const AValue: string);
@@ -796,13 +794,8 @@ type
     /// </summary>
     /// <remarks>가려도 <see cref="Text"/> 는 원문을 그대로 돌려줍니다.</remarks>
     property PasswordChar: Char read FPasswordChar write SetPasswordChar default #0;
-    /// <summary>비어 있을 때 흐린 글씨로 보여 줄 안내문.</summary>
+    /// <summary>비어 있을 때 흐린 글씨로 보여 줄 안내문. 포커스가 있어도 글을 치기 전까지 보입니다.</summary>
     property Placeholder: string read FPlaceholder write SetPlaceholder stored IsPlaceholderStored;
-    /// <summary>
-    ///   True 면 칸이 비어 있는 동안 포커스가 있어도 안내문(<see cref="Placeholder"/>)을 보여 줍니다. 창이 열릴 때
-    ///   포커스를 받는 검색 칸에 켭니다. 기본 False — 델파이처럼 포커스를 받으면 사라집니다.
-    /// </summary>
-    property TextHintWhenFocused: Boolean read FTextHintWhenFocused write SetTextHintWhenFocused default False;
     /// <summary>
     ///   검증 실패 사유. 비어 있지 않으면 이 칸이 <b>오류 상태</b>가 되어 테두리가 오류색으로
     ///   바뀌고, 마우스를 올리면 이 문구가 힌트로 뜹니다.
@@ -3144,7 +3137,8 @@ begin
   var LCR := GetEditContentRect;
   D2D.PushClip(Rect(LCR.Left - 1, 0, LCR.Right + 1, Height));
 
-  var LShowsHint := (LDisp = '') and (FPlaceholder <> '') and ((not Focused) or FTextHintWhenFocused);
+  { 포커스가 있어도 글을 치기 전까지는 보인다. 델파이는 포커스를 받으면 지워, 무엇을 넣는 칸인지 알 수 없게 된다 }
+  var LShowsHint := (LDisp = '') and (FPlaceholder <> '');
   if LShowsHint then
   begin
     { placeholder 색 — 부분(part) 스타일. 미설정이면 기존과 동일한 토큰으로 폴백. }
@@ -3710,15 +3704,6 @@ begin
   if FPlaceholder <> AValue then
   begin
     FPlaceholder := AValue;
-    Invalidate;
-  end;
-end;
-
-procedure TCustomEdit.SetTextHintWhenFocused(AValue: Boolean);
-begin
-  if FTextHintWhenFocused <> AValue then
-  begin
-    FTextHintWhenFocused := AValue;
     Invalidate;
   end;
 end;
