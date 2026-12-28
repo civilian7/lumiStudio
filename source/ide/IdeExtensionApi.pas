@@ -188,13 +188,23 @@ begin
   var Shell := Self.Shell;
 
   { Tools > Options > IDE Environment's file types: Explorer opens them in this lumiStudio or not }
+  var StateName := function(const ASpec: TFileAssocSpec): string
+    begin
+      case TFileAssoc.State(ASpec) of
+        fasThisExe: Result := 'this';
+        fasOverridden: Result := 'overridden';
+      else
+        Result := 'none';
+      end;
+    end;
   RegisterCommand('options.fileAssociations', function: string begin Result := 'Explorer''s file types'; end,
     procedure(ACall: TCommandCall)
     begin
       var Associations := TJsonArray.Create;
       for var Spec in FileAssociations do
         Associations.Add(JsonObjectOf(['extension', Spec.Extension, 'typeName', Spec.TypeName, 'progId', Spec.ProgId,
-          'registered', TFileAssoc.IsRegistered(Spec)]));
+          'registered', TFileAssoc.IsRegistered(Spec), 'state', StateName(Spec),
+          'opensWith', TFileAssoc.CurrentExe(Spec.Extension)]));
       ACall.ResultDoc := JsonObjectOf(['associations', Associations]);
     end, 'tools', '', '', '', Shell);
   RegisterCommand('options.setFileAssociation', function: string begin Result := 'Set an Explorer file type'; end,
@@ -208,7 +218,8 @@ begin
         begin
           if not TFileAssoc.Apply(Spec, SameText(ACall.ArgText('open'), 'true') or (ACall.ArgText('open') = '1')) then
             raise Exception.Create('the registry was not changed for ' + Spec.Extension);
-          ACall.ResultDoc := JsonObjectOf(['extension', Spec.Extension, 'registered', TFileAssoc.IsRegistered(Spec)]);
+          ACall.ResultDoc := JsonObjectOf(['extension', Spec.Extension, 'registered', TFileAssoc.IsRegistered(Spec),
+            'state', StateName(Spec), 'opensWith', TFileAssoc.CurrentExe(Spec.Extension)]);
           Exit;
         end;
       raise Exception.Create('no file type ' + Extension + ': one of options.fileAssociations');

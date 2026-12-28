@@ -79,6 +79,12 @@ Some COM interfaces now have Delphi's parameters. Code that implements or calls 
 
 "Create a desktop shortcut" is now selected from the start. Clear it if you do not want one. An update from 0.4.0 keeps the choice you made then.
 
+### The installer asks about file associations
+
+The installer has two choices: open lumiStudio files (`.lumiproj`, `.lumigroup`, `.fpr`, `.fpk`, `.form`) with lumiStudio, and open Pascal units (`.pas`) with it. The second is off at first when another app already has `.pas`. An update from inside the IDE does not change file associations.
+
+File Association in Tools > Options now looks at the app Windows really uses. If a type is on but does not open with lumiStudio, a line under the list says so and how to change it. In code, `TFileAssoc.State` tells the same, and `TFileAssoc.IsRegistered` is `True` only when the type really opens with this program.
+
 ### Pasting several rows into a data grid
 
 Several rows copied from Excel can be pasted over the existing rows of a `TDBGrid` or `TDBBandGrid`. You first see how many rows will be saved and which cells cannot take their value. If you answer Yes, the rows are saved in one transaction, and if one fails, all are taken back. Data that cannot be taken back, such as a REST dataset, does not take several rows, and the message says why.
