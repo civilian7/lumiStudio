@@ -49,6 +49,10 @@ The 0.4.0 installer did not include the update launcher's units (`Launcher.*`), 
 
 In an application with the update launcher, **Update** first looks for other running windows of the same program. If there are any, it asks the user to close them and offers **Check again** and **Cancel**. Before, the user was told only after the whole download that the update could not be applied. For an update window of your own there is `OthersRunning` in `Launcher.Client`.
 
+### A grid edit opened as the window appears no longer ends by itself
+
+When `EditorMode` was turned on before the grid was first painted, in `OnShow` for instance, the first painting ended the edit, and the cell could be left with only the beginning of what was typed. Renaming an item of a `TListView` had the same fault. Both are fixed.
+
 ### The installer adds a desktop shortcut
 
 "Create a desktop shortcut" is now selected from the start. Clear it if you do not want one. An update from 0.4.0 keeps the choice you made then.
