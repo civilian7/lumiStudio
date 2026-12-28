@@ -4198,6 +4198,14 @@ function GetFileVersion(const AFileName: UnicodeString): Cardinal;
 type
   TModuleUnloadProc = procedure(Module: HMODULE);
 
+{ Something to know of a program that is ending, when its windows and most of its units are gone: to ExitNoteProc
+  (System.Log's file, when the program links it), the error output of a console program and a debugger }
+procedure WriteExitNote(const Text: string);
+var
+  ExitNoteProc: procedure(const Text: string) = nil;
+  { The last thing this unit does as the program ends, after the units that use it }
+  ExitLastProc: procedure = nil;
+
 procedure AddModuleUnloadProc(Proc: TModuleUnloadProc);
 procedure RemoveModuleUnloadProc(Proc: TModuleUnloadProc);
 procedure InitializePackage(Module: HMODULE);
@@ -4887,6 +4895,26 @@ procedure ReleaseRequired(User: HMODULE);
         for k:=High(ModuleUnloadProcs) downto 0 do
           ModuleUnloadProcs[k](gone);
       end;
+  end;
+
+
+procedure WriteExitNote(const Text: string);
+  begin
+    try
+      if Assigned(ExitNoteProc) then
+        ExitNoteProc(Text);
+    except
+      { the end of the program goes on }
+    end;
+    try
+      if IsConsole then
+        begin
+          WriteLn(StdErr,Text);
+          Flush(StdErr);
+        end;
+    except
+    end;
+    OutputDebugStringW(PWideChar(UnicodeString(Text)));
   end;
 
 
@@ -20711,4 +20739,6 @@ Initialization
 Finalization
   FreeTerminateProcs;
   DoneExceptions;
+  if Assigned(ExitLastProc) then
+    ExitLastProc();
 end.
