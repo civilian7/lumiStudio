@@ -1297,6 +1297,22 @@ A project adds its own, and replaces one by using its `id`:
 A phrase without the program's tone is said in `ko`, the formal one. The tone chooses what is found and put in; texts already
 in a source do not change with it.
 
+## File types
+
+`TFileAssoc` (`System.FileAssoc`) opens a file type with the application, for the current user:
+
+```pascal
+var Spec := TFileAssocSpec.Make('.mydoc', 'MyCompany.Document.1', 'My document');
+TFileAssoc.Apply(Spec, True);                  { when the user turns it on }
+
+if TFileAssoc.State(Spec) = fasOverridden then { registered, but Windows does not open it here }
+  ShowMessage(TFileAssoc.CurrentExe('.mydoc'));  { the app that does; '' when Windows asks which }
+```
+
+An app the user chose in Explorer (Open with > Choose another app) goes before a registration, and only the user changes
+that. `State` and `IsRegistered` look at what Windows really uses. `Apply(Spec, False)` removes the application's own
+registration only, and gives the type back to the app it replaced.
+
 ## Links to an application
 
 `TUrlProtocol` (`System.FileAssoc`) registers a scheme of the application's own for the current user, and reads the link

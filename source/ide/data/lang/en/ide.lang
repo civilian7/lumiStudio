@@ -284,6 +284,7 @@ IdeStrings.SOptionsSelectAll=Select &All
 IdeStrings.SOptionsDeselectAll=Dese&lect All
 IdeStrings.SAssocColumnName=Name
 IdeStrings.SAssocColumnDescription=Description
+IdeStrings.SAssocOverridden=Windows does not open %s files with lumiStudio. To change this, right-click a file in Explorer and choose Open with > Choose another app.
 IdeStrings.SOptionsSectionOptions=Options
 IdeStrings.SOptionsInspectorSearch=Show &filter box
 IdeStrings.SOptionsInspectorBold=B&old non default values

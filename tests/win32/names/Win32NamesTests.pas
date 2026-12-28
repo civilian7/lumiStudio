@@ -4,8 +4,18 @@ interface
 
 {$REGION 'uses'}
 uses
+  Winapi.CommonTypes,
+  Winapi.Security.Credentials,
+  Winapi.UI.Notifications,
+  Winapi.WinRT,
   System.SysUtils,
+  System.Variants,
   Winapi.Windows,
+  Winapi.ActiveX,
+  Winapi.MMSystem,
+  Winapi.WinSpool,
+  Winapi.WinSvc,
+  Winapi.IpTypes,
   Winapi.TlHelp32,
   Winapi.CommCtrl,
   Winapi.CommDlg,
@@ -65,6 +75,12 @@ type
     { the name without a letter is the W function's still }
     procedure PlainNamesAreWide;
     procedure Result_PartsAreDelphis;
+    procedure Enumerations_HaveWindowsSize;
+    { _OVERLAPPED, tagVARIANT and SIZE were not there: their sizes are dcc64's (2026-12-28) }
+    procedure Tags_OfTheOtherUnits;
+    procedure SmallNames;
+    { Winapi.Windows' SIZE is the same word as Size: names of one's own go first }
+    procedure Size_StaysAName;
   end;
 
   { a parameter named as its type, as the SDK's headers have it }
@@ -611,6 +627,18 @@ begin
   Chk.IsTrue(not Assigned(Pick), 'FONTENUMPROC');
 end;
 
+procedure TWin32NamesTests.Enumerations_HaveWindowsSize;
+begin
+  { Windows writes four bytes into an "out" one }
+  Chk.AreEqual(4, SizeOf(JOBOBJECTINFOCLASS));
+  Chk.AreEqual(4, SizeOf(Winapi.CommonTypes.AsyncStatus));
+  Chk.AreEqual(4, SizeOf(Winapi.Security.Credentials.UI_UserConsentVerificationResult));
+  Chk.AreEqual(4, SizeOf(Winapi.Security.Credentials.UI_UserConsentVerifierAvailability));
+  Chk.AreEqual(4, SizeOf(Winapi.UI.Notifications.NotificationSetting));
+  Chk.AreEqual(4, SizeOf(Winapi.WinRT.TrustLevel));
+  Chk.AreEqual(4, SizeOf(Winapi.WinRT.RO_INIT_TYPE));
+end;
+
 procedure TWin32NamesTests.Result_PartsAreDelphis;
 begin
   { the values of Delphi 13 }
@@ -621,6 +649,56 @@ begin
   Chk.AreEqual(7, HResultFacility(E_ACCESSDENIED));
   Chk.AreEqual(1, HResultSeverity(E_ACCESSDENIED));
   Chk.IsTrue(IsError(E_ACCESSDENIED) and not IsError(S_OK));
+end;
+
+procedure TWin32NamesTests.Tags_OfTheOtherUnits;
+begin
+  Chk.AreEqual(40, SizeOf(_RTL_CRITICAL_SECTION), '_RTL_CRITICAL_SECTION');
+  Chk.AreEqual(8, SizeOf(tagPOINT), 'tagPOINT');
+  Chk.AreEqual(8, SizeOf(_FILETIME), '_FILETIME');
+  Chk.AreEqual(24, SizeOf(_SECURITY_ATTRIBUTES), '_SECURITY_ATTRIBUTES');
+  Chk.AreEqual(32, SizeOf(_OVERLAPPED), '_OVERLAPPED');
+  Chk.AreEqual(592, SizeOf(_WIN32_FIND_DATAW), '_WIN32_FIND_DATAW');
+  Chk.AreEqual(144, SizeOf(_JOBOBJECT_EXTENDED_LIMIT_INFORMATION), '_JOBOBJECT_EXTENDED_LIMIT_INFORMATION');
+  Chk.AreEqual(24, SizeOf(tagVARIANT), 'tagVARIANT');
+  Chk.AreEqual(32, SizeOf(tagFORMATETC), 'tagFORMATETC');
+  Chk.AreEqual(112, SizeOf(_SHELLEXECUTEINFOW), '_SHELLEXECUTEINFOW');
+  Chk.AreEqual(136, SizeOf(_PRINTER_INFO_2W), '_PRINTER_INFO_2W');
+  Chk.AreEqual(28, SizeOf(_SERVICE_STATUS), '_SERVICE_STATUS');
+  Chk.AreEqual(704, SizeOf(_IP_ADAPTER_INFO), '_IP_ADAPTER_INFO');
+  { the W structures, as TProcessEntry32 }
+  Chk.AreEqual(SizeOf(TProcessEntry32W), SizeOf(tagPROCESSENTRY32), 'tagPROCESSENTRY32');
+  { the same type, not one like it }
+  var Times: _FILETIME;
+  GetSystemTimeAsFileTime(Times);
+  Chk.IsTrue(Times.dwHighDateTime <> 0, 'a time');
+end;
+
+procedure TWin32NamesTests.SmallNames;
+begin
+  var Access: ACCESS_MASK := KEY_READ;
+  Chk.IsTrue(Access = DWORD(KEY_READ), 'ACCESS_MASK');
+  var Code: FOURCC := $46464952;
+  Chk.AreEqual(4, SizeOf(Code), 'FOURCC');
+  Chk.AreEqual(3, Integer(CLSCTX_INPROC), 'CLSCTX_INPROC');
+  Chk.AreEqual($49, varObject, 'varObject');
+
+  var Text: TBStr := SysAllocString('lumi');
+  var Place: PBStr := @Text;
+  Chk.AreEqual('lumi', string(Place^), 'TBStr, PBStr');
+  Chk.AreEqual(4, Integer(SysStringLen(Text)), 'an automation string');
+  SysFreeString(Text);
+end;
+
+procedure TWin32NamesTests.Size_StaysAName;
+begin
+  var Extent: SIZE;
+  Extent.cx := 3;
+  Extent.cy := 4;
+  var Same: TSize := Extent;
+  Chk.AreEqual(4, Same.cy, 'SIZE is TSize');
+  var Size := 5;
+  Chk.AreEqual(5, Size, 'a variable');
 end;
 
 initialization

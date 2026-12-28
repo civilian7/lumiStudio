@@ -1135,6 +1135,17 @@ def shadowed_unit_checks():
     check(code == 0, 'a unit of two files: the program builds', result['diagnostics'])
 
 
+# the title of a grid's column is a text
+@side_by_side
+def column_title_checks():
+    code, result = lumi('migrate', source('column-title', {'Titles.dpr': "program Titles; uses DBGrids; var Grid: TDBGrid; begin Grid := TDBGrid.Create(nil); Grid.Columns.Add; "
+        "Grid.Columns[0].Title.Caption := 'Name'; if Grid.Columns[0].Title.Caption = 'Name' then Halt(42); end."}), f'--out={WORK / "column-title-out"}')
+    text = (WORK / 'column-title-out/Titles.fpr').read_text('utf-8-sig')
+    check('Title.Caption' not in text and "Columns[0].Title := 'Name'" in text, 'column title: the title is the text', text)
+    code, result = lumi('build', WORK / 'column-title-out')
+    check(code == 0, 'column title: the program builds', (result['diagnostics'], text))
+
+
 # an address in a message: whole
 @side_by_side
 def message_cast_checks():

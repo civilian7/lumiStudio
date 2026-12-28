@@ -197,19 +197,19 @@
       }
     },
     "options.fileAssociations": {
-      "description": "Explorer's file types lumiStudio can open (Tools > Options > IDE Environment): each extension, its type name and whether Explorer opens it in this lumiStudio",
+      "description": "Explorer's file types lumiStudio can open (Tools > Options > IDE Environment): each extension, its type name and whether Explorer opens it in this lumiStudio (state: this, overridden - registered, but another app opens it or Windows asks which - or none; opensWith: the program that opens it)",
       "result": {
         "type": "object",
         "properties": {
           "associations": {
             "type": "array",
-            "description": "{extension, typeName, progId, registered}"
+            "description": "{extension, typeName, progId, registered, state, opensWith}"
           }
         }
       }
     },
     "options.setFileAssociation": {
-      "description": "Explorer opens a file type in this lumiStudio (open true) or no longer (false): the current user's registry. Result {extension, registered}",
+      "description": "Explorer opens a file type in this lumiStudio (open true) or no longer (false): the current user's registry. An app the user chose in Explorer's Open with stays: state is then overridden. Result {extension, registered, state, opensWith}",
       "args": {
         "type": "object",
         "properties": {
@@ -234,6 +234,13 @@
           },
           "registered": {
             "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "description": "this, overridden or none"
+          },
+          "opensWith": {
+            "type": "string"
           }
         }
       }

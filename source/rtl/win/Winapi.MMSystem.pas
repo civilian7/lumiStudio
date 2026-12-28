@@ -14,6 +14,10 @@ uses
   export Win32.Media.Audio,
   export Win32.Delphi;
 
+type
+  { four characters in a DWORD (MMIOINFO.fccIOProc, mmioDescend) }
+  FOURCC = DWORD;
+
 implementation
 
 end.

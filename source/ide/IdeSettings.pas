@@ -79,8 +79,11 @@ var
   PluginOptionPages: TArray<TPluginOptionPage>;
 
 { Explorer's file types of the IDE (HKCU, each only when the user turns it on in Tools > Options > IDE Environment):
-  the project file, the project group, a program's, a package's and a unit's source, a form file }
+  the project file, the project group, a program's, a package's and a unit's source, a form file.
+  The installer's tasks register the same ones: tests\installer\filetypes.py compares tools\installer\lumi.iss with this }
 function FileAssociations: TArray<TFileAssocSpec>;
+{ which of ASpecs are registered but not opened here (another app is, or Windows asks), and how to change that ('' none) }
+function OverriddenAssociations(const ASpecs: TArray<TFileAssocSpec>): string;
 
 implementation
 
@@ -2221,7 +2224,8 @@ begin
     begin
       var Row := AssociationList.Items.Add(AssociationSpecs[Index].Extension);
       Row.SubItems.Add(AssociationSpecs[Index].TypeName);
-      AssociatedBefore := AssociatedBefore + [TFileAssoc.IsRegistered(AssociationSpecs[Index])];
+      { on, though Windows may open it with another app (said under the list) }
+      AssociatedBefore := AssociatedBefore + [TFileAssoc.State(AssociationSpecs[Index]) <> fasNone];
       Row.Checked := AssociatedBefore[Index];
     end;
     var CheckAll := procedure(AChecked: Boolean)
@@ -2238,6 +2242,10 @@ begin
     DeselectAllButton.Parent := Holder.Pages[24];
     DeselectAllButton.Caption := SRes(@SOptionsDeselectAll);
     DeselectAllButton.OnClick := ToolButtonHandler(procedure begin CheckAll(False); end);
+    var OverriddenLabel := TLabel.Create(Dialog);
+    OverriddenLabel.Parent := Holder.Pages[24];
+    OverriddenLabel.Caption := OverriddenAssociations(AssociationSpecs);
+    OverriddenLabel.Visible := OverriddenLabel.Caption <> '';
     { Delphi's Default Project directory: where File > New puts a project (empty: Documents\lumiStudio\Projects) }
     var ProjectsLabel := TLabel.Create(Dialog);
     ProjectsLabel.Parent := Holder.Pages[23];
@@ -2653,10 +2661,24 @@ begin
     Shell.Options.DebugDesktop := if DebugBox.ItemIndex > 0 then DebugBox.Items[DebugBox.ItemIndex] else '';
     { the registry touched only when the box changed, never in a test run }
     if not Vcl.Base.Forms.Application.Unattended then
+    begin
+      var TurnedOn: TArray<TFileAssocSpec> := nil;
       for var Index := 0 to High(AssociationSpecs) do
-        if (AssociationList.Items[Index].Checked <> AssociatedBefore[Index]) and
-          not TFileAssoc.Apply(AssociationSpecs[Index], AssociationList.Items[Index].Checked) then
-          Shell.Log(SRes(@SLogFileAssociationFailed));
+      begin
+        var Wanted := AssociationList.Items[Index].Checked;
+        if Wanted = AssociatedBefore[Index] then
+          Continue;
+        { still opened here after it was turned off: registered for all users, not this one's to remove }
+        if not TFileAssoc.Apply(AssociationSpecs[Index], Wanted) or
+          (not Wanted and (TFileAssoc.State(AssociationSpecs[Index]) <> fasNone)) then
+          Shell.Log(SRes(@SLogFileAssociationFailed))
+        else if Wanted then
+          TurnedOn := TurnedOn + [AssociationSpecs[Index]];
+      end;
+      var Overridden := OverriddenAssociations(TurnedOn);
+      if Overridden <> '' then
+        Vcl.Base.Dialogs.ShowMessageBox(Overridden);
+    end;
     Shell.Options.RecentCount := Round(RecentBox.Value);
     Shell.Options.RecentFileCount := Round(RecentFilesBox.Value);
     { the Reopen lists as left (a test run leaves the user's alone) }
@@ -3631,6 +3653,16 @@ begin
     SRes(@SOptionsEventLog), SRes(@SOptionsVisualizers), SRes(@SOptionsSymbolTables), SRes(@SOptionsDefaultFolders),
     SRes(@SOptionsFileAssociationPage), SRes(@SOptionsDesktopLayout), SRes(@SOptionsWelcomePage),
     SRes(@SOptionsReopenMenu), SRes(@SOutsideTitle)];
+end;
+
+function OverriddenAssociations(const ASpecs: TArray<TFileAssocSpec>): string;
+begin
+  Result := '';
+  for var Spec in ASpecs do
+    if TFileAssoc.State(Spec) = fasOverridden then
+      Result := Result + (if Result <> '' then ', ' else '') + Spec.Extension;
+  if Result <> '' then
+    Result := Format(SRes(@SAssocOverridden), [Result]);
 end;
 
 function FileAssociations: TArray<TFileAssocSpec>;

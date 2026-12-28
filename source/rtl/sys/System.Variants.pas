@@ -121,6 +121,10 @@ function VarArrayCreate(const Bounds: array of SizeInt; aVarType: TVarType): Var
 function VarArrayCreate(const Bounds: PVarArrayBoundArray; Dims : SizeInt; aVarType: TVarType): Variant;
 function VarArrayOf(const Values: array of Variant): Variant;
 
+{ Delphi's System has it: the type of a variant that holds a JSON object }
+const
+  varObject = $0049;
+
 function VarArrayAsPSafeArray(const A: Variant): PVarArray;
 
 function VarArrayDimCount(const A: Variant) : LongInt;

@@ -14,6 +14,11 @@
 ///   주의: <b>해제는 우리 것만 지운다.</b> 이전에 어떤 앱이 갖고 있었는지는 기록해 두지 않으므로
 ///   되돌려 줄 수 없다 — 우리 ProgID 를 지우면 HKLM 의 기본값(있으면)이 다시 드러난다.
 ///
+///   주의: <b>등록했다고 열리는 것은 아니다.</b> 사용자가 탐색기의 「연결 프로그램」에서 고른 앱(<c>UserChoice</c>)이
+///   <c>Software\Classes</c> 의 등록을 이긴다. 그 선택은 Windows 가 보호하는 사용자의 것이라 여기서 고치지 않는다.
+///   그 선택이 없어도 <c>FileExts\&lt;확장자&gt;\OpenWithProgids</c> 에 다른 앱이 남아 있으면 Windows 는 등록을 쓰지 않고
+///   어느 앱인지 묻는다. 지금 어떤지는 <see cref="TFileAssoc.State"/> 로 보고, 바꾸는 것은 사용자가 탐색기에서 한다.
+///
 ///   <para>주의: <b>왜 라이브러리에 있는가</b>: 이 코드에는 앱 고유의 것이 <b>하나도 없다</b> —
 ///   확장자·ProgID·표시 이름·아이콘 번호 넷만 다르고 나머지(레지스트리 자리, 우리 것일 때만
 ///   지우기, 셸 통지)는 전부 같다. 앱마다 베끼면 그중 하나가 <c>SHChangeNotify</c> 를
@@ -55,15 +60,47 @@ type
       AIconIndex: Integer = 0): TFileAssocSpec; static;
   end;
 
+  /// <summary>그 확장자가 지금 이 실행 파일로 열리나.</summary>
+  TFileAssocState = (
+    /// <summary>이 실행 파일은 등록돼 있지 않고, 이 실행 파일로 열리지도 않는다.</summary>
+    fasNone,
+    /// <summary>등록은 돼 있는데 이 실행 파일로 열리지 않는다. 다른 앱(사용자가 「연결 프로그램」에서 고른 앱 등)으로 열리거나,
+    ///   다룰 앱이 여럿이라 Windows 가 고르라고 묻는다 — 예전에 「연결 프로그램」이 남긴 <c>xxx_auto_file</c> 이 있을 때다.</summary>
+    fasOverridden,
+    /// <summary>이 실행 파일로 열린다.</summary>
+    fasThisExe
+  );
+
   /// <summary>확장자 연결을 등록·해제한다. 상태를 갖지 않는다.</summary>
   TFileAssoc = record
   strict private
     /// <summary>지금 실행 중인 파일의 전체 경로.</summary>
     class function ExePath: string; static;
+    /// <summary>Windows 가 이 확장자에 쓰는 것(<c>AssocQueryString</c>). 없으면 빈 값.</summary>
+    class function Query(const AExtension: string; AWhat: Integer): string; static;
+    /// <summary><c>Software\Classes</c> 에 이 실행 파일을 여는 우리 등록이 있나.</summary>
+    /// <param name="ASpec">볼 명세.</param>
+    /// <param name="AUserOnly">현재 사용자 것만 본다. 아니면 모든 사용자 것(설치 파일이 쓴다)도 본다.</param>
+    class function HasOurs(const ASpec: TFileAssocSpec; AUserOnly: Boolean): Boolean; static;
   public
-    /// <summary>이 확장자가 <b>지금 이 실행 파일</b>에 연결돼 있는가.</summary>
+    /// <summary>Windows 가 이 확장자를 여는 실행 파일. 사용자의 선택까지 반영한 결과다. 없으면 빈 값.</summary>
+    /// <param name="AExtension">점을 포함한 확장자.</param>
+    class function CurrentExe(const AExtension: string): string; static;
+    /// <summary>Windows 가 이 확장자에 쓰는 ProgID. 없으면 빈 값.</summary>
+    /// <param name="AExtension">점을 포함한 확장자.</param>
+    class function CurrentProgId(const AExtension: string): string; static;
+    /// <summary>본 것들로 상태를 정한다.</summary>
+    /// <param name="ARegistered">우리 등록이 있나.</param>
+    /// <param name="ACurrentExe">Windows 가 이 확장자를 여는 실행 파일.</param>
+    /// <param name="AThisExe">이 실행 파일.</param>
+    class function StateOf(ARegistered: Boolean; const ACurrentExe, AThisExe: string): TFileAssocState; static;
+    /// <summary>지금 상태 — Windows 가 정말 쓰는 앱을 본다.</summary>
+    /// <param name="ASpec">볼 명세.</param>
+    class function State(const ASpec: TFileAssocSpec): TFileAssocState; static;
+
+    /// <summary>이 확장자가 <b>정말 이 실행 파일로</b> 열리는가(<see cref="State"/> 가 <c>fasThisExe</c>).</summary>
     /// <param name="ASpec">확인할 명세.</param>
-    /// <returns>연결돼 있으면 <c>True</c>.</returns>
+    /// <returns>이 실행 파일로 열리면 <c>True</c>. 등록만 있고 열리지 않으면 <c>False</c>.</returns>
     /// <remarks>
     ///   주의: <b>ProgID 가 우리 것인지만 보지 않는다</b> — 실행 파일 경로까지 견준다.
     ///   앱을 다른 폴더로 옮기거나 새로 설치하면 ProgID 는 그대로인데 명령줄이 <b>없는
@@ -74,18 +111,22 @@ type
 
     /// <summary>확장자를 이 실행 파일에 연결한다(현재 사용자).</summary>
     /// <param name="ASpec">등록할 명세.</param>
+    /// <remarks>「연결 프로그램」 목록에도 나오게 <c>OpenWithProgids</c> 에 ProgID 를 더한다. 사용자가 다른 앱을 골라
+    ///   두었으면 등록한 뒤에도 <see cref="State"/> 는 <c>fasOverridden</c> 이다.</remarks>
     /// <exception cref="Exception">레지스트리에 쓸 수 없으면 발생.</exception>
     class procedure Register(const ASpec: TFileAssocSpec); static;
 
-    /// <summary>연결을 해제한다 — <b>우리 ProgID 일 때만</b> 확장자 키를 지운다.</summary>
+    /// <summary>연결을 해제한다 — <b>우리 것만</b> 지운다. 다른 앱이 이기고 있어도 우리 등록은 지운다. 등록할 때 덮은 앱이
+    ///   아직 있으면 그 앱으로 되돌린다.</summary>
     /// <param name="ASpec">해제할 명세.</param>
     class procedure Unregister(const ASpec: TFileAssocSpec); static;
 
     /// <summary>원하는 상태로 맞춘다 — 이미 그 상태면 <b>아무것도 하지 않는다</b>.</summary>
     /// <param name="ASpec">대상 명세.</param>
     /// <param name="AWanted">연결하고 싶으면 <c>True</c>.</param>
-    /// <returns>지금 상태가 <paramref name="AWanted"/> 와 같으면 <c>True</c>. 바꾸다
-    ///   실패했으면 <c>False</c>(예외는 밖으로 내보내지 않는다).</returns>
+    /// <returns>우리 등록이 <paramref name="AWanted"/> 대로면 <c>True</c>. 바꾸다
+    ///   실패했으면 <c>False</c>(예외는 밖으로 내보내지 않는다). 등록해도 다른 앱이 이길 수 있으니
+    ///   실제로 열리는지는 <see cref="State"/> 로 본다.</returns>
     /// <remarks>
     ///   주의: <b>설정 창이 쓰는 입구</b>다. 창이 닫히는 흐름 안에서 불리므로 예외를 올리면
     ///   <b>다른 설정까지 반영되지 않은 것처럼</b> 보인다 — 여기서 잡아 로그에 남기고
@@ -202,6 +243,7 @@ implementation
 uses
   Winapi.Windows,
   Winapi.ShlObj,        { SHChangeNotify · SHCNE_ASSOCCHANGED — 셸 캐시를 갱신한다 }
+  Win32.UI.Shell,       { AssocQueryString — Windows 가 정말 쓰는 연결 }
   System.Classes,
   System.Win.Registry,
   System.IOUtils,
@@ -213,6 +255,10 @@ uses
 const
   { 확장자·ProgID 키는 HKCU\Software\Classes 아래에 둔다. }
   CClassesKey = 'Software\Classes';
+  { 확장자 키 아래: 「연결 프로그램」 목록에 나올 ProgID 들(값 이름이 ProgID, 값은 비어 있다). }
+  COpenWithKey = '\OpenWithProgids';
+  { 우리 ProgID 키의 값: 등록하면서 덮은 앱의 ProgID. 해제할 때 되돌린다(lumi.iss 도 같은 이름을 쓴다). }
+  CReplacedValue = 'ReplacedProgId';
 
   LOG_TAG = 'ASSOC';
 
@@ -244,7 +290,45 @@ begin
   Result := ParamStr(0);
 end;
 
-class function TFileAssoc.IsRegistered(const ASpec: TFileAssocSpec): Boolean;
+class function TFileAssoc.Query(const AExtension: string; AWhat: Integer): string;
+begin
+  Result := '';
+
+  if AExtension = '' then
+  begin
+    Exit;
+  end;
+
+  { 주의: 동사(pszExtra)는 nil 이다 — 빈 문자열을 주면 「이름이 빈 동사」를 찾아 늘 없다고 답한다.
+    모르는 확장자는 「Unknown」(앱 고르기 창) 대신 없다고 답하게 한다. }
+  var LFlags := ASSOCF_INIT_IGNOREUNKNOWN or ASSOCF_NOTRUNCATE;
+  var LSize: Cardinal := 0;
+
+  if Failed(AssocQueryStringW(LFlags, AWhat, PWideChar(AExtension), nil, nil, @LSize)) or (LSize < 2) then
+  begin
+    Exit;
+  end;
+
+  var LBuffer: TArray<WideChar>;
+  SetLength(LBuffer, LSize + 1);
+
+  if AssocQueryStringW(LFlags, AWhat, PWideChar(AExtension), nil, PWideChar(@LBuffer[0]), @LSize) = S_OK then
+  begin
+    Result := PWideChar(@LBuffer[0]);
+  end;
+end;
+
+class function TFileAssoc.CurrentExe(const AExtension: string): string;
+begin
+  Result := Query(AExtension, ASSOCSTR_EXECUTABLE);
+end;
+
+class function TFileAssoc.CurrentProgId(const AExtension: string): string;
+begin
+  Result := Query(AExtension, ASSOCSTR_PROGID);
+end;
+
+class function TFileAssoc.HasOurs(const ASpec: TFileAssocSpec; AUserOnly: Boolean): Boolean;
 begin
   Result := False;
 
@@ -253,33 +337,80 @@ begin
     Exit;
   end;
 
+  for var LRoot in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] do
+  begin
+    if AUserOnly and (LRoot <> HKEY_CURRENT_USER) then
+    begin
+      Break;
+    end;
+
+    var LReg := TRegistry.Create(KEY_READ);
+    try
+      LReg.RootKey := LRoot;
+
+      { 주의: 명령줄이 <b>지금 이 실행 파일</b>을 가리키는지까지 본다(위 설명 참고). }
+      if not LReg.OpenKeyReadOnly(CClassesKey + '\' + ASpec.ProgId + '\shell\open\command') then
+      begin
+        Continue;
+      end;
+
+      var LCommand := LReg.ReadString('');
+      LReg.CloseKey;
+
+      if not SameText(TUrlProtocol.CommandExe(LCommand), ExePath) then
+      begin
+        Continue;
+      end;
+
+      if LReg.OpenKeyReadOnly(CClassesKey + '\' + ASpec.Extension) then
+      begin
+        Result := SameText(LReg.ReadString(''), ASpec.ProgId);
+        LReg.CloseKey;
+      end;
+
+      if not Result and LReg.OpenKeyReadOnly(CClassesKey + '\' + ASpec.Extension + COpenWithKey) then
+      begin
+        Result := LReg.ValueExists(ASpec.ProgId);
+        LReg.CloseKey;
+      end;
+    finally
+      LReg.Free;
+    end;
+
+    if Result then
+    begin
+      Exit;
+    end;
+  end;
+end;
+
+class function TFileAssoc.StateOf(ARegistered: Boolean; const ACurrentExe, AThisExe: string): TFileAssocState;
+begin
+  if (ACurrentExe <> '') and SameText(ACurrentExe, AThisExe) then
+  begin
+    Exit(fasThisExe);
+  end;
+
+  Result := if ARegistered then fasOverridden else fasNone;
+end;
+
+class function TFileAssoc.State(const ASpec: TFileAssocSpec): TFileAssocState;
+begin
+  Result := StateOf(HasOurs(ASpec, False), CurrentExe(ASpec.Extension), ExePath);
+end;
+
+class function TFileAssoc.IsRegistered(const ASpec: TFileAssocSpec): Boolean;
+begin
+  Result := State(ASpec) = fasThisExe;
+end;
+
+{ 그 ProgID 를 가진 앱이 아직 있나(그 사이 제거된 앱으로 되돌리지 않는다). }
+function IsProgId(const AName: string): Boolean;
+begin
   var LReg := TRegistry.Create(KEY_READ);
   try
-    LReg.RootKey := HKEY_CURRENT_USER;
-
-    if not LReg.OpenKeyReadOnly(CClassesKey + '\' + ASpec.Extension) then
-    begin
-      Exit;
-    end;
-
-    var LProgId := LReg.ReadString('');
-    LReg.CloseKey;
-
-    if LProgId <> ASpec.ProgId then
-    begin
-      Exit;
-    end;
-
-    { 주의: 명령줄이 <b>지금 이 실행 파일</b>을 가리키는지까지 본다(위 설명 참고). }
-    if not LReg.OpenKeyReadOnly(CClassesKey + '\' + ASpec.ProgId + '\shell\open\command') then
-    begin
-      Exit;
-    end;
-
-    var LCommand := LReg.ReadString('');
-    LReg.CloseKey;
-
-    Result := LCommand.Contains(ExePath);
+    LReg.RootKey := HKEY_CLASSES_ROOT;
+    Result := LReg.KeyExists(AName);
   finally
     LReg.Free;
   end;
@@ -305,8 +436,16 @@ begin
       raise Exception.Create(Format(SRes(@SFileAssocRegistryWriteFailedFormat), [ASpec.Extension]));
     end;
 
+    var LReplaced := LReg.ReadString('');
     LReg.WriteString('', ASpec.ProgId);
     LReg.CloseKey;
+
+    { ── 「연결 프로그램」 목록 ── }
+    if LReg.OpenKey(CClassesKey + '\' + ASpec.Extension + COpenWithKey, True) then
+    begin
+      LReg.WriteString(ASpec.ProgId, '');
+      LReg.CloseKey;
+    end;
 
     { ── ProgID: 표시 이름 ── }
     if not LReg.OpenKey(LProgIdKey, True) then
@@ -315,6 +454,20 @@ begin
     end;
 
     LReg.WriteString('', ASpec.TypeName);
+
+    { 다시 등록하는 것이면(이미 우리 것) 처음 적은 것을 둔다 }
+    if not SameText(LReplaced, ASpec.ProgId) then
+    begin
+      if LReplaced <> '' then
+      begin
+        LReg.WriteString(CReplacedValue, LReplaced);
+      end
+      else if LReg.ValueExists(CReplacedValue) then
+      begin
+        LReg.DeleteValue(CReplacedValue);
+      end;
+    end;
+
     LReg.CloseKey;
 
     { ── 아이콘 ── }
@@ -360,36 +513,92 @@ begin
   end;
 
   var LExtKey := CClassesKey + '\' + ASpec.Extension;
+  var LAppKey := CClassesKey + '\Applications\' + TPath.GetFileName(ExePath);
 
   var LReg := TRegistry.Create(KEY_ALL_ACCESS);
   try
     LReg.RootKey := HKEY_CURRENT_USER;
 
-    { 주의: 확장자 키는 <b>우리 ProgID 일 때만</b> 지운다 — 그 사이 남이 가져갔으면 그것을
-      뺏어 오는 셈이 된다. }
-    if LReg.OpenKey(LExtKey, False) then
-    begin
-      var LProgId := LReg.ReadString('');
-      LReg.CloseKey;
-
-      { 주의: 확장자 키를 통째로 지우지 않는다 — 다른 앱이 같은 키에 둔 OpenWithProgids·ShellNew 등이 함께 사라졌다.
-        우리 기본값만 지우고, 그 뒤 빈 키일 때만 지운다. }
-      if (LProgId = ASpec.ProgId) and LReg.OpenKey(LExtKey, False) then
+    { 주의: 값이 하나도 없고 아래 키도 없을 때만 지운다 — 다른 앱이 같은 키에 둔 OpenWithProgids·ShellNew 등이
+      함께 사라지지 않게. }
+    var DeleteKeyIfEmpty: TProc<string> := procedure(AKey: string)
       begin
-        LReg.DeleteValue('');
+        if not LReg.OpenKey(AKey, False) then
+        begin
+          Exit;
+        end;
+
         var LNames := TStringList.Create;
         try
           LReg.GetValueNames(LNames);
           var LEmpty := (LNames.Count = 0) and not LReg.HasSubKeys;
           LReg.CloseKey;
+
           if LEmpty then
           begin
-            LReg.DeleteKey(LExtKey);
+            LReg.DeleteKey(AKey);
           end;
         finally
           LNames.Free;
         end;
       end;
+
+    { 주의: 확장자의 기본값은 <b>우리 ProgID 일 때만</b> 지운다 — 그 사이 남이 가져갔으면 그것을
+      뺏어 오는 셈이 된다. }
+    var LReplaced := '';
+
+    if LReg.OpenKeyReadOnly(CClassesKey + '\' + ASpec.ProgId) then
+    begin
+      LReplaced := LReg.ReadString(CReplacedValue);
+      LReg.CloseKey;
+    end;
+
+    if (LReplaced <> '') and not IsProgId(LReplaced) then
+    begin
+      LReplaced := '';
+    end;
+
+    if LReg.OpenKey(LExtKey, False) then
+    begin
+      if SameText(LReg.ReadString(''), ASpec.ProgId) then
+      begin
+        { 덮었던 앱이 아직 있으면 그 앱에 돌려준다 }
+        if LReplaced <> '' then
+        begin
+          LReg.WriteString('', LReplaced);
+        end
+        else
+        begin
+          LReg.DeleteValue('');
+        end;
+      end;
+
+      LReg.CloseKey;
+    end;
+
+    if LReg.OpenKey(LExtKey + COpenWithKey, False) then
+    begin
+      if LReg.ValueExists(ASpec.ProgId) then
+      begin
+        LReg.DeleteValue(ASpec.ProgId);
+      end;
+
+      LReg.CloseKey;
+      DeleteKeyIfEmpty(LExtKey + COpenWithKey);
+    end;
+
+    DeleteKeyIfEmpty(LExtKey);
+
+    if LReg.OpenKey(LAppKey + '\SupportedTypes', False) then
+    begin
+      if LReg.ValueExists(ASpec.Extension) then
+      begin
+        LReg.DeleteValue(ASpec.Extension);
+      end;
+
+      LReg.CloseKey;
+      DeleteKeyIfEmpty(LAppKey + '\SupportedTypes');
+      DeleteKeyIfEmpty(LAppKey);
     end;
 
     LReg.DeleteKey(CClassesKey + '\' + ASpec.ProgId);
@@ -402,9 +611,11 @@ end;
 
 class function TFileAssoc.Apply(const ASpec: TFileAssocSpec; AWanted: Boolean): Boolean;
 begin
-  var LNow := IsRegistered(ASpec);
+  { 주의: <b>끌 때는 실제로 열리는지가 아니라 우리 등록이 있는지</b>를 본다 — 다른 앱이 이기고 있어도 우리 등록은 지워야
+    한다. 켤 때는 둘 다 본다 — 우리 등록 없이 이 실행 파일로 열리기도 한다(사용자가 실행 파일을 직접 고른 때). }
+  var LOurs := HasOurs(ASpec, True);
 
-  if LNow = AWanted then
+  if (AWanted and LOurs and (State(ASpec) = fasThisExe)) or (not AWanted and not LOurs) then
   begin
     Exit(True);
   end;

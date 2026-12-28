@@ -17,6 +17,9 @@ if (-not $Iscc) {
     Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $Iscc) { throw 'Inno Setup 7 (ISCC.exe) not found: install it, or pass -Iscc' }
+# the file types it registers are the ones the IDE does
+& python -I (Join-Path $Root 'tests\installer\filetypes.py')
+if ($LASTEXITCODE -ne 0) { throw 'lumi.iss and FileAssociations (IdeSettings.pas) name different file types' }
 if (-not $SkipStage) { & (Join-Path $PSScriptRoot 'stage.ps1') }
 $Stage = Join-Path $Root 'out\installer\stage'
 # everything staged is in the installer: its [Files] names each folder and file of the stage
