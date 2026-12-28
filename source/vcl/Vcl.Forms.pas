@@ -2849,7 +2849,7 @@ end;
 
 procedure TCustomForm.DoCreate;
 begin
-  { CreateNew 로 지은 폼에는 읽을 폼 파일이 없다 — 여기서 스크롤을 시작한다 }
+  { CreateNew 로 지은 폼에는 읽을 폼 파일이 없다 — 여기서, OnCreate 보다 먼저 스크롤을 시작한다 }
   if not FFormFileDone then
   begin
     FFormFileDone := True;

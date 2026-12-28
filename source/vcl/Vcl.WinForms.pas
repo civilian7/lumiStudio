@@ -88,6 +88,8 @@ type
   private
     { a message-only window for a form shown inside another (no Handle): SetTimer, PostMessage }
     FMessageWindow: HWND;
+    { destroyed, and that window with it: no other is made }
+    FMessageWindowGone: Boolean;
     FPosition: TPosition;
     FKeyPreview: Boolean;
     FWindowState: TWindowState;
@@ -722,7 +724,7 @@ begin
     창 안에 뜬 폼(제 창 없음)에는 주인 창의 핸들을 돌려준다. 그러면 그 폼에 보낸 메시지가 주인 창으로 간다. }
   if FHandle <> 0 then
     Exit(FHandle);
-  if FMessageWindow = 0 then
+  if (FMessageWindow = 0) and not FMessageWindowGone then
   begin
     if not FormMessageClassRegistered then
     begin
@@ -756,16 +758,18 @@ begin
     FReleasePending := False;
     TThread.RemoveQueuedEvents(ReleaseNow);
   end;
+  if Assigned(FOnDestroy) then
+    FOnDestroy(Self);
+  if Handle <> 0 then
+    DestroyWnd;
+  { after the handlers: they may still ask for it }
   if FMessageWindow <> 0 then
   begin
     SetWindowLongPtrW(FMessageWindow, GWLP_USERDATA, 0);
     DestroyWindow(FMessageWindow);
     FMessageWindow := 0;
   end;
-  if Assigned(FOnDestroy) then
-    FOnDestroy(Self);
-  if Handle <> 0 then
-    DestroyWnd;
+  FMessageWindowGone := True;
   SurfaceDestroy;
   inherited Destroy;
   FIcon.Free;
