@@ -656,27 +656,28 @@ def shapes_checks():
         check(len(told) == 7 and told[:3] == ['3', '00', '16'] and all(40 <= int(count) <= 300 for count in told[3:6]) and told[6] == '0', 'small pictures as shapes: they are drawn', told)
 
 
-# Delphi's spin edit: whole numbers to the code
+# Delphi's spin edit: whole numbers to the code, and no limits where none is set; the form's scrolling and its clear color
 
 @side_by_side
 def spin_checks():
     code, result = lumi('migrate', source('spin', {
         'Spins.dpr': "program Spins; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
-        'Main.dfm': form('MainForm', '  object Free: TSpinEdit\n    Left = 1\n    Top = 1\n    Width = 80\n    Height = 22\n    Value = 7\n  end\n  object Held: TSpinEdit\n    Left = 1\n    Top = 30\n    Width = 80\n    Height = 22\n    MaxValue = 500\n    Value = 250\n  end\n'),
-        'Main.pas': 'unit Main; interface uses SysUtils, Classes, Forms, StdCtrls, Spin; type TMainForm = class(TForm) Free, Held: TSpinEdit; public procedure Go; end;\n'
-                    'var MainForm: TMainForm; implementation {$R *.dfm}\nprocedure TMainForm.Go; var Said: TStringList; Sum, I: Integer; begin Said := TStringList.Create; Sum := Free.Value;\n'
+        'Main.dfm': form('MainForm', '  AutoScroll = True\n  VertScrollBar.Tracking = True\n  TransparentColor = True\n  TransparentColorValue = clGreen\n  object Free: TSpinEdit\n    Left = 1\n    Top = 1\n    Width = 80\n    Height = 22\n    Value = 7\n  end\n  object Held: TSpinEdit\n    Left = 1\n    Top = 30\n    Width = 80\n    Height = 22\n    MaxValue = 500\n    Value = 250\n  end\n'),
+        'Main.pas': 'unit Main; interface uses SysUtils, Classes, Graphics, Forms, StdCtrls, Spin; type TMainForm = class(TForm) Free, Held: TSpinEdit; public procedure Go; end;\n'
+                    'var MainForm: TMainForm; implementation {$R *.dfm}\nprocedure TMainForm.Go; var Said: TStringList; Sum, I: Integer; Made: TSpinEdit; begin Said := TStringList.Create; Sum := Free.Value;\n'
                     'for I := 1 to Free.Value do Inc(Sum, Held.Value); Held.Value := Held.Value + 1; if Held.Value > Free.MaxValue then Inc(Sum, Held.MaxValue mod 7);\n'
-                    'with Held do Said.Add(IntToStr(Value) + Format(\' %d \', [MaxValue])); Free.MaxValue := 0; Said.Add(IntToStr(Sum));\n'
+                    'with Held do Said.Add(IntToStr(Value) + Format(\' %d \', [MaxValue])); Free.MaxValue := 0; Said.Add(IntToStr(Sum)); Free.Value := 1234; Said.Add(IntToStr(Free.Value)); Free.Value := -40; Said.Add(IntToStr(Free.Value));\n'
+                    'Made := TSpinEdit.Create(Self); Made.Parent := Self; Made.Value := 777; Said.Add(IntToStr(Made.Value)); if AutoScroll and TransparentColor and (TransparentColorValue = clGreen) then Said.Add(\'form\');\n'
                     'Said.SaveToFile(ParamStr(1)); Said.Free; end; end.'}), f'--out={WORK / "spin-out"}')
     written = (WORK / 'spin-out/Main.form').read_text('utf-8-sig') if code == 0 else ''
-    check(code == 0 and 'Max = 500' in written, 'a spin edit: its limits', (written, result))
+    check(code == 0 and 'Max = 500' in written and 'TransparentColor = true' in written and not subjects(result, 'todo'), 'a spin edit: its limits; a form that scrolls and has a clear color', (written, result))
     code, result = lumi('build', WORK / 'spin-out')
     check(code == 0, 'a spin edit: its value is a whole number to the code', result['diagnostics'])
     if code == 0:
         said = WORK / 'spin.txt'
         subprocess.run([next((WORK / 'spin-out').rglob('Spins.exe')), said], timeout=30)
         told = said.read_text('utf-8-sig').split() if said.is_file() else []
-        check(told == ['251', '500', '1760'], 'a spin edit: the program counts as in Delphi', told)
+        check(told == ['251', '500', '1760', '1234', '-40', '777', 'form'], 'a spin edit: the program counts as in Delphi, without a limit nobody set', told)
 
 
 # what cancels runs though the value being typed is refused
