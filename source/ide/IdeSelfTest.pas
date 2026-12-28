@@ -9109,7 +9109,8 @@ begin
           Options.Items[0].Value := 'require';
           Driver.ItemIndex := Driver.Items.IndexOf('MySQL');
           Driver.OnChange(Driver);
-          DriverDefaults := DriverDefaults and (Options.Items.Count = 2) and (Options.Items[0].Key = 'ssl');
+          DriverDefaults := DriverDefaults and (Options.Items.Count = 3) and (Options.Items[0].Key = 'sslmode') and
+            (Options.Items[0].Value = 'verify-full') and (Options.Items[1].Key = 'sslca');
           Driver.ItemIndex := Driver.Items.IndexOf('PostgreSQL');
           Driver.OnChange(Driver);
           DriverDefaults := DriverDefaults and (Options.Items.Count = 6) and (Options.Items[0].Value = 'require');

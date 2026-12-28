@@ -167,8 +167,15 @@ type
     procedure SetCheckedText(const AValue: string);
     function  IsCheckedTextStored: Boolean;
 
+    procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
     procedure DoEditExit(Sender: TObject);
     procedure DoEditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    { 위아래 화살표로 행을 옮긴다. 글을 치는 행만 편집기가 열린다 }
+    procedure GoToRow(ARow: Integer);
+    { 값을 확정하고 옮겨 간 행. 체크는 여는 것이 곧 뒤집는 것이라 고르기만 한다 }
+    procedure OpenRow(ARow: Integer);
+    { 편집기를 닫고 표가 포커스를 다시 받는다 }
+    procedure LeaveEditor;
     function  GetVisibleRowCount: Integer;
     /// <summary>현재 DPI 로 스케일된 순번 열 폭. <see cref="ShowRowNumbers"/> 가 False 면 0.</summary>
     function  NumWidth: Integer;
@@ -289,7 +296,7 @@ type
     /// <summary>행 컬렉션. 폼 디자이너에서 이름·값·편집기 종류를 지정할 수 있습니다.</summary>
     property Items: TValueItems read FItems write SetItems stored IsItemsStored;
     /// <summary>
-    ///   셀 편집을 시작하면(마우스 클릭·Enter·↑↓·Tab 이동) 인라인 편집기의 기존 텍스트를
+    ///   셀 편집을 시작하면(마우스 클릭·Enter, 글 칸은 ↑↓ 로도) 인라인 편집기의 기존 텍스트를
     ///   전체 선택 상태로 둔다(기본 켬). 값을 통째로 바꿔 입력하는 경우가 많은 파라미터 표에서
     ///   바로 타이핑해 덮어쓸 수 있게 하는 것이 기본 동작이다.
     /// </summary>
@@ -455,6 +462,22 @@ begin
   end;
 end;
 
+type
+  { 값 칸의 콤보: 목록이 닫혀 있어도 Enter 와 Esc 를 받는다(폼의 기본·취소 단추로 가면 창이 닫힌다) }
+  TValueComboBox = class(TComboBox)
+  private
+    procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
+  end;
+
+procedure TValueComboBox.CMWantSpecialKey(var AMsg: TWMKey);
+begin
+  inherited;
+  if (AMsg.CharCode = VK_RETURN) or (AMsg.CharCode = VK_ESCAPE) then
+  begin
+    AMsg.Result := 1;
+  end;
+end;
+
 { TValueListEditor }
 
 {$REGION 'TValueListEditor'}
@@ -587,6 +610,8 @@ begin
   FAutoSelect := True;   // 기본 켬 — EnsureEditors/세터가 내부 편집기에 전파
 
   FEditControl := TEdit.Create(Self);
+  { 값을 고치는 동안 Enter 와 Esc 는 폼의 기본·취소 단추가 아니라 값의 것이다 }
+  FEditControl.SpecialKeys := [eskReturn, eskEscape];
   FEditControl.Visible := False;
   { 기본은 끔 — 인플레이스 셀 에디터라 좁은 셀에서 X 오버레이가 글자를 가린다.
     값 열이 넉넉한 화면은 ShowClearButton := True 로 켠다(세터가 여기에 위임한다). }
@@ -609,7 +634,7 @@ begin
     "Control has no parent window" 가 난다(CLAUDE.md GUI 규칙). }
   if not Assigned(FComboControl) then
   begin
-    FComboControl := TComboBox.Create(Self);
+    FComboControl := TValueComboBox.Create(Self);
     FComboControl.Parent := Self;
     FComboControl.Visible := False;
     FComboControl.Standalone := False;
@@ -628,6 +653,7 @@ begin
     FSpinControl.AutoSelect := FAutoSelect;
     FSpinControl.OnExit := DoEditExit;
     FSpinControl.OnKeyDown := DoEditKeyDown;
+    FSpinControl.SpecialKeys := [eskReturn, eskEscape];
   end;
 end;
 
@@ -1285,15 +1311,20 @@ end;
 
 procedure TValueListEditor.DoEditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
+  { 펼친 목록의 키(고르기·닫기)는 콤보의 것이다 }
+  if (Sender = FComboControl) and FComboControl.DroppedDown then
+  begin
+    Exit;
+  end;
+
   if Key = VK_RETURN then
   begin
     Key := 0;
     var LNextRow := FEditRow + 1;
-    HideEditor;
+    LeaveEditor;
     if LNextRow < FItems.Count then
     begin
-      SelectedRow := LNextRow;
-      ShowEditor(LNextRow, 1);
+      OpenRow(LNextRow);
     end;
   end
   else
@@ -1303,8 +1334,17 @@ begin
     { FEditRow 범위 검사 — 포커스 이탈로 HideEditor 가 먼저 FEditRow := -1 한
       경우 FItems[-1] AV 방지 }
     if (FEditRow >= 0) and (FEditRow < FItems.Count) then
-      FEditControl.Text := FItems[FEditRow].Value;
-    HideEditor;
+    begin
+      { 열려 있는 편집기를 되돌린다 - 콤보·스핀에서 고른 값도 Esc 로 버려야 한다 }
+      var LValue := FItems[FEditRow].Value;
+      if ActiveEditor = FComboControl then
+        FComboControl.Text := LValue
+      else if ActiveEditor = FSpinControl then
+        FSpinControl.Text := LValue
+      else
+        FEditControl.Text := LValue;
+    end;
+    LeaveEditor;
   end
   else
   if (Key = VK_TAB) then
@@ -1315,13 +1355,55 @@ begin
       LNext := FEditRow - 1
     else
       LNext := FEditRow + 1;
-    HideEditor;
+    LeaveEditor;
     if (LNext >= 0) and (LNext < FItems.Count) then
     begin
-      SelectedRow := LNext;
-      ShowEditor(LNext, 1);
+      OpenRow(LNext);
+    end;
+  end
+  else
+  if (Key in [VK_UP, VK_DOWN]) and (Shift = []) and (ActiveEditor = FEditControl) then
+  begin
+    var LRow := if Key = VK_UP then FEditRow - 1 else FEditRow + 1;
+    Key := 0;
+    if (LRow >= 0) and (LRow < FItems.Count) then
+    begin
+      LeaveEditor;
+      GoToRow(LRow);
     end;
   end;
+end;
+
+procedure TValueListEditor.LeaveEditor;
+begin
+  HideEditor;
+  if CanFocus then
+    SetFocus;
+end;
+
+procedure TValueListEditor.CMWantSpecialKey(var AMsg: TWMKey);
+begin
+  inherited;
+  { Enter 는 고른 행을 여는 키다. 폼의 기본 단추로 가면 콤보·스핀·체크 행을 키보드로 고칠 수 없다 }
+  if (AMsg.CharCode = VK_RETURN) and (FSelectedRow >= 0) and (FSelectedRow < FItems.Count) then
+  begin
+    AMsg.Result := 1;
+  end;
+end;
+
+procedure TValueListEditor.OpenRow(ARow: Integer);
+begin
+  SelectedRow := ARow;
+  if EditorKindOf(ARow) <> vekCheck then
+    ShowEditor(ARow, 1);
+end;
+
+procedure TValueListEditor.GoToRow(ARow: Integer);
+begin
+  SelectedRow := ARow;
+  { 콤보·스핀은 화살표가 값을 바꾸고 체크는 여는 것이 곧 뒤집는 것이다: 지나가기만 해도 값이 바뀌지 않게 Enter 로 연다 }
+  if EditorKindOf(ARow) = vekText then
+    ShowEditor(ARow, 1);
 end;
 
 procedure TValueListEditor.MouseDown(AButton: TMouseButton; AShift: TShiftState;
@@ -1378,18 +1460,10 @@ begin
   case Key of
     VK_UP:
       if FSelectedRow > 0 then
-      begin
-        Dec(FSelectedRow);
-        ShowEditor(FSelectedRow, 1);
-        Invalidate;
-      end;
+        GoToRow(FSelectedRow - 1);
     VK_DOWN:
       if FSelectedRow < FItems.Count - 1 then
-      begin
-        Inc(FSelectedRow);
-        ShowEditor(FSelectedRow, 1);
-        Invalidate;
-      end;
+        GoToRow(FSelectedRow + 1);
     VK_RETURN:
       if (FSelectedRow >= 0) and not FEditControl.Visible then
         ShowEditor(FSelectedRow, 1);

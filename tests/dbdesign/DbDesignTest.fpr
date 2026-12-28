@@ -1,0 +1,534 @@
+﻿program DbDesignTest;
+
+{ The connection window of a TDatabase (Vcl.Sql.Design): which options it shows, that it keeps what is written and writes
+  nothing by itself, and that a connection which fails over its encryption can be put right in it with the keyboard
+  alone. No database is needed: the servers are stand-ins (tests\dbtls\StandInServers.pas). The keys are posted to this
+  program's own windows; tests\dbdesign\run.py runs it on a desktop of its own.
+  DbDesignTest [a folder for the pictures of the window]
+  Prints one "ok ..." or "FAIL ..." line per check. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  Winapi.Windows,
+  Winapi.Messages,
+  System.UITypes,
+  System.SysUtils,
+  System.Classes,
+  System.IOUtils,
+  Data.Sql.Components,
+  Data.Sql.Odbc.Drivers,
+  Vcl.Base.Forms,
+  Vcl.Controls,
+  Vcl.WinControls,
+  Vcl.Forms,
+  Vcl.Buttons,
+  Vcl.ComboBox,
+  Vcl.Edit,
+  Vcl.Labels,
+  Vcl.Memo,
+  Vcl.PageControl,
+  Vcl.Timers,
+  Vcl.Designer,
+  Vcl.ValEdit,
+  Vcl.Sql.Design,
+  StandInServers;
+{$ENDREGION}
+
+const
+  Secret = 'hunter2-Secret';
+
+var
+  Failures: Integer = 0;
+
+procedure Check(ACondition: Boolean; const AName: string; const ADetail: string = '');
+begin
+  if ACondition then
+    WriteLn('ok ', AName)
+  else
+  begin
+    WriteLn('FAIL ', AName, if ADetail = '' then '' else ' (' + ADetail + ')');
+    Inc(Failures);
+  end;
+  Flush(Output);
+end;
+
+{$REGION 'the window'}
+type
+  { the connection window while it is open }
+  TWindow = class(TComponent)
+  private
+    FBusy: Boolean;
+    FHandle: HWND;
+    FAnswer: TModalResult;
+    procedure Tick(ASender: TObject);
+  public
+    Form: Vcl.Base.Forms.TForm;
+    Options: TValueListEditor;
+    Pages: TPageControl;
+    Failure: TMemo;
+    Driver: TComboBox;
+    TestButton, OkButton: Vcl.Buttons.TButton;
+    Edits: TArray<TEdit>;
+    Steps: TProc<TWindow>;
+    Opened, Closed: Boolean;
+    procedure Find;
+    function Status: string;
+    { the options as shown: name=value, separated by blanks }
+    function Shown: string;
+    function ValueOf(const AName: string): string;
+    { changes a value as the inner editor does }
+    procedure Put(const AName, AValue: string);
+    procedure Key(AKey: Word);
+    procedure Picture(const AName: string);
+    function Selected: string;
+  end;
+
+procedure TWindow.Tick(ASender: TObject);
+begin
+  if FBusy then
+  begin
+    { the steps are over and the window is still there: the answer came before it waited for one }
+    if (FAnswer <> mrNone) and IsWindow(FHandle) then
+      Form.ModalResult := FAnswer;
+    Exit;
+  end;
+  FBusy := True;
+  try
+    Find;
+    if not Assigned(Form) then
+    begin
+      FBusy := False;
+      Exit;
+    end;
+    Opened := Assigned(Options);
+    if Opened then
+      Steps(Self);
+  except
+    on E: Exception do
+      Check(False, 'the steps in the window', E.ClassName + ': ' + E.Message);
+  end;
+  FAnswer := if Closed then mrOk else mrCancel;
+  Form.ModalResult := FAnswer;
+end;
+
+procedure TWindow.Find;
+begin
+  FHandle := FindWindow(nil, '데이터베이스 연결 - Shop');
+  var Shown := FindControl(FHandle);
+  if not (Shown is Vcl.Base.Forms.TForm) then
+    Exit;
+  Form := Vcl.Base.Forms.TForm(Shown);
+
+  for var I := 0 to Form.ComponentCount - 1 do
+  begin
+    var Part := Form.Components[I];
+    if Part is TValueListEditor then
+      Options := TValueListEditor(Part)
+    else if Part is TPageControl then
+      Pages := TPageControl(Part)
+    else if Part is TMemo then
+      Failure := TMemo(Part)
+    else if Part is TEdit then
+      Edits := Edits + [TEdit(Part)]
+    else if (Part is TComboBox) and (TComboBox(Part).Items.IndexOf('MySQL') >= 0) then
+      Driver := TComboBox(Part)
+    else if Part is Vcl.Buttons.TButton then
+    begin
+      var Button := Vcl.Buttons.TButton(Part);
+      if Button.Caption = '연결 테스트' then
+        TestButton := Button
+      else if Button.Caption = '확인' then
+        OkButton := Button;
+    end;
+  end;
+end;
+
+function TWindow.Status: string;
+begin
+  Result := '';
+  for var I := 0 to Form.ComponentCount - 1 do
+    if (Form.Components[I] is TLabel) and (TLabel(Form.Components[I]).Parent = Form) and
+      TLabel(Form.Components[I]).Visible then
+      Result := TLabel(Form.Components[I]).Caption;
+end;
+
+function TWindow.Shown: string;
+begin
+  Result := '';
+  for var I := 0 to Options.Items.Count - 1 do
+    Result := Result + (if I = 0 then '' else ' ') + Options.Items[I].Key + '=' + Options.Items[I].Value;
+end;
+
+function TWindow.ValueOf(const AName: string): string;
+begin
+  for var I := 0 to Options.Items.Count - 1 do
+    if SameText(Options.Items[I].Key, AName) then
+      Exit(Options.Items[I].Value);
+  Result := '(no row)';
+end;
+
+procedure TWindow.Put(const AName, AValue: string);
+begin
+  for var I := 0 to Options.Items.Count - 1 do
+    if SameText(Options.Items[I].Key, AName) then
+    begin
+      Options.Items[I].Value := AValue;
+      Options.OnValueChanged(Options, I, AName, AValue);
+      Exit;
+    end;
+  Check(False, 'the row ' + AName, Shown);
+end;
+
+procedure TWindow.Key(AKey: Word);
+begin
+  PostMessage(GetFocus, WM_KEYDOWN, AKey, 1);
+  PostMessage(GetFocus, WM_KEYUP, AKey, LPARAM($C0000001));
+  for var I := 1 to 10 do
+  begin
+    Application.ProcessMessages;
+    Sleep(5);
+  end;
+end;
+
+procedure TWindow.Picture(const AName: string);
+begin
+  if ParamCount = 0 then
+    Exit;
+  Application.ProcessMessages;
+  Form.SaveScreenshot(TPath.Combine(ParamStr(1), AName + '.bmp'));
+end;
+
+function TWindow.Selected: string;
+begin
+  Result := if (Options.SelectedRow < 0) or (Pages.ActivePage <> Pages.Pages[1]) then ''
+    else Options.Items[Options.SelectedRow].Key;
+end;
+
+{ opens the window for the database and takes the steps in it; without Accept as the last of them nothing is changed }
+procedure Open(ADatabase: TDatabase; ASteps: TProc<TWindow>);
+begin
+  var Window := TWindow.Create(nil);
+  var Timer := TTimer.Create(nil);
+  try
+    Window.Steps := ASteps;
+    Timer.Interval := 50;
+    Timer.OnTimer := Window.Tick;
+    Timer.Enabled := True;
+    var Changed := False;
+    if not ShowPropertyDialog(ADatabase, 'Params', Changed) or not Window.Opened then
+      Check(False, 'the window opened');
+  finally
+    Timer.Free;
+    Window.Free;
+  end;
+end;
+
+procedure Accept(AWindow: TWindow);
+begin
+  AWindow.OkButton.OnClick(AWindow.OkButton);
+  AWindow.Closed := AWindow.Form.ModalResult = mrOk;
+end;
+
+function NewDatabase(ADriver: TDatabaseDriver; const AParams: TArray<string>; APort: Integer = 1): TDatabase;
+begin
+  Result := TDatabase.Create(nil);
+  Result.Name := 'Shop';
+  Result.Driver := ADriver;
+  Result.Server := '127.0.0.1';
+  Result.Port := APort;
+  Result.DatabaseName := 'standin';
+  Result.UserName := 'tester';
+  Result.Password := Secret;
+  for var Line in AParams do
+    Result.Params.Add(Line);
+end;
+
+function ParamsOf(ADatabase: TDatabase): string;
+begin
+  Result := ADatabase.Params.Text.Trim.Replace(#13#10, ' ');
+end;
+{$ENDREGION}
+
+{$REGION 'the options shown and written'}
+{ what is shown for these params, and what is written when nothing is touched }
+procedure CheckShown(ADriver: TDatabaseDriver; const AParams: TArray<string>; const AExpected: string);
+begin
+  var Written := string.Join(' ', AParams);
+  var Database := NewDatabase(ADriver, AParams);
+  try
+    Open(Database, procedure(AWindow: TWindow)
+      begin
+        Check(AWindow.Shown = AExpected, 'shown for "' + Written + '": ' + AExpected, AWindow.Shown);
+        Accept(AWindow);
+      end);
+    Check(ParamsOf(Database) = Written, 'untouched, "' + Written + '" stays as it is', ParamsOf(Database));
+  finally
+    Database.Free;
+  end;
+end;
+
+{ one option changed: what the window shows then, and what is written }
+procedure CheckChanged(ADriver: TDatabaseDriver; const AParams: TArray<string>; const AName, AValue, AShown,
+  AWritten: string);
+begin
+  var Title := Format('"%s", %s set to "%s"', [string.Join(' ', AParams), AName, AValue]);
+  var Database := NewDatabase(ADriver, AParams);
+  try
+    Open(Database, procedure(AWindow: TWindow)
+      begin
+        AWindow.Put(AName, AValue);
+        Check(AWindow.Shown = AShown, Title + ' shows ' + AShown, AWindow.Shown);
+        Accept(AWindow);
+      end);
+    Check(ParamsOf(Database) = AWritten, Title + ' writes "' + AWritten + '"', ParamsOf(Database));
+  finally
+    Database.Free;
+  end;
+end;
+
+procedure CheckMySqlOptions;
+begin
+  CheckShown(dbMySQL, [], 'sslmode=verify-full sslca= dual=0');
+  CheckShown(dbMySQL, ['sslmode=disable'], 'sslmode=disable sslca= dual=0');
+  CheckShown(dbMySQL, ['ssl=1'], 'ssl=1 sslmode=verify-full sslca= dual=0');
+  { ssl=0 never asked for anything: TLS is required with it as well }
+  CheckShown(dbMySQL, ['ssl=0'], 'ssl=0 sslmode=verify-full sslca= dual=0');
+  CheckShown(dbMySQL, ['sslverify=0', 'charset=utf8mb4'],
+    'sslverify=0 charset=utf8mb4 sslmode=require sslca= dual=0');
+  CheckShown(dbMySQL, ['SslMode=REQUIRED'], 'SslMode=REQUIRED sslca= dual=0');
+  CheckShown(dbMySQL, ['sslmode=verify-full', 'dual=0'], 'sslmode=verify-full dual=0 sslca=');
+
+  CheckChanged(dbMySQL, [], 'sslmode', 'disable', 'sslmode=disable sslca= dual=0', 'sslmode=disable');
+  CheckChanged(dbMySQL, [], 'sslca', 'C:\ca.pem', 'sslmode=verify-full sslca=C:\ca.pem dual=0', 'sslca=C:\ca.pem');
+  CheckChanged(dbMySQL, ['sslmode=disable'], 'sslmode', '', 'sslmode=verify-full sslca= dual=0', '');
+  CheckChanged(dbMySQL, ['sslverify=0'], 'sslverify', '', 'sslverify= sslmode=verify-full sslca= dual=0', '');
+end;
+
+procedure CheckPostgresOptions;
+begin
+  CheckShown(dbPostgreSQL, [], 'sslmode=prefer ssl= sslrootcert= schema= options= dual=0');
+  CheckShown(dbPostgreSQL, ['ssl=1'], 'ssl=1 sslmode=require sslrootcert= schema= options= dual=0');
+  CheckChanged(dbPostgreSQL, [], 'ssl', '1', 'sslmode=require ssl=1 sslrootcert= schema= options= dual=0', 'ssl=1');
+end;
+
+procedure CheckSqlServerOptions;
+const
+  Rest = ' trusted_connection= trusted=';
+begin
+  var Used := TOdbcDrivers.SqlServerDriver;
+  var Trust := if Used = ODBC_SQLSERVER_OLD then '' else 'no';
+  var Defaults := 'encrypt=yes trustservercertificate=' + Trust + ' driver=' + Used + ' dsn=' + Rest;
+  CheckShown(dbSQLServer, [], Defaults);
+  CheckShown(dbODBC, [], Defaults);
+  CheckShown(dbSQLServer, ['Encrypt=no'], 'Encrypt=no trustservercertificate=' + Trust + ' driver=' + Used + ' dsn=' + Rest);
+  CheckShown(dbSQLServer, ['driver=SQL Server'], 'driver=SQL Server encrypt=yes trustservercertificate= dsn=' + Rest);
+  CheckShown(dbSQLServer, ['driver=ODBC+Driver+17+for+SQL+Server'],
+    'driver=ODBC+Driver+17+for+SQL+Server encrypt=yes trustservercertificate=no dsn=' + Rest);
+  { what a DSN and another database's driver do is theirs }
+  CheckShown(dbSQLServer, ['dsn=Books'], 'dsn=Books encrypt= trustservercertificate= driver=' + Rest);
+  CheckShown(dbODBC, ['driver=PostgreSQL Unicode(x64)'],
+    'driver=PostgreSQL Unicode(x64) encrypt= trustservercertificate= dsn=' + Rest);
+
+  CheckChanged(dbSQLServer, [], 'trustservercertificate', 'yes',
+    'encrypt=yes trustservercertificate=yes driver=' + Used + ' dsn=' + Rest, 'trustservercertificate=yes');
+  CheckChanged(dbSQLServer, [], 'dsn', 'Books', 'encrypt= trustservercertificate= driver= dsn=Books' + Rest, 'dsn=Books');
+  CheckChanged(dbSQLServer, ['encrypt=no'], 'encrypt', '',
+    'encrypt=yes trustservercertificate=' + Trust + ' driver=' + Used + ' dsn=' + Rest, '');
+end;
+
+{ another driver looked at and left: the first one's options are still there }
+procedure CheckDriverSwitch;
+begin
+  var Database := NewDatabase(dbMySQL, ['ssl=1', 'charset=utf8mb4']);
+  try
+    Open(Database, procedure(AWindow: TWindow)
+      begin
+        for var Name in ['SQL Server', 'MySQL'] do
+        begin
+          AWindow.Driver.ItemIndex := AWindow.Driver.Items.IndexOf(Name);
+          AWindow.Driver.OnChange(AWindow.Driver);
+        end;
+        Accept(AWindow);
+      end);
+    Check(ParamsOf(Database) = 'ssl=1 charset=utf8mb4', 'the options survive a look at another driver', ParamsOf(Database));
+  finally
+    Database.Free;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'a failure put right'}
+{ the failure's text is all there and in reach; the option it names is selected, with the focus }
+procedure CheckFailure(AWindow: TWindow; const ATitle, AEnd, AOption: string);
+begin
+  Check(AWindow.Failure.Visible and AWindow.Failure.Text.Contains(AEnd), ATitle + ': the whole error', AWindow.Failure.Text);
+  Check(not AWindow.Failure.Text.Contains(Secret), ATitle + ': without the password');
+  AWindow.Failure.SelectAll;
+  Check(AWindow.Failure.ReadOnly and AWindow.Failure.CanFocus and AWindow.Failure.TabStop and
+    (AWindow.Failure.SelText = AWindow.Failure.Text), ATitle + ': the error can be selected and copied');
+  AWindow.Failure.SelLength := 0;
+  Check(AWindow.Failure.Top + AWindow.Failure.Height <= AWindow.TestButton.Top, ATitle + ': it covers no button');
+  Check(AWindow.Selected = AOption, ATitle + ': the option to change is selected: ' + AOption, AWindow.Selected);
+  Check(AWindow.Options.Focused, ATitle + ': the option list has the focus');
+end;
+
+procedure CheckMySqlFailure;
+begin
+  var Server := TStandInServer.Create(grPlain);
+  var Database := NewDatabase(dbMySQL, [], Server.Port);
+  try
+    Open(Database, procedure(AWindow: TWindow)
+      begin
+        AWindow.Picture('mysql-before');
+        AWindow.TestButton.SetFocus;
+        AWindow.Key(VK_SPACE);
+        CheckFailure(AWindow, 'MySQL without TLS', 'to connect without encryption', 'sslmode');
+        AWindow.Picture('mysql-failure');
+
+        { Enter opens the value, a choice is made with the arrows, Escape gives it up }
+        AWindow.Key(VK_RETURN);
+        Check(GetFocus <> AWindow.Options.Handle, 'Enter opens the value');
+        AWindow.Key(VK_UP);
+        AWindow.Key(VK_ESCAPE);
+        if AWindow.Form.ModalResult <> mrNone then
+        begin
+          Check(False, 'Escape in a value does not close the window');
+          Exit;
+        end;
+        Check(AWindow.ValueOf('sslmode') = 'verify-full', 'Escape gives up the choice', AWindow.ValueOf('sslmode'));
+        Check(AWindow.Options.Focused, 'the list has the focus after Escape');
+
+        { from verify-full up to disable }
+        AWindow.Key(VK_RETURN);
+        for var I := 1 to 3 do
+          AWindow.Key(VK_UP);
+        AWindow.Picture('mysql-choosing');
+        AWindow.Key(VK_RETURN);
+        Check(AWindow.ValueOf('sslmode') = 'disable', 'the arrows and Enter choose disable', AWindow.ValueOf('sslmode'));
+
+        { the same out of the open list }
+        AWindow.Options.SetFocus;
+        AWindow.Options.SelectedRow := 0;
+        AWindow.Key(VK_RETURN);
+        { posted together: the open list waits for its answer in a loop of its own }
+        PostMessage(GetFocus, WM_KEYDOWN, VK_F4, 1);
+        PostMessage(GetFocus, WM_KEYDOWN, VK_DOWN, 1);
+        PostMessage(GetFocus, WM_KEYDOWN, VK_RETURN, 1);
+        AWindow.Key(VK_RETURN);
+        Check(AWindow.ValueOf('sslmode') = 'prefer', 'the open list chooses prefer', AWindow.ValueOf('sslmode'));
+        AWindow.Put('sslmode', 'disable');
+
+        for var I := 1 to 8 do
+          if not AWindow.TestButton.Focused then
+            AWindow.Key(VK_TAB);
+        Check(AWindow.TestButton.Focused, 'Tab comes to the test button',
+          if Assigned(FindControl(GetFocus)) then string(FindControl(GetFocus).ClassName) else 'no control');
+        AWindow.TestButton.SetFocus;
+        AWindow.Key(VK_SPACE);
+        Check((AWindow.Status = '연결에 성공했습니다.') and not AWindow.Failure.Visible, 'the connection then works',
+          AWindow.Status + ' ' + AWindow.Failure.Text);
+        AWindow.Picture('mysql-after');
+        Accept(AWindow);
+      end);
+    Check(ParamsOf(Database) = 'sslmode=disable', 'only the changed option is written', ParamsOf(Database));
+  finally
+    Database.Free;
+    Server.Free;
+  end;
+end;
+
+{ options that contradict each other: the driver's error names the one to look at }
+procedure CheckContradiction;
+begin
+  var Database := NewDatabase(dbMySQL, ['ssl=1']);
+  try
+    Open(Database, procedure(AWindow: TWindow)
+      begin
+        AWindow.Put('sslmode', 'disable');
+        AWindow.TestButton.OnClick(AWindow.TestButton);
+        CheckFailure(AWindow, 'ssl=1 beside sslmode=disable', 'keep one of them', 'ssl');
+        AWindow.Picture('mysql-older-spelling');
+      end);
+    Check(ParamsOf(Database) = 'ssl=1', 'a cancelled window changes nothing', ParamsOf(Database));
+  finally
+    Database.Free;
+  end;
+end;
+
+procedure CheckSqlServerFailure;
+begin
+  if not TOdbcDrivers.HasModernSqlServerDriver then
+  begin
+    WriteLn('ok SQL Server: skipped, no driver of Microsoft''s');
+    Exit;
+  end;
+
+  var Server := TTdsServer.Create;
+  var Database := NewDatabase(dbSQLServer, [], Server.Port);
+  try
+    Open(Database, procedure(AWindow: TWindow)
+      begin
+        AWindow.TestButton.OnClick(AWindow.TestButton);
+        CheckFailure(AWindow, 'SQL Server without encryption', 'encrypt=no', 'encrypt');
+        AWindow.Picture('sqlserver-failure');
+
+        { going through the rows with the arrows changes none of them }
+        var Before := AWindow.Shown;
+        for var I := 1 to 6 do
+          AWindow.Key(VK_DOWN);
+        Check(AWindow.Selected = 'trusted', 'the down arrow comes to the last row', AWindow.Selected);
+        for var I := 1 to 6 do
+          AWindow.Key(VK_UP);
+        Check((AWindow.Selected = 'encrypt') and (AWindow.Shown = Before), 'the arrows change no value',
+          AWindow.Selected + ': ' + AWindow.Shown);
+      end);
+  finally
+    Database.Free;
+    Server.Free;
+  end;
+end;
+
+{ an address of its own: the options are not used, so the address is what is shown }
+procedure CheckAddressFailure;
+begin
+  var Server := TStandInServer.Create(grPlain);
+  var Database := NewDatabase(dbMySQL, []);
+  try
+    Database.URI := Format('mysql://tester@127.0.0.1:%d/standin', [Server.Port]);
+    Open(Database, procedure(AWindow: TWindow)
+      begin
+        AWindow.Pages.ActivePage := AWindow.Pages.Pages[2];
+        AWindow.TestButton.OnClick(AWindow.TestButton);
+        Check(AWindow.Failure.Visible and (AWindow.Pages.ActivePage = AWindow.Pages.Pages[0]) and
+          AWindow.Edits[5].Focused and AWindow.Edits[5].Text.StartsWith('mysql://'), 'a failing address has the focus');
+        AWindow.Picture('mysql-address');
+      end);
+  finally
+    Database.Free;
+    Server.Free;
+  end;
+end;
+{$ENDREGION}
+
+begin
+  try
+    StartSockets;
+    Application.Initialize;
+    CheckMySqlOptions;
+    CheckPostgresOptions;
+    CheckSqlServerOptions;
+    CheckDriverSwitch;
+    CheckMySqlFailure;
+    CheckContradiction;
+    CheckSqlServerFailure;
+    CheckAddressFailure;
+  except
+    on E: Exception do
+      Check(False, 'exception', E.ClassName + ': ' + E.Message);
+  end;
+
+  if Failures > 0 then
+    ExitCode := 1;
+end.

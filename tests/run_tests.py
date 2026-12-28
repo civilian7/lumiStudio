@@ -254,6 +254,16 @@ run = subprocess.run([str(TEST_OUT / 'dbtls' / 'DbTlsTest.exe')], capture_output
 db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 96 and all(line.startswith('ok ') for line in db_lines),
       'dbtls: TLS required and a server without it: no login is sent', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
+# 2e'''-a4. the connection window of a TDatabase against the same stand-in servers, on a desktop of its own: the options as
+#       the drivers take them, nothing written that was not, and a failure over TLS put right with the keyboard
+code, result = lumi('build', ROOT / 'tests' / 'dbdesign')
+check(code == 0 and result.get('ok'), 'dbdesign: the connection window test builds',
+      str([d['message'] for d in result.get('diagnostics', [])]))
+run = subprocess.run([sys.executable, '-I', '-X', 'utf8', str(ROOT / 'tests' / 'dbdesign' / 'run.py')],
+                     capture_output=True, timeout=300, creationflags=FLAGS)
+db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0 and len(db_lines) >= 70 and all(line.startswith('ok ') for line in db_lines),
+      'dbdesign: the connection window', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
 # 2e'''-a4. number parameters: the type and the digits each driver sends (MySQL, PostgreSQL, and SQL Server where
 #       Microsoft's ODBC driver is installed), against stand-in servers; a result whose type the server changes at
 #       its execution; Oracle's NUMBER bytes; a fraction that comes to an integer field
