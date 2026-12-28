@@ -12,7 +12,6 @@ uses
   System.Classes,
   fpcunit,
   testregistry,
-  Net.SocketAPI,
   System.Barcode.Types,
   System.Barcode.Reader,
   Net.PhoneLink,
@@ -96,7 +95,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Net.Winsock2;
+  TestSocket;
 {$ENDREGION}
 
 function Jpeg(ASize: Integer): TBytes;
@@ -112,33 +111,24 @@ end;
 { one response from the port: all there is until its body is whole or the peer ends }
 function Talk(APort: Integer; const ARequest: TBytes): string;
 var
-  Address: TSockAddrIn;
   Bytes, All: TBytes;
 begin
   Result := '';
-  var Socket := TSocketAPI.NewTcp;
+  var Socket: TTestSocket := nil;
   try
-    FillChar(Address, SizeOf(Address), 0);
-    Address.sin_family := AF_INET;
-    Address.sin_addr.S_addr := htonl(INADDR_LOOPBACK);
-    Address.sin_port := htons(Word(APort));
-    if TSocketAPI.Connect(Socket, @Address, SizeOf(Address)) <> 0 then
-      Exit;
+    Socket := TTestSocket.Dial(Word(APort));
+  except
+    { nobody listens }
+    Exit;
+  end;
 
-    var Sent := 0;
-    while Sent < Length(ARequest) do
-    begin
-      var Count := TSocketAPI.Send(Socket, ARequest[Sent], Length(ARequest) - Sent);
-      if Count <= 0 then
-        Break;
-      Inc(Sent, Count);
-    end;
-
+  try
+    Socket.SendAll(ARequest);
     All := nil;
     SetLength(Bytes, 65536);
-    while TSocketAPI.Readable(Socket, 10000) = 1 do
+    while True do
     begin
-      var Count := TSocketAPI.Recv(Socket, Bytes[0], Length(Bytes));
+      var Count := Socket.Read(Bytes, 10000);
       if Count <= 0 then
         Break;
 
@@ -156,7 +146,7 @@ begin
     end;
     Result := TEncoding.UTF8.GetString(All);
   finally
-    TSocketAPI.CloseSocket(Socket);
+    Socket.Free;
   end;
 end;
 

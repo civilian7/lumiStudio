@@ -112,4 +112,4 @@ Run `lumi` without arguments for the list of commands. The reference for the com
 
 ## License
 
-The platform is released under the [MIT license](LICENSE). The units in `source/net` derive from Delphi-Cross-Socket and stay under LGPL-3.0; see [source/net/LICENSE.md](source/net/LICENSE.md). The compiler in the installer is MoonCompiler (GPL-2.0 or later; its runtime library LGPL-2.1 with the static linking exception). Third-party components and their licenses are listed in [docs/open-source-licenses.en.md](docs/open-source-licenses.en.md).
+The platform is released under the [MIT license](LICENSE). The compiler in the installer is MoonCompiler (GPL-2.0 or later; its runtime library LGPL-2.1 with the static linking exception). Third-party components and their licenses are listed in [docs/open-source-licenses.en.md](docs/open-source-licenses.en.md).

@@ -1,11 +1,8 @@
-﻿{******************************************************************************}
-{                                                                              }
-{       Delphi network library                                                          }
-{                                                                              }
-{       HTTP 콘텐츠 압축 코덱 (플러그인 구조, lumicompress.dll 백엔드)            }
-{                                                                              }
-{******************************************************************************}
-unit Net.HttpCompress;
+﻿unit Net.HttpCompress;
+
+{ The content codings a program may choose from and add to: gzip and deflate by Net.Http.Coding (nothing beside the
+  program), br and zstd by lumicompress.dll when it is there. The HTTP server and client do not ask this registry: they
+  speak gzip and deflate themselves. }
 
 interface
 
@@ -16,8 +13,7 @@ uses
   System.Generics.Collections,
   System.SyncObjs,
 
-  System.Compress,
-  Net.HttpUtils;
+  System.Compress;
 {$ENDREGION}
 
 const
@@ -25,6 +21,9 @@ const
   COMPRESS_BUF_SIZE = 32768;
 
 type
+  /// <summary>인코더가 읽을 다음 조각을 준다. 바이트는 다음 호출까지만 있으면 된다. 더 없으면 거짓이거나 0 바이트.</summary>
+  TContentChunkFunc = reference to function(const AData: PPointer; const ACount: PNativeInt): Boolean;
+
   /// <summary><see cref="IHttpContentDecoder.Finish"/> 의 결과.</summary>
   TContentDecodeResult = (
     cdrOk,          // 풀었다(빈 본문 포함)
@@ -86,7 +85,7 @@ type
     function CreateDecoder: IHttpContentDecoder;
 
     /// <summary>평문 청크 소스를 받아 압축 인코더를 생성, 실패 시 nil</summary>
-    function CreateEncoder(const ASource: THttpChunkDataFunc): IHttpContentEncoder;
+    function CreateEncoder(const ASource: TContentChunkFunc): IHttpContentEncoder;
 
     /// <summary>content-coding 토큰 ('br', 'zstd', 'gzip', 'deflate' 등)</summary>
     function Encoding: string;
@@ -132,30 +131,31 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Lang;
+  System.Lang,
+  Net.Types,
+  Net.Http.Coding;
 {$ENDREGION}
 
-{$REGION 'TContentCodec (모든 코덱 via lumicompress.dll)'}
+{$REGION 'TContentCodec (br, zstd 는 lumicompress.dll, gzip, deflate 는 Net.Http.Coding)'}
 
 type
-  /// <summary>lumicompress 기반 인코더(원샷). 평문 청크를 모두 모아 1회 압축 후 청크로 방출.</summary>
+  /// <summary>인코더(원샷). 평문 청크를 모두 모아 1회 압축 후 청크로 방출.</summary>
   TContentEncoder = class(TInterfacedObject, IHttpContentEncoder)
   private
-    FSource: THttpChunkDataFunc;
-    FAlgo: TCompressAlgo;
-    FLevel: Integer;
+    FSource: TContentChunkFunc;
+    FCompress: TFunc<TBytes, TBytes>;
     FOut: TBytes;
     FPos: Integer;
     FCollected: Boolean;
     procedure Collect;
   public
-    constructor Create(const ASource: THttpChunkDataFunc; const AAlgo: TCompressAlgo; const ALevel: Integer);
+    constructor Create(const ASource: TContentChunkFunc; const ACompress: TFunc<TBytes, TBytes>);
 
     function Read(const AData: PPointer; const ACount: PNativeInt): Boolean;
   end;
 
   /// <summary>lumicompress 기반 디코더(원샷). 입력을 누적하고, 본문 끝(Finish)에서 1회 해제 방출.</summary>
-  TContentDecoder = class(TInterfacedObject, IHttpContentDecoder)
+  TWholeDecoder = class(TInterfacedObject, IHttpContentDecoder)
   private
     FAlgo: TCompressAlgo;
     FBuf: TBytes;
@@ -170,6 +170,38 @@ type
     procedure SetMaxOutput(const AMaxOutput: Int64);
   end;
 
+  /// <summary>gzip, deflate 디코더. 온 만큼 풀어 넘긴다.</summary>
+  TPieceDecoder = class(TInterfacedObject, IHttpContentDecoder)
+  strict private
+    const
+      { when no limit was set }
+      DefaultMaxOutput = Int64(1024) * 1024 * 1024;
+    var
+      FDecoder: TContentDecoder;
+      FEncoding: string;
+      FMaxOutput: Int64;
+      FFinished: Boolean;
+  public
+    constructor Create(const AEncoding: string);
+    destructor Destroy; override;
+
+    procedure Decode(const AData: Pointer; const ACount: NativeInt; const AOnData: TProc<Pointer, NativeInt>);
+    function  Finish(const AOnData: TProc<Pointer, NativeInt>): TContentDecodeResult;
+    procedure SetMaxOutput(const AMaxOutput: Int64);
+  end;
+
+  /// <summary>gzip 이나 deflate 의 코덱.</summary>
+  TPlainCodec = class(TInterfacedObject, IHttpContentCodec)
+  strict private
+    FEncoding: string;
+  public
+    constructor Create(const AEncoding: string);
+
+    function CreateDecoder: IHttpContentDecoder;
+    function CreateEncoder(const ASource: TContentChunkFunc): IHttpContentEncoder;
+    function Encoding: string;
+  end;
+
   /// <summary>lumicompress 기반 코덱. DLL/코덱 미가용 시 인코더/디코더 생성이 nil.</summary>
   TContentCodec = class(TInterfacedObject, IHttpContentCodec)
   private
@@ -180,17 +212,16 @@ type
     constructor Create(const AEncoding: string; const AAlgo: TCompressAlgo; const ALevel: Integer = 0);
 
     function CreateDecoder: IHttpContentDecoder;
-    function CreateEncoder(const ASource: THttpChunkDataFunc): IHttpContentEncoder;
+    function CreateEncoder(const ASource: TContentChunkFunc): IHttpContentEncoder;
     function Encoding: string;
   end;
 
-constructor TContentEncoder.Create(const ASource: THttpChunkDataFunc; const AAlgo: TCompressAlgo; const ALevel: Integer);
+constructor TContentEncoder.Create(const ASource: TContentChunkFunc; const ACompress: TFunc<TBytes, TBytes>);
 begin
   inherited Create;
 
   FSource := ASource;
-  FAlgo := AAlgo;
-  FLevel := ALevel;
+  FCompress := ACompress;
 end;
 
 procedure TContentEncoder.Collect;
@@ -222,7 +253,7 @@ begin
     LStream.Free;
   end;
 
-  FOut := TCompress.CompressRaw(LInput, FAlgo, FLevel);
+  FOut := FCompress(LInput);
   FPos := 0;
 end;
 
@@ -250,14 +281,14 @@ begin
   Result := True;
 end;
 
-constructor TContentDecoder.Create(const AAlgo: TCompressAlgo);
+constructor TWholeDecoder.Create(const AAlgo: TCompressAlgo);
 begin
   inherited Create;
 
   FAlgo := AAlgo;
 end;
 
-procedure TContentDecoder.Decode(const AData: Pointer; const ACount: NativeInt; const AOnData: TProc<Pointer, NativeInt>);
+procedure TWholeDecoder.Decode(const AData: Pointer; const ACount: NativeInt; const AOnData: TProc<Pointer, NativeInt>);
 begin
   if FFinished or (ACount <= 0) then
   begin
@@ -282,7 +313,7 @@ begin
   Inc(FLen, ACount);
 end;
 
-function TContentDecoder.Finish(const AOnData: TProc<Pointer, NativeInt>): TContentDecodeResult;
+function TWholeDecoder.Finish(const AOnData: TProc<Pointer, NativeInt>): TContentDecodeResult;
 begin
   if FFinished then
   begin
@@ -324,7 +355,7 @@ begin
   Result := cdrOk;
 end;
 
-procedure TContentDecoder.SetMaxOutput(const AMaxOutput: Int64);
+procedure TWholeDecoder.SetMaxOutput(const AMaxOutput: Int64);
 begin
   FMaxOutput := AMaxOutput;
 end;
@@ -343,12 +374,18 @@ begin
   Result := FEncoding;
 end;
 
-function TContentCodec.CreateEncoder(const ASource: THttpChunkDataFunc): IHttpContentEncoder;
+function TContentCodec.CreateEncoder(const ASource: TContentChunkFunc): IHttpContentEncoder;
 begin
   if not TCompress.Available(FAlgo) then
     Exit(nil);
 
-  Result := TContentEncoder.Create(ASource, FAlgo, FLevel);
+  var LAlgo := FAlgo;
+  var LLevel := FLevel;
+  Result := TContentEncoder.Create(ASource,
+    function(APlain: TBytes): TBytes
+    begin
+      Result := TCompress.CompressRaw(APlain, LAlgo, LLevel);
+    end);
 end;
 
 function TContentCodec.CreateDecoder: IHttpContentDecoder;
@@ -356,7 +393,84 @@ begin
   if not TCompress.Available(FAlgo) then
     Exit(nil);
 
-  Result := TContentDecoder.Create(FAlgo);
+  Result := TWholeDecoder.Create(FAlgo);
+end;
+
+constructor TPieceDecoder.Create(const AEncoding: string);
+begin
+  inherited Create;
+  FEncoding := AEncoding;
+end;
+
+destructor TPieceDecoder.Destroy;
+begin
+  FDecoder.Free;
+  inherited;
+end;
+
+procedure TPieceDecoder.SetMaxOutput(const AMaxOutput: Int64);
+begin
+  FMaxOutput := AMaxOutput;
+end;
+
+procedure TPieceDecoder.Decode(const AData: Pointer; const ACount: NativeInt; const AOnData: TProc<Pointer, NativeInt>);
+var
+  Data: PByte;
+  Count: Integer;
+begin
+  if FFinished or (ACount <= 0) then
+    Exit;
+
+  { made at the first piece: the limit is set after Create }
+  if FDecoder = nil then
+    FDecoder := TContentDecoder.Create(FEncoding, if FMaxOutput > 0 then FMaxOutput else DefaultMaxOutput);
+  if FDecoder.Failed then
+    Exit;
+
+  FDecoder.Put(AData, Integer(ACount));
+  while FDecoder.Next(Data, Count) do
+    if Assigned(AOnData) then
+      AOnData(Data, Count);
+end;
+
+function TPieceDecoder.Finish(const AOnData: TProc<Pointer, NativeInt>): TContentDecodeResult;
+begin
+  Result := cdrOk;
+  if FFinished then
+    Exit;
+
+  FFinished := True;
+  { nothing came: an empty body }
+  if FDecoder = nil then
+    Exit;
+  if FDecoder.Failed or not FDecoder.Finish then
+    Result := if FDecoder.Error.Kind = nfTooLarge then cdrTooLarge else cdrCorrupt;
+end;
+
+constructor TPlainCodec.Create(const AEncoding: string);
+begin
+  inherited Create;
+  FEncoding := AEncoding;
+end;
+
+function TPlainCodec.Encoding: string;
+begin
+  Result := FEncoding;
+end;
+
+function TPlainCodec.CreateEncoder(const ASource: TContentChunkFunc): IHttpContentEncoder;
+begin
+  var LEncoding := FEncoding;
+  Result := TContentEncoder.Create(ASource,
+    function(APlain: TBytes): TBytes
+    begin
+      Result := EncodeContent(APlain, LEncoding);
+    end);
+end;
+
+function TPlainCodec.CreateDecoder: IHttpContentDecoder;
+begin
+  Result := TPieceDecoder.Create(FEncoding);
 end;
 
 {$ENDREGION}
@@ -368,20 +482,16 @@ begin
   FCodecs := TList<IHttpContentCodec>.Create;
   FLock := TCriticalSection.Create;
 
-  // 모든 코덱을 lumicompress.dll 로 통일(RTL 미사용). DLL/코덱 가용 시에만 등록.
+  // br, zstd 는 lumicompress.dll 이 있을 때에만 등록한다.
   // 동률 q-value 시 먼저 등록된 코덱이 우선 → br > zstd > gzip > deflate.
-  // HTTP 'deflate' 는 관례상 zlib 컨테이너(caZlib), 'gzip' 은 caGzip.
   if TCompress.Available(caBrotli) then
     RegisterCodec(TContentCodec.Create('br', caBrotli));
 
   if TCompress.Available(caZstd) then
     RegisterCodec(TContentCodec.Create('zstd', caZstd));
 
-  if TCompress.Available(caGzip) then
-    RegisterCodec(TContentCodec.Create('gzip', caGzip));
-
-  if TCompress.Available(caZlib) then
-    RegisterCodec(TContentCodec.Create('deflate', caZlib));
+  RegisterCodec(TPlainCodec.Create('gzip'));
+  RegisterCodec(TPlainCodec.Create('deflate'));
 end;
 
 class destructor THttpContentCodecs.Destroy;

@@ -1,13 +1,4 @@
-﻿{******************************************************************************}
-{                                                                              }
-{       Delphi network library                                                          }
-{                                                                              }
-{       Copyright (c) 2017 WiNDDRiVER(soulawing@gmail.com)                     }
-{                                                                              }
-{       Homepage: https://github.com/winddriver/Delphi-Cross-Socket            }
-{                                                                              }
-{******************************************************************************}
-unit Net.HttpController;
+﻿unit Net.HttpController;
 
 {
   어트리뷰트 기반 컨트롤러: 메서드에 [HttpGet('/path')] 등을 달면 RTTI 스캔으로
@@ -15,14 +6,14 @@ unit Net.HttpController;
   THttpControllers.RegisterController(TMyController) 로 셀프 등록한다.
 
   컨트롤러 액션 시그니처(고정):
-    procedure ActionName(const ARequest: IHttpRequest; const AResponse: IHttpResponse);
+    procedure ActionName(AContext: THttpContext);
 
   사용 예:
     type
       [HttpController('/api')]
       TUserController = class(THttpController)
         [HttpGet('/users/:id')]
-        procedure GetUser(const ARequest: IHttpRequest; const AResponse: IHttpResponse);
+        procedure GetUser(AContext: THttpContext);
       end;
     ...
     initialization
@@ -39,11 +30,12 @@ uses
   System.SysUtils,
   System.Classes,
   System.Rtti,
+  System.TypInfo,
   System.SyncObjs,
   System.Generics.Collections,
 
-  Net.HttpServer.Base,
-  Net.HttpServer,
+  Net.Http.Exchange,
+  Net.Http.Server,
   Net.HttpModule;
 {$ENDREGION}
 
@@ -129,12 +121,12 @@ type
     class destructor Destroy;
     class function CombinePath(const APrefix, APath: string): string; static;
     class function MakeHandler(const AInstance: TObject;
-      const AMethod: TRttiMethod): THttpRouterProc; static;
+      const AMethod: TRttiMethod): THttpHandler; static;
   public
     /// <summary>컨트롤러 클래스를 등록한다(보통 unit initialization 에서 호출).</summary>
     class procedure RegisterController(const AClass: THttpControllerClass); static;
     /// <summary>등록된 모든 컨트롤러의 액션을 RTTI 로 스캔해 서버에 라우트로 등록한다.</summary>
-    class procedure InstallAll(const AServer: IHttpServer); static;
+    class procedure InstallAll(const AServer: THttpServer); static;
     /// <summary>등록된 컨트롤러 클래스 개수.</summary>
     class function Count: Integer; static;
     /// <summary>등록된 컨트롤러 클래스 스냅샷(OpenAPI 등 RTTI 스캔용).</summary>
@@ -203,7 +195,7 @@ type
   protected
     function  GetName: string; override;
     function  GetPriority: Integer; override;
-    procedure Install(const AServer: IHttpServer); override;
+    procedure Install(const AServer: THttpServer); override;
   end;
 
 function TControllersModule.GetName: string;
@@ -217,7 +209,7 @@ begin
   Result := 500;
 end;
 
-procedure TControllersModule.Install(const AServer: IHttpServer);
+procedure TControllersModule.Install(const AServer: THttpServer);
 begin
   THttpControllers.InstallAll(AServer);
 end;
@@ -227,8 +219,7 @@ end;
 type
   // 컨트롤러 액션의 고정 시그니처. RTTI 로 찾은 메서드를 이 타입의 메서드 포인터로
   // 바인딩해 요청당 직접 호출한다(TRttiMethod.Invoke / TValue 마샬링 제거).
-  THttpControllerAction = procedure(const ARequest: IHttpRequest;
-    const AResponse: IHttpResponse) of object;
+  THttpControllerAction = procedure(AContext: THttpContext) of object;
 
 class constructor THttpControllers.Create;
 begin
@@ -261,8 +252,17 @@ begin
     Result := APrefix + APath;
 end;
 
+{ 다른 모양의 메서드를 메서드 포인터로 부르면 스택이 깨진다: 등록할 때 막는다. }
+function IsActionShape(AMethod: TRttiMethod): Boolean;
+begin
+  var LParameters := AMethod.GetParameters;
+  Result := (Length(LParameters) = 1) and (LParameters[0].ParamType <> nil)
+    and (LParameters[0].ParamType.Handle = TypeInfo(THttpContext))
+    and (LParameters[0].Flags * [pfVar, pfOut] = []);
+end;
+
 class function THttpControllers.MakeHandler(const AInstance: TObject;
-  const AMethod: TRttiMethod): THttpRouterProc;
+  const AMethod: TRttiMethod): THttpHandler;
 var
   LBinding: TMethod;
   LAction: THttpControllerAction;
@@ -275,10 +275,9 @@ begin
   LAction := THttpControllerAction(LBinding);
 
   Result :=
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    procedure(AContext: THttpContext)
     begin
-      LAction(ARequest, AResponse);
-      AHandled := True;
+      LAction(AContext);
     end;
 end;
 
@@ -295,7 +294,7 @@ begin
   end;
 end;
 
-class procedure THttpControllers.InstallAll(const AServer: IHttpServer);
+class procedure THttpControllers.InstallAll(const AServer: THttpServer);
 var
   LClasses: TArray<THttpControllerClass>;
   LClass: THttpControllerClass;
@@ -339,13 +338,13 @@ begin
       begin
         if (LAttr is HttpMethodAttribute) then
         begin
-          if (Length(LMethod.GetParameters) <> 2) then
+          if not IsActionShape(LMethod) then
             raise Exception.CreateFmt(
-              '컨트롤러 액션 %s.%s 시그니처가 (const IHttpRequest; const IHttpResponse) 가 아닙니다',
+              '컨트롤러 액션 %s.%s 시그니처가 (AContext: THttpContext) 가 아닙니다',
               [LClass.ClassName, LMethod.Name]);
 
           LFullPath := CombinePath(LPrefix, HttpMethodAttribute(LAttr).Path);
-          AServer.Route(HttpMethodAttribute(LAttr).Method, LFullPath,
+          AServer.Router.Add(HttpMethodAttribute(LAttr).Method, LFullPath,
             MakeHandler(LInstance, LMethod));
         end;
       end;

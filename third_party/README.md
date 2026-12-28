@@ -16,7 +16,7 @@ programs run from while they are developed). An application ships one only if a 
 | win64\lumisqlite.dll | the Data.Sql driver for SQLite (SQLite3 Multiple Ciphers, sqlite-vec, FTS5 icu/mecab-ko) | dbsql | third_party\src\db\sqlite3, built by build.ps1 |
 | win64\lumipgsql.dll | the Data.Sql driver for PostgreSQL | dbsql | third_party\src\db\pgsql, built by build.ps1 |
 | win64\libpq.dll | lumipgsql.dll (PostgreSQL client library 18.4) | dbsql | vcpkg libpq:x64-windows, copied by build.ps1 |
-| win64\libssl-3-x64.dll, win64\libcrypto-3-x64.dll | Net.OpenSSL (the nettls package: HTTPS, WSS) and libpq.dll (OpenSSL 3.6.5) | nettls, dbsql | vcpkg openssl:x64-windows (libpq's dependency), copied by build.ps1 |
+| win64\libssl-3-x64.dll, win64\libcrypto-3-x64.dll | Net.Tls.OpenSsl (the tlsbase package: HTTPS, WSS), Net.OpenSSL.Crypto (nettls) and libpq.dll (OpenSSL 3.6.5) | tlsbase, nettls, dbsql | vcpkg openssl:x64-windows (libpq's dependency), copied by build.ps1 |
 | win64\lumimysql.dll | the Data.Sql driver for MySQL / MariaDB | dbsql | third_party\src\db\mysql, built by build.ps1 |
 | win64\libmariadb.dll | lumimysql.dll (MariaDB Connector/C 3.4.11, Schannel) | dbsql | third_party\src\db\mysql\third_party\mariadb-connector-c (prebuilt, from MariaDB's MSI), copied by build.ps1 |
 | win64\caching_sha2_password.dll | libmariadb.dll's authentication plugin for MySQL 8.0+'s default authentication (loaded from the folder of libmariadb.dll - lumimysql gives it as MYSQL_PLUGIN_DIR; tests\db\mysql_plugin_dir.py). The other plugins (sha256_password, MariaDB's client_ed25519 and parsec) are not shipped: an account using one of them cannot connect | dbsql | the same Connector/C folder (lib\plugin), copied by build.ps1 |

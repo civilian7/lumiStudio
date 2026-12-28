@@ -10,11 +10,10 @@ unit Net.JwtRSA;
 {
   RS256 JWT 검증. HS256(대칭, System.Hash)과 달리 RSA 비대칭 서명이라 OpenSSL 을 쓴다.
   외부 IdP(Auth0/Keycloak/Google/Entra)는 RS256 으로 서명하고 공개키를 JWKS(n,e)로
-  노출하므로, JWK 의 modulus(n)/exponent(e)로 공개키를 구성해 EVP_DigestVerify(SHA-256)한다.
+  노출하므로, JWK 의 modulus(n)/exponent(e)로 공개키를 구성해 검증한다(Net.OpenSSL.Crypto).
 
   - VerifyRS256: signing-input + 서명 + (n,e) → 유효 여부.
   - TryDecodeRS256: 토큰 전체 검증(서명 + exp) → 클레임.
-  키 빌드는 OpenSSL 3.x 에서도 export 되는 legacy 경로(RSA_set0_key + EVP_PKEY_assign)를 쓴다.
 }
 
 interface
@@ -139,13 +138,11 @@ implementation
 uses
   System.Math,
 
-  Net.OpenSSL,
-  Net.HttpClient,
+  Net.Http.Client,
+  Net.Http.Client.Tls,
+  Net.OpenSSL.Crypto,
   Net.TextDecode;
 {$ENDREGION}
-
-const
-  EVP_PKEY_RSA = 6;   // openssl/evp.h
 
 function B64UrlDecodeBytes(const AStr: string): TBytes;
 var
@@ -233,51 +230,21 @@ begin
 end;
 
 function SignRS256(const ASigningInput, APrivateKeyPem: string): TBytes;
-var
-  LBio, LPkey, LCtx: Pointer;
-  LPemBytes, LInput: TBytes;
-  LSigLen: NativeUInt;
 begin
   Result := nil;
-
-  TSSLTools.LoadSSL;
-  if not Assigned(EVP_DigestSignInit) or not Assigned(PEM_read_bio_PrivateKey) then
+  var Key := TOpenSSLCrypto.PemToPrivateKey(APrivateKeyPem);
+  if Key = nil then
     Exit;
-
-  // PEM → BIO → EVP_PKEY(개인키)
-  LPemBytes := TEncoding.UTF8.GetBytes(APrivateKeyPem);
-  LBio := BIO_new_mem_buf(@LPemBytes[0], Length(LPemBytes));
-  if (LBio = nil) then Exit;
   try
-    LPkey := PEM_read_bio_PrivateKey(LBio, nil, nil, nil);
-    if (LPkey = nil) then Exit;
     try
-      LCtx := EVP_MD_CTX_new;
-      if (LCtx = nil) then Exit;
-      try
-        if (EVP_DigestSignInit(LCtx, nil, EVP_sha256, nil, LPkey) <> 1) then Exit;
-
-        LInput := TEncoding.UTF8.GetBytes(ASigningInput);
-        if (EVP_DigestUpdate(LCtx, @LInput[0], Length(LInput)) <> 1) then Exit;
-
-        // 1차: 서명 길이 조회 → 버퍼 할당 → 2차: 실제 서명
-        LSigLen := 0;
-        if (EVP_DigestSignFinal(LCtx, nil, LSigLen) <> 1) or (LSigLen = 0) then Exit;
-        SetLength(Result, LSigLen);
-        if (EVP_DigestSignFinal(LCtx, @Result[0], LSigLen) <> 1) then
-        begin
-          Result := nil;
-          Exit;
-        end;
-        SetLength(Result, LSigLen);
-      finally
-        EVP_MD_CTX_free(LCtx);
-      end;
-    finally
-      EVP_PKEY_free(LPkey);
+      Result := TOpenSSLCrypto.SignRS256(Key, TEncoding.UTF8.GetBytes(ASigningInput));
+    except
+      { a key of another kind }
+      on EOpenSSLCrypto do
+        Result := nil;
     end;
   finally
-    BIO_free(LBio);
+    TOpenSSLCrypto.FreeKey(Key);
   end;
 end;
 
@@ -320,6 +287,11 @@ end;
 
 { TJwks }
 
+var
+  { 갱신 스레드가 도는 것들 — 프로그램이 끝날 때 해제되지 않은 채 남아 있으면 그 스레드를 멈춘다 }
+  GRefreshLock: TCriticalSection;
+  GRefreshing: TList<TJwks>;
+
 constructor TJwks.Create;
 begin
   inherited Create;
@@ -332,6 +304,9 @@ begin
   AtomicExchange(FShutdown, 1);
   if (FRefreshThread <> nil) then
   begin
+    GRefreshLock.Enter;
+    GRefreshing.Remove(Self);
+    GRefreshLock.Leave;
     FRefreshThread.WaitFor;
     FRefreshThread.Free;
   end;
@@ -382,23 +357,17 @@ begin
 end;
 
 function TJwks.LoadFromUrl(const AUrl: string): Boolean;
-var
-  LClient: IHttpClient;
-  LResp: IHttpClientResponse;
-  LStream: TStringStream;
 begin
-  Result := False;
-  LClient := THttpClient.Create(2);
-  LStream := TStringStream.Create('', TEncoding.UTF8);
+  var Client := THttpClient.Create;
   try
-    LResp := LClient.Get(AUrl, LStream);
-    if (LResp <> nil) and (LResp.StatusCode = 200) then
-    begin
-      LoadFromJson(LStream.DataString);
-      Result := True;
-    end;
+    if not Assigned(Client.TlsFactory) then
+      Client.TlsFactory := OpenSslTls;
+    var Answer := Client.Get(AUrl);
+    Result := Answer.StatusCode = 200;
+    if Result then
+      LoadFromJson(Answer.Text);
   finally
-    LStream.Free;
+    Client.Free;
   end;
 end;
 
@@ -438,6 +407,29 @@ begin
     end);
   FRefreshThread.FreeOnTerminate := False;
   FRefreshThread.Start;
+
+  GRefreshLock.Enter;
+  GRefreshing.Add(Self);
+  GRefreshLock.Leave;
+end;
+
+{ 받는 중인 것은 연결 제한까지 걸릴 수 있으므로 오래 기다리지 않는다 }
+procedure StopRefreshing;
+begin
+  GRefreshLock.Enter;
+  try
+    for var Keys in GRefreshing do
+      AtomicExchange(Keys.FShutdown, 1);
+
+    var GiveUpAt := TThread.GetTickCount64 + 1000;
+    for var Keys in GRefreshing do
+    begin
+      while not Keys.FRefreshThread.Finished and (TThread.GetTickCount64 < GiveUpAt) do
+        Sleep(1);
+    end;
+  finally
+    GRefreshLock.Leave;
+  end;
 end;
 
 function TJwks.TryGetKey(const AKid: string; out AModulus, AExponent: TBytes): Boolean;
@@ -491,46 +483,7 @@ var
   GRsaKeyLock: TCriticalSection;
   GRsaKeys: TDictionary<string, PEVP_PKEY>;
 
-// (n, e) → EVP_PKEY. 실패하면 nil.
-function _BuildRsaPkey(const AModulus, AExponent: TBytes): PEVP_PKEY;
-var
-  LBnN, LBnE, LRsa: Pointer;
-begin
-  Result := nil;
-  LBnN := BN_bin2bn(@AModulus[0], Length(AModulus), nil);
-  LBnE := BN_bin2bn(@AExponent[0], Length(AExponent), nil);
-  if (LBnN = nil) or (LBnE = nil) then
-  begin
-    if (LBnN <> nil) then BN_free(LBnN);
-    if (LBnE <> nil) then BN_free(LBnE);
-    Exit;
-  end;
-
-  // RSA 공개키 구성. set0_key 성공 시 RSA 가 n,e 소유권 인수.
-  LRsa := RSA_new;
-  if (LRsa = nil) or (RSA_set0_key(LRsa, LBnN, LBnE, nil) <> 1) then
-  begin
-    BN_free(LBnN);
-    BN_free(LBnE);
-    Exit;   // RSA leak 은 비정상(OOM) 경로뿐
-  end;
-
-  // EVP_PKEY 로 래핑. assign 은 성공 시에만 소유권 이전 → 실패 시 RSA(=n,e 포함)를 직접 해제.
-  Result := EVP_PKEY_new;
-  if (Result = nil) then
-  begin
-    RSA_free(LRsa);
-    Exit;
-  end;
-  if (EVP_PKEY_assign(Result, EVP_PKEY_RSA, LRsa) <> 1) then
-  begin
-    RSA_free(LRsa);
-    EVP_PKEY_free(Result);
-    Result := nil;
-  end;
-end;
-
-// 같은 JWK 로 거듭 검증할 때 BIGNUM·RSA·EVP_PKEY 를 매번 짓지 않게 키를 붙들어 둔다.
+// 같은 JWK 로 거듭 검증할 때 EVP_PKEY 를 매번 짓지 않게 키를 붙들어 둔다.
 // 주의: 캐시에 든 키는 <b>해제하지 않는다</b> — 다른 스레드가 검증에 쓰는 중일 수 있고 참조 카운트 API 를
 //   들이지 않았다. 그래서 RSA_KEY_CACHE_MAX 를 넘으면 더 넣지 않고 그 호출만 임시 키를 쓴다. 공개키 몇십 개라
 //   프로세스 수명 동안 붙들어도 작다. EVP_PKEY 하나를 여러 스레드가 검증에 함께 쓰는 것은 OpenSSL 1.1 이상에서 안전하다.
@@ -548,7 +501,7 @@ begin
       Exit;
     end;
 
-    Result := _BuildRsaPkey(AModulus, AExponent);
+    Result := TOpenSSLCrypto.BuildRsaPublic(AModulus, AExponent);
     if (Result = nil) then
     begin
       Exit;
@@ -581,8 +534,6 @@ function VerifyRS256(const ASigningInput: string; const ASignature, AModulus, AE
 var
   LPkey: PEVP_PKEY;
   LTemporary: Boolean;
-  LCtx: Pointer;
-  LInput: TBytes;
 begin
   Result := False;
 
@@ -594,33 +545,14 @@ begin
   if (JwtRsaMinModulusBytes > 0) and (Length(AModulus) < JwtRsaMinModulusBytes) then
     Exit;
 
-  // crypto DLL 로드 보장(평문 HTTP 서버라 TLS 미사용이어도 필요)
-  TSSLTools.LoadSSL;
-  if not Assigned(EVP_DigestVerifyInit) or not Assigned(RSA_set0_key) then
-    Exit;
-
   LPkey := _AcquireRsaPkey(AModulus, AExponent, LTemporary);
   if (LPkey = nil) then
     Exit;
-
-  LCtx := EVP_MD_CTX_new;
-  if (LCtx = nil) then
-  begin
-    if LTemporary then EVP_PKEY_free(LPkey);
-    Exit;
-  end;
-
   try
-    if (EVP_DigestVerifyInit(LCtx, nil, EVP_sha256, nil, LPkey) <> 1) then Exit;
-
-    LInput := TEncoding.UTF8.GetBytes(ASigningInput);
-    if (EVP_DigestUpdate(LCtx, @LInput[0], Length(LInput)) <> 1) then Exit;
-
-    Result := (EVP_DigestVerifyFinal(LCtx, @ASignature[0], Length(ASignature)) = 1);
+    Result := TOpenSSLCrypto.VerifyRS256(LPkey, TEncoding.UTF8.GetBytes(ASigningInput), ASignature);
   finally
-    EVP_MD_CTX_free(LCtx);
     if LTemporary then
-      EVP_PKEY_free(LPkey);   // RSA 도 함께 해제(assign 했으므로)
+      TOpenSSLCrypto.FreeKey(LPkey);
   end;
 end;
 
@@ -710,10 +642,14 @@ begin
 end;
 
 initialization
+  GRefreshLock := TCriticalSection.Create;
+  GRefreshing := TList<TJwks>.Create;
   GRsaKeyLock := TCriticalSection.Create;
   GRsaKeys := TDictionary<string, PEVP_PKEY>.Create;
 
 finalization
+  // 잠금과 목록은 남겨 둔다: 다른 유닛이 자기 TJwks 를 이보다 늦게 해제할 수 있다
+  StopRefreshing;
   // 주의: 든 키는 풀지 않는다 — 종료 순서상 OpenSSL 정리가 먼저 끝났을 수 있다. 메모리는 프로세스와 함께 돌아간다.
   FreeAndNil(GRsaKeys);
   FreeAndNil(GRsaKeyLock);

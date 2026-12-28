@@ -2,14 +2,16 @@ program NetBench;
 
 { Baseline numbers of the network layer on loopback, to be measured again after the rewrite:
     http   requests per second and latency on keep-alive connections
+    https  the same over TLS (add it to http to see both under the same conditions)
     memory the process's private bytes for 1,000 open connections
+    memory-https  the same over TLS; the load's own sessions are given up before it is measured
     ws     WebSocket echo messages per second
     tls    TLS handshakes per second (one HTTPS request per connection)
   Each measure takes about five seconds (tls two). Leave two minutes between runs: the closed connections of tls
   hold their loopback ports that long. The load comes from raw sockets in this same process, so the numbers
   include the cost of the load itself - docs\design\net-rewrite\baseline.md.
 
-  NetBench [http] [memory] [ws] [tls]     (nothing = all) }
+  NetBench [http] [https] [memory] [memory-https] [ws] [tls]     (nothing = all) }
 
 {$APPTYPE CONSOLE}
 
@@ -208,6 +210,71 @@ begin
   Result := GetFPCHeapStatus.CurrHeapUsed;
 end;
 
+procedure MeasureHttps;
+var
+  Connections: array of TBenchTlsConnection;
+begin
+  var Server := TBenchHttpServer.Create(ServerIoThreads, True, False);
+  try
+    SetLength(Connections, HttpClients);
+    var Port := Server.Port;
+    RunLoad('https', HttpClients, MeasureMs,
+      procedure(AWorker: Integer)
+      begin
+        Connections[AWorker] := TBenchTlsConnection.Create(Port);
+      end,
+      function(AWorker: Integer): Boolean
+      begin
+        Result := Connections[AWorker].Ping;
+      end);
+
+    for var Connection in Connections do
+      Connection.Free;
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure MeasureMemoryHttps;
+var
+  Connections: array of TBenchTlsConnection;
+begin
+  var Server := TBenchHttpServer.Create(ServerIoThreads, True, False);
+  try
+    var Warm := TBenchTlsConnection.Create(Server.Port);
+    Warm.Ping;
+    Warm.ForgetSession;
+    SetLength(Connections, HeldConnections);
+    Sleep(500);
+    var PrivateBefore := PrivateBytes;
+    var HeapBefore := HeapUsed;
+
+    for var I := 0 to High(Connections) do
+    begin
+      Connections[I] := TBenchTlsConnection.Create(Server.Port);
+      Connections[I].Ping;
+      { the next one's session takes its place }
+      Connections[I].ForgetSession;
+    end;
+
+    Sleep(1000);
+    var Held := Server.ConnectionCount;
+    var PrivateHeld := PrivateBytes;
+    { OpenSSL's memory is not in our heap, only in the private bytes }
+    Writeln(Format('memory-https  heap %7.2f KB per connection   private bytes %7.2f KB per connection   held %d',
+      [(HeapUsed - HeapBefore) / 1024 / HeldConnections, (PrivateHeld - PrivateBefore) / 1024 / HeldConnections,
+       Held]));
+
+    for var Connection in Connections do
+      Connection.Free;
+    Warm.Free;
+    Sleep(1000);
+    Writeln(Format('              left open %d', [Server.ConnectionCount]));
+  finally
+    Server.Free;
+  end;
+end;
+
 procedure MeasureMemory;
 var
   Connections: array of TRawConnection;
@@ -239,7 +306,11 @@ begin
     var HeapHeld := HeapUsed;
 
     for var Connection in Connections do
+    begin
+      { the ports are needed again at once }
+      Connection.Cut;
       Connection.Free;
+    end;
     Sleep(1000);
     var Left := Server.ConnectionCount;
     var HeapAfter := HeapUsed;
@@ -347,8 +418,12 @@ begin
     { memory first: the heap is still as the start left it }
     if Wanted('memory') then
       MeasureMemory;
+    if Wanted('memory-https') then
+      MeasureMemoryHttps;
     if Wanted('http') then
       MeasureHttp;
+    if Wanted('https') then
+      MeasureHttps;
     if Wanted('ws') then
       MeasureWs;
     if Wanted('tls') then

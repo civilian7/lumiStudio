@@ -33,7 +33,6 @@ uses
   System.Hash,
   System.DateUtils,
 
-  Net.OpenSSL,
   Net.OpenSSL.Crypto;
 {$ENDREGION}
 

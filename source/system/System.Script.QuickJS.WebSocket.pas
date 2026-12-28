@@ -1,7 +1,7 @@
 ﻿unit System.Script.QuickJS.WebSocket;
 
 /// <summary>
-///   네이티브 WebSocket 클라이언트(<c>Net.WebSocketClient</c>)를 JS 의 표준 <c>WebSocket</c> 으로 노출한다.
+///   네이티브 WebSocket 클라이언트(<c>Net.WebSocket.Client</c>)를 JS 의 표준 <c>WebSocket</c> 으로 노출한다.
 /// </summary>
 /// <remarks>
 ///   두 겹이다. 아래는 네이티브 WebSocket 을 Bridge(RTTI 클래스 노출) + Events(JS
@@ -43,7 +43,8 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  Net.WebSocketClient,
+  Net.WebSocket.Client,
+  Net.WebSocket.Links,
   System.Script.QuickJS.Api;
 {$ENDREGION}
 
@@ -89,16 +90,17 @@ type
     FSerial: Int64;
     FReadyState: Integer;
     FUrl: string;
-    FWebSocket: IWebSocket;
+    { 받은 것을 넘기는 동안의 연결. 해제해도 닫기를 마칠 때까지는 남는다(FreeAfterClose). }
+    FClient: TWebSocketClient;
 
     FOnClose: TWSCloseEvent;
     FOnError: TWSErrorEvent;
     FOnMessage: TWSMessageEvent;
     FOnOpen: TWSOpenEvent;
 
-    procedure HandleClosed;
-    procedure HandleMessage(AIsBinary: Boolean; const AData: TBytes);
-    procedure HandleOpen;
+    procedure HandleClosed(const AEnd: TWebSocketEnd);
+    procedure HandleMessage(const AMessage: TWebSocketMessage);
+    procedure HandleOpen(const AProtocol: string);
   public
     /// <summary>지정 URL(ws:// 또는 wss://)로 WebSocket 연결을 시작합니다.</summary>
     /// <param name="AUrl">접속 URL</param>
@@ -157,9 +159,12 @@ implementation
 uses
   System.Classes,
   System.NetEncoding,
+  System.SyncObjs,
   System.Generics.Collections,
-  Net.HttpClient,
-  Net.WebSocketParser,
+  Net.Types,
+  Net.Http.Headers,
+  Net.Http.Client.Tls,
+  Net.WebSocket.Wire,
   System.Script.QuickJS.Bridge,
   System.Script.QuickJS.Polyfills;
 {$ENDREGION}
@@ -444,6 +449,10 @@ var
   { 인스턴스마다 매기는 번호. 주의: 주소만으로는 가드가 안 된다 — 해제된 자리에 새 인스턴스가 같은 주소로
     잡히면 옛 연결의 지연 이벤트가 새 소켓에 닿는다. 주소와 번호가 함께 맞아야 같은 인스턴스다. }
   GNextSerial: Int64;
+  { 끝나지 않은 연결의 클라이언트와, 그 가운데 인스턴스가 없어진 것(끝나면 놓는다) }
+  GClientLock: TCriticalSection;
+  GRunning: TList<TWebSocketClient>;
+  GAbandoned: TList<TWebSocketClient>;
 
 {$REGION 'TJSWebSocket'}
 /// <summary>
@@ -461,6 +470,33 @@ begin
     end);
 end;
 
+{ 연결이 끝났다. 주인이 이미 없으면 여기서 놓는다. }
+procedure ClientEnded(AClient: TWebSocketClient);
+begin
+  GClientLock.Enter;
+  try
+    GRunning.Remove(AClient);
+    if GAbandoned.Remove(AClient) >= 0 then
+      AClient.FreeLater;
+  finally
+    GClientLock.Leave;
+  end;
+end;
+
+{ 주인이 놓는다. 닫기를 주고받는 중이면 그것이 끝날 때 없어진다. }
+procedure FreeAfterClose(AClient: TWebSocketClient);
+begin
+  GClientLock.Enter;
+  try
+    if GRunning.IndexOf(AClient) >= 0 then
+      GAbandoned.Add(AClient)
+    else
+      AClient.FreeLater;
+  finally
+    GClientLock.Leave;
+  end;
+end;
+
 constructor TJSWebSocket.Create(const AUrl: string; const AProtocols: string);
 var
   LSelf: TJSWebSocket;
@@ -475,7 +511,11 @@ begin
 
   LSelf := Self;
   LSerial := FSerial;
-  FWebSocket := TWebSocketMgr.Default.CreateWebSocket(AUrl);
+  FClient := TWebSocketClient.Create(AUrl);
+  if not Assigned(FClient.TlsFactory) then
+    FClient.TlsFactory := OpenSslTls;
+  { 브라우저의 send 는 거절하지 않는다: 밀린 것에 한도를 두지 않는다 }
+  FClient.Transport.MaxPendingSend := 0;
 
   var LProtocols: TArray<string> := nil;
   for var LItem in AProtocols.Split([',']) do
@@ -486,75 +526,82 @@ begin
     end;
   end;
 
-  FWebSocket.SubProtocols := LProtocols;
+  FClient.Protocols := LProtocols;
 
-  { 주의: 콜백이 FWebSocket 을 붙잡지 않게 한다 — 소켓이 자기 콜백을 통해 자기를 붙잡으면 해제되지 않는다.
-    값은 메인 스레드에서 인스턴스를 거쳐 읽는다. }
-  FWebSocket.OnOpenResponse(
-    procedure(const AResponse: IHttpClientResponse)
-    var
-      LStatus: Integer;
+  { 처리기는 묶음의 스레드에서 온다. 인스턴스는 메인 스레드에서 번호로 찾는다. }
+  FClient.OnResponse :=
+    procedure(AStatus: Integer; const AHeaders: THttpHeaders)
     begin
-      // 연결이 없는 응답은 클라이언트가 지어낸 전송 실패다 — HTTP 상태가 아니다.
-      LStatus := 0;
-      if (AResponse <> nil) and (AResponse.Connection <> nil) then
+      PostToMain(LSelf, LSerial,
+        procedure(ASocket: TJSWebSocket)
+        begin
+          ASocket.FHandshakeStatus := AStatus;
+        end);
+    end;
+  FClient.Handlers.OnOpened :=
+    procedure(const ALink: TWebSocketLink)
+    begin
+      var Agreed := ALink.Protocol;
+      PostToMain(LSelf, LSerial,
+        procedure(ASocket: TJSWebSocket)
+        begin
+          ASocket.HandleOpen(Agreed);
+        end);
+    end;
+  FClient.Handlers.OnMessage :=
+    procedure(const ALink: TWebSocketLink; const AMessage: TWebSocketMessage)
+    begin
+      var Received := AMessage;
+      PostToMain(LSelf, LSerial,
+        procedure(ASocket: TJSWebSocket)
+        begin
+          ASocket.HandleMessage(Received);
+        end);
+    end;
+  var Client := FClient;
+  FClient.Handlers.OnClosed :=
+    procedure(const ALink: TWebSocketLink; const AEnd: TWebSocketEnd)
+    begin
+      var Last := AEnd;
+      PostToMain(LSelf, LSerial,
+        procedure(ASocket: TJSWebSocket)
+        begin
+          ASocket.HandleClosed(Last);
+        end);
+      ClientEnded(Client);
+    end;
+
+  GClientLock.Enter;
+  try
+    GRunning.Add(FClient);
+  finally
+    GClientLock.Leave;
+  end;
+  var Begun := FClient.Open;
+  if not Begun.Ok then
+  begin
+    { 시작도 못 했으면 처리기는 불리지 않는다 }
+    ClientEnded(FClient);
+    var Failed := Default(TWebSocketEnd);
+    Failed.Code := WsCloseAbnormal;
+    Failed.Error := Begun;
+    PostToMain(LSelf, LSerial,
+      procedure(ASocket: TJSWebSocket)
       begin
-        LStatus := AResponse.StatusCode;
-      end;
-
-      PostToMain(LSelf, LSerial,
-        procedure(ASocket: TJSWebSocket)
-        begin
-          ASocket.FHandshakeStatus := LStatus;
-        end);
-    end);
-
-  FWebSocket.OnOpen(
-    procedure
-    begin
-      PostToMain(LSelf, LSerial,
-        procedure(ASocket: TJSWebSocket)
-        begin
-          ASocket.HandleOpen;
-        end);
-    end);
-
-  FWebSocket.OnMessage(
-    procedure(const AType: TWsMessageType; const AData: TBytes)
-    var
-      LIsBinary: Boolean;
-      LData: TBytes;
-    begin
-      LIsBinary := AType = wtBinary;
-      LData := AData;
-      PostToMain(LSelf, LSerial,
-        procedure(ASocket: TJSWebSocket)
-        begin
-          ASocket.HandleMessage(LIsBinary, LData);
-        end);
-    end);
-
-  FWebSocket.OnClose(
-    procedure
-    begin
-      PostToMain(LSelf, LSerial,
-        procedure(ASocket: TJSWebSocket)
-        begin
-          ASocket.HandleClosed;
-        end);
-    end);
-
-  FWebSocket.Open;
+        ASocket.HandleClosed(Failed);
+      end);
+  end;
 end;
 
 destructor TJSWebSocket.Destroy;
 begin
   GLiveSockets.Remove(Self);
 
-  if FWebSocket <> nil then
+  if FClient <> nil then
   begin
-    FWebSocket.Close;
-    FWebSocket := nil;
+    FClient.Close(0);
+    FreeAfterClose(FClient);
+    FClient := nil;
   end;
 
   inherited;
@@ -573,21 +620,21 @@ begin
   end;
 
   FReadyState := WS_CLOSING;
-  if FWebSocket <> nil then
+  if FClient <> nil then
   begin
     // 1005 는 전선에 싣지 않는 값이다 — 코드 0 이 「상태 없는」 닫기 프레임이다.
     if ACode = 1005 then
     begin
-      FWebSocket.Close(0, '');
+      FClient.Close(0);
     end
     else
     begin
-      FWebSocket.Close(Word(ACode), AReason);
+      FClient.Close(ACode, AReason);
     end;
   end;
 end;
 
-procedure TJSWebSocket.HandleOpen;
+procedure TJSWebSocket.HandleOpen(const AProtocol: string);
 begin
   { 주의: 연결 중에 닫기를 시작했으면 늦게 온 open 을 버린다 — 상태를 OPEN 으로 되돌리면
     다음 CloseWith 가 닫기 요청을 한 번 더 보낸다. }
@@ -596,7 +643,7 @@ begin
     Exit;
   end;
 
-  FProtocol := FWebSocket.SubProtocol;
+  FProtocol := AProtocol;
   FReadyState := WS_OPEN;
   if Assigned(FOnOpen) then
   begin
@@ -604,7 +651,7 @@ begin
   end;
 end;
 
-procedure TJSWebSocket.HandleMessage(AIsBinary: Boolean; const AData: TBytes);
+procedure TJSWebSocket.HandleMessage(const AMessage: TWebSocketMessage);
 begin
   { 주의: 닫기를 시작한 뒤(CLOSING)에 온 메시지는 내지 않는다(WHATWG WebSocket). 전송 계층은 상대의
     닫기를 기다리는 동안에도 읽으므로 여기서 걸러야 한다. }
@@ -618,18 +665,18 @@ begin
     Exit;
   end;
 
-  if AIsBinary then
+  if not AMessage.IsText then
   begin
     // 브리지는 문자열만 나른다 — 바이트를 잃지 않으려면 base64 가 유일한 길이다.
-    FOnMessage(TNetEncoding.Base64.EncodeBytesToString(AData), True);
+    FOnMessage(TNetEncoding.Base64.EncodeBytesToString(AMessage.Data), True);
   end
   else
   begin
-    FOnMessage(TEncoding.UTF8.GetString(AData), False);
+    FOnMessage(AMessage.Text, False);
   end;
 end;
 
-procedure TJSWebSocket.HandleClosed;
+procedure TJSWebSocket.HandleClosed(const AEnd: TWebSocketEnd);
 begin
   if FReadyState = WS_CLOSED then
   begin
@@ -640,13 +687,8 @@ begin
 
   { 닫기 프레임을 받았으면 그 코드(빈 닫기 프레임은 1005), 받지 못하고 끊겼으면 1006 이다.
     우리가 닫기를 시작했어도 전송 계층이 상대의 닫기를 기다려 그 코드·사유를 싣는다. }
-  var LCode: Integer := FWebSocket.CloseCode;
-  var LReason := FWebSocket.CloseReason;
-  if LCode = 0 then
-  begin
-    LCode := 1006;
-    LReason := '';
-  end;
+  var LCode: Integer := AEnd.Code;
+  var LReason := AEnd.Reason;
 
   if (LCode = 1006) and Assigned(FOnError) then
   begin
@@ -676,20 +718,19 @@ end;
 
 function TJSWebSocket.Send(const AData: string): Boolean;
 begin
-  if (FWebSocket = nil) or (FReadyState <> WS_OPEN) or (FWebSocket.Status <> wsConnected) then
+  if (FClient = nil) or (FReadyState <> WS_OPEN) then
   begin
     Result := False;
     Exit;
   end;
 
   // 연결별 송신 큐에 넣는다 — 호출 순서대로 나간다.
-  FWebSocket.Send(AData);
-  Result := True;
+  Result := FClient.Send(AData) = srQueued;
 end;
 
 function TJSWebSocket.SendBinary(const ABase64: string): Boolean;
 begin
-  if (FWebSocket = nil) or (FReadyState <> WS_OPEN) or (FWebSocket.Status <> wsConnected) then
+  if (FClient = nil) or (FReadyState <> WS_OPEN) then
   begin
     Result := False;
     Exit;
@@ -707,8 +748,7 @@ begin
     end;
   end;
 
-  FWebSocket.Send(LBytes);
-  Result := True;
+  Result := FClient.Send(LBytes) = srQueued;
 end;
 {$ENDREGION}
 
@@ -722,8 +762,22 @@ end;
 
 initialization
   GLiveSockets := TList<TJSWebSocket>.Create;
+  GClientLock := TCriticalSection.Create;
+  GRunning := TList<TWebSocketClient>.Create;
+  GAbandoned := TList<TWebSocketClient>.Create;
 
 finalization
+  { 끝나지 않은 것은 끊는다. Free 는 도는 처리기를 기다리므로 잠금 밖에서 한다. }
+  GClientLock.Enter;
+  var Left := GRunning.ToArray;
+  GRunning.Clear;
+  GAbandoned.Clear;
+  GClientLock.Leave;
+  for var Client in Left do
+    Client.Free;
+  { FreeLater 로 놓은 것은 네트워크 층이 끝맺는다. 잠금은 남겨 둔다: 그 처리기가 막 빠져나오는 중일 수 있다. }
+  FreeAndNil(GAbandoned);
+  FreeAndNil(GRunning);
   FreeAndNil(GLiveSockets);
 
 end.

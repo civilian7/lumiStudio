@@ -1,0 +1,21 @@
+﻿program ServerUnitsTest;
+
+{ What stands over the HTTP server and the links: filters, guard, exception log, authentication, sessions, configuration,
+  SNI, modules and controllers of HTTP and WebSocket, the line client, JWT and OpenSSL's crypto functions. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  FilterTests,
+  GuardTests,
+  AuthTests,
+  ModuleTests,
+  LineTests,
+  CryptoTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

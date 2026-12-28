@@ -11,8 +11,9 @@ uses
   fpcunit,
   testregistry,
   TestChk,
-  Net.WebSocketParser,
-  Net.WebSocketServer,
+  Net.Http.Server,
+  Net.WebSocket.Links,
+  Net.WebSocket.Server,
   System.Script.QuickJS.Api,
   System.Script.QuickJS.Classes,
   System.Script.QuickJS.WebSocket;
@@ -21,8 +22,7 @@ uses
 type
   TWebSocketTests = class(TTestCase)
   private
-    { held by its interface, as the server is reference-counted }
-    FServer: IWebSocketServer;
+    FServer: THttpServer;
     FRuntime: IQuickJSRuntime;
     FContext: IQuickJSContext;
     function Text(const AScript: string): string;
@@ -39,15 +39,16 @@ implementation
 
 procedure TWebSocketTests.SetUp;
 begin
-  FServer := TWebSocketServer.Create(1, False);
-  FServer.Listen('127.0.0.1', 0);
-  FServer.OnMessage(
-    procedure(const AConnection: IWebSocketConnection; const AType: TWsMessageType; const AData: TBytes)
+  FServer := THttpServer.Create;
+  var Setup := TWebSocketSetup.Default;
+  Setup.Handlers.OnMessage :=
+    procedure(const ALink: TWebSocketLink; const AMessage: TWebSocketMessage)
     begin
-      if AType = wtText then
-        AConnection.WsSend('echo:' + TEncoding.UTF8.GetString(AData));
-    end);
-  FServer.Start;
+      if AMessage.IsText then
+        ALink.Send('echo:' + AMessage.Text);
+    end;
+  FServer.Router.Get('/', WebSocketRoute(Setup));
+  Chk.IsTrue(FServer.Start('127.0.0.1', 0).Ok, 'the server listens');
   FRuntime := TQuickJSRuntime.Create;
   FContext := TQuickJSContext.Create(FRuntime);
   { the standard WebSocket stands on the polyfills' EventTarget and URL: after them }
@@ -61,8 +62,7 @@ begin
     QJS_Cleanup(FContext.Handle);
   FContext := nil;
   FRuntime := nil;
-  FServer.Stop;
-  FServer := nil;
+  FreeAndNil(FServer);
 end;
 
 function TWebSocketTests.Text(const AScript: string): string;

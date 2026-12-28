@@ -119,7 +119,7 @@ if ($Packages) {
   # (FPC_THREADVAR_RELOCATE undefined - docs\compiler-backlog.md)
   # every platform package whose units the IDE uses: a unit linked into the program instead has its registry twice - a
   # design package registers in the .fpl's copy, the IDE reads its own (vclx's property editors)
-  $steps += @{ What = 'program'; Args = @(if ($Hints) { '-vh' }) + @('-gw', '-Xg', '-gl', '-FPrtlwin', '-FPrtl', '-FPrtlwinx', '-FPdbrtl', '-FPripgrep', '-FPnet', '-FPnettls', '-FPnethttp', '-FPnetserver', '-FPnetapiclient', '-FPvcl', '-FPvclctrls', '-FPvclgrid', '-FPvcldb', '-FPvcleditor', '-FPvcleditorcode', '-FPvcleditordiff', '-FPvcleditorsql', '-FPvcleditormd', '-FPvcleditordb', '-FPvclwebview', '-FPvclterminal', '-FPvclmermaid', '-FPvclboards', '-FPvcldock', '-FPvclx', '-FPvclinspector', '-FPvclapp', '-FPdesignide') + ($studioPackages | ForEach-Object { "-FP$($_.Name)" }) + @($Program) }
+  $steps += @{ What = 'program'; Args = @(if ($Hints) { '-vh' }) + @('-gw', '-Xg', '-gl', '-FPrtlwin', '-FPrtl', '-FPrtlwinx', '-FPdbrtl', '-FPripgrep', '-FPnetbase', '-FPtlsbase', '-FPhttpbase', '-FPhttptls', '-FPhttpserver', '-FPnet', '-FPnettls', '-FPnethttp', '-FPnetserver', '-FPnetapiclient', '-FPvcl', '-FPvclctrls', '-FPvclgrid', '-FPvcldb', '-FPvcleditor', '-FPvcleditorcode', '-FPvcleditordiff', '-FPvcleditorsql', '-FPvcleditormd', '-FPvcleditordb', '-FPvclwebview', '-FPvclterminal', '-FPvclmermaid', '-FPvclboards', '-FPvcldock', '-FPvclx', '-FPvclinspector', '-FPvclapp', '-FPdesignide') + ($studioPackages | ForEach-Object { "-FP$($_.Name)" }) + @($Program) }
   # The platform's units come from lib\win64. One whose source changed after lumi lib is compiled again here, into $Out,
   # with the units built on it: other interfaces than the ones in the packages, and the compiler finds them first -
   # internal error 2026032615 at the first package, also after a lumi lib that put the library right. Such a copy is
@@ -236,6 +236,8 @@ function Install-RuntimeData([string]$Dir) {
   $licensesOut = Join-Path $Dir 'licenses'
   New-Item -ItemType Directory -Force $licensesOut | Out-Null
   Copy-Item (Join-Path $Root 'docs\open-source-licenses*.md') $licensesOut -Force
+  # a text whose library is gone must not stay: the installer takes this folder as it is
+  Get-ChildItem $licensesOut -Filter '*.txt' | Where-Object { -not (Test-Path (Join-Path $Root "docs\licenses\$($_.Name)")) } | Remove-Item
   Copy-Item (Join-Path $Root 'docs\licenses\*.txt') $licensesOut -Force
   Copy-Item (Join-Path $Root 'source\ide\data\contributors.json') (Join-Path $Dir 'data\contributors.json') -Force
   # F1 on a Windows API name: its page (tools\win32gen writes the table)

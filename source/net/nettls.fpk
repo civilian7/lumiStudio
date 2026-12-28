@@ -1,8 +1,8 @@
 package nettls;
 
-{ TLS over OpenSSL (libssl-3-x64.dll, libcrypto-3-x64.dll from third_party\win64, loaded at the first TLS
-  connection): the bindings, the TLS socket, a demo certificate. A package of its own as it has native
-  libraries (an application that requires it ships them). Run-only. }
+{ OpenSSL's crypto functions (libcrypto-3-x64.dll from third_party\win64, loaded at the first call): keys, signatures,
+  certificates. TLS itself is tlsbase. A package of its own as it has a native library (an application that requires it
+  ships it). Run-only. }
 {$RUNONLY}
 {$I package.inc}
 
@@ -10,14 +10,11 @@ requires
   rtlwin,
   rtl,
   rtlwinx,
+  netbase,
+  tlsbase,
   net;
 
 contains
-  Net.OpenSSL,
-  Net.OpenSSL.Crypto,
-  Net.SslSocket.Base,
-  Net.SslSocket.OpenSSL,
-  Net.SslSocket,
-  Net.SslDemoCert;
+  Net.OpenSSL.Crypto;
 
 end.

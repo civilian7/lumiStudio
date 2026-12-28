@@ -14,8 +14,10 @@ requires
   rtlwinx,
   dbrtl,
   compress,
-  net,
-  nettls,
+  netbase,
+  tlsbase,
+  httpbase,
+  httptls,
   nethttp,
   dbsql,
   report;

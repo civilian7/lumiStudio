@@ -103,7 +103,6 @@ uses
   Data.FmtBcd,
   Reporting.Numbers,
   Reporting.Engine,
-  Net.HttpClient,
   Net.HttpRequest;
 {$ENDREGION}
 
@@ -287,11 +286,9 @@ end;
 function RequestOf(ASources: TReportSources; AConnection: TReportConnection; const AMethod, AUrl: string):
   IHttpRequestBuilder;
 begin
-  var Client: IHttpClient := THttpClient.Create(2);
+  Result := THttpRequest.New(AMethod, AUrl).Accept('application/json');
   if AConnection.Timeout > 0 then
-    Client.Timeout := AConnection.Timeout;
-
-  Result := THttpRequest.New(AMethod, AUrl, Client).Accept('application/json');
+    Result.TimeoutMs(AConnection.Timeout * 1000);
   case AConnection.Auth of
     rhBearer:
       Result.Bearer(ASources.Resolve(AConnection.Token));

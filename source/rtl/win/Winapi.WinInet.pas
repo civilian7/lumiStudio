@@ -5,7 +5,7 @@ unit Winapi.WinInet;
 
 { Delphi's Winapi.WinInet: the generated Win32.* units passed on (tools\win32gen); Delphi's names and
   parameter forms come from Win32.Delphi. The Internet functions of wininet.dll: InternetOpen, InternetConnect,
-  HttpOpenRequest, InternetReadFile (HINTERNET handles). New code uses Net.HttpClient. }
+  HttpOpenRequest, InternetReadFile (HINTERNET handles). New code uses Net.Http.Client. }
 
 interface
 

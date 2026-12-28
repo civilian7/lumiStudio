@@ -9,7 +9,7 @@ unit Net.IpUtils;
 
 {
   IPv4/IPv6 공용 주소 값 타입(TIpAddress)과 CIDR 범위(TIpRange).
-  - 파싱/정규화 표기: IPv4 는 수작업, IPv6 는 inet_pton/ntop(Wship6, Vista+).
+  - 파싱/정규화 표기: IPv4 는 수작업, IPv6 는 InetPton/InetNtop.
   - 서브넷: 프리픽스 마스킹, 네트워크/브로드캐스트/첫·끝 호스트, 포함 검사, 같은 대역 판정.
   내부 바이트는 항상 network byte order(big-endian), IPv4 는 앞 4바이트만 사용.
 }
@@ -245,8 +245,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Net.Winsock2,   // AF_INET, AF_INET6
-  Net.Wship6;     // inet_pton/inet_ntop (런타임 로드, Vista+)
+  Win32.Networking.WinSock;
 {$ENDREGION}
 
 {$REGION 'TIpFamilyHelper'}
@@ -315,11 +314,8 @@ var
 begin
   Result := False;
 
-  if not Assigned(inet_pton) then
-    Exit;
-
   FillChar(LRaw, SizeOf(LRaw), 0);
-  if (inet_pton(AF_INET6, PWideChar(AText), @LRaw[0]) <> 1) then
+  if (InetPtonW(Integer(AF_INET6), PWideChar(AText), @LRaw[0]) <> 1) then
     Exit;
 
   SetLength(ABytes, 16);
@@ -333,11 +329,8 @@ var
 begin
   Result := '';
 
-  if not Assigned(inet_ntop) then
-    Exit;
-
   FillChar(LStr, SizeOf(LStr), 0);
-  if (inet_ntop(AF_INET6, @ABytes[0], @LStr[0], Length(LStr)) <> nil) then
+  if (InetNtopW(Integer(AF_INET6), @ABytes[0], @LStr[0], Length(LStr)) <> nil) then
     Result := string(PWideChar(@LStr[0]));
 end;
 

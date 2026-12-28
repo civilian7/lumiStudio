@@ -1,19 +1,10 @@
-﻿{******************************************************************************}
-{                                                                              }
-{       Delphi network library                                                          }
-{                                                                              }
-{       Copyright (c) 2017 WiNDDRiVER(soulawing@gmail.com)                     }
-{                                                                              }
-{       Homepage: https://github.com/winddriver/Delphi-Cross-Socket            }
-{                                                                              }
-{******************************************************************************}
-unit Net.HttpAuth;
+﻿unit Net.HttpAuth;
 
 {
   HTTP 인증 계층.
 
-  - IAuthPrincipal: 인증된 주체(subject/claims/roles). 미들웨어가 요청의 CustomData 에
-    부착하고, 핸들러는 GetPrincipal(ARequest) 로 읽는다.
+  - IAuthPrincipal: 인증된 주체(subject/claims/roles). 미들웨어가 요청의 보관함(THttpContext.Items)에
+    부착하고, 핸들러는 GetPrincipal(AContext) 로 읽는다.
   - TJwt: JWT(HS256) 발급/검증(base64url + HMAC-SHA256 + exp). 로그인 엔드포인트에서
     TJwt.Encode 로 토큰을 발급한다.
   - THttpAuth: 인증/인가 미들웨어
@@ -23,10 +14,10 @@ unit Net.HttpAuth;
       RequireRole(role)     - 미인증 401 / 역할 미달 403
 
   사용 예:
-    Server.Use(THttpAuth.Bearer('secret'));            // 전역: 토큰 있으면 주체 부착
-    Server.Use('/admin', THttpAuth.RequireRole('admin'));
-    Server.Get('/me', procedure(...) begin
-      var P := GetPrincipal(ARequest); AResponse.Send(P.Subject); end);
+    Server.Router.Use(THttpAuth.Bearer('secret'));     // 전역: 토큰 있으면 주체 부착
+    Server.Router.Use('/admin', THttpAuth.RequireRole('admin'));
+    Server.Router.Get('/me', procedure(AContext: THttpContext) begin
+      var P := GetPrincipal(AContext); AContext.Reply.Text(P.Subject); end);
 }
 
 interface
@@ -43,19 +34,21 @@ uses
   System.NetEncoding,
   System.Generics.Collections,
   System.SyncObjs,
+  System.Rtti,
 
   System.Crypt,
   System.Utils,
 
   Net.JwtRSA,
-  Net.HttpParams,
-  Net.HttpServer.Base,
-  Net.HttpServer;
+  Net.Text,
+  Net.Http.Exchange,
+  Net.Http.Cookies,
+  Net.HttpSessions;
 {$ENDREGION}
 
 type
   /// <summary>인증 거부(401·403) 응답의 <b>본문</b>을 만드는 규칙.</summary>
-  /// <param name="AResponse">응답. 상태 코드까지 이 프로시저가 보낸다.</param>
+  /// <param name="AContext">요청. 상태 코드까지 이 프로시저가 보낸다.</param>
   /// <param name="AStatus">401 또는 403.</param>
   /// <remarks>
   ///   <para>주의: <b>왜 훅인가.</b> 이 유닛은 HTTP 계층이라 상위(REST)의 오류 표현
@@ -73,11 +66,11 @@ type
   ///   <para>주의: <b>여기서 예외를 던지지 않는다.</b> 응답을 보내는 경로다 — 던지면 거부해야
   ///   할 요청이 <b>아무 응답도 못 받는다</b>.</para>
   /// </remarks>
-  TAuthDenyProc = reference to procedure(const AResponse: IHttpResponse;
+  TAuthDenyProc = reference to procedure(AContext: THttpContext;
     const AStatus: Integer);
 
   /// <summary>HTTP 인증 시 사용자 비밀번호를 가져오는 콜백(Basic/Digest)</summary>
-  TAuthGetPasswordProc = reference to procedure(const ARequest: IHttpRequest; const AUserName: string; var ACorrectPassword: string);
+  TAuthGetPasswordProc = reference to procedure(AContext: THttpContext; const AUserName: string; var ACorrectPassword: string);
 
   /// <summary>인증된 주체(클레임/역할).</summary>
   IAuthPrincipal = interface
@@ -164,13 +157,13 @@ type
   THttpAuth = class
   public
     /// <summary>HTTP Basic 인증. 성공 시 주체(subject=사용자명) 부착.</summary>
-    class function Basic(const AAuthGetPasswordProc: TAuthGetPasswordProc; const ARealm: string = ''): THttpRouterProc; static;
+    class function Basic(const AAuthGetPasswordProc: TAuthGetPasswordProc; const ARealm: string = ''): THttpHandler; static;
     /// <summary>HTTP Digest 인증. 성공 시 주체(subject=사용자명) 부착.</summary>
     /// <remarks>
     ///   <para>nonce 마다 받은 <c>nc</c> 를 기억해 같거나 작은 값은 거부한다(재전송 차단). <c>qop</c> 없이 오는
     ///   RFC 2069 클라이언트의 nonce 는 한 번만 쓸 수 있다. 기억은 nonce 유효 시간(5분)이 지나면 버린다.</para>
     /// </remarks>
-    class function Digest(const AAuthGetPasswordProc: TAuthGetPasswordProc; const ARealm: string = ''): THttpRouterProc; static;
+    class function Digest(const AAuthGetPasswordProc: TAuthGetPasswordProc; const ARealm: string = ''): THttpHandler; static;
 
     /// <summary>
     ///   JWT Bearer 인증. 성공 시 주체 부착. ARequired=False 면 토큰 없을 때 익명 통과.
@@ -178,7 +171,7 @@ type
     /// </summary>
     /// <exception cref="EArgumentException">비밀이 비었다 — 빈 키의 HMAC 은 누구나 만들 수 있다.</exception>
     class function Bearer(const ASecret: string; const ARequired: Boolean = True;
-      const AIsRevoked: TFunc<string, Boolean> = nil): THttpRouterProc; static;
+      const AIsRevoked: TFunc<string, Boolean> = nil): THttpHandler; static;
 
     /// <summary>
     ///   RS256 Bearer 인증(외부 IdP 토큰 수용). 토큰 헤더의 kid 로 JWKS 에서 공개키를 찾아
@@ -191,35 +184,35 @@ type
     /// <param name="AIsRevoked">jti 폐기 확인 콜백(주어지면 블랙리스트 토큰 거부)</param>
     class function BearerRS256(const AJwks: TJwks; const AIssuer: string = '';
       const AAudience: string = ''; const ARequired: Boolean = True;
-      const AIsRevoked: TFunc<string, Boolean> = nil): THttpRouterProc; static;
+      const AIsRevoked: TFunc<string, Boolean> = nil): THttpHandler; static;
     /// <summary>API 키 인증. AValidate(key)가 주체를 반환(nil=무효).</summary>
     class function ApiKey(const AHeaderName: string; const AValidate: TFunc<string, IAuthPrincipal>;
-      const ARequired: Boolean = True): THttpRouterProc; static;
+      const ARequired: Boolean = True): THttpHandler; static;
     /// <summary>인증 필수(미인증 401).</summary>
-    class function RequireAuthenticated: THttpRouterProc; static;
+    class function RequireAuthenticated: THttpHandler; static;
     /// <summary>역할 필수(미인증 401 / 역할 미달 403).</summary>
-    class function RequireRole(const ARole: string): THttpRouterProc; static;
+    class function RequireRole(const ARole: string): THttpHandler; static;
     /// <summary>OAuth scope 필수(미인증 401 / scope 미달 403). 토큰의 scope/scp 클레임 기준.</summary>
-    class function RequireScope(const AScope: string): THttpRouterProc; static;
+    class function RequireScope(const AScope: string): THttpHandler; static;
 
     /// <summary>
     ///   쿠키 세션 인증 미들웨어. 쿠키(ACookieName)의 SID → 세션 조회 → principal 부착.
     ///   세션이 없으면 익명 통과(RequireAuthenticated 와 조합). 세션 Values 의 'sub'/'roles'
     ///   (콤마 구분)을 주체/역할로 매핑.
     /// </summary>
-    class function Session(const ASessions: ISessions; const ACookieName: string = 'SID'): THttpRouterProc; static;
+    class function Session(const ASessions: ISessions; const ACookieName: string = 'SID'): THttpHandler; static;
 
     /// <summary>
     ///   로그인: 세션 생성 + SID 쿠키(HttpOnly) 설정. 반환된 세션에 앱이 추가 정보(roles 등)를
     ///   저장한다. AMaxAgeSec=0 이면 브라우저 세션 쿠키, ASecure 면 HTTPS 전용.
     /// </summary>
-    class function CreateSession(const AResponse: IHttpResponse; const ASessions: ISessions;
+    class function CreateSession(AContext: THttpContext; const ASessions: ISessions;
       const ASubject: string; const ACookieName: string = 'SID';
       const AMaxAgeSec: Integer = 0; const ASecure: Boolean = False;
-      const ASameSite: TSameSiteMode = ssmUnset): ISession; static;
+      const ASameSite: TCookieSameSite = csUnset): ISession; static;
 
     /// <summary>로그아웃: SID 세션 삭제 + 쿠키 만료.</summary>
-    class procedure DestroySession(const ARequest: IHttpRequest; const AResponse: IHttpResponse;
+    class procedure DestroySession(AContext: THttpContext;
       const ASessions: ISessions; const ACookieName: string = 'SID'); static;
   end;
 
@@ -233,9 +226,9 @@ var
   HttpAuthOnDeny: TAuthDenyProc = nil;
 
 /// <summary>요청에 인증 주체를 부착한다.</summary>
-procedure SetPrincipal(const ARequest: IHttpRequest; const APrincipal: IAuthPrincipal);
+procedure SetPrincipal(AContext: THttpContext; const APrincipal: IAuthPrincipal);
 /// <summary>요청에서 인증 주체를 읽는다(없으면 nil).</summary>
-function GetPrincipal(const ARequest: IHttpRequest): IAuthPrincipal;
+function GetPrincipal(AContext: THttpContext): IAuthPrincipal;
 /// <summary>JWT 클레임으로 주체를 생성한다(sub/roles 자동 매핑).</summary>
 function PrincipalFromClaims(const AClaims: TJsonObject): IAuthPrincipal;
 
@@ -266,9 +259,6 @@ function PrincipalFromClaims(const AClaims: TJsonObject): IAuthPrincipal;
 ///   대문자로 내면 규격 클라이언트와 값이 영원히 달라져 <b>인증이 성립하지 않는다</b>.
 ///   눈으로는 보이지 않고 <b>시험값으로만</b> 드러나므로 RFC 2617 §3.5 의 값으로 고정해 두었다
 ///   (<c>tests\TestNet.HttpAuth.pas</c>).
-///   주의: <c>TUtils.BytesToHex</c> 는 소문자를 낸다(<c>System.Utils</c> 의 자체 표 <c>'a'..'f'</c> —
-///   RTL <c>System.Classes.BinToHex</c> 와 다르다). <c>LowerCase</c> 는 그 사실에 기대지 않기
-///   위한 안전장치다.
 ///   주의: <c>AQop</c> 에는 <b>클라이언트가 보낸 값</b>을 넘긴다. <c>auth</c> 로 박으면
 ///   <c>qop</c> 없이 오는 RFC 2069 클라이언트와 값이 어긋난다.
 /// </remarks>
@@ -281,6 +271,60 @@ implementation
 uses
   Net.TextDecode;
 {$ENDREGION}
+
+const
+  { 요청의 보관함에서 인증 주체의 자리 }
+  PrincipalItem = 'auth.principal';
+
+{ Authorization 의 "이름=값, 이름="값"" 목록(RFC 9110 11.2). 따옴표 안의 쉼표와 역슬래시를 안다. 같은 이름이 두 번 오면 어느 쪽을 믿을지
+  알 수 없으므로 빈 목록이다. 이름은 대소문자를 무시한다. }
+function ReadAuthParams(const AText: string): TNameValues;
+begin
+  var LResult: TNameValues;
+  var I := 1;
+  while True do
+  begin
+    while (I <= Length(AText)) and CharInSet(AText[I], [' ', #9, ',']) do
+      Inc(I);
+    if I > Length(AText) then
+      Exit(LResult);
+
+    var LFrom := I;
+    while (I <= Length(AText)) and not CharInSet(AText[I], ['=', ',', ' ', #9]) do
+      Inc(I);
+    var LName := Copy(AText, LFrom, I - LFrom);
+    while (I <= Length(AText)) and CharInSet(AText[I], [' ', #9]) do
+      Inc(I);
+    if (LName = '') or (I > Length(AText)) or (AText[I] <> '=') or LResult.Has(LName) then
+      Exit(Default(TNameValues));
+
+    Inc(I);
+    while (I <= Length(AText)) and CharInSet(AText[I], [' ', #9]) do
+      Inc(I);
+    var LValue := '';
+    if (I <= Length(AText)) and (AText[I] = '"') then
+    begin
+      Inc(I);
+      while (I <= Length(AText)) and (AText[I] <> '"') do
+      begin
+        if (AText[I] = '\') and (I < Length(AText)) then
+          Inc(I);
+        LValue := LValue + AText[I];
+        Inc(I);
+      end;
+      if I > Length(AText) then
+        Exit(Default(TNameValues));
+      Inc(I);
+    end
+    else
+      while (I <= Length(AText)) and not CharInSet(AText[I], [',', ' ', #9]) do
+      begin
+        LValue := LValue + AText[I];
+        Inc(I);
+      end;
+    LResult.Add(LName, LValue);
+  end;
+end;
 
 {$REGION '유틸: base64url / HMAC / 상수시간 비교'}
 function B64UrlEncode(const ABytes: TBytes): string;
@@ -307,11 +351,10 @@ begin
 end;
 
 // 주의: Digest 는 소문자 16진을 쓴다(RFC 7616).
-//   TUtils.BytesToHex 도 소문자를 내지만(System.Utils 의 자체 표 'a'..'f'), 그 사실에 기대지
-//   않는다 — 이 알고리즘은 대소문자가 곧 다른 입력이라 조용히 어긋나면 원인을 찾기 어렵다.
+//   이 알고리즘은 대소문자가 곧 다른 입력이다. THashIO.ToHex 는 소문자를 낸다.
 function HexLower(const ABytes: TBytes): string; inline;
 begin
-  Result := LowerCase(TUtils.BytesToHex(ABytes));
+  Result := THashIO.ToHex(ABytes);
 end;
 
 function HttpDigestResponse(const AUser, ARealm, APassword, AMethod, AUri,
@@ -537,15 +580,15 @@ end;
 
 { 헬퍼 }
 
-procedure SetPrincipal(const ARequest: IHttpRequest; const APrincipal: IAuthPrincipal);
+procedure SetPrincipal(AContext: THttpContext; const APrincipal: IAuthPrincipal);
 begin
-  ARequest.CustomData := APrincipal;
+  AContext.Items[PrincipalItem] := TValue.From<IAuthPrincipal>(APrincipal);
 end;
 
-function GetPrincipal(const ARequest: IHttpRequest): IAuthPrincipal;
+function GetPrincipal(AContext: THttpContext): IAuthPrincipal;
 begin
-  if not Supports(ARequest.CustomData, IAuthPrincipal, Result) then
-    Result := nil;
+  var LValue := AContext.Items[PrincipalItem];
+  Result := if LValue.IsEmpty then nil else LValue.AsType<IAuthPrincipal>;
 end;
 
 function PrincipalFromClaims(const AClaims: TJsonObject): IAuthPrincipal;
@@ -608,25 +651,26 @@ end;
 ///   아무 응답도 못 받고 연결만 끊긴다 — 클라이언트는 «서버가 죽었다»로 읽는다.
 ///   그때는 원래 동작(<c>SendStatus</c>)으로 물러난다.
 /// </remarks>
-procedure AuthDeny(const AResponse: IHttpResponse; const AStatus: Integer);
+procedure AuthDeny(AContext: THttpContext; const AStatus: Integer);
 begin
   if Assigned(HttpAuthOnDeny) then
   begin
     try
-      HttpAuthOnDeny(AResponse, AStatus);
-      Exit;
+      HttpAuthOnDeny(AContext, AStatus);
+      if AContext.Handled then
+        Exit;
     except
       // 아래 기본 동작으로 물러난다.
     end;
   end;
 
-  AResponse.SendStatus(AStatus);
+  AContext.Reply.SendStatus(AStatus);
 end;
 
 { THttpAuth }
 
 class function THttpAuth.Basic(const AAuthGetPasswordProc: TAuthGetPasswordProc;
-  const ARealm: string): THttpRouterProc;
+  const ARealm: string): THttpHandler;
 var
   LProc: TAuthGetPasswordProc;
   LRealm: string;
@@ -634,12 +678,12 @@ begin
   LProc := AAuthGetPasswordProc;
   LRealm := ARealm;
   Result :=
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    procedure(AContext: THttpContext)
     var
       LAuthStr, LUser, LPass, LCorrectPassword: string;
       LSep: Integer;
     begin
-      LAuthStr := ARequest.Header['Authorization'];
+      LAuthStr := AContext.Request.Header('Authorization');
       if LAuthStr.StartsWith('Basic', True) then
         LAuthStr := LAuthStr.Substring(6).Trim
       else
@@ -651,18 +695,20 @@ begin
       if (LAuthStr <> '') then
       begin
         // 주의: UTF-8 이 아닌 자격은 자격 없음으로 본다(401) — 대체 문자로 풀어 비교하지 않는다.
-        if not TryUtf8Decode(TNetEncoding.Base64String.DecodeStringToBytes(LAuthStr), LAuthStr) then
+        // 주의: 받는 변수는 따로 둔다 — out 인자는 부르기 전에 비워지므로 같은 변수를 넘기면 풀 글이 사라진다.
+        var LCredentials := '';
+        if not TryUtf8Decode(TNetEncoding.Base64String.DecodeStringToBytes(LAuthStr), LCredentials) then
         begin
-          LAuthStr := '';
+          LCredentials := '';
         end;
         // 첫 ':' 만 분리(비밀번호 내 ':' 허용, RFC 7617)
-        LSep := LAuthStr.IndexOf(':');
+        LSep := LCredentials.IndexOf(':');
         if (LSep >= 0) then
         begin
-          LUser := LAuthStr.Substring(0, LSep);
-          LPass := LAuthStr.Substring(LSep + 1);
+          LUser := LCredentials.Substring(0, LSep);
+          LPass := LCredentials.Substring(LSep + 1);
           if Assigned(LProc) then
-            LProc(ARequest, LUser, LCorrectPassword);
+            LProc(AContext, LUser, LCorrectPassword);
         end;
       end;
 
@@ -684,15 +730,13 @@ begin
         or (LCorrectPassword = #0) or (LCorrectPassword = '')
         or (not ConstTimeEqual(LPass, LCorrectPassword)) then
       begin
-        AHandled := True;
-        AResponse.Header['WWW-Authenticate'] := Format('Basic realm="%s"', [LRealm]);
-        AuthDeny(AResponse, 401);
+        AContext.Reply.Headers['WWW-Authenticate'] := Format('Basic realm="%s"', [LRealm]);
+        AuthDeny(AContext, 401);
         Exit;
       end;
 
       // 인증 성공 → 주체 부착(subject=사용자명)
-      SetPrincipal(ARequest, TAuthPrincipal.Create(LUser));
-      AHandled := False;
+      SetPrincipal(AContext, TAuthPrincipal.Create(LUser));
     end;
 end;
 
@@ -797,7 +841,7 @@ begin
 end;
 
 class function THttpAuth.Digest(const AAuthGetPasswordProc: TAuthGetPasswordProc;
-  const ARealm: string): THttpRouterProc;
+  const ARealm: string): THttpHandler;
 const
   // 서버측 nonce 유효 윈도. 그 안의 재전송은 nonce 별 nc 기억이 막는다.
   NONCE_TTL_SEC: Int64 = 300;
@@ -815,19 +859,19 @@ begin
   // 프로세스마다 새 비밀(서명 키). 재시작 시 발급된 nonce 는 모두 무효 — 의도된 동작.
   // 주의: 시각 + Random 을 MD5 한 값은 추측 가능하다(시각은 공개, RandSeed 는 32비트) — 비밀이 새면
   //   누구나 유효한 nonce 를 위조한다. 그래서 CSPRNG 에서 바로 뽑는다.
-  LSecret := TUtils.BytesToHex(TCrypt.RandomBytes(32));
+  LSecret := THashIO.ToHex(TCrypt.RandomBytes(32));
   Result :=
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    procedure(AContext: THttpContext)
     var
       LUserName, LCorrectPassword: string;
       LNonce, LUserResponse, LCorrectResponse, LSubmittedNonce: string;
       LAuthStr: string;
-      LAuthParams: TDelimitParams;
+      LAuthParams: TNameValues;
       LNonceValid, LUriValid: Boolean;
       LDigestUri: string;
       LNonceTs, LNc: Int64;
     begin
-      LAuthStr := ARequest.Header['Authorization'];
+      LAuthStr := AContext.Request.Header('Authorization');
       if LAuthStr.StartsWith('Digest', True) then
         LAuthStr := LAuthStr.Substring(7)
       else
@@ -840,79 +884,74 @@ begin
       LNc := -1;
       if (LAuthStr <> '') then
       begin
-        LAuthParams := TDelimitParams.Create(',', False);
-        try
-          LAuthParams.Decode(LAuthStr);
+        LAuthParams := ReadAuthParams(LAuthStr);
 
-          LUserName := LAuthParams['username'].Replace('"', '');
-          if (LUserName <> '') and Assigned(LProc) then
+        LUserName := LAuthParams['username'];
+        if (LUserName <> '') and Assigned(LProc) then
+        begin
+          LProc(AContext, LUserName, LCorrectPassword);
+        end;
+
+        // 주의: <b>uri= 는 실제 요청 대상과 같아야 한다</b>(RFC 7616 §3.4.6). 응답 해시는 클라이언트가
+        //   보낸 uri 로 계산하므로, 대조하지 않으면 /public 에 쓴 Authorization 헤더를 그대로
+        //   /admin 에 재사용할 수 있다.
+        LDigestUri := LAuthParams['uri'];
+        LUriValid := (LDigestUri <> '') and (LDigestUri = AContext.Request.Target);
+
+        LSubmittedNonce := LAuthParams['nonce'];
+        // ValidateNonce 인라인: ts$sig 파싱 + 5분 윈도 + HMAC 검증.
+        LNonceValid := False;
+        var LParts2 := LSubmittedNonce.Split(['$']);
+        if (Length(LParts2) = 2) then
+        begin
+          var LTs := StrToInt64Def(LParts2[0], 0);
+          if (LTs > 0) then
           begin
-            LProc(ARequest, LUserName, LCorrectPassword);
-          end;
-
-          // 주의: <b>uri= 는 실제 요청 대상과 같아야 한다</b>(RFC 7616 §3.4.6). 응답 해시는 클라이언트가
-          //   보낸 uri 로 계산하므로, 대조하지 않으면 /public 에 쓴 Authorization 헤더를 그대로
-          //   /admin 에 재사용할 수 있다.
-          LDigestUri := LAuthParams['uri'].Replace('"', '');
-          LUriValid := (LDigestUri <> '') and (LDigestUri = ARequest.RawPathAndParams);
-
-          LSubmittedNonce := LAuthParams['nonce'].Replace('"', '');
-          // ValidateNonce 인라인: ts$sig 파싱 + 5분 윈도 + HMAC 검증.
-          LNonceValid := False;
-          var LParts2 := LSubmittedNonce.Split(['$']);
-          if (Length(LParts2) = 2) then
-          begin
-            var LTs := StrToInt64Def(LParts2[0], 0);
-            if (LTs > 0) then
+            var LNow := DateTimeToUnix(Now, False);
+            if (Abs(LNow - LTs) <= NONCE_TTL_SEC) then
             begin
-              var LNow := DateTimeToUnix(Now, False);
-              if (Abs(LNow - LTs) <= NONCE_TTL_SEC) then
-              begin
-                var LExpect := TUtils.BytesToHex(
-                  THashIO.DigestString(daMD5, IntToStr(LTs) + ':' + LSecret));
-                // 주의: <b>이 서명도 비밀(<c>LSecret</c>)에서 나온 값</b>이라 상수 시간으로 비교한다.
-                //   짧게 끊기는 비교면 nonce 서명을 한 글자씩 알아내 <b>임의 nonce 를 위조</b>할
-                //   수 있고, 그러면 아래 «서버가 발급한 nonce 인가» 검사가 통째로 무력해진다.
-                //   주의: <c>SameText</c> 를 쓰던 자리다 — 대소문자 무시를 잃지 않도록 양쪽을
-                //     <c>UpperCase</c> 로 맞춘 뒤 비교한다(둘 다 16진 문자열이다).
-                LNonceValid := ConstTimeEqual(UpperCase(LExpect), UpperCase(LParts2[1]));
-                LNonceTs := LTs;
-              end;
+              var LExpect := THashIO.ToHex(
+                THashIO.DigestString(daMD5, IntToStr(LTs) + ':' + LSecret));
+              // 주의: <b>이 서명도 비밀(<c>LSecret</c>)에서 나온 값</b>이라 상수 시간으로 비교한다.
+              //   짧게 끊기는 비교면 nonce 서명을 한 글자씩 알아내 <b>임의 nonce 를 위조</b>할
+              //   수 있고, 그러면 아래 «서버가 발급한 nonce 인가» 검사가 통째로 무력해진다.
+              //   주의: <c>SameText</c> 를 쓰던 자리다 — 대소문자 무시를 잃지 않도록 양쪽을
+              //     <c>UpperCase</c> 로 맞춘 뒤 비교한다(둘 다 16진 문자열이다).
+              LNonceValid := ConstTimeEqual(UpperCase(LExpect), UpperCase(LParts2[1]));
+              LNonceTs := LTs;
             end;
           end;
+        end;
 
-          // 주의: <c>qop</c> 를 <b>클라이언트가 보낸 값</b>으로 쓴다. <c>auth</c> 로 박으면
-          //   qop 없이 오는 옛 클라이언트(RFC 2069)와 값이 어긋난다.
-          LCorrectResponse := HttpDigestResponse(
-            LUserName, LRealm, LCorrectPassword,
-            ARequest.Method, LDigestUri,
-            LSubmittedNonce,
-            LAuthParams['nc'].Replace('"', ''),
-            LAuthParams['cnonce'].Replace('"', ''),
-            LAuthParams['qop'].Replace('"', ''));
+        // 주의: <c>qop</c> 를 <b>클라이언트가 보낸 값</b>으로 쓴다. <c>auth</c> 로 박으면
+        //   qop 없이 오는 옛 클라이언트(RFC 2069)와 값이 어긋난다.
+        LCorrectResponse := HttpDigestResponse(
+          LUserName, LRealm, LCorrectPassword,
+          AContext.Request.Method, LDigestUri,
+          LSubmittedNonce,
+          LAuthParams['nc'],
+          LAuthParams['cnonce'],
+          LAuthParams['qop']);
 
-          LUserResponse := LAuthParams['response'].Replace('"', '');
+        LUserResponse := LAuthParams['response'];
 
-          // nc 는 8자리 16진(RFC 7616 §3.4). qop 가 없으면(RFC 2069) nc 가 없으니 0 으로 둔다 — 그 nonce 는 한 번만 쓴다.
-          if (LAuthParams['qop'].Replace('"', '') = '') then
+        // nc 는 8자리 16진(RFC 7616 §3.4). qop 가 없으면(RFC 2069) nc 가 없으니 0 으로 둔다 — 그 nonce 는 한 번만 쓴다.
+        if (LAuthParams['qop'] = '') then
+        begin
+          LNc := 0;
+        end
+        else
+        begin
+          var LNcText := LAuthParams['nc'];
+          if (LNcText <> '') and (LNcText.Length <= 8) then
           begin
-            LNc := 0;
-          end
-          else
-          begin
-            var LNcText := LAuthParams['nc'].Replace('"', '');
-            if (LNcText <> '') and (LNcText.Length <= 8) then
-            begin
-              LNc := StrToInt64Def('$' + LNcText, -1);
-            end;
-
-            if (LNc <= 0) then
-            begin
-              LNc := -1;
-            end;
+            LNc := StrToInt64Def('$' + LNcText, -1);
           end;
-        finally
-          FreeAndNil(LAuthParams);
+
+          if (LNc <= 0) then
+          begin
+            LNc := -1;
+          end;
         end;
       end;
 
@@ -938,24 +977,22 @@ begin
         // 주의: nc 기억은 맨 끝에 본다 — 해시가 맞은 요청만 기록해야 남이 nc 를 미리 써 버리지 못한다.
         or (not LNonceLog.Accept(LSubmittedNonce, LNonceTs, LNc, DateTimeToUnix(Now, False))) then
       begin
-        AHandled := True;
         // IssueNonce 인라인: ts$sig 발급.
         var LTs := DateTimeToUnix(Now, False);
-        var LSig := TUtils.BytesToHex(
+        var LSig := THashIO.ToHex(
           THashIO.DigestString(daMD5, IntToStr(LTs) + ':' + LSecret));
         LNonce := IntToStr(LTs) + '$' + LSig;
-        AResponse.Header['WWW-Authenticate'] := Format('Digest realm="%s", qop=auth, nonce="%s"', [LRealm, LNonce]);
-        AuthDeny(AResponse, 401);
+        AContext.Reply.Headers['WWW-Authenticate'] := Format('Digest realm="%s", qop=auth, nonce="%s"', [LRealm, LNonce]);
+        AuthDeny(AContext, 401);
         Exit;
       end;
 
-      SetPrincipal(ARequest, TAuthPrincipal.Create(LUserName));
-      AHandled := False;
+      SetPrincipal(AContext, TAuthPrincipal.Create(LUserName));
     end;
 end;
 
 class function THttpAuth.Bearer(const ASecret: string; const ARequired: Boolean;
-  const AIsRevoked: TFunc<string, Boolean>): THttpRouterProc;
+  const AIsRevoked: TFunc<string, Boolean>): THttpHandler;
 var
   LSecret: string;
   LRequired: Boolean;
@@ -970,14 +1007,13 @@ begin
   LRequired := ARequired;
   LIsRevoked := AIsRevoked;
   Result :=
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    procedure(AContext: THttpContext)
     var
       LAuth, LToken: string;
       LClaims: TJsonObject;
     begin
-      AHandled := False;
 
-      LAuth := ARequest.Header['Authorization'];
+      LAuth := AContext.Request.Header('Authorization');
       if LAuth.StartsWith('Bearer ', True) then
       begin
         LToken := LAuth.Substring(7).Trim;
@@ -986,7 +1022,7 @@ begin
           // 폐기(블랙리스트) 토큰이면 인증 실패 처리
           if not (Assigned(LIsRevoked) and LIsRevoked(LClaims.Str('jti'))) then
           begin
-            SetPrincipal(ARequest, PrincipalFromClaims(LClaims));
+            SetPrincipal(AContext, PrincipalFromClaims(LClaims));
             Exit;   // 인증 성공 → 다음 단계로
           end;
         finally
@@ -997,9 +1033,8 @@ begin
       // 토큰 없음/검증 실패
       if LRequired then
       begin
-        AHandled := True;
-        AResponse.Header['WWW-Authenticate'] := 'Bearer';
-        AuthDeny(AResponse, 401);
+        AContext.Reply.Headers['WWW-Authenticate'] := 'Bearer';
+        AuthDeny(AContext, 401);
       end;
       // ARequired=False 면 익명으로 통과
     end;
@@ -1040,7 +1075,7 @@ begin
 end;
 
 class function THttpAuth.BearerRS256(const AJwks: TJwks; const AIssuer, AAudience: string;
-  const ARequired: Boolean; const AIsRevoked: TFunc<string, Boolean>): THttpRouterProc;
+  const ARequired: Boolean; const AIsRevoked: TFunc<string, Boolean>): THttpHandler;
 var
   LJwks: TJwks;
   LIssuer, LAudience: string;
@@ -1053,7 +1088,7 @@ begin
   LRequired := ARequired;
   LIsRevoked := AIsRevoked;
   Result :=
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    procedure(AContext: THttpContext)
     var
       LAuth, LToken, LKid, LHeaderText: string;
       LParts: TArray<string>;
@@ -1061,9 +1096,8 @@ begin
       LN, LE: TBytes;
       LHeaderOk: Boolean;
     begin
-      AHandled := False;
 
-      LAuth := ARequest.Header['Authorization'];
+      LAuth := AContext.Request.Header('Authorization');
       if LAuth.StartsWith('Bearer ', True) and (LJwks <> nil) then
       begin
         LToken := LAuth.Substring(7).Trim;
@@ -1092,7 +1126,7 @@ begin
             if AuthClaimsValid(LClaims, LIssuer, LAudience)
               and not (Assigned(LIsRevoked) and LIsRevoked(LClaims.Str('jti'))) then
             begin
-              SetPrincipal(ARequest, PrincipalFromClaims(LClaims));
+              SetPrincipal(AContext, PrincipalFromClaims(LClaims));
               Exit;   // 인증 성공
             end;
           finally
@@ -1103,15 +1137,14 @@ begin
 
       if LRequired then
       begin
-        AHandled := True;
-        AResponse.Header['WWW-Authenticate'] := 'Bearer';
-        AuthDeny(AResponse, 401);
+        AContext.Reply.Headers['WWW-Authenticate'] := 'Bearer';
+        AuthDeny(AContext, 401);
       end;
     end;
 end;
 
 class function THttpAuth.ApiKey(const AHeaderName: string;
-  const AValidate: TFunc<string, IAuthPrincipal>; const ARequired: Boolean): THttpRouterProc;
+  const AValidate: TFunc<string, IAuthPrincipal>; const ARequired: Boolean): THttpHandler;
 var
   LHeader: string;
   LValidate: TFunc<string, IAuthPrincipal>;
@@ -1121,109 +1154,99 @@ begin
   LValidate := AValidate;
   LRequired := ARequired;
   Result :=
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    procedure(AContext: THttpContext)
     var
       LKey: string;
       LPrincipal: IAuthPrincipal;
     begin
-      AHandled := False;
 
-      LKey := ARequest.Header[LHeader];
+      LKey := AContext.Request.Header(LHeader);
       if (LKey <> '') and Assigned(LValidate) then
       begin
         LPrincipal := LValidate(LKey);
         if (LPrincipal <> nil) then
         begin
-          SetPrincipal(ARequest, LPrincipal);
+          SetPrincipal(AContext, LPrincipal);
           Exit;
         end;
       end;
 
       if LRequired then
       begin
-        AHandled := True;
-        AuthDeny(AResponse, 401);
+        AuthDeny(AContext, 401);
       end;
     end;
 end;
 
-class function THttpAuth.RequireAuthenticated: THttpRouterProc;
+class function THttpAuth.RequireAuthenticated: THttpHandler;
 begin
   Result :=
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    procedure(AContext: THttpContext)
     var
       LPrincipal: IAuthPrincipal;
     begin
-      LPrincipal := GetPrincipal(ARequest);
+      LPrincipal := GetPrincipal(AContext);
       if (LPrincipal = nil) or (not LPrincipal.IsAuthenticated) then
       begin
-        AHandled := True;
-        AuthDeny(AResponse, 401);
+        AuthDeny(AContext, 401);
         Exit;
       end;
-      AHandled := False;
     end;
 end;
 
-class function THttpAuth.RequireRole(const ARole: string): THttpRouterProc;
+class function THttpAuth.RequireRole(const ARole: string): THttpHandler;
 var
   LRole: string;
 begin
   LRole := ARole;
   Result :=
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    procedure(AContext: THttpContext)
     var
       LPrincipal: IAuthPrincipal;
     begin
-      LPrincipal := GetPrincipal(ARequest);
+      LPrincipal := GetPrincipal(AContext);
       if (LPrincipal = nil) or (not LPrincipal.IsAuthenticated) then
       begin
-        AHandled := True;
-        AuthDeny(AResponse, 401);
+        AuthDeny(AContext, 401);
         Exit;
       end;
 
       if not LPrincipal.HasRole(LRole) then
       begin
-        AHandled := True;
-        AuthDeny(AResponse, 403);
+        AuthDeny(AContext, 403);
         Exit;
       end;
 
-      AHandled := False;
     end;
 end;
 
-class function THttpAuth.RequireScope(const AScope: string): THttpRouterProc;
+class function THttpAuth.RequireScope(const AScope: string): THttpHandler;
 var
   LScope: string;
 begin
   LScope := AScope;
   Result :=
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    procedure(AContext: THttpContext)
     var
       LPrincipal: IAuthPrincipal;
     begin
-      LPrincipal := GetPrincipal(ARequest);
+      LPrincipal := GetPrincipal(AContext);
       if (LPrincipal = nil) or (not LPrincipal.IsAuthenticated) then
       begin
-        AHandled := True;
-        AuthDeny(AResponse, 401);
+        AuthDeny(AContext, 401);
         Exit;
       end;
 
       if not LPrincipal.HasScope(LScope) then
       begin
-        AHandled := True;
-        AuthDeny(AResponse, 403);
+        AuthDeny(AContext, 403);
         Exit;
       end;
 
-      AHandled := False;
     end;
 end;
 
-class function THttpAuth.Session(const ASessions: ISessions; const ACookieName: string): THttpRouterProc;
+class function THttpAuth.Session(const ASessions: ISessions; const ACookieName: string): THttpHandler;
 var
   LSessions: ISessions;
   LCookie: string;
@@ -1231,15 +1254,14 @@ begin
   LSessions := ASessions;
   LCookie := ACookieName;
   Result :=
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    procedure(AContext: THttpContext)
     var
       LSid, LRole: string;
       LSession: ISession;
       LPrincipal: TAuthPrincipal;
     begin
-      AHandled := False;   // 세션 없으면 익명 통과(RequireAuthenticated 와 조합)
 
-      LSid := ARequest.Cookies[LCookie];
+      LSid := AContext.Request.Cookies[LCookie];
       if (LSid = '') or (LSessions = nil) then Exit;
 
       if not LSessions.TryGetSession(LSid, LSession) then Exit;
@@ -1254,32 +1276,40 @@ begin
         LPrincipal.Free;
         raise;
       end;
-      SetPrincipal(ARequest, LPrincipal);
+      SetPrincipal(AContext, LPrincipal);
     end;
 end;
 
-class function THttpAuth.CreateSession(const AResponse: IHttpResponse; const ASessions: ISessions;
+class function THttpAuth.CreateSession(AContext: THttpContext; const ASessions: ISessions;
   const ASubject, ACookieName: string; const AMaxAgeSec: Integer; const ASecure: Boolean;
-  const ASameSite: TSameSiteMode): ISession;
+  const ASameSite: TCookieSameSite): ISession;
 begin
   Result := ASessions.AddSession;   // 자동 SID
   Result.Values['sub'] := ASubject;
   // HttpOnly 쿠키(XSS 토큰 탈취 방어). path=/, AMaxAgeSec=0 이면 브라우저 세션 쿠키.
-  AResponse.Cookies.AddOrSet(ACookieName, Result.SessionID, AMaxAgeSec, '/', '',
-    True, ASecure, ASameSite);
+  var LCookie := TReplyCookie.Make(ACookieName, Result.SessionID);
+  LCookie.Path := '/';
+  LCookie.MaxAge := AMaxAgeSec;
+  LCookie.HttpOnly := True;
+  LCookie.Secure := ASecure;
+  LCookie.SameSite := ASameSite;
+  AContext.Reply.SetCookie(LCookie);
 end;
 
-class procedure THttpAuth.DestroySession(const ARequest: IHttpRequest;
-  const AResponse: IHttpResponse; const ASessions: ISessions; const ACookieName: string);
+class procedure THttpAuth.DestroySession(AContext: THttpContext; const ASessions: ISessions; const ACookieName: string);
 var
   LSid: string;
 begin
-  LSid := ARequest.Cookies[ACookieName];
+  LSid := AContext.Request.Cookies[ACookieName];
   if (LSid <> '') and (ASessions <> nil) then
     ASessions.RemoveSession(LSid);
 
   // 쿠키 만료(Max-Age<=0)
-  AResponse.Cookies.AddOrSet(ACookieName, '', -1, '/', '', True, False);
+  var LCookie := TReplyCookie.Make(ACookieName, '');
+  LCookie.Path := '/';
+  LCookie.MaxAge := -1;
+  LCookie.HttpOnly := True;
+  AContext.Reply.SetCookie(LCookie);
 end;
 
 end.

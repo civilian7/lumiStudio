@@ -13,8 +13,10 @@ requires
   rtl,
   rtlwinx,
   compress,
-  net,
-  nettls,
+  netbase,
+  tlsbase,
+  httpbase,
+  httptls,
   nethttp;
 
 contains

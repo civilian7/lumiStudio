@@ -13,7 +13,6 @@ uses
   System.SysUtils,
   System.Lang,
   System.UrlFetch,
-  Net.HttpClient,
   Net.HttpRequest;
 {$ENDREGION}
 
@@ -23,12 +22,9 @@ resourcestring
 var
   GResStrings: array[0..0] of TResStringItem;
 
-{ one picture or file: a client of one IO thread with that time limit, made and dropped }
 function FetchOverHttp(const AUrl: string; ATimeoutMs: Integer): TBytes;
 begin
-  var Client: IHttpClient := THttpClient.Create(1);
-  Client.TimeoutMs := ATimeoutMs;
-  var Response := THttpRequest.New('GET', AUrl, Client).Send;
+  var Response := THttpRequest.New('GET', AUrl).TimeoutMs(ATimeoutMs).Send;
   if not Response.IsSuccess then
     raise EUrlFetchError.Create(SRes(@SUrlFetchHttpStatus, [AUrl, Response.StatusCode]));
   Result := Response.BodyBytes;

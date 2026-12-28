@@ -1,29 +1,30 @@
 ﻿{******************************************************************************}
 {                                                                              }
-{       SNI 기반 가상 호스트 — 도메인별 SSL_CTX 라우터                          }
+{       SNI 기반 가상 호스트 — 도메인별 인증서                                  }
 {                                                                              }
 {******************************************************************************}
 unit Net.SniVhost;
 
 (*
   SNI(Server Name Indication) 라우터 — 한 listener 에서 다중 도메인을 다른 인증서로 서비스.
+  도메인은 서버가 도는 동안에도 더하고 뺄 수 있다.
 
   사용:
+    var Base := TTlsServerOptions.Create;               // 맞는 도메인이 없을 때의 인증서, ALPN, 판
+    Base.Identity := TTlsIdentity.FromFiles('default.pem', 'default.key');
     var Router := TSniVhostRouter.Create;
-    Router.Add('a.example.com', CtxA);     // 각 도메인의 cert 가 적용된 SSL_CTX
-    Router.Add('b.example.com', CtxB);
-    InstallSniVhostCallback(BaseCtx, Router);   // BaseCtx 가 listener 의 master
+    Router.Add('a.example.com', TTlsIdentity.FromFiles('a.pem', 'a.key'));
+    Router.Add('*.b.example.com', TTlsIdentity.FromFiles('b.pem', 'b.key'));
 
-    // 핸드셰이크 중 SNI 의 server name 으로 router 매칭 → SSL_set_SSL_CTX 로 교체.
-    // 매칭 실패 시 BaseCtx 의 기본 cert 그대로 사용.
+    var Tls := TTlsAcceptor.Create(Router.NewSettings(Base));
+    Server.OnLowerProtocol := Tls.NewProtocol;
+    ...
+    Router.Remove('a.example.com');
+    Tls.Replace(Router.NewSettings(Base));              // 다음 연결부터
 
   비고:
-    - 라우터는 콜백 인자(SSL_CTX_set_tlsext_servername_arg)로 넘긴다 — 컨텍스트마다 다른 라우터를 걸 수 있다.
-    - 주의: 라우터를 해제하기 전에 UninstallSniVhostCallback 으로 떼거나, 그 컨텍스트로 더는 핸드셰이크하지 않게 한다.
-      콜백이 해제된 라우터를 부른다.
-    - 주의: 교체한 뒤의 핸드셰이크는 <b>가상 호스트 컨텍스트의</b> 콜백을 쓴다(ALPN 선택 등 — OpenSSL 은
-      SNI 콜백 다음에 바뀐 컨텍스트에서 ALPN 콜백을 읽는다). ACME TLS-ALPN-01 을 가상 호스트에서도 받으려면
-      InstallAcmeAlpnCallback 을 가상 호스트 컨텍스트마다 건다.
+    - 도는 중에 바꿔도 있던 연결과 진행 중인 핸드셰이크는 옛 인증서로 끝까지 간다.
+    - 라우터와 TTlsServerOptions 는 설정을 만드는 동안만 쓰인다. 만든 설정은 그 뒤의 변경을 모른다.
 *)
 
 interface
@@ -34,79 +35,42 @@ uses
   System.SyncObjs,
   System.Generics.Collections,
 
-  Net.OpenSSL,
-  Net.OpenSSL.Crypto;
+  Net.Tls;
 {$ENDREGION}
 
 type
-  /// <summary>SNI 호스트 이름별 SSL_CTX 를 찾아 주는 라우터. 도메인은 대소문자를 구분하지 않는다.</summary>
+  /// <summary>SNI 호스트 이름별 인증서. 도메인은 대소문자를 구분하지 않는다.</summary>
   TSniVhostRouter = class
   strict private
     FLock: TCriticalSection;
-    FMap: TDictionary<string, PSSL_CTX>;
+    FMap: TDictionary<string, TTlsIdentity>;
   public
     constructor Create;
     destructor  Destroy; override;
-    /// <summary>ADomain 에 컨텍스트를 등록한다. 같은 도메인이면 덮어쓰고, 빈 도메인이나 nil 컨텍스트는 무시한다.</summary>
-    /// <remarks>주의: 라우터는 컨텍스트를 해제하지 않는다. 수명은 호출자가 관리한다.</remarks>
-    procedure Add(const ADomain: string; const ACtx: PSSL_CTX);
+    /// <summary>ADomain 의 인증서를 등록한다. 같은 도메인이면 덮어쓴다. "*.example.com" 은 맨 왼쪽 이름 하나에 맞는다.</summary>
+    /// <exception cref="ETlsSettings">인증서나 키를 읽을 수 없거나 짝이 아니다.</exception>
+    /// <exception cref="EArgumentException">도메인이 비었다.</exception>
+    procedure Add(const ADomain: string; const AIdentity: TTlsIdentity);
     /// <summary>ADomain 의 등록을 지운다.</summary>
     procedure Remove(const ADomain: string);
-    /// <summary>ADomain 에 등록된 컨텍스트를 찾는다.</summary>
-    function  TryLookup(const ADomain: string; out ACtx: PSSL_CTX): Boolean;
+    /// <summary>ADomain 이름 그대로 등록된 인증서를 찾는다.</summary>
+    function  TryLookup(const ADomain: string; out AIdentity: TTlsIdentity): Boolean;
     /// <summary>등록된 도메인 수.</summary>
     function  Count: Integer;
     /// <summary>모든 등록을 지운다.</summary>
     procedure Clear;
+    /// <summary>ABase 에 지금의 도메인들을 더한 설정. ABase 는 바꾸지 않는다. 받은 쪽(TTlsAcceptor)의 것이 된다.</summary>
+    /// <exception cref="ETlsSettings">설정을 만들 수 없다.</exception>
+    function  NewSettings(const ABase: TTlsServerOptions): TTlsServerSettings;
   end;
-
-/// <summary>SNI 콜백 설치. 라우터는 호출자가 소유/유지.</summary>
-/// <remarks>컨텍스트마다 따로 건다 — 다른 컨텍스트에 다른 라우터를 걸어도 서로 덮지 않는다.
-/// 주의: 가상 호스트 컨텍스트로 바뀐 뒤의 ALPN 선택은 그 컨텍스트의 콜백을 쓴다(유닛 머리말 참조).</remarks>
-procedure InstallSniVhostCallback(const ABaseCtx: PSSL_CTX; const ARouter: TSniVhostRouter);
-
-/// <summary>ABaseCtx 의 SNI 콜백과 라우터 인자를 뗀다. 라우터를 해제하기 전에 부른다.</summary>
-procedure UninstallSniVhostCallback(const ABaseCtx: PSSL_CTX);
 
 implementation
-
-const
-  // SSL_CTX_set_tlsext_servername_arg 는 매크로다 — SSL_CTX_ctrl(ctx, 54, 0, arg).
-  SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG_ = 54;
-
-const
-  SSL_TLSEXT_ERR_OK_         = 0;
-  SSL_TLSEXT_ERR_ALERT_FATAL_= 2;
-  SSL_TLSEXT_ERR_NOACK_      = 3;
-
-function SniSelectCb(s: PSSL; out al: Integer; arg: Pointer): Integer; cdecl;
-var
-  LName: string;
-  LCtx: PSSL_CTX;
-begin
-  Result := SSL_TLSEXT_ERR_NOACK_;
-  if (arg = nil) then Exit;
-  try
-    LName := TOpenSSLCrypto.GetServerName(s);
-    if (LName = '') then Exit;
-    if TSniVhostRouter(arg).TryLookup(LowerCase(LName), LCtx) and (LCtx <> nil) then
-    begin
-      TOpenSSLCrypto.SetSslCtx(s, LCtx);
-      Result := SSL_TLSEXT_ERR_OK_;
-    end;
-  except
-    // 콜백 안에서 예외가 cdecl 경계 밖으로 새지 않게.
-    Result := SSL_TLSEXT_ERR_NOACK_;
-  end;
-end;
-
-{ TSniVhostRouter }
 
 constructor TSniVhostRouter.Create;
 begin
   inherited;
   FLock := TCriticalSection.Create;
-  FMap := TDictionary<string, PSSL_CTX>.Create;
+  FMap := TDictionary<string, TTlsIdentity>.Create;
 end;
 
 destructor TSniVhostRouter.Destroy;
@@ -116,12 +80,16 @@ begin
   inherited;
 end;
 
-procedure TSniVhostRouter.Add(const ADomain: string; const ACtx: PSSL_CTX);
+procedure TSniVhostRouter.Add(const ADomain: string; const AIdentity: TTlsIdentity);
 begin
-  if (ADomain = '') or (ACtx = nil) then Exit;
+  if (ADomain = '') then
+    raise EArgumentException.Create('TSniVhostRouter.Add: the domain is empty');
+  { 틀린 것은 여기서 드러나야 한다: 설정을 만들 때면 멀쩡한 도메인까지 함께 못 쓴다 }
+  AIdentity.Check;
+
   FLock.Enter;
   try
-    FMap.AddOrSetValue(LowerCase(ADomain), ACtx);
+    FMap.AddOrSetValue(LowerCase(ADomain), AIdentity);
   finally
     FLock.Leave;
   end;
@@ -137,11 +105,11 @@ begin
   end;
 end;
 
-function TSniVhostRouter.TryLookup(const ADomain: string; out ACtx: PSSL_CTX): Boolean;
+function TSniVhostRouter.TryLookup(const ADomain: string; out AIdentity: TTlsIdentity): Boolean;
 begin
   FLock.Enter;
   try
-    Result := FMap.TryGetValue(LowerCase(ADomain), ACtx);
+    Result := FMap.TryGetValue(LowerCase(ADomain), AIdentity);
   finally
     FLock.Leave;
   end;
@@ -167,24 +135,30 @@ begin
   end;
 end;
 
-procedure InstallSniVhostCallback(const ABaseCtx: PSSL_CTX; const ARouter: TSniVhostRouter);
+function TSniVhostRouter.NewSettings(const ABase: TTlsServerOptions): TTlsServerSettings;
 begin
-  if (ABaseCtx = nil) then
-    raise Exception.Create('InstallSniVhostCallback: ABaseCtx is nil');
-  if (ARouter = nil) then
-    raise Exception.Create('InstallSniVhostCallback: ARouter is nil');
-  if not Assigned(SSL_CTX_ctrl) then
-    raise Exception.Create('InstallSniVhostCallback: OpenSSL not loaded');
-  // 인자를 먼저 건다 — 콜백이 걸린 순간 핸드셰이크가 들어와도 nil 인자로 NOACK 할 뿐이다.
-  SSL_CTX_ctrl(ABaseCtx, SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG_, 0, MarshaledAString(Pointer(ARouter)));
-  TOpenSSLCrypto.SetServerNameCallback(ABaseCtx, @SniSelectCb, nil);
-end;
+  if (ABase = nil) then
+    raise EArgumentNilException.Create('TSniVhostRouter.NewSettings: ABase is nil');
 
-procedure UninstallSniVhostCallback(const ABaseCtx: PSSL_CTX);
-begin
-  if (ABaseCtx = nil) or not Assigned(SSL_CTX_ctrl) then Exit;
-  TOpenSSLCrypto.SetServerNameCallback(ABaseCtx, nil, nil);
-  SSL_CTX_ctrl(ABaseCtx, SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG_, 0, nil);
+  var LOptions := TTlsServerOptions.Create;
+  try
+    LOptions.Identity := ABase.Identity;
+    LOptions.Named := Copy(ABase.Named);
+    LOptions.Alpn := ABase.Alpn;
+    LOptions.Versions := ABase.Versions;
+    LOptions.ClientCertificate := ABase.ClientCertificate;
+    LOptions.ClientAuthorities := ABase.ClientAuthorities;
+    FLock.Enter;
+    try
+      for var LPair in FMap do
+        LOptions.AddNamed([LPair.Key], LPair.Value);
+    finally
+      FLock.Leave;
+    end;
+    Result := TTlsServerSettings.Create(LOptions);
+  finally
+    LOptions.Free;
+  end;
 end;
 
 end.

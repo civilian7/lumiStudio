@@ -1,6 +1,6 @@
 ﻿program AdoptTest;
 
-{ The HTTP server on sockets accepted elsewhere (Adopt), and closing the connections that only wait (CloseIdleConnections). }
+{ The HTTP server on sockets accepted elsewhere (Adopt), and closing the connections that only wait (CloseIdle). }
 
 {$APPTYPE CONSOLE}
 

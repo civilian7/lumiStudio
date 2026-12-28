@@ -1,0 +1,219 @@
+unit Net.Types;
+
+{ The values every network unit shares: failures, addresses, the answer of a send. Knows no OS. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils;
+{$ENDREGION}
+
+type
+  /// <summary>실패의 종류. nfInvalid 는 맡긴 일 자체가 틀렸다는 뜻이다(주소, 메서드, 헤더, 읽을 수 없는 본문): 다시 해도
+  /// 같다.</summary>
+  TNetFailure = (nfNone, nfDns, nfRefused, nfUnreachable, nfTimeout, nfTls, nfProxy, nfClosed, nfProtocol, nfTooLarge,
+    nfBusy, nfCancelled, nfInvalid);
+
+  /// <summary>실패 하나: 종류, 읽을 글, OS 의 원래 번호. 종류가 nfNone 이면 실패가 아니다.</summary>
+  TNetError = record
+    Kind: TNetFailure;
+    Code: Integer;
+    Text: string;
+    class function None: TNetError; static;
+    class function Make(AKind: TNetFailure; const AText: string; ACode: Integer = 0): TNetError; static;
+    function Ok: Boolean;
+  end;
+
+  ENetError = class(Exception);
+
+  /// <summary>보내기의 답. srQueued: 맡았다. srFull: 밀린 양이 상한이다(OnWritable 이 온다). srClosed: 닫혔다.</summary>
+  TSendResult = (srQueued, srFull, srClosed);
+
+  TNetFamily = (nfaNone, nfaIpv4, nfaIpv6);
+
+  /// <summary>숫자 주소와 포트. 바이트는 네트워크 순서, 포트는 이 기계의 순서.</summary>
+  TNetAddress = record
+    Family: TNetFamily;
+    Port: Word;
+    Scope: Cardinal;
+    Bytes: array[0..15] of Byte;
+    /// <summary>숫자 표기의 주소만 읽는다. 이름은 풀지 않는다.</summary>
+    class function TryParse(const AText: string; APort: Word; out AAddress: TNetAddress): Boolean; static;
+    class function Any(AFamily: TNetFamily; APort: Word): TNetAddress; static;
+    function IsLoopback: Boolean;
+    /// <summary>주소 글(포트와 대괄호 없이).</summary>
+    function HostText: string;
+  end;
+
+implementation
+
+{ TNetError }
+
+class function TNetError.None: TNetError;
+begin
+  Result.Kind := nfNone;
+  Result.Code := 0;
+  Result.Text := '';
+end;
+
+class function TNetError.Make(AKind: TNetFailure; const AText: string; ACode: Integer): TNetError;
+begin
+  Result.Kind := AKind;
+  Result.Code := ACode;
+  Result.Text := AText;
+end;
+
+function TNetError.Ok: Boolean;
+begin
+  Result := Kind = nfNone;
+end;
+
+{ address text }
+
+function ParseIpv4(const AText: string; ATarget: PByte): Boolean;
+begin
+  Result := False;
+  var Parts := AText.Split(['.']);
+  if Length(Parts) <> 4 then
+    Exit;
+
+  for var I := 0 to 3 do
+  begin
+    if (Length(Parts[I]) < 1) or (Length(Parts[I]) > 3) then
+      Exit;
+
+    var Value := 0;
+    for var Digit in Parts[I] do
+    begin
+      if (Digit < '0') or (Digit > '9') then
+        Exit;
+      Value := Value * 10 + Ord(Digit) - Ord('0');
+    end;
+
+    if Value > 255 then
+      Exit;
+    ATarget[I] := Byte(Value);
+  end;
+  Result := True;
+end;
+
+{ hexadecimal groups separated by colons; the last one may be a dotted IPv4 address (RFC 4291, 2.2) }
+function ParseGroups(const AText: string; ATarget: PByte; ARoom: Integer; out AUsed: Integer): Boolean;
+begin
+  AUsed := 0;
+  if AText = '' then
+    Exit(True);
+
+  Result := False;
+  var Parts := AText.Split([':']);
+  for var I := 0 to High(Parts) do
+  begin
+    if (I = High(Parts)) and (Pos('.', Parts[I]) > 0) then
+    begin
+      if (AUsed + 4 > ARoom) or not ParseIpv4(Parts[I], ATarget + AUsed) then
+        Exit;
+      Inc(AUsed, 4);
+      Exit(True);
+    end;
+
+    var Value := 0;
+    if (Length(Parts[I]) < 1) or (Length(Parts[I]) > 4) or (AUsed + 2 > ARoom)
+      or not TryStrToInt('$' + Parts[I], Value) then
+      Exit;
+    ATarget[AUsed] := Byte(Value shr 8);
+    ATarget[AUsed + 1] := Byte(Value);
+    Inc(AUsed, 2);
+  end;
+  Result := True;
+end;
+
+function ParseIpv6(const AText: string; ATarget: PByte): Boolean;
+var
+  Tail: array[0..15] of Byte;
+  HeadUsed, TailUsed: Integer;
+begin
+  FillChar(ATarget^, 16, 0);
+  var Gap := Pos('::', AText);
+  if Gap = 0 then
+    Exit(ParseGroups(AText, ATarget, 16, HeadUsed) and (HeadUsed = 16));
+
+  Result := ParseGroups(Copy(AText, 1, Gap - 1), ATarget, 14, HeadUsed)
+    and ParseGroups(Copy(AText, Gap + 2, MaxInt), @Tail[0], 14 - HeadUsed, TailUsed);
+  if Result and (TailUsed > 0) then
+    Move(Tail[0], ATarget[16 - TailUsed], TailUsed);
+end;
+
+{ TNetAddress }
+
+class function TNetAddress.TryParse(const AText: string; APort: Word; out AAddress: TNetAddress): Boolean;
+begin
+  AAddress := Any(nfaIpv4, APort);
+  if ParseIpv4(AText, @AAddress.Bytes[0]) then
+    Exit(True);
+
+  AAddress := Any(nfaIpv6, APort);
+  Result := (Pos(':', AText) > 0) and ParseIpv6(AText, @AAddress.Bytes[0]);
+  if not Result then
+    AAddress := Any(nfaNone, 0);
+end;
+
+class function TNetAddress.Any(AFamily: TNetFamily; APort: Word): TNetAddress;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.Family := AFamily;
+  Result.Port := APort;
+end;
+
+function TNetAddress.IsLoopback: Boolean;
+begin
+  if Family = nfaIpv4 then
+    Exit(Bytes[0] = 127);
+
+  Result := (Family = nfaIpv6) and (Bytes[15] = 1);
+  for var I := 0 to 14 do
+    Result := Result and (Bytes[I] = 0);
+end;
+
+function TNetAddress.HostText: string;
+begin
+  Result := '';
+  if Family = nfaIpv4 then
+    Exit(Format('%d.%d.%d.%d', [Bytes[0], Bytes[1], Bytes[2], Bytes[3]]));
+  if Family = nfaNone then
+    Exit;
+
+  { RFC 5952: the longest run of two or more zero groups becomes "::" }
+  var BestStart := -1;
+  var BestCount := 1;
+  var Start := 0;
+  while Start < 8 do
+  begin
+    var Count := 0;
+    while (Start + Count < 8) and (Bytes[(Start + Count) * 2] = 0) and (Bytes[(Start + Count) * 2 + 1] = 0) do
+      Inc(Count);
+    if Count > BestCount then
+    begin
+      BestStart := Start;
+      BestCount := Count;
+    end;
+    Inc(Start, Count + 1);
+  end;
+
+  var Group := 0;
+  while Group < 8 do
+    if Group = BestStart then
+    begin
+      Result := Result + '::';
+      Inc(Group, BestCount);
+    end
+    else
+    begin
+      if (Result <> '') and not Result.EndsWith(':') then
+        Result := Result + ':';
+      Result := Result + LowerCase(IntToHex(Bytes[Group * 2] * 256 + Bytes[Group * 2 + 1], 1));
+      Inc(Group);
+    end;
+end;
+
+end.

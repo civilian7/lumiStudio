@@ -1,11 +1,11 @@
 package net;
 
-{ The platform's sockets (source\net, SC's socket units: tools\netport\port.py): Winsock over IOCP, IP
-  addresses and access lists, UDP, raw sockets, DNS records, the network interfaces; a program as an MCP server over
-  standard input and output. No native library.
-  Over it, by what they do: nettls (TLS over OpenSSL), nethttp (the TCP, HTTP and WebSocket clients), netserver
-  (the HTTP and WebSocket servers), phonelink (a phone in the same network), netapiclient (the API client tool's
-  engine). Run-only. }
+{ What the network's users share that needs no connection: IP addresses and access lists, DNS records, the network
+  interfaces, byte order, text decoding, counters and traces, the console log; a program as an MCP server over standard
+  input and output. No native library.
+  Connections, TLS and HTTP themselves are netbase, tlsbase, httpbase, httptls and httpserver. Over all of them, by what
+  they do: nettls (OpenSSL's crypto functions), nethttp (the clients), netserver (the servers), phonelink (a phone in the
+  same network), netapiclient (the API client tool's engine). Run-only. }
 {$RUNONLY}
 {$I package.inc}
 
@@ -15,22 +15,13 @@ requires
   rtlwinx;
 
 contains
-  Net.Winsock2,
-  Net.Wship6,
-  Net.SocketAPI,
   Net.Endian,
   Net.TextDecode,
   Net.IpUtils,
   Net.Acl,
-  Net.SendQueue,
   Net.Metrics,
   Net.Trace,
-  Net.Socket.Base,
-  Net.Socket.Iocp,
-  Net.Socket,
   Net.DnsTypes,
-  Net.RawSocket,
-  Net.UdpSocket,
   Net.NetworkInterfaces,
   Net.Logger,
   Net.McpServer;

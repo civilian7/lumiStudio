@@ -24,8 +24,12 @@ type
   strict private
     FSocket: TRawSocket;
     FBuffer: TBytes;
+    FPeerEnded: Boolean;
     function Fill(ATimeoutMs: Integer): Boolean;
   public
+    /// <summary>상대의 끝을 본 뒤에 닫을 때 RST 로 닫는다: 상대에 TIME_WAIT 가 남지 않아 PC 의 포트가 모자라지 않는다.
+    /// 닫는 방식을 시험하지 않는 곳에서만 켠다.</summary>
+    ResetsAfterEnd: Boolean;
     constructor Create(ASocket: TRawSocket);
     destructor Destroy; override;
     /// <summary>127.0.0.1 의 포트로 붙는다. 실패하면 예외.</summary>
@@ -50,6 +54,8 @@ type
     procedure ShutdownSend;
     /// <summary>연결을 닫는다(읽지 않은 것이 있어도).</summary>
     procedure Close;
+    /// <summary>RST 로 끊는다: 포트가 TIME_WAIT 에 남지 않는다. 수천 개를 여닫는 시험이 쓴다.</summary>
+    procedure Cut;
   end;
 
   /// <summary>HTTP 응답 하나를 원시 연결에서 읽어 나눈 것.</summary>
@@ -129,6 +135,7 @@ function WsSend(ASocket: TRawSocket; ABuf: Pointer; ALen, AFlags: Integer): Inte
 function WsRecv(ASocket: TRawSocket; ABuf: Pointer; ALen, AFlags: Integer): Integer; stdcall; external 'ws2_32.dll' name 'recv';
 function WsSelect(ACount: Integer; ARead, AWrite, AExcept: Pointer; ATimeout: Pointer): Integer; stdcall; external 'ws2_32.dll' name 'select';
 function WsShutdown(ASocket: TRawSocket; AHow: Integer): Integer; stdcall; external 'ws2_32.dll' name 'shutdown';
+function WsSetOption(ASocket: TRawSocket; ALevel, AName: Integer; AValue: Pointer; ASize: Integer): Integer; stdcall; external 'ws2_32.dll' name 'setsockopt';
 function WsCloseSocket(ASocket: TRawSocket): Integer; stdcall; external 'ws2_32.dll' name 'closesocket';
 function WsGetSockName(ASocket: TRawSocket; var AAddr: TRawSockAddrIn; var ALen: Integer): Integer; stdcall; external 'ws2_32.dll' name 'getsockname';
 function WsHtons(AValue: Word): Word; stdcall; external 'ws2_32.dll' name 'htons';
@@ -251,7 +258,10 @@ begin
 
   var Count := WsRecv(FSocket, @Piece[0], SizeOf(Piece), 0);
   if Count <= 0 then
+  begin
+    FPeerEnded := Count = 0;
     Exit(False);
+  end;
 
   var Old := Length(FBuffer);
   SetLength(FBuffer, Old + Count);
@@ -331,8 +341,12 @@ begin
     if not Readable(FSocket, Integer(Deadline - Now)) then
       Exit;
 
-    if WsRecv(FSocket, @Piece[0], SizeOf(Piece), 0) <= 0 then
+    var Count := WsRecv(FSocket, @Piece[0], SizeOf(Piece), 0);
+    if Count <= 0 then
+    begin
+      FPeerEnded := Count = 0;
       Exit(True);
+    end;
   end;
 end;
 
@@ -347,10 +361,28 @@ begin
     WsShutdown(FSocket, 1);
 end;
 
+procedure TRawConnection.Cut;
+var
+  Linger: array[0..1] of Word;
+begin
+  { on, 0 seconds; SOL_SOCKET, SO_LINGER }
+  Linger[0] := 1;
+  Linger[1] := 0;
+  if FSocket <> RawInvalidSocket then
+    WsSetOption(FSocket, $FFFF, $80, @Linger, SizeOf(Linger));
+  Close;
+end;
+
 procedure TRawConnection.Close;
 begin
   if FSocket <> RawInvalidSocket then
   begin
+    if ResetsAfterEnd and FPeerEnded then
+    begin
+      FPeerEnded := False;
+      Cut;
+      Exit;
+    end;
     WsCloseSocket(FSocket);
     FSocket := RawInvalidSocket;
   end;

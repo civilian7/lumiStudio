@@ -1,0 +1,32 @@
+package httpbase;
+
+{ HTTP/1.1 without a server: headers, cookies, forms, the reader of messages, and the client; the frames of
+  WebSocket. No TLS: the client is given it by httptls, so that a program without https ships no OpenSSL. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  netbase;
+
+contains
+  Net.Http.Headers,
+  Net.Http.Cookies,
+  Net.Http.Wire,
+  Net.Http.Coding,
+  Net.Http.Multipart,
+  Net.Http.Body,
+  Net.Http.Follow,
+  Net.Http.Proxy,
+  Net.Http.CookieJar,
+  Net.Http.Client.Exchange,
+  Net.Http.Client,
+  Net.WebSocket.Wire,
+  Net.WebSocket.Handshake,
+  Net.WebSocket.Session,
+  Net.WebSocket.Links,
+  Net.WebSocket.Client;
+
+end.

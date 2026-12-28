@@ -42,9 +42,15 @@ unit Net.HttpConfig;
 
   사용:
     var Cfg := THttpServerConfig.LoadFromFile('config.json');
-    var Srv := THttpServer.Create(Cfg.IoThreads, Cfg.Ssl);
-    Cfg.ApplyTo(Srv, Guard, AccessLog);   // Guard/AccessLog 는 호출자가 보관
-    Srv.Start(...);
+    var Srv := THttpServer.Create(Cfg.IoThreads);
+    Cfg.ApplyTo(Srv, Guard, AccessLog);   // Guard/AccessLog 는 호출자가 보관(서버보다 오래)
+    var Tls := Cfg.NewTlsAcceptor;        // ssl 이 아니면 nil. 서버보다 오래 산다
+    if Tls <> nil then
+      Srv.OnLowerProtocol := Tls.NewProtocol;
+    Srv.Start(Cfg.Addr, Cfg.Port);
+
+  io_threads 가 0 이면 프로세스가 나눠 쓰는 스레드 묶음이다. body_limit_bytes 는 본문을 받기 전에 견주는 한도라서
+  max_post_data_size 와 합쳐 작은 쪽을 쓴다. static 의 url 은 '/접두/:file'(한 단계)이나 '/접두/*'(하위 폴더까지)이다.
 
   비고: 파일 시스템 경로의 슬래시는 OS-별 정규화 없이 그대로 사용.
 *)
@@ -56,16 +62,18 @@ uses
   System.SysUtils,
   System.Classes,
   System.IOUtils,
+  System.Math,
   System.Json,
   System.JsonHelpers,
   System.Generics.Collections,
 
-  Net.HttpServer.Base,
-  Net.HttpServer,
-  Net.HttpMiddleware,
+  Net.Tls,
+  Net.Tls.Link,
+  Net.Http.Server,
+  Net.Http.Files,
+  Net.HttpFilters,
   Net.HttpAccessLog,
   Net.HttpGuard,
-  Net.HttpRouter,
   Net.HttpModule;
 {$ENDREGION}
 
@@ -127,13 +135,17 @@ type
     class function LoadFromFile(const APath: string): THttpServerConfig; static;
 
     /// <summary>
-    ///   서버에 설정 적용.
+    ///   서버에 설정 적용. 서버를 시작하기 전에 부른다. 주소·포트와 TLS 는 여기서 걸지 않는다(Start, NewTlsAcceptor).
     ///   AGuard 가 nil 이면 자동 생성 후 AGuard 에 반환(호출자가 Free).
     ///   AAccessLog 도 동일(access_log_dir 가 설정된 경우만 생성).
     /// </summary>
-    procedure ApplyTo(const AServer: IHttpServer;
+    procedure ApplyTo(const AServer: THttpServer;
       var AGuard: THttpGuard;
       var AAccessLog: THttpAccessLog);
+
+    /// <summary>cert_pem_file 과 key_pem_file 로 만든 TLS. 호출자가 Free 한다(서버보다 뒤에). ssl 이 아니면 nil.</summary>
+    /// <exception cref="ETlsSettings">인증서나 키를 읽지 못했거나 짝이 아니다.</exception>
+    function NewTlsAcceptor: TTlsAcceptor;
 
     // 읽기 전용 프로퍼티
     /// <summary>바인딩 주소. 기본 0.0.0.0.</summary>
@@ -146,7 +158,7 @@ type
     property CertPemFile: string read FCertPemFile;
     /// <summary>개인 키 PEM 파일 경로.</summary>
     property KeyPemFile: string read FKeyPemFile;
-    /// <summary>최대 동시 연결 수.</summary>
+    /// <summary>최대 동시 연결 수. 0 이면 서버의 기본값.</summary>
     property MaxConnections: Integer read FMaxConnections;
     /// <summary>요청 헤더 최대 크기(바이트). 기본 1MB.</summary>
     property MaxHeaderSize: Int64 read FMaxHeaderSize;
@@ -169,7 +181,7 @@ type
 implementation
 
 uses
-  Net.Socket.Base;
+  Net.Http.Exchange;
 
 { THttpServerConfig }
 
@@ -311,7 +323,7 @@ begin
   end;
 end;
 
-procedure THttpServerConfig.ApplyTo(const AServer: IHttpServer;
+procedure THttpServerConfig.ApplyTo(const AServer: THttpServer;
   var AGuard: THttpGuard; var AAccessLog: THttpAccessLog);
 var
   LSpec: TStaticRouteSpec;
@@ -319,78 +331,85 @@ begin
   if (AServer = nil) then
     raise EHttpConfig.Create('ApplyTo: server is nil');
 
-  AServer.Addr := FAddr;
-  AServer.Port := FPort;
-  AServer.MaxHeaderSize := FMaxHeaderSize;
-  AServer.MaxPostDataSize := FMaxPostDataSize;
-  // MaxConnections/RequestReadTimeoutMs 는 TSocketBase/THttpServerBase 의 protected 인스턴스 프로퍼티.
-  // 인터페이스에 노출되지 않는 경우 인스턴스 캐스트 필요.
-  if (AServer is TSocketBase) then
-  begin
-    var LBase: TSocketBase := AServer as TSocketBase;
-    LBase.MaxConnections := FMaxConnections;
-  end;
+  AServer.Options.MaxHeadBytes := Integer(EnsureRange(FMaxHeaderSize, 1024, MaxInt));
+  AServer.Options.MaxBodyBytes := FMaxPostDataSize;
+  if (FMiddleware.BodyLimitBytes > 0) and ((FMaxPostDataSize <= 0) or (FMiddleware.BodyLimitBytes < FMaxPostDataSize)) then
+    AServer.Options.MaxBodyBytes := FMiddleware.BodyLimitBytes;
+  AServer.Options.HeadMs := Integer(EnsureRange(FRequestReadTimeoutMs, 0, MaxInt));
+  AServer.Options.BodyMs := AServer.Options.HeadMs;
+  if (FMaxConnections > 0) then
+    AServer.Options.MaxConnections := FMaxConnections;
 
-  // TLS 인증서 (SSL=true 일 때만): 파일 → PEM 문자열 → SetCertificate(string)
-  if FSsl and (FCertPemFile <> '') and TFile.Exists(FCertPemFile) then
-    AServer.SetCertificate(TFile.ReadAllText(FCertPemFile, TEncoding.ASCII));
-  if FSsl and (FKeyPemFile <> '') and TFile.Exists(FKeyPemFile) then
-    AServer.SetPrivateKey(TFile.ReadAllText(FKeyPemFile, TEncoding.ASCII));
-
-  // 미들웨어 등록 순서: 보안/관찰성 먼저, 기능 미들웨어 나중에.
-  if FMiddleware.SecurityHeaders then
-    AServer.Use(THttpMiddleware.SecurityHeaders());
-  if FMiddleware.Hsts then
-    AServer.Use(THttpMiddleware.Hsts());
-  if FMiddleware.NoCache then
-    AServer.Use(THttpMiddleware.NoCache());
-  if FMiddleware.Cors then
-    AServer.Use(THttpMiddleware.Cors());
-  if FMiddleware.BodyLimitBytes > 0 then
-    AServer.Use(THttpMiddleware.BodyLimit(FMiddleware.BodyLimitBytes));
-  if FMiddleware.RateLimitMax > 0 then
-    AServer.Use(THttpMiddleware.RateLimit(FMiddleware.RateLimitMax,
-      FMiddleware.RateLimitWindowSec));
-  if FMiddleware.RequestID then
-    AServer.Use(THttpMiddleware.RequestID());
-  if FMiddleware.ResponseTime then
-    AServer.Use(THttpMiddleware.ResponseTime());
-  if FMiddleware.ETag then
-    AServer.Use(THttpMiddleware.ETag());
-
-  // Access log
+  // Access log 가 맨 먼저: 뒤의 미들웨어가 답한 요청(429, 사전 요청의 204)도 남는다.
   if (FMiddleware.AccessLogDir <> '') then
   begin
     if (AAccessLog = nil) then
       AAccessLog := THttpAccessLog.Create(FMiddleware.AccessLogDir);
-    var LAccessMw := AAccessLog.Middleware();   // 함수 호출 결과(THttpRouterProc)
-    AServer.Use(LAccessMw);
+    AServer.Router.Use(AAccessLog.Middleware());
   end;
 
-  // Guard(연결 보호기) — server 가 TSocketBase 파생일 때만 attach.
+  // 미들웨어 등록 순서: 보안/관찰성 먼저, 기능 미들웨어 나중에.
+  if FMiddleware.SecurityHeaders then
+    AServer.Router.Use(THttpFilters.SecurityHeaders());
+  if FMiddleware.Hsts then
+    AServer.Router.Use(THttpFilters.Hsts());
+  if FMiddleware.NoCache then
+    AServer.Router.Use(THttpFilters.NoCache());
+  if FMiddleware.Cors then
+    AServer.Router.Use(THttpFilters.Cors());
+  if FMiddleware.RateLimitMax > 0 then
+    AServer.Router.Use(THttpFilters.RateLimit(FMiddleware.RateLimitMax,
+      FMiddleware.RateLimitWindowSec));
+  if FMiddleware.RequestID then
+    AServer.Router.Use(THttpFilters.RequestID());
+  if FMiddleware.ResponseTime then
+    AServer.Router.Use(THttpFilters.ResponseTime());
+  if FMiddleware.ETag then
+    AServer.Router.Use(THttpFilters.ETag());
+
+  // Guard(연결 보호기)
   if (FGuard.MaxPerIp > 0) then
   begin
     if (AGuard = nil) then
       AGuard := THttpGuard.Create;
     AGuard.MaxConnectionsPerIp := FGuard.MaxPerIp;
-    if (AServer is TSocketBase) then
-      AGuard.AttachTo(AServer as TSocketBase);
+    AGuard.AttachTo(AServer);
   end;
 
   // 정적 라우트
   for LSpec in FStatic do
   begin
     if (LSpec.LocalDir = '') then Continue;
+    { 접두: 파일 이름이 들어갈 마지막 조각의 앞까지 }
+    var LSlash := LSpec.UrlPattern.LastIndexOf('/');
+    var LPrefix := LSpec.UrlPattern.Substring(0, Max(LSlash, 0));
+    var LRest := LSpec.UrlPattern.Substring(LSlash + 1);
+    if (LSlash < 0) or LPrefix.Contains(':') or ((LRest <> '*') and (LRest <> ':' + LSpec.FileParam)
+      and (LRest <> ':' + LSpec.FileParam + '(*)')) then
+      raise EHttpConfig.CreateFmt('static: "%s" does not end in "/:%s" or "/*"', [LSpec.UrlPattern, LSpec.FileParam]);
+
     if LSpec.Precompressed then
-      AServer.Get(LSpec.UrlPattern,
-        THttpMiddleware.PrecompressedStatic(LSpec.LocalDir, LSpec.FileParam));
-    AServer.Get(LSpec.UrlPattern,
-      TNetRouter.Static(LSpec.LocalDir, LSpec.FileParam));
+      AServer.Router.Get(LSpec.UrlPattern, THttpFilters.PrecompressedStatic(LPrefix, LSpec.LocalDir));
+    AServer.Router.Get(LSpec.UrlPattern, StaticFolder(LPrefix, LSpec.LocalDir));
   end;
 
   // 자동 등록된 모든 모듈 설치
   if FModulesInstallAll then
     THttpModules.InstallAll(AServer);
+end;
+
+function THttpServerConfig.NewTlsAcceptor: TTlsAcceptor;
+begin
+  if not FSsl then
+    Exit(nil);
+
+  var LOptions := TTlsServerOptions.Create;
+  try
+    LOptions.Identity := TTlsIdentity.FromFiles(FCertPemFile, FKeyPemFile);
+    Result := TTlsAcceptor.Create(TTlsServerSettings.Create(LOptions));
+  finally
+    LOptions.Free;
+  end;
 end;
 
 end.

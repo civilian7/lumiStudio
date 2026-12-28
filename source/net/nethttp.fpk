@@ -1,7 +1,7 @@
 package nethttp;
 
-{ The clients: TCP and line-based, HTTP (request, parameters, compression, server-sent events, upload, NTLM),
-  REST, WebSocket; and the HTTP parts a server shares (parser, utilities). What an application that talks
+{ The clients over httpbase and httptls: HTTP requests written as a sentence, REST, server-sent events, upload, a page to
+  a file, NTLM, and a line-based one (mail and the like) over netbase; compression codecs. What an application that talks
   to a backend requires. Run-only. }
 {$RUNONLY}
 {$I package.inc}
@@ -11,24 +11,21 @@ requires
   rtl,
   rtlwinx,
   compress,
+  netbase,
+  tlsbase,
+  httpbase,
+  httptls,
   net,
   nettls;
 
 contains
-  Net.TcpClient,
   Net.LineClient,
-  Net.HttpUtils,
   Net.HttpCompress,
-  Net.HttpParser,
-  Net.HttpParams,
-  Net.HttpClient,
   Net.HttpSse,
   Net.HttpRequest,
   Net.RestClient,
   Net.HttpUploader,
   Net.Ntlm,
-  Net.WebSocketParser,
-  Net.WebSocketClient,
   Net.UrlFetch;
 
 end.

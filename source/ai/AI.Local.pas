@@ -21,7 +21,7 @@ interface
 uses
   System.SysUtils,
 
-  Net.HttpClient,
+  Net.Http.Client,
   AI.Client,
   AI.Claude;
 {$ENDREGION}
@@ -32,7 +32,7 @@ type
     FBaseUrl: string;
     FModel: string;
     FKey: TAiKeyFunc;
-    FHttp: IHttpClient;
+    FHttp: THttpClient;
     FUsesEffort: Boolean;
     function GetIdleTimeoutMs: Integer;
     procedure SetIdleTimeoutMs(AValue: Integer);
@@ -47,6 +47,7 @@ type
     { ABaseUrl: up to and with /v1. AModel: its name on the server; '' for a server that has only one (llama-server).
       AKey: for a server that wants one }
     constructor Create(const ABaseUrl: string; const AModel: string = ''; const AKey: TAiKeyFunc = nil);
+    destructor Destroy; override;
     function Send(const AQuestion: TAiQuestion; const AOnText: TAiTextProc; const AOnDone: TAiAttemptProc): IAiSending;
     { does the server answer? A wrong key not every server minds here }
     function CheckKey(const AOnDone: TAiAttemptProc): IAiSending;
@@ -237,6 +238,14 @@ begin
   FHttp := NewAiHttpClient(600000);
 end;
 
+destructor TLocalAiProvider.Destroy;
+begin
+  { the last question may let go of us in its own callback; what still runs is cancelled }
+  if FHttp <> nil then
+    FHttp.FreeLater;
+  inherited;
+end;
+
 function TLocalAiProvider.DefaultModel: string;
 begin
   Result := FModel;
@@ -244,12 +253,12 @@ end;
 
 function TLocalAiProvider.GetIdleTimeoutMs: Integer;
 begin
-  Result := FHttp.TimeoutMs;
+  Result := FHttp.QuietMs;
 end;
 
 procedure TLocalAiProvider.SetIdleTimeoutMs(AValue: Integer);
 begin
-  FHttp.TimeoutMs := AValue;
+  SetIdleTimeout(FHttp, AValue);
 end;
 
 { False when there is one that cannot be sent }

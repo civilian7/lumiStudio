@@ -76,8 +76,6 @@ type
     procedure Manifest_OutsideTheRoot;
     procedure FormatEx_ArgumentWithAPlaceholder;
     procedure SqlToHtml_Escapes;
-    procedure Bytes_OutOfRange;
-    procedure Utf8_OverlongIsNotUtf8;
     procedure FileType_TextThatBeginsLikeAPicture;
     procedure FileType_Kinds;
   end;
@@ -386,30 +384,6 @@ begin
   Chk.IsTrue(Html.IndexOf('<script>') < 0, Html);
   Chk.Contains(Html, '&lt;');
   Chk.Contains(Html, '&amp;');
-end;
-
-procedure TOutsideInputTests.Bytes_OutOfRange;
-begin
-  var Data: TBytes := [1, 2, $AB];
-  Chk.AreEqual('02AB', TUtils.BytesToHex(Data, 1, 2).ToUpper);
-  Chk.WillRaise(
-    procedure
-    begin
-      TUtils.BytesToHex(Data, 1, 5);
-    end, ERangeError);
-  Chk.WillRaise(
-    procedure
-    begin
-      TUtils.GetString(Data, 2, 2, TEncoding.UTF8);
-    end, ERangeError);
-end;
-
-{ CP949 text whose bytes have the looks of the old, longer UTF-8 forms was read as UTF-8 }
-procedure TOutsideInputTests.Utf8_OverlongIsNotUtf8;
-begin
-  Chk.AreEqual('한글 a', TUtils.GetString(TEncoding.UTF8.GetBytes('한글 a'), nil));
-  for var Bytes in TArray<TBytes>.Create(TBytes.Create($C1, $A1), TBytes.Create($ED, $A1, $A1, $41)) do
-    Chk.AreEqual(TEncoding.Default.GetString(Bytes), TUtils.GetString(Bytes, nil), 'in the code page of the system');
 end;
 
 procedure TOutsideInputTests.FileType_TextThatBeginsLikeAPicture;

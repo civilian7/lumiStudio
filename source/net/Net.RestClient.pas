@@ -8,8 +8,8 @@
 ///     <item>인증 전략: <c>RestBearer</c>·<c>RestBearerDynamic</c>·<c>RestApiKey</c>·<c>RestBasic</c> — 매 요청 직전에 불린다.</item>
 ///   </list>
 ///   <para>주의: 재시도 대기는 부른 스레드에서 <c>Sleep</c> 한다 — 메인 스레드에서 부르면 그동안 화면이 멈춘다.</para>
-///   <para>주의: 클라이언트를 주지 않으면 <c>THttpClient.Default</c> 를 쓰고, <c>SetTimeouts</c> 를 부르면 그때 이 인스턴스 전용
-///   클라이언트를 만든다(공용 클라이언트의 시간 제한을 바꾸지 않기 위해서다). 클라이언트를 주었으면 그것을 그대로 쓴다.</para>
+///   <para>클라이언트를 주지 않으면 <c>THttpRequest.SharedClient</c> 를 쓰고, <c>SetTimeouts</c> 는 이 인스턴스의 요청에만 먹는다.
+///   클라이언트를 주었으면 그것을 그대로 쓴다 — 만든 쪽이 이 인스턴스와 그 요청보다 오래 두고 <c>Free</c> 한다.</para>
 /// </remarks>
 unit Net.RestClient;
 
@@ -20,7 +20,7 @@ uses
   System.SysUtils,
 
   System.Json,
-  Net.HttpClient,
+  Net.Http.Client,
   Net.HttpRequest;
 {$ENDREGION}
 
@@ -51,11 +51,10 @@ type
     /// <summary>모든 요청에 넣을 헤더(같은 이름이면 바꾼다, 값이 비면 뺀다).</summary>
     procedure SetDefaultHeader(const AName, AValue: string);
     /// <summary>
-    ///   시간 제한(ms). <c>TimeoutMs</c> 를 셋 중 가장 큰 값으로 정한다. 0 은 무시한다. 만들 때 클라이언트를 주었으면
-    ///   그 클라이언트에 정하고, 주지 않았으면(공용 Default) 이 인스턴스 전용 클라이언트를 만들어 정한다.
+    ///   시간 제한(ms). 셋 중 가장 큰 값을 이 인스턴스가 만드는 요청의 <c>TimeoutMs</c> 로 정한다. 0 은 무시한다.
     /// </summary>
     /// <remarks>
-    ///   주의: 네이티브 클라이언트의 시간 제한은 하나다 — 「마지막 송수신 뒤 이만큼 조용하면 끝」(연결 대기 포함).
+    ///   주의: 시간 제한은 하나다 — 「마지막 송수신 뒤 이만큼 조용하면 끝」(연결 대기 포함).
     /// </remarks>
     procedure SetTimeouts(AConnectMs, ASendMs, ARecvMs: Integer);
     /// <summary>User-Agent.</summary>
@@ -109,15 +108,15 @@ type
     FBaseUrl: string;
     FDefaultMethod: string;
     FDefaults: TArray<TFormPair>;
-    FHttp: IHttpClient;
-    FOwnsHttp: Boolean;
+    FHttp: THttpClient;
     FRetry: TRestRetryProc;
     FRetryUnsafeMethods: Boolean;
+    FTimeoutMs: Integer;
     FUserAgent: string;
   public
-    constructor Create(const ABaseUrl: string; const AClient: IHttpClient = nil);
-    /// <summary>새 인스턴스. AClient 가 nil 이면 <c>THttpClient.Default</c>.</summary>
-    class function New(const ABaseUrl: string = ''; const AClient: IHttpClient = nil): IRestClient; static;
+    constructor Create(const ABaseUrl: string; AClient: THttpClient = nil);
+    /// <summary>새 인스턴스. AClient 가 nil 이면 <c>THttpRequest.SharedClient</c>.</summary>
+    class function New(const ABaseUrl: string = ''; AClient: THttpClient = nil): IRestClient; static;
     /// <summary>기준 URL 과 경로를 잇는다 — 사이의 <c>/</c> 를 하나로 맞춘다.</summary>
     class function JoinUrl(const ABaseUrl, APath: string): string; static;
 
@@ -168,7 +167,8 @@ implementation
 uses
   System.Math,
 
-  Net.HttpUtils;
+  Net.Http.Follow,
+  Net.Url;
 {$ENDREGION}
 
 {$REGION 'TFormPair'}
@@ -260,7 +260,7 @@ end;
 
 {$REGION 'TRestClient'}
 
-constructor TRestClient.Create(const ABaseUrl: string; const AClient: IHttpClient);
+constructor TRestClient.Create(const ABaseUrl: string; AClient: THttpClient);
 begin
   inherited Create;
   FBaseUrl := ABaseUrl;
@@ -269,7 +269,7 @@ begin
   FRetry := DefaultRetryPolicy();
 end;
 
-class function TRestClient.New(const ABaseUrl: string; const AClient: IHttpClient): IRestClient;
+class function TRestClient.New(const ABaseUrl: string; AClient: THttpClient): IRestClient;
 begin
   Result := TRestClient.Create(ABaseUrl, AClient);
 end;
@@ -354,15 +354,7 @@ begin
     Exit;
   end;
 
-  // 주의: 호출자가 준 클라이언트는 갈아 끼우지 않는다 — 그 클라이언트의 설정(프록시·인증서·쿠키)이 사라진다.
-  //   공용 Default 를 쓰고 있을 때만 이 인스턴스 전용을 만든다(공용의 시간 제한을 바꾸지 않기 위해서다).
-  if (FHttp = nil) then
-  begin
-    FHttp := THttpClient.Create(2);
-    FOwnsHttp := True;
-  end;
-
-  FHttp.TimeoutMs := LMs;
+  FTimeoutMs := LMs;
 end;
 
 procedure TRestClient.SetUserAgent(const AValue: string);
@@ -373,6 +365,11 @@ end;
 function TRestClient.NewRequest(const APath: string): IHttpRequestBuilder;
 begin
   Result := THttpRequest.New(FDefaultMethod, JoinUrl(FBaseUrl, APath), FHttp);
+  if (FTimeoutMs > 0) then
+  begin
+    Result.TimeoutMs(FTimeoutMs);
+  end;
+
   if (FUserAgent <> '') then
   begin
     Result.UserAgent(FUserAgent);
@@ -390,13 +387,6 @@ begin
   end;
 end;
 
-function _IsIdempotentMethod(const AMethod: string): Boolean;
-begin
-  // RFC 9110 §9.2.2
-  Result := SameText(AMethod, 'GET') or SameText(AMethod, 'HEAD') or SameText(AMethod, 'PUT')
-    or SameText(AMethod, 'DELETE') or SameText(AMethod, 'OPTIONS') or SameText(AMethod, 'TRACE');
-end;
-
 function TRestClient.SendWithRetry(const ABuild: TFunc<IHttpRequestBuilder>): IHttpReply;
 begin
   var LAttempt := 0;
@@ -409,10 +399,16 @@ begin
       Exit;
     end;
 
+    // 프로그램이 끝나는 중이다(여기서는 취소할 다른 길이 없다) — 다시 보내면 끝나는 것만 늦어진다
+    if (Result.StatusCode = 0) and (Result.Error = 'Cancelled') then
+    begin
+      Exit;
+    end;
+
     // 주의: 503 은 서버가 요청을 처리하다 멈췄을 수도 있다 — POST·PATCH 를 다시 보내면 두 번 반영될 수 있다.
     //   429 는 「처리하지 않고 거절했다」이므로 메서드와 상관없이 다시 보낸다.
     if (Result.StatusCode <> 429) and not FRetryUnsafeMethods
-      and not _IsIdempotentMethod(LRequest.MethodName) then
+      and not IsIdempotentMethod(UpperCase(LRequest.MethodName)) then
     begin
       Exit;
     end;
@@ -517,9 +513,9 @@ begin
         LBody.Append('&');
       end;
 
-      LBody.Append(THttpUtils.UrlEncode(AFields[I].Name));
+      LBody.Append(EncodeUrlText(AFields[I].Name));
       LBody.Append('=');
-      LBody.Append(THttpUtils.UrlEncode(AFields[I].Value));
+      LBody.Append(EncodeUrlText(AFields[I].Value));
     end;
 
     var LText := LBody.ToString;

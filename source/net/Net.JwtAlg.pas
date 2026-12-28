@@ -30,7 +30,6 @@ uses
   System.NetEncoding,
   System.DateUtils,
 
-  Net.OpenSSL,
   Net.OpenSSL.Crypto;
 {$ENDREGION}
 

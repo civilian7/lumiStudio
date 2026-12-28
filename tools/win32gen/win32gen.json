@@ -152,7 +152,7 @@
   "delphiSkipScan": [ "source/rtl/sys", "source/rtl/common", "source/rtl/win/System.Internal.SharedTypes.pas", "source/rtl/data",
     "source/vcl", "source/system", "source/net", "source/data", "source/dbrtl",
     "source/ide/controls" ],
-  "delphiSkipScanExclude": [ "source/net/Net.Winsock2.pas" ],
+  "delphiSkipScanExclude": [],
   "delphiKeep": [ "PSecurityAttributes", "TSecurityAttributes", "TServiceInfo", "TServiceStatus", "TSystemMonitor",
     // (the platform's units declare their own of these beside them: the names stay)
     "PFILEINFO3", "PSESSIONINFO1", "PSHAREINFO1", "PSHAREINFO2" ],

@@ -349,7 +349,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['ai', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'sheet', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/variantrange', 'rtl/utilities', 'rtl/dialogowner', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+for project in ['ai', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/serverunits', 'net/conformance', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'sheet', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/variantrange', 'rtl/utilities', 'rtl/dialogowner', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/canvaspaint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/webviewfreed', 'vcl/pdfprint', 'vcl/mdi', 'vcl/htmltext', 'vcl/aichat',
                 'vcl/photos', 'vcl/imagebox', 'vcl/slideshow', 'vcl/systemicons', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'vcl/fields', 'vcl/formloaded', 'vcl/hotkeys', 'vcl/blobviewer', 'vcl/numberedit', 'vcl/keyboard', 'vcl/dialogtimeout', 'vcl/memtable', 'vcl/svg', 'vcl/combomenu', 'vcl/barcodereader', 'vcl/barcodescanner', 'vcl/itemsjson', 'chart/base', 'chart/render',
                 'report/screen']:
@@ -877,8 +877,8 @@ check('TSTRINGLIST	Classes' in index_text and 'TDICTIONARY	Generics.Collections'
       'EXCEPTION	SysUtils' in index_text and not any(line.startswith('ABSTRACT\t') for line in index_text.splitlines()),
       'symbol index: the RTL units', '')
 # a class in a class ("TEnumerator = class" in TBaseParams): the outer one's members after it are not the unit's names
-check('THTTPURLPARAMS\tNet.HttpParams' in index_text and 'TSESSIONS\tNet.HttpParams' in index_text and
-      'ADDFIELD\tNet.HttpParams' not in index_text and 'COPYTO\tSysUtils' not in index_text, 'symbol index: members after a nested class', '')
+check('THTTPREQUEST\tNet.Http.Exchange' in index_text and 'THTTPROUTER\tNet.Http.Router' in index_text and
+      'BODYLIMITOF\tNet.Http.Router' not in index_text and 'COPYTO\tSysUtils' not in index_text, 'symbol index: members after a nested class', '')
 
 # the project file's resources linked into the program: read back by name at run time, no warning about the unit
 code, result = lumi('build', ROOT / 'tests' / 'resources')

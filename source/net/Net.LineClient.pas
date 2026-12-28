@@ -1,9 +1,18 @@
 ﻿{******************************************************************************}
 {       Delphi network library                                                          }
 {       라인(CRLF) 기반 텍스트 프로토콜 공통 토대                                }
-{       - TcpClient Line 파생, 평문/implicit TLS/STARTTLS                       }
+{       - 평문/implicit TLS/STARTTLS                                            }
 {******************************************************************************}
 unit Net.LineClient;
+
+{ A client of a protocol that talks in lines (SMTP, POP3, IMAP and the like), over Net.Links.
+
+  The lines are cut in the notices of the connection, so OnLine and the other handlers come in order, one at a time, on
+  a thread of the pool. Whoever wants to wait instead reads with ReadLine; those calls and ConnectSync and UpgradeToTLS
+  may not be made in a handler of the same client, as they wait for what comes after it.
+
+  STARTTLS changes the protocol of the connection in its own lane (TLinePlain becomes TLS). It is refused when the server
+  has said more than the client has read: what comes before TLS could be anybody's (RFC 3207, 5). }
 
 interface
 
@@ -14,69 +23,75 @@ uses
   System.SyncObjs,
   System.Generics.Collections,
 
-  Net.SocketAPI,
-  Net.Socket.Base,
-  Net.SslSocket.Base,
-  Net.SslSocket,
-  Net.TcpClient,
-
-  System.SyncObjsExt;
+  Net.Types,
+  Net.Pool,
+  Net.Protocol,
+  Net.Links,
+  Net.Http.Client,
+  {$I Net.Backend.inc};
 {$ENDREGION}
 
 type
   /// <summary>줄 프로토콜의 TLS 방식. ltmNone=평문, ltmImplicit=연결 즉시 TLS, ltmStartTLS=평문으로 시작해 STARTTLS 뒤 TLS 전환.</summary>
   TLineTlsMode = (ltmNone, ltmImplicit, ltmStartTLS);
   TLineProc = reference to procedure(const ALine: string);
-
-  /// <summary>줄 단위 수신 연결. 받은 바이트를 줄로 나눠 OnLine 핸들러 또는 수신 큐로 넘긴다.</summary>
-  TLineClientConnection = class(TTcpConnection)
-  private
-    FLineBuf: TBytes;
-    FMaxLineLength: Integer;
-    FLineLock: ILockable;
-    FLineQueue: TQueue<TBytes>;
-    FLineEvent: TEvent;
-    FLineClosed: Boolean;
-  protected
-    procedure ParseRecvData(const ABuf: Pointer; const ALen: Integer); override;
-  public
-    constructor Create(const AOwner: TSocketBase; const AClientSocket: TSocket;
-      const AConnectType: TConnectType; const AConnectedCb: TConnectionCallback); override;
-    destructor Destroy; override;
-
-    /// <summary>OnLine 핸들러가 있으면 콜백, 없으면 큐에 적재+시그널</summary>
-    procedure EnqueueLine(const ALine: TBytes);
-    /// <summary>큐에서 라인 1개 꺼냄(비어 있으면 ATimeoutMs 대기). 연결 종료 시 False.</summary>
-    function DequeueLine(const ATimeoutMs: Integer; out ALine: TBytes): Boolean;
-    /// <summary>연결 종료 시 동기 대기자를 깨움</summary>
-    procedure MarkLineClosed;
-    /// <summary>STARTTLS 직전 호출 — 큐/미완성 버퍼에 잔여 평문이 있으면 True.
-    ///   잔여가 있다면 서버가 STARTTLS 응답 외 추가 평문을 미리 보낸 것 → injection 위험.</summary>
-    function HasPendingPlaintext: Boolean;
-  end;
+  /// <summary>연결이나 보내기의 결과.</summary>
+  TLineResultProc = reference to procedure(const ASuccess: Boolean);
+  TLineNotifyProc = reference to procedure;
 
   /// <summary>줄 단위(CRLF) 텍스트 프로토콜 클라이언트 인터페이스.</summary>
-  ILineClient = interface(ITcpClient)
-    ['{D3F8A6C1-2E7B-4A95-8C0D-6B1F9E3A7D24}']
-    /// <summary>Encoding 속성의 읽기 구현.</summary>
+  ILineClient = interface
+    ['{5B0E2C77-94D1-4F3A-A1E8-2C6D7F90B4E1}']
+    function GetConnected: Boolean;
+    function GetHost: string;
+    function GetPort: Word;
+    function GetVerifyCert: Boolean;
+    procedure SetVerifyCert(const AValue: Boolean);
+    function GetTrustedCaPem: string;
+    procedure SetTrustedCaPem(const AValue: string);
+    function GetLastError: TNetError;
+    function GetOnConnected: TLineNotifyProc;
+    procedure SetOnConnected(const AValue: TLineNotifyProc);
+    function GetOnDisconnected: TLineNotifyProc;
+    procedure SetOnDisconnected(const AValue: TLineNotifyProc);
     function GetEncoding: TEncoding;
-    /// <summary>Encoding 속성의 쓰기 구현. nil 은 무시한다.</summary>
     procedure SetEncoding(const AValue: TEncoding);
-    /// <summary>OnLine 속성의 읽기 구현.</summary>
     function GetOnLine: TLineProc;
-    /// <summary>OnLine 속성의 쓰기 구현.</summary>
     procedure SetOnLine(const AValue: TLineProc);
-    /// <summary>TlsMode 속성의 읽기 구현.</summary>
     function GetTlsMode: TLineTlsMode;
 
-    /// <summary>AText 에 CRLF 를 붙여 보낸다. ACallback 으로 전송 결과를 받는다.</summary>
-    procedure SendLine(const AText: string; const ACallback: TTcpSendCallback = nil);
-    /// <summary>AText 에 CRLF 를 붙여 보내고, ATimeoutMs 동안 기다려 성공 여부를 반환한다.</summary>
+    /// <summary>붙는다. 있던 연결은 끊는다. 결과는 ACallback 으로 한 번 온다(ltmImplicit 이면 TLS 까지 된 뒤).</summary>
+    procedure Connect(const AHost: string; const APort: Word; const ACallback: TLineResultProc = nil);
+    /// <summary>붙고 결과를 기다린다. ATimeoutMs 가 0 이면 기본 시한이다. 까닭은 LastError 에 있다.</summary>
+    function ConnectSync(const AHost: string; const APort: Word; const ATimeoutMs: Integer = 0): Boolean;
+    /// <summary>맡긴 줄을 내보낸 뒤 끊는다. 이미 받은 줄은 ReadLine 으로 마저 읽는다.</summary>
+    procedure Disconnect;
+    /// <summary>ltmStartTLS 의 평문 연결을 TLS 로 올리고 핸드셰이크를 기다린다. 서버가 STARTTLS 의 답 뒤에 평문을 더 보냈으면 거절하고
+    ///   끊는다. ATimeoutMs 가 0 이면 15초다. 까닭은 LastError 에 있다.</summary>
+    function UpgradeToTLS(const ATimeoutMs: Integer = 0): Boolean;
+
+    /// <summary>AText 에 CRLF 를 붙여 보낸다. ACallback 은 연결이 맡았는지를 곧바로 알린다.</summary>
+    procedure SendLine(const AText: string; const ACallback: TLineResultProc = nil);
+    /// <summary>AText 에 CRLF 를 붙여 보낸다. 밀린 것이 한도에 닿아 있으면 자리가 날 때까지 ATimeoutMs(0 이면 끝없이) 기다린다. 연결이
+    ///   맡았으면 True.</summary>
     function SendLineSync(const AText: string; const ATimeoutMs: Integer = 0): Boolean;
-    /// <summary>수신 큐에서 한 줄을 ATimeoutMs 동안 기다려 꺼낸다. 줄이 없거나 연결이 끊기면 False.
+    /// <summary>수신 큐에서 한 줄을 ATimeoutMs(0 이면 끝없이) 동안 기다려 꺼낸다. 줄이 없거나 연결이 끊기면 False.
     ///   주의: OnLine 이 할당돼 있으면 줄이 큐에 쌓이지 않아 ReadLine 은 항상 False 가 된다.</summary>
     function ReadLine(const ATimeoutMs: Integer; out ALine: string): Boolean;
 
+    /// <summary>연결되어 있는가(그 순간의 답).</summary>
+    property Connected: Boolean read GetConnected;
+    property Host: string read GetHost;
+    property Port: Word read GetPort;
+    /// <summary>서버의 인증서를 확인한다. 기본 True. 연결하기 전에 정한다.</summary>
+    property VerifyCert: Boolean read GetVerifyCert write SetVerifyCert;
+    /// <summary>더 믿을 인증 기관(PEM).</summary>
+    property TrustedCaPem: string read GetTrustedCaPem write SetTrustedCaPem;
+    /// <summary>마지막 연결이 실패하거나 끊긴 까닭.</summary>
+    property LastError: TNetError read GetLastError;
+    property OnConnected: TLineNotifyProc read GetOnConnected write SetOnConnected;
+    /// <summary>붙었던 연결이 끝났을 때.</summary>
+    property OnDisconnected: TLineNotifyProc read GetOnDisconnected write SetOnDisconnected;
     /// <summary>줄 텍스트의 인코딩(기본 UTF-8).</summary>
     property Encoding: TEncoding read GetEncoding write SetEncoding;
     /// <summary>줄을 받을 때 호출되는 핸들러. 할당하면 줄은 큐 대신 이 핸들러로 전달된다.</summary>
@@ -86,37 +101,108 @@ type
   end;
 
   /// <summary>줄 단위 텍스트 프로토콜 클라이언트 구현. TLS 방식은 생성자 인자로 정한다.</summary>
-  TLineClient = class(TTcpClient, ILineClient)
-  private
-    FEncoding: TEncoding;
-    FOnLine: TLineProc;
-    FTlsMode: TLineTlsMode;
-  protected
-    function CreateConnection(const AOwner: TSocketBase; const AClientSocket: TSocket;
-      const AConnectType: TConnectType; const AConnectCb: TConnectionCallback): IConnection; override;
-    procedure LogicDisconnected(const AConnection: IConnection); override;
+  TLineClient = class(TInterfacedObject, IInterface, ILineClient)
+  strict private
+    const
+      MaxLineLength = 64 * 1024;
+      UpgradeMs = 15000;
+    type
+      { told when the last handler has returned }
+      PFarewell = ^TFarewell;
+      TFarewell = record
+        Target: TPoolTarget;
+        Client: TLineClient;
+      end;
+    var
+      FFarewell: TFarewell;
+      FGroup: TLinkGroup;
+      FLock: TCriticalSection;
+      { a line, the end, or room to send }
+      FLineEvent: TEvent;
+      FRoomEvent: TEvent;
+      { the outcome of connecting or of STARTTLS }
+      FOutcomeEvent: TEvent;
+      FTlsMode: TLineTlsMode;
+      FEncoding: TEncoding;
+      FOnLine: TLineProc;
+      FOnConnected: TLineNotifyProc;
+      FOnDisconnected: TLineNotifyProc;
+      FVerifyCert: Boolean;
+      FTrustedCaPem: string;
+      FHost: string;
+      FPort: Word;
 
+      { under FLock, of the connection that is or was the last }
+      FLink: TNetLink;
+      FConnected: Boolean;
+      FSecured: Boolean;
+      FEnded: Boolean;
+      FError: TNetError;
+      FAnswer: TLineResultProc;
+      FBuffer: TBytes;
+      FLines: TQueue<TBytes>;
+      FReceivedCount: Int64;
+    function IsCurrent(ALink: TNetLink): Boolean;
+    function TlsSettings: TClientTlsSettings;
+    procedure Start(const AHost: string; APort: Word; AConnectMs: Integer; const ACallback: TLineResultProc);
+    procedure LinkConnected(ALink: TNetLink);
+    procedure LinkReceived(ALink: TNetLink; const AData: TBytes);
+    procedure LinkSecured(ALink: TNetLink);
+    procedure LinkEnded(ALink: TNetLink; const AError: TNetError);
+    procedure Finish(ALink: TNetLink; const AError: TNetError);
+    function LineBytes(const AText: string): TBytes;
+    function HasEnded: Boolean;
+    class procedure FarewellPosted(AOwner: Pointer; const AEvent: TBackendEvent); static;
+  protected
+    { the last reference may go in a handler of this very object }
+    function _Release: Integer; stdcall;
+  public
+    constructor Create(const ATlsMode: TLineTlsMode = ltmNone); reintroduce;
+    /// <summary>연결을 끊고, 도는 처리기가 끝나기를 기다린다. 자기 처리기 안에서 마지막 참조가 없어지면 기다리지 않고 뒤에서
+    ///   정리한다.</summary>
+    destructor Destroy; override;
+    { at the end of the program: whoever waits in one of them is answered }
+    class procedure EndAll; static;
+
+    function GetConnected: Boolean;
+    function GetHost: string;
+    function GetPort: Word;
+    function GetVerifyCert: Boolean;
+    procedure SetVerifyCert(const AValue: Boolean);
+    function GetTrustedCaPem: string;
+    procedure SetTrustedCaPem(const AValue: string);
+    function GetLastError: TNetError;
+    function GetOnConnected: TLineNotifyProc;
+    procedure SetOnConnected(const AValue: TLineNotifyProc);
+    function GetOnDisconnected: TLineNotifyProc;
+    procedure SetOnDisconnected(const AValue: TLineNotifyProc);
     function GetEncoding: TEncoding;
     procedure SetEncoding(const AValue: TEncoding);
     function GetOnLine: TLineProc;
     procedure SetOnLine(const AValue: TLineProc);
     function GetTlsMode: TLineTlsMode;
-  public
-    constructor Create(const ATlsMode: TLineTlsMode = ltmNone; const AIoThreads: Integer = 1); reintroduce;
 
-    /// <summary>OnLine 핸들러 할당 여부 반환 (TLineClientConnection 에서 사용)</summary>
-    function HasLineHandler: Boolean;
-    /// <summary>라인 문자열을 OnLine 콜백으로 전달 (TLineClientConnection 에서 사용)</summary>
-    procedure DispatchLine(const AData: TBytes);
-
-    /// <summary>AText 에 CRLF 를 붙여 보낸다. ACallback 으로 전송 결과를 받는다.</summary>
-    procedure SendLine(const AText: string; const ACallback: TTcpSendCallback = nil);
-    /// <summary>AText 에 CRLF 를 붙여 보내고, ATimeoutMs 동안 기다려 성공 여부를 반환한다.</summary>
+    procedure Connect(const AHost: string; const APort: Word; const ACallback: TLineResultProc = nil);
+    function ConnectSync(const AHost: string; const APort: Word; const ATimeoutMs: Integer = 0): Boolean;
+    procedure Disconnect;
+    function UpgradeToTLS(const ATimeoutMs: Integer = 0): Boolean;
+    procedure SendLine(const AText: string; const ACallback: TLineResultProc = nil);
     function SendLineSync(const AText: string; const ATimeoutMs: Integer = 0): Boolean;
-    /// <summary>수신 큐에서 한 줄을 ATimeoutMs 동안 기다려 꺼낸다. 줄이 없거나 연결이 끊기면 False.
-    ///   주의: OnLine 이 할당돼 있으면 줄이 큐에 쌓이지 않아 ReadLine 은 항상 False 가 된다.</summary>
     function ReadLine(const ATimeoutMs: Integer; out ALine: string): Boolean;
 
+    /// <summary>연결되어 있는가(그 순간의 답).</summary>
+    property Connected: Boolean read GetConnected;
+    property Host: string read GetHost;
+    property Port: Word read GetPort;
+    /// <summary>서버의 인증서를 확인한다. 기본 True. 연결하기 전에 정한다.</summary>
+    property VerifyCert: Boolean read GetVerifyCert write SetVerifyCert;
+    /// <summary>더 믿을 인증 기관(PEM).</summary>
+    property TrustedCaPem: string read GetTrustedCaPem write SetTrustedCaPem;
+    /// <summary>마지막 연결이 실패하거나 끊긴 까닭.</summary>
+    property LastError: TNetError read GetLastError;
+    property OnConnected: TLineNotifyProc read GetOnConnected write SetOnConnected;
+    /// <summary>붙었던 연결이 끝났을 때.</summary>
+    property OnDisconnected: TLineNotifyProc read GetOnDisconnected write SetOnDisconnected;
     /// <summary>줄 텍스트의 인코딩(기본 UTF-8).</summary>
     property Encoding: TEncoding read GetEncoding write SetEncoding;
     /// <summary>줄을 받을 때 호출되는 핸들러. 할당하면 줄은 큐 대신 이 핸들러로 전달된다.</summary>
@@ -127,206 +213,605 @@ type
 
 implementation
 
-const
-  CRLF = #13#10;
+{$REGION 'uses'}
+uses
+  Net.Deadlines,
+  Net.Threads,
+  Net.Http.Client.Tls,
+  Net.Tls.Link;
+{$ENDREGION}
 
-{$REGION 'TLineClientConnection'}
+resourcestring
+  SLineText = '줄에 CR, LF, NUL 을 넣을 수 없습니다.';
+  SLineTooLong = '받은 줄이 %d바이트를 넘습니다.';
+  SLinePlaintextLeft = '서버가 TLS 로 바꾸기 전에 평문을 더 보냈습니다.';
+  SLineNoUpgrade = 'TLS 로 바꿀 평문 연결이 없습니다.';
+  SLineUpgradeTimeout = 'TLS 핸드셰이크가 %d ms 안에 끝나지 않았습니다.';
+  SLineReplaced = '새 연결을 시작해 끊었습니다.';
+  SLineInHandler = '자기 처리기 안에서는 기다릴 수 없습니다.';
 
-constructor TLineClientConnection.Create(const AOwner: TSocketBase; const AClientSocket: TSocket;
-  const AConnectType: TConnectType; const AConnectedCb: TConnectionCallback);
+type
+  { bytes as they are, until it is told to become TLS: by a send whose code says how many bytes the client has seen }
+  TLinePlain = class(TNetProtocol)
+  strict private
+    FHost: string;
+    FSettings: TClientTlsSettings;
+    FPassed: Int64;
+  public
+    constructor Create(const AHost: string; const ASettings: TClientTlsSettings);
+    class function UpgradeCode(AReceived: Int64): Integer; static;
+    procedure Received(AData: PByte; ACount: Integer; var AOutput: TNetOutput); override;
+    procedure Sending(const AData: TBytes; ACode: Integer; var AOutput: TNetOutput); override;
+  end;
+
+{ TLinePlain }
+
+constructor TLinePlain.Create(const AHost: string; const ASettings: TClientTlsSettings);
 begin
-  inherited Create(AOwner, AClientSocket, AConnectType, AConnectedCb);
-  FMaxLineLength := 64 * 1024;
-  FLineLock := TSafeObject.Create;
-  FLineQueue := TQueue<TBytes>.Create;
-  FLineEvent := TEvent.Create(nil, True, False, '');
+  inherited Create;
+  FHost := AHost;
+  FSettings := ASettings;
 end;
 
-destructor TLineClientConnection.Destroy;
+class function TLinePlain.UpgradeCode(AReceived: Int64): Integer;
 begin
-  FreeAndNil(FLineQueue);
-  FreeAndNil(FLineEvent);
+  { never 0, which is an ordinary send }
+  Result := Integer(AReceived and $3FFFFFFF) + 1;
+end;
+
+procedure TLinePlain.Received(AData: PByte; ACount: Integer; var AOutput: TNetOutput);
+begin
+  Inc(FPassed, ACount);
+  AOutput.PassUp(AData, ACount);
+end;
+
+procedure TLinePlain.Sending(const AData: TBytes; ACode: Integer; var AOutput: TNetOutput);
+begin
+  if ACode = 0 then
+  begin
+    AOutput.Send(AData);
+    Exit;
+  end;
+
+  if ACode <> UpgradeCode(FPassed) then
+  begin
+    AOutput.Fail(nfProtocol, SLinePlaintextLeft);
+    Exit;
+  end;
+  try
+    AOutput.Become(OpenSslTls(FHost, FSettings), nil, 0);
+  except
+    { no library, or authorities that cannot be read }
+    on E: Exception do
+      AOutput.Fail(nfTls, E.Message);
+  end;
+end;
+
+{ TLineClient }
+
+var
+  { those that exist; the lock is not freed: one may go later than this unit }
+  LiveLock: TCriticalSection;
+  Live: TList<TLineClient>;
+  IsEnding: Boolean;
+
+constructor TLineClient.Create(const ATlsMode: TLineTlsMode);
+begin
+  inherited Create;
+  FTlsMode := ATlsMode;
+  FEncoding := TEncoding.UTF8;
+  FVerifyCert := True;
+  FEnded := True;
+  FLock := TCriticalSection.Create;
+  FLineEvent := TEvent.Create(nil, True, True, '');
+  FRoomEvent := TEvent.Create(nil, True, True, '');
+  FOutcomeEvent := TEvent.Create(nil, True, True, '');
+  FLines := TQueue<TBytes>.Create;
+  FFarewell.Target.OnEvent := FarewellPosted;
+  FFarewell.Client := Self;
+
+  FGroup := TLinkGroup.Create(TNetPool.Shared);
+  FGroup.OnConnected := LinkConnected;
+  FGroup.OnReceived := LinkReceived;
+  FGroup.OnConnectFailed := LinkEnded;
+  FGroup.OnDisconnected := LinkEnded;
+  FGroup.OnNotice := procedure(ALink: TNetLink; ANotice: TNetNotice)
+    begin
+      if ANotice is TTlsNotice then
+        LinkSecured(ALink);
+    end;
+  FGroup.OnWritable := procedure(ALink: TNetLink)
+    begin
+      FRoomEvent.SetEvent;
+    end;
+
+  LiveLock.Enter;
+  Live.Add(Self);
+  if IsEnding then
+    FGroup.Stop;
+  LiveLock.Leave;
+end;
+
+class procedure TLineClient.EndAll;
+begin
+  LiveLock.Enter;
+  IsEnding := True;
+  { ends the connections and lets no new one begin; the news comes on the threads of the pool }
+  for var Client in Live do
+    Client.FGroup.Stop;
+  LiveLock.Leave;
+
+  while True do
+  begin
+    var IsQuiet := True;
+    LiveLock.Enter;
+    for var Client in Live do
+      IsQuiet := IsQuiet and Client.HasEnded;
+    LiveLock.Leave;
+    if IsQuiet or (TDeadlineWheel.Now >= TNetThread.EndLimit) then
+      Break;
+    Sleep(1);
+  end;
+end;
+
+function TLineClient.HasEnded: Boolean;
+begin
+  FLock.Enter;
+  Result := FEnded;
+  FLock.Leave;
+end;
+
+destructor TLineClient.Destroy;
+begin
+  LiveLock.Enter;
+  Live.Remove(Self);
+  LiveLock.Leave;
+  { an object whose creation failed has not got all of them }
+  if FGroup <> nil then
+  begin
+    FGroup.Stop;
+    { at the end of the program connections may be left, and what they hold with them }
+    if not FGroup.WaitIdle then
+      Exit;
+    FGroup.Free;
+  end;
+  FLines.Free;
+  FOutcomeEvent.Free;
+  FRoomEvent.Free;
+  FLineEvent.Free;
+  FLock.Free;
   inherited Destroy;
 end;
 
-procedure TLineClientConnection.ParseRecvData(const ABuf: Pointer; const ALen: Integer);
-var
-  LPrev, I, LStart, LEnd: Integer;
-  LLine: TBytes;
-  LBuf: TBytes;
+function TLineClient._Release: Integer;
 begin
-  if (ALen <= 0) then Exit;
-
-  LPrev := Length(FLineBuf);
-  SetLength(FLineBuf, LPrev + ALen);
-  Move(ABuf^, FLineBuf[LPrev], ALen);
-  LBuf := FLineBuf;
-
-  { 남은 조각에는 LF 가 없으므로 새로 받은 자리부터 찾는다. 줄마다 나머지를 복사하지 않고 시작 위치만 옮기며,
-    남은 조각은 끝에 한 번만 잘라 둔다 — 줄마다 복사·처음부터 다시 찾기는 받은 양의 제곱으로 느려진다. }
-  LStart := 0;
-  I := LPrev;
-  while (I < Length(LBuf)) do
+  Result := AtomicDecrement(FRefCount);
+  if Result <> 0 then
+    Exit;
+  if not FGroup.InOwnNotice then
   begin
-    if (LBuf[I] = 10) then
-    begin
-      // 주의: 상한은 줄 하나에 건다. 버퍼 전체에 걸면 짧은 줄이 한꺼번에 많이 온 것만으로 연결이 끊긴다.
-      if (I - LStart > FMaxLineLength) then
-      begin
-        FLineBuf := nil;
-        Close;
-        Exit;
-      end;
-      LEnd := I;
-      if (LEnd > LStart) and (LBuf[LEnd - 1] = 13) then
-        Dec(LEnd);
-      LLine := Copy(LBuf, LStart, LEnd - LStart);
-      LStart := I + 1;
-      EnqueueLine(LLine);
-    end;
-    Inc(I);
+    Destroy;
+    Exit;
   end;
-
-  if (LStart > 0) then
-    FLineBuf := Copy(LBuf, LStart, MaxInt);
-  if (Length(FLineBuf) > FMaxLineLength) then
-  begin
-    FLineBuf := nil;
-    Close;
-  end;
+  { the handler that is running goes on using it. No thread of its own: nobody would wait for that at the end of the program }
+  FGroup.StopThen(@FFarewell);
 end;
 
-procedure TLineClientConnection.EnqueueLine(const ALine: TBytes);
+class procedure TLineClient.FarewellPosted(AOwner: Pointer; const AEvent: TBackendEvent);
+begin
+  PFarewell(AOwner).Client.Destroy;
+end;
+
+function TLineClient.IsCurrent(ALink: TNetLink): Boolean;
+begin
+  Result := (ALink.Id <> 0) and (ALink.Id = FLink.Id);
+end;
+
+function TLineClient.TlsSettings: TClientTlsSettings;
+begin
+  Result := Default(TClientTlsSettings);
+  Result.ExtraAuthorities := FTrustedCaPem;
+  if not FVerifyCert then
+    Result.AcceptAnyPeerReason := 'TLineClient.VerifyCert is off';
+end;
+
+procedure TLineClient.Start(const AHost: string; APort: Word; AConnectMs: Integer; const ACallback: TLineResultProc);
 var
-  LClient: TLineClient;
+  Failure: TNetError;
+  Stack: TNetProtocol;
 begin
-  LClient := Owner as TLineClient;
-  if LClient.HasLineHandler then
-    LClient.DispatchLine(ALine)
-  else
-  begin
-    FLineLock.Enter;
-    try
-      FLineQueue.Enqueue(ALine);
-      FLineEvent.SetEvent;
-    finally
-      FLineLock.Leave;
+  { what there was ends for whoever waits for it, too }
+  var Before := FLink;
+  Finish(Before, TNetError.Make(nfCancelled, SLineReplaced));
+  Before.Abort;
+
+  FLock.Enter;
+  FHost := AHost;
+  FPort := APort;
+  FLink := Default(TNetLink);
+  FAnswer := ACallback;
+  FError := TNetError.None;
+  FBuffer := nil;
+  FLines.Clear;
+  FReceivedCount := 0;
+  FSecured := False;
+  FEnded := False;
+  FLineEvent.ResetEvent;
+  FRoomEvent.ResetEvent;
+  FOutcomeEvent.ResetEvent;
+  FLock.Leave;
+
+  Failure := TNetError.None;
+  Stack := nil;
+  try
+    case FTlsMode of
+      ltmImplicit: Stack := OpenSslTls(AHost, TlsSettings);
+      ltmStartTLS: Stack := TLinePlain.Create(AHost, TlsSettings);
     end;
-  end;
-end;
-
-function TLineClientConnection.DequeueLine(const ATimeoutMs: Integer; out ALine: TBytes): Boolean;
-var
-  LWait: Cardinal;
-begin
-  FLineLock.Enter;
-  try
-    if (FLineQueue.Count > 0) then
-    begin
-      ALine := FLineQueue.Dequeue;
-      if (FLineQueue.Count = 0) and (not FLineClosed) then
-        FLineEvent.ResetEvent;
-      Exit(True);
-    end;
-
-    if FLineClosed then
-    begin
-      ALine := nil;
-      Exit(False);
-    end;
-
-    FLineEvent.ResetEvent;
-  finally
-    FLineLock.Leave;
-  end;
-
-  if (ATimeoutMs <= 0) then
-    LWait := INFINITE
-  else
-    LWait := Cardinal(ATimeoutMs);
-
-  FLineEvent.WaitFor(LWait);
-
-  FLineLock.Enter;
-  try
-    if (FLineQueue.Count > 0) then
-    begin
-      ALine := FLineQueue.Dequeue;
-      if (FLineQueue.Count = 0) and (not FLineClosed) then
-        FLineEvent.ResetEvent;
-      Exit(True);
-    end;
-
-    ALine := nil;
-    Result := False;
-  finally
-    FLineLock.Leave;
-  end;
-end;
-
-procedure TLineClientConnection.MarkLineClosed;
-begin
-  FLineLock.Enter;
-  try
-    FLineClosed := True;
-    FLineEvent.SetEvent;
-  finally
-    FLineLock.Leave;
-  end;
-end;
-
-function TLineClientConnection.HasPendingPlaintext: Boolean;
-begin
-  FLineLock.Enter;
-  try
-    Result := (FLineQueue.Count > 0) or (Length(FLineBuf) > 0);
-  finally
-    FLineLock.Leave;
-  end;
-end;
-
-{$ENDREGION}
-
-{$REGION 'TLineClient'}
-
-constructor TLineClient.Create(const ATlsMode: TLineTlsMode; const AIoThreads: Integer);
-begin
-  // ltmNone=평문, 그 외=SSL 소켓. ltmStartTLS 는 deferred(평문 시작).
-  inherited Create(ATlsMode <> ltmNone, AIoThreads);
-  FTlsMode := ATlsMode;
-  FEncoding := TEncoding.UTF8;
-  if (ATlsMode = ltmStartTLS) then
-    SetDeferTls(True);
-end;
-
-function TLineClient.CreateConnection(const AOwner: TSocketBase; const AClientSocket: TSocket;
-  const AConnectType: TConnectType; const AConnectCb: TConnectionCallback): IConnection;
-begin
-  Result := TLineClientConnection.Create(AOwner, AClientSocket, AConnectType, AConnectCb);
-  if (FTlsMode = ltmStartTLS) then
-    (Result as TTcpConnection).SetSslDeferred;
-end;
-
-procedure TLineClient.LogicDisconnected(const AConnection: IConnection);
-begin
-  (AConnection as TLineClientConnection).MarkLineClosed;
-  inherited LogicDisconnected(AConnection);
-end;
-
-function TLineClient.HasLineHandler: Boolean;
-begin
-  Result := Assigned(FOnLine);
-end;
-
-procedure TLineClient.DispatchLine(const AData: TBytes);
-begin
-  // 사용자 콜백의 예외가 IO 스레드를 죽이면 후속 라인 처리 영원히 멈춤. 흡수 + 경고.
-  if Assigned(FOnLine) then
-  try
-    FOnLine(FEncoding.GetString(AData));
   except
-    // 라이브러리 차원에선 무시. 사용자 핸들러 안에서 자체 로깅 기대.
+    on E: Exception do
+      Failure := TNetError.Make(nfTls, E.Message);
   end;
+
+  if Failure.Ok then
+    FGroup.Connect(AHost, APort, Stack, AConnectMs,
+      procedure(ALink: TNetLink)
+      begin
+        FLock.Enter;
+        FLink := ALink;
+        FLock.Leave;
+      end, Failure);
+  if not Failure.Ok then
+    Finish(Default(TNetLink), Failure);
+end;
+
+{ the end of the connection that ALink was, or of one that could not be begun; the first word is the last }
+procedure TLineClient.Finish(ALink: TNetLink; const AError: TNetError);
+begin
+  FLock.Enter;
+  if FEnded or (ALink.Id <> FLink.Id) then
+  begin
+    FLock.Leave;
+    Exit;
+  end;
+  FEnded := True;
+  var WasConnected := FConnected;
+  FConnected := False;
+  if FError.Ok then
+    FError := AError;
+  var Answer := FAnswer;
+  FAnswer := nil;
+  FLock.Leave;
+
+  FLineEvent.SetEvent;
+  FRoomEvent.SetEvent;
+  FOutcomeEvent.SetEvent;
+  try
+    if Assigned(Answer) then
+      Answer(False);
+    if WasConnected and Assigned(FOnDisconnected) then
+      FOnDisconnected();
+  except
+    { what a handler does not catch has no place to go }
+  end;
+end;
+
+procedure TLineClient.LinkConnected(ALink: TNetLink);
+begin
+  FLock.Enter;
+  var IsMine := IsCurrent(ALink) and not FEnded;
+  var Answer := FAnswer;
+  if IsMine then
+  begin
+    FConnected := True;
+    FAnswer := nil;
+  end;
+  FLock.Leave;
+  if not IsMine then
+    Exit;
+
+  FOutcomeEvent.SetEvent;
+  try
+    if Assigned(Answer) then
+      Answer(True);
+    if Assigned(FOnConnected) then
+      FOnConnected();
+  except
+    { as in Finish }
+  end;
+end;
+
+procedure TLineClient.LinkSecured(ALink: TNetLink);
+begin
+  FLock.Enter;
+  var IsMine := IsCurrent(ALink) and FConnected;
+  if IsMine then
+    FSecured := True;
+  FLock.Leave;
+  if IsMine then
+    FOutcomeEvent.SetEvent;
+end;
+
+procedure TLineClient.LinkReceived(ALink: TNetLink; const AData: TBytes);
+begin
+  var Fresh: TArray<TBytes> := nil;
+  var TooLong := False;
+
+  FLock.Enter;
+  try
+    if not IsCurrent(ALink) or FEnded then
+      Exit;
+    Inc(FReceivedCount, Length(AData));
+
+    { what is left of before has no line end in it: only the new part is looked at }
+    var LookAt := Length(FBuffer);
+    FBuffer := FBuffer + AData;
+    var LineAt := 0;
+    for var I := LookAt to High(FBuffer) do
+      if FBuffer[I] = 10 then
+      begin
+        var Count := I - LineAt;
+        { the limit is for a line, not for many short ones that come together }
+        if Count > MaxLineLength then
+        begin
+          TooLong := True;
+          Break;
+        end;
+        if (Count > 0) and (FBuffer[I - 1] = 13) then
+          Dec(Count);
+        Fresh := Fresh + [Copy(FBuffer, LineAt, Count)];
+        LineAt := I + 1;
+      end;
+    if LineAt > 0 then
+      FBuffer := Copy(FBuffer, LineAt, MaxInt);
+    TooLong := TooLong or (Length(FBuffer) > MaxLineLength);
+    if TooLong then
+    begin
+      FBuffer := nil;
+      FError := TNetError.Make(nfTooLarge, Format(SLineTooLong, [MaxLineLength]));
+    end;
+
+    if (Fresh <> nil) and not Assigned(FOnLine) then
+    begin
+      for var Line in Fresh do
+        FLines.Enqueue(Line);
+      Fresh := nil;
+      FLineEvent.SetEvent;
+    end;
+  finally
+    FLock.Leave;
+  end;
+
+  for var Line in Fresh do
+    try
+      var Handler := FOnLine;
+      if Assigned(Handler) then
+        Handler(FEncoding.GetString(Line));
+    except
+      { the next line comes all the same }
+    end;
+  if TooLong then
+    ALink.Abort;
+end;
+
+procedure TLineClient.LinkEnded(ALink: TNetLink; const AError: TNetError);
+begin
+  Finish(ALink, AError);
+end;
+
+procedure TLineClient.Connect(const AHost: string; const APort: Word; const ACallback: TLineResultProc);
+begin
+  Start(AHost, APort, -1, ACallback);
+end;
+
+function TLineClient.ConnectSync(const AHost: string; const APort: Word; const ATimeoutMs: Integer): Boolean;
+begin
+  if FGroup.InOwnNotice then
+    raise ENetError.Create(SLineInHandler);
+  { the outcome comes within the limit of connecting, whatever it is }
+  Start(AHost, APort, if ATimeoutMs > 0 then ATimeoutMs else -1, nil);
+  FOutcomeEvent.WaitFor(INFINITE);
+  Result := GetConnected;
+end;
+
+procedure TLineClient.Disconnect;
+begin
+  FLock.Enter;
+  var Link := FLink;
+  FLock.Leave;
+  Link.Close;
+end;
+
+function TLineClient.UpgradeToTLS(const ATimeoutMs: Integer): Boolean;
+begin
+  Result := False;
+  if FGroup.InOwnNotice then
+    raise ENetError.Create(SLineInHandler);
+
+  FLock.Enter;
+  var Link := FLink;
+  var Failure := TNetError.None;
+  if (FTlsMode <> ltmStartTLS) or not FConnected or FSecured then
+    Failure := TNetError.Make(nfInvalid, SLineNoUpgrade)
+  else if (FLines.Count > 0) or (FBuffer <> nil) then
+    Failure := TNetError.Make(nfProtocol, SLinePlaintextLeft);
+  var Code := TLinePlain.UpgradeCode(FReceivedCount);
+  if not Failure.Ok then
+    FError := Failure
+  else
+    FOutcomeEvent.ResetEvent;
+  FLock.Leave;
+
+  if not Failure.Ok then
+  begin
+    if Failure.Kind = nfProtocol then
+      Link.Abort;
+    Exit;
+  end;
+
+  var Limit := if ATimeoutMs > 0 then ATimeoutMs else UpgradeMs;
+  if Link.SendOverLimit(nil, Code) and (FOutcomeEvent.WaitFor(Cardinal(Limit)) <> wrSignaled) then
+  begin
+    FLock.Enter;
+    if not FSecured and FError.Ok then
+      FError := TNetError.Make(nfTimeout, Format(SLineUpgradeTimeout, [Limit]));
+    FLock.Leave;
+    Link.Abort;
+    Exit;
+  end;
+
+  FLock.Enter;
+  Result := FSecured and FConnected;
+  FLock.Leave;
+end;
+
+{ a line end hidden in an argument would be one command more }
+function TLineClient.LineBytes(const AText: string): TBytes;
+begin
+  for var Letter in AText do
+    if (Letter = #0) or (Letter = #10) or (Letter = #13) then
+      raise EArgumentException.Create(SLineText);
+  Result := FEncoding.GetBytes(AText) + TBytes.Create(13, 10);
+end;
+
+procedure TLineClient.SendLine(const AText: string; const ACallback: TLineResultProc);
+begin
+  var Data := LineBytes(AText);
+  FLock.Enter;
+  var Link := FLink;
+  FLock.Leave;
+  var IsTaken := Link.Send(Data) = srQueued;
+  if Assigned(ACallback) then
+    ACallback(IsTaken);
+end;
+
+function TLineClient.SendLineSync(const AText: string; const ATimeoutMs: Integer): Boolean;
+begin
+  var Data := LineBytes(AText);
+  FLock.Enter;
+  var Link := FLink;
+  FLock.Leave;
+
+  var Until64 := TThread.GetTickCount64 + UInt64(ATimeoutMs);
+  repeat
+    { before the attempt: room that comes after it is not missed }
+    FRoomEvent.ResetEvent;
+    var Taken := Link.Send(Data);
+    if Taken <> srFull then
+      Exit(Taken = srQueued);
+    if FGroup.InOwnNotice then
+      Exit(False);
+
+    var Wait: Cardinal := INFINITE;
+    if ATimeoutMs > 0 then
+    begin
+      var Now64 := TThread.GetTickCount64;
+      if Now64 >= Until64 then
+        Exit(False);
+      Wait := Cardinal(Until64 - Now64);
+    end;
+    FRoomEvent.WaitFor(Wait);
+  until False;
+end;
+
+function TLineClient.ReadLine(const ATimeoutMs: Integer; out ALine: string): Boolean;
+var
+  Data: TBytes;
+
+  { what came before the end is there to be read after it: a server answers QUIT and closes }
+  function TakeOne(out AIsOver: Boolean): Boolean;
+  begin
+    FLock.Enter;
+    try
+      Result := FLines.Count > 0;
+      if Result then
+        Data := FLines.Dequeue;
+      AIsOver := FEnded;
+      if not Result and not FEnded then
+        FLineEvent.ResetEvent;
+    finally
+      FLock.Leave;
+    end;
+  end;
+
+var
+  IsOver: Boolean;
+begin
+  ALine := '';
+  Result := TakeOne(IsOver);
+  if not Result and not IsOver then
+  begin
+    if FGroup.InOwnNotice then
+      raise ENetError.Create(SLineInHandler);
+    FLineEvent.WaitFor(if ATimeoutMs > 0 then Cardinal(ATimeoutMs) else INFINITE);
+    Result := TakeOne(IsOver);
+  end;
+  if Result then
+    ALine := FEncoding.GetString(Data);
+end;
+
+function TLineClient.GetConnected: Boolean;
+begin
+  FLock.Enter;
+  Result := FConnected;
+  FLock.Leave;
+end;
+
+function TLineClient.GetHost: string;
+begin
+  Result := FHost;
+end;
+
+function TLineClient.GetPort: Word;
+begin
+  Result := FPort;
+end;
+
+function TLineClient.GetVerifyCert: Boolean;
+begin
+  Result := FVerifyCert;
+end;
+
+procedure TLineClient.SetVerifyCert(const AValue: Boolean);
+begin
+  FVerifyCert := AValue;
+end;
+
+function TLineClient.GetTrustedCaPem: string;
+begin
+  Result := FTrustedCaPem;
+end;
+
+procedure TLineClient.SetTrustedCaPem(const AValue: string);
+begin
+  FTrustedCaPem := AValue;
+end;
+
+function TLineClient.GetLastError: TNetError;
+begin
+  FLock.Enter;
+  Result := FError;
+  FLock.Leave;
+end;
+
+function TLineClient.GetOnConnected: TLineNotifyProc;
+begin
+  Result := FOnConnected;
+end;
+
+procedure TLineClient.SetOnConnected(const AValue: TLineNotifyProc);
+begin
+  FOnConnected := AValue;
+end;
+
+function TLineClient.GetOnDisconnected: TLineNotifyProc;
+begin
+  Result := FOnDisconnected;
+end;
+
+procedure TLineClient.SetOnDisconnected(const AValue: TLineNotifyProc);
+begin
+  FOnDisconnected := AValue;
 end;
 
 function TLineClient.GetEncoding: TEncoding;
@@ -336,7 +821,7 @@ end;
 
 procedure TLineClient.SetEncoding(const AValue: TEncoding);
 begin
-  if (AValue <> nil) then
+  if AValue <> nil then
     FEncoding := AValue;
 end;
 
@@ -355,64 +840,12 @@ begin
   Result := FTlsMode;
 end;
 
-/// <summary>명령 한 줄에 CR·LF·NUL 이 섞이면 거부한다 — 인자에 숨은 줄바꿈이 명령을 하나 더 끼워 넣지 못하게.</summary>
-procedure CheckLineText(const AText: string);
-begin
-  for var I := 1 to Length(AText) do
-  begin
-    case AText[I] of
-      #0, #10, #13:
-        raise EArgumentException.Create('Line command must not contain CR, LF or NUL');
-    end;
-  end;
-end;
+initialization
+  LiveLock := TCriticalSection.Create;
+  Live := TList<TLineClient>.Create;
+  IsEnding := False;
 
-procedure TLineClient.SendLine(const AText: string; const ACallback: TTcpSendCallback);
-var
-  LBytes, LCrlf, LOut: TBytes;
-begin
-  CheckLineText(AText);
-  LBytes := FEncoding.GetBytes(AText);
-  LCrlf := TEncoding.ANSI.GetBytes(CRLF);
-  LOut := Concat(LBytes, LCrlf);
-  Send(LOut, ACallback);
-end;
-
-function TLineClient.SendLineSync(const AText: string; const ATimeoutMs: Integer): Boolean;
-var
-  LBytes, LCrlf, LOut: TBytes;
-begin
-  CheckLineText(AText);
-  LBytes := FEncoding.GetBytes(AText);
-  LCrlf := TEncoding.ANSI.GetBytes(CRLF);
-  LOut := Concat(LBytes, LCrlf);
-  Result := SendSync(LOut, ATimeoutMs);
-end;
-
-function TLineClient.ReadLine(const ATimeoutMs: Integer; out ALine: string): Boolean;
-var
-  LConn: IConnection;
-  LBytes: TBytes;
-begin
-  // 주의: 상대가 응답 줄을 보내고 곧바로 닫으면(POP3·SMTP 의 QUIT) 현재 연결은 이미 비어 있다.
-  //   끊긴 마지막 연결의 큐에 남은 줄을 꺼내야 응답을 잃지 않는다.
-  LConn := CurrentConnection;
-  if (LConn = nil) then
-  begin
-    ALine := '';
-    Exit(False);
-  end;
-
-  if not (LConn as TLineClientConnection).DequeueLine(ATimeoutMs, LBytes) then
-  begin
-    ALine := '';
-    Exit(False);
-  end;
-
-  ALine := FEncoding.GetString(LBytes);
-  Result := True;
-end;
-
-{$ENDREGION}
+finalization
+  TLineClient.EndAll;
 
 end.

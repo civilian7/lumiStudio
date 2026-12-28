@@ -20,18 +20,14 @@ interface
 uses
   System.Classes,
   System.SysUtils,
-  System.SyncObjs,
-  System.Generics.Collections,
-  Net.HttpClient,
-  Net.HttpParams,
-  Net.HttpUtils;
+  Net.Http.Client;
 {$ENDREGION}
 
 type
   /// <summary>업로드 진행률 콜백(전송 바이트, 전체 바이트).</summary>
   TUploadProgressProc = reference to procedure(const ASent, ATotal: Int64);
   /// <summary>업로드 완료 콜백.</summary>
-  TUploadCompleteProc = reference to procedure(const AResponse: IHttpClientResponse);
+  TUploadCompleteProc = reference to procedure(const AResponse: TClientReply);
 
   /// <summary>
   ///   소스 스트림을 감싸 Read 시 진행률을 보고하는 읽기 전용 스트림.
@@ -60,22 +56,21 @@ type
   /// </summary>
   THttpUploader = class
   private
-    FClient: IHttpClient;
+    FClient: THttpClient;
     FOwnsClient: Boolean;
     FFieldName: string;
     FFields: TStringList;     // 추가 multipart 폼 필드(name=value)
     FHeaders: TStringList;    // 추가 요청 헤더(name=value)
     FOnProgress: TUploadProgressProc;
-    function BuildHeaders: THttpHeader;
-    function OpenSource(const AFilePath: string; out ASize: Int64): TStream;
-    procedure DoMultipart(const AUrl, AFilePath, AMethod: string;
-      const ACallback: TUploadCompleteProc);
-    procedure DoRaw(const AUrl, AFilePath, AMethod: string;
-      const ACallback: TUploadCompleteProc);
+    function MakeRequest(const AMethod, AUrl: string): TClientRequest;
+    function MakeMultipart(const AUrl, AFilePath, AMethod: string): TClientRequest;
+    function MakeRaw(const AUrl, AFilePath, AMethod: string): TClientRequest;
+    function OpenSource(const AFilePath: string): TStream;
   public
     /// <summary>업로더 생성.</summary>
-    /// <param name="AClient">사용할 HTTP 클라이언트. nil 이면 내부 생성/소유.</param>
-    constructor Create(const AClient: IHttpClient = nil);
+    /// <param name="AClient">사용할 HTTP 클라이언트. nil 이면 내부 생성/소유. 준 것은 만든 쪽이 해제한다.</param>
+    constructor Create(AClient: THttpClient = nil);
+    /// <summary>자기 클라이언트면 진행 중인 업로드를 취소한다(콜백은 실패로 한 번 온다).</summary>
     destructor Destroy; override;
 
     /// <summary>multipart 폼 필드 추가.</summary>
@@ -89,10 +84,10 @@ type
 
     /// <summary>동기: multipart/form-data 로 파일 업로드(기본 POST).</summary>
     function Upload(const AUrl, AFilePath: string;
-      const AMethod: string = 'POST'): IHttpClientResponse;
+      const AMethod: string = 'POST'): TClientReply;
     /// <summary>동기: 파일 바이트를 본문 그대로 업로드(기본 PUT).</summary>
     function UploadRaw(const AUrl, AFilePath: string;
-      const AMethod: string = 'PUT'): IHttpClientResponse;
+      const AMethod: string = 'PUT'): TClientReply;
 
     /// <summary>비동기: multipart 업로드.</summary>
     procedure UploadAsync(const AUrl, AFilePath: string;
@@ -102,7 +97,7 @@ type
       const ACallback: TUploadCompleteProc; const AMethod: string = 'PUT');
 
     /// <summary>내부 HTTP 클라이언트(설정 조정용).</summary>
-    property Client: IHttpClient read FClient;
+    property Client: THttpClient read FClient;
     /// <summary>multipart 파일 필드명(기본 'file').</summary>
     property FieldName: string read FFieldName write FFieldName;
     /// <summary>진행률 콜백.</summary>
@@ -110,6 +105,13 @@ type
   end;
 
 implementation
+
+{$REGION 'uses'}
+uses
+  Net.Text,
+  Net.Http.Multipart,
+  Net.Http.Client.Tls;
+{$ENDREGION}
 
 {$REGION 'TProgressReadStream'}
 constructor TProgressReadStream.Create(const ASource: TStream;
@@ -154,7 +156,7 @@ end;
 {$ENDREGION}
 
 {$REGION 'THttpUploader'}
-constructor THttpUploader.Create(const AClient: IHttpClient);
+constructor THttpUploader.Create(AClient: THttpClient);
 begin
   inherited Create;
   if (AClient <> nil) then
@@ -164,7 +166,8 @@ begin
   end
   else
   begin
-    FClient := THttpClient.Create;   // 기본 IO 스레드
+    FClient := THttpClient.Create;
+    FClient.TlsFactory := OpenSslTls;
     FOwnsClient := True;
   end;
 
@@ -177,7 +180,8 @@ destructor THttpUploader.Destroy;
 begin
   FFields.Free;
   FHeaders.Free;
-  FClient := nil;   // 인터페이스 참조 해제(소유든 아니든 refcount)
+  if FOwnsClient and (FClient <> nil) then
+    FClient.FreeLater;   // 완료 콜백 안에서 업로더를 해제해도 된다
   inherited;
 end;
 
@@ -201,154 +205,72 @@ begin
   FHeaders.Clear;
 end;
 
-function THttpUploader.BuildHeaders: THttpHeader;
+function THttpUploader.MakeRequest(const AMethod, AUrl: string): TClientRequest;
 begin
-  Result := THttpHeader.Create;
+  Result := TClientRequest.Make(AMethod, AUrl);
   for var I := 0 to FHeaders.Count - 1 do
-    Result[FHeaders.Names[I]] := FHeaders.ValueFromIndex[I];
+    Result.Headers[FHeaders.Names[I]] := FHeaders.ValueFromIndex[I];
 end;
 
-function THttpUploader.OpenSource(const AFilePath: string; out ASize: Int64): TStream;
-var
-  LFile: TFileStream;
+function THttpUploader.OpenSource(const AFilePath: string): TStream;
 begin
-  LFile := TFileStream.Create(AFilePath, fmOpenRead or fmShareDenyWrite);
-  ASize := LFile.Size;
+  Result := TFileStream.Create(AFilePath, fmOpenRead or fmShareDenyWrite);
   if Assigned(FOnProgress) then
-    Result := TProgressReadStream.Create(LFile, True, FOnProgress)
-  else
-    Result := LFile;
+    Result := TProgressReadStream.Create(Result, True, FOnProgress);
 end;
 
-procedure THttpUploader.DoMultipart(const AUrl, AFilePath, AMethod: string;
-  const ACallback: TUploadCompleteProc);
-var
-  LForm: THttpMultiPartFormData;
-  LHeaders: THttpHeader;
-  LSource: TStream;
-  LSize: Int64;
+function THttpUploader.MakeMultipart(const AUrl, AFilePath, AMethod: string): TClientRequest;
 begin
-  LForm := THttpMultiPartFormData.Create;
-  LHeaders := BuildHeaders;
+  Result := MakeRequest(AMethod, AUrl);
+  var Form := TMultipartStream.Create;
   try
     for var I := 0 to FFields.Count - 1 do
-      LForm.AddField(FFields.Names[I], FFields.ValueFromIndex[I]);
+      Form.AddField(FFields.Names[I], FFields.ValueFromIndex[I]);
 
-    LSource := OpenSource(AFilePath, LSize);
-    LForm.AddFile(FFieldName, ExtractFileName(AFilePath), LSource, True);  // 폼이 스트림 소유
+    Form.AddStream(FFieldName, ExtractFileName(AFilePath), MediaTypeOfFile(AFilePath), OpenSource(AFilePath), True);
   except
-    LForm.Free;
-    LHeaders.Free;
+    Form.Free;
     raise;
   end;
-
-  // DoRequest 가 동기 예외를 던지면 콜백이 호출되지 않아 LForm/LHeaders 누수.
-  // try/except 로 보호하여 즉시 정리 후 예외 재전파.
-  try
-    FClient.DoRequest(AMethod, AUrl, LHeaders, LForm, nil, nil,
-      procedure(const AResponse: IHttpClientResponse)
-      begin
-        try
-          if Assigned(ACallback) then
-            ACallback(AResponse);
-        finally
-          LForm.Free;       // 필드 + 파일 스트림(소유) 해제
-          LHeaders.Free;
-        end;
-      end);
-  except
-    LForm.Free;
-    LHeaders.Free;
-    raise;
-  end;
+  Result.SetMultipart(Form);   // 요청이 폼을, 폼이 파일 스트림을 소유한다
 end;
 
-procedure THttpUploader.DoRaw(const AUrl, AFilePath, AMethod: string;
-  const ACallback: TUploadCompleteProc);
-var
-  LHeaders: THttpHeader;
-  LSource: TStream;
-  LSize: Int64;
+function THttpUploader.MakeRaw(const AUrl, AFilePath, AMethod: string): TClientRequest;
 begin
-  LHeaders := BuildHeaders;
-  try
-    if (LHeaders[HEADER_CONTENT_TYPE] = '') then
-      LHeaders[HEADER_CONTENT_TYPE] := THttpUtils.GetFileMIMEType(AFilePath);
-    LSource := OpenSource(AFilePath, LSize);
-  except
-    LHeaders.Free;
-    raise;
-  end;
-
-  // DoRequest 동기 예외 가드.
-  try
-    FClient.DoRequest(AMethod, AUrl, LHeaders, LSource, nil, nil,
-      procedure(const AResponse: IHttpClientResponse)
-      begin
-        try
-          if Assigned(ACallback) then
-            ACallback(AResponse);
-        finally
-          LSource.Free;     // 파일 스트림(또는 progress 래퍼+파일) 해제
-          LHeaders.Free;
-        end;
-      end);
-  except
-    LSource.Free;
-    LHeaders.Free;
-    raise;
-  end;
+  Result := MakeRequest(AMethod, AUrl);
+  Result.SetStream(OpenSource(AFilePath), True, MediaTypeOfFile(AFilePath));
 end;
 
-// 비동기 요청을 TEvent 로 동기화(클라이언트 Timeout 이 콜백 1회를 보장)
-function _AwaitUpload(const AInvoke: TProc<TUploadCompleteProc>): IHttpClientResponse;
-var
-  LEvent: TEvent;
-  LResponse: IHttpClientResponse;
+function THttpUploader.Upload(const AUrl, AFilePath, AMethod: string): TClientReply;
 begin
-  LEvent := TEvent.Create(nil, True, False, '');
-  try
-    AInvoke(
-      procedure(const AResponse: IHttpClientResponse)
-      begin
-        LResponse := AResponse;
-        LEvent.SetEvent;
-      end);
-    LEvent.WaitFor;
-    Result := LResponse;
-  finally
-    LEvent.Free;
-  end;
+  Result := FClient.Send(MakeMultipart(AUrl, AFilePath, AMethod));
 end;
 
-function THttpUploader.Upload(const AUrl, AFilePath, AMethod: string): IHttpClientResponse;
+function THttpUploader.UploadRaw(const AUrl, AFilePath, AMethod: string): TClientReply;
 begin
-  Result := _AwaitUpload(
-    procedure(ACb: TUploadCompleteProc)
-    begin
-      DoMultipart(AUrl, AFilePath, AMethod, ACb);
-    end);
-end;
-
-function THttpUploader.UploadRaw(const AUrl, AFilePath, AMethod: string): IHttpClientResponse;
-begin
-  Result := _AwaitUpload(
-    procedure(ACb: TUploadCompleteProc)
-    begin
-      DoRaw(AUrl, AFilePath, AMethod, ACb);
-    end);
+  Result := FClient.Send(MakeRaw(AUrl, AFilePath, AMethod));
 end;
 
 procedure THttpUploader.UploadAsync(const AUrl, AFilePath: string;
   const ACallback: TUploadCompleteProc; const AMethod: string);
 begin
-  DoMultipart(AUrl, AFilePath, AMethod, ACallback);
+  FClient.Start(MakeMultipart(AUrl, AFilePath, AMethod),
+    procedure(const AReply: TClientReply)
+    begin
+      if Assigned(ACallback) then
+        ACallback(AReply);
+    end);
 end;
 
 procedure THttpUploader.UploadRawAsync(const AUrl, AFilePath: string;
   const ACallback: TUploadCompleteProc; const AMethod: string);
 begin
-  DoRaw(AUrl, AFilePath, AMethod, ACallback);
+  FClient.Start(MakeRaw(AUrl, AFilePath, AMethod),
+    procedure(const AReply: TClientReply)
+    begin
+      if Assigned(ACallback) then
+        ACallback(AReply);
+    end);
 end;
 {$ENDREGION}
 

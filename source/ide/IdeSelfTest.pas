@@ -22,7 +22,7 @@ uses
   System.SysUtils, System.Classes, System.IOUtils, System.Math, System.TypInfo, System.StrUtils, System.UITypes, System.Async,
   Winapi.Windows, Winapi.Imm, Winapi.ActiveX, Winapi.ShellAPI, Win32.System.Threading, Win32.UI.WindowsAndMessaging, Winapi.Messages, Vcl.WinForms, Vcl.WinControls,
   Vcl.Graphics, Vcl.Direct2D, Vcl.Commands, Vcl.Jobs, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
-  System.Json, Net.HttpClient, Net.ApiClient.Model, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.GridPanel, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
+  System.Json, Net.Http.Proxy, Net.HttpRequest, Net.ApiClient.Model, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.GridPanel, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
   IdeLanguageTexts, IdeModelViewer, Insight.Format, LumiFormat, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
@@ -9744,7 +9744,7 @@ begin
     begin
       Asking := TThread.CreateAnonymousThread(procedure
         begin
-          Status := THttpClient.Default.Get(Format('http://127.0.0.1:%d/stock/find?name=pen', [Port])).StatusCode;
+          Status := THttpRequest.New('GET', Format('http://127.0.0.1:%d/stock/find?name=pen', [Port])).Send.StatusCode;
         end);
       Asking.FreeOnTerminate := False;
       Asking.Start;
@@ -11001,12 +11001,12 @@ begin
       KeptProxyVars := KeptProxyVars + [GetEnvironmentVariable(ProxyVar)];
       SetEnvironmentVariable(PChar(ProxyVar), nil);
     end;
-    var NoProxy: THttpProxy;
-    var ProxyNone := not THttpProxy.FromEnvironment(NoProxy);
+    var NoProxy: TProxySettings;
+    var ProxyNone := not TProxySettings.FromEnvironment(NoProxy);
     SetEnvironmentVariable('HTTPS_PROXY', 'http://me:p%40ss@proxy.corp:8080/');
     SetEnvironmentVariable('NO_PROXY', '.corp.example, build01');
-    var EnvProxy: THttpProxy;
-    var ProxyFound := THttpProxy.FromEnvironment(EnvProxy);
+    var EnvProxy: TProxySettings;
+    var ProxyFound := TProxySettings.FromEnvironment(EnvProxy);
     var ProxyVarIndex := 0;
     for var ProxyVar in ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy', 'NO_PROXY', 'no_proxy'] do
     begin
@@ -11018,9 +11018,9 @@ begin
     end;
     Check('net: the proxy from the environment', ProxyNone and ProxyFound and (EnvProxy.Host = 'proxy.corp') and
       (EnvProxy.Port = 8080) and (EnvProxy.User = 'me') and (EnvProxy.Password = 'p@ss') and
-      (EnvProxy.Authorization = 'Basic bWU6cEBzcw==') and EnvProxy.Applies('example.com') and
-      not EnvProxy.Applies('git.corp.example') and not EnvProxy.Applies('corp.example') and
-      not EnvProxy.Applies('build01') and not EnvProxy.Applies('localhost') and not EnvProxy.Applies('[::1]'),
+      (EnvProxy.Authorization = 'Basic bWU6cEBzcw==') and EnvProxy.AppliesTo('example.com') and
+      not EnvProxy.AppliesTo('git.corp.example') and not EnvProxy.AppliesTo('corp.example') and
+      not EnvProxy.AppliesTo('build01') and not EnvProxy.AppliesTo('localhost') and not EnvProxy.AppliesTo('[::1]'),
       EnvProxy.Host + ':' + IntToStr(EnvProxy.Port) + ' ' + EnvProxy.User + ' ' + EnvProxy.Bypass);
     TestLayouts;
     { the class explorer: Shapes' TShape with its method }

@@ -1,0 +1,1 @@
+{ "main": "ServerUnitsTest.fpr", "parallel": false, "paths": ["..\\..\\common", "..\\conformance"] }

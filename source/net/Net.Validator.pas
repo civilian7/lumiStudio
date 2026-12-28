@@ -37,8 +37,8 @@ unit Net.Validator;
       for var E in Res.Errors do Writeln(E.Field, ': ', E.Message);
 
   HTTP 통합:
-    var R := TJsonBind.ParseBody<TLoginReq>(Req);
-    TValidator.ValidateOrRaise<TLoginReq>(R);   // 실패 시 EHttpStatusException(422) raise
+    var R := TJsonBind.Body<TLoginReq>(AContext.Request);
+    TValidator.ValidateOrRaise<TLoginReq>(R);   // 실패 시 EHttpStatus(422) raise
 *)
 
 interface
@@ -136,7 +136,7 @@ type
   public
     /// <summary>record/class 인스턴스 검증.</summary>
     class function Validate<T>(const AInstance: T): TValidationResult; static;
-    /// <summary>검증 실패 시 422 EHttpStatusException raise.</summary>
+    /// <summary>검증 실패 시 422 EHttpStatus raise.</summary>
     class procedure ValidateOrRaise<T>(const AInstance: T); static;
   end;
 
@@ -144,7 +144,7 @@ implementation
 
 uses
   System.Json,
-  Net.HttpServer.Base;
+  Net.Http.Exchange;
 
 {$REGION 'attribute constructors'}
 constructor VMinAttribute.Create(const AValue: Double); begin inherited Create; FValue := AValue; end;
@@ -329,11 +329,11 @@ end;
 class procedure TValidator.ValidateOrRaise<T>(const AInstance: T);
 var
   LRes: TValidationResult;
-  LExc: EHttpStatusException;
+  LExc: EHttpStatus;
 begin
   LRes := Validate<T>(AInstance);
   if LRes.Valid then Exit;
-  LExc := EHttpStatusException.Create(LRes.ToJson, 422);
+  LExc := EHttpStatus.Create(LRes.ToJson, 422);
   raise LExc;
 end;
 
