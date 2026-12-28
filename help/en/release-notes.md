@@ -74,7 +74,7 @@ In `TEdit`, `TMaskEdit` and the like, a double click selected nothing. That is f
 
 ### More of Delphi's Windows API names and parameters
 
-More than 700 names from C structure tags are there, such as `_OVERLAPPED`, `_SECURITY_ATTRIBUTES` and `tagVARIANT`. So are `ACCESS_MASK`, `SIZE`, `FOURCC`, `TBStr`, `PBStr`, `TCAGUID`, `CLSCTX_INPROC` and `varObject`. `TCanvas.LockCount` is new, and `TCanvas.Lock` now really makes other threads wait until `Unlock`.
+More than 700 names from C structure tags are there, such as `_OVERLAPPED`, `_SECURITY_ATTRIBUTES` and `tagVARIANT`. So are `ACCESS_MASK`, `FOURCC`, `TBStr`, `PBStr`, `TCAGUID`, `CLSCTX_INPROC` and `varObject`. `TCanvas.LockCount` is new, and `TCanvas.Lock` now really makes other threads wait until `Unlock`.
 
 Some COM interfaces now have Delphi's parameters. Code that implements or calls them may need a change:
 

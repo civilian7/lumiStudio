@@ -74,7 +74,7 @@ IPv4 주소를 네 칸으로 나누어 받는 컨트롤입니다. 팔레트의 *
 
 ### Windows API 이름과 매개변수를 델파이에 더 맞췄습니다
 
-`_OVERLAPPED`, `_SECURITY_ATTRIBUTES`, `tagVARIANT`처럼 C 구조체 태그에서 온 이름을 700개 넘게 더했습니다. `ACCESS_MASK`, `SIZE`, `FOURCC`, `TBStr`, `PBStr`, `TCAGUID`, `CLSCTX_INPROC`, `varObject`도 쓸 수 있습니다. `TCanvas.LockCount`를 더했고, `TCanvas.Lock`은 이제 `Unlock`할 때까지 다른 스레드를 실제로 기다리게 합니다.
+`_OVERLAPPED`, `_SECURITY_ATTRIBUTES`, `tagVARIANT`처럼 C 구조체 태그에서 온 이름을 700개 넘게 더했습니다. `ACCESS_MASK`, `FOURCC`, `TBStr`, `PBStr`, `TCAGUID`, `CLSCTX_INPROC`, `varObject`도 쓸 수 있습니다. `TCanvas.LockCount`를 더했고, `TCanvas.Lock`은 이제 `Unlock`할 때까지 다른 스레드를 실제로 기다리게 합니다.
 
 COM 인터페이스 몇 개의 매개변수가 델파이와 같아졌습니다. 이 인터페이스를 구현하거나 부르는 코드는 고쳐야 할 수 있습니다.
 

@@ -10,6 +10,7 @@ uses
   Winapi.UrlMon,
   Winapi.WinRT,
   System.SysUtils,
+  System.Types,
   System.Variants,
   Winapi.Windows,
   Winapi.ActiveX,
@@ -708,11 +709,9 @@ end;
 
 procedure TWin32NamesTests.Size_StaysAName;
 begin
-  var Extent: SIZE;
-  Extent.cx := 3;
-  Extent.cy := 4;
-  var Same: TSize := Extent;
-  Chk.AreEqual(4, Same.cy, 'SIZE is TSize');
+  { Winapi.Windows had SIZE = TSize for a day: it hid the function }
+  var Extent: TSize := Size(3, 4);
+  Chk.AreEqual(4, Extent.cy, 'the function of System.Types');
   var Size := 5;
   Chk.AreEqual(5, Size, 'a variable');
 end;

@@ -147,8 +147,7 @@ type
   LPGUID = ^TGUID;
   PWChar = PWideChar;
 
-  { the SDK's name of TSize. Pascal ignores case: a type Size is this one where the unit is used }
-  SIZE = TSize;
+  { SIZE is not here: Pascal ignores case, and a type of that name hides System.Types' function Size }
   { C's structure tags of what the RTL declares (those of the generated structures are Win32.Delphi's) }
   tagPOINT = TPoint;
   _RTL_CRITICAL_SECTION = TRTLCriticalSection;
