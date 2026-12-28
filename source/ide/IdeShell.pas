@@ -1099,6 +1099,7 @@ type
     function ExpandToolMacros(const AText: string): string;
     procedure RunExternalTool(AIndex: Integer);
     procedure ConfigureToolsDialog;
+    procedure ShowIconExplorer;
     procedure FileTreeDblClick(ANode: TTreeNode);
     procedure FileFilterChange(Sender: TObject);
     procedure PaletteFilterChange(Sender: TObject);
@@ -5225,6 +5226,7 @@ begin
   { Delphi's Format Source (Ctrl+D): the Pascal file in front, white space only (Insight.Format), one undo step }
   Router.Route('tools.importDelphiSettings', procedure begin Settings.ImportDelphiSettings; end);
   Router.Route('tools.themeEditor', procedure begin ThemeEditor.Execute; end);
+  Router.Route('tools.iconExplorer', procedure begin ShowIconExplorer; end);
   Router.Route('project.formatSources', procedure begin if FFolder <> '' then FormatSources(FFolder, True); end);
   Router.Route('project.checkSpelling', procedure begin if FFolder <> '' then CheckSpelling(FFolder); end);
 
@@ -6131,6 +6133,22 @@ begin
     Exit;
   end;
   Log(PlainCaption(Tool.Title) + ': ' + ProgramFile + ' ' + Parameters);
+end;
+
+{ Tools > Icon Explorer: a program of its own beside the IDE (tools\lumiicons), the one TImageList's editor shows }
+procedure TIdeShell.ShowIconExplorer;
+begin
+  var Folder := ExtractFilePath(ParamStr(0));
+  var ProgramFile := Folder + 'lumiIcons.exe';
+  var Answer := ShellExecuteW(0, 'open', PWideChar(UnicodeString(ProgramFile)), nil, PWideChar(UnicodeString(Folder)),
+    SW_SHOWNORMAL);
+  { above 32: started }
+  if NativeInt(Answer) > 32 then
+    Exit;
+  var Problem := Format(SRes(@SToolFailed), ['lumiIcons', SysErrorMessage(GetLastError)]);
+  Log(Problem, okError);
+  if not Vcl.Base.Forms.Application.Unattended then
+    Vcl.Base.Dialogs.ShowMessageBox(Problem, mkError);
 end;
 
 { a macro's menu item: its text put in at the box's caret }

@@ -1,0 +1,281 @@
+﻿program tablerdb;
+
+{ Writes tabler-icons.db (Vcl.TablerIcons) from a checkout of https://github.com/tabler/tabler-icons:
+
+    tablerdb <checkout> <output.db> <this folder>
+
+  The Korean side comes from this folder: meta\*.jsonl (an icon's title, description and tags), categories.ko.tsv
+  (each category's group and name), words.ko.txt (search words).
+
+  Every icon's picture is drawn here, by the renderer that draws it in an application. }
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils, System.Classes, System.IOUtils, System.ZLib, System.Generics.Collections, System.Json,
+  Data.DB, Data.Sql.Components, Data.Sql.SQLite.Api, Data.Sql.SQLite.Database,
+  Vcl.Graphics, Vcl.Svg,
+  Vcl.TablerIcons;
+{$ENDREGION}
+
+{ the value of "key: ..." in the comment above the svg element }
+function Header(const AText, AKey: string): string;
+begin
+  Result := '';
+  for var Line in AText.Split([#10]) do
+  begin
+    var Trimmed := Line.Trim;
+    if Trimmed.StartsWith('<svg') then
+      Break;
+    if Trimmed.StartsWith(AKey + ':') then
+      Exit(Trimmed.Substring(Length(AKey) + 1).Trim);
+  end;
+end;
+
+{ [heart, love, "1 2"] as words separated by spaces }
+function Words(const AList: string): string;
+begin
+  Result := '';
+  for var Item in AList.Trim(['[', ']', ' ']).Split([',']) do
+  begin
+    var Word := Item.Trim.Trim(['"', '''']).ToLower;
+    if Word <> '' then
+      Result := (Result + ' ' + Word).Trim;
+  end;
+end;
+
+{ the elements inside the svg element, one line each }
+function BodyOf(const AText: string): string;
+begin
+  var Start := AText.IndexOf('<svg');
+  Start := AText.IndexOf('>', Start) + 1;
+  var Stop := AText.LastIndexOf('</svg>');
+  Result := '';
+  for var Line in AText.Substring(Start, Stop - Start).Split([#10]) do
+    Result := Result + Line.Trim;
+end;
+
+function Picture(AIcon: TTablerIcon): TBytes;
+begin
+  var Drawing := TSvgIcon.CreateFromSvg(AIcon.Svg);
+  try
+    var Pixels: TArray<Cardinal>;
+    if not Drawing.RenderBuffer(TablerThumbSize, clWhite, Pixels) then
+      raise Exception.Create('not drawn: ' + AIcon.ItemName);
+    var Coverage: TBytes;
+    SetLength(Coverage, TablerThumbSize * TablerThumbSize);
+    var Drawn := False;
+    for var I := 0 to High(Coverage) do
+    begin
+      Coverage[I] := Pixels[I] shr 24;
+      Drawn := Drawn or (Coverage[I] <> 0);
+    end;
+    if not Drawn then
+      WriteLn('empty picture: ', AIcon.ItemName);
+    var Zipped := TBytesStream.Create;
+    try
+      var Pack := TZCompressionStream.Create(Zipped);
+      try
+        Pack.WriteBuffer(Coverage[0], Length(Coverage));
+      finally
+        Pack.Free;
+      end;
+      Result := Copy(Zipped.Bytes, 0, Zipped.Size);
+    finally
+      Zipped.Free;
+    end;
+  finally
+    Drawing.Free;
+  end;
+end;
+
+{ the titles, descriptions and tags; the names without one are told }
+procedure WriteMeta(AQuery: TQuery; const AFolder: string);
+begin
+  var Told := TDictionary<string, Boolean>.Create;
+  try
+    for var FileName in TDirectory.GetFiles(TPath.Combine(AFolder, 'meta'), '*.jsonl') do
+      for var Line in TFile.ReadAllLines(FileName, TEncoding.UTF8) do
+      begin
+        if Line.Trim = '' then
+          Continue;
+        var Entry := ParseJsonObject(Line);
+        if Entry = nil then
+          raise Exception.Create('not JSON in ' + FileName + ': ' + Line);
+        try
+          var Name := Entry.S['name'];
+          if Told.ContainsKey(Name) then
+            raise Exception.Create('twice: ' + Name);
+          Told.Add(Name, True);
+          AQuery.SQL.Text := 'insert into meta (name, title, description) values (:name, :title, :description)';
+          AQuery.Params.ParamByName('name').AsString := Name;
+          AQuery.Params.ParamByName('title').AsString := Entry.S['title'];
+          AQuery.Params.ParamByName('description').AsString := Entry.S['desc'];
+          AQuery.ExecSQL;
+          AQuery.SQL.Text := 'insert or ignore into tag (name, tag, ord) values (:name, :tag, :ord)';
+          var Tags := Entry.A['tags'];
+          for var I := 0 to Tags.Count - 1 do
+          begin
+            AQuery.Params.ParamByName('name').AsString := Name;
+            AQuery.Params.ParamByName('tag').AsString := Tags.S[I];
+            AQuery.Params.ParamByName('ord').AsInteger := I;
+            AQuery.ExecSQL;
+          end;
+        finally
+          Entry.Free;
+        end;
+      end;
+  finally
+    Told.Free;
+  end;
+  AQuery.SQL.Text := 'select name from icon where name not in (select name from meta) group by name';
+  AQuery.Open;
+  while not AQuery.Eof do
+  begin
+    WriteLn('no title: ', AQuery.Fields[0].AsString);
+    AQuery.Next;
+  end;
+  AQuery.Close;
+  var Order := 0;
+  AQuery.SQL.Text := 'insert into category (name, grp, title, icon, ord) values (:name, :grp, :title, :icon, :ord)';
+  for var Line in TFile.ReadAllLines(TPath.Combine(AFolder, 'categories.ko.tsv'), TEncoding.UTF8) do
+    if (Line <> '') and not Line.StartsWith('#') then
+    begin
+      var Parts := Line.Split([#9]);
+      AQuery.Params.ParamByName('name').AsString := Parts[0];
+      AQuery.Params.ParamByName('grp').AsString := Parts[1];
+      AQuery.Params.ParamByName('title').AsString := Parts[2];
+      AQuery.Params.ParamByName('icon').AsString := Parts[3];
+      AQuery.Params.ParamByName('ord').AsInteger := Order;
+      AQuery.ExecSQL;
+      Inc(Order);
+    end;
+  AQuery.SQL.Text := 'select distinct category from icon where category not in (select name from category)';
+  AQuery.Open;
+  while not AQuery.Eof do
+  begin
+    WriteLn('category not in categories.ko.tsv: ', AQuery.Fields[0].AsString);
+    AQuery.Next;
+  end;
+  AQuery.Close;
+  AQuery.SQL.Text := 'select icon from category where icon not in (select name from icon)';
+  AQuery.Open;
+  while not AQuery.Eof do
+  begin
+    WriteLn('no such icon for a category: ', AQuery.Fields[0].AsString);
+    AQuery.Next;
+  end;
+  AQuery.Close;
+end;
+
+procedure Run(const ASource, ATarget, AFolder: string);
+begin
+  DeleteFile(ATarget);
+  var Database := TDatabase.Create(nil);
+  var Query := TQuery.Create(nil);
+  var Catalogued := TDictionary<string, string>.Create;
+  try
+    Database.Driver := dbSQLite;
+    Database.DatabaseName := ATarget;
+    Database.Pooling.Enabled := False;
+    Database.Connected := True;
+    Database.Connection.Execute('pragma journal_mode = delete');
+    Database.Connection.Execute('create table icon (name text not null, style integer not null, ' +
+      'category text not null, tags text not null, body text not null, thumb blob not null, primary key (name, style))');
+    Database.Connection.Execute('create table word (word text primary key, english text not null)');
+    Database.Connection.Execute('create table info (name text primary key, value text not null)');
+    Database.Connection.Execute('create table meta (name text primary key, title text not null, description text not null)');
+    Database.Connection.Execute('create table tag (name text not null, tag text not null, ord integer not null, ' +
+      'primary key (name, tag))');
+    Database.Connection.Execute('create table category (name text primary key, grp text not null, title text not null, ' +
+      'icon text not null, ord integer not null)');
+    Database.Connection.Execute('begin');
+    Query.Database := Database;
+    Query.SQL.Text := 'insert into icon (name, style, category, tags, body, thumb) ' +
+      'values (:name, :style, :category, :tags, :body, :thumb)';
+    var Count := 0;
+    { outline first: a filled icon has no category and tags of its own, its outline one does }
+    for var Style in [tsOutline, tsFilled] do
+    begin
+      var Folder := TPath.Combine(ASource, 'icons\' + (if Style = tsOutline then 'outline' else 'filled'));
+      for var FileName in TDirectory.GetFiles(Folder, '*.svg') do
+      begin
+        var Text := TFile.ReadAllText(FileName, TEncoding.UTF8);
+        var Icon := TTablerIcon.Create;
+        try
+          Icon.Name := TPath.GetFileNameWithoutExtension(FileName);
+          Icon.Style := Style;
+          Icon.Category := Header(Text, 'category');
+          Icon.Tags := Words(Header(Text, 'tags'));
+          var Known: string;
+          if Style = tsOutline then
+            Catalogued.AddOrSetValue(Icon.Name, Icon.Category + #9 + Icon.Tags)
+          else if (Icon.Category = '') and Catalogued.TryGetValue(Icon.Name, Known) then
+          begin
+            Icon.Category := Known.Split([#9])[0];
+            Icon.Tags := Known.Substring(Known.IndexOf(#9) + 1);
+          end;
+          Icon.Body := BodyOf(Text);
+          Query.Params.ParamByName('name').AsString := Icon.Name;
+          Query.Params.ParamByName('style').AsInteger := Ord(Style);
+          Query.Params.ParamByName('category').AsString := Icon.Category;
+          Query.Params.ParamByName('tags').AsString := Icon.Tags;
+          Query.Params.ParamByName('body').AsString := Icon.Body;
+          Query.Params.ParamByName('thumb').AsBytes := Picture(Icon);
+          Query.ExecSQL;
+          Inc(Count);
+        finally
+          Icon.Free;
+        end;
+      end;
+    end;
+    Query.SQL.Text := 'insert or replace into word (word, english) values (:word, :english)';
+    for var Line in TFile.ReadAllLines(TPath.Combine(AFolder, 'words.ko.txt'), TEncoding.UTF8) do
+      if (Line <> '') and not Line.StartsWith('#') and (Line.IndexOf('=') > 0) then
+      begin
+        Query.Params.ParamByName('word').AsString := Line.Substring(0, Line.IndexOf('=')).Trim.ToLower;
+        Query.Params.ParamByName('english').AsString := Line.Substring(Line.IndexOf('=') + 1).Trim;
+        Query.ExecSQL;
+      end;
+    WriteMeta(Query, AFolder);
+    var Package := TFile.ReadAllText(TPath.Combine(ASource, 'package.json'), TEncoding.UTF8);
+    var Version := Package.Substring(Package.IndexOf('"version"') + 9).TrimStart([' ', ':', '"']);
+    Query.SQL.Text := 'insert into info (name, value) values (''version'', :value)';
+    Query.Params.ParamByName('value').AsString := Version.Substring(0, Version.IndexOf('"'));
+    Query.ExecSQL;
+    Database.Connection.Execute('commit');
+    Database.Connection.Execute('vacuum');
+    WriteLn(Count, ' icons');
+  finally
+    Catalogued.Free;
+    Query.Free;
+    Database.Free;
+  end;
+  { TDatabase opens in WAL; the file that is shipped is in one piece, so that it is read where nothing can be written }
+  var Plain := TSQLiteDatabase.Create;
+  try
+    Plain.Open(ATarget, LumiSqlite_OPEN_READWRITE);
+    Plain.SetJournalMode('delete');
+    if not SameText(Plain.GetJournalMode, 'delete') then
+      raise Exception.Create('the journal mode stayed ' + Plain.GetJournalMode);
+  finally
+    Plain.Free;
+  end;
+end;
+
+begin
+  if ParamCount <> 3 then
+  begin
+    WriteLn('tablerdb <tabler-icons checkout> <output.db> <tools\tablerdb folder>');
+    Halt(2);
+  end;
+  try
+    Run(ParamStr(1), ParamStr(2), ParamStr(3));
+  except
+    on E: Exception do
+    begin
+      WriteLn(E.ClassName, ': ', E.Message);
+      Halt(1);
+    end;
+  end;
+end.

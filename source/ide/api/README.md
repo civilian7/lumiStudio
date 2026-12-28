@@ -822,6 +822,7 @@ Arguments: `name: type`, `?` when optional.
 | `tools.external.8` |  |  |  |
 | `tools.external.9` |  |  |  |
 | `tools.formatterOptions` | Formatter Options |  |  |
+| `tools.iconExplorer` | Icon Explorer |  |  |
 | `tools.importDelphiSettings` | Import Delphi Settings |  |  |
 | `tools.keymap.default` | Default (Delphi) |  |  |
 | `tools.keymap.visualStudio` | Visual Studio |  |  |

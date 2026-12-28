@@ -85,6 +85,7 @@ Source: "{#StageDir}\platform.cfg"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\lumiStudio"; Filename: "{app}\bin\lumiStudio.exe"; WorkingDir: "{app}"
+Name: "{group}\lumiIcons"; Filename: "{app}\bin\lumiIcons.exe"; WorkingDir: "{app}"
 Name: "{group}\{cm:UninstallProgram,lumi platform}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\lumiStudio"; Filename: "{app}\bin\lumiStudio.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 

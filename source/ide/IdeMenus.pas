@@ -290,6 +290,7 @@ resourcestring
   SCmdToolsRepository = '저장소(&Y)...';
   SCmdToolsTemplateLibraries = '템플릿 라이브러리(&T)...';
   SCmdToolsThemeEditor = '테마 편집기(&H)...';
+  SCmdToolsIconExplorer = '아이콘 탐색기(&X)...';
   SCmdToolsLanguageEditor = '언어 편집기(&L)...';
   SCmdToolsDictionary = '용어와 문구 사전(&G)...';
   SCmdToolsTerms = '용어 교정(&M)';
@@ -366,7 +367,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..389] of TMenuEntry = (
+  MenuEntries: array[0..390] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -697,6 +698,7 @@ const
     (Level: 1; Id: 'tools.repository'; Title: @SCmdToolsRepository; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.templateLibraries'; Title: @SCmdToolsTemplateLibraries; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.themeEditor'; Title: @SCmdToolsThemeEditor; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'tools.iconExplorer'; Title: @SCmdToolsIconExplorer; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.languageEditor'; Title: @SCmdToolsLanguageEditor; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.dictionary'; Title: @SCmdToolsDictionary; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.terms'; Title: @SCmdToolsTerms; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -800,7 +802,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..233] of TMenuIcon = (
+  MenuIcons: array[0..234] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -1008,6 +1010,7 @@ const
     (Id: 'tools.repository'; Icon: 'database'),
     (Id: 'tools.templateLibraries'; Icon: 'file-template'),
     (Id: 'tools.themeEditor'; Icon: 'theme-dark'),
+    (Id: 'tools.iconExplorer'; Icon: 'grid'),
     (Id: 'tools.importDelphiSettings'; Icon: 'file-open'),
     (Id: 'options.export'; Icon: 'export'),
     (Id: 'options.import'; Icon: 'file-open'),
@@ -1247,7 +1250,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..325] of TResStringItem = (
+  IdeMenuItems: array[0..326] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1524,6 +1527,7 @@ const
     (Res: @SCmdToolsRepository; Name: 'SCmdToolsRepository'),
     (Res: @SCmdToolsTemplateLibraries; Name: 'SCmdToolsTemplateLibraries'),
     (Res: @SCmdToolsThemeEditor; Name: 'SCmdToolsThemeEditor'),
+    (Res: @SCmdToolsIconExplorer; Name: 'SCmdToolsIconExplorer'),
     (Res: @SCmdToolsLanguageEditor; Name: 'SCmdToolsLanguageEditor'),
     (Res: @SCmdToolsDictionary; Name: 'SCmdToolsDictionary'),
     (Res: @SCmdToolsTerms; Name: 'SCmdToolsTerms'),

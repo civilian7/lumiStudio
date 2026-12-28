@@ -306,6 +306,19 @@ if ($Studio) {
     if ((Test-Path $placed) -and ((Get-FileHash $placed).Hash -eq (Get-FileHash $native.FullName).Hash)) { continue }
     Copy-Item $native.FullName $placed -Force
   }
+  # the icons TImageList's editor searches (dclvcltabler)
+  New-Item -ItemType Directory -Force (Join-Path $Bin 'data') | Out-Null
+  Copy-Item (Join-Path $Root 'third_party\tabler-icons\tabler-icons.db') (Join-Path $Bin 'data') -Force
+  # the same search on its own (tools\lumiicons), beside the IDE
+  # linked anew each time: a change in a platform unit alone did not relink it
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Root 'tools\lumiicons\out')
+  $env:LUMI_TOOLCHAIN = $Toolchain
+  $iconsLog = & (Join-Path $Root 'bin\lumi.exe') build (Join-Path $Root 'tools\lumiicons\lumiIcons.lumiproj') 2>&1 | ForEach-Object { "$_" }
+  if ($LASTEXITCODE -ne 0) {
+    $iconsLog | Select-String 'error|fatal' | ForEach-Object { "  $_" }
+    throw 'lumiIcons did not compile'
+  }
+  Copy-Item (Join-Path $Root 'tools\lumiicons\out\lumiIcons.exe') $Bin -Force
   Install-RuntimeData $Bin
   "built: $StudioExe"
   if (-not $NoLaunch) {

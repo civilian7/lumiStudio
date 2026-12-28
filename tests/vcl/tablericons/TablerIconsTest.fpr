@@ -1,0 +1,15 @@
+program TablerIconsTest;
+
+{ The Tabler icon database (third_party\tabler-icons) and its search, as TImageList's editor uses them. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  TablerIconsTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

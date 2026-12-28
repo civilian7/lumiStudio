@@ -1,0 +1,4 @@
+{ "main": "lumiIcons.fpr", "icon": "lumiIcons.ico", "title": "아이콘 탐색기", "optimize": true, "stripSymbols": true,
+  "versionInfo": { "version": "1.0.0", "strings": { "ProductName": "아이콘 탐색기" } },
+  "package": { "exclude": ["libcrypto-3-x64.dll", "libssl-3-x64.dll", "libmariadb.dll", "libpq.dll",
+    "lumimysql.dll", "lumiodbc.dll", "lumioracle.dll", "lumipgsql.dll"] } }

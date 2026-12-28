@@ -119,6 +119,9 @@
     "tools.themeEditor": {
       "description": "Theme Editor"
     },
+    "tools.iconExplorer": {
+      "description": "Icon Explorer"
+    },
     "tools.templateLibraries": {
       "description": "Template Libraries"
     },

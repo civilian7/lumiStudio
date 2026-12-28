@@ -20,6 +20,7 @@ DESCRIPTIONS = {
     'dbrtl': ('데이터셋과 메모리 데이터셋', 'Datasets and the in-memory dataset'),
     'dbsql': ('데이터베이스 연결, 질의, 테이블', 'Database connections, queries and tables'),
     'dbrest': ('REST 백엔드 연결과 데이터셋', 'REST backend connections and datasets'),
+    'vcltabler': ('TImageList 에 Tabler 아이콘을 검색해 넣는 편집기', 'The editor that searches the Tabler icons and adds them to a TImageList'),
     'vclctrls': ('표준 컨트롤: 단추, 편집 상자, 목록, 트리, 페이지', 'Standard controls: buttons, edits, lists, trees, pages'),
     'vclgrid': ('그리드와 트리 목록', 'The grid and the tree list'),
     'vclsheet': ('엑셀처럼 쓰는 표 계산 화면', 'The spreadsheet'),

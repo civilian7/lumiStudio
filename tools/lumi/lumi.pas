@@ -1426,7 +1426,8 @@ end;
 { A package's file name: its name, with source\package.inc's LIBSUFFIX if that has one (none since 2026-12-06:
   rtl.fpl); the symbol files (.fcp) never carry it. }
 { the native libraries the platform's packages load (tlsbase: OpenSSL's libssl-3-x64.dll, libcrypto-3-x64.dll)
-  (third_party\win64) into bin, where programs run from while they are developed }
+  (third_party\win64) into bin, where programs run from while they are developed; the icons dclvcltabler searches into
+  bin\data }
 procedure CopyNativeLibraries(const ADir: string);
 begin
   var Found: TSearchRec;
@@ -1438,6 +1439,12 @@ begin
     until FindNext(Found) <> 0;
   finally
     FindClose(Found);
+  end;
+  var Icons := PlatformDir + 'third_party\tabler-icons\tabler-icons.db';
+  if FileExists(Icons) then
+  begin
+    ForceDirectories(IncludeTrailingPathDelimiter(ADir) + 'data');
+    CopyFile(PChar(Icons), PChar(IncludeTrailingPathDelimiter(ADir) + 'data\tabler-icons.db'), False);
   end;
 end;
 

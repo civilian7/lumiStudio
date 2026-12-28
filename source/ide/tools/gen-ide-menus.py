@@ -347,6 +347,7 @@ tools|도구(&T)|&Tools|
   tools.repository|저장소(&Y)...|Repositor&y...|
   tools.templateLibraries|템플릿 라이브러리(&T)...|&Template Libraries...|
   tools.themeEditor|테마 편집기(&H)...|T&heme Editor...|
+  tools.iconExplorer|아이콘 탐색기(&X)...|Icon E&xplorer...|
   tools.languageEditor|언어 편집기(&L)...|&Language Editor...|
   tools.dictionary|용어와 문구 사전(&G)...|&Glossary and Phrases...|
   tools.terms|용어 교정(&M)|Correct Ter&ms|
@@ -532,7 +533,7 @@ MENU_ICONS = {
     'run.addBreakpoint.module': 'record', 'run.toggleBreakpoint': 'record',
     'component.new': 'add', 'component.install': 'plugin', 'component.import': 'file-open', 'component.createTemplate': 'file-template',
     'component.installPackages': 'plugin', 'component.packageEditor': 'plugin',
-    'tools.options': 'settings', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template', 'tools.themeEditor': 'theme-dark',
+    'tools.options': 'settings', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template', 'tools.themeEditor': 'theme-dark', 'tools.iconExplorer': 'grid',
     'tools.importDelphiSettings': 'file-open', 'options.export': 'export', 'options.import': 'file-open',
     'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.dictionary': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
     'view.newEditWindow': 'file-new', 'window.next': 'tab-next', 'window.list': 'list-bullet', 'window.saveFileSet': 'file-save',

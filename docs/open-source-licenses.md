@@ -28,6 +28,7 @@ lumiStudio 에 들어 있는 오픈소스와 그 라이선스입니다. 라이�
 | [ELK Layered port (merman-elk-layered)](https://github.com/Latias94/merman) | 0.8.0 | EPL-2.0 | lumimermaid.dll | elk-EPL-2.0.txt |
 | [KaTeX fonts (ratex-katex-fonts)](https://github.com/KaTeX/katex-fonts) | 0.1.14 | OFL-1.1 | lumimermaid.dll | katex-fonts-OFL.txt |
 | [RataShell (rata_shell)](https://github.com/civilian7/SCShell) | 0.1.0 | MIT | lumishell.dll | rata-shell.txt |
+| [Tabler Icons](https://github.com/tabler/tabler-icons) | 3.62.0 | MIT | data\tabler-icons.db (TImageList 편집기) | tabler-icons.txt |
 | [SQLite](https://sqlite.org) | 3.53.4 | Public domain | lumisqlite.dll | sqlite.txt |
 | [SQLite3 Multiple Ciphers](https://github.com/utelle/SQLite3MultipleCiphers) | 2.5.1 | MIT | lumisqlite.dll | sqlite3mc.txt |
 | [sqlite-vec](https://github.com/asg017/sqlite-vec) | 0.1.9 | MIT OR Apache-2.0 (MIT) | lumisqlite.dll | sqlite-vec.txt |
