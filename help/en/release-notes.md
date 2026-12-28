@@ -45,6 +45,10 @@ Value lists (`TValueListEditor`) are fixed too. Esc while editing a value cancel
 
 The 0.4.0 installer did not include the update launcher's units (`Launcher.*`), so both samples needed a checkout of the lumi repository beside them. The units are now part of the library, in the `vcllauncher` package. You can remove `../lumi/tools/launcher/src` from a project's `paths` or leave it there. In the lumi repository the sources are now in `source/vcl/Launcher`.
 
+### Other open windows are found before an update is downloaded
+
+In an application with the update launcher, **Update** first looks for other running windows of the same program. If there are any, it asks the user to close them and offers **Check again** and **Cancel**. Before, the user was told only after the whole download that the update could not be applied. For an update window of your own there is `OthersRunning` in `Launcher.Client`.
+
 ### The installer adds a desktop shortcut
 
 "Create a desktop shortcut" is now selected from the start. Clear it if you do not want one. An update from 0.4.0 keeps the choice you made then.

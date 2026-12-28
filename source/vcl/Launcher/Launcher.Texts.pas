@@ -22,6 +22,8 @@ resourcestring
   SUpdateCancel = '취소';
   SUpdateUnpacking = '검증하고 푸는 중…';
   SUpdateDownloading = '%s 다운로드 중… %d%% (%s)';
+  SUpdateCloseOthers = '업데이트하려면 실행 중인 다른 창을 모두 닫으십시오.'#10'실행 중: %s';
+  SUpdateCheckAgain = '다시 확인';
   SUpdateReady = '%s 업데이트가 준비됐습니다.';
   SUpdateRestartNow = '지금 다시 시작';
   SUpdateOnExit = '종료할 때 적용';
@@ -53,7 +55,7 @@ uses
 {$embedstr LauncherEnglish 'Launcher.Texts.en.lang'}
 
 var
-  LauncherTexts: array[0..34] of TResStringItem;
+  LauncherTexts: array[0..36] of TResStringItem;
 
 initialization
   LauncherTexts[0].Res := @SLauncherDownloading; LauncherTexts[0].Name := 'SLauncherDownloading';
@@ -91,6 +93,8 @@ initialization
   LauncherTexts[32].Res := @STitleThemeDark; LauncherTexts[32].Name := 'STitleThemeDark';
   LauncherTexts[33].Res := @SSponsor; LauncherTexts[33].Name := 'SSponsor';
   LauncherTexts[34].Res := @SSponsorHint; LauncherTexts[34].Name := 'SSponsorHint';
+  LauncherTexts[35].Res := @SUpdateCloseOthers; LauncherTexts[35].Name := 'SUpdateCloseOthers';
+  LauncherTexts[36].Res := @SUpdateCheckAgain; LauncherTexts[36].Name := 'SUpdateCheckAgain';
   RegisterLangStrings('Launcher.Texts', LauncherTexts);
   RegisterLangText('en', LauncherEnglish);
 

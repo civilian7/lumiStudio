@@ -356,6 +356,31 @@ def other_window_open(s):
     assert s.versions()[-1] == '1.1.0'
 
 
+def others_are_seen(s):
+    s.install('1.0.0')
+    app = s.root / 'app/App.exe'
+    assert s.app('others') == 50  # not itself
+    helper = s.root / 'app/tools/Helper.exe'
+    helper.parent.mkdir()
+    shutil.copy(app, helper)
+    beside = s.home / 'app2/App.exe'  # not of this installation, though its folder's name begins alike
+    beside.parent.mkdir()
+    shutil.copy(app, beside)
+    shutil.copy(s.root / 'app/release.json', beside.parent)
+    shutil.copy(s.root / 'app/release.json', helper.parent)
+    running = [s.start('wait 60000', exe=exe) for exe in (app, app, helper, beside)]
+    try:
+        time.sleep(.5)
+        assert s.app('others') == 53
+        for other in running[:3]:
+            other.kill()
+            other.wait()
+        assert s.app('others') == 50
+    finally:
+        for other in running:
+            other.kill()
+
+
 def restart_into_a_crash(s):
     s.install('1.0.0')
     s.release('1.1.0', package('1.1.0', behave='crash'))
@@ -749,7 +774,7 @@ def server_then_github(s):
 TESTS = [uninstaller_beside, needs_rights, needs_rights_changed_archive, needs_rights_crash, needs_rights_in_use,
          really_not_writable, updates_at_the_next_start, picks_the_release, never_goes_back, looks_only_now_and_then, offline,
          damaged_download, bad_archives, crash_goes_back, program_in_use, launcher_replaced, stopped_half_way,
-         looks_for_the_program, download_from_the_program, other_window_open, restart_into_a_crash,
+         looks_for_the_program, download_from_the_program, other_window_open, others_are_seen, restart_into_a_crash,
          restart_from_the_program, update_after_the_program,
          signatures, first_download, many_at_once,
          server_updates, server_first_download, server_needs_a_key, server_signatures, server_wrong_digest,

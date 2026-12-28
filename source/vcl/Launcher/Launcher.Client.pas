@@ -57,6 +57,9 @@ function RestartToUpdate(const AParameters: string = ''): Boolean;
 procedure UpdateAfterExit;
 { the ready version is not wanted after all }
 procedure DiscardReady;
+{ the other programs that run from this installation's app\, one name for each process: a second window of this program
+  too. While there is one no version can be put in place. Another user's are not seen }
+function OthersRunning: TArray<string>;
 { what became of an update since the last call }
 function TakeUpdateResult(out AFrom, ATo: string): TUpdateResult;
 
@@ -66,7 +69,8 @@ implementation
 uses
   System.Classes,
   System.IOUtils,
-  System.Json;
+  System.Json,
+  Winapi.TlHelp32;
 {$ENDREGION}
 
 const
@@ -256,6 +260,46 @@ begin
   if Folder <> nil then
     Folder.Discard;
   Folder.Free;
+end;
+
+{ '' for a process that this user may not ask }
+function ProcessFile(AProcessId: DWORD): string;
+begin
+  Result := '';
+  var Process := OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, AProcessId);
+  if Process = 0 then
+    Exit;
+  var Name: array[0..32767] of Char;
+  var Size: DWORD := Length(Name);
+  if QueryFullProcessImageName(Process, 0, Name, Size) then
+    SetString(Result, PChar(@Name[0]), Size);
+  CloseHandle(Process);
+end;
+
+function OthersRunning: TArray<string>;
+begin
+  Result := nil;
+  if Root = '' then
+    Exit;
+  { this program's own path as Windows gives the others': ParamStr(0) may be a short name }
+  var Folder := ExtractFilePath(ProcessFile(GetCurrentProcessId));
+  var Snapshot := CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (Folder = '') or (Snapshot = INVALID_HANDLE_VALUE) then
+    Exit;
+  var Entry := Default(TProcessEntry32);
+  Entry.dwSize := SizeOf(Entry);
+  var Found := Process32First(Snapshot, Entry);
+  while Found do
+  begin
+    if Entry.th32ProcessID <> GetCurrentProcessId then
+    begin
+      var FileName := ProcessFile(Entry.th32ProcessID);
+      if FileName.StartsWith(Folder, True) then
+        Result := Result + [ExtractFileName(FileName)];
+    end;
+    Found := Process32Next(Snapshot, Entry);
+  end;
+  CloseHandle(Snapshot);
 end;
 
 function TakeUpdateResult(out AFrom, ATo: string): TUpdateResult;

@@ -692,6 +692,38 @@ end;
 
 { ---- the steps ---- }
 
+{ the program's other windows stand in the way of an update: the user closes them, or gives it up (False) }
+function OthersClosed: Boolean;
+begin
+  repeat
+    var Others := TStringList.Create;
+    try
+      for var Name in OthersRunning do
+        Others.Values[Name] := IntToStr(StrToIntDef(Others.Values[Name], 0) + 1);
+      if Others.Count = 0 then
+        Exit(True);
+      var Names := '';
+      for var I := 0 to Others.Count - 1 do
+        Names := Names + (if I = 0 then '' else ', ') + Others.Names[I] +
+          (if Others.ValueFromIndex[I] = '1' then '' else ' × ' + Others.ValueFromIndex[I]);
+
+      var Window := TUpdateWindow.CreateNew(nil);
+      try
+        Window.Build(SRes(@SUpdateCloseOthers, [Names]), [SRes(@SUpdateCheckAgain), SRes(@SUpdateCancel)],
+          [mrRetry, mrCancel]);
+        Window.FText.WordWrap := True;
+        Window.FText.Height := Window.Scaled(54);
+        if Window.ShowModal <> mrRetry then
+          Exit(False);
+      finally
+        Window.Free;
+      end;
+    finally
+      Others.Free;
+    end;
+  until False;
+end;
+
 procedure AskWhenToApply;
 begin
   var Answer := mrNone;
@@ -704,7 +736,8 @@ begin
   finally
     Window.Free;
   end;
-  if Answer = ResultRestart then
+  { another window may have been opened since the download. Not closed: the version is kept for the end of the program }
+  if (Answer = ResultRestart) and OthersClosed then
   begin
     var Parameters := if Assigned(UpdateParameters) then UpdateParameters() else '';
     if RestartToUpdate(Parameters) then
@@ -783,7 +816,9 @@ begin
   begin
     if ASkipped then
       SkipVersion('');
-    DownloadUpdate(ARelease);
+    { before the download, not after it }
+    if OthersClosed then
+      DownloadUpdate(ARelease);
   end;
 end;
 

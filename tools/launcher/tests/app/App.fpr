@@ -40,6 +40,8 @@ begin
     Download.Free;
     ExitCode := (if Ready then 10 else 11) + (if Seen > 0 then 100 else 0);
   end
+  else if ParamStr(1) = 'others' then
+    ExitCode := 50 + Length(OthersRunning)
   else if ParamStr(1) = 'discard' then
     DiscardReady
   else if ParamStr(1) = 'result' then
