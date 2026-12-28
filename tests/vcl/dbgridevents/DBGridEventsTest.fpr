@@ -1,0 +1,20 @@
+program DBGridEventsTest;
+
+{ Delphi's events on the data grid (OnCellClick, OnTitleClick, OnDrawColumnCell) and the scroll bar (OnScroll): the
+  handlers as a Delphi form has them, when they come, and what they are told. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  GridEventCase,
+  GridClickTests,
+  GridDrawTests,
+  ScrollEventTests,
+  EventTypeTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

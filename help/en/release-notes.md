@@ -41,6 +41,12 @@ The window's driver options now include `sslmode` and `sslca` for MySQL, and `en
 
 Value lists (`TValueListEditor`) are fixed too. Esc while editing a value cancels that value instead of closing the window. Enter opens the chosen row instead of pressing the window's default button, and confirming a value no longer turns over a check on the next row. Moving through combo, spin and check rows with the arrows leaves their values alone.
 
+### Delphi's grid and scroll bar events
+
+`TDBGrid` has Delphi's `OnCellClick`, `OnTitleClick` and `OnDrawColumnCell`, with `DefaultDrawColumnCell` and `DefaultDrawing`. `TScrollBar` has `OnScroll`. Handlers written for Delphi work unchanged.
+
+**The parameters of `TDBGrid.OnCellClick` have changed.** It now takes `(Column: TColumn)`, so a handler written with `(Sender, ACol, ARow)` has to be changed. The events of `TGrid` are as before.
+
 ### A grid that shows one record vertically
 
 `TDBVerticalGrid` is on the palette under Data Controls. It shows and edits the current record, one row for each field. Without rows of your own, it follows the dataset's fields.

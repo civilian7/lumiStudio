@@ -1037,6 +1037,7 @@ type
     procedure InternalDeleteTable;
     { 계산 필드 — TCalcRowsDataSet 이 묻는다 }
     function  FilteredRow: Int64; override;
+    function  RowOfRecNo(ARecNo: Integer): Int64; override;
     function  ShowsNoRow: Boolean; override;
     function  EditsRow: Boolean; override;
     function  InternalCalcCount: Integer; override;
@@ -7748,6 +7749,11 @@ begin
   end;
 end;
 
+function TCustomMemoryDataSet.RowOfRecNo(ARecNo: Integer): Int64;
+begin
+  Result := if (ARecNo >= 1) and (ARecNo <= FVisible.Count) then FVisible[ARecNo - 1] else -1;
+end;
+
 function TCustomMemoryDataSet.FilteredRow: Int64;
 begin
   Result := FFilterRowIdx;
@@ -8260,6 +8266,11 @@ end;
 
 function TCustomMemoryDataSet.GetRecNo: Integer;
 begin
+  if LookedRecNo > 0 then
+  begin
+    Exit(LookedRecNo);
+  end;
+
   // 주의: 버퍼를 채우는 동안 FCurrentRecord 는 앞서 읽은 행에 가 있다. 여러 행을 미리 읽는 연결(그리드)이 있으면
   //   현재 레코드와 다르므로 현재 버퍼의 행으로 답한다.
   if Active and (State in [dsBrowse, dsEdit]) and not IsEmpty then
@@ -9905,7 +9916,7 @@ begin
     end;
   end
   else
-  if FEditActive and FEditNew then
+  if FEditActive and FEditNew and (LookedRecNo = 0) then
   begin
     Exit(-1);
   end
@@ -10214,7 +10225,7 @@ end;
 
 function TCustomMemoryDataSet.UpdateStatus: TUpdateStatus;
 begin
-  if FEditActive and FEditNew and (FFilterRowIdx < 0) then
+  if FEditActive and FEditNew and (FFilterRowIdx < 0) and (LookedRecNo = 0) then
   begin
     Exit(usInserted);
   end;

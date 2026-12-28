@@ -41,6 +41,12 @@ DSN으로 접속하거나 다른 데이터베이스의 ODBC 드라이버를 쓰�
 
 값 목록(`TValueListEditor`)도 고쳤습니다. 값을 고치다 Esc를 누르면 창이 닫히지 않고 그 값만 취소됩니다. Enter는 창의 기본 단추를 누르지 않고 고른 행을 열며, 값을 확정할 때 다음 행의 체크가 뒤집히지 않습니다. 콤보, 스핀, 체크 행은 화살표로 지나가도 값이 바뀌지 않습니다.
 
+### 델파이의 그리드와 스크롤 막대 이벤트를 그대로 씁니다
+
+`TDBGrid`에 델파이와 같은 `OnCellClick`, `OnTitleClick`, `OnDrawColumnCell`이 있고, `DefaultDrawColumnCell`과 `DefaultDrawing`도 쓸 수 있습니다. `TScrollBar`에는 `OnScroll`이 생겼습니다. 델파이에서 쓰던 처리기를 고치지 않고 연결할 수 있습니다.
+
+**`TDBGrid.OnCellClick`의 매개변수가 바뀌었습니다.** 이제 `(Column: TColumn)`을 받으므로, 전에 `(Sender, ACol, ARow)`로 쓴 처리기는 고쳐야 합니다. `TGrid`의 이벤트는 그대로입니다.
+
 ### 레코드 하나를 세로로 보는 그리드를 폼에 올립니다
 
 `TDBVerticalGrid`가 팔레트의 Data Controls에 있습니다. 현재 레코드를 필드마다 한 행으로 보여 주고 편집합니다. 행을 정하지 않으면 데이터셋의 필드를 따라갑니다.
