@@ -19,6 +19,10 @@ if (-not $Iscc) {
 if (-not $Iscc) { throw 'Inno Setup 7 (ISCC.exe) not found: install it, or pass -Iscc' }
 if (-not $SkipStage) { & (Join-Path $PSScriptRoot 'stage.ps1') }
 $Stage = Join-Path $Root 'out\installer\stage'
+# everything staged is in the installer: its [Files] names each folder and file of the stage
+$Listed = Get-Content (Join-Path $PSScriptRoot 'lumi.iss') -Raw
+$Left = Get-ChildItem $Stage | Where-Object { -not $Listed.Contains("{#StageDir}\$($_.Name)$(if ($_.PSIsContainer) { '\*' })`"") }
+if ($Left) { throw "staged, but not in the installer's [Files]: $($Left.Name -join ', ')" }
 if (-not (Test-Path $Stage)) { throw 'no stage folder: run stage.ps1' }
 & $Iscc "/DAppVersion=$Version" "/DStageDir=$Stage" "/DOutputDir=$(Join-Path $Root 'out\installer')" (Join-Path $PSScriptRoot 'lumi.iss')
 if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
