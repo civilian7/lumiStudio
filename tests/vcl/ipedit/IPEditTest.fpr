@@ -1,0 +1,15 @@
+program IPEditTest;
+
+{ TIPEdit: an IPv4 address in four parts. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  IPEditTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

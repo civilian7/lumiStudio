@@ -41,6 +41,10 @@ The window's driver options now include `sslmode` and `sslca` for MySQL, and `en
 
 Value lists (`TValueListEditor`) are fixed too. Esc while editing a value cancels that value instead of closing the window. Enter opens the chosen row instead of pressing the window's default button, and confirming a value no longer turns over a check on the next row. Moving through combo, spin and check rows with the arrows leaves their values alone.
 
+### `TIPEdit`, a box for IP addresses
+
+It takes an IPv4 address in four parts and is on the palette's **Additional** page. A dot or a space goes on to the next part, and a whole address can be pasted at once. A number above 255 is shown as an error, not changed to another value. See "Boxes for IP addresses" in the data entry help.
+
 ### lumiZip and lumiLog build with an installed lumiStudio alone
 
 The 0.4.0 installer did not include the update launcher's units (`Launcher.*`), so both samples needed a checkout of the lumi repository beside them. The units are now part of the library, in the `vcllauncher` package. You can remove `../lumi/tools/launcher/src` from a project's `paths` or leave it there. In the lumi repository the sources are now in `source/vcl/Launcher`.
@@ -52,6 +56,10 @@ In an application with the update launcher, **Update** first looks for other run
 ### A grid edit opened as the window appears no longer ends by itself
 
 When `EditorMode` was turned on before the grid was first painted, in `OnShow` for instance, the first painting ended the edit, and the cell could be left with only the beginning of what was typed. Renaming an item of a `TListView` had the same fault. Both are fixed.
+
+### A double click selects the word in an edit box
+
+In `TEdit`, `TMaskEdit` and the like, a double click selected nothing. That is fixed. In `TNumberEdit` it selects the whole number, in `TIPEdit` the part under the pointer, and in a password box everything.
 
 ### HRESULT functions in `Winapi.Windows`
 

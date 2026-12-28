@@ -3959,6 +3959,7 @@ Vcl.ControlsReg.SRadioGroupDescription=라디오 단추 묶음입니다. 고른 
 Vcl.ControlsReg.SCheckGroupDescription=확인란 묶음입니다. 여러 개를 켤 수 있고, 켜진 것은 Checked[Index] 로 압니다.
 Vcl.ControlsReg.SSpeedButtonDescription=도구 모음에 쓰는 납작한 단추입니다. 포커스를 받지 않습니다.
 Vcl.ControlsReg.SMaskEditDescription=정해진 입력 형식(마스크)을 따르는 입력 칸입니다.
+Vcl.ControlsReg.SIPEditDescription=IPv4 주소를 네 칸으로 나누어 받는 입력 칸입니다. 한 칸에 0부터 255까지 들어갑니다.
 Vcl.ControlsReg.SShapeDescription=사각형, 원 같은 도형을 그립니다.
 Vcl.ControlsReg.SBevelDescription=구분선이나 들어가고 나온 테두리를 그립니다.
 Vcl.ControlsReg.SScrollBoxDescription=내용이 넘치면 스크롤되는 상자입니다.

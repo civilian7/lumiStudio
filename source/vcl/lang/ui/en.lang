@@ -306,6 +306,7 @@ input.date=The date is not valid. Enter it again.
 input.decimals=Enter no more than %d decimals.
 input.digits=Enter no more than %d digits.
 input.escape=Press Esc to go back to the value before.
+input.ipaddress=Enter all four parts of the IP address.
 input.maxlength=Enter no more than %d characters.
 input.minlength=Enter at least %d characters.
 input.pattern=The format is not valid.
