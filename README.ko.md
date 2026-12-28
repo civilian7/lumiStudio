@@ -40,10 +40,10 @@
 - 디자이너에서 폼을 배치합니다. 도구 팔레트, 오브젝트 인스펙터, 구조 보기, 정렬, 탭 순서, 앵커, 비가시 컴포넌트 사이의 데이터 연결선, 디자인 시점의 스타일 시트를 지원합니다. 결과물은 유닛 옆에 놓이는 텍스트 `.form` 파일입니다.
 - 폼을 상속합니다. 공통 단추와 배치를 가진 기준 폼을 두고 파생 폼은 다른 부분만 고칩니다(`inherited SaveButton { ... }`).
 - 모양은 CSS로 정합니다. 타입, `#이름`, `.클래스`, `:hover`, `:focus`, `Grid::row-selected` 같은 부분 선택자, 변수, `oklch()`와 `color-mix()` 같은 최신 색 함수, 윈도우 설정을 따라가는 밝은·어두운 테마, 컨트롤로 만드는 제목 표시줄까지 됩니다. 스타일 시트는 빌드할 때 줄과 열 단위로 검사합니다.
-- 팔레트에는 100개가 넘는 컴포넌트가 있습니다. 표준 컨트롤, 그리드와 트리 목록, 차트와 벡터 지도, 터미널, Edge WebView2 브라우저, Lottie 애니메이션, 마크다운 뷰어와 편집기, 인쇄 미리보기, ActiveX 호스트, 스크립트로 그리는 JavaScript(QuickJS) 엔진이 포함됩니다.
+- 팔레트에는 100개가 넘는 컴포넌트가 있습니다. 표준 컨트롤, 그리드와 트리 목록, 차트, 스프레드시트, 리본, 터미널, Edge WebView2 브라우저, Lottie 애니메이션, 마크다운 뷰어, 인쇄 미리보기가 있는 리포트 뷰어, ActiveX 호스트, 스크립트로 그리는 JavaScript(QuickJS) 엔진이 포함됩니다.
 
 **데이터 연결**
-- 데이터 윈도우는 파워빌더에서 가져온 개념입니다. 그리드와 데이터 소스가 REST 서비스에서 가져오고 고치고 바뀐 것을 보냅니다.
+- `TRestDataSet` 이 REST 서비스에서 자료를 가져오고, 고친 뒤 바뀐 것을 보냅니다. 그리드와 데이터 컨트롤은 다른 데이터셋처럼 여기에 연결합니다.
 - `TDatabase`, `TQuery`, `TTable` 로 SQLite(암호화 포함), PostgreSQL, MySQL·MariaDB, Oracle, SQL Server, ODBC에 연결하고 연결 풀을 씁니다. 데이터 컨트롤과 필드 정의를 고치는 데이터셋 편집기도 있습니다.
 - 템플릿과 리포트 렌더링을 갖춘 엑셀 가져오기·내보내기를 지원합니다.
 - HTTP와 WebSocket 클라이언트·서버, JSON, 압축(Brotli, Zstandard, LZ4, xz), 해시와 암호를 런타임 라이브러리에서 제공합니다.
@@ -76,7 +76,7 @@
 | **폼** | 폼은 published 컴포넌트를 가진 클래스입니다. 인스펙터, 이벤트, 액션, 상속도 같습니다 | 폼은 CSS를 쓰는 텍스트 `.form` 파일이고 `.dfm` 과 바이너리 호환은 되지 않습니다. 사람과 AI가 읽고 쓰기 좋고 Git에서 차이도 잘 보입니다 |
 | **컨트롤** | `TForm`, `TButton`, `TEdit`, `TMemo`, `TListBox`, `TGrid` 같은 이름이 같고 키보드·마우스 동작이 윈도우 표준과 맞습니다 | 컨트롤마다 창 핸들이 없습니다. Direct2D로 폼에 그리기 때문에 빠르고, 반투명과 둥근 모서리가 되고, 모니터별 DPI를 따라갑니다. `TStyle` 대신 CSS를 씁니다 |
 | **패키지** | 런타임·디자인타임 패키지, `Register`, 컴포넌트·프로퍼티 에디터, ToolsAPI 같은 열린 API | `.fpl` 패키지는 파일 이름에 플랫폼 버전이 들어가서 여러 버전이 나란히 놓입니다 |
-| **데이터** | 데이터셋, 데이터 소스, 데이터 컨트롤 | REST 데이터 윈도우를 먼저 두고, SQL 컴포넌트는 드라이버를 열거형으로 고르는 `TDatabase` / `TQuery` / `TTable` 입니다 |
+| **데이터** | 데이터셋, 데이터 소스, 데이터 컨트롤 | REST 서비스는 `TRestDataSet` 으로 다루고, SQL 컴포넌트는 드라이버를 열거형으로 고르는 `TDatabase` / `TQuery` / `TTable` 입니다 |
 | **프로젝트** | 프로젝트, 유닛, 폼 파일, 프로젝트 그룹 | `.lumiproj`(JSON)와 `.fpr` 이고 폴더마다 프로젝트 파일이 하나입니다. 델파이 `.dproj` 는 가져올 수 있지만 옛 형식을 읽는 코드는 없습니다 |
 | **플랫폼** | 업무용 윈도우 데스크톱 도구 | x64 Windows 10 이상만 지원합니다. 모바일도, FMX도, 리눅스 IDE도 없습니다 |
 | **도구** | 마우스로 누르는 IDE | 모든 기능에 명령줄과 JSON 응답이 있어서 빌드, 검사, 폼 편집을 사람, 스크립트, AI 에이전트가 똑같이 합니다 |
@@ -101,13 +101,12 @@ Free Pascal 기반의 델파이 호환 컴파일러인 [MoonCompiler](https://gi
 python -I tests\run_tests.py      회귀 테스트 실행
 ```
 
-인자 없이 `lumi` 를 실행하면 명령 목록이 나옵니다. 명령줄, 빌드 구조, 패키지, 스타일, 제목 표시줄, 자동화, 앱 서비스는 [docs/platform-reference.md](help/platform-reference.md)(영어)에 있고 폼 파일 문법은 [docs/form-syntax.md](docs/form-syntax.md) 에 있습니다.
+인자 없이 `lumi` 를 실행하면 명령 목록이 나옵니다. 명령줄, 빌드 구조, 패키지, 스타일, 제목 표시줄, 자동화, 앱 서비스는 [help/platform-reference.md](help/platform-reference.md)(영어)에 있고 폼 파일 문법은 [help/form-syntax.md](help/form-syntax.md) 에 있습니다.
 
 ## 문서
 
 - [플랫폼 참조](help/platform-reference.md)(영어)
-- [설계 문서](../docs/design)
-- [알려진 문제](help/known-issues.md)(영어)
+- [알려진 문제](help/known-issues.md)
 - [오픈소스 라이선스](docs/open-source-licenses.md)
 - [감사의 말](docs/acknowledgements.md)
 

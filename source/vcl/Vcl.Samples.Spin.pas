@@ -44,6 +44,7 @@ type
     function  ClearValue: Double;
     { Min 과 Max 가 같다 — 델파이처럼 범위가 없다 }
     function  IsUnlimited: Boolean;
+    function  LimitsCross: Boolean;
     { 범위 안으로 가둔 값. 폼 파일을 읽는 동안에는 가두지 않는다 — 다음 줄이 범위를 바꾼다(Loaded 가 맞춘다) }
     function  KeptInLimits(AValue: Double): Double;
     /// <summary>좌표가 스핀 버튼의 어느 칸인지 판정한다(0=버튼 밖, 1=위, 2=아래).</summary>
@@ -176,8 +177,8 @@ type
     /// <summary>위/아래 화살표·휠·스핀 버튼 1회당 증감량.</summary>
     property Increment: Double read FIncrement write FIncrement stored IsIncrementStored;
     /// <summary>허용 최댓값.</summary>
-    /// <remarks><see cref="Min"/> 과 같으면 범위가 없습니다. 처음에는 둘 다 0 이므로 범위가 없고, <c>Min</c> 만 정하면 최댓값은 0 입니다.
-    ///   델파이의 <c>MaxValue</c> 와 같습니다.</remarks>
+    /// <remarks><see cref="Min"/> 과 같으면 범위가 없습니다. 처음에는 둘 다 0 이므로 범위가 없습니다. 0 보다 큰 <c>Min</c> 만 정하면
+    ///   위쪽 한계가 없습니다. 델파이는 그때 모든 값을 0 으로 만듭니다.</remarks>
     property Max: Double read FMax write SetMax stored IsMaxStored;
     /// <summary>허용 최솟값.</summary>
     /// <remarks><see cref="Max"/> 와 같으면 범위가 없습니다. 처음에는 둘 다 0 이므로 범위가 없고, <c>Max</c> 만 정하면 최솟값은 0 입니다.
@@ -278,6 +279,13 @@ begin
   Result := (FMin = FMax) and (HasDefaultLimits or (FMinGiven and FMaxGiven));
 end;
 
+{ no value is in 10..0: the side still at 0 was not set (Min alone, or Max not yet), and is no limit. Delphi makes every
+  value 0 there. With both set the wrong way round neither is }
+function TSpinEdit.LimitsCross: Boolean;
+begin
+  Result := (FMin > FMax) and (HasDefaultLimits or (FMinGiven and FMaxGiven));
+end;
+
 function TSpinEdit.KeptInLimits(AValue: Double): Double;
 begin
   Result := AValue;
@@ -286,7 +294,6 @@ begin
     Exit;
   end;
 
-  { 주의: Min 만 정해 Max(0)보다 클 때도 델파이처럼 Min 을 먼저 본다. EnsureRange 는 모든 값을 Max 로 만든다 }
   if AValue < LowerLimit then
   begin
     Result := LowerLimit;
@@ -311,12 +318,12 @@ end;
 
 function TSpinEdit.LowerLimit: Double;
 begin
-  Result := if (FMinGiven or HasDefaultLimits) and not IsUnlimited then FMin else -MaxDouble;
+  Result := if (FMinGiven or HasDefaultLimits) and not IsUnlimited and not (LimitsCross and (FMax <> 0)) then FMin else -MaxDouble;
 end;
 
 function TSpinEdit.UpperLimit: Double;
 begin
-  Result := if (FMaxGiven or HasDefaultLimits) and not IsUnlimited then FMax else MaxDouble;
+  Result := if (FMaxGiven or HasDefaultLimits) and not IsUnlimited and not (LimitsCross and (FMin <> 0)) then FMax else MaxDouble;
 end;
 
 function TSpinEdit.IsPageIncrementStored: Boolean;

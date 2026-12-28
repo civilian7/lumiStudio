@@ -143,7 +143,7 @@ begin
   Chk.AreEqual('-5', Spin.Text);
 end;
 
-{ measured with Delphi 13 }
+{ as Delphi 13, but for the last: there 50 becomes 0 }
 procedure TSpinLimitTests.OneSide_TheOtherIsNought;
 begin
   var Spin := TSpinEdit.Create(Form);
@@ -160,7 +160,29 @@ begin
   Spin.Value := 5;
   Chk.AreEqual('10', Spin.Text);
   Spin.Value := 50;
-  Chk.AreEqual('0', Spin.Text);
+  Chk.AreEqual('50', Spin.Text, 'no value is in 10..0');
+
+  { a range below nought, and one written the wrong way round }
+  Spin.Min := 0;
+  Spin.Max := -10;
+  Spin.Value := 5;
+  Chk.AreEqual('-10', Spin.Text);
+  Spin.Value := -50;
+  Chk.AreEqual('-50', Spin.Text);
+  Spin.Min := 20;
+  Spin.Max := 10;
+  Spin.Value := 50;
+  Chk.AreEqual('50', Spin.Text);
+  Spin.Max := 30;
+  Chk.AreEqual('30', Spin.Text, 'a range again');
+
+  { the value between the two }
+  Spin := TSpinEdit.Create(Form);
+  Place(Spin, 3);
+  Spin.Min := 1;
+  Spin.Value := 50;
+  Spin.Max := 100;
+  Chk.AreEqual('50', Spin.Text);
 
   { the usual two lines cut nothing on the way }
   Spin := TSpinEdit.Create(Form);
@@ -300,6 +322,7 @@ begin
   Chk.AreEqual('50', Loaded('Max = 50'#10'Value = 500').Text);
   Chk.AreEqual('0', Loaded('Value = -5'#10'Max = 50').Text, 'the side that is not given is 0');
   Chk.AreEqual('0', Loaded('Min = -50'#10'Value = 500').Text);
+  Chk.AreEqual('50', Loaded('Min = 10'#10'Value = 50').Text, 'saved when Max was 100 unless written');
 end;
 
 procedure TSpinLimitTests.FormFile_WrittenAndRead;
