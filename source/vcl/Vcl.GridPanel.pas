@@ -1455,7 +1455,7 @@ begin
     { 적힌 자릿수만큼 — 1.50 은 두 자리다 }
     var LNumber := AText.Trim;
     var LPoint := LNumber.LastIndexOfAny(['.', FormatSettings.DecimalSeparator]);
-    { 기본 범위(0..100)로 값이 잘리지 않게 넓혀 둔다. 좁히는 것은 OnCreateEditor 의 몫이다. }
+    { 앞서 정한 범위로 값이 잘리지 않게 넓혀 둔다. 좁히는 것은 OnCreateEditor 의 몫이다. }
     TSpinEdit(AEditor).DecimalPlaces := LNumber.Length - LPoint - 1;
     TSpinEdit(AEditor).Min := -MaxDouble;
     TSpinEdit(AEditor).Max := MaxDouble;

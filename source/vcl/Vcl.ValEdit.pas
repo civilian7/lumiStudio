@@ -958,7 +958,7 @@ begin
         FSpinControl.SyncBaseFontSize;
 
         { Min=Max 면 제한 없음으로 본다 — 기본값(0,0)이 곧 '제한 없음'이 된다.
-          주의: 편집기 하나를 모든 행이 쓴다. 비워 두면 편집기의 기본 범위(0..100)나 앞 행의 범위로 잘린다. }
+          주의: 편집기 하나를 모든 행이 쓴다. 비워 두면 앞 행의 범위로 잘린다. }
         var LLimited := LItem.MinValue <> LItem.MaxValue;
         FSpinControl.Min := if LLimited then LItem.MinValue else -MaxDouble;
         FSpinControl.Max := if LLimited then LItem.MaxValue else MaxDouble;

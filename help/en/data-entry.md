@@ -50,7 +50,7 @@ There are several boxes for numbers. Use `TNumberEdit` on a new screen.
 | Control | What is different |
 |---|---|
 | `TNumberEdit` | Whole numbers, reals and currency. Tells empty from 0 and shows a value out of range as an error. |
-| `TSpinEdit` | A small number with up and down buttons. Empty becomes 0, and a value out of range is moved to its end. More decimals than `DecimalPlaces` are held back on leaving, as in `TNumberEdit`. The value is a `Double`. |
+| `TSpinEdit` | A small number with up and down buttons. Empty becomes 0, and a value out of range is moved to its end. As in Delphi there is no range while `Min` and `Max` are the same, and both are 0 at first. When only one is set the other is 0. To stop at 0, set `Max` as well, such as `Max = 100`. More decimals than `DecimalPlaces` are held back on leaving, as in `TNumberEdit`. The value is a `Double`. |
 | `TCalcEdit` | The older box with a calculator; the compiler suggests `TNumberEdit`. It is never empty and has no commas while you type. The value is a `Double`. |
 | `TEdit` with `NumbersOnly` | A number nobody calculates with, such as a postcode or a telephone number. It is text. A pasted `010-1234-5678` loses its separators; what would become another number, such as `1234.50` or `-5`, is refused and the reason shown. |
 
