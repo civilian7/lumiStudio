@@ -8,6 +8,9 @@ unit Winapi.Security.Credentials;
 
 interface
 
+{ enumerations of Windows: 4 bytes, as it writes them into "out" parameters }
+{$MINENUMSIZE 4}
+
 {$SCOPEDENUMS ON}
 
 uses

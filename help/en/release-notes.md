@@ -71,6 +71,10 @@ Some COM interfaces now have Delphi's parameters. Code that implements or calls 
 
 `OleCreatePropertyFrame` has Delphi's form, which takes addresses, beside the one it had.
 
+### Windows enumerations have their right size
+
+`AsyncStatus`, `TrustLevel`, `NotificationSetting`, `UI_UserConsentVerificationResult`, `JOBOBJECTINFOCLASS` and others were one byte, so Windows could write over the variables beside them in the barcode scanner and in Windows Hello. They now have four bytes, as in Windows. A record that holds one of them and was saved to a file has another size.
+
 ### The installer adds a desktop shortcut
 
 "Create a desktop shortcut" is now selected from the start. Clear it if you do not want one. An update from 0.4.0 keeps the choice you made then.

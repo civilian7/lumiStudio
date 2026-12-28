@@ -212,11 +212,14 @@ function InterlockedExchangePointer(var Target: Pointer; Value: Pointer): Pointe
 
 { job objects }
 type
+  { 4 bytes, as Windows reads it }
+  {$MINENUMSIZE 4}
   JOBOBJECTINFOCLASS = (JobObjectInfoClassPadding0, JobObjectBasicAccountingInformation,
     JobObjectBasicLimitInformation, JobObjectBasicProcessIdList, JobObjectBasicUIRestrictions,
     JobObjectSecurityLimitInformation, JobObjectEndOfJobTimeInformation,
     JobObjectAssociateCompletionPortInformation, JobObjectBasicAndIoAccountingInformation,
     JobObjectExtendedLimitInformation);
+  {$MINENUMSIZE DEFAULT}
   _JOBOBJECTINFOCLASS = JOBOBJECTINFOCLASS;
   TJobObjectInfoClass = JOBOBJECTINFOCLASS;
   JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = record

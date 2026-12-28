@@ -71,6 +71,10 @@ COM 인터페이스 몇 개의 매개변수가 델파이와 같아졌습니다. 
 
 `OleCreatePropertyFrame`은 주소를 받는 델파이 꼴을 더했고, 전에 쓰던 꼴도 그대로 됩니다.
 
+### Windows 열거형의 크기를 바로잡았습니다
+
+`AsyncStatus`, `TrustLevel`, `NotificationSetting`, `UI_UserConsentVerificationResult`, `JOBOBJECTINFOCLASS` 등이 1바이트여서, 바코드 스캐너와 Windows Hello 확인에서 Windows가 옆 변수의 메모리까지 쓸 수 있었습니다. 이제 Windows와 같은 4바이트입니다. 이 타입을 레코드에 넣어 파일로 저장했다면 크기가 달라집니다.
+
 ### 설치하면 바탕 화면에 바로 가기가 생깁니다
 
 설치할 때 "바탕 화면에 바로 가기 만들기"가 처음부터 선택되어 있습니다. 필요 없으면 끄십시오. 0.4.0에서 업데이트하면 그때 고른 대로 합니다.

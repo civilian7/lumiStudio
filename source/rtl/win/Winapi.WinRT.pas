@@ -8,6 +8,9 @@ unit Winapi.WinRT;
 
 interface
 
+{ enumerations of Windows: 4 bytes, as it writes them into "out" parameters }
+{$MINENUMSIZE 4}
+
 uses
   Winapi.Windows;
 

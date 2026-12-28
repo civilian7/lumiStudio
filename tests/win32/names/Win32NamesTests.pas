@@ -4,6 +4,10 @@ interface
 
 {$REGION 'uses'}
 uses
+  Winapi.CommonTypes,
+  Winapi.Security.Credentials,
+  Winapi.UI.Notifications,
+  Winapi.WinRT,
   System.SysUtils,
   System.Variants,
   Winapi.Windows,
@@ -71,6 +75,7 @@ type
     { the name without a letter is the W function's still }
     procedure PlainNamesAreWide;
     procedure Result_PartsAreDelphis;
+    procedure Enumerations_HaveWindowsSize;
     { _OVERLAPPED, tagVARIANT and SIZE were not there: their sizes are dcc64's (2026-12-28) }
     procedure Tags_OfTheOtherUnits;
     procedure SmallNames;
@@ -620,6 +625,18 @@ begin
   Chk.AreEqual(Integer(SHARD_PATHW), Integer(SHARD_PATH), 'SHARD_PATH');
   var Pick: FONTENUMPROC := nil;
   Chk.IsTrue(not Assigned(Pick), 'FONTENUMPROC');
+end;
+
+procedure TWin32NamesTests.Enumerations_HaveWindowsSize;
+begin
+  { Windows writes four bytes into an "out" one }
+  Chk.AreEqual(4, SizeOf(JOBOBJECTINFOCLASS));
+  Chk.AreEqual(4, SizeOf(Winapi.CommonTypes.AsyncStatus));
+  Chk.AreEqual(4, SizeOf(Winapi.Security.Credentials.UI_UserConsentVerificationResult));
+  Chk.AreEqual(4, SizeOf(Winapi.Security.Credentials.UI_UserConsentVerifierAvailability));
+  Chk.AreEqual(4, SizeOf(Winapi.UI.Notifications.NotificationSetting));
+  Chk.AreEqual(4, SizeOf(Winapi.WinRT.TrustLevel));
+  Chk.AreEqual(4, SizeOf(Winapi.WinRT.RO_INIT_TYPE));
 end;
 
 procedure TWin32NamesTests.Result_PartsAreDelphis;
