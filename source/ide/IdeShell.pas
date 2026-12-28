@@ -212,10 +212,14 @@ type
   end;
 
   { a list to choose from (View | Units, Forms): double click or Enter chooses, Esc cancels }
-  { the rows of a tab in File > New > Other }
+  { a category in File > New > Other and what it has. Ids: the commands that make them, 'repository:' and the name of a
+    template }
   TNewItemList = record
-    Titles, Icons, Details: TArray<string>;
-    procedure Add(const ATitle, AIcon, ADetail: string);
+    Title, Icon: string;
+    { why there is nothing in it }
+    Missing: string;
+    Ids, Titles, Icons, Details: TArray<string>;
+    procedure Add(const AId, ATitle, AIcon, ADetail: string);
   end;
 
   TListChoice = class
@@ -581,8 +585,8 @@ type
     function ChooseFrom(const ACaption: string; const AItems, AIcons, ADetails: TArray<string>): Integer; overload;
     { the same for a list that is seen whole: nothing to search in, OK and Cancel below }
     function ChooseOfFew(const ACaption: string; const AItems, AIcons, ADetails: TArray<string>): Integer;
-    { File > New > Other: the chosen row of one of the two tabs, -1 none }
-    function ChooseNewItem(const AKinds, ATemplates: TNewItemList; out AIsTemplate: Boolean): Integer;
+    { File > New > Other: the chosen item's id, '' none }
+    function ChooseNewItem(const ACategories: TArray<TNewItemList>): string;
     { Delphi's IDE Insight (Ctrl+.): the commands (with their keys), the project's files and the palette's
       components in one list, filtered as typed; the chosen one runs, opens or is picked for the form }
     function InsightEntries: TArray<TInsightEntry>;
@@ -4342,6 +4346,13 @@ end;
 
 { the editor's whole text replaced as one undo step (below) }
 
+{ File > New > Other: AId makes a project, not a file of one }
+function IsNewProjectId(const AId: string): Boolean;
+begin
+  Result := (AId = 'file.new.vclApp') or (AId = 'file.new.consoleApp') or (AId = 'file.new.library') or
+    (AId = 'file.new.activeX') or (AId = 'file.new.package') or (AId = 'file.new.testProject');
+end;
+
 { what File > New > Other says of one of its items; '' of another command }
 function NewItemAbout(const AId: string): string;
 begin
@@ -4447,41 +4458,54 @@ begin
 
   Router.Route('file.new.other', procedure
     begin
-      { what can be made now: a form needs a project's folder }
-      var Ids: TArray<string> := nil;
-      var Kinds, Templates: TNewItemList;
+      const Template = 'repository:';
+      var Projects, Files, Plugins, Templates: TNewItemList;
+      Projects.Title := SRes(@SPanelProject);
+      Projects.Icon := 'project-app';
+      Files.Title := SRes(@SInsightFile);
+      Files.Icon := 'file';
+      Plugins.Title := SRes(@SNewItemsPlugins);
+      Plugins.Icon := 'plugin';
+      Templates.Title := SRes(@SNewProjectUserTemplates);
+      Templates.Icon := 'project-form';
+      { a file and a template are put in the open project }
+      if FFolder = '' then
+      begin
+        Files.Missing := SRes(@SFileSetNoProject);
+        Templates.Missing := SRes(@SFileSetNoProject);
+      end;
       for var Id in NewItemIds do
         if FindCommand(Id).IsAvailable then
         begin
-          Ids := Ids + [Id];
           var Icon := IconOfCommand(Id);
-          Kinds.Add(PlainCaption(FindCommand(Id).Caption), if Icon <> '' then Icon else 'project-tests', NewItemAbout(Id));
+          if Icon = '' then
+            Icon := 'project-tests';
+          var Title := PlainCaption(FindCommand(Id).Caption);
+          if IsNewProjectId(Id) then
+            Projects.Add(Id, Title, Icon, NewItemAbout(Id))
+          else
+            Files.Add(Id, Title, Icon, NewItemAbout(Id));
         end;
       { the plugins' wizards (wizard.register) }
       for var Wizard in PluginWizards do
         if Assigned(FindCommand(Wizard.Command)) then
-        begin
-          Ids := Ids + [Wizard.Command];
-          Kinds.Add(Wizard.Title, 'plugin', '');
-        end;
+          Plugins.Add(Wizard.Command, Wizard.Title, 'plugin', '');
       { the object repository's items }
-      var Items: TArray<string> := nil;
       if FFolder <> '' then
-        Items := RepositoryItems;
-      for var Name in Items do
-      begin
-        var Item: TRepositoryItem;
-        ReadRepositoryItem(RepositoryItemFolder(Name), Item);
-        Templates.Add(Item.Title, 'project-form', Item.Description);
-      end;
-      var IsTemplate: Boolean;
-      var Chosen := ChooseNewItem(Kinds, Templates, IsTemplate);
-      if Chosen < 0 then
-        Exit;
-      if IsTemplate then
-        UseRepositoryItem(Items[Chosen])
-      else
-        ExecuteCommand(Ids[Chosen]);
+        for var Name in RepositoryItems do
+        begin
+          var Item: TRepositoryItem;
+          ReadRepositoryItem(RepositoryItemFolder(Name), Item);
+          Templates.Add(Template + Name, Item.Title, 'project-form', Item.Description);
+        end;
+      var Categories: TArray<TNewItemList> := [Projects, Files, Templates];
+      if Length(Plugins.Ids) > 0 then
+        Categories := Categories + [Plugins];
+      var Chosen := ChooseNewItem(Categories);
+      if Chosen.StartsWith(Template) then
+        UseRepositoryItem(Chosen.Substring(Length(Template)))
+      else if Chosen <> '' then
+        ExecuteCommand(Chosen);
     end);
 
   { the project group (Delphi's .groupproj) }
@@ -14260,7 +14284,7 @@ begin
   { the projects, then the files }
   for var Id in ['file.new.vclApp', 'file.new.consoleApp', 'file.new.library', 'file.new.activeX', 'file.new.package',
     'file.new.testProject', 'file.new.form', 'file.new.unit', 'file.new.frame', 'file.new.dataModule', 'file.new.testCase'] do
-    if Assigned(FindCommand(Id)) and Assigned(ActionFor(Id)) then
+    if Assigned(FindCommand(Id)) then
       Result := Result + [Id];
 end;
 
@@ -17292,8 +17316,9 @@ begin
   Result := if Pos('\', AName) > 0 then ExtractFileName(AName) else AName;
 end;
 
-procedure TNewItemList.Add(const ATitle, AIcon, ADetail: string);
+procedure TNewItemList.Add(const AId, ATitle, AIcon, ADetail: string);
 begin
+  Ids := Ids + [AId];
   Titles := Titles + [ATitle];
   Icons := Icons + [AIcon];
   Details := Details + [ADetail];
@@ -17467,15 +17492,26 @@ begin
 end;
 
 type
-  { File > New > Other: the kinds the IDE makes and the templates, a tab each }
+  { File > New > Other: the categories at the left, what the chosen one has beside them }
   TNewItemsDialog = class
     Dialog: Vcl.WinForms.TWinForm;
-    Tabs: TPageControl;
-    Lists: array[0..1] of TListBox;
+    Categories: TArray<TNewItemList>;
+    Sidebar, List: TListBox;
     Ok: TButton;
+    procedure CategorySelect(ASender: TObject; AIndex: Integer);
     procedure RowDblClick(ASender: TObject; AIndex: Integer);
-    procedure TabChanged(ASender: TObject; ATabIndex: Integer);
+    procedure KeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
   end;
+
+procedure TNewItemsDialog.CategorySelect(ASender: TObject; AIndex: Integer);
+begin
+  if AIndex < 0 then
+    Exit;
+  var Category := Categories[AIndex];
+  List.EmptyText := Category.Missing;
+  FillTallRows(List, Category.Titles, Category.Icons, Category.Details);
+  Ok.Enabled := Length(Category.Ids) > 0;
+end;
 
 procedure TNewItemsDialog.RowDblClick(ASender: TObject; AIndex: Integer);
 begin
@@ -17483,51 +17519,53 @@ begin
     Dialog.ModalResult := mrOk;
 end;
 
-procedure TNewItemsDialog.TabChanged(ASender: TObject; ATabIndex: Integer);
+{ Left and Right go between the two lists }
+procedure TNewItemsDialog.KeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
 begin
-  Ok.Enabled := (ATabIndex >= 0) and (Lists[ATabIndex].Items.Count > 0);
+  if (AShift <> []) or not (Sidebar.Focused or List.Focused) then
+    Exit;
+  if AKey = VK_LEFT then
+    Sidebar.SetFocus
+  else if AKey = VK_RIGHT then
+    List.SetFocus
+  else
+    Exit;
+  AKey := 0;
 end;
 
-function TIdeShell.ChooseNewItem(const AKinds, ATemplates: TNewItemList; out AIsTemplate: Boolean): Integer;
+function TIdeShell.ChooseNewItem(const ACategories: TArray<TNewItemList>): string;
+const
+  SIDE = 16;
+  SIDEBAR_WIDTH = 160;
 begin
-  Result := -1;
-  AIsTemplate := False;
+  Result := '';
   var Choice := autofree TNewItemsDialog.Create;
+  Choice.Categories := ACategories;
   Choice.Dialog := ModalDialog(PlainCaption(SRes(@SCmdFileNew)), dsLarge);
   try
     DialogButtons(Choice.Dialog);
     for var Index := 0 to Choice.Dialog.ComponentCount - 1 do
       if (Choice.Dialog.Components[Index] is TButton) and TButton(Choice.Dialog.Components[Index]).Default then
         Choice.Ok := TButton(Choice.Dialog.Components[Index]);
-    Choice.Tabs := TPageControl.Create(Choice.Dialog);
-    Choice.Tabs.Parent := Choice.Dialog;
-    Choice.Tabs.Align := alClient;
-    Choice.Tabs.AlignWithMargins := True;
-    Choice.Tabs.Margins.SetBounds(16, 8, 16, 12);
-    Choice.Tabs.Options := [];
-    Choice.Tabs.TabCloseStyle := tcsNone;
-    for var Index := 0 to 1 do
-    begin
-      var Page := Choice.Tabs.AddTab(SRes(if Index = 0 then @SNewItemsSystem else @SNewProjectUserTemplates));
-      var List := TListBox.Create(Choice.Dialog);
-      List.Parent := Page;
-      List.Align := alClient;
-      List.OnDblClickItem := Choice.RowDblClick;
-      var Shown := if Index = 0 then AKinds else ATemplates;
-      FillTallRows(List, Shown.Titles, Shown.Icons, Shown.Details);
-      Choice.Lists[Index] := List;
-    end;
-    { a template is put in the open project }
-    if FFolder = '' then
-      Choice.Lists[1].EmptyText := SRes(@SFileSetNoProject);
-    Choice.Tabs.ActiveTabIndex := 0;
-    Choice.Tabs.OnTabChange := Choice.TabChanged;
-    Choice.TabChanged(nil, 0);
-    Choice.Dialog.ActiveControl := Choice.Lists[0];
-    if Choice.Dialog.ShowModal <> mrOk then
-      Exit;
-    AIsTemplate := Choice.Tabs.ActiveTabIndex = 1;
-    Result := Choice.Lists[Choice.Tabs.ActiveTabIndex].SelectedIndex;
+    var Height := Choice.Dialog.ClientHeight - 44 - 2 * SIDE;
+    Choice.Sidebar := TListBox.Create(Choice.Dialog);
+    Choice.Sidebar.Parent := Choice.Dialog;
+    Choice.Sidebar.SetBounds(SIDE, SIDE, SIDEBAR_WIDTH, Height);
+    Choice.Sidebar.ItemHeight := MulDiv(36, Choice.Sidebar.CurrentPPI, 96);
+    for var Category in ACategories do
+      Choice.Sidebar.Items.Add(Category.Title, Category.Icon);
+    Choice.List := TListBox.Create(Choice.Dialog);
+    Choice.List.Parent := Choice.Dialog;
+    Choice.List.SetBounds(SIDE + SIDEBAR_WIDTH + 8, SIDE, Choice.Dialog.ClientWidth - 2 * SIDE - SIDEBAR_WIDTH - 8, Height);
+    Choice.List.OnDblClickItem := Choice.RowDblClick;
+    Choice.Sidebar.SelectedIndex := 0;
+    Choice.CategorySelect(nil, 0);
+    Choice.Sidebar.OnSelect := Choice.CategorySelect;
+    Choice.Dialog.KeyPreview := True;
+    Choice.Dialog.OnKeyDown := Choice.KeyDown;
+    Choice.Dialog.ActiveControl := Choice.List;
+    if (Choice.Dialog.ShowModal = mrOk) and (Choice.List.SelectedIndex >= 0) then
+      Result := ACategories[Choice.Sidebar.SelectedIndex].Ids[Choice.List.SelectedIndex];
   finally
     Choice.Dialog.Free;
   end;

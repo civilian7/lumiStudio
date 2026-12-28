@@ -355,8 +355,8 @@ resourcestring
   SNewProjectExists = '이미 있는 폴더입니다: %s';
   SProjectDocumentsNode = '문서';
   SProjectCodeNode = '코드';
-  { File > New > Other: its first tab, then what each item makes }
-  SNewItemsSystem = '시스템';
+  { File > New > Other: the plugins' category, then what each item makes }
+  SNewItemsPlugins = '플러그인';
   SNewAboutVclApp = '폼이 있는 Windows 프로그램';
   SNewAboutConsoleApp = '창 없이 콘솔에서 실행하는 프로그램';
   SNewAboutLibrary = '다른 프로그램이 불러 쓰는 DLL';
@@ -1691,7 +1691,7 @@ const
     (Res: @SNewProjectExists; Name: 'SNewProjectExists'),
     (Res: @SProjectDocumentsNode; Name: 'SProjectDocumentsNode'),
     (Res: @SProjectCodeNode; Name: 'SProjectCodeNode'),
-    (Res: @SNewItemsSystem; Name: 'SNewItemsSystem'),
+    (Res: @SNewItemsPlugins; Name: 'SNewItemsPlugins'),
     (Res: @SNewAboutVclApp; Name: 'SNewAboutVclApp'),
     (Res: @SNewAboutConsoleApp; Name: 'SNewAboutConsoleApp'),
     (Res: @SNewAboutLibrary; Name: 'SNewAboutLibrary'),

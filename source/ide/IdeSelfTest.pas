@@ -2015,43 +2015,38 @@ begin
     Blank.Caption := 'x';
     Check('designer: an empty transparent label is blank', WasBlank and not Blank.PaintsNothing, '');
 
-    { File > New > Other: every kind with its icon, what the chosen one is, OK and Cancel; nothing to search in }
-    var Kinds := 0;
-    var Pictured := 0;
+    { File > New > Other: the categories at the left; every item with its icon and what it is, OK and Cancel }
+    var Seen := '';
+    var Bare := '';
     var Buttons := 0;
-    var Searches := 0;
-    var Lists := 0;
-    var About := '';
     ShootDialog('newitems', procedure begin ExecuteCommand('file.new.other'); end,
       procedure(AForm: Vcl.Base.Forms.TForm)
       begin
+        var Lists: TArray<TListBox> := nil;
         for var Index := 0 to AForm.ComponentCount - 1 do
+          if AForm.Components[Index] is TListBox then
+            Lists := Lists + [TListBox(AForm.Components[Index])]
+          else if AForm.Components[Index] is Vcl.Buttons.TButton then
+            Inc(Buttons);
+        if Length(Lists) <> 2 then
+          Exit;
+        for var Index := 0 to Lists[0].Items.Count - 1 do
         begin
-          var Part := AForm.Components[Index];
-          if Part is TListBox then
+          { the next category by the key, as the keyboard does }
+          if Index > 0 then
           begin
-            { a tab each: the IDE's kinds, the templates }
-            var List := TListBox(Part);
-            Inc(Kinds, List.Items.Count);
-            Inc(Lists);
-            if About = '' then
-              About := List.Items[0].Description;
-            for var Row := 0 to List.Items.Count - 1 do
-              if (List.Items[Row].IconName <> '') and (List.Items[Row].Description <> '') then
-                Inc(Pictured);
-          end
-          else if Part is Vcl.Buttons.TButton then
-            Inc(Buttons)
-          else if Part is TEdit then
-            Inc(Searches);
+            var Key: Word := VK_DOWN;
+            TListBoxAccess(Lists[0]).KeyDown(Key, []);
+          end;
+          Seen := Seen + Lists[0].Items[Index].Caption + ' ' + IntToStr(Lists[1].Items.Count) + ', ';
+          for var Row := 0 to Lists[1].Items.Count - 1 do
+            if (Lists[1].Items[Row].IconName = '') or (Lists[1].Items[Row].Description = '') then
+              Bare := Bare + ' ' + Lists[1].Items[Row].Caption;
+          AForm.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'newitems-' + IntToStr(Index) + '.bmp');
         end;
-        for var Index := 0 to AForm.ComponentCount - 1 do
-          if AForm.Components[Index] is TPageControl then
-            TPageControl(AForm.Components[Index]).ActiveTabIndex := 1;
-        AForm.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'newitems-templates.bmp');
       end);
-    Check('new items: icons, a description, OK and Cancel', (Kinds > 9) and (Pictured = Kinds) and (Buttons = 2) and
-      (Searches = 0) and (Lists = 2) and (About = SRes(@SNewAboutVclApp)), Format('%d %d %d %d %s', [Kinds, Pictured, Buttons, Searches, About]));
+    Check('new items: categories, icons and descriptions, OK and Cancel', (Seen = Format('%s 6, %s 5, %s 4, ',
+      [SRes(@SPanelProject), SRes(@SInsightFile), SRes(@SNewProjectUserTemplates)])) and (Bare = '') and (Buttons = 2), Seen + Bare);
   finally
     Shell.CloseProject;
     if FolderBefore <> '' then
