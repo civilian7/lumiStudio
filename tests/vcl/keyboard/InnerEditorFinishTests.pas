@@ -18,6 +18,8 @@ uses
   Vcl.Controls,
   Vcl.Buttons,
   Vcl.Edit,
+  Vcl.Graphics,
+  Vcl.Grid,
   Vcl.Inspector,
   Vcl.Inspector.Types,
   Vcl.Kanban,
@@ -40,6 +42,8 @@ type
     { its OnClick runs, as from a mouse: the focus stays where it is }
     procedure PressTool;
     procedure EditProperty(const AName, AText: string);
+    { the form is painted now, not when its window comes to it }
+    procedure Paint;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -52,6 +56,9 @@ type
     procedure Tree_TypedIsTaken;
     procedure List_TypedIsTaken;
     procedure Kanban_TypedIsTaken;
+    { the first paint makes the control's window and sizes it: what is typed by then goes on being typed }
+    procedure Grid_OpenedBeforeTheFirstPaint;
+    procedure List_OpenedBeforeTheFirstPaint;
   end;
 
 implementation
@@ -79,6 +86,69 @@ begin
   Form.Show;
   SetActiveWindow(Form.Handle);
   Pump;
+end;
+
+procedure TInnerEditorFinishTests.Paint;
+begin
+  var Picture := TBitmap.Create;
+  try
+    Picture.SetSize(Form.Width, Form.Height);
+    Form.PaintTo(Picture.Canvas, 0, 0);
+  finally
+    Picture.Free;
+  end;
+end;
+
+procedure TInnerEditorFinishTests.Grid_OpenedBeforeTheFirstPaint;
+begin
+  Start;
+  var Grid := TGrid.Create(Form);
+  Grid.Parent := Form;
+  Grid.SetBounds(10, 10, 300, 180);
+  Grid.Columns.Add;
+  Grid.Options := Grid.Options - [goReadOnly];
+  Grid.RowCount := 2;
+  Grid.Cells[0, 0] := 'old';
+  Grid.SetFocus;
+  Grid.EditorMode := True;
+  Chk.IsTrue(Grid.EditorMode, 'opened');
+  { before a character comes: one that comes to a grid whose editor was closed opens it again }
+  Paint;
+  Chk.IsTrue(Grid.EditorMode, 'still being edited');
+  TCustomEdit(Form.ActiveControl).SelectAll;
+  Say('new');
+  Chk.AreEqual('old', Grid.Cells[0, 0], 'only typed');
+  Press(VK_RETURN);
+  Chk.AreEqual('new', Grid.Cells[0, 0]);
+  { a grid that does change its size takes what was typed }
+  Grid.Row := 0;
+  Grid.EditorMode := True;
+  TCustomEdit(Form.ActiveControl).SelectAll;
+  Say('newer');
+  Grid.Width := 250;
+  Chk.IsFalse(Grid.EditorMode);
+  Chk.AreEqual('newer', Grid.Cells[0, 0]);
+end;
+
+procedure TInnerEditorFinishTests.List_OpenedBeforeTheFirstPaint;
+begin
+  Start;
+  var List := TListView.Create(Form);
+  List.Parent := Form;
+  List.SetBounds(10, 10, 300, 180);
+  List.Columns.Add.Width := 200;
+  List.AllowItemEdit := True;
+  List.Items.Add.Caption := 'old';
+  List.SetFocus;
+  List.BeginItemEdit(0);
+  Chk.IsTrue(List.IsEditing, 'opened');
+  PostMessage(Form.Handle, WM_CHAR, Ord('n'), 1);
+  Pump;
+  Paint;
+  Chk.IsTrue(List.IsEditing, 'still being edited');
+  Say('ew');
+  Press(VK_RETURN);
+  Chk.AreEqual('new', List.Items[0].Caption);
 end;
 
 procedure TInnerEditorFinishTests.PressTool;

@@ -24941,6 +24941,11 @@ begin
   if (FRow < 0) or (FRow >= GetRowCount) then
     Exit;
 
+  { 주의: 처음 그려지기 전에 편집을 열면(만들자마자, OnShow 에서) 첫 그리기가 부르는 Resize 가 편집을 끝낸다 —
+    치던 값이 그대로 들어가고 나머지 글자는 다음 편집으로 간다. 그 Resize 를 편집을 열기 전에 마친다. }
+  if Assigned(Parent) then
+    EnsureWindowCreated;
+
   { 주의: 새 항목 행에서 편집을 시작하면 그 자리에 실제 행을 만든다 — 빈 줄은 자동으로 한 칸
     아래로 내려간다(GetRowCount 가 +1 이므로 FRow 는 그대로 새 데이터 행을 가리킨다).
     AddRow 가 실패하면(가상 모드 등) 편집을 열지 않는다. }

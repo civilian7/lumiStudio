@@ -3412,6 +3412,9 @@ begin
   EndItemEdit(True);
   if not FAllowItemEdit or (AIndex < 0) or (AIndex >= FItems.Count) then
     Exit;
+  { 첫 그리기가 부르는 Resize 가 방금 연 편집을 끝내지 않게 }
+  if Assigned(Parent) then
+    EnsureWindowCreated;
 
   var LItem := FItems[AIndex];
   var LAllowed := True;
