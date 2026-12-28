@@ -4,7 +4,7 @@
     "en": "Shell Application"
   },
   "description": {
-    "ko": "메뉴 막대, 도구 모음, 탐색 판, 화면 탭, 상태 표시줄을 갖춘 앱. 화면은 프레임으로 만들어 코드로 등록한다",
+    "ko": "메뉴 막대, 툴바, 탐색 판, 화면 탭, 상태 표시줄을 갖춘 앱. 화면은 프레임으로 만들어 코드로 등록한다",
     "en": "An application with a menu bar, tool bar, navigation panel, screen tabs and status bar; its screens are frames registered by code"
   },
   "icon": "project-app",

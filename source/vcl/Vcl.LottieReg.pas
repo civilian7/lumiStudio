@@ -22,7 +22,7 @@ uses
 
 resourcestring
   SLottieViewerDescription = '로티 애니메이션을 재생합니다.';
-  SLottieButtonDescription = '로티 애니메이션이 든 단추입니다.';
+  SLottieButtonDescription = '로티 애니메이션이 든 버튼입니다.';
 
 var
   Descriptions: array[0..1] of TResStringItem;

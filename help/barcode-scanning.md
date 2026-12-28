@@ -1,6 +1,6 @@
 # 바코드 스캐너
 
-`TBarcodeScanner`를 폼에 놓으면 포커스가 어디 있든 찍은 값이 `OnScan`으로 옵니다. 찍은 글자는 입력 칸에 들어가지 않고 스캐너가 끝에 보내는 Enter가 기본 단추를 누르지도 않습니다. 팔레트의 **Additional**에 있습니다.
+`TBarcodeScanner`를 폼에 놓으면 포커스가 어디 있든 찍은 값이 `OnScan`으로 옵니다. 찍은 글자는 입력 칸에 들어가지 않고 스캐너가 끝에 보내는 Enter가 기본 버튼을 누르지도 않습니다. 팔레트의 **Additional**에 있습니다.
 
 ```pascal
 procedure TForm1.BarcodeScanner1Scan(ASender: TObject; const AScan: TBarcodeScan;

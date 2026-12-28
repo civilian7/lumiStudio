@@ -177,7 +177,7 @@ for var Device in TSysInfo.UsbDevices do
   Memo1.Lines.Add(StringOfChar(' ', Device.Level * 2) + Device.Name);
 ```
 
-- `TWifi`(`System.Wifi`)는 어댑터, 지금의 연결, 보이는 네트워크를 읽습니다. Windows 11 24H2부터 `Connection`과 `Networks`에는 위치 권한이 있어야 하고 처음 부를 때 Windows가 사용자에게 물을 수 있으니, 사용자가 단추를 눌렀을 때처럼 까닭을 알 수 있는 때 부르십시오. 저장된 암호는 읽지 않습니다.
+- `TWifi`(`System.Wifi`)는 어댑터, 지금의 연결, 보이는 네트워크를 읽습니다. Windows 11 24H2부터 `Connection`과 `Networks`에는 위치 권한이 있어야 하고 처음 부를 때 Windows가 사용자에게 물을 수 있으니, 사용자가 버튼을 눌렀을 때처럼 까닭을 알 수 있는 때 부르십시오. 저장된 암호는 읽지 않습니다.
 - `TShares`(`System.Shares`)의 `List`는 누구나 됩니다. 폴더의 경로와 접속 수는 Windows에 따라 관리자에게만 나올 수 있으니 `DetailsKnown`을 보십시오. 접속한 사용자(`Sessions`)와 열린 파일(`OpenFiles`)은 관리자로 실행해야 하고, 아니면 예외가 납니다.
 - `TBluetooth`(`System.Bluetooth`)는 라디오와 짝지은 장치를 읽습니다. 저전력(LE)만 쓰는 장치는 나오지 않습니다.
 - `TSysInfo.UsbDevices`는 허브와 장치를 꽂힌 차례대로, `TSysInfo.AudioDevices`는 스피커와 마이크를 꺼 둔 것까지 돌려줍니다.

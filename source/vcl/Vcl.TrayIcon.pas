@@ -220,6 +220,7 @@ type
     FStarted: Boolean;
     FTaskbarCreated: UINT;
     FAnimateMs: Integer;
+    FAnimating: Boolean;
     FAnimateInterval: Cardinal;
     FBusyFrame: Integer;
     FBusyFrames: TTrayFrames;
@@ -1368,7 +1369,8 @@ end;
   주의: <b>실패해도 그만이다</b> — 창은 부르는 쪽이 어차피 감춘다. }
 procedure TTrayIcon.AnimateToTray(AWnd: HWND; AReverse: Boolean);
 begin
-  if FAnimateMs <= 0 then
+  { the animation hides the window itself, which tells the hook again (WM_SHOWWINDOW) }
+  if (FAnimateMs <= 0) or FAnimating then
   begin
     Exit;
   end;
@@ -1437,7 +1439,12 @@ begin
     LFlags := LFlags or AW_HIDE;
   end;
 
-  AnimateWindow(AWnd, FAnimateMs, LFlags);
+  FAnimating := True;
+  try
+    AnimateWindow(AWnd, FAnimateMs, LFlags);
+  finally
+    FAnimating := False;
+  end;
 end;
 
 procedure TTrayIcon.HideApp(AAnimate: Boolean);

@@ -71,12 +71,12 @@ type
   end;
 
 resourcestring
-  SBarCustomizeTitle = '도구 모음 사용자 지정';
+  SBarCustomizeTitle = '툴바 사용자 지정';
   SBarCustomizeResetToDefaultCaption = '기본값으로';
-  SBarCustomizeLeftCapCaption = '도구 모음';
-  SBarCustomizeUpButtonHint = '고른 단추를 한 칸 앞으로 옮깁니다.';
-  SBarCustomizeDownButtonHint = '고른 단추를 한 칸 뒤로 옮깁니다.';
-  SBarCustomizeRightCapCaption = '단추';
+  SBarCustomizeLeftCapCaption = '툴바';
+  SBarCustomizeUpButtonHint = '고른 버튼을 한 칸 앞으로 옮깁니다.';
+  SBarCustomizeDownButtonHint = '고른 버튼을 한 칸 뒤로 옮깁니다.';
+  SBarCustomizeRightCapCaption = '버튼';
 
 implementation
 

@@ -25,7 +25,7 @@ uses
 resourcestring
   SDockHostDescription = '도킹 패널이 붙는 자리입니다.';
   SDockPanelDescription = '붙였다 뗐다 할 수 있는 도킹 패널입니다.';
-  SBarContainerDescription = '여러 도구 모음을 행으로 배치하고 넘치면 다음 행으로 넘깁니다.';
+  SBarContainerDescription = '여러 툴바를 행으로 배치하고 넘치면 다음 행으로 넘깁니다.';
 
 var
   Descriptions: array[0..2] of TResStringItem;

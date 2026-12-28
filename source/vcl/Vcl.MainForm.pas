@@ -335,7 +335,7 @@ type
 
 resourcestring
   SMainFormSettingsButtonHint = '테마 · 언어 · 환경설정';
-  SMainFormHelpButton = '도움말 단추';
+  SMainFormHelpButton = '도움말 버튼';
   SMainFormHelpButtonDesc = '누른 뒤 화면의 칸을 가리키면 그 칸의 설명을 보여 줍니다.';
 
 implementation

@@ -86,6 +86,8 @@ type
     {$I Vcl.VclSurface.inc}
     {$UNDEF CONTROL_SURFACE_DECL}
   private
+    { WindowProc set to another's method (a hook); nil: the form's own }
+    FWindowProc: Vcl.WinControls.TWndMethod;
     { a message-only window for a form shown inside another (no Handle): SetTimer, PostMessage }
     FMessageWindow: HWND;
     { destroyed, and that window with it: no other is made }
@@ -141,6 +143,13 @@ type
     { where DefaultMonitor says to open; 0: as it comes }
     function MonitorToOpenOn: HMONITOR;
     procedure MoveToMonitor(AMonitor: HMONITOR);
+    function GetWindowProc: Vcl.WinControls.TWndMethod;
+    procedure SetWindowProc(AValue: Vcl.WinControls.TWndMethod);
+    { what WindowProc is before anyone sets it: the message handled, by Windows too when nothing else does }
+    procedure OwnWindowProc(var Message: TMessage);
+    { the form's part of a window message }
+    function HandleWindowMessage(AMsg: Cardinal; AWParam: Win32.Foundation.WPARAM; ALParam: Win32.Foundation.LPARAM;
+      out AHandled: Boolean): Win32.Foundation.LRESULT;
   protected
     { CM_TEXTCHANGED, as the VCL sends it }
     procedure CaptionChanged; override;
@@ -216,6 +225,9 @@ type
       make 0 (#0) not coming to it. Tab, and Enter and Esc a default or cancel button or KeyEntry takes, are no keys of
       either. A form inside another sees them after the outer one; an MDI child and a dialog are forms of their own.
       With no control focused the form gets the keys whatever this says }
+    { the entry of the window's messages, as Delphi's: a hook set here sees each before the form, and calls the one it
+      replaced for those it does not keep }
+    property WindowProc: Vcl.WinControls.TWndMethod read GetWindowProc write SetWindowProc;
     property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
     { a shown window's own state, changed by its user too; before it is shown, how it will be }
     property WindowState: TWindowState read GetWindowState write SetWindowState default wsNormal;
@@ -1401,17 +1413,61 @@ begin
   Free;
 end;
 
-{ every window message goes through VCL's WndProc (SC's handlers, by
-  Dispatch); what reaches DefaultHandler goes on to the platform's form }
+function FormWindowProc(AControl: Vcl.Base.Controls.TControl): Vcl.WinControls.TWndMethod;
+begin
+  Result := if AControl is TCustomWinForm then TCustomWinForm(AControl).WindowProc else nil;
+end;
+
+procedure SetFormWindowProc(AControl: Vcl.Base.Controls.TControl; AValue: Vcl.WinControls.TWndMethod);
+begin
+  if AControl is TCustomWinForm then
+    TCustomWinForm(AControl).WindowProc := AValue;
+end;
+
+function TCustomWinForm.GetWindowProc: Vcl.WinControls.TWndMethod;
+begin
+  Result := if Assigned(FWindowProc) then FWindowProc else OwnWindowProc;
+end;
+
+procedure TCustomWinForm.SetWindowProc(AValue: Vcl.WinControls.TWndMethod);
+begin
+  FWindowProc := AValue;
+end;
+
+procedure TCustomWinForm.OwnWindowProc(var Message: TMessage);
+begin
+  var Handled := False;
+  Message.Result := HandleWindowMessage(Message.Msg, Message.WParam, Message.LParam, Handled);
+  if not Handled and (Handle <> 0) then
+    Message.Result := DefWindowProcW(Handle, Message.Msg, Message.WParam, Message.LParam);
+end;
+
 function TCustomWinForm.WndProc(AMsg: Cardinal; AWParam: Win32.Foundation.WPARAM; ALParam: Win32.Foundation.LPARAM;
   out AHandled: Boolean): Win32.Foundation.LRESULT;
-var
-  Message: TMessage;
 begin
   { while CreateWindowEx runs the form has no Handle yet: the platform's form
     (and DefWindowProc with the real window) takes those messages }
   if Handle = 0 then
     Exit(inherited WndProc(AMsg, AWParam, ALParam, AHandled));
+  if not Assigned(FWindowProc) then
+    Exit(HandleWindowMessage(AMsg, AWParam, ALParam, AHandled));
+  { a hook sees every message before the form does, and passes on what it does not keep }
+  var Message := Default(TMessage);
+  Message.Msg := AMsg;
+  Message.WParam := AWParam;
+  Message.LParam := ALParam;
+  FWindowProc(Message);
+  AHandled := True;
+  Result := Message.Result;
+end;
+
+{ every window message goes through VCL's WndProc (SC's handlers, by
+  Dispatch); what reaches DefaultHandler goes on to the platform's form }
+function TCustomWinForm.HandleWindowMessage(AMsg: Cardinal; AWParam: Win32.Foundation.WPARAM; ALParam: Win32.Foundation.LPARAM;
+  out AHandled: Boolean): Win32.Foundation.LRESULT;
+var
+  Message: TMessage;
+begin
   case AMsg of
     WM_SYSCHAR:
       { OnKeyDown took Alt and its key: no accelerator then, and no beep }
@@ -2686,6 +2742,8 @@ initialization
   SurfaceKeyPressHook := FormKeyPress;
   FormSurfaceValueHook := FormSurfaceValue;
   FormPaddingHook := FormPadding;
+  FormWindowProcGetter := FormWindowProc;
+  FormWindowProcSetter := SetFormWindowProc;
   FormHelpKeywordHook := FormHelpKeyword;
   ActionIdleHook := UpdateActionsOnIdle;
 

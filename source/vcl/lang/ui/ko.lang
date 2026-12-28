@@ -167,7 +167,7 @@ grid.group.dropzone=그룹화할 열 머리글을 여기로 끌어 놓으세요
 listbox.selectall=전체
 scheduler.allday=하루 종일
 signaturepad.empty=서명 없음
-signaturepad.expandtosign=확대 단추를 눌러 서명하세요
+signaturepad.expandtosign=확대 버튼을 눌러 서명하세요
 signaturepad.filled=서명 있음 (획 %d)
 listbox.footer.selected=선택 %d / %d
 listbox.footer.count=항목 %d개
@@ -200,7 +200,7 @@ taskdialog.timeout=%d초 후 닫힘
 # 같다(한국어 화면 불변) — langsync.py --check-code 로 검사한다.
 # ----------------------------------------------------------------------
 
-# 대화상자 공통 단추(Vcl.SettingsForm)
+# 대화상자 공통 버튼(Vcl.SettingsForm)
 btn.ok=확인(&O)
 btn.cancel=취소(&C)
 btn.close=닫기(&C)
@@ -218,7 +218,7 @@ calc.overflow=수가 너무 큽니다
 # 달력(Vcl.MonthCalendar)
 calendar.today=오늘
 
-# 캡션바 단추(Vcl.CaptionButton)
+# 캡션바 버튼(Vcl.CaptionButton)
 caption.close=닫기
 caption.maximize=최대화
 caption.menu=메뉴

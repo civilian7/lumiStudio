@@ -63,15 +63,15 @@ resourcestring
   SVerbNextPage = '다음 페이지';
   SVerbPreviousPage = '이전 페이지';
   SVerbDeletePage = '페이지 삭제';
-  SVerbNewButton = '새 단추';
+  SVerbNewButton = '새 버튼';
   SVerbNewSeparator = '새 구분선';
-  SVerbNewCheck = '새 체크 단추';
-  SVerbNewDropDown = '새 드롭다운 단추';
+  SVerbNewCheck = '새 체크 버튼';
+  SVerbNewDropDown = '새 드롭다운 버튼';
   SVerbNewGap = '새 간격';
   SVerbNewEdit = '새 입력 칸';
   SVerbNewCombo = '새 콤보 상자';
   SVerbNewLabel = '새 레이블';
-  SVerbConvertItems = '항목을 단추 컨트롤로 바꾸기';
+  SVerbConvertItems = '항목을 버튼 컨트롤로 바꾸기';
   SVerbKoreanHolidays = '한국 공휴일 표시';
 
 var

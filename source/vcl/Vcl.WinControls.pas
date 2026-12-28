@@ -453,7 +453,7 @@ type
     function GetTopParentHandle: HWND;
     { VCL: the character message to the control's OnKeyPress (a form's too) }
     function DoKeyPress(var Message: TWMKey): Boolean;
-    { an SC control's message entry (nil on the platform's controls) }
+    { a control's or a form's message entry (nil on the platform's own controls) }
     function GetWindowProc: TWndMethod;
     procedure SetWindowProc(AValue: TWndMethod);
     property WindowProc: TWndMethod read GetWindowProc write SetWindowProc;
@@ -991,6 +991,15 @@ const
 var
   { the ground of a form's Canvas (Vcl.WinForms) }
   FormCanvasGround: function(AForm: Vcl.Base.Controls.TControl): TControlGround = nil;
+
+type
+  TFormWindowProcGetter = function(AControl: Vcl.Base.Controls.TControl): TWndMethod;
+  TFormWindowProcSetter = procedure(AControl: Vcl.Base.Controls.TControl; AValue: TWndMethod);
+
+var
+  { a form's WindowProc through a TControl (Vcl.WinForms: a form is no TWinControl here) }
+  FormWindowProcGetter: TFormWindowProcGetter;
+  FormWindowProcSetter: TFormWindowProcSetter;
 
 implementation
 
@@ -1735,13 +1744,20 @@ end;
 
 function TControlHelper.GetWindowProc: TWndMethod;
 begin
-  Result := if Self is TCustomWinControl then TCustomWinControl(Self).WindowProc else nil;
+  if Self is TCustomWinControl then
+    Result := TCustomWinControl(Self).WindowProc
+  else if Assigned(FormWindowProcGetter) then
+    Result := FormWindowProcGetter(Self)
+  else
+    Result := nil;
 end;
 
 procedure TControlHelper.SetWindowProc(AValue: TWndMethod);
 begin
   if Self is TCustomWinControl then
-    TCustomWinControl(Self).WindowProc := AValue;
+    TCustomWinControl(Self).WindowProc := AValue
+  else if Assigned(FormWindowProcSetter) then
+    FormWindowProcSetter(Self, AValue);
 end;
 
 function TControlHelper.GetOnClick: TNotifyEvent;

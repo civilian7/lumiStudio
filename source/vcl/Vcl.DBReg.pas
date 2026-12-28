@@ -33,7 +33,7 @@ uses
 resourcestring
   SMemTableDescription = '메모리 안의 표입니다. 필드 정의와 행을 폼 파일에 글자로 담습니다.';
   SDBGridDescription = '데이터셋의 행을 표로 보여 주고 편집합니다.';
-  SDBNavigatorDescription = '데이터셋을 옮겨 다니고 편집하는 단추 줄입니다.';
+  SDBNavigatorDescription = '데이터셋을 옮겨 다니고 편집하는 버튼 줄입니다.';
   SDBTextDescription = '필드 값을 글자로 보여 줍니다.';
   SDBEditDescription = '필드에 연결한 한 줄 입력 칸입니다.';
   SDBMemoDescription = '필드에 연결한 여러 줄 입력 칸입니다.';
@@ -41,10 +41,10 @@ resourcestring
   SDBListBoxDescription = '목록에서 필드 값을 고릅니다.';
   SDBComboBoxDescription = '드롭다운 목록에서 필드 값을 고릅니다.';
   SDBCheckBoxDescription = '필드 값을 켬과 끔으로 보여 주고 바꿉니다.';
-  SDBRadioGroupDescription = '라디오 단추로 필드 값을 고릅니다.';
+  SDBRadioGroupDescription = '라디오 버튼으로 필드 값을 고릅니다.';
   SDBLookupComboDescription = '다른 데이터셋에서 찾아 필드 값을 고르는 드롭다운 상자입니다.';
   SDBMaskEditDescription = '필드에 연결한, 입력 형식(마스크)을 따르는 입력 칸입니다.';
-  SDBButtonEditDescription = '필드에 연결한, 단추 달린 입력 칸입니다.';
+  SDBButtonEditDescription = '필드에 연결한, 버튼 달린 입력 칸입니다.';
   SDBComboEditDescription = '필드에 연결한, 드롭다운 목록이 달린 입력 칸입니다.';
   SDBSpinEditDescription = '필드에 연결한 숫자 입력 칸입니다.';
   SDBNumberEditDescription = '필드에 연결한 숫자 입력 칸입니다.';
@@ -53,7 +53,7 @@ resourcestring
   SDBSwitchDescription = '필드 값을 스위치로 켜고 끕니다.';
   SDBSliderDescription = '필드 값을 슬라이더로 고릅니다.';
   SDBRatingDescription = '필드 값을 별점으로 보여 주고 고릅니다.';
-  SDBColorButtonDescription = '필드에 연결한 색 고르기 단추입니다.';
+  SDBColorButtonDescription = '필드에 연결한 색 고르기 버튼입니다.';
   SDBVerticalGridDescription = '현재 레코드를 필드마다 한 행으로 보여 주고 편집합니다.';
 
 var

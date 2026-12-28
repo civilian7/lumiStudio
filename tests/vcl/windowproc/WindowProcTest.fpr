@@ -1,0 +1,15 @@
+program WindowProcTest;
+
+{ A form's WindowProc and what hooks it: the tray icon's CloseToTray and MinimizeToTray. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  WindowProcTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

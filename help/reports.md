@@ -49,7 +49,7 @@ ReportViewer1.LoadReport;
 ReportViewer1.Find('합계');
 ```
 
-도구 모음에서 인쇄, 파일로 내보내기, 쪽 이동, 배율, 찾기를 합니다. 도구 모음을 직접 만들려면 `ShowToolBar`를 끄고 `PageNumber`, `Zoom`, `ZoomMode`, `Find`, `Print`, `ExportPdf`, `ExportExcel`을 씁니다. 따로 만든 쪽은 `LoadPages`로 넘기며, 넘긴 쪽은 뷰어가 해제합니다.
+툴바에서 인쇄, 파일로 내보내기, 쪽 이동, 배율, 찾기를 합니다. 툴바를 직접 만들려면 `ShowToolBar`를 끄고 `PageNumber`, `Zoom`, `ZoomMode`, `Find`, `Print`, `ExportPdf`, `ExportExcel`을 씁니다. 따로 만든 쪽은 `LoadPages`로 넘기며, 넘긴 쪽은 뷰어가 해제합니다.
 
 | 동작 | 방법 |
 |---|---|
@@ -57,12 +57,12 @@ ReportViewer1.Find('합계');
 | 처음, 끝 | Home, End |
 | 확대, 축소 | Ctrl+휠, Ctrl++, Ctrl+- |
 | 다음, 이전 찾기 | 찾기 칸에서 Enter, Shift+Enter |
-| 글 고르기 | Shift를 누르고 끌기. 도구 모음의 글 선택을 켜면 그냥 끌기 |
+| 글 고르기 | Shift를 누르고 끌기. 툴바의 글 선택을 켜면 그냥 끌기 |
 | 쪽의 글 모두 고르기, 복사, 풀기 | Ctrl+A, Ctrl+C, Esc |
 
 고른 글은 줄마다 한 줄로, 나란히 놓인 글은 탭으로 나누어 복사하므로 Excel에 붙이면 칸에 맞게 들어갑니다. 코드에서는 `SelectText`, `View.SelectedText`, `View.CopySelection`을 씁니다. 한 번에 한 쪽 안에서만 고릅니다.
 
-`SidePane`을 `spOutline`이나 `spThumbnails`로 정하면 왼쪽에 목차나 축소판이 나옵니다. 도구 모음에서도 켜고 끕니다. 누르면 그 자리로 갑니다. 목차는 그룹 머리글에서 만들고, PDF로 저장하면 책갈피가 됩니다. 목차의 글을 바꾸거나 다른 밴드도 넣으려면 밴드의 `outline`에 `[dept] ([COUNT()]건)`처럼 적습니다.
+`SidePane`을 `spOutline`이나 `spThumbnails`로 정하면 왼쪽에 목차나 축소판이 나옵니다. 툴바에서도 켜고 끕니다. 누르면 그 자리로 갑니다. 목차는 그룹 머리글에서 만들고, PDF로 저장하면 책갈피가 됩니다. 목차의 글을 바꾸거나 다른 밴드도 넣으려면 밴드의 `outline`에 `[dept] ([COUNT()]건)`처럼 적습니다.
 
 ### 누르면 상세 화면 열기
 
@@ -552,7 +552,7 @@ if Report1.AskParameters then
 | `onShow` | `dialog` | 대화상자가 뜨기 전 |
 | `onAccept` | `dialog` | 확인을 눌러 답을 읽은 뒤 |
 | `onChange` | 입력 컨트롤 | 답이 바뀌었을 때 |
-| `onClick` | `button` | 단추를 눌렀을 때 |
+| `onClick` | `button` | 버튼을 눌렀을 때 |
 
 함수는 객체 하나를 받습니다. 그 대화상자가 묻는 매개변수가 속성으로 들어 있고 `sender`는 컨트롤(또는 대화상자)의 이름입니다. 속성에 값을 넣으면 그 컨트롤에 나타납니다. `onAccept`와 `onClick`이 `false`나 글을 돌려주면 대화상자가 닫히지 않으며, 글은 메시지로 보입니다.
 
@@ -569,12 +569,12 @@ function periodAccept(dialog) {
 | `date` | 날짜 |
 | `check` | 체크 상자 |
 | `choice` | 목록에서 고르기. 목록은 매개변수의 `choices`나 `table`에서 옵니다 |
-| `radio` | 라디오 단추 묶음. `choice`와 같은 목록을 한꺼번에 보여 주고 `caption`이 테두리의 제목입니다 |
+| `radio` | 라디오 버튼 묶음. `choice`와 같은 목록을 한꺼번에 보여 주고 `caption`이 테두리의 제목입니다 |
 | `list` | 목록 상자. `choice`와 같은 목록을 펼쳐 놓습니다 |
 | `group` | 다른 컨트롤을 둘러싸는 테두리 |
-| `button` | 대화상자를 끝내는 단추. `role`이 `ok`면 답을 읽고 진행하고 `cancel`이면 그만둡니다. `caption`을 비우면 확인, 취소로 나옵니다 |
+| `button` | 대화상자를 끝내는 버튼. `role`이 `ok`면 답을 읽고 진행하고 `cancel`이면 그만둡니다. `caption`을 비우면 확인, 취소로 나옵니다 |
 
-자리와 크기는 96 DPI 기준 픽셀이고 화면 배율에 맞춰 커집니다. `button`이 하나도 없으면 확인과 취소 단추가 대화상자 아래에 저절로 붙습니다. 하나라도 있으면 붙지 않으므로 `height`에 단추 자리까지 넣습니다.
+자리와 크기는 96 DPI 기준 픽셀이고 화면 배율에 맞춰 커집니다. `button`이 하나도 없으면 확인과 취소 버튼이 대화상자 아래에 저절로 붙습니다. 하나라도 있으면 붙지 않으므로 `height`에 버튼 자리까지 넣습니다.
 
 ## 데이터 모듈
 
@@ -686,7 +686,7 @@ Protection.AllowCopy := False;
 Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 ```
 
-인쇄와 복사 제한은 PDF 뷰어가 지키는 약속입니다. 내용을 감추려면 여는 암호를 거십시오. 도구 모음과 미리보기에서 PDF로 내보내면 파일 이름을 정한 뒤에 암호, 허용할 일, PDF/A, 첨부 파일을 묻는 대화상자가 나옵니다.
+인쇄와 복사 제한은 PDF 뷰어가 지키는 약속입니다. 내용을 감추려면 여는 암호를 거십시오. 툴바와 미리보기에서 PDF로 내보내면 파일 이름을 정한 뒤에 암호, 허용할 일, PDF/A, 첨부 파일을 묻는 대화상자가 나옵니다.
 
 ## PDF/A와 첨부 파일
 

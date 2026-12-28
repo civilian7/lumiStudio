@@ -30,9 +30,9 @@ uses
 resourcestring
   SNavViewDescription = '섹션 접기, 배지, 검색을 갖춘 옆 탐색 메뉴입니다.';
   SWorkbenchDescription = '왼쪽, 오른쪽, 아래 도킹 자리와 가운데 문서 영역을 갖춘 앱 셸입니다.';
-  SCommandListDescription = '메뉴, 도구 모음, 단축키가 함께 쓰는 명령 목록입니다. 누르면 할 일을 명령마다 한 번만 정합니다.';
+  SCommandListDescription = '메뉴, 툴바, 단축키가 함께 쓰는 명령 목록입니다. 누르면 할 일을 명령마다 한 번만 정합니다.';
   SRibbonDescription = '오피스식 리본입니다. 탭, 그룹, 아이템으로 명령을 늘어놓고, 폭이 줄면 그룹이 차례로 줄어듭니다.';
-  SBackstageDescription = '리본의 파일 단추가 여는, 창 전체를 덮는 화면입니다.';
+  SBackstageDescription = '리본의 파일 버튼이 여는, 창 전체를 덮는 화면입니다.';
 
 var
   Descriptions: array[0..4] of TResStringItem;
