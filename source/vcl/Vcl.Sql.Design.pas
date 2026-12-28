@@ -92,6 +92,7 @@ uses
   System.UITypes,
   Data.DB, Data.Sql.MyBatis, Data.Sql.MapperGen, Data.Sql.Provider, Data.Sql.Manager, Data.Sql.QueryResult, Data.Sql.ModifySql,
   Data.Sql.ActualNames, Data.Sql.SQLite.Api, Data.Sql.SQLite.Database, Data.Sql.SQLite.Connection, Data.Sql.SQLite.Provider,
+  Data.Sql.Odbc.Drivers,
   Vcl.Db.Design, Vcl.Controls, Vcl.Forms, Vcl.Bar, Vcl.Buttons, Vcl.Edit, Vcl.Grid, Vcl.Labels, Vcl.PageControl,
   Vcl.Panel, Vcl.Memo, Vcl.TextEditor.CodeEditor, Vcl.Splitter, Vcl.ComboBox, Vcl.CheckControls, Vcl.ValEdit, Vcl.Base.Dialogs,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.TextEditor.SQL.SQLite, Vcl.TextEditor.SQL.PostgreSQL,
@@ -910,7 +911,11 @@ type
     FDriverPorts: array[TDatabaseDriver] of string;
     FEditedDriver: TDatabaseDriver;
     FUsePooling, FValidate, FDisconnect: TCheckBox;
+    FPages: TPageControl;
+    FOptionsPage: TPageTabSheet;
     FStatus: TLabel;
+    { a failure in full: it may be longer than the line of FStatus, and it can be copied }
+    FFailure: TMemo;
     FBrowse: TButton;
     FChanged: Boolean;
     procedure AddLabel(APage: TPageTabSheet; const AText: string; ALeft, ATop, AWidth: Integer);
@@ -920,8 +925,16 @@ type
     procedure BrowseClick(Sender: TObject);
     procedure DriverChanged(Sender: TObject);
     procedure LoadOptions;
+    procedure RefreshDefaults;
+    procedure OptionChanged(ASender: TObject; AIndex: Integer; const AKey, AValue: string);
+    function DefaultOption(const AName: string): string;
+    function WrittenOption(const AName: string): string;
+    function OptionWritten(AIndex: Integer): Boolean;
     function OptionIndex(const AName: string): Integer;
     function OptionLines: TArray<string>;
+    procedure ShowStatus(const AText: string);
+    procedure ShowFailure(const AText: string);
+    procedure ShowOptionToChange(const AText: string);
     procedure TestClick(Sender: TObject);
     procedure ApplyClick(Sender: TObject);
     function ReadDraft: TDatabase;
@@ -933,6 +946,16 @@ const
   DatabaseFieldNames: array[TDatabaseField] of string = ('URI', 'Server', 'Port', 'DatabaseName',
     'UserName', 'Password', 'MinPoolSize', 'MaxPoolSize', 'IdleTimeoutMs', 'AcquireTimeoutMs');
   DatabaseDefaultPorts: array[TDatabaseDriver] of Integer = (0, 5432, 3306, 1521, 1433, 0);
+  { how much taller the window is while it shows a failure }
+  FailureHeight = 84;
+
+{ one of Microsoft's drivers for SQL Server: these are given encrypt and trustservercertificate when the options have
+  none (SqlServerDriverOf of lumiodbc_util.cpp) }
+function IsSqlServerDriver(const AName: string): Boolean;
+begin
+  Result := SameText(AName, ODBC_SQLSERVER_OLD) or AName.StartsWith('SQL Server Native Client', True) or
+    (AName.StartsWith('ODBC Driver ', True) and AName.EndsWith(' for SQL Server', True));
+end;
 
 class function TDatabaseConnectionDialog.Execute(ADatabase: TDatabase; const ABaseFolder: string): Boolean;
 begin
@@ -978,15 +1001,16 @@ begin
   BorderStyle := bsDialog;
   Position := poScreenCenter;
 
-  var Pages := TPageControl.Create(Self);
-  Pages.Parent := Self;
-  Pages.TabStyle := tsLine;
-  Pages.TabPadding := 10;
-  Pages.SetBounds(ScaleValue(12), ScaleValue(6), ClientWidth - ScaleValue(24), ScaleValue(314));
-  var Connection := Pages.AddTab(SRes(@SDbConnection));
-  var Params := Pages.AddTab(SRes(@SDbParameters));
-  var Pooling := Pages.AddTab(SRes(@SDbPooling));
-  Pages.ActivePage := Connection;
+  FPages := TPageControl.Create(Self);
+  FPages.Parent := Self;
+  FPages.TabStyle := tsLine;
+  FPages.TabPadding := 10;
+  FPages.SetBounds(ScaleValue(12), ScaleValue(6), ClientWidth - ScaleValue(24), ScaleValue(314));
+  var Connection := FPages.AddTab(SRes(@SDbConnection));
+  var Params := FPages.AddTab(SRes(@SDbParameters));
+  FOptionsPage := Params;
+  var Pooling := FPages.AddTab(SRes(@SDbPooling));
+  FPages.ActivePage := Connection;
 
   AddLabel(Connection, 'Driver', 16, 12, 190);
   FDriver := TComboBox.Create(Self);
@@ -1025,6 +1049,7 @@ begin
   FEditedDriver := FDatabase.Driver;
   FDriverOptions[FEditedDriver] := FDatabase.Params.ToStringArray;
   LoadOptions;
+  FParams.OnValueChanged := OptionChanged;
   FDriver.OnChange := DriverChanged;
   DriverChanged(nil);
 
@@ -1064,11 +1089,19 @@ begin
   FStatus.Parent := Self;
   FStatus.Caption := if FDatabase.Connected then SRes(@SDbConnected) else SRes(@SDbDisconnected);
   FStatus.SetBounds(ScaleValue(14), ScaleValue(326), ClientWidth - ScaleValue(28), ScaleValue(22));
+  FFailure := TMemo.Create(Self);
+  FFailure.Parent := Self;
+  FFailure.Visible := False;
+  FFailure.ReadOnly := True;
+  FFailure.WordWrap := True;
+  FFailure.ScrollBars := ssVertical;
+  FFailure.SetBounds(ScaleValue(12), ScaleValue(324), ClientWidth - ScaleValue(24), ScaleValue(20 + FailureHeight));
   var TestButton := TButton.Create(Self);
   TestButton.Parent := Self;
   TestButton.Caption := SRes(@SDbTest);
   TestButton.OnClick := TestClick;
   TestButton.SetBounds(ScaleValue(14), ClientHeight - ScaleValue(42), ScaleValue(126), ScaleValue(30));
+  TestButton.Anchors := [akLeft, akBottom];
   var CancelButton := TButton.Create(Self);
   CancelButton.Parent := Self;
   CancelButton.Caption := SRes(@SSqlCancel);
@@ -1080,6 +1113,8 @@ begin
   ApplyButton.Caption := SRes(@SSqlOk);
   ApplyButton.OnClick := ApplyClick;
   ApplyButton.SetBounds(ClientWidth - ScaleValue(212), ClientHeight - ScaleValue(42), ScaleValue(96), ScaleValue(30));
+  ApplyButton.Anchors := [akLeft, akBottom];
+  CancelButton.Anchors := [akLeft, akBottom];
 end;
 
 procedure TDatabaseConnectionDialog.DriverChanged(Sender: TObject);
@@ -1113,25 +1148,111 @@ begin
   for var I := 0 to FParams.Items.Count - 1 do
   begin
     var Item := FParams.Items[I];
-    var Line := Item.Key + '=' + Item.Value;
-    if (IndexStr(Line, FImplicitOptions) < 0) and
-      ((Item.Value <> '') or (IndexStr(Line, FDriverOptions[FEditedDriver]) >= 0)) then
-      Result := Result + [Line];
+    if OptionWritten(I) then
+      Result := Result + [Item.Key + '=' + Item.Value];
   end;
 end;
 
+{ the value of an option that is written; '' for one that is not, or whose row shows only what it is by default }
+function TDatabaseConnectionDialog.WrittenOption(const AName: string): string;
+begin
+  var Index := OptionIndex(AName);
+  Result := if (Index < 0) or not OptionWritten(Index) then '' else Trim(FParams.Items[Index].Value);
+end;
+
+{ an emptied option is one that is not written, unless the design has it empty }
+function TDatabaseConnectionDialog.OptionWritten(AIndex: Integer): Boolean;
+begin
+  var Item := FParams.Items[AIndex];
+  var Line := Item.Key + '=' + Item.Value;
+  Result := (IndexStr(Line, FImplicitOptions) < 0) and
+    ((Item.Value <> '') or (IndexStr(Line, FDriverOptions[FEditedDriver]) >= 0));
+end;
+
+{ what the driver does without the option, beside the options that are written }
+function TDatabaseConnectionDialog.DefaultOption(const AName: string): string;
+begin
+  Result := '';
+  if SameText(AName, 'dual') then
+    Exit('0');
+
+  case FEditedDriver of
+    dbSQLite:
+      if SameText(AName, 'mode') then
+        Result := 'rwc'
+      else if SameText(AName, 'cache') then
+        Result := 'private';
+    dbPostgreSQL:
+      if SameText(AName, 'sslmode') then
+        Result := if WrittenOption('ssl') = '1' then 'require' else 'prefer';
+    dbMySQL:
+      { as ResolveTlsMode of lumimysql.cpp: ssl=1 and sslca are verify-full too }
+      if SameText(AName, 'sslmode') then
+        Result := if WrittenOption('sslverify') = '0' then 'require' else 'verify-full';
+    dbOracle:
+      if SameText(AName, 'sysdba') then
+        Result := '0';
+    dbSQLServer, dbODBC:
+      begin
+        { as BuildOdbcConnStr of lumiodbc_util.cpp: a DSN and another database's driver are given nothing }
+        var Driver := WrittenOption('driver').Replace('+', ' ');
+        if (Driver = '') and (WrittenOption('dsn') = '') then
+          Driver := TOdbcDrivers.SqlServerDriver;
+        if SameText(AName, 'driver') then
+          Result := Driver
+        else if SameText(AName, 'encrypt') and IsSqlServerDriver(Driver) then
+          Result := 'yes'
+        else if SameText(AName, 'trustservercertificate') and IsSqlServerDriver(Driver) and
+          not SameText(Driver, ODBC_SQLSERVER_OLD) then
+          Result := 'no';
+      end;
+  end;
+end;
+
+{ the rows of options that are not written show what the others make of them }
+procedure TDatabaseConnectionDialog.RefreshDefaults;
+begin
+  var Rows: TArray<Integer> := nil;
+  for var I := 0 to FParams.Items.Count - 1 do
+    if not OptionWritten(I) then
+      Rows := Rows + [I];
+
+  var Values: TArray<string> := nil;
+  for var Row in Rows do
+    Values := Values + [DefaultOption(FParams.Items[Row].Key)];
+
+  FImplicitOptions := nil;
+  for var I := 0 to High(Rows) do
+  begin
+    FParams.SetValue(Rows[I], Values[I]);
+    FImplicitOptions := FImplicitOptions + [FParams.Items[Rows[I]].Key + '=' + Values[I]];
+  end;
+end;
+
+procedure TDatabaseConnectionDialog.OptionChanged(ASender: TObject; AIndex: Integer; const AKey, AValue: string);
+begin
+  RefreshDefaults;
+end;
+
 procedure TDatabaseConnectionDialog.LoadOptions;
-  procedure AddDefault(const AName, AValue: string; const AChoices: string = '');
+  procedure AddOption(const AName: string; const AChoices: string = '');
   begin
     var Index := OptionIndex(AName);
     if Index < 0 then
     begin
       Index := FParams.Items.Count;
-      FParams.AddItem(AName, AValue);
-      FImplicitOptions := FImplicitOptions + [AName + '=' + AValue];
+      FParams.AddItem(AName, '');
+      FImplicitOptions := FImplicitOptions + [AName + '='];
     end;
     if AChoices <> '' then
       FParams.SetItemEditor(Index, vekCombo, AChoices);
+  end;
+
+  { an older spelling: only where it is written }
+  procedure AddWritten(const AName, AChoices: string);
+  begin
+    if OptionIndex(AName) >= 0 then
+      AddOption(AName, AChoices);
   end;
 begin
   FParams.Clear;
@@ -1145,41 +1266,46 @@ begin
   case FEditedDriver of
     dbSQLite:
       begin
-        AddDefault('mode', 'rwc', 'ro;rw;rwc');
-        AddDefault('cache', 'private', 'private;shared');
+        AddOption('mode', 'ro;rw;rwc');
+        AddOption('cache', 'private;shared');
       end;
     dbPostgreSQL:
       begin
-        var Legacy := OptionIndex('ssl');
-        var Mode := if Legacy < 0 then 'prefer' else
-          (if FParams.Items[Legacy].Value = '1' then 'require' else 'prefer');
-        AddDefault('sslmode', Mode, 'disable;allow;prefer;require;verify-ca;verify-full');
-        AddDefault('ssl', '', '0;1');
-        AddDefault('sslrootcert', '');
-        AddDefault('schema', '');
-        AddDefault('options', '');
-        AddDefault('dual', '0', '0;1');
+        AddOption('sslmode', 'disable;allow;prefer;require;verify-ca;verify-full');
+        AddOption('ssl', '0;1');
+        AddOption('sslrootcert');
+        AddOption('schema');
+        AddOption('options');
+        AddOption('dual', '0;1');
       end;
     dbMySQL:
       begin
-        AddDefault('ssl', '0', '0;1');
-        AddDefault('dual', '0', '0;1');
+        AddOption('sslmode', 'disable;prefer;require;verify-full');
+        AddOption('sslca');
+        AddWritten('ssl', '0;1');
+        AddWritten('sslverify', '0;1');
+        AddOption('dual', '0;1');
       end;
     dbOracle:
       begin
-        AddDefault('sysdba', '0', '0;1');
-        AddDefault('dual', '0', '0;1');
+        AddOption('sysdba', '0;1');
+        AddOption('dual', '0;1');
       end;
     dbSQLServer, dbODBC:
       begin
-        AddDefault('driver', if OptionIndex('dsn') < 0 then 'SQL Server' else '');
-        AddDefault('dsn', '');
-        AddDefault('trusted_connection', '', 'yes');
-        AddDefault('trusted', '', 'yes');
-        AddDefault('encrypt', '', 'yes;no');
-        AddDefault('trustservercertificate', '', 'yes;no');
+        var Drivers := '';
+        for var Name in TOdbcDrivers.Installed do
+          if (FEditedDriver = dbODBC) or IsSqlServerDriver(Name) then
+            Drivers := Drivers + (if Drivers = '' then '' else ';') + Name;
+        AddOption('encrypt', 'yes;no');
+        AddOption('trustservercertificate', 'yes;no');
+        AddOption('driver', Drivers);
+        AddOption('dsn');
+        AddOption('trusted_connection', 'yes');
+        AddOption('trusted', 'yes');
       end;
   end;
+  RefreshDefaults;
 end;
 
 procedure TDatabaseConnectionDialog.BrowseClick(Sender: TObject);
@@ -1230,6 +1356,58 @@ begin
   end;
 end;
 
+procedure TDatabaseConnectionDialog.ShowStatus(const AText: string);
+begin
+  FStatus.Caption := AText;
+  if FFailure.Visible then
+  begin
+    FFailure.Visible := False;
+    Height := Height - ScaleValue(FailureHeight);
+  end;
+  FStatus.Visible := True;
+end;
+
+procedure TDatabaseConnectionDialog.ShowFailure(const AText: string);
+begin
+  FFailure.Text := AText;
+  FFailure.SelStart := 0;
+  if not FFailure.Visible then
+  begin
+    FStatus.Visible := False;
+    Height := Height + ScaleValue(FailureHeight);
+    FFailure.Visible := True;
+  end;
+end;
+
+{ the drivers' errors end with what to write where ("add trustservercertificate=yes"): the first option they name is
+  selected, or the address it goes into }
+procedure TDatabaseConnectionDialog.ShowOptionToChange(const AText: string);
+begin
+  { a shared pool has an address of its own, not edited here }
+  if FPool.ItemIndex > 0 then
+    Exit;
+
+  var Named := TRegEx.Match(AText, '\b(sslmode|sslca|sslverify|ssl|encrypt|trustservercertificate)=', [roIgnoreCase]);
+  if not Named.Success then
+    Exit;
+
+  if FFields[dfUri].Text.Trim <> '' then
+  begin
+    FPages.ActivePage := FPages.Pages[0];
+    FFields[dfUri].SetFocus;
+    { not the whole address selected: the option goes at its end }
+    FFields[dfUri].SelStart := Length(FFields[dfUri].Text);
+    Exit;
+  end;
+
+  var Index := OptionIndex(Named.Groups[1].Value);
+  if Index < 0 then
+    Exit;
+  FPages.ActivePage := FOptionsPage;
+  FParams.SelectedRow := Index;
+  FParams.SetFocus;
+end;
+
 procedure TDatabaseConnectionDialog.TestClick(Sender: TObject);
 begin
   try
@@ -1256,10 +1434,13 @@ begin
       var Connection := Factory.CreateProvider(Draft.ConnectionURI, Draft.Password);
       Connection := nil;
     end;
-    FStatus.Caption := SRes(@SDbTestOk);
+    ShowStatus(SRes(@SDbTestOk));
   except
     on Failure: Exception do
-      FStatus.Caption := Failure.Message;
+    begin
+      ShowFailure(Failure.Message);
+      ShowOptionToChange(Failure.Message);
+    end;
   end;
 end;
 
@@ -1299,7 +1480,7 @@ begin
     ModalResult := mrOk;
   except
     on Failure: Exception do
-      FStatus.Caption := Failure.Message;
+      ShowFailure(Failure.Message);
   end;
 end;
 
