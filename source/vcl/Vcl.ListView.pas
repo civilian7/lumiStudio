@@ -1419,6 +1419,11 @@ procedure TCustomListView.DblClick;
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if csDestroying in ComponentState then
   begin
     Exit;
@@ -2061,6 +2066,11 @@ const
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if (AKey < ' ') or (FItems.Count = 0) then
   begin
     Exit;
@@ -2109,6 +2119,11 @@ end;
 procedure TCustomListView.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if csDestroying in ComponentState then
   begin
@@ -2303,6 +2318,11 @@ end;
 procedure TCustomListView.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if csDestroying in ComponentState then
   begin
@@ -2525,6 +2545,11 @@ procedure TCustomListView.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if csDestroying in ComponentState then
   begin
     Exit;
@@ -2639,6 +2664,11 @@ end;
 procedure TCustomListView.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if FBandActive then
   begin

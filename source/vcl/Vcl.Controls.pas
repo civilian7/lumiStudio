@@ -4930,6 +4930,11 @@ procedure TCustomControl.DoContextPopup(AMousePos: TPoint; var AHandled: Boolean
 begin
   inherited DoContextPopup(AMousePos, AHandled);
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { 델파이처럼 PopupMenu 에 건 메뉴를 띄운다. }
   if not AHandled and not (csDesigning in ComponentState) then
   begin
@@ -5028,9 +5033,11 @@ begin
     GWheelDelivery.Ensure;
   end;
 
+  { 주의: 처리기가 이 컨트롤을 해제했을 수 있다 — 디자인 중이 아니면 돌아온 뒤 자신을 읽지 않는다. }
+  var LDesigning := csDesigning in ComponentState;
   inherited WndProc(AMessage);
 
-  if not (csDesigning in ComponentState) or not Assigned(FDesignDownItem) then
+  if not LDesigning or not Assigned(FDesignDownItem) then
   begin
     Exit;
   end;
@@ -6165,6 +6172,11 @@ end;
 procedure TGraphicControl.DoContextPopup(AMousePos: TPoint; var AHandled: Boolean);
 begin
   inherited DoContextPopup(AMousePos, AHandled);
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   { 델파이처럼 PopupMenu 에 건 메뉴를 띄운다. }
   if not AHandled and not (csDesigning in ComponentState) then

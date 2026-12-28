@@ -2058,6 +2058,11 @@ end;
 procedure TCustomMemo.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   var LExtend := ssShift in Shift;
   var LNew := FCaret;
   var LKeepX := False;
@@ -2368,6 +2373,11 @@ end;
 procedure TCustomMemo.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;   // 스크롤바 처리
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if IsScrollDragging or IsScrollBarHit(AX, AY) then
   begin
     Exit;
@@ -2494,6 +2504,11 @@ procedure TCustomMemo.DoubleClick(X, Y: Single);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   var LPos := PixelToCaret(Round(X), Round(Y));
   if LineStr(LPos.Line) = '' then
   begin
@@ -2525,6 +2540,11 @@ end;
 procedure TCustomMemo.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if IsScrollDragging then
   begin
     Exit;
@@ -2562,6 +2582,11 @@ end;
 procedure TCustomMemo.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if AButton = mbLeft then
   begin
     FMouseSel := False;
@@ -3837,6 +3862,11 @@ end;
 procedure TCustomMemo.KeyPress(var Key: Char);
 begin
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if FReadOnly then
   begin
     Exit;

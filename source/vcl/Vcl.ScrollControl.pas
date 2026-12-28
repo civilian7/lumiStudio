@@ -1504,6 +1504,11 @@ begin
     Key 가 0 이 되어 아래 표준 처리로 내려오지 않는다. }
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if Key = 0 then
   begin
     Exit;
@@ -1726,6 +1731,11 @@ end;
 procedure TScrollControl.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   SyncViewport;
   FScroll.MouseDown(AButton, AShift, AX, AY);
 end;
@@ -1733,6 +1743,11 @@ end;
 procedure TScrollControl.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   SyncViewport;
   FScroll.MouseMove(AShift, AX, AY);
 end;
@@ -1741,6 +1756,11 @@ procedure TScrollControl.MouseUp(AButton: TMouseButton; AShift: TShiftState;
   AX, AY: Integer);
 begin
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   FScroll.MouseUp(AButton, AShift, AX, AY);
 
   { 화살표를 누르는 동안 캡처가 호스트에 걸려 있으므로, 스트립 대신 여기로 오는

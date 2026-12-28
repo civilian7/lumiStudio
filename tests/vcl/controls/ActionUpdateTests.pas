@@ -100,8 +100,9 @@ end;
 
 procedure TAskedForm.UpdateActions;
 begin
-  inherited;
   Inc(Count);
+  { may free the form }
+  inherited;
 end;
 
 procedure TActionUpdateTests.SetUp;

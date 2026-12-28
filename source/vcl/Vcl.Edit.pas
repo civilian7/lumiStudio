@@ -2461,6 +2461,11 @@ procedure TCustomEdit.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   inherited KeyDown(Key, Shift);   // OnKeyDown 발생(호스트가 Enter/Esc 등 처리)
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   // If Windows delivers a normal editing key during composition, work on the text shown at the caret.
   if (Key in [VK_LEFT, VK_RIGHT, VK_HOME, VK_END, VK_DELETE]) and not IsReadOnly then
     CommitVisibleComposition;
@@ -2632,6 +2637,11 @@ begin
   { 주의: 조상을 먼저 부른다 — OnKeyPress 는 거기서 나간다. 빠뜨리면 앱의 처리기가 한 번도 불리지 않는다
     (태그 입력의 구분 문자, 검색 상자의 Enter/Esc 처리가 그렇게 죽어 있었다). 처리기가 글자를 삼키면 #0 이 온다. }
   inherited KeyPress(Key);
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if Key = #0 then
   begin
     Exit;
@@ -2788,6 +2798,11 @@ begin
 
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { 오른쪽 클릭 — 메뉴는 WM_CONTEXTMENU 에서 뜬다. 여기서는 <b>메뉴가 뜨기 전에</b>
     포커스와 캐럿을 정리한다. }
   if AButton = mbRight then
@@ -2846,6 +2861,11 @@ procedure TCustomEdit.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   // 지우기(X) 버튼 hover 상태 갱신 — 변경 시에만 재그림
   var LNewHover := CanShowClearButton and System.Types.PtInRect(ClearButtonRect, Point(AX, AY));
   if LNewHover <> FClearHover then
@@ -2873,6 +2893,11 @@ end;
 procedure TCustomEdit.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if AButton <> mbLeft then
   begin

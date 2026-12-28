@@ -18036,6 +18036,11 @@ begin
   var LHadFocus := Focused;
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { 핸들러가 다음 칸으로 보냈으면 이 그리드의 키가 아니다 — 편집기를 열면 포커스를 도로 가져온다 }
   if (Key = 0) or (LHadFocus and not Focused) then
   begin

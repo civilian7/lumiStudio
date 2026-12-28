@@ -1134,6 +1134,8 @@ begin
       Include(FControlState, csClicked);
   end;
   MouseDown(AButton, AShift, Round(X), Round(Y));
+  if FreedInEvent then
+    Exit;
   if (AButton = mbLeft) and (FDragMode = dmAutomatic) and not (ssDouble in AShift) and CanDragFrom(Round(X), Round(Y)) then
     BeginDrag(False);
 end;
@@ -1144,7 +1146,7 @@ begin
   if AButton = mbLeft then
     FControlState := FControlState - [csLButtonDown, csClicked];
   MouseUp(AButton, AShift, Round(X), Round(Y));
-  if WasDown and (csClickEvents in FControlStyle) and (X >= 0) and (Y >= 0) and
+  if WasDown and not FreedInEvent and (csClickEvents in FControlStyle) and (X >= 0) and (Y >= 0) and
     (X < inherited Width) and (Y < inherited Height) then
     Click;
 end;

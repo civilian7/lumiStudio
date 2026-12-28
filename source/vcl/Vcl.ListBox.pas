@@ -3843,6 +3843,11 @@ procedure TCustomListBox.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { 스페이스 — 지금 선택된 항목의 체크를 토글한다(상자를 보여 줄 때만).
     주의: 키보드만으로도 여럿 고를 수 있어야 한다 — 마우스로만 되면 접근성이 끊긴다. }
   if FShowCheckBoxes and (AKey = VK_SPACE) and
@@ -4012,6 +4017,11 @@ procedure TCustomListBox.DblClick;
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   { MouseDown 이 이미 선택을 옮겼으므로 SelectedIndex 가 더블클릭된 항목이다. }
   if (CurrentRow >= 0) and (CurrentRow < ItemCount) then
   begin
@@ -4022,6 +4032,11 @@ end;
 procedure TCustomListBox.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   UpdateContentSize;
 
@@ -4182,6 +4197,11 @@ end;
 procedure TCustomListBox.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   { 주의: Update 가 아니라 Sync — 마우스가 움직일 때마다 전 항목 높이를 다시 재지 않는다. }
   SyncContentSize;
@@ -5508,6 +5528,11 @@ const
   TYPEAHEAD_RESET_MS = 1000;
 begin
   inherited;
+
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
 
   if (AKey < ' ') or (ItemCount = 0) then
   begin
