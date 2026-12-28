@@ -10,7 +10,8 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Threading,
-  System.Log;
+  System.Log,
+  OwnedPool;
 {$ENDREGION}
 
 var
@@ -35,6 +36,42 @@ begin
       Mark('task in');
       Sleep(AMilliseconds);
       Mark('task out');
+    end);
+end;
+
+{ a task ends the program }
+procedure StartHalt(APool: TThreadPool = nil);
+begin
+  if APool = nil then
+    APool := TThreadPool.Default;
+  TTask.Run(procedure
+    begin
+      Mark('halting');
+      Halt(7);
+    end, APool);
+end;
+
+{ a task that waits for another one and then ends the program (AInner False), or whose inner task ends it (True) }
+procedure StartHaltAndWait(AInner: Boolean);
+begin
+  TTask.Run(procedure
+    begin
+      Mark('task in');
+      var Inner := TTask.Run(procedure
+        begin
+          Mark('inner in');
+          Sleep(500);
+          if AInner then
+            Halt(7);
+          Mark('inner out');
+        end);
+      if AInner then
+        Inner.Wait
+      else
+      begin
+        Inner.Wait(200);
+        Halt(7);
+      end;
     end);
 end;
 
@@ -137,6 +174,59 @@ begin
         Mark('task in');
         Never.WaitFor(INFINITE);
       end, OwnPool);
+  end
+  else if What.StartsWith('in') then
+  begin
+    { a task calls Halt; the main thread waits meanwhile }
+    if What = 'in' then
+      StartHalt
+    else if What = 'inother' then
+    begin
+      StartWork(700);
+      Sleep(150);
+      StartHalt;
+    end
+    else if What = 'innever' then
+    begin
+      StartNever;
+      Sleep(150);
+      StartHalt;
+    end
+    else if What = 'inwait' then
+      StartHaltAndWait(False)
+    else if What = 'inwaited' then
+      StartHaltAndWait(True)
+    else if What = 'inown' then
+    begin
+      Owned := TThreadPool.Create;
+      StartHalt(Owned);
+    end
+    else if What = 'infor' then
+      TParallel.&For(1, 100, procedure(AIndex: Integer)
+        begin
+          AtomicIncrement(Began);
+          Sleep(20);
+          if AIndex = 5 then
+          begin
+            Mark('halting');
+            Halt(7);
+          end;
+          AtomicIncrement(Done);
+        end)
+    else if What = 'infortask' then
+      TTask.Run(procedure
+        begin
+          TParallel.&For(1, 100, procedure(AIndex: Integer)
+            begin
+              Sleep(20);
+              if AIndex = 5 then
+              begin
+                Mark('halting');
+                Halt(7);
+              end;
+            end);
+        end);
+    Never.WaitFor(INFINITE);
   end;
   Sleep(150);
   Mark('leaving');

@@ -71,6 +71,32 @@ if not failures:
     code, took, out = run('never', 1500)
     check(1.4 < took < 4, 'ExitTimeout sets the time', took)
 
+    # Halt in a task: the thread that ends the program is not waited for, and the work it does is not called left
+    forever = 0xFFFFFFFF
+    for case, timeout, least, most, left, shown in (
+            ('in', None, 0, 3, 0, 'halting'),                  # the 10 seconds of the default are not used up
+            ('in', forever, 0, 3, 0, 'halting'),
+            ('inown', None, 0, 3, 0, 'own pool freed'),        # a pool that a unit of the program gives back
+            ('inown', forever, 0, 3, 0, 'own pool freed'),
+            ('infor', None, 0, 4, 0, 'halting'),               # the other threads of the loop end their work
+            ('inother', None, 0.6, 3, 0, 'task out'),          # another task is waited for, as before
+            ('inother', forever, 0.6, 3, 0, 'task out'),
+            ('inwait', None, 0.4, 3, 0, 'inner out'),          # so is one the ending task had waited for
+            ('innever', 1000, 1, 4, 1, 'task in'),             # up to the limit; only the other one is left
+            ('inwaited', 1000, 1.4, 4, 1, 'inner in'),         # a task that waits for the one that ended the program
+            ('infortask', 1000, 1, 4, 1, 'halting')):
+        bad = []
+        times = []
+        for _ in range(TIMES):
+            code, took, out = run(case, *([] if timeout is None else [timeout]))
+            times.append(round(took, 2))
+            noted = f'{NOTE} {left} task(s)' in out if left else NOTE not in out
+            if code != 7 or not least <= took <= most or not noted or shown not in out or 'last finalization' not in out:
+                bad.append((code, round(took, 2), out))
+        limit = {None: 'default', forever: 'INFINITE'}.get(timeout, timeout)
+        check(not bad, f'{case}, ExitTimeout {limit}: Halt in a task ends the program, {min(times)} to {max(times)} s ({TIMES} times)',
+              (len(bad), bad[:2]))
+
     logs = OUT / 'logs'
     shutil.rmtree(logs, ignore_errors=True)
     run('never', 300, logs)
