@@ -981,8 +981,12 @@ begin
     ApplyKeymap(Shell.Options.Keymap);
   { the packages installed before (a test run has no options: none) }
   for var PackageFile in Shell.Options.Packages.Split([';']) do
-    if (PackageFile <> '') and FileExists(PackageFile) then
-      Shell.InstallDesignPackage(PackageFile);
+    if PackageFile <> '' then
+    begin
+      var Failure := if FileExists(PackageFile) then Shell.InstallDesignPackage(PackageFile) else SRes(@SPackageFileMissing);
+      if Failure <> '' then
+        Shell.KeepWaiting(PackageFile, Failure);
+    end;
   Shell.Palette.Sort := TIdePaletteSort(Shell.Options.PaletteSort);
   { the theme chosen before }
   Shell.ApplyColorScheme;

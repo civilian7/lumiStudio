@@ -958,6 +958,10 @@ resourcestring
   SProjectStripSymbols = '기호 제거';
   SProjectRuntimePackages = '런타임 패키지로 링크';
   SPackageAbiMismatch = '%s 패키지는 지금과 다른 %s 패키지에 맞춰 빌드되었습니다. 다시 빌드하세요.';
+  SPackageNotLoaded = '%s 패키지를 불러오지 못했습니다: %s';
+  SPackageFileMissing = '파일이 없습니다';
+  SPackagesNotLoaded = '불러오지 못한 디자인 패키지가 있습니다. 컴포넌트 > 패키지 설치에서 확인하세요.';
+  SPackagesRebuildAsk = '지금 lumiStudio와 맞지 않아 불러오지 못한 디자인 패키지입니다.'#10#10'%s'#10'다시 빌드해서 설치하시겠습니까?';
   SPackageStaticIde = '이 IDE 는 패키지 없이 빌드되어 패키지를 설치할 수 없습니다(build-studio.ps1 -Packages).';
   SPackageCoreConflict = '%s 패키지에 IDE 핵심 패키지의 유닛이 들어 있습니다: %s. 그 패키지를 requires 에 넣어 다시 빌드하세요.';
   SProjectStackSize = '스택 크기(KB)';
@@ -1294,7 +1298,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1258] of TResStringItem = (
+  IdeStringItems: array[0..1262] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2280,6 +2284,10 @@ const
     (Res: @SProjectStripSymbols; Name: 'SProjectStripSymbols'),
     (Res: @SProjectRuntimePackages; Name: 'SProjectRuntimePackages'),
     (Res: @SPackageAbiMismatch; Name: 'SPackageAbiMismatch'),
+    (Res: @SPackageNotLoaded; Name: 'SPackageNotLoaded'),
+    (Res: @SPackageFileMissing; Name: 'SPackageFileMissing'),
+    (Res: @SPackagesNotLoaded; Name: 'SPackagesNotLoaded'),
+    (Res: @SPackagesRebuildAsk; Name: 'SPackagesRebuildAsk'),
     (Res: @SPackageCoreConflict; Name: 'SPackageCoreConflict'),
     (Res: @SPackageStaticIde; Name: 'SPackageStaticIde'),
     (Res: @SProjectStackSize; Name: 'SProjectStackSize'),

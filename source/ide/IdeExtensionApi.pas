@@ -404,6 +404,11 @@ begin
         AFiles := AFiles + [Installed.FileName];
         AEnabled := AEnabled + [True];
       end;
+      for var Waiting in Shell.WaitingPackages do
+      begin
+        AFiles := AFiles + [Waiting.FileName];
+        AEnabled := AEnabled + [True];
+      end;
       for var Off in Shell.Options.DisabledPackages.Split([';']) do
         if Off <> '' then
         begin
@@ -421,7 +426,7 @@ begin
       var Packages := TJsonArray.Create;
       for var Index := 0 to High(Files) do
         Packages.Add(JsonObjectOf(['path', Files[Index], 'name', ChangeFileExt(ExtractFileName(Files[Index]), ''),
-          'kind', 'package', 'enabled', Enabled[Index]]));
+          'kind', 'package', 'enabled', Enabled[Index], 'problem', Shell.WaitingReason(Files[Index])]));
       for var Plugin in LoadedIdePlugins do
         Packages.Add(JsonObjectOf(['path', Plugin.FileName, 'name', ChangeFileExt(ExtractFileName(Plugin.FileName),
           ''), 'kind', 'plugin', 'enabled', True]));
@@ -454,6 +459,8 @@ begin
       if not Found then
         raise Exception.Create('not installed: ' + ACall.ArgText('path'));
       var Failure := Shell.ApplyPackageList(Files, Enabled);
+      if Failure = '' then
+        Failure := Shell.WaitingReason(ExpandFileName(ACall.ArgText('path')));
       if Failure <> '' then
         raise Exception.Create(Failure.Trim);
     end, 'component', '', '', '', Shell);

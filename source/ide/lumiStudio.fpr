@@ -142,6 +142,8 @@ begin
     SplashWindow.Hide;
     SetForegroundWindow(Shell.Handle);
   end;
+  { the user's packages that did not load (after an update they were built for the version before) }
+  Shell.OfferPackageRebuild;
   Application.Run;
   SplashWindow.Free;
   { Error Insight's copy of the project goes with the IDE (by hand: TDirectory.Delete leaves hidden and

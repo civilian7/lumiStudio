@@ -190,6 +190,10 @@ type
     { the components its Register procedures registered (Component > Install Packages' Components) }
     Components: TArray<TClass>;
   end;
+  { a package on the user's list that is not loaded (built for another version of the platform, its file gone) and why }
+  TWaitingPackage = record
+    FileName, Reason: string;
+  end;
   { an installed package unloaded for its project's build, and the designs that used it (TakeOutProjectPackages) }
   TTakenPackage = record
     FileName: string;
@@ -984,6 +988,8 @@ type
       version speaks, a failure is silent). GitHub is asked, and the installer fetched, on threads of their own }
     procedure CheckUpdates(AAutomatic: Boolean);
     procedure OfferUpdate(AStatus: Integer; const ABody: string; AAutomatic: Boolean);
+    { the update's dialog is up }
+    var OfferingUpdate: Boolean;
     procedure FinishUpdate(const ATarget, AAssetName, ADigest: string; AStatus: Integer);
     { at startup, when Tools > Options > IDE Environment allows it and a day has gone since the last answer }
     procedure CheckUpdatesAtStart;
@@ -1038,7 +1044,13 @@ type
     procedure PackageComponentsDialog(const AFileName, ATitle: string);
     { the list as the dialog leaves it: the checked loaded, the others unloaded and remembered as off; the failures' text }
     function ApplyPackageList(const AFiles: TArray<string>; const AEnabled: TArray<Boolean>): string;
-    { the installed packages into the options (kept for the next start) }
+    { AFileName did not load: it waits on the list; '' as the reason: it waits no more }
+    procedure KeepWaiting(const AFileName, AReason: string);
+    { why AFileName is not loaded, '' when it does not wait }
+    function WaitingReason(const AFileName: string): string;
+    { the end of the start: the waiting packages told, those whose source is here built again when the user says so }
+    procedure OfferPackageRebuild;
+    { the installed packages, and those that wait, into the options (kept for the next start) }
     procedure SaveInstalledPackages;
     { the platform's design packages: every dcl*.fpl in the folder vcl.fpl was loaded from, their Register
       procedures run (the palette's components, icons and descriptions); a statically linked IDE has none }
@@ -1146,6 +1158,8 @@ type
     TemplatesFolder: string;
     { the design packages installed now }
     InstalledPackages: TArray<TInstalledPackage>;
+    { those that did not load: they stay on the user's list until the user takes them off }
+    WaitingPackages: TArray<TWaitingPackage>;
     { the platform's design packages (dcl*.fpl beside its run-time ones): loaded at the start, never unloaded }
     PlatformDesignPackages: TArray<TInstalledPackage>;
     { the object repository's folder (an item: a folder with a unit and its .form): the IDE's settings folder }
@@ -7752,7 +7766,15 @@ begin
     end,
     procedure
     begin
-      OfferUpdate(Status, Body, AAutomatic);
+      { the start's own check and Help > Check for Updates answered together: one dialog }
+      if OfferingUpdate then
+        Exit;
+      OfferingUpdate := True;
+      try
+        OfferUpdate(Status, Body, AAutomatic);
+      finally
+        OfferingUpdate := False;
+      end;
     end,
     procedure(E: Exception)
     begin
@@ -7880,8 +7902,9 @@ begin
   end;
   if LowerCase(ExtractFileExt(ATarget)) = '.exe' then
   begin
-    { installed without a window or a question (very silent): the installer closes this IDE itself (its Restart Manager
-      asks the window to close: unsaved files are asked about) and starts it again when it is done. It installs where
+    { installed without a window or a question (very silent): the installer closes this IDE itself (lumi.iss,
+      PrepareToInstall: unsaved files are asked about, and nothing is installed while it stays open) and starts it
+      again when it is done: /RESTARTAPPLICATIONS tells it that an IDE asked. It installs where
       this copy is installed (the folder above bin, where the uninstaller is): not the default folder, not another
       place; a copy run from a build folder has no uninstaller there and the installer takes its own choice }
     var Arguments := '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS';
@@ -12895,7 +12918,60 @@ begin
   end;
   Package.Components := RunRegisterProcs(Package.Handle);
   InstalledPackages := InstalledPackages + [Package];
+  KeepWaiting(AFileName, '');
   FormDesigner.FillPalette;
+end;
+
+procedure TIdeShell.KeepWaiting(const AFileName, AReason: string);
+begin
+  for var Index := High(WaitingPackages) downto 0 do
+    if SameText(WaitingPackages[Index].FileName, AFileName) then
+      Delete(WaitingPackages, Index, 1);
+  if AReason = '' then
+    Exit;
+  var Waiting: TWaitingPackage;
+  Waiting.FileName := AFileName;
+  Waiting.Reason := AReason;
+  WaitingPackages := WaitingPackages + [Waiting];
+end;
+
+function TIdeShell.WaitingReason(const AFileName: string): string;
+begin
+  Result := '';
+  for var Waiting in WaitingPackages do
+    if SameText(Waiting.FileName, AFileName) then
+      Exit(Waiting.Reason);
+end;
+
+procedure TIdeShell.OfferPackageRebuild;
+begin
+  if (WaitingPackages = nil) or Vcl.Base.Forms.Application.Unattended then
+    Exit;
+  { its .fpk beside it, or above the out folder it was built into }
+  var Sources: TArray<string> := nil;
+  var Names := '';
+  for var Waiting in WaitingPackages do
+  begin
+    Log(Format(SRes(@SPackageNotLoaded), [Waiting.FileName, Waiting.Reason]), okError);
+    var Folder := ExtractFilePath(Waiting.FileName);
+    var Source := ChangeFileExt(ExtractFileName(Waiting.FileName), '.fpk');
+    for var Place in [Folder + Source, ExtractFilePath(ExcludeTrailingPathDelimiter(Folder)) + Source] do
+      if FileExists(Place) then
+      begin
+        Sources := Sources + [Place];
+        Names := Names + ChangeFileExt(Source, '') + sLineBreak;
+        Break;
+      end;
+  end;
+  if Sources = nil then
+  begin
+    Notify(SRes(@SPackagesNotLoaded));
+    Exit;
+  end;
+  if ShowMessageBox(Format(SRes(@SPackagesRebuildAsk), [Names]), mkConfirmation, [mbnYes, mbnNo]) <> IDYES then
+    Exit;
+  for var Source in Sources do
+    BuildAndInstallPackage(Source);
 end;
 
 { a file in a ';' list of files (Options.DisabledPackages) }
@@ -13052,6 +13128,9 @@ end;
 function TIdeShell.ApplyPackageList(const AFiles: TArray<string>; const AEnabled: TArray<Boolean>): string;
 begin
   Result := '';
+  { what waits now is decided anew below }
+  var WaitedBefore := WaitingPackages;
+  WaitingPackages := nil;
   { gone from the list or unchecked: unloaded }
   for var Installed in Copy(InstalledPackages) do
   begin
@@ -13069,7 +13148,15 @@ begin
     begin
       var Failure := InstallDesignPackage(AFiles[Index]);
       if Failure <> '' then
-        Result := Result + ExtractFileName(AFiles[Index]) + ': ' + Failure + sLineBreak;
+      begin
+        KeepWaiting(AFiles[Index], Failure);
+        { one that waited for this already is no news }
+        var Known := False;
+        for var Before in WaitedBefore do
+          Known := Known or SameText(Before.FileName, AFiles[Index]) and (Before.Reason = Failure);
+        if not Known then
+          Result := Result + ExtractFileName(AFiles[Index]) + ': ' + Failure + sLineBreak;
+      end;
     end
     else
       Disabled := Disabled + [AFiles[Index]];
@@ -13127,6 +13214,9 @@ begin
       begin
         var At := Chosen();
         PathLabel.Caption := if At >= 0 then Rows[At].FileName else ' ';
+        { one that is not loaded: why }
+        if (At >= 0) and (WaitingReason(Rows[At].FileName) <> '') then
+          PathLabel.Caption := WaitingReason(Rows[At].FileName);
         if Assigned(Remove) then
           Remove.Enabled := (At >= 0) and not Rows[At].Platform_;
       end;
@@ -13150,6 +13240,8 @@ begin
       AddRow(FileName, LoadedNow(FileName), True);
     for var Installed in InstalledPackages do
       AddRow(Installed.FileName, True, False);
+    for var Waiting in WaitingPackages do
+      AddRow(Waiting.FileName, True, False);
     for var Off in Options.DisabledPackages.Split([';']) do
       if (Off <> '') and not PackageListed(PlatformList, Off) then
         AddRow(Off, False, False);
@@ -13225,7 +13317,7 @@ begin
     if List.Items.Count > 0 then
     begin
       List.SelectedIndex := 0;
-      PathLabel.Caption := Rows[0].FileName;
+      ShowChosen();
     end;
     Remove.Enabled := (Rows <> nil) and not Rows[0].Platform_;
     if Dialog.ShowModal <> mrOk then
@@ -13412,6 +13504,8 @@ begin
   var Files: TArray<string> := nil;
   for var Installed in InstalledPackages do
     Files := Files + [Installed.FileName];
+  for var Waiting in WaitingPackages do
+    Files := Files + [Waiting.FileName];
   Options.Packages := string.Join(';', Files);
   Settings.SaveOptions;
 end;

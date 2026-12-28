@@ -4605,6 +4605,7 @@ function MissingImport(const FileName: string; var Seen: string): string;
   var
     mapped : HMODULE;
     names : TStringArray;
+    place : string;
     found : HMODULE;
     i : SizeInt;
   begin
@@ -4625,7 +4626,14 @@ function MissingImport(const FileName: string; var Seen: string): string;
           SameText(Copy(names[i],1,7),'api-ms-') or SameText(Copy(names[i],1,7),'ext-ms-') then
           Continue;
         Seen:=Seen+LowerCase(names[i])+'|';
-        found:=LoadLibraryExW(PWideChar(UnicodeString(names[i])),0,MapAsImage);
+        place:=names[i];
+        found:=LoadLibraryExW(PWideChar(UnicodeString(place)),0,MapAsImage);
+        { beside the package that needs it, as LoadPackage looks }
+        if (found=0) and (ExtractFilePath(FileName)<>'') and FileExists(ExtractFilePath(FileName)+names[i]) then
+          begin
+            place:=ExtractFilePath(FileName)+names[i];
+            found:=LoadLibraryExW(PWideChar(UnicodeString(place)),0,MapAsImage);
+          end;
         if found=0 then
           begin
             if (GetLastError=ERROR_MOD_NOT_FOUND) or (GetLastError=ERROR_FILE_NOT_FOUND) then
@@ -4633,7 +4641,7 @@ function MissingImport(const FileName: string; var Seen: string): string;
             Continue;
           end;
         FreeLibrary(found);
-        Result:=MissingImport(names[i],Seen);
+        Result:=MissingImport(place,Seen);
         if Result<>'' then
           Exit;
       end;
@@ -4933,6 +4941,10 @@ function LoadPackage(const Name: string): HMODULE;
     reason,seen : string;
   begin
     Result:=LoadLibraryW(PWideChar(UnicodeString(Name)));
+    { the packages it needs may be beside it (a design package and its run-time one, built into one folder): Windows
+      looks there when told to, instead of in the program's folder }
+    if (Result=0) and (GetLastError=ERROR_MOD_NOT_FOUND) and (ExtractFileDrive(Name)<>'') then
+      Result:=LoadLibraryExW(PWideChar(UnicodeString(Name)),0,LOAD_WITH_ALTERED_SEARCH_PATH);
     if Result=0 then
       begin
         error:=GetLastError;

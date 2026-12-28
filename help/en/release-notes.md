@@ -165,6 +165,9 @@ Warnings 4144, 4145 and 4146 are new. 4144 tells of a call that is calculated as
 
 ## Main fixes
 
+- lumiStudio did not start again after an update was installed. It does from the update of 0.4.0 to 0.5.0 on. When a file is not saved, or another program uses a file to be installed, the installation does not begin and says why.
+- A design package that does not fit the updated lumiStudio disappeared without a word. It stays on the list, and when its source is there you are asked whether to build and install it again.
+- A design package with a run-time package of its own could not be installed in the IDE. The packages it needs are looked for in its folder too.
 - When a function called inside an index or an expression changed the length of an array or string, the old contents were read or written.
 - The arguments of an inlined call were evaluated from the right. They are now always evaluated from the left.
 - With `-O3`, a `Double` could be overwritten by the copy of a record.

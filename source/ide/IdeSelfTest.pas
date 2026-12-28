@@ -4858,6 +4858,15 @@ begin
     var OnFailures := Shell.ApplyPackageList([CheckPackage], [True]);
     Check('install packages: off and on', (OffFailures = '') and OffListed and (OnFailures = '') and
       (Shell.Options.DisabledPackages = '') and (Length(Shell.InstalledPackages) = 1), OffFailures + ' / ' + OnFailures);
+    { one that does not load (built for the version before an update, gone): it was lost from the list when another
+      was installed; it waits, until it is taken off }
+    var GonePackage := ExtractFilePath(CheckPackage) + 'gone.fpl';
+    Shell.KeepWaiting(GonePackage, 'gone');
+    Shell.SaveInstalledPackages;
+    var WaitListed := Shell.Options.Packages.Contains(GonePackage) and (Shell.WaitingReason(GonePackage) = 'gone');
+    Shell.ApplyPackageList([CheckPackage], [True]);
+    Check('install packages: one that did not load stays on the list', WaitListed and (Shell.WaitingPackages = nil) and
+      not Shell.Options.Packages.Contains(GonePackage), Shell.Options.Packages);
     { a package's form taken out of the designer while it is unloaded and loaded again (its project's build), then
       back: its component of the new load, its unsaved changes kept }
     var LampForm := TPath.Combine(ExtractFilePath(MainFile), 'LampForm.form');

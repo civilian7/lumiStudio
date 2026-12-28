@@ -146,6 +146,16 @@ if all(result.get('ok') for code, result in lazy_built):
               'loaded package: one that another requires stays until that one is unloaded', str((both.returncode, lines)))
     else:
         check(False, 'loaded package: the requiring package builds', str(user_built.get('diagnostics')))
+    # a package needs another that is beside it alone: neither with the program nor on the PATH
+    top_code, top_built = lumi('build', ROOT / 'tests' / 'lazyunits' / 'beside' / 'top')
+    if top_built.get('ok'):
+        beside = subprocess.run([lazy_built[1][1]['output'], top_built['output']], capture_output=True, timeout=60,
+                                creationflags=FLAGS)
+        lines = [line.strip() for line in beside.stdout.decode('utf-8', errors='replace').split('\n') if line.strip()]
+        check(beside.returncode == 0 and lines == ['base beside top'] * 2 + ['done'],
+              'loaded package: the one it needs is found beside it', str((beside.returncode, lines)))
+    else:
+        check(False, 'loaded package: the package with one beside it builds', str(top_built.get('diagnostics')))
 else:
     check(False, 'loaded package: builds', str([result.get('diagnostics') for code, result in lazy_built]))
 
