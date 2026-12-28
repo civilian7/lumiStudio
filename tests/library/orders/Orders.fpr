@@ -1,0 +1,12 @@
+library Orders;
+
+{$E ocx}
+
+uses
+  Vcl.Styles, System.Win.ComServ, OrderForms;
+
+exports
+  DllGetClassObject, DllCanUnloadNow, DllRegisterServer, DllUnregisterServer, DllInstall;
+
+begin
+end.

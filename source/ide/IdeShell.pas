@@ -707,6 +707,9 @@ type
     { a new project's files in AFolder (made), named AName: the program's file (File > New > Project, IdeNewProject) }
     function WriteVclApplication(const AFolder, AName: string): string;
     function WriteConsoleApplication(const AFolder, AName: string): string;
+    { a library (.dll) with nothing in it; one (.ocx) whose form Unit1 is an ActiveX control }
+    function WriteLibrary(const AFolder, AName: string): string;
+    function WriteActiveX(const AFolder, AName: string): string;
     function WritePackage(const AFolder, AName: string): string;
     { a VCL application's main form, the project open }
     procedure AddMainForm(const AProgram: string);
@@ -4539,6 +4542,8 @@ begin
     end);
 
   Router.Route('project.addMissing', procedure begin ProjectArea.MissingUnitsDialog; end);
+  Router.Route('project.libraryInterface', procedure begin ProjectArea.LibraryInterfaceDialog; end);
+  Router.Route('project.removeUnused', procedure begin ProjectArea.UnusedUnitsDialog; end);
 
   Router.Route('project.add', procedure
     begin
@@ -5116,6 +5121,8 @@ begin
   Router.Route('file.new.project', procedure begin NewProjects.NewProjectDialog('', False); end);
   Router.Route('file.new.vclApp', procedure begin NewProjects.NewProjectDialog('vclApp', False); end);
   Router.Route('file.new.consoleApp', procedure begin NewProjects.NewProjectDialog('consoleApp', False); end);
+  Router.Route('file.new.library', procedure begin NewProjects.NewProjectDialog('library', False); end);
+  Router.Route('file.new.activeX', procedure begin NewProjects.NewProjectDialog('activeX', False); end);
   Router.Route('project.clean', procedure begin ProjectArea.CleanProject(False); end);
   Router.Route('project.clearUnitCache', procedure begin ProjectArea.CleanProject(True); end);
   Router.Route('search.goToDefinition', procedure begin CodeInsight.GoToDeclaration; end);
@@ -11452,7 +11459,7 @@ end;
 procedure TIdeShell.SetListPanelMenus;
 begin
   SetTreePanelMenu('project', Tree, TreeNodeDblClick, ['project.addNewProject', 'file.new.document', 'project.group.add', 'project.group.activate', '-',
-    'project.add', 'project.addMissing', 'project.remove', '-', 'project.compileAll', 'project.buildAll', '-', 'project.compile',
+    'project.add', 'project.addMissing', 'project.remove', 'project.removeUnused', '-', 'project.compileAll', 'project.buildAll', '-', 'project.compile',
     'project.build', 'project.syntaxCheck', 'project.buildAllConfigurations', '-', 'project.viewSource', 'project.options', '-',
     'file.saveAll']);
   SetTreePanelMenu('files', FileTree, FileTreeDblClick, ['project.add']);
@@ -14276,7 +14283,7 @@ end;
 function TIdeShell.NewItemIds: TArray<string>;
 begin
   Result := nil;
-  for var Id in ['file.new.vclApp', 'file.new.consoleApp', 'file.new.form', 'file.new.unit', 'file.new.frame', 'file.new.dataModule', 'file.new.package', 'file.new.testProject',
+  for var Id in ['file.new.vclApp', 'file.new.consoleApp', 'file.new.form', 'file.new.unit', 'file.new.frame', 'file.new.dataModule', 'file.new.library', 'file.new.activeX', 'file.new.package', 'file.new.testProject',
     'file.new.testCase'] do
     if Assigned(FindCommand(Id)) and Assigned(ActionFor(Id)) then
       Result := Result + [Id];
@@ -14427,6 +14434,42 @@ begin
     'begin' + sLineBreak + '  Application.Initialize;' + sLineBreak +
     '  Application.KeyEntry := True;' + sLineBreak + '  RegisterAppStyle(AppStyle, ''app.css'');' + sLineBreak +
     '  Application.Run;' + sLineBreak + 'end.' + sLineBreak);
+end;
+
+function TIdeShell.WriteLibrary(const AFolder, AName: string): string;
+begin
+  ForceDirectories(AFolder);
+  TFile.WriteAllText(NewProjectFileOf(AFolder, AName), ProjectArea.NewProjectSettings(AName + ProgramFileExtension) + sLineBreak, TEncoding.UTF8);
+  Result := TPath.Combine(AFolder, AName + ProgramFileExtension);
+  WriteSourceFile(Result,
+    'library ' + AName + ';' + sLineBreak + sLineBreak +
+    'uses' + sLineBreak + '  SysUtils, Classes;' + sLineBreak + sLineBreak +
+    'begin' + sLineBreak + 'end.' + sLineBreak);
+end;
+
+function TIdeShell.WriteActiveX(const AFolder, AName: string): string;
+begin
+  ForceDirectories(AFolder);
+  TFile.WriteAllText(NewProjectFileOf(AFolder, AName), ProjectArea.NewProjectSettings(AName + ProgramFileExtension) + sLineBreak, TEncoding.UTF8);
+  Result := TPath.Combine(AFolder, AName + ProgramFileExtension);
+  WriteSourceFile(Result,
+    'library ' + AName + ';' + sLineBreak + sLineBreak + '{$E ocx}' + sLineBreak + sLineBreak +
+    'uses' + sLineBreak + '  Vcl.Styles, System.Win.ComServ, Unit1;' + sLineBreak + sLineBreak +
+    'exports' + sLineBreak + '  DllGetClassObject, DllCanUnloadNow, DllRegisterServer, DllUnregisterServer, DllInstall;' +
+    sLineBreak + sLineBreak + 'begin' + sLineBreak + 'end.' + sLineBreak);
+  WriteSourceFile(TPath.Combine(AFolder, 'Unit1.pas'),
+    'unit Unit1;' + sLineBreak + sLineBreak +
+    'interface' + sLineBreak + sLineBreak +
+    UsesClause(['Classes', 'Vcl.Base.Forms', 'Vcl.AxCtrls', 'Vcl.Labels', 'Vcl.Edit', 'Vcl.Buttons']) + sLineBreak + sLineBreak +
+    'type' + sLineBreak + '  TForm1 = class(TForm)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak + sLineBreak +
+    'implementation' + sLineBreak + sLineBreak +
+    '{$R *.form}' + sLineBreak + sLineBreak +
+    'initialization' + sLineBreak +
+    '  RegisterActiveForm(TForm1, ''' + GUIDToString(TGUID.NewGuid) + ''', ''' + AName + ''');' + sLineBreak + sLineBreak +
+    'end.' + sLineBreak);
+  TFile.WriteAllText(TPath.Combine(AFolder, 'Unit1.form'),
+    'format 1' + #10#10 + 'form Form1: TForm1 {' + #10 + '  Caption = "Form1"' + #10 +
+    '  Width = 480' + #10 + '  Height = 320' + #10 + '}' + #10, TEncoding.UTF8);
 end;
 
 procedure TIdeShell.AddMainForm(const AProgram: string);

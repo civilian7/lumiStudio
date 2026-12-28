@@ -1,0 +1,16 @@
+library Shapes;
+
+uses
+  SysUtils, ShapeApi;
+
+{ one of the program's own, beside the unit's }
+function Version: Integer; stdcall;
+begin
+  Result := 7;
+end;
+
+exports
+  Version, AddNumbers, Scale name 'ScaleShape', Sum, Greet, FillName, IsLarge, NextColor, Visit, Moved, HalfOf, Describe;
+
+begin
+end.

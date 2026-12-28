@@ -23,6 +23,8 @@ file|파일(&F)|&File|
     -
     file.new.vclApp|VCL 폼 애플리케이션(&V)|Windows &VCL Application|
     file.new.consoleApp|콘솔 애플리케이션(&L)|Conso&le Application|
+    file.new.library|DLL(&B)|DLL (Li&brary)|
+    file.new.activeX|ActiveX 컨트롤(&X)|Active&X Control|
     file.new.package|패키지(&P)|&Package|
     file.new.unit|유닛(&U)|&Unit||folder
     file.new.form|폼(&F)|&Form||folder
@@ -248,6 +250,8 @@ project|프로젝트(&P)|&Project|
   project.add|프로젝트에 추가(&A)...|&Add to Project...|Shift+F11|project
   project.addMissing|누락된 유닛 추가(&F)...|&Find Missing Units...||project
   project.remove|프로젝트에서 제거(&R)...|&Remove from Project...||removable
+  project.removeUnused|사용하지 않는 유닛 제거(&W)...|Remove Unused Units (&W)...||project
+  project.libraryInterface|라이브러리 인터페이스 만들기(&Y)...|Librar&y Interface...||project
   project.viewSource|소스 보기(&V)|&View Source||project
   -
   project.groupMenu|프로젝트 그룹(&J)|Pro&ject Group|
@@ -478,7 +482,7 @@ align|designer.align.lefts:align-left|designer.align.centers:align-center-h|desi
 
 # the icons beside the menu items (a name of Vcl.Svg's registry; main() checks each): the tool bars' own buttons keep theirs
 MENU_ICONS = {
-    'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
+    'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.library': 'function', 'file.new.activeX': 'rect', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
     'file.new.form': 'file-template', 'file.new.frame': 'rect', 'file.new.dataModule': 'database', 'file.new.other': 'file-new',
     'file.new.customize': 'settings', 'file.openFromVersionControl': 'commit', 'file.openFavorite.properties': 'settings',
     'file.save': 'file-save', 'file.saveAs': 'file-saveas', 'file.saveProjectAs': 'file-saveas', 'file.saveAll': 'save-all',

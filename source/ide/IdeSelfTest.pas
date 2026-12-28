@@ -1992,6 +1992,21 @@ begin
       not FileExists(Folder + '\MainUnit.pas') and (Pos('other(Loose.pas', TreeText(Shell.Tree.RootNodes)) > 0) and
       SameText(Shell.ProjectArea.NewFileFolder, Folder + '\src\'), Shell.ProjectArea.ReadProjectSetting(Folder, 'paths'));
 
+    { units nothing uses: one named in the program alone, one with an initialization, one only the first uses }
+    TFile.WriteAllText(Folder + '\src\Tool.fpr', 'program Tool;'#13#10#13#10'uses'#13#10'  MainUnit, Core, Added, Started;'#13#10#13#10 +
+      'begin'#13#10'  TMainForm.Create(nil).Free;'#13#10'end.'#13#10);
+    TFile.WriteAllText(Folder + '\src\engine\Core.pas', 'unit Core;'#13#10#13#10'interface'#13#10#13#10'uses'#13#10'  Below;'#13#10#13#10 +
+      'type'#13#10'  TCore = class end;'#13#10#13#10'implementation'#13#10#13#10'end.'#13#10);
+    TFile.WriteAllText(Folder + '\src\engine\Below.pas', UnitText('Below'));
+    TFile.WriteAllText(Folder + '\src\engine\Started.pas', 'unit Started;'#13#10#13#10'interface'#13#10#13#10'implementation'#13#10#13#10 +
+      'uses'#13#10'  Added;'#13#10#13#10'initialization'#13#10#13#10'end.'#13#10);
+    var Doubtful: TArray<string>;
+    var Unused := string.Join('|', Shell.ProjectArea.UnusedUnits(Doubtful)).Replace(Folder + '\src\', '');
+    Shell.ProjectArea.RemoveFileFromProject(Folder + '\src\engine\Core.pas');
+    Check('project folders: unused units', (Unused = 'engine\Below.pas|engine\Core.pas|engine\Started.pas|late\Wanted.pas|other\Loose.pas') and
+      (string.Join('|', Doubtful) = Folder + '\src\engine\Started.pas') and FileExists(Folder + '\src\engine\Core.pas') and
+      not TFile.ReadAllText(Folder + '\src\Tool.fpr').Contains('Core'), Unused);
+
     var Design := Shell.FormDesigner.OpenDesign(Folder + '\src\MainUnit.form');
     Pump;
     var Blank := Design.Surface.FindComponent('Empty') as Vcl.Labels.TLabel;

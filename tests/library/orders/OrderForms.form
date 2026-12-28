@@ -1,0 +1,13 @@
+format 1
+
+form OrderForm: TOrderForm {
+  Caption = "Orders"
+  Width = 300
+  Height = 160
+  CustomerEdit: TEdit {
+    Bounds = (12, 12, 200, 28)
+  }
+  NoteEdit: TEdit {
+    Bounds = (12, 52, 200, 28)
+  }
+}

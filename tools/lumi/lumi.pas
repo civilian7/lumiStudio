@@ -12,6 +12,8 @@
     lumi lib places              where each package is loaded (its image base), and a free place for a new one
     lumi build [dir] [--json]    mode check, compile, form check
     lumi check [dir] [--json]    mode check and form check only
+    lumi header [dir] [--lang=pascal,c,csharp] [--out=dir] a library's exports for its callers: a Pascal import
+               unit, a C header and .def, a C# class (default all, in out\sdk)
     lumi lint  [dir|file] [--json] code that compiles but is likely wrong (LUMI4001.., nothing is built)
     lumi uses  [dir] [--why=Unit] [--check] [--dot] [--json] what the units use of each other, and in a circle
     lumi format [dir|file] [--check] [--json] the sources' white space (--check: only told, exit code 1)
@@ -59,7 +61,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -1269,7 +1271,7 @@ begin
     Stream.Free;
   end;
   var Crc := Crc32Of(Debug);
-  for var Extension in ['.exe', '.fpl', '.dll'] do
+  for var Extension in ['.exe', '.fpl', '.dll', '.ocx'] do
   begin
     var ImageFile := ChangeFileExt(AFile, Extension);
     if not FileExists(ImageFile) then
@@ -4881,6 +4883,30 @@ end;
 
 {$ENDREGION}
 
+{ the extension a program or a library gives its file ($E ocx in braces, before its first begin); '' none }
+function ExtensionDirective(const ALines: TArray<string>): string;
+const
+  Directive = '{$e ';
+begin
+  Result := '';
+  for var Line in ALines do
+  begin
+    var Text := Trim(Line);
+    if SameText(Text, 'begin') then
+      Exit;
+    if not LowerCase(Text).StartsWith(Directive) then
+      Continue;
+    var Name := Trim(Copy(Text, Length(Directive) + 1, Pos('}', Text + '}') - Length(Directive) - 1));
+    if Name.StartsWith('.') then
+      Delete(Name, 1, 1);
+    for var Character in Name do
+      if not CharInSet(Character, ['a'..'z', 'A'..'Z', '0'..'9', '_']) then
+        Exit;
+    if Name <> '' then
+      Exit('.' + Name);
+  end;
+end;
+
 function Build: Boolean;
 var
   Main, P: string;
@@ -4889,6 +4915,11 @@ begin
   OutputExe := OutDir + ChangeFileExt(ExtractFileName(Main), '.exe');
   { a library (an IDE plugin, say) makes a .dll; a package (a .fpk: components for the IDE) a .fpl }
   var IsPackage := False;
+  var IsLibrary := False;
+  { it exports DllInstall: its forms are checked by itself (Vcl.AxCtrls) }
+  var IsActiveX := False;
+  { a $E directive: the file is made under the compiler's name and gets the extension the source asks for }
+  var OwnExtension := '';
   var MainText := TStringList.Create;
   try
     MainText.LoadFromFile(Main, TEncoding.UTF8);
@@ -4896,6 +4927,7 @@ begin
       if LowerCase(Trim(MainLine)).StartsWith('library ') then
       begin
         OutputExe := OutDir + ChangeFileExt(ExtractFileName(Main), '.dll');
+        IsLibrary := True;
         Break;
       end
       else if LowerCase(Trim(MainLine)).StartsWith('package ') then
@@ -4905,9 +4937,16 @@ begin
       end
       else if LowerCase(Trim(MainLine)).StartsWith('program ') then
         Break;
+    if not IsPackage then
+      OwnExtension := ExtensionDirective(MainText.ToStringArray);
+    IsActiveX := IsLibrary and (Pos('dllinstall', LowerCase(MainText.Text)) > 0);
   finally
     MainText.Free;
   end;
+  { a library has the platform's units in itself, whatever "runtimePackages" says: on the packages it would set up the
+    run-time library of a program that is on them a second time, and end it }
+  if IsLibrary and (Length(OwnPackages) = 0) then
+    ProjectRuntimePackages := False;
   Phase('read main source');
   CheckModes(SourcePaths);
   Phase('check modes');
@@ -4919,6 +4958,9 @@ begin
   { its file: name.fpl (with package.inc's LIBSUFFIX if it has one) }
   if IsPackage then
     OutputExe := OutDir + FplName(ChangeFileExt(ExtractFileName(Main), ''));
+  var CompiledFile := OutputExe;
+  if OwnExtension <> '' then
+    OutputExe := ChangeFileExt(OutputExe, OwnExtension);
   { the pre-build events (not for a syntax check) }
   if not SyntaxOnly and not RunBuildEvents('preBuild', Main) then
     Exit(False);
@@ -4943,7 +4985,7 @@ begin
   UnitPaths := UnitPaths + SourcePaths;
   Phase('prepare units');
   { a syntax check links nothing: no resources }
-  if not SyntaxOnly and not PrepareResources(ProjectPaths, not IsPackage and SameText(ExtractFileExt(OutputExe), '.exe')) then
+  if not SyntaxOnly and not PrepareResources(ProjectPaths, not IsPackage and not IsLibrary) then
     Exit(False);
   Phase('resources');
   { the forms' classes registered by name: a unit of the build's own (a package's: of its contained units) }
@@ -5046,9 +5088,21 @@ begin
       end;
     end
     else
+    begin
       { the resources' unit, when there is one, is in out\dcu }
-      Compiled := Compile(Main, (if FileExists(DcuDir + 'LumiResources.pas') then ['-Fu' + DcuDir] else []) + FormsArgs,
-        OutDir, DcuDir, SourcePaths, True) and CheckLoadedUnits(Main);
+      { "Illegal compiler directive $E" (2042) is not so here: this build does what it says }
+      if OwnExtension <> '' then
+        FormsArgs := FormsArgs + ['-vm2042'];
+      Compiled := Compile(Main, (if FileExists(DcuDir + 'LumiResources.pas') then ['-Fu' + DcuDir] else []) + FormsArgs, OutDir, DcuDir, SourcePaths, True) and CheckLoadedUnits(Main);
+    end;
+    if Compiled and not SyntaxOnly and not SameText(CompiledFile, OutputExe) then
+    begin
+      DeleteFile(OutputExe);
+      Compiled := RenameFile(CompiledFile, OutputExe);
+      if not Compiled then
+        AddDiag(Main, 0, 0, 'error', 'LUMI0002', if FileExists(OutputExe) then OutputExe +
+          ' is not replaced: a running program has it open' else 'no ' + CompiledFile);
+    end;
   finally
     StreamCompiler := False;
   end;
@@ -5078,8 +5132,17 @@ begin
   end;
   if ProjectHasForms and not IsTestProgram then
   begin
-    Say('  check forms');
-    Result := FormCheck(IsPackage);
+    { a library does not run, and keeps its classes to itself: only an ActiveX one is asked for its forms }
+    if IsLibrary and not IsActiveX then
+    begin
+      Say('  forms not checked: a library that is no ActiveX control');
+      Result := ErrorCount = 0;
+    end
+    else
+    begin
+      Say('  check forms');
+      Result := FormCheck(IsPackage or IsActiveX);
+    end;
     Phase('form check');
   end
   else
@@ -6169,7 +6232,7 @@ begin
   for var FileName in FilesUnder(PackageDist) do
   begin
     var Extension := LowerCase(ExtractFileExt(FileName));
-    if not ((Extension = '.exe') or (Extension = '.dll') or (Extension = '.fpl')) or IsSigned(ASignTool, FileName) then
+    if not ((Extension = '.exe') or (Extension = '.dll') or (Extension = '.ocx') or (Extension = '.fpl')) or IsSigned(ASignTool, FileName) then
       Continue;
     var Output: string;
     if RunTool(ASignTool, AArguments + [FileName], '', Output) <> 0 then
@@ -6841,6 +6904,72 @@ begin
       Files.Free;
     end;
   end;
+end;
+
+{ ---- lumi header: for the callers of a library (LumiLibraryApi) ---- }
+
+{ lumi header [project] [--lang=pascal,c,csharp] [--out=folder] }
+function HeaderCommand: Boolean;
+const
+  Languages: array[TApiLanguage] of string = ('pascal', 'c', 'csharp');
+begin
+  LoadProject;
+  var Main := ExpandFileName(ProjectDir + JStr(Project, 'main'));
+  var MainText := TFile.ReadAllText(Main, TEncoding.UTF8);
+  if not IsLibrarySource(MainText) then
+    raise Exception.Create('not a library: ' + Main);
+
+  var Wanted: TApiLanguages := [Low(TApiLanguage)..High(TApiLanguage)];
+  var Folder := ProjectDir + 'out\sdk';
+  for var I := 2 to ParamCount do
+    if ParamStr(I).StartsWith('--lang=') then
+    begin
+      Wanted := [];
+      for var Name in Copy(ParamStr(I), Length('--lang=') + 1, MaxInt).Split([',']) do
+      begin
+        var IsKnown := False;
+        for var Language := Low(TApiLanguage) to High(TApiLanguage) do
+          if SameText(Languages[Language], Trim(Name)) then
+          begin
+            Include(Wanted, Language);
+            IsKnown := True;
+          end;
+        if not IsKnown then
+          raise Exception.Create('--lang: pascal, c or csharp, not ' + Name);
+      end;
+    end
+    else if ParamStr(I).StartsWith('--out=') then
+      Folder := ExpandFileName(Copy(ParamStr(I), Length('--out=') + 1, MaxInt));
+
+  var Files := autofree TStringList.Create;
+  Files.CaseSensitive := False;
+  for var Path in SourcePaths + [ExtractFilePath(Main)] do
+    if DirectoryExists(Path) then
+      for var FileName in TDirectory.GetFiles(ExcludeTrailingPathDelimiter(ExpandFileName(Path)), '*.pas') do
+        if Files.IndexOf(FileName) < 0 then
+          Files.Add(FileName);
+  var Texts: TArray<string> := nil;
+  for var FileName in Files do
+    Texts := Texts + [TFile.ReadAllText(FileName, TEncoding.UTF8)];
+  var Extension := ExtensionDirective(MainText.Replace(#13, '').Split([#10]));
+  var Api := autofree TLibraryApi.Create(Main, MainText, Files.ToStringArray, Texts,
+    ChangeFileExt(ExtractFileName(Main), if Extension <> '' then Extension else '.dll'));
+  if Length(Api.Routines) = 0 then
+    raise Exception.Create('no routine is exported: ' + Main);
+  ForceDirectories(Folder);
+  for var Item in Api.Files(Wanted) do
+  begin
+    var Target := IncludeTrailingPathDelimiter(Folder) + Item.Name;
+    { dlltool does not read a .def with a byte order mark }
+    if Target.EndsWith('.def') then
+      TFile.WriteAllBytes(Target, TEncoding.UTF8.GetBytes(Item.Text))
+    else
+      TFile.WriteAllText(Target, Item.Text, TEncoding.UTF8);
+    Say('  ' + Target);
+  end;
+  for var Problem in Api.Problems do
+    AddDiag(Main, 0, 0, 'warning', 'LUMI0045', Problem);
+  Result := True;
 end;
 
 { ---- lumi terms: the words of the Korean screens (Insight.Terms, LumiTerms) ---- }
@@ -9924,10 +10053,10 @@ begin
       Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
-  if (Command = 'lint') or (Command = 'format') or (Command = 'ci') or (Command = 'terms') or (Command = 'phrases') then
+  if (Command = 'lint') or (Command = 'header') or (Command = 'format') or (Command = 'ci') or (Command = 'terms') or (Command = 'phrases') then
   begin
     try
-      Ok := if Command = 'lint' then LintCommand else if Command = 'terms' then TermsCommand else if Command = 'phrases' then PhrasesCommand else if Command = 'ci' then (if SameText(ParamStr(2), 'run') then CiRunCommand else CiCommand) else FormatCommand;
+      Ok := if Command = 'lint' then LintCommand else if Command = 'header' then HeaderCommand else if Command = 'terms' then TermsCommand else if Command = 'phrases' then PhrasesCommand else if Command = 'ci' then (if SameText(ParamStr(2), 'run') then CiRunCommand else CiCommand) else FormatCommand;
     except
       on E: Exception do
       begin

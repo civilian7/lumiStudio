@@ -1998,6 +1998,7 @@ begin
   FName.OnKeyDown := NameKeyDown;
 
   FVariables := TApiPairsEditor.CreateKind(Self, apkVariables);
+  FVariables.HideSwitches;
   FVariables.Parent := Self;
   FVariables.Grid.OnKeyDown := PageKeyDown;
   FVariables.OnChanged := Edited;

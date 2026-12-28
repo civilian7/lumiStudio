@@ -90,6 +90,8 @@ type
     procedure SetPairs(const AValue: TApiKeyValues);
   public
     constructor CreateKind(AOwner: TComponent; AKind: TApiPairsKind);
+    /// <summary>줄을 켜고 끄는 칸이 없다 — 환경 파일에는 끈 상태를 적을 자리가 없다.</summary>
+    procedure HideSwitches;
     procedure FocusFirst;
     /// <summary>줄 수(끝의 빈 줄은 빼고).</summary>
     function Count: Integer;
@@ -449,6 +451,11 @@ begin
   FGrid.OnCellButtonClick := ButtonClick;
   FGrid.OnCanCheck := CanCheck;
   FillGrid(nil);
+end;
+
+procedure TApiPairsEditor.HideSwitches;
+begin
+  FGrid.Columns[PC_ON].Visible := False;
 end;
 
 function TApiPairsEditor.Separator: string;

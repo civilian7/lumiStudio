@@ -659,17 +659,34 @@ end;
 
 { packagecheck: the package's forms checked in this process, on the same Vcl.FormFile (the vcl package's) }
 function PackageCheck: Boolean;
+type
+  TInstallProc = function(AInstall: BOOL; ACommandLine: PWideChar): HRESULT; stdcall;
 begin
   if ParamCount < 3 then
     raise Exception.Create('usage: lumidesign packagecheck Package.fpl Report.json');
   var PackageFile := ExpandFileName(ParamStr(2));
   { its form files' file("...") values: beside the package, as beside a program }
   FormFileBaseDir := ExtractFilePath(PackageFile);
-  var Package := LoadPackage(PackageFile);
+  { an ActiveX library has the platform's units in itself: it checks its own forms (Vcl.AxCtrls) }
+  var IsPackage := SameText(ExtractFileExt(PackageFile), '.fpl');
+  var Package := if IsPackage then LoadPackage(PackageFile) else LoadLibrary(PChar(PackageFile));
+  if Package = 0 then
+    RaiseLastOSError;
   try
-    Result := WriteFormCheck(ExpandFileName(ParamStr(3)));
+    if IsPackage then
+      Result := WriteFormCheck(ExpandFileName(ParamStr(3)))
+    else
+    begin
+      var Install := TInstallProc(GetProcAddress(Package, 'DllInstall'));
+      if not Assigned(Install) then
+        raise Exception.Create('no DllInstall in ' + PackageFile);
+      Result := Install(True, PChar('formcheck:' + ExpandFileName(ParamStr(3)))) = S_OK;
+    end;
   finally
-    UnloadPackage(Package);
+    if IsPackage then
+      UnloadPackage(Package)
+    else
+      FreeLibrary(Package);
   end;
 end;
 
