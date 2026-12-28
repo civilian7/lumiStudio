@@ -88,6 +88,8 @@ type
     function Confirm(const AText: string): Boolean; virtual; abstract;
     function ChooseFile(ASave: Boolean; const ATitle: string; var AFileName: string): Boolean; virtual; abstract;
     procedure ShowTrace(const ATraceId: string); virtual; abstract;
+    { False when nobody shows logs here }
+    function CanShowTrace: Boolean; virtual; abstract;
 
     property Collection: TApiCollection read FCollection;
     property Envs: TApiEnvironments read FEnvs;
@@ -137,6 +139,7 @@ type
     FStatus: TLabel;
     FBar: TToolBar;
     FRaw: TToolItem;
+    FLogs: TToolItem;
     FTabs: TPageControl;
     FBodySheet: TPageTabSheet;
     FImageSheet: TPageTabSheet;
@@ -771,7 +774,9 @@ begin
   FBar.AddButton('search', procedure begin Find; end).Hint := SRes(@SApiViewFind);
   FBar.AddButton('copy', procedure begin CopyBody; end).Hint := SRes(@SApiViewCopyBody);
   FBar.AddButton('file-save', procedure begin SaveBody; end).Hint := SRes(@SApiViewSaveBody);
-  FBar.AddButton('list-bullet', procedure begin ShowLogs; end).Hint := SRes(@SApiViewLogs);
+  FLogs := FBar.AddButton('list-bullet', procedure begin ShowLogs; end);
+  FLogs.Hint := SRes(@SApiViewLogs);
+  FLogs.Visible := False;
 
   FStatus := TLabel.Create(Self);
   FStatus.Parent := Self;
@@ -876,6 +881,7 @@ begin
     Exit;
   end;
 
+  FLogs.Visible := FWorkspace.CanShowTrace;
   FStatus.Caption := StatusText;
   FStatus.TextColor := if (AOutcome.Response.Error <> '') or (AOutcome.Response.StatusCode >= 400) then
     ThemeColorOr('status.danger', clRed) else ThemeColorOr('status.success', clGreen);

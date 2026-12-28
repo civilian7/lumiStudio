@@ -123,6 +123,7 @@ type
     function Confirm(const AText: string): Boolean; override;
     function ChooseFile(ASave: Boolean; const ATitle: string; var AFileName: string): Boolean; override;
     procedure ShowTrace(const ATraceId: string); override;
+    function CanShowTrace: Boolean; override;
 
     /// <summary>새 빈 컬렉션(요청 하나).</summary>
     procedure NewCollection;
@@ -607,6 +608,11 @@ begin
   begin
     FOnShowTrace(ATraceId);
   end;
+end;
+
+function TApiClientView.CanShowTrace: Boolean;
+begin
+  Result := Assigned(FOnShowTrace);
 end;
 
 procedure TApiClientView.RunFolder(const AItem: TApiItem);
