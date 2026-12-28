@@ -26,6 +26,8 @@ begin
     var WriteReport: TWriteReport;
     @WriteReport := GetProcAddress(Loaded, 'WriteReport');
     WriteReport();
-    { not unloaded: FreeLibrary does not return once the library has had a window }
+    { it has had a window: FreeLibrary once waited for the graphics driver's thread and did not return }
+    if not FreeLibrary(Loaded) then
+      RaiseLastOSError;
   end;
 end.

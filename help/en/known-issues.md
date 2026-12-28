@@ -60,21 +60,14 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 | Symptom | When | What to do |
 |---|---|---|
-| The array is read as it was before it grew | A function called inside the index changes the array's length: `Items[AddItem]` | Put the index into a variable first |
-| Text is garbled | `SetString(S, @Source[I], N)` where `S` is a `string` | Pass `PChar(@Source[I])` |
-| The result is inexact or infinite | A number is written directly in a call to a function that takes both `Single` and `Double`: `LdExp(1, 1015)`. It is calculated as `Single` | Write the type: `Double(1)` |
-| Values are read in the wrong order | Several arguments of one call read the same stream: `Apply(ReadByte, ReadBool)`. The rightmost is evaluated first | Read into variables in order, then pass them |
+| The result is inexact or infinite | An integer is passed to a function that takes both `Single` and `Double`: `LdExp(1, 1015)`. It is calculated as `Single`, as in Delphi, and warning 4144 says so | Write the type: `Double(1)` |
 
 ### Does not compile
 
 | Symptom | When | What to do |
 |---|---|---|
-| The compiler crashes | A nested generic type is a parameter or result of a generic method. Using a nested generic type of another unit can do it too | Move the nested type out |
-| Internal error 200409241 | A nested procedure uses a `var ShortString` parameter of the outer routine (`-O2` and above) | Use `string`, or copy it into a local variable |
-| The implementation does not match the declaration | Overloads that take a generic array and an open array | Give them different names |
-| The outer type parameter is not found | A type declared inside a generic method uses the class's type parameter | Move the type to the `private` section of the class |
-| `Class type expected` | A type such as `Integer` for a parameter constrained only by `T: constructor` | Remove the constraint |
-| A generic callback is refused | A generic `reference to function` returns another generic `reference to function` | Declare the inner type first, under a name of its own |
+| An internal error, rarely | Generic types nested several levels deep that take each other as parameters | Move the inner types out |
+| An error that `]` is expected | The result of a generic method is indexed right away inside an array expression: `[Obj.Get<Integer>(3)[0]]` | Put the result into a variable first |
 | Korean names are refused | Korean letters in the names of variables, types or methods | Use English names. Strings and comments can be in Korean |
 
 ## Not tested

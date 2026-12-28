@@ -29,6 +29,13 @@ On a PC that has only the old driver that comes with Windows (`SQL Server`), `tr
 
 Connections through a DSN or another database's ODBC driver do not change.
 
+### `HInstance` in a package or DLL is that module's handle
+
+As in Delphi. It used to be the program's everywhere. Code in a package now reads its own resources with `HInstance`. Code in a package or DLL that read the program's resources with it (`LoadIcon(HInstance, 'MAINICON')`) has to change.
+
+- `MainInstance`: the program's handle. It is 0 in a DLL that has an RTL of its own.
+- `ProgramInstance` (`System.SysUtils`): the program's handle, and in a DLL that has an RTL of its own, that DLL's.
+
 ## New features
 
 ### The platform's sources in an installed lumiStudio
@@ -143,8 +150,27 @@ A `Double` saved in settings, INI, YAML, the registry, form files, or a memory d
 
 Pasted values are held to the same limits as typed ones. Cells that cannot take a value stay as they were, the rest are pasted, and one message lists the refused cells with the reasons. `PasteFromClipboard` can now raise `EGridPasteRefused` in code.
 
+### The compiler warns of risky code
+
+Warnings 4144, 4145 and 4146 are new. 4144 tells of a call that is calculated as `Single` because an integer was passed, as in `LdExp(1, 1015)`. Turn them off with `{$WARN name OFF}` where you do not need them.
+
+### More of generics
+
+- A generic type declared inside a generic type can be used for the parameters and results of methods, from other units, and in expressions. The compiler used to crash on some of these.
+- A generic `reference to function` can return another generic `reference to function`.
+- `T: constructor` takes types such as `Integer` and `string`; `T.Create` is then the type's default value.
+- Overloads that take a generic array and an open array can stand side by side.
+- A type declared inside a generic method can use the class's type parameter.
+- `TTypeKind` has the name `tkMRecord`. The kind of a managed record is still `tkRecord`.
+
 ## Main fixes
 
+- When a function called inside an index or an expression changed the length of an array or string, the old contents were read or written.
+- The arguments of an inlined call were evaluated from the right. They are now always evaluated from the left.
+- With `-O3`, a `Double` could be overwritten by the copy of a record.
+- When a large record was passed by value and a later argument changed it, the value passed depended on inlining. It is now always the changed one.
+- `SetString(S, @Source[I], N)` garbled the text.
+- A nested procedure that used a `var ShortString` or open array parameter of the outer routine ended in internal error 200409241.
 - Saving NaN or an infinity in settings no longer makes the settings file unreadable.
 - Values written after a float, date or time with `TRegIniFile` are no longer lost.
 - Numbers such as `1.5E-7` in a form file can be read.
