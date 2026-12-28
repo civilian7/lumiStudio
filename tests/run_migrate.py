@@ -1118,6 +1118,20 @@ def short_text_checks():
     check(code == 0, 'short text: the program builds', (result['diagnostics'], text))
 
 
+# two files of one unit: the one the program names is the unit, the other one is no part of it
+@side_by_side
+def shadowed_unit_checks():
+    code, result = lumi('migrate', source('shadowed', {
+        'Dial.dpr': "program Dial; uses Phone in 'call\\Phone.pas'; begin Halt(Number); end.",
+        'call/Phone.pas': 'unit Phone; interface function Number: Integer; implementation function Number: Integer; begin Result := 42; end; end.',
+        'old/Phone.pas': 'unit Phone; interface function Number: Integer; implementation function Number: Integer; begin Result := Missing; end; end.'}), f'--out={WORK / "shadowed-out"}')
+    out = WORK / 'shadowed-out'
+    check((out / 'call/Phone.pas').exists() and not (out / 'old/Phone.pas').exists(), 'a unit of two files: the one the program names', [str(f) for f in out.rglob('*.pas')])
+    check([note['subject'] for note in result['migrate']['notes']].count('Phone') == 1, 'a unit of two files: the other one is told', result)
+    code, result = lumi('build', out)
+    check(code == 0, 'a unit of two files: the program builds', result['diagnostics'])
+
+
 # an address in a message: whole
 @side_by_side
 def message_cast_checks():
