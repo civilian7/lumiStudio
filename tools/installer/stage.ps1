@@ -7,6 +7,8 @@
 #   tools\innosetup  the Inno Setup compiler lumi package makes installers with (innosetup.lock's files)
 #   samples\    the samples of the workspace folder beside this repository (..\samples), without their build output
 #   help\       the documents Help > Contents lists
+#   source\     the platform's Pascal sources, to read: Ctrl+click, completion and the lines of an error report. Nothing
+#               is built from them (lib\win64 has the units; no search path names source\, lumi lib refuses)
 #   docs\       licenses; the README files and LICENSE sit at the top
 #
 #   .\tools\installer\stage.ps1 [-Out <folder>] [-Toolchain <MoonCompiler toolchain dir>] [-UpdateLock]
@@ -79,9 +81,17 @@ function Copy-Tree([string]$From, [string]$To, [string[]]$ExcludeFiles = @(), [s
   if ($LASTEXITCODE -ge 8) { throw "robocopy failed (${LASTEXITCODE}): ${From}" }
 }
 
-# debug symbols stay out: they are as big as the programs
-Copy-Tree (Join-Path $Root 'bin') (Join-Path $Out 'bin') @('*.dbg', '*.pdb', '*.lnk')
-Copy-Tree (Join-Path $Root 'lib\win64') (Join-Path $Out 'lib\win64') @('*.dbg') @('studio')
+# bin's debug files go with it: the lines of an error report and of a call stack (the packages' are line tables alone;
+# all of them 10 MB in the installer). bin's packages are the ones that run here; redist's, for the programs a user
+# hands on, stay without. lib.key is of a checkout that builds its library
+Copy-Tree (Join-Path $Root 'bin') (Join-Path $Out 'bin') @('*.pdb', '*.lnk')
+foreach ($Debug in Get-ChildItem (Join-Path $Out 'bin\*.dbg')) {
+  if (-not (Test-Path ([IO.Path]::ChangeExtension($Debug.FullName, '.fpl'))) -and $Debug.Name -ne 'lumiStudio.dbg') { Remove-Item $Debug.FullName }
+}
+foreach ($Needed in 'lumiStudio.dbg', 'rtl.dbg', 'vcl.dbg') {
+  if (-not (Test-Path (Join-Path $Out "bin\$Needed"))) { throw "bin has no ${Needed}: an error report would have no lines" }
+}
+Copy-Tree (Join-Path $Root 'lib\win64') (Join-Path $Out 'lib\win64') @('*.dbg', 'lib.key') @('studio')
 Copy-Tree (Join-Path $Root 'redist\win64') (Join-Path $Out 'redist\win64') @('*.dbg')
 
 # the compiler: its programs, messages, runtime objects and the units it links; not its IDE, docs or examples
@@ -105,13 +115,20 @@ foreach ($File in @('profile.txt')) {
   if (Test-Path (Join-Path $Toolchain $File)) { Copy-Item (Join-Path $Toolchain $File) (Join-Path $Out "toolchain\$File") }
 }
 
-# what is committed, from git: the help documents, the license texts, the README files, and package.inc, which every
-# package a user makes includes (lumi looks for it in source\: an installed lumiStudio built no package without it)
+# what is committed, from git: the help documents, the license texts, the README files, package.inc, which every
+# package a user makes includes (lumi looks for it in source\: an installed lumiStudio built no package without it), and
+# the platform's sources: units, include files, forms, the packages' .fpk and the compiler options lumi lib add reads.
+# Not the IDE's own (source\ide: in no package a program can use), nor resources, icons, data and generators
+$Sources = @('pas', 'pp', 'inc', 'fpk', 'form', 'cfg' | ForEach-Object { ":(glob)source/**/*.$_" }) +
+  @(':(glob)source/**/LICENSE*', ':(exclude)source/ide')
 $Archive = Join-Path $Out '_git.tar'
-& git -C $Root archive --format=tar -o $Archive HEAD help docs/licenses docs/open-source-licenses.md docs/open-source-licenses.en.md README.md README.ko.md LICENSE platform.cfg source/package.inc
+& git -C $Root archive --format=tar -o $Archive HEAD help docs/licenses docs/open-source-licenses.md docs/open-source-licenses.en.md README.md README.ko.md LICENSE platform.cfg @Sources
 if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
 & "$env:SystemRoot\System32\tar.exe" -xf $Archive -C $Out
 Remove-Item $Archive
+foreach ($Needed in 'package.inc', 'rtl\common\System.Classes.pas', 'vcl\Vcl.Forms.pas', 'net\net.cfg') {
+  if (-not (Test-Path (Join-Path $Out "source\$Needed"))) { throw "the staged sources have no $Needed" }
+}
 
 # Inno Setup's compiler, for lumi package (docs\design\project-lifecycle.md 10): the files innosetup.lock names, from the
 # build PC's Inno Setup 7 (this repository's tools\innosetup, not in git, else the installed one), each as the lock's hash says (another version stops the staging; -UpdateInnoLock takes this
@@ -144,8 +161,9 @@ foreach ($Line in $InnoLines) {
   Copy-Item $From $To
 }
 
-# the samples a user opens first: they live beside the repository, so the working copy goes out, without build output
-$Samples = Join-Path (Split-Path $Root -Parent) 'samples'
+# the samples a user opens first: they live beside the repository (LUMI_SAMPLES: a worktree has
+# none there), so the working copy goes out, without build output
+$Samples = if ($env:LUMI_SAMPLES) { $env:LUMI_SAMPLES } else { Join-Path (Split-Path $Root -Parent) 'samples' }
 foreach ($Sample in @('notepad', 'customers', 'customers-server', 'datamodule', 'mcp', 'plugins')) {
   if (-not (Test-Path (Join-Path $Samples $Sample))) { throw "sample not found: $Sample in $Samples" }
   & robocopy (Join-Path $Samples $Sample) (Join-Path $Out "samples\$Sample") /E /XD out bin output /NFL /NDL /NJH /NJS | Out-Null

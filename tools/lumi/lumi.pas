@@ -2410,7 +2410,7 @@ begin
       Exit(False);
     end;
     { its debug information (-Xg: a file of its own, linked from the package - the error window's file and
-      line); beside it for development, an installer leaves *.dbg out }
+      line); beside it, and in bin (the installer takes bin's) }
     if FileExists(LibDir + ChangeFileExt(FplName(P), '.dbg')) then
     begin
       RenameFile(LibDir + ChangeFileExt(FplName(P), '.dbg'), RedistDir + ChangeFileExt(FplName(P), '.dbg'));
@@ -2813,6 +2813,14 @@ begin
     Exit(ListPlaces);
   if SameText(ParamStr(2), 'list') then
     Exit(ListAdded);
+  { an installed lumiStudio has the platform's sources to read, not all that they are built with: building from them
+    would empty lib\win64 first and then stop }
+  if not DirectoryExists(PlatformDir + 'tools\common') then
+  begin
+    AddDiag(PlatformDir + 'source', 0, 0, 'error', 'LUMI0100',
+      'an installed lumiStudio has its library built already: lumi lib builds it in a checkout of the repository (lumi lib add adds packages to it here)');
+    Exit(False);
+  end;
   { before minutes of building }
   if not CheckPlaces then
     Exit(False);
