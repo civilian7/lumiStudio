@@ -2,6 +2,7 @@
 
   FloatText read <texts> <out>     a line for each text: the way's name = the bits it gave, or - (no number)
   FloatText write <bits> <out>     a line for each Double: the way's name = the text it gave
+  FloatText show <bits> <out>      a line for each Double, and the Single nearest to it: what the ways to show a number make of it
   FloatText speed                  nanoseconds for one conversion }
 program FloatText;
 
@@ -14,6 +15,7 @@ uses
   System.Diagnostics,
   System.Decimals,
   System.Json,
+  System.Types,
   Data.DB,
   Data.FmtBcd,
   System.Internal.FloatText,
@@ -33,6 +35,8 @@ type
 var
   Plain: TFormatSettings;
   Table: TMemoryDataSet;
+  { fields that show with a format, as amounts, and as they are }
+  Shown: TMemoryDataSet;
 
 function Bits(const AValue: Double): string;
 begin
@@ -252,6 +256,84 @@ begin
   Lines.SaveToFile(ATo, TEncoding.UTF8);
 end;
 
+procedure ShowTexts(const AFrom, ATo: string);
+begin
+  var Values := autofree TStringList.Create;
+  Values.LoadFromFile(AFrom, TEncoding.UTF8);
+  var Lines := autofree TStringList.Create;
+  for var I := 0 to Values.Count - 1 do
+  begin
+    var Raw := StrToInt64('$' + Values[I]);
+    var Value: Double := PDouble(@Raw)^;
+    var Line := '';
+    var Add := procedure(const AWay, AText: string)
+      begin
+        Line := Line + AWay + '=' + AText.Replace(' ', '_') + ' ';
+      end;
+
+    for var Places in [0, 1, 2, 4, 14, 15, 18] do
+    begin
+      Add('Fixed' + Places.ToString, FloatToStrF(Value, ffFixed, 15, Places, Plain));
+      Add('Format.f' + Places.ToString, Format('%.' + Places.ToString + 'f', [Value], Plain));
+    end;
+    for var Places in [0, 2] do
+    begin
+      Add('Number' + Places.ToString, FloatToStrF(Value, ffNumber, 15, Places, Plain));
+      Add('Format.n' + Places.ToString, Format('%.' + Places.ToString + 'n', [Value], Plain));
+      Add('Money' + Places.ToString, FloatToStrF(Value, ffCurrency, 15, Places, Plain));
+      Add('Format.m' + Places.ToString, Format('%.' + Places.ToString + 'm', [Value], Plain));
+    end;
+    for var Digits in [2, 3, 7, 14, 15, 17] do
+    begin
+      Add('General' + Digits.ToString, FloatToStrF(Value, ffGeneral, Digits, 0, Plain));
+      Add('Format.g' + Digits.ToString, Format('%.' + Digits.ToString + 'g', [Value], Plain));
+      Add('Exponent' + Digits.ToString, FloatToStrF(Value, ffExponent, Digits, 3, Plain));
+      Add('Format.e' + Digits.ToString, Format('%.' + Digits.ToString + 'e', [Value], Plain));
+    end;
+    Add('FloatToStr', FloatToStr(Value, Plain));
+    Add('Mask0', FormatFloat('0', Value, Plain));
+    Add('Mask#,##0', FormatFloat('#,##0', Value, Plain));
+    Add('Mask0.00', FormatFloat('0.00', Value, Plain));
+    Add('Mask#,##0.00', FormatFloat('#,##0.00', Value, Plain));
+    Add('Mask0.######', FormatFloat('0.######', Value, Plain));
+    Add('Mask0.00E+00', FormatFloat('0.00E+00', Value, Plain));
+    Add('Helper2', Value.ToString(ffFixed, 15, 2, Plain));
+    if Abs(Value) < 1E300 then
+    begin
+      Shown.Edit;
+      Shown.Fields[0].AsFloat := Value;
+      Shown.Fields[1].AsFloat := Value;
+      Shown.Fields[2].AsFloat := Value;
+      Shown.Post;
+      Add('Field#,##0.00', Shown.Fields[0].DisplayText);
+      Add('FieldMoney', Shown.Fields[1].DisplayText);
+      Add('FieldPlain', Shown.Fields[2].DisplayText);
+    end;
+
+    if Abs(Value) < 3E38 then
+    begin
+      var Short: Single := Value;
+      for var Places in [0, 1, 2, 4] do
+        Add('Single.Fixed' + Places.ToString, FloatToStrF(Short, ffFixed, 15, Places, Plain));
+      Add('Single.Number2', FloatToStrF(Short, ffNumber, 15, 2, Plain));
+      for var Digits in [3, 7, 9, 15, 17] do
+      begin
+        Add('Single.General' + Digits.ToString, FloatToStrF(Short, ffGeneral, Digits, 0, Plain));
+        Add('Single.Exponent' + Digits.ToString, FloatToStrF(Short, ffExponent, Digits, 3, Plain));
+      end;
+      Add('Single.FloatToStr', FloatToStr(Short, Plain));
+      Add('Single.Helper2', Short.ToString(ffFixed, 15, 2, Plain));
+      Add('Single.Point', TPointF.Create(Short, 0).ToString(8, 2).Replace(',0.00)', '').Substring(1));
+      Shown.Edit;
+      Shown.Fields[3].AsFloat := Short;
+      Shown.Post;
+      Add('Single.Field#,##0.00', Shown.Fields[3].DisplayText);
+    end;
+    Lines.Add(Line);
+  end;
+  Lines.SaveToFile(ATo, TEncoding.UTF8);
+end;
+
 procedure Speed;
 const
   ROUNDS = 300000;
@@ -338,6 +420,14 @@ begin
     Report('General17 ' + Kind, Watch);
     Watch := TStopwatch.StartNew;
     for var I := 0 to ROUNDS - 1 do
+      Total := Total + Length(FloatToStrF(Numbers[I and 1023], ffFixed, 15, 2, Plain));
+    Report('Fixed2 ' + Kind, Watch);
+    Watch := TStopwatch.StartNew;
+    for var I := 0 to ROUNDS - 1 do
+      Total := Total + Length(FormatFloat('#,##0.00', Numbers[I and 1023], Plain));
+    Report('#,##0.00 ' + Kind, Watch);
+    Watch := TStopwatch.StartNew;
+    for var I := 0 to ROUNDS - 1 do
       Total := Total + Length(Numbers[I and 1023].ToString(Plain));
     Report('Shortest ' + Kind, Watch);
     var Json := autofree TJsonArray.Create;
@@ -361,11 +451,32 @@ begin
   Table.Append;
   Table.Fields[0].AsFloat := 0;
   Table.Post;
+  { a field shows by the settings of the program }
+  FormatSettings := Plain;
+  FormatSettings.CurrencyString := '';
+  FormatSettings.CurrencyFormat := 0;
+  FormatSettings.NegCurrFormat := 1;
+  FormatSettings.CurrencyDecimals := 2;
+  Plain := FormatSettings;
+  Shown := TMemoryDataSet.Create(nil);
+  Shown.AddField('Formatted', ftFloat);
+  Shown.AddField('Money', ftFloat);
+  Shown.AddField('Plain', ftFloat);
+  Shown.AddField('Short', ftSingle);
+  Shown.Open;
+  TNumericField(Shown.Fields[0]).DisplayFormat := '#,##0.00';
+  TFloatField(Shown.Fields[1]).Currency := True;
+  TNumericField(Shown.Fields[3]).DisplayFormat := '#,##0.00';
+  Shown.Append;
+  Shown.Post;
   if ParamStr(1) = 'read' then
     ReadTexts(ParamStr(2), ParamStr(3))
   else if ParamStr(1) = 'write' then
     WriteTexts(ParamStr(2), ParamStr(3))
+  else if ParamStr(1) = 'show' then
+    ShowTexts(ParamStr(2), ParamStr(3))
   else
     Speed;
+  Shown.Free;
   Table.Free;
 end.

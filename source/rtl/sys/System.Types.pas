@@ -551,7 +551,7 @@ Const
 
 implementation
 
-Uses Math, SysUtils;
+Uses Math, SysUtils, System.Internal.FloatText;
 
 {$ifdef FPC_HAS_FEATURE_THREADING}
 type
@@ -1205,21 +1205,11 @@ begin
 end;
 
 
+{ halves of the number as it is written go away from zero, as in FloatToStrF; aSize never widened the text }
 Function SingleToStr(aValue : Single; aSize,aDecimals : Byte) : ShortString; inline;
 
-var
-  S : ShortString;
-  Len,P : Byte;
-
 begin
-  Str(aValue:aSize:aDecimals,S);
-  Len:=Length(S);
-  P:=1;
-  While (P<=Len) and (S[P]=' ') do
-    Inc(P);
-  if P>1 then
-    Delete(S,1,P-1);
-  Result:=S;
+  FixedText(aValue,True,aDecimals,Result);
 end;
 
 { TNullPtr }

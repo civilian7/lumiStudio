@@ -32,6 +32,22 @@ function ShortestDecimal(const AValue: Single; out APower: Integer): UInt64; ove
   AValue is neither 0 nor Nan nor an infinity }
 function RoundedDecimal(const AValue: Double; ADigits: Integer; out APower: Integer): UInt64;
 
+{ The one rule for showing a number: at most ADigits significant digits and at most ADecimals places after the point, whichever
+  is fewer; |AValue| is shown as Result * 10^APower, 0 when nothing is left of it.
+  Halves of the number as it is written (ShortestDecimal) go away from zero: 1.005 with two places is 1.01, though what is
+  stored is 1.00499999999999989. Whoever asks for 15 digits or places, or more, gets the digits of what is stored, 17 at most.
+  AIsSingle: AValue came from a Single, whose shortest decimal counts. AValue is neither Nan nor an infinity }
+function ShownDecimal(const AValue: Double; AIsSingle: Boolean; ADigits, ADecimals: Integer; out APower: Integer): UInt64;
+
+{ ShownDecimal as the texts of System's Str: -1.23E+004 with ADigits digits (two at least; the exponent has three digits, two
+  for a Single), -12300.00 with ADecimals places. A number that is shown as zero has no sign; Nan, +Inf, -Inf.
+  A fixed text too long for a ShortString is one with an exponent }
+procedure ExponentText(const AValue: Double; AIsSingle: Boolean; ADigits: Integer; out AText: ShortString);
+procedure FixedText(const AValue: Double; AIsSingle: Boolean; ADecimals: Integer; out AText: ShortString);
+
+{ The Double that is shown as the Single is: 0.1 for Single(0.1), not 0.100000001490116 }
+function ShownSingle(const AValue: Single): Double;
+
 implementation
 
 type
@@ -773,6 +789,238 @@ end;
 function ShortestDecimal(const AValue: Single; out APower: Integer): UInt64;
 begin
   Result := Shortest(PCardinal(@AValue)^ and $7FFFFFFF, SingleKind, APower);
+end;
+
+{ ---- showing ---- }
+
+const
+  { from so many digits on, those of what is stored are shown }
+  EXACT_DIGITS = 15;
+  MOST_DIGITS = 17;
+  TensUpTo: array[0..MOST_DIGITS] of UInt64 = (1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
+    10000000000, 100000000000, 1000000000000, 10000000000000, 100000000000000, 1000000000000000, 10000000000000000,
+    100000000000000000);
+
+function CountDigits(AWhole: UInt64): Integer; inline;
+begin
+  { 1233 / 4096 is log10(2) }
+  Result := ((BsrQWord(AWhole) + 1) * 1233) shr 12;
+  if AWhole >= TensUpTo[Result] then
+    Inc(Result);
+end;
+
+function ShownDecimal(const AValue: Double; AIsSingle: Boolean; ADigits, ADecimals: Integer; out APower: Integer): UInt64;
+var
+  Magnitude: Double;
+  Count, Kept, Dropped: Integer;
+  IsExact: Boolean;
+begin
+  APower := 0;
+  Magnitude := Abs(AValue);
+  if Magnitude = 0 then
+    Exit(0);
+  { most amounts are whole numbers, and those are their own digits }
+  if (Magnitude <= 16777216.0) and (Trunc(Magnitude) = Magnitude) then
+    Result := UInt64(Trunc(Magnitude))
+  else if AIsSingle then
+    Result := ShortestDecimal(Single(Magnitude), APower)
+  else
+    Result := ShortestDecimal(Magnitude, APower);
+
+  Count := CountDigits(Result);
+  Kept := Count + APower + ADecimals;
+  IsExact := ADecimals >= EXACT_DIGITS;
+  if Kept > ADigits then
+  begin
+    Kept := ADigits;
+    IsExact := ADigits >= EXACT_DIGITS;
+  end;
+
+  if IsExact and (Kept > 0) then
+  begin
+    if Kept > MOST_DIGITS then
+      Kept := MOST_DIGITS;
+    Result := RoundedDecimal(Magnitude, Kept, APower);
+    { 1E-6 is stored as 9.99999999999999955E-7: the first digit is a place lower than that of the shortest text }
+    if (APower < -ADecimals) and (Kept > 1) then
+      Result := RoundedDecimal(Magnitude, Kept - 1, APower);
+  end
+  else if Kept < 0 then
+    Result := 0
+  else if Kept < Count then
+  begin
+    Dropped := Count - Kept;
+    Result := (Result + 5 * TensUpTo[Dropped - 1]) div TensUpTo[Dropped];
+    Inc(APower, Dropped);
+  end;
+  if Result = 0 then
+    APower := 0;
+end;
+
+function ShownSingle(const AValue: Single): Double;
+var
+  Bits: Cardinal;
+  Power: Integer;
+  Whole: UInt64;
+begin
+  Bits := PCardinal(@AValue)^ and $7FFFFFFF;
+  if (Bits = 0) or (Bits >= $7F800000) then
+    Exit(AValue);
+  Whole := ShortestDecimal(Single(Abs(AValue)), Power);
+  Result := ScaledToDouble(Whole, Power);
+  if AValue < 0 then
+    Result := -Result;
+end;
+
+{ Nan and the infinities }
+function SpecialText(const AValue: Double; out AText: ShortString): Boolean;
+var
+  Bits: UInt64;
+begin
+  Bits := PUInt64(@AValue)^;
+  Result := Bits and $7FF0000000000000 = $7FF0000000000000;
+  if not Result then
+    Exit;
+  if Bits and $000FFFFFFFFFFFFF <> 0 then
+    AText := 'Nan'
+  else if Bits shr 63 <> 0 then
+    AText := '-Inf'
+  else
+    AText := '+Inf';
+end;
+
+{ ACount digits of AWhole, the last one at APlace }
+procedure PutDigits(var AText: ShortString; APlace: Integer; AWhole: UInt64; ACount: Integer); inline;
+var
+  Rest: UInt64;
+begin
+  while ACount > 0 do
+  begin
+    Rest := AWhole div 10;
+    AText[APlace] := AnsiChar(Ord('0') + Integer(AWhole - Rest * 10));
+    AWhole := Rest;
+    Dec(APlace);
+    Dec(ACount);
+  end;
+end;
+
+procedure ExponentText(const AValue: Double; AIsSingle: Boolean; ADigits: Integer; out AText: ShortString);
+var
+  Whole: UInt64;
+  Power, Count, Place, ExponentDigits: Integer;
+begin
+  if SpecialText(AValue, AText) then
+    Exit;
+  if ADigits < 2 then
+    ADigits := 2
+  else if ADigits > MOST_DIGITS then
+    ADigits := MOST_DIGITS;
+  Whole := ShownDecimal(AValue, AIsSingle, ADigits, MaxInt div 2, Power);
+  if Whole <> 0 then
+  begin
+    Count := CountDigits(Whole);
+    { one digit more when all of them were nines }
+    if Count > ADigits then
+    begin
+      Whole := Whole div 10;
+      Inc(Power);
+    end
+    else
+    begin
+      Whole := Whole * TensUpTo[ADigits - Count];
+      Dec(Power, ADigits - Count);
+    end;
+    Inc(Power, ADigits - 1);
+  end;
+
+  Place := 0;
+  if (Whole <> 0) and (AValue < 0) then
+  begin
+    AText[1] := '-';
+    Place := 1;
+  end;
+  PutDigits(AText, Place + 1 + ADigits, Whole, ADigits - 1);
+  AText[Place + 1] := AnsiChar(Ord('0') + Integer(Whole div TensUpTo[ADigits - 1]));
+  AText[Place + 2] := '.';
+  Inc(Place, ADigits + 2);
+  AText[Place] := 'E';
+  Inc(Place);
+  if Power < 0 then
+  begin
+    AText[Place] := '-';
+    Power := -Power;
+  end
+  else
+    AText[Place] := '+';
+  if AIsSingle then
+    ExponentDigits := 2
+  else
+    ExponentDigits := 3;
+  Inc(Place, ExponentDigits);
+  PutDigits(AText, Place, Power, ExponentDigits);
+  AText[0] := AnsiChar(Place);
+end;
+
+procedure FixedText(const AValue: Double; AIsSingle: Boolean; ADecimals: Integer; out AText: ShortString);
+var
+  Whole, Upper: UInt64;
+  Power, Count, Before, Zeros, Place, I: Integer;
+begin
+  if SpecialText(AValue, AText) then
+    Exit;
+  if ADecimals < 0 then
+    ADecimals := 0;
+  Whole := ShownDecimal(AValue, AIsSingle, MaxInt div 2, ADecimals, Power);
+  if Whole = 0 then
+    Count := 1
+  else
+    Count := CountDigits(Whole);
+  Before := Count + Power;
+  if Before < 1 then
+    Before := 1;
+  if Before + ADecimals + 2 > High(AText) then
+  begin
+    ExponentText(AValue, AIsSingle, 2, AText);
+    Exit;
+  end;
+
+  Place := 0;
+  if (Whole <> 0) and (AValue < 0) then
+  begin
+    AText[1] := '-';
+    Place := 1;
+  end;
+  if Power >= 0 then
+  begin
+    { a whole number, and zeros }
+    PutDigits(AText, Place + Count, Whole, Count);
+    for I := Place + Count + 1 to Place + Before do
+      AText[I] := '0';
+    Zeros := ADecimals;
+  end
+  else
+  begin
+    { the digits of the fraction, those before the point }
+    if -Power <= MOST_DIGITS then
+      Upper := Whole div TensUpTo[-Power]
+    else
+      Upper := 0;
+    PutDigits(AText, Place + Before, Upper, Before);
+    Zeros := ADecimals + Power;
+    if -Power <= MOST_DIGITS then
+      PutDigits(AText, Place + Before + 1 - Power, Whole - Upper * TensUpTo[-Power], -Power)
+    else
+      PutDigits(AText, Place + Before + 1 - Power, Whole, -Power);
+  end;
+  Inc(Place, Before);
+  if ADecimals > 0 then
+  begin
+    AText[Place + 1] := '.';
+    Inc(Place, ADecimals + 1);
+    for I := Place - Zeros + 1 to Place do
+      AText[I] := '0';
+  end;
+  AText[0] := AnsiChar(Place);
 end;
 
 end.

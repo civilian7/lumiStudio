@@ -538,7 +538,7 @@ end;
 
 function TWaveProgressBar.PercentText: string;
 begin
-  Result := Format('%d%%', [Round(Fraction * 100)]);
+  Result := Format('%.0f%%', [Fraction * 100]);
 end;
 
 procedure TWaveProgressBar.Reset;
