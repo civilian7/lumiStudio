@@ -66,6 +66,7 @@ contains
   Vcl.ImageBox,
   Vcl.ImgList,
   Vcl.InputStyle,
+  Vcl.IPEdit,
   Vcl.ItemAction,
   Vcl.ItemGroup,
   Vcl.Items,
