@@ -1,0 +1,36 @@
+﻿library NetEndingLibrary;
+
+{ The layer in a library that is unloaded while the program goes on: the units are finalized under the loader's lock. }
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  Net.Http.Client;
+{$ENDREGION}
+
+var
+  Kept: THttpClient;
+
+{ AHow: 0 the client is freed, 1 it is left with requests under way, 2 nothing has happened but its threads being made }
+function UseLayer(APort, AHow: Integer): Integer; stdcall;
+begin
+  Result := 0;
+  var Url := Format('http://127.0.0.1:%d/hello', [APort]);
+  Kept := THttpClient.Create;
+  if AHow = 2 then
+    Exit;
+  for var I := 1 to 3 do
+    if Kept.Get(Url).Text = 'hello' then
+      Inc(Result);
+  if AHow = 0 then
+    FreeAndNil(Kept)
+  else
+    for var I := 1 to 4 do
+      Kept.Start(TClientRequest.Make('GET', Url));
+end;
+
+exports
+  UseLayer;
+
+begin
+end.

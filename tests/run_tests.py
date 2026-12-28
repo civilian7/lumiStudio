@@ -344,7 +344,9 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('run_formcheck.py', 'form check', 'FORM CHECK OK'),
                              ('run_namedunits.py', 'named units', 'NAMED UNITS OK'),
                              ('run_goneunits.py', 'units whose source is gone', 'GONE UNITS OK'),
-                             ('net/client/run_client.py', 'lumi client', 'CLIENT OK')]:
+                             ('net/client/run_client.py', 'lumi client', 'CLIENT OK'),
+                             ('net/ending/ending.py', 'net ending', 'NET ENDING OK'),
+                             ('net/ending/unload.py', 'net unload', 'NET UNLOAD OK')]:
     run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / script)], capture_output=True, timeout=900,
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')

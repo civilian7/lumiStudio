@@ -1,0 +1,76 @@
+﻿program NetUnload;
+
+{ Loads the layer, lets it work, and unloads it, again and again:
+    NetUnload package <netlayeruser.fpl> <rounds>      the port comes in ENDING_PORT
+    NetUnload library <NetEndingLibrary.dll> <rounds> <port> <0, 1 or 2: UseLayer>
+  Writes milliseconds of the longest unloading, and the threads that are left. The exit code is 0 when all is well. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  CrashTrace,
+  System.SysUtils,
+  Winapi.Windows,
+  Winapi.TlHelp32;
+{$ENDREGION}
+
+type
+  TUseLayer = function(APort, AHow: Integer): Integer; stdcall;
+
+function ThreadCount: Integer;
+var
+  Entry: TThreadEntry32;
+begin
+  Result := 0;
+  var Snapshot := CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+  Entry.dwSize := SizeOf(Entry);
+  if Thread32First(Snapshot, Entry) then
+    repeat
+      if Entry.th32OwnerProcessID = GetCurrentProcessId then
+        Inc(Result);
+    until not Thread32Next(Snapshot, Entry);
+  CloseHandle(Snapshot);
+end;
+
+function RunLibrary(const AFile: string; APort, AHow: Integer): Int64;
+begin
+  var Module := LoadLibrary(PChar(AFile));
+  var UseLayer: TUseLayer;
+  if Module = 0 then
+    Halt(4);
+  { for a trace: where it was }
+  if GetEnvironmentVariable('ENDING_TRACE') <> '' then
+    WriteLn('at ', IntToHex(Int64(Module), 1));
+  @UseLayer := GetProcAddress(Module, 'UseLayer');
+  if UseLayer(APort, AHow) <> (if AHow = 2 then 0 else 3) then
+    ExitCode := 3;
+  Result := Int64(GetTickCount64);
+  FreeLibrary(Module);
+  Result := Int64(GetTickCount64) - Result;
+end;
+
+function RunPackage(const AFile: string): Int64;
+begin
+  var Module := LoadPackage(AFile);
+  Result := Int64(GetTickCount64);
+  UnloadPackage(Module);
+  Result := Int64(GetTickCount64) - Result;
+end;
+
+begin
+  StartCrashTrace;
+  var Longest: Int64 := 0;
+  for var I := 1 to StrToInt(ParamStr(3)) do
+  begin
+    var Took := if ParamStr(1) = 'package' then RunPackage(ParamStr(2))
+      else RunLibrary(ParamStr(2), StrToInt(ParamStr(4)), StrToInt(ParamStr(5)));
+    if Took > Longest then
+      Longest := Took;
+  end;
+  { what was still on its way must not come back into an image that is gone }
+  Sleep(300);
+  WriteLn(Longest, ' ms, ', ThreadCount, ' threads, still loaded: ',
+    (GetModuleHandle('netbase.fpl') <> 0) or (GetModuleHandle('httpbase.fpl') <> 0) or
+    (GetModuleHandle('NetEndingLibrary.dll') <> 0));
+end.
