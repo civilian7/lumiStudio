@@ -301,6 +301,8 @@ type
     FPenPos: TPoint;
     FCopyMode: TCopyMode;
     FOnChange: TNotifyEvent;
+    FLock: TRTLCriticalSection;
+    FLockCount: Integer;
     function GetHandle: HDC;
     procedure SetHandle(AValue: HDC);
     procedure SetOwnContext(AValue: HDC);
@@ -346,8 +348,11 @@ type
   public
     constructor Create;
     destructor Destroy; override;
+    { the canvas for this thread alone: another one's Lock waits for as many Unlocks }
     procedure &Lock;
     procedure Unlock;
+    { the Locks without their Unlock, those that wait included }
+    property LockCount: Integer read FLockCount;
     { Delphi's: the font, brush and pen are taken off the device context (its stock ones are back); the next
       drawing puts them on again }
     procedure Refresh;
@@ -1442,6 +1447,7 @@ begin
   FPen := TPen.Create;
   FPen.OnChange := ObjectChanged;
   FCopyMode := cmSrcCopy;
+  InitializeCriticalSection(FLock);
 end;
 
 destructor TCanvas.Destroy;
@@ -1450,6 +1456,7 @@ begin
   FPen.Free;
   FBrush.Free;
   FFont.Free;
+  DeleteCriticalSection(FLock);
   inherited Destroy;
 end;
 
@@ -1667,10 +1674,14 @@ end;
 
 procedure TCanvas.Lock;
 begin
+  InterlockedIncrement(FLockCount);
+  EnterCriticalSection(FLock);
 end;
 
 procedure TCanvas.Unlock;
 begin
+  LeaveCriticalSection(FLock);
+  InterlockedDecrement(FLockCount);
 end;
 
 procedure TCanvas.Refresh;

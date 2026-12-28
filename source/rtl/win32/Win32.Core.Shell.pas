@@ -22201,8 +22201,8 @@ type
   end;
   IEnumString = interface(IUnknown)
     ['{00000101-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgelt: PPWSTR; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
-    function Skip(celt: Cardinal): HRESULT; stdcall; overload;
+    function Next(celt: Longint; out rgelt; pceltFetched: PLongint = nil): HRESULT; stdcall; overload;
+    function Skip(celt: Longint): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumString): HRESULT; stdcall; overload;
   end;
@@ -22214,11 +22214,11 @@ type
   end;
   IEnumAssocHandlers = interface(IUnknown)
     ['{973810AE-9599-4B88-9E4D-6EE98C9552DA}']
-    function Next(celt: Cardinal; rgelt: PIAssocHandler; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
+    function Next(celt: Cardinal; out rgelt: IAssocHandler; var pceltFetched: Cardinal): HRESULT; stdcall; overload;
   end;
   IEnumExplorerCommand = interface(IUnknown)
     ['{A88826F8-186F-4987-AADE-EA0CEF8FBFE8}']
-    function Next(celt: Cardinal; pUICommand: PIExplorerCommand; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
+    function Next(celt: Cardinal; out pUICommand: IExplorerCommand; var pceltFetched: Cardinal): HRESULT; stdcall; overload;
     function Skip(celt: Cardinal): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumExplorerCommand): HRESULT; stdcall; overload;
@@ -22232,7 +22232,7 @@ type
   end;
   IEnumFullIDList = interface(IUnknown)
     ['{D0191542-7954-4908-BC06-B2360BBE45BA}']
-    function Next(celt: Cardinal; rgelt: PPITEMIDLIST; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
+    function Next(celt: Cardinal; out rgelt: PITEMIDLIST; out pceltFetched: Cardinal): HRESULT; stdcall; overload;
     function Skip(celt: Cardinal): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumFullIDList): HRESULT; stdcall; overload;
@@ -22246,14 +22246,14 @@ type
   end;
   IEnumIDList = interface(IUnknown)
     ['{000214F2-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgelt: PPITEMIDLIST; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
+    function Next(celt: Cardinal; out rgelt: PITEMIDLIST; var pceltFetched: Cardinal): HRESULT; stdcall; overload;
     function Skip(celt: Cardinal): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumIDList): HRESULT; stdcall; overload;
   end;
   IEnumObjects = interface(IUnknown)
     ['{2C1C7E2E-2D0E-4059-831E-1E6F82335C2E}']
-    function Next(celt: Cardinal; constref riid: TGUID; rgelt: PPointer; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
+    function Next(celt: Cardinal; constref riid: TGUID; var rgelt: Pointer; var pceltFetched: Cardinal): HRESULT; stdcall; overload;
     function Skip(celt: Cardinal): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumObjects): HRESULT; stdcall; overload;
@@ -22269,14 +22269,14 @@ type
   end;
   IEnumResources = interface(IUnknown)
     ['{2DD81FE3-A83C-4DA9-A330-47249D345BA1}']
-    function Next(celt: Cardinal; psir: PSHELL_ITEM_RESOURCE; out pceltFetched: Cardinal): HRESULT; stdcall; overload;
+    function Next(celt: Cardinal; var psir: SHELL_ITEM_RESOURCE; var pceltFetched: Cardinal): HRESULT; stdcall; overload;
     function Skip(celt: Cardinal): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenumr: IEnumResources): HRESULT; stdcall; overload;
   end;
   IEnumShellItems = interface(IUnknown)
     ['{70629033-E363-4A28-A567-0DB78006E6D7}']
-    function Next(celt: Cardinal; rgelt: PIShellItem; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
+    function Next(celt: Cardinal; out rgelt; pceltFetched: PLongint = nil): HRESULT; stdcall; overload;
     function Skip(celt: Cardinal): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumShellItems): HRESULT; stdcall; overload;
@@ -24618,22 +24618,22 @@ type
   end;
   IEnumSTATPROPSETSTG = interface(IUnknown)
     ['{0000013B-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgelt: PSTATPROPSETSTG; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
+    function Next(celt: Cardinal; out rgelt; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
     function Skip(celt: Cardinal): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumSTATPROPSETSTG): HRESULT; stdcall; overload;
   end;
   IEnumSTATPROPSTG = interface(IUnknown)
     ['{00000139-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgelt: PSTATPROPSTG; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
+    function Next(celt: Cardinal; out rgelt; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
     function Skip(celt: Cardinal): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumSTATPROPSTG): HRESULT; stdcall; overload;
   end;
   IEnumSTATSTG = interface(IUnknown)
     ['{0000000D-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgelt: PSTATSTG; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
-    function Skip(celt: Cardinal): HRESULT; stdcall; overload;
+    function Next(celt: Longint; out rgelt; pceltFetched: PLongint = nil): HRESULT; stdcall; overload;
+    function Skip(celt: Longint): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumSTATSTG): HRESULT; stdcall; overload;
   end;
@@ -24677,8 +24677,8 @@ type
   end;
   IPropertyBag = interface(IUnknown)
     ['{55272A00-42CB-11CE-8135-00AA004BB851}']
-    function Read(pszPropName: PWSTR; var pVar: VARIANT_; pErrorLog: IErrorLog): HRESULT; stdcall; overload;
-    function Write(pszPropName: PWSTR; constref pVar: VARIANT_): HRESULT; stdcall; overload;
+    function Read(pszPropName: PWSTR; var pVar: OleVariant; const pErrorLog: IErrorLog): HRESULT; stdcall; overload;
+    function Write(pszPropName: PWSTR; const pVar: OleVariant): HRESULT; stdcall; overload;
   end;
   IPropertyBag2 = interface(IUnknown)
     ['{22F55882-280B-11D0-A8A9-00A0C90C2004}']
@@ -24884,15 +24884,15 @@ type
   end;
   IEnumOLEVERB = interface(IUnknown)
     ['{00000104-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgelt: POLEVERB; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
-    function Skip(celt: Cardinal): HRESULT; stdcall; overload;
+    function Next(celt: Longint; out rgelt; pceltFetched: PLongint = nil): HRESULT; stdcall; overload;
+    function Skip(celt: Longint): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumOLEVERB): HRESULT; stdcall; overload;
   end;
   IEnumOleDocumentViews = interface(IUnknown)
     ['{B722BCC8-4E68-101B-A2BC-00AA00404770}']
-    function Next(cViews: Cardinal; out rgpView: IOleDocumentView; out pcFetched: Cardinal): HRESULT; stdcall; overload;
-    function Skip(cViews: Cardinal): HRESULT; stdcall; overload;
+    function Next(cViews: Longint; out rgpView: IOleDocumentView; var pcFetched: Longint): HRESULT; stdcall; overload;
+    function Skip(cViews: Longint): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppEnum: IEnumOleDocumentViews): HRESULT; stdcall; overload;
   end;
@@ -24905,7 +24905,7 @@ type
   end;
   IEnumVARIANT = interface(IUnknown)
     ['{00020404-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgVar: PVARIANT_; out pCeltFetched: Cardinal): HRESULT; stdcall; overload;
+    function Next(celt: Cardinal; var rgVar: OleVariant; out pCeltFetched: Cardinal): HRESULT; stdcall; overload;
     function Skip(celt: Cardinal): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppEnum: IEnumVARIANT): HRESULT; stdcall; overload;
@@ -25247,8 +25247,8 @@ type
   IPersistPropertyBag = interface(IPersist)
     ['{37D84F60-42CB-11CE-8135-00AA004BB851}']
     function InitNew: HRESULT; stdcall; overload;
-    function Load(pPropBag: IPropertyBag; pErrorLog: IErrorLog): HRESULT; stdcall; overload;
-    function Save(pPropBag: IPropertyBag; fClearDirty: BOOL; fSaveAllProperties: BOOL): HRESULT; stdcall; overload;
+    function Load(const pPropBag: IPropertyBag; const pErrorLog: IErrorLog): HRESULT; stdcall; overload;
+    function Save(const pPropBag: IPropertyBag; fClearDirty: BOOL; fSaveAllProperties: BOOL): HRESULT; stdcall; overload;
   end;
   IPersistPropertyBag2 = interface(IPersist)
     ['{22F55881-280B-11D0-A8A9-00A0C90C2004}']
@@ -25696,15 +25696,15 @@ type
   end;
   IEnumConnectionPoints = interface(IUnknown)
     ['{B196B285-BAB4-101A-B69C-00AA00341D07}']
-    function Next(cConnections: Cardinal; ppCP: PIConnectionPoint; out pcFetched: Cardinal): HRESULT; stdcall; overload;
-    function Skip(cConnections: Cardinal): HRESULT; stdcall; overload;
+    function Next(cConnections: Longint; out ppCP; pcFetched: PLongint): HRESULT; stdcall; overload;
+    function Skip(cConnections: Longint): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppEnum: IEnumConnectionPoints): HRESULT; stdcall; overload;
   end;
   IEnumConnections = interface(IUnknown)
     ['{B196B287-BAB4-101A-B69C-00AA00341D07}']
-    function Next(cConnections: Cardinal; rgcd: PCONNECTDATA; out pcFetched: Cardinal): HRESULT; stdcall; overload;
-    function Skip(cConnections: Cardinal): HRESULT; stdcall; overload;
+    function Next(cConnections: Longint; out rgcd; pcFetched: PLongint): HRESULT; stdcall; overload;
+    function Skip(cConnections: Longint): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppEnum: IEnumConnections): HRESULT; stdcall; overload;
   end;
@@ -25725,29 +25725,29 @@ type
   end;
   IEnumGUID = interface(IUnknown)
     ['{0002E000-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgelt: PGUID; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
+    function Next(celt: Cardinal; out rgelt: TGUID; out pceltFetched: Cardinal): HRESULT; stdcall; overload;
     function Skip(celt: Cardinal): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumGUID): HRESULT; stdcall; overload;
   end;
   IEnumMoniker = interface(IUnknown)
     ['{00000102-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgelt: PIMoniker; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
-    function Skip(celt: Cardinal): HRESULT; stdcall; overload;
+    function Next(celt: Longint; out rgelt; pceltFetched: PLongint = nil): HRESULT; stdcall; overload;
+    function Skip(celt: Longint): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumMoniker): HRESULT; stdcall; overload;
   end;
   IEnumSTATDATA = interface(IUnknown)
     ['{00000105-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgelt: PSTATDATA; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
-    function Skip(celt: Cardinal): HRESULT; stdcall; overload;
+    function Next(celt: Longint; out rgelt; pceltFetched: PLongint = nil): HRESULT; stdcall; overload;
+    function Skip(celt: Longint): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumSTATDATA): HRESULT; stdcall; overload;
   end;
   IEnumUnknown = interface(IUnknown)
     ['{00000100-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgelt: PUnknown; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
-    function Skip(celt: Cardinal): HRESULT; stdcall; overload;
+    function Next(celt: Longint; out rgelt; pceltFetched: PLongint = nil): HRESULT; stdcall; overload;
+    function Skip(celt: Longint): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumUnknown): HRESULT; stdcall; overload;
   end;
@@ -25761,7 +25761,7 @@ type
   end;
   IErrorLog = interface(IUnknown)
     ['{3127CA40-446E-11CE-8135-00AA004BB851}']
-    function AddError(pszPropName: PWSTR; constref pExcepInfo: EXCEPINFO): HRESULT; stdcall; overload;
+    function AddError(pszPropName: PWSTR; pExcepInfo: PEXCEPINFO): HRESULT; stdcall; overload;
   end;
   IExternalConnection = interface(IUnknown)
     ['{00000019-0000-0000-C000-000000000046}']

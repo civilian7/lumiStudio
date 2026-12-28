@@ -881,7 +881,11 @@ begin
   Place(Control);
   Control.Canvas.&Lock;
   MeasureOn(Control.Canvas);
+  Control.Canvas.&Lock;
+  AssertEquals('locked twice', 2, Control.Canvas.LockCount);
   Control.Canvas.Unlock;
+  Control.Canvas.Unlock;
+  AssertEquals('free again', 0, Control.Canvas.LockCount);
   Shoot(Control);
   CheckColor(5, 5, clRed, 'locked');
   CheckColor(30, 5, clBlue, 'unlocked');

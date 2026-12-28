@@ -286,9 +286,9 @@ begin
 
       while True do
       begin
-        var Value: Variant := Unassigned;
+        var Value: OleVariant := Unassigned;
         var Count: Cardinal := 0;
-        var Code := Walker.Next(1, PVARIANT_(@Value), Count);
+        var Code := Walker.Next(1, Value, Count);
         Check(Code);
         if (Code <> S_OK) or (Count = 0) then
           Break;

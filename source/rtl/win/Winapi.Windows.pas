@@ -109,6 +109,8 @@ type
   USHORT = Word;
   SHORT = Smallint;
   UCHAR = Byte;
+  ACCESS_MASK = DWORD;
+  PACCESS_MASK = ^ACCESS_MASK;
   ULONGLONG = UInt64;
   LONGLONG = Int64;
   LANGID = Word;
@@ -144,6 +146,12 @@ type
   LPCTSTR = PWideChar;
   LPGUID = ^TGUID;
   PWChar = PWideChar;
+
+  { the SDK's name of TSize. Pascal ignores case: a type Size is this one where the unit is used }
+  SIZE = TSize;
+  { C's structure tags of what the RTL declares (those of the generated structures are Win32.Delphi's) }
+  tagPOINT = TPoint;
+  _RTL_CRITICAL_SECTION = TRTLCriticalSection;
 
   { GetKeyboardState's buffer }
   TKeyboardState = array[0..255] of Byte;
@@ -209,6 +217,7 @@ type
     JobObjectSecurityLimitInformation, JobObjectEndOfJobTimeInformation,
     JobObjectAssociateCompletionPortInformation, JobObjectBasicAndIoAccountingInformation,
     JobObjectExtendedLimitInformation);
+  _JOBOBJECTINFOCLASS = JOBOBJECTINFOCLASS;
   TJobObjectInfoClass = JOBOBJECTINFOCLASS;
   JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = record
     TotalUserTime: LARGE_INTEGER;
@@ -247,6 +256,9 @@ type
     PeakProcessMemoryUsed: SIZE_T;
     PeakJobMemoryUsed: SIZE_T;
   end;
+  _JOBOBJECT_BASIC_LIMIT_INFORMATION = JOBOBJECT_BASIC_LIMIT_INFORMATION;
+  _IO_COUNTERS = IO_COUNTERS;
+  _JOBOBJECT_EXTENDED_LIMIT_INFORMATION = JOBOBJECT_EXTENDED_LIMIT_INFORMATION;
 
 const
   JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = $00002000;

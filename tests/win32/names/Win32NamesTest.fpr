@@ -8,6 +8,7 @@ program Win32NamesTest;
 uses
   LumiTests,
   Win32NamesTests,
+  DelphiFormsTests,
   MsXmlTests;
 {$ENDREGION}
 
