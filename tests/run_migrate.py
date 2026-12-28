@@ -656,6 +656,29 @@ def shapes_checks():
         check(len(told) == 7 and told[:3] == ['3', '00', '16'] and all(40 <= int(count) <= 300 for count in told[3:6]) and told[6] == '0', 'small pictures as shapes: they are drawn', told)
 
 
+# Delphi's spin edit: whole numbers to the code
+
+@side_by_side
+def spin_checks():
+    code, result = lumi('migrate', source('spin', {
+        'Spins.dpr': "program Spins; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
+        'Main.dfm': form('MainForm', '  object Free: TSpinEdit\n    Left = 1\n    Top = 1\n    Width = 80\n    Height = 22\n    Value = 7\n  end\n  object Held: TSpinEdit\n    Left = 1\n    Top = 30\n    Width = 80\n    Height = 22\n    MaxValue = 500\n    Value = 250\n  end\n'),
+        'Main.pas': 'unit Main; interface uses SysUtils, Classes, Forms, StdCtrls, Spin; type TMainForm = class(TForm) Free, Held: TSpinEdit; public procedure Go; end;\n'
+                    'var MainForm: TMainForm; implementation {$R *.dfm}\nprocedure TMainForm.Go; var Said: TStringList; Sum, I: Integer; begin Said := TStringList.Create; Sum := Free.Value;\n'
+                    'for I := 1 to Free.Value do Inc(Sum, Held.Value); Held.Value := Held.Value + 1; if Held.Value > Free.MaxValue then Inc(Sum, Held.MaxValue mod 7);\n'
+                    'with Held do Said.Add(IntToStr(Value) + Format(\' %d \', [MaxValue])); Free.MaxValue := 0; Said.Add(IntToStr(Sum));\n'
+                    'Said.SaveToFile(ParamStr(1)); Said.Free; end; end.'}), f'--out={WORK / "spin-out"}')
+    written = (WORK / 'spin-out/Main.form').read_text('utf-8-sig') if code == 0 else ''
+    check(code == 0 and 'Max = 500' in written, 'a spin edit: its limits', (written, result))
+    code, result = lumi('build', WORK / 'spin-out')
+    check(code == 0, 'a spin edit: its value is a whole number to the code', result['diagnostics'])
+    if code == 0:
+        said = WORK / 'spin.txt'
+        subprocess.run([next((WORK / 'spin-out').rglob('Spins.exe')), said], timeout=30)
+        told = said.read_text('utf-8-sig').split() if said.is_file() else []
+        check(told == ['251', '500', '1760'], 'a spin edit: the program counts as in Delphi', told)
+
+
 # what the standard controls have of Delphi's by the same name: bevels, a shape that is not filled, a bar without an end,
 # a status bar of one text, thousands in an up-down; and a grid whose class paints twice
 

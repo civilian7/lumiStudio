@@ -17,6 +17,7 @@ unit LumiMigrate;
                               same for a name that is not in it
     { "text": true }          a name written as a text
     { "valueAs": "Items.Root"  in code: the property as a value (not X.P.Y, X.P[I]) is that here }
+    { "readAs": "G" }         in code, alone: read as G(X.P), written as it is
     { "setAs": "F", "readAs": "G" }  in code: the property has a value of another type here, X.P := F(value), G(X.P)
     { "check": "text" }       kept and told: it may work differently
     { "report": "text" }      left out and told, unless a value above took it

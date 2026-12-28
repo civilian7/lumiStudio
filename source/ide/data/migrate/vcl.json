@@ -373,7 +373,7 @@
     "TUpDown": {"Thousands": "True"}
   },
   "ownPaint": ["TFontDialog", "TColorDialog", "TPageSetupDialog"],
-  "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "PrintScale", "AlphaBlend", "AlphaBlendValue", "BorderWidth", "DefaultMonitor", "ShowHint", "WindowState", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
+  "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "AutoScroll", "HorzScrollBar", "VertScrollBar", "PrintScale", "AlphaBlend", "AlphaBlendValue", "BorderWidth", "DefaultMonitor", "ShowHint", "WindowState", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
   "props": {
     "*": {
       "Ctl3D": "drop",
@@ -413,9 +413,6 @@
       "ActiveControl": {"report": "set in OnShow: ActiveControl.SetFocus"},
       "BorderWidth": {"dropIf": ["0"]},
       "Scaled": "drop",
-      "AutoScroll": {"dropIf": ["False"], "report": "a form does not scroll: put a TScrollBox in it"},
-      "HorzScrollBar": "drop",
-      "VertScrollBar": "drop",
       "GlassFrame": "drop",
       "TransparentColorValue": "drop",
       "TransparentColor": {"dropIf": ["False"], "report": "no color of a form is seen through: a form without a border and Opacity, or its own drawing"},
@@ -471,8 +468,10 @@
       "like": "TEdit"
     },
     "TSpinEdit": {
-      "MinValue": {"to": "Min"},
-      "MaxValue": {"to": "Max"},
+      "MinValue": {"to": "Min", "readAs": "Round"},
+      "MaxValue": {"to": "Max", "readAs": "Round"},
+      "Value": {"readAs": "Round"},
+      "Increment": {"readAs": "Round"},
       "like": "TEdit"
     },
     "TMemo": {

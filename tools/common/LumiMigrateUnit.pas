@@ -1580,6 +1580,31 @@ begin
       end;
       Exit;
     end;
+    { "readAs" alone: any value of Delphi's may be written, what is read is made into Delphi's type }
+    if (Rule <> nil) and (Rule.S['readAs'] <> '') and (Rule.S['setAs'] = '') then
+    begin
+      var Name := if Rule.S['to'] <> '' then Rule.S['to'] else Member;
+      if IsSet then
+      begin
+        if Name <> Member then
+          Edit(AUse.Member, AUse.Member, Name);
+      end
+      else if IsEdited(AUse.First) or ((Name <> Member) and IsEdited(AUse.Member)) then
+        Tell(mgTodo, AUse.Member, Subject, 'through ' + Rule.S['readAs'] + '()')
+      else
+      begin
+        if AUse.First = AUse.Member then
+          Edit(AUse.First, AUse.First, Rule.S['readAs'] + '(' + Name)
+        else
+        begin
+          Edit(AUse.First, AUse.First, Rule.S['readAs'] + '(' + FTokens[AUse.First].Text);
+          if Name <> Member then
+            Edit(AUse.Member, AUse.Member, Name);
+        end;
+        PutAfter(AUse.Member, ')');
+      end;
+      Exit;
+    end;
     { "index": Checked[I] is Items[I].Checked }
     if (Rule <> nil) and (Rule.S['index'] <> '') and After(AUse.Member).IsWord('[') then
     begin
