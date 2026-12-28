@@ -71,6 +71,10 @@ Some COM interfaces now have Delphi's parameters. Code that implements or calls 
 
 `OleCreatePropertyFrame` has Delphi's form, which takes addresses, beside the one it had.
 
+### Unloading a DLL that had a window no longer hangs
+
+A program hung in `FreeLibrary` when it unloaded a DLL made with lumi that had created a window. The DLL now unloads.
+
 ### ZIP work tells how far it is
 
 `TZipFile.OnProgress` tells how many bytes are done while a file is added, read or extracted. `ExtractZipFile` and `ZipDirectoryContents` take it as their last argument. An exception raised in the event stops the work, and an archive being written keeps what was added before.

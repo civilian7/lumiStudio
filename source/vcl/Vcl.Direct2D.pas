@@ -11606,6 +11606,14 @@ finalization
 
   { 팩토리는 여기서 한 번만 놓는다. 이 유닛을 uses 하는 유닛은 모두 이보다 먼저 종료되므로
     (종료는 초기화의 역순이다) 이 시점에 남은 캔버스는 없다. }
+  { 주의: 자체 RTL 을 가진 DLL 이면 여기는 FreeLibrary 의 DllMain 안이다. 그래픽 드라이버는 마지막 참조가 놓일 때 자기 스레드가
+    끝나기를 기다리는데, 그 스레드는 DllMain 이 돌아와야 끝난다 - 서로 기다려 멈춘다. 놓지 않고 잊는다(프로세스가 끝날 때
+    Windows 가 거둔다). }
+  if IsLibrary then
+  begin
+    Pointer(TD2DCanvas.GD2DFactory) := nil;
+  end;
+
   TD2DCanvas.GDWriteFactory := nil;
   TD2DCanvas.GD2DFactory := nil;
   UnregisterLangStrings(Direct2DResStrings);
