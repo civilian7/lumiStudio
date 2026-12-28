@@ -2421,6 +2421,8 @@ begin
   { files dragged in from Explorer (WM_DROPFILES): onto the project manager added to the project, elsewhere opened }
   Win32.UI.Shell.DragAcceptFiles(Handle, True);
   Vcl.Base.Forms.Application.OnMessage := ApplicationMessage;
+  { the panels take what is typed into them when they are left; a command of the IDE does not wait for that }
+  Vcl.Base.Forms.Application.FinishBeforeCommands := False;
 end;
 
 { a menu item's click that hands AValue to AAction: made in a call of its own, so items made in a loop each keep

@@ -2318,6 +2318,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.UITypes,
+  System.Internal.FloatText,
   Vcl.CanvasWalk,
   // Screen.PixelsPerInch — 측정용 캔버스의 기본 배율 (FPC: SC 는 DIP 라 96)
   System.Generics.Defaults,
@@ -9751,11 +9752,7 @@ begin
   if FPos = LStart then
     Result := 0
   else
-  begin
-    Val(Copy(FData, LStart, FPos - LStart), Result, LStart);
-    if LStart <> 0 then
-      Result := 0;
-  end;
+    TextToSingle(PChar(FData) + (LStart - 1), FPos - LStart, '.', 0, Result);
 end;
 
 function TSvgPathParser.ReadFlag: Integer;

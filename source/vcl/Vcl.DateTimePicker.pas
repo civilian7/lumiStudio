@@ -1887,6 +1887,12 @@ begin
   FRefusedNow := False;
   inherited;
 
+  { Alt+F4 는 폼을 닫는 키다. 치던 숫자가 날짜가 되지 않아도 }
+  if (Key = VK_F4) and (ssAlt in Shift) then
+  begin
+    Exit;
+  end;
+
   var LLeaving := FLeavingCalendar;
   FLeavingCalendar := False;
 

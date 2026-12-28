@@ -1531,13 +1531,14 @@ type
     ///   이 컨트롤이 <b>테마 색을 따를지</b>. 기본 True.
     /// </summary>
     /// <remarks>
-    ///   <para>False 로 두면 배경은 <c>Color</c>, 글자색은 <c>Font.Color</c> 를 쓴다 —
+    ///   <para>False 로 두면 배경은 정한 <c>Color</c>, 글자색은 정한 <c>Font.Color</c> 를 쓴다 —
     ///   테마를 바꿔도 이 컨트롤만 제 색을 지킨다. 브랜드 색을 박아야 하는 배너,
     ///   의미가 색에 묶인 표시(빨강=위험) 처럼 <b>테마와 무관해야 하는 자리</b>에 쓴다.</para>
     ///
     ///   <para>주의: 스타일시트가 지정한 색이 있으면 그쪽이 여전히 이긴다 — 이 스위치는
     ///   "아무도 지정하지 않았을 때 테마로 가던 자리"를 컨트롤 자신의 값으로 돌린다.
-    ///   그래서 <c>Color</c>/<c>Font.Color</c> 를 함께 정해 두어야 뜻이 있다.</para>
+    ///   <c>Color</c> 만 정하면 글자는 그 바탕에서 읽히는 색(흰색이나 짙은 회색)이고, 둘 다 정하지 않으면 켜 둔 것과
+    ///   같다.</para>
     ///
     ///   <para>주의: 테두리·강조색처럼 컨트롤에 대응 프로퍼티가 없는 자리는 그대로 테마를 따른다.
     ///   그런 자리까지 묶으려면 스타일시트로 지정한다.</para>
@@ -1629,6 +1630,8 @@ type
     function  CachedResolvedStyle(AState: TControlStyleState): TResolvedStyle;
     procedure SetStyleClass(const AValue: string);
     procedure SetTransparent(const AValue: Boolean);
+    { UseTheme 이 꺼졌으면 앱이 정한 색을 넣는다 }
+    procedure NoThemeInto(var AStyle: TResolvedStyle);
     procedure SetUseTheme(const AValue: Boolean);
   protected
     { 그림뿐이라 포커스를 받지 않는다(VCL 과 같다). TabStop 을 켠 것만 받는다. }
@@ -2468,6 +2471,10 @@ procedure PushPartStyleFont(ACanvas: TD2DCanvas; const APart: TResolvedStyle; co
 
 /// <summary>PushPartStyleFont 로 겹친 글꼴을 벗기고 컨트롤 글꼴로 되돌린다.</summary>
 procedure PopPartStyleFont(ACanvas: TD2DCanvas; const AFontName: string; AFontSize: Integer);
+
+/// <summary>글자색을 아무도 정하지 않아 테마의 글자색인데 AGround(글자가 놓일 색) 위에서 읽히지 않으면, 읽히는 색을
+/// AStyle 에 넣는다. 앱이 바탕색만 정한 자리(폼의 Color, 노란 입력 칸)를 위한 것이다.</summary>
+procedure KeepTextReadable(var AStyle: TResolvedStyle; AGround: TColor);
 
 implementation
 
@@ -5146,26 +5153,57 @@ begin
   end;
 end;
 
-{ 테마를 따르지 않기로 한 컨트롤 — 스타일이 비워 둔 색 자리를 컨트롤 자신의 값으로
-  메운다. 그리기 코드는 전부 ResolveStyleColor(스타일값, Theme(...)) 꼴이라, 여기서 채워
-  두면 Theme(...) 폴백까지 가지 않는다. 컨트롤마다 손대지 않고 한 곳에서 끝난다.
-  주의: 캐시에 넣기 전이 아니라 <b>돌려주기 직전</b>에 메운다 — Color/Font.Color 는 실행 중에
-  바뀔 수 있는데, 캐시에 구워 두면 그 변경이 반영되지 않는다. }
-procedure ApplyNoTheme(var AStyle: TResolvedStyle; AUseTheme: Boolean; ABg, AFg: TColor);
+procedure KeepTextReadable(var AStyle: TResolvedStyle; AGround: TColor);
 begin
-  if AUseTheme then
+  if AStyle.FgOverChosen then
   begin
     Exit;
   end;
 
-  if AStyle.Bg = clNone then
+  var LThemeText := Theme('text');
+  if (AStyle.Fg <> clNone) and (AStyle.Fg <> LThemeText) then
+  begin
+    Exit;
+  end;
+
+  var LReadable := ReadableTextColor(LThemeText, AGround);
+  if LReadable <> LThemeText then
+  begin
+    AStyle.Fg := LReadable;
+  end;
+end;
+
+{ 테마를 따르지 않기로 한 컨트롤 — 앱이 <b>정한</b> Color·Font.Color 를 테마색 대신 쓴다. 컨트롤마다 손대지 않고 한 곳에서
+  끝난다.
+  주의: 바탕과 글자는 늘 같은 쪽에서 나온다. 둘 다 정하지 않았으면 둘 다 테마이고(속성의 처음 값인 Windows 색을 바탕에만 쓰면
+  어두운 테마에서 밝은 바탕에 밝은 글자가 된다), 바탕만 정했으면 글자는 그 바탕에서 읽히는 색이다.
+  주의: 캐시에 넣기 전이 아니라 <b>돌려주기 직전</b>에 메운다 — Color/Font.Color 는 실행 중에
+  바뀔 수 있는데, 캐시에 구워 두면 그 변경이 반영되지 않는다.
+  AWhole: 컨트롤 자신의 바탕이고 정한 색을 그대로 칠하는 컨트롤이다(부분은 시트가 비워 둔 자리만 메운다). }
+procedure ApplyNoTheme(var AStyle: TResolvedStyle; AColorChosen, AFontChosen, AWhole: Boolean; ABg, AFg: TColor);
+begin
+  var LOnChosen := AColorChosen and not AStyle.BgOverChosen and (AWhole or (AStyle.Bg = clNone));
+  if LOnChosen then
   begin
     AStyle.Bg := ABg;
   end;
 
-  if AStyle.Fg = clNone then
+  if AStyle.FgOverChosen then
   begin
-    AStyle.Fg := AFg;
+    Exit;
+  end;
+
+  if AFontChosen then
+  begin
+    if AStyle.Fg = clNone then
+    begin
+      AStyle.Fg := AFg;
+    end;
+  end
+  else
+  if LOnChosen and ((AStyle.Fg = clNone) or (AStyle.Fg = Theme('text'))) then
+  begin
+    AStyle.Fg := TextColorOn(ABg);
   end;
 end;
 
@@ -5192,7 +5230,10 @@ begin
 
   if FStyleCache.TryGetValue(LKey, Result) then
   begin
-    ApplyNoTheme(Result, FUseTheme, PlainColor, Font.Color);
+    if not FUseTheme then
+    begin
+      ApplyNoTheme(Result, FColorChosen, HasFontColor, (APart = '') and PaintsChosenColor, PlainColor, Font.Color);
+    end;
     Exit;
   end;
 
@@ -5209,7 +5250,10 @@ begin
   OverlayAuthoredStyle(Self, APart, AState, Result);
 
   FStyleCache.Add(LKey, Result);
-  ApplyNoTheme(Result, FUseTheme, PlainColor, Font.Color);
+  if not FUseTheme then
+  begin
+    ApplyNoTheme(Result, FColorChosen, HasFontColor, (APart = '') and PaintsChosenColor, PlainColor, Font.Color);
+  end;
 end;
 
 procedure TCustomControl.SetUseTheme(const AValue: Boolean);
@@ -5243,6 +5287,20 @@ begin
     if ChosenTextColor(AState, LText) then
     begin
       Result.Fg := LText;
+      Exit;
+    end;
+  end;
+
+  if Enabled and (AState <> ssDisabled) then
+  begin
+    if FColorChosen and PaintsChosenColor then
+    begin
+      KeepTextReadable(Result, Result.Bg);
+    end
+    else
+    if FTransparent and (Parent <> nil) then
+    begin
+      KeepTextReadable(Result, ParentBgColor);
     end;
   end;
 end;
@@ -6300,7 +6358,7 @@ begin
 
   if FStyleCache.TryGetValue(AState, Result) then
   begin
-    ApplyNoTheme(Result, FUseTheme, PlainColor, Font.Color);
+    NoThemeInto(Result);
     Exit;
   end;
 
@@ -6316,7 +6374,23 @@ begin
   OverlayAuthoredStyle(Self, '', AState, Result);
 
   FStyleCache.Add(AState, Result);
-  ApplyNoTheme(Result, FUseTheme, PlainColor, Font.Color);
+  NoThemeInto(Result);
+end;
+
+procedure TGraphicControl.NoThemeInto(var AStyle: TResolvedStyle);
+begin
+  if FUseTheme then
+  begin
+    Exit;
+  end;
+
+  var LColor := PlainColor;
+  var LColorChosen := not ParentColor and (LColor <> clNone) and (LColor <> clDefault) and (LColor <> clWindow) and
+    (LColor <> clBtnFace);
+  var LText := Font.Color;
+  var LFontChosen := not ParentFont and (LText <> clNone) and (LText <> clDefault) and (LText <> clWindowText) and
+    (LText <> Theme('text'));
+  ApplyNoTheme(AStyle, LColorChosen, LFontChosen, False, LColor, LText);
 end;
 
 procedure TGraphicControl.SetUseTheme(const AValue: Boolean);

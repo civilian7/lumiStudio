@@ -1185,6 +1185,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Internal.OsApi,
+  System.Internal.FloatText,
   System.Variants,
   System.TypInfo,
   System.Math,
@@ -1714,158 +1715,30 @@ begin
   Result := True;
 end;
 
-function JsonSlowTextToDouble(P: PByte; Len: Integer): Double;
+/// JSON 숫자 토큰([-]정수부[.소수부][e지수])을 가장 가까운 Double 로 바꾼다. 토큰은 렉서가 이미 훑어 문법을 본 것이다.
+function JsonTextToDouble(P: PByte; Len: Integer): Double;
 var
-  LStack: array[0..127] of AnsiChar;
-  LHeap: AnsiString;
-  LText: PAnsiChar;
+  LStack: array[0..127] of WideChar;
+  LHeap: UnicodeString;
+  LText: PWideChar;
+  I: Integer;
 begin
-  // 주의: C 라이브러리의 strtod 는 올바르게 반올림한다(RTL 의 TextToFloat 은 64비트에서 그렇지 않다) — OsTextToDouble.
-  //   없으면 RTL 로 물러난다.
-  if Len < SizeOf(LStack) then
+  // 숫자 토큰은 ASCII 뿐이다
+  LText := @LStack[0];
+  if Len > Length(LStack) then
   begin
-    Move(P^, LStack[0], Len);
-    LStack[Len] := #0;
-    LText := @LStack[0];
-  end
-  else
-  begin
-    SetString(LHeap, PAnsiChar(P), Len);
-    LText := PAnsiChar(LHeap);
+    SetLength(LHeap, Len);
+    LText := PWideChar(LHeap);
   end;
 
-  if not OsTextToDouble(LText, Result) then
-    Result := StrToFloatDef(string(AnsiString(LText)), 0, JSONStorageFormatSettings);
+  for I := 0 to Len - 1 do
+    LText[I] := WideChar(P[I]);
+  TextToDouble(LText, Len, '.', 0, Result);
 end;
 
-/// JSON 숫자 토큰([-]정수부[.소수부][e지수])을 Double 로 바꾼다. 토큰은 렉서가 이미 훑어 문법을 본 것이다.
-function JsonNumberToDouble(P, EndP: PByte): Double;
-var
-  LStart: PByte;
-  LMant: UInt64;
-  LDigits, LExp10, LExpVal: Integer;
-  LNeg, LNegExp, LExact: Boolean;
-  LDigit: Byte;
+function JsonTextToDoubleW(P, EndP: PChar): Double;
 begin
-  LStart := P;
-  LNeg := (P < EndP) and (P^ = Byte(Ord('-')));
-  if LNeg then
-    Inc(P);
-
-  LMant := 0;
-  LDigits := 0;
-  LExp10 := 0;
-  LExact := True;
-
-  while (P < EndP) and (P^ in [Ord('0')..Ord('9')]) do
-  begin
-    LDigit := P^ - Byte(Ord('0'));
-    if LDigits < 19 then
-    begin
-      LMant := LMant * 10 + LDigit;
-      if LMant <> 0 then
-        Inc(LDigits);
-    end
-    else
-    begin
-      Inc(LExp10);
-      if LDigit <> 0 then
-        LExact := False;
-    end;
-    Inc(P);
-  end;
-
-  if (P < EndP) and (P^ = Byte(Ord('.'))) then
-  begin
-    Inc(P);
-    while (P < EndP) and (P^ in [Ord('0')..Ord('9')]) do
-    begin
-      LDigit := P^ - Byte(Ord('0'));
-      if LDigits < 19 then
-      begin
-        LMant := LMant * 10 + LDigit;
-        if LMant <> 0 then
-          Inc(LDigits);
-        Dec(LExp10);
-      end
-      else
-      if LDigit <> 0 then
-        LExact := False;
-      Inc(P);
-    end;
-  end;
-
-  if (P < EndP) and (P^ in [Ord('e'), Ord('E')]) then
-  begin
-    Inc(P);
-    LNegExp := False;
-    if P < EndP then
-    begin
-      if P^ = Byte(Ord('-')) then
-      begin
-        LNegExp := True;
-        Inc(P);
-      end
-      else
-      if P^ = Byte(Ord('+')) then
-        Inc(P);
-    end;
-
-    LExpVal := 0;
-    while (P < EndP) and (P^ in [Ord('0')..Ord('9')]) do
-    begin
-      // 주의: 지수를 그대로 쌓으면 「1e99999999999」 한 줄에 정수가 넘쳐 음수가 된다. 넘치지 않게 멈춘다.
-      if LExpVal < 100000 then
-        LExpVal := LExpVal * 10 + (P^ - Byte(Ord('0')));
-      Inc(P);
-    end;
-
-    if LNegExp then
-      Dec(LExp10, LExpVal)
-    else
-      Inc(LExp10, LExpVal);
-  end;
-
-  if LMant = 0 then
-  begin
-    Result := 0.0;
-  end
-  else
-  // 가수와 십의 거듭제곱이 둘 다 Double 로 정확하면 곱셈·나눗셈 한 번이 곧 올바른 반올림이다.
-  if LExact and (LMant <= UInt64(9007199254740992)) and (LExp10 >= -22) and (LExp10 <= 22) then
-    Result := JsonScaleExact(LMant, LExp10)
-  else
-  begin
-    // 글자 전체를 다시 읽는다 — 부호도 저쪽이 붙인다.
-    Result := JsonSlowTextToDouble(LStart, EndP - LStart);
-    Exit;
-  end;
-
-  if LNeg then
-    Result := -Result;
-end;
-
-function JsonNumberToDoubleW(P, EndP: PChar): Double;
-var
-  LStack: array[0..95] of Byte;
-  LHeap: TBytes;
-  LBuf: PByte;
-  LLen, I: Integer;
-begin
-  // 숫자 토큰은 ASCII 뿐이다 — 바이트로 좁혀 한 벌의 변환기를 쓴다.
-  LLen := EndP - P;
-  if LLen <= SizeOf(LStack) then
-    LBuf := @LStack[0]
-  else
-  begin
-    SetLength(LHeap, LLen);
-    LBuf := @LHeap[0];
-  end;
-
-  for I := 0 to LLen - 1 do
-    LBuf[I] := Byte(Ord(P[I]));
-
-  Result := JsonNumberToDouble(LBuf, LBuf + LLen);
+  TextToDouble(P, EndP - P, '.', 0, Result);
 end;
 
 function GetHexDigitsUtf8(P: PByte; Count: Integer; const Reader: TJsonReader): LongWord;
@@ -3634,12 +3507,12 @@ begin
   end;
 end;
 
-/// AValue 를 ADigits 자리로 정확히 반올림한 글자로 쓴다(UCRT). 쓴 글자 수를 돌려주고, 못 쓰면 0.
-function JsonExactDoubleToText(Buffer: PChar; AValue: Double; ADigits: Integer): Integer;
+/// 다시 읽으면 AValue 가 되는 가장 짧은 글자로 쓴다. 쓴 글자 수를 돌려준다. AValue 는 0·NaN·무한대가 아니다.
+function JsonShortestDoubleToText(Buffer: PChar; AValue: Double): Integer;
 var
-  LDigits: array[0..31] of AnsiChar;
-  LDec, LCount, LExp, I: Integer;
-  LNegative: Boolean;
+  LDigits: array[0..19] of Char;
+  LCount, LExp, LMinPlain, LMaxPlain, I: Integer;
+  LWhole: UInt64;
   P: PChar;
 
   procedure Put(ACh: Char);
@@ -3649,28 +3522,38 @@ var
   end;
 
 begin
-  Result := 0;
+  LWhole := ShortestDecimal(AValue, LExp);
+  LCount := UIntToStr(LWhole).Length;
+  for I := LCount - 1 downto 0 do
+  begin
+    LDigits[I] := Char(Ord('0') + LWhole mod 10);
+    LWhole := LWhole div 10;
+  end;
 
-  if not OsDoubleDigits(AValue, ADigits, @LDigits[0], SizeOf(LDigits), LDec, LNegative) then
-    Exit;
-
-  // 뒤쪽 0 을 걷어 낸다(적어도 한 자리는 남긴다).
-  LCount := ADigits;
-  while (LCount > 1) and (LDigits[LCount - 1] = '0') do
-    Dec(LCount);
+  Inc(LExp, LCount - 1);   // d.ddd × 10^LExp
+  // 지수 없이 쓰는 범위는 자릿수에 따라 다르다 — 처음부터 그렇게 써 온 모양이라 받는 쪽을 위해 지킨다.
+  if LCount <= 15 then
+  begin
+    LMinPlain := -4;
+    LMaxPlain := 14;
+  end
+  else
+  begin
+    LMinPlain := -5;
+    LMaxPlain := 16;
+  end;
 
   P := Buffer;
-  if LNegative then
+  if AValue < 0 then
     Put('-');
 
-  LExp := LDec - 1;   // d.ddd × 10^LExp
-  if (LExp >= -5) and (LExp < 17) then
+  if (LExp >= LMinPlain) and (LExp <= LMaxPlain) then
   begin
     if LExp >= 0 then
     begin
       for I := 0 to LExp do
         if I < LCount then
-          Put(Char(LDigits[I]))
+          Put(LDigits[I])
         else
           Put('0');
 
@@ -3678,7 +3561,7 @@ begin
       begin
         Put('.');
         for I := LExp + 1 to LCount - 1 do
-          Put(Char(LDigits[I]));
+          Put(LDigits[I]);
       end;
     end
     else
@@ -3688,17 +3571,17 @@ begin
       for I := 1 to -LExp - 1 do
         Put('0');
       for I := 0 to LCount - 1 do
-        Put(Char(LDigits[I]));
+        Put(LDigits[I]);
     end;
   end
   else
   begin
-    Put(Char(LDigits[0]));
+    Put(LDigits[0]);
     if LCount > 1 then
     begin
       Put('.');
       for I := 1 to LCount - 1 do
-        Put(Char(LDigits[I]));
+        Put(LDigits[I]);
     end;
     Put('E');
     if LExp < 0 then
@@ -3720,21 +3603,10 @@ function DoubleToText(Buffer: PChar; const Value: Extended): Integer;
 var
   I, LPrecision: Integer;
   LValue: Double;
-  LBytes: array[0..63] of Byte;
   LScaled, LBack: Double;
   LInt: Int64;
   LNegative: Boolean;
   LDigitBuf: array[0..31] of Char;
-  AnsiBuf: array[0..63 + 2] of AnsiChar;
-
-  function ReadsBack(ALen: Integer): Boolean;
-  var
-    K: Integer;
-  begin
-    for K := 0 to ALen - 1 do
-      LBytes[K] := Byte(Ord(Buffer[K]));
-    Result := JsonNumberToDouble(@LBytes[0], @LBytes[ALen]) = LValue;
-  end;
 
 begin
   LValue := Value;
@@ -3809,33 +3681,9 @@ begin
     end;
   end;
 
-  // 15자리 — 흔한 값(0.1, 19.9, 금액)은 여기서 끝난다.
-  Result := FloatToText(AnsiBuf, Value, ffGeneral, 15, 0, JSONStorageFormatSettings);
-  for I := 0 to Result - 1 do
-    Buffer[I] := WideChar(Ord(AnsiBuf[I])); // we only have digits and -, +, ., E as characters
+  Result := JsonShortestDoubleToText(Buffer, LValue);
 
-  // 주의: 15자리로는 다시 읽었을 때 값이 달라지는 Double 이 열에 하나꼴이다. 그럴 때는 16·17자리를
-  //   <b>정확히 반올림한</b> 글자로 다시 쓴다. RTL 의 FloatToText 는 16자리부터 마지막 자리가 틀릴 수 있어
-  //   자릿수만 늘려서는 값이 돌아오지 않는다.
-  if not ReadsBack(Result) then
-  begin
-    for LPrecision := 16 to 17 do
-    begin
-      I := JsonExactDoubleToText(Buffer, LValue, LPrecision);
-      if I = 0 then
-      begin
-        // UCRT 가 없다 — RTL 의 17자리로 물러난다(대부분은 돌아온다).
-        Result := FloatToText(Buffer, Value, ffGeneral, 17, 0, JSONStorageFormatSettings);
-        Break;
-      end;
-
-      Result := I;
-      if ReadsBack(Result) then
-        Break;
-    end;
-  end;
-
-  // Add the decimal separator if FloatToText didn't add it, so that the data type of
+  // Add the decimal separator if there is none, so that the data type of
   // the property doesn't change to Integer/Int64 if it is read again.
   for I := Result - 1 downto 0 do
     if Buffer[I] in ['.', 'E', 'e'] then
@@ -7746,7 +7594,7 @@ begin
   end;
 
   if Slow then
-    Value := JsonSlowTextToDouble(NumberStart, P - NumberStart)
+    Value := JsonTextToDouble(NumberStart, P - NumberStart)
   else
   if Mant = 0 then
   begin
@@ -7755,14 +7603,14 @@ begin
       Value := -Value;
   end
   else
-  if Exact and (Mant <= UInt64(9007199254740992)) and (Exp10 >= -22) and (Exp10 <= 22) then
+  if Exact then
   begin
-    Value := JsonScaleExact(Mant, Exp10);
+    Value := ScaledToDouble(Mant, Exp10);
     if Neg then
       Value := -Value;
   end
   else
-    Value := JsonSlowTextToDouble(NumberStart, P - NumberStart);
+    Value := JsonTextToDouble(NumberStart, P - NumberStart);
 
   if (Exp10 < 0) and Exact and not Slow and (Abs(Value) >= JsonMoneyFloor) and
     JsonMoneyBeyondDouble(Mant, Exp10, Neg, Value, Money) then
@@ -8217,7 +8065,7 @@ begin
   end;
 
   if Slow then
-    Value := JsonNumberToDoubleW(NumberStart, P)
+    Value := JsonTextToDoubleW(NumberStart, P)
   else
   if Mant = 0 then
   begin
@@ -8226,14 +8074,14 @@ begin
       Value := -Value;
   end
   else
-  if Exact and (Mant <= UInt64(9007199254740992)) and (Exp10 >= -22) and (Exp10 <= 22) then
+  if Exact then
   begin
-    Value := JsonScaleExact(Mant, Exp10);
+    Value := ScaledToDouble(Mant, Exp10);
     if Neg then
       Value := -Value;
   end
   else
-    Value := JsonNumberToDoubleW(NumberStart, P);
+    Value := JsonTextToDoubleW(NumberStart, P);
 
   if (Exp10 < 0) and Exact and not Slow and (Abs(Value) >= JsonMoneyFloor) and
     JsonMoneyBeyondDouble(Mant, Exp10, Neg, Value, Money) then

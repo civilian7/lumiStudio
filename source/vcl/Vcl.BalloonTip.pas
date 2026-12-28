@@ -92,6 +92,7 @@ type
     FGhost: TGhostWindow;
     FHandle: HWND;
     FStyle: TBalloonStyle;
+    FText: string;
     FVisible: Boolean;
 
     procedure HandleTimer;
@@ -114,6 +115,8 @@ type
 
     /// <summary>말풍선 외형 스타일. 기본값은 DefaultBalloonStyle 입니다.</summary>
     property Style: TBalloonStyle read FStyle write FStyle;
+    /// <summary>마지막에 보인 글.</summary>
+    property Text: string read FText;
   end;
 
 implementation
@@ -499,6 +502,7 @@ begin
     LWinTop := AAnchorScreenRect.Top - GAP - LWinH;
   end;
 
+  FText := AText;
   RenderAndUpdate(AText, Point(LWinLeft, LWinTop), LWinW, LWinH, LArrowBelow);
 
   if not FVisible then

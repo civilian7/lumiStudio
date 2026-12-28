@@ -570,7 +570,7 @@ end;
 
 class function TStringHelper.ToSingle(const S: TStringType): Single;
 begin
-  Result:=StrToFloat(S);
+  Result:=Single.Parse(S);
 end;
 
 

@@ -320,6 +320,7 @@ type
     procedure ClearRuleError;
     { 소리와 말풍선으로 까닭을 알린다. 손을 멈추게 하지 않는다 }
     procedure TellReason(const AText: string);
+    property Balloon: TBalloonTip read FBalloon;
     property  RuleError: string read FRuleError;
     { Undo 나 Redo 가 글을 되돌리는 중 }
     property  Restoring: Boolean read FRestoring;
@@ -362,6 +363,7 @@ type
     function FinishEdit: Boolean; override;
     /// <summary>이 칸에 온 뒤 고친 것을 고치기 전으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
     function UndoEdit: Boolean; override;
+    function TellWayBack(const AHint: string): Boolean; override;
     procedure KeepEdit; override;
     function ArrowsLeave: Boolean; override;
     /// <summary><see cref="SpecialKeys"/> 로 받은 Enter·Esc 를 아무도 쓰지 않았으면 폼에 돌려준다.</summary>
@@ -957,6 +959,10 @@ type
 function ReadTypedNumber(const AText: string; APlaces: Integer; out AValue: TDecimal; out AError: string): Boolean;
 /// <summary>소수가 자릿수보다 많을 때 보이는 까닭.</summary>
 function TooManyDecimals(APlaces: Integer): string;
+/// <summary>수가 범위를 벗어났을 때 보이는 까닭. 정해지지 않은 쪽은 빈 글입니다.</summary>
+function OutsideRange(const AMin, AMax: string): string;
+/// <summary>칸이 담는 자릿수보다 많은 숫자를 쳤을 때 보이는 까닭.</summary>
+function TooManyDigits(ADigits: Integer): string;
 
 implementation
 
@@ -1223,7 +1229,15 @@ end;
 
 function TCustomEdit.FinishEdit: Boolean;
 begin
-  TrimText;
+  { 조합 중인 글자는 아직 Text 에 없다. 두면 이름의 마지막 글자가 빠진 값이 들어간다 }
+  CommitVisibleComposition;
+
+  { 손대지 않은 칸의 공백까지 다듬으면 툴바를 눌렀을 뿐인데 레코드가 편집 상태가 된다 }
+  if FBeforeKept or not Vcl.Base.Controls.FinishingInPlace then
+  begin
+    TrimText;
+  end;
+
   Result := inherited FinishEdit;
 end;
 
@@ -1265,6 +1279,21 @@ begin
   ReplaceTextByUser(FBeforeText);
   FModified := LModified;
   SelectAll;
+end;
+
+function TCustomEdit.TellWayBack(const AHint: string): Boolean;
+begin
+  var LReason := FRuleError;
+  if LReason = '' then
+  begin
+    InputUnread(LReason);
+  end;
+
+  Result := (LReason <> '') and HandleAllocated;
+  if Result then
+  begin
+    ShowWarning(LReason + ' ' + AHint, CReasonTime);
+  end;
 end;
 
 function TCustomEdit.ArrowsLeave: Boolean;
@@ -1452,6 +1481,11 @@ begin
   if ChosenTextColor(AState, LOwnColor) then
   begin
     AStyle.Fg := LOwnColor;
+  end
+  else
+  if LOwnBg then
+  begin
+    KeepTextReadable(AStyle, AStyle.Bg);
   end;
 end;
 
@@ -3903,6 +3937,28 @@ function TooManyDecimals(APlaces: Integer): string;
 begin
   Result := if APlaces <= 0 then SLangDef('input.whole', '정수로 입력하십시오.')
     else Format(SLangDef('input.decimals', '소수는 %d자리까지 입력하십시오.'), [APlaces]);
+end;
+
+function OutsideRange(const AMin, AMax: string): string;
+begin
+  if (AMin <> '') and (AMax <> '') then
+  begin
+    Result := Format(SLangDef('input.range', '%s 이상 %s 이하로 입력하십시오.'), [AMin, AMax]);
+  end
+  else
+  if AMin <> '' then
+  begin
+    Result := Format(SLangDef('input.range.min', '%s 이상으로 입력하십시오.'), [AMin]);
+  end
+  else
+  begin
+    Result := Format(SLangDef('input.range.max', '%s 이하로 입력하십시오.'), [AMax]);
+  end;
+end;
+
+function TooManyDigits(ADigits: Integer): string;
+begin
+  Result := Format(SLangDef('input.digits', '숫자는 %d자리까지 입력하십시오.'), [ADigits]);
 end;
 
 function ReadTypedNumber(const AText: string; APlaces: Integer; out AValue: TDecimal; out AError: string): Boolean;

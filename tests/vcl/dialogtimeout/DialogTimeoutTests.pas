@@ -10,6 +10,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Types,
+  System.Diagnostics,
   System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
@@ -55,6 +56,9 @@ type
   end;
 
   TDialogTimeoutTests = class(TTestCase)
+  private
+    FReady: Int64;
+    procedure ShowBusy(ASender: TObject);
   published
     procedure Task_NoTimeoutStaysOpen;
     procedure Task_TimeUp;
@@ -63,6 +67,7 @@ type
     procedure Task_TimeLeftShown;
     procedure Dialog_NoTimeoutAsBefore;
     procedure Dialog_TimeUp;
+    procedure Dialog_CountsFromWhenItIsThere;
     procedure Dialog_NoneResultCloses;
     procedure Dialog_TitleShowsTheTimeLeft;
     procedure Dialog_TitleSetMeanwhileStays;
@@ -190,6 +195,12 @@ begin
     end;
 end;
 
+{ milliseconds, finer than GetTickCount64's steps }
+function Now1: Int64;
+begin
+  Result := TStopwatch.GetTimeStamp * 1000 div TStopwatch.Frequency;
+end;
+
 function NewTask(ATimeout: Integer): TTaskDialog;
 begin
   Result := TTaskDialog.CreateNew(Application);
@@ -216,8 +227,11 @@ procedure TDialogTimeoutTests.Task_TimeUp;
 begin
   var Dialog := autofree NewTask(400);
   var Script := autofree TScript.Create;
+  var Began := Now1;
   Chk.AreEqual(TD_TIMEOUT, Dialog.Execute);
-  Chk.IsTrue((Script.Elapsed >= 300) and (Script.Elapsed < 2000), Format('after %d ms', [Script.Elapsed]));
+  { from before it opened: the script's own clock begins when its timer first finds the dialog, late on a busy machine }
+  var Shown := Now1 - Began;
+  Chk.IsTrue((Shown >= 400) and (Script.Elapsed < 2000), Format('after %d ms', [Shown]));
 end;
 
 procedure TDialogTimeoutTests.Task_TimeoutResult;
@@ -326,10 +340,32 @@ procedure TDialogTimeoutTests.Dialog_TimeUp;
 begin
   var Dialog := autofree NewDialog(400);
   var Script := autofree TScript.Create;
-  var Began := GetTickCount64;
+  var Began := Now1;
   Chk.AreEqual(TD_TIMEOUT, Dialog.ShowModal);
-  var Shown := Integer(GetTickCount64 - Began);
-  Chk.IsTrue((Shown >= 330) and (Script.Elapsed < 2000), Format('after %d ms', [Shown]));
+  var Shown := Now1 - Began;
+  Chk.IsTrue((Shown >= 400) and (Script.Elapsed < 2000), Format('after %d ms', [Shown]));
+end;
+
+procedure TDialogTimeoutTests.ShowBusy(ASender: TObject);
+begin
+  TThread.ForceQueue(nil, procedure
+    begin
+      Sleep(300);
+      FReady := Now1;
+    end);
+end;
+
+{ A machine that is busy just when the dialog opens: the messages before its first timer take 300 ms. The time it says
+  is what the user has from then on. }
+procedure TDialogTimeoutTests.Dialog_CountsFromWhenItIsThere;
+begin
+  var Dialog := autofree NewDialog(400);
+  var Script := autofree TScript.Create;
+  FReady := 0;
+  Dialog.OnShow := ShowBusy;
+  Chk.AreEqual(TD_TIMEOUT, Dialog.ShowModal);
+  var Shown := Now1 - FReady;
+  Chk.IsTrue((FReady > 0) and (Shown >= 395) and (Shown < 2000), Format('%d ms after it was there', [Shown]));
 end;
 
 procedure TDialogTimeoutTests.Dialog_NoneResultCloses;
@@ -1001,8 +1037,10 @@ begin
     begin
       GetWindowText(NativeBox, @Title[0], 100);
     end);
+  var Began := Now1;
   Chk.AreEqual(TD_TIMEOUT, ShowMessageBox('Text', Vcl.Base.Dialogs.mkError, ThreeOfThem, 'Box', [], 500));
-  Chk.IsTrue((Script.Elapsed >= 430) and (Script.Elapsed < 2000), Format('after %d ms', [Script.Elapsed]));
+  var Lasted := Now1 - Began;
+  Chk.IsTrue((Lasted >= 500) and (Script.Elapsed < 2000), Format('after %d ms', [Lasted]));
   var Shown := string(UnicodeString(PWideChar(@Title[0])));
   Chk.IsTrue(Shown.StartsWith('Box - ') and ShowsTimeLeft(Shown), Shown);
 

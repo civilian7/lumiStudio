@@ -1,0 +1,371 @@
+{ Texts to numbers and back, by every way there is; run_floattext.py makes the texts and judges what comes out.
+
+  FloatText read <texts> <out>     a line for each text: the way's name = the bits it gave, or - (no number)
+  FloatText write <bits> <out>     a line for each Double: the way's name = the text it gave
+  FloatText speed                  nanoseconds for one conversion }
+program FloatText;
+
+{$APPTYPE CONSOLE}
+
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Variants,
+  System.Diagnostics,
+  System.Decimals,
+  System.Json,
+  Data.DB,
+  Data.FmtBcd,
+  System.Internal.FloatText,
+  Data.MemoryDataSet,
+  Data.Excel.Xlsx.Book;
+
+type
+  TFormValue = class(TComponent)
+  private
+    FValue: Double;
+    FShort: Single;
+  published
+    property Value: Double read FValue write FValue;
+    property Short: Single read FShort write FShort;
+  end;
+
+var
+  Plain: TFormatSettings;
+  Table: TMemoryDataSet;
+
+function Bits(const AValue: Double): string;
+begin
+  Result := IntToHex(PInt64(@AValue)^, 16);
+end;
+
+function Bits(const AValue: Single): string;
+begin
+  Result := IntToHex(PInteger(@AValue)^, 8);
+end;
+
+{ a form's text }
+function FromForm(const AText: string; out AValue: Double): Boolean;
+begin
+  AValue := 0;
+  try
+    var Source := autofree TStringStream.Create('object V: TFormValue'#13#10'  Value = ' + AText + #13#10'end'#13#10);
+    var Binary := autofree TMemoryStream.Create;
+    ObjectTextToBinary(Source, Binary);
+    Binary.Position := 0;
+    var Value := autofree TFormValue.Create(nil);
+    Binary.ReadComponent(Value);
+    AValue := Value.Value;
+    Result := True;
+  except
+    Result := False;
+  end;
+end;
+
+{ a form's binary number as the text of a form }
+function FormText(const AValue: Double): string;
+begin
+  var Source := autofree TStringStream.Create('object V: TFormValue'#13#10'  Value = ' + AValue.ToString(Plain) + #13#10'end'#13#10);
+  var Binary := autofree TMemoryStream.Create;
+  ObjectTextToBinary(Source, Binary);
+  Binary.Position := 0;
+  var Text := autofree TStringStream.Create;
+  ObjectBinaryToText(Binary, Text);
+  Result := Text.DataString.Substring(Text.DataString.IndexOf('=') + 1).Trim;
+  Result := Result.Substring(0, Result.IndexOf(#13));
+end;
+
+{ ADigits digits as <digits>E<power> }
+function Rounded(const AValue: Double; ADigits: Integer): string;
+begin
+  var Power: Integer;
+  var Whole := RoundedDecimal(AValue, ADigits, Power);
+  Result := UIntToStr(Whole) + 'E' + Power.ToString;
+end;
+
+function FromJson(const AText: string; out AValue: Double): Boolean;
+begin
+  AValue := 0;
+  try
+    var Values := autofree TJsonArray(TJsonArray.Parse('[' + AText + ']'));
+    Result := Values.Types[0] in [jdtFloat, jdtInt, jdtLong, jdtULong, jdtMoney];
+    if Result then
+      AValue := Values.F[0];
+  except
+    Result := False;
+  end;
+end;
+
+function FromJsonBytes(const AText: string; out AValue: Double): Boolean;
+begin
+  AValue := 0;
+  try
+    var Values := autofree TJsonArray(TJsonArray.ParseUtf8(UTF8String('[' + AText + ']')));
+    AValue := Values.F[0];
+    Result := True;
+  except
+    Result := False;
+  end;
+end;
+
+function FromVariant(const AText: string; out AValue: Double): Boolean;
+begin
+  AValue := 0;
+  try
+    AValue := Double(VarAsType(AText, varDouble));
+    Result := True;
+  except
+    Result := False;
+  end;
+end;
+
+function FromField(const AText: string; out AValue: Double): Boolean;
+begin
+  AValue := 0;
+  try
+    Table.Edit;
+    Table.Fields[0].AsString := AText;
+    AValue := Table.Fields[0].AsFloat;
+    Result := True;
+  except
+    Result := False;
+  end;
+  Table.Cancel;
+end;
+
+function FromBcd(const AText: string; out AValue: Double): Boolean;
+begin
+  AValue := 0;
+  try
+    var Value: TBcd;
+    Result := TryStrToBcd(AText, Value, Plain);
+    if Result then
+      AValue := BCDToDouble(Value);
+  except
+    Result := False;
+  end;
+end;
+
+procedure ReadTexts(const AFrom, ATo: string);
+begin
+  var Texts := autofree TStringList.Create;
+  Texts.LoadFromFile(AFrom, TEncoding.UTF8);
+  var Lines := autofree TStringList.Create;
+  for var I := 0 to Texts.Count - 1 do
+  begin
+    var Text := Texts[I];
+    var Line := '';
+    var Add := procedure(const AWay: string; AFound: Boolean; const AValue: Double)
+      begin
+        Line := Line + AWay + '=' + (if AFound then Bits(AValue) else '-') + ' ';
+      end;
+    var AddSingle := procedure(const AWay: string; AFound: Boolean; const AValue: Single)
+      begin
+        Line := Line + AWay + '=' + (if AFound then Bits(AValue) else '-') + ' ';
+      end;
+    var Value: Double;
+    var Short: Single;
+    var Code: Integer;
+    var Found: Boolean;
+
+    Found := TryStrToFloat(Text, Value, Plain);
+    Add('TryStrToFloat', Found, Value);
+    var Known := Found;
+    if Known then
+      Value := StrToFloat(Text, Plain);
+    Add('StrToFloat', Known, Value);
+    Found := TextToFloat(PAnsiChar(AnsiString(Text)), Value, fvDouble, Plain);
+    Add('TextToFloat', Found, Value);
+    Val(Text, Value, Code);
+    Add('Val', Code = 0, Value);
+    Found := FromVariant(Text, Value);
+    Add('Variant', Found, Value);
+    var Decimal: TDecimal;
+    Found := TDecimal.TryParse(Text, Decimal) and Decimal.TryToDouble(Value);
+    Add('TDecimal', Found, Value);
+    Found := XlsxParseDouble(Text, Value);
+    Add('Xlsx', Found, Value);
+    Found := FromJson(Text, Value);
+    Add('Json', Found, Value);
+    Found := FromJsonBytes(Text, Value);
+    Add('JsonUtf8', Found, Value);
+    Found := FromField(Text, Value);
+    Add('Field', Found, Value);
+    if (Length(Text) <= 40) and not Text.Contains('E') then
+    begin
+      Found := FromBcd(Text, Value);
+      Add('Bcd', Found, Value);
+    end;
+    if (Length(Text) <= 250) and (I mod 4 = 0) then
+    begin
+      Found := FromForm(Text, Value);
+      Add('Form', Found, Value);
+    end;
+
+    Found := TryStrToFloat(Text, Short, Plain);
+    AddSingle('SingleTryStrToFloat', Found, Short);
+    if Known then
+      AddSingle('SingleHelper', True, Single.Parse(Text, Plain));
+    Val(Text, Short, Code);
+    AddSingle('SingleVal', Code = 0, Short);
+    Lines.Add(Line);
+  end;
+  Lines.SaveToFile(ATo, TEncoding.UTF8);
+end;
+
+procedure WriteTexts(const AFrom, ATo: string);
+begin
+  var Values := autofree TStringList.Create;
+  Values.LoadFromFile(AFrom, TEncoding.UTF8);
+  var Lines := autofree TStringList.Create;
+  var Json := autofree TJsonArray.Create;
+  for var I := 0 to Values.Count - 1 do
+  begin
+    var Raw := StrToInt64('$' + Values[I]);
+    var Value: Double := PDouble(@Raw)^;
+    var Line := 'FloatToStr=' + FloatToStr(Value, Plain) + ' General17=' + FloatToStrF(Value, ffGeneral, 17, 0, Plain) +
+      ' Exponent17=' + FloatToStrF(Value, ffExponent, 17, 3, Plain) + ' Exponent16=' + FloatToStrF(Value, ffExponent, 16, 3, Plain) +
+      ' Exponent15=' + FloatToStrF(Value, ffExponent, 15, 3, Plain) + ' Shortest=' + Value.ToString(Plain) +
+      ' Xlsx=' + XlsxFormatRoundTrip(Value);
+    Json.Clear;
+    Json.Add(Value);
+    for var Digits in [1, 2, 7, 9, 14, 15, 16, 17] do
+      Line := Line + ' Rounded' + Digits.ToString + '=' + Rounded(Value, Digits);
+    Line := Line + ' Form=' + FormText(Value) + ' Json=' + Json.ToJson(True).Trim(['[', ']']);
+    var Short: Single := PSingle(@Raw)^;
+    if (Raw shr 23 and $FF) <> $FF then
+      Line := Line + ' SingleShortest=' + Short.ToString(Plain) + ' SingleExponent9=' + FloatToStrF(Short, ffExponent, 9, 2, Plain);
+    { read here again }
+    var Back: Double;
+    if TryStrToFloat(FloatToStrF(Value, ffGeneral, 17, 0, Plain), Back, Plain) then
+      Line := Line + ' Back17=' + Bits(Back);
+    if TryStrToFloat(Value.ToString(Plain), Back, Plain) then
+      Line := Line + ' BackShortest=' + Bits(Back);
+    if FromJson(Json.ToJson(True).Trim(['[', ']']), Back) then
+      Line := Line + ' BackJson=' + Bits(Back);
+    var BackShort: Single;
+    if (Raw shr 23 and $FF) <> $FF then
+      if TryStrToFloat(Short.ToString(Plain), BackShort, Plain) then
+        Line := Line + ' BackSingle=' + Bits(BackShort);
+    Lines.Add(Line);
+  end;
+  Lines.SaveToFile(ATo, TEncoding.UTF8);
+end;
+
+procedure Speed;
+const
+  ROUNDS = 300000;
+var
+  Total: Double;
+
+  procedure Report(const AWhat: string; const AWatch: TStopwatch);
+  begin
+    Writeln(AWhat, '=', (AWatch.Elapsed.TotalMilliseconds * 1E6 / ROUNDS):0:1);
+  end;
+
+  procedure ReadSpeed(const AKind: string; const ATexts: TArray<string>);
+  begin
+    var Value: Double;
+    var Short: Single;
+    var Watch := TStopwatch.StartNew;
+    for var I := 0 to ROUNDS - 1 do
+      if TryStrToFloat(ATexts[I and 1023], Value, Plain) then
+        Total := Total + Value;
+    Report('TryStrToFloat ' + AKind, Watch);
+    Watch := TStopwatch.StartNew;
+    for var I := 0 to ROUNDS - 1 do
+      if TryStrToFloat(ATexts[I and 1023], Short, Plain) then
+        Total := Total + Short;
+    Report('Single ' + AKind, Watch);
+    Watch := TStopwatch.StartNew;
+    for var I := 0 to ROUNDS - 1 do
+      if XlsxParseDouble(ATexts[I and 1023], Value) then
+        Total := Total + Value;
+    Report('Xlsx ' + AKind, Watch);
+    var Decimals: TArray<TDecimal> := nil;
+    SetLength(Decimals, 1024);
+    for var I := 0 to 1023 do
+      Decimals[I] := TDecimal.Parse(ATexts[I]);
+    Watch := TStopwatch.StartNew;
+    for var I := 0 to ROUNDS - 1 do
+      Total := Total + Decimals[I and 1023].ToDouble;
+    Report('TDecimal ' + AKind, Watch);
+    var Whole := UTF8String('[' + string.Join(',', ATexts) + ']');
+    Watch := TStopwatch.StartNew;
+    for var I := 1 to ROUNDS div 1024 do
+      TJsonArray.ParseUtf8(Whole).Free;
+    Report('JsonUtf8 ' + AKind, Watch);
+  end;
+
+begin
+  Total := 0;
+  RandSeed := 1;
+  var Whole, Short, Long, Shortest, Far, Digits20: TArray<string>;
+  SetLength(Whole, 1024);
+  SetLength(Short, 1024);
+  SetLength(Long, 1024);
+  SetLength(Shortest, 1024);
+  SetLength(Far, 1024);
+  SetLength(Digits20, 1024);
+  for var I := 0 to 1023 do
+  begin
+    Whole[I] := Random(1000000).ToString;
+    Short[I] := Random(100000).ToString + '.' + Copy((100 + Random(100)).ToString, 2, 2);
+    Shortest[I] := Double(Random).ToString(Plain);
+    Long[I] := (1 + Random(9)).ToString + '.' + (100000000 + Random(900000000)).ToString + (1000000 + Random(9000000)).ToString;
+    Far[I] := Long[I] + 'E' + (Random(600) - 300).ToString;
+    Digits20[I] := Long[I] + (1000 + Random(9000)).ToString;
+  end;
+  ReadSpeed('123456', Whole);
+  ReadSpeed('12345.67', Short);
+  ReadSpeed('17 digits', Shortest);
+  ReadSpeed('17 digits E+-300', Far);
+  ReadSpeed('21 digits', Digits20);
+
+  var Numbers: array[0..1023] of Double;
+  for var J := 0 to 1 do
+  begin
+    var Kind := if J = 0 then '12345.67' else '17 digits';
+    for var I := 0 to 1023 do
+      Numbers[I] := if J = 0 then Random(10000000) / 100 else Random;
+    var Watch := TStopwatch.StartNew;
+    for var I := 0 to ROUNDS - 1 do
+      Total := Total + Length(FloatToStr(Numbers[I and 1023], Plain));
+    Report('FloatToStr ' + Kind, Watch);
+    Watch := TStopwatch.StartNew;
+    for var I := 0 to ROUNDS - 1 do
+      Total := Total + Length(FloatToStrF(Numbers[I and 1023], ffGeneral, 17, 0, Plain));
+    Report('General17 ' + Kind, Watch);
+    Watch := TStopwatch.StartNew;
+    for var I := 0 to ROUNDS - 1 do
+      Total := Total + Length(Numbers[I and 1023].ToString(Plain));
+    Report('Shortest ' + Kind, Watch);
+    var Json := autofree TJsonArray.Create;
+    for var I := 0 to 1023 do
+      Json.Add(Numbers[I]);
+    Watch := TStopwatch.StartNew;
+    for var I := 1 to ROUNDS div 1024 do
+      Total := Total + Length(Json.ToJson(True));
+    Report('ToJson ' + Kind, Watch);
+  end;
+  if Total = 0.5 then
+    Writeln;
+end;
+
+begin
+  RegisterClass(TFormValue);
+  Plain := TFormatSettings.Invariant;
+  Table := TMemoryDataSet.Create(nil);
+  Table.AddField('Value', ftFloat);
+  Table.Open;
+  Table.Append;
+  Table.Fields[0].AsFloat := 0;
+  Table.Post;
+  if ParamStr(1) = 'read' then
+    ReadTexts(ParamStr(2), ParamStr(3))
+  else if ParamStr(1) = 'write' then
+    WriteTexts(ParamStr(2), ParamStr(3))
+  else
+    Speed;
+  Table.Free;
+end.

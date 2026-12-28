@@ -686,7 +686,9 @@ begin
   var LFg: TColor;
   if not ChosenTextColor(ssNormal, LFg) then
   begin
-    ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
+    var LTextStyle := ResolvedStyle(ssNormal);
+    KeepTextReadable(LTextStyle, LBg);
+    ResolveStyleColor(LTextStyle.Fg, Theme('text'), LFg);
   end;
 
   D2D.Clear(LBg);

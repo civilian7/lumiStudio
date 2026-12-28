@@ -516,6 +516,9 @@ type
     function UndoEdit: Boolean; virtual;
     { What is in it now counts as the value UndoEdit puts back: it was just saved }
     procedure KeepEdit; virtual;
+    { A command did not run because of what is typed here, and AHint says how to take it back: shows it with the reason,
+      where the control shows one. False: it shows none }
+    function TellWayBack(const AHint: string): Boolean; virtual;
     { Puts the control's value where it is kept - a data control's into its field. Set by what binds the control;
       called by FinishEdit and when the focus leaves, before OnExit }
     property ValueWriter: TNotifyEvent read FValueWriter write FValueWriter;
@@ -907,10 +910,19 @@ var
   KeyNotUsed: Word;
   { Vcl.Forms': finishes the field being typed into, see FinishEditBefore }
   EditFinisher: function(ACommand: TObject): Boolean;
+  { the field being finished stays in use: what is edited inside a control (a grid's cell) is written and goes on being
+    edited, and nothing is touched that the person did not change. Set around FinishEdit for a command on a form without
+    KeyEntry }
+  FinishingInPlace: Boolean;
+  { the control whose refused text kept a command from running: the next Esc takes that back, on every form. Only to be
+    compared: the control may be gone meanwhile }
+  RefusedField: TControl;
+  { the message the program's message loop is handling now; 0 outside it }
+  DispatchedMessage: Cardinal;
 
-{ A command is about to run that did not take the focus: a shortcut, a tool button, a menu item. On a form with KeyEntry
-  what is being typed is made the value first. ACommand: the action or command it runs, or nil. False: what was typed
-  is no value; do not run it }
+{ A command is about to run that did not take the focus: a shortcut, a tool button, a menu item. What is being typed is
+  made the value first; the focus, the selection and the caret stay. ACommand: the action or command it runs, or nil.
+  False: what was typed is no value; do not run it }
 function FinishEditBefore(ACommand: TObject = nil): Boolean;
 
 { Something that cancels runs until EndGiveUp, which takes what this gave: what is being typed in AWindow is left alone.
@@ -2048,6 +2060,7 @@ begin
     Result := FValueRestorer(Result) or Result;
 end;
 procedure TControl.KeepEdit; begin end;
+function TControl.TellWayBack(const AHint: string): Boolean; begin Result := False; end;
 
 function TControl.ValueRefused(out AReason: string): Boolean;
 begin
@@ -3737,9 +3750,13 @@ begin
       FOccluded := FTarget.CheckWindowState <> D2D1_WINDOW_STATE_NONE;
       if not FOccluded then
         FHiddenFrame := nil;
-      { nobody has it: once more, the other way }
+      { Windows threw that frame away: the same one at once, the other way. On the timer of an unseen window it came
+        250 ms later, and a picture taken before (PrintWindow, a thumbnail) had the bare window. }
       if FOccluded then
-        DeferPaint;
+      begin
+        FRendering := True;
+        HR := RenderUnseen;
+      end;
     end;
     FFramePainted := Succeeded(HR);
   finally

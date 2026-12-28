@@ -338,6 +338,10 @@ function ThemeMetricStr(const AKey, ADefault: string): string;
 /// <param name="ABackground">글자가 놓일 색. 강조색은 Windows 설정을 따르므로 밝을 수 있다.</param>
 function TextColorOn(ABackground: TColor): TColor;
 
+/// <summary>AText 가 바탕 위에서 읽히면(명도 대비 3 이상) 그대로, 아니면 <see cref="TextColorOn"/> 의 색이다.</summary>
+/// <remarks>앱이 바탕색만 정하고 글자색은 테마에 맡긴 자리에 쓴다 — 어두운 테마의 밝은 글자가 노란 칸에서 사라지지 않게.</remarks>
+function ReadableTextColor(AText, ABackground: TColor): TColor;
+
 /// <summary>두 색을 선형 혼합한다.</summary>
 /// <remarks>
 ///   주의: 테마에 대응 토큰이 <b>없는</b> 고유색(예: 채팅 말풍선)을 만들 때 쓴다.
@@ -1231,7 +1235,7 @@ const
     (Key: 'tab.inactive';    Hex: '#2D2D2D'),
     (Key: 'tab.hover';       Hex: '#37373D'),
     (Key: 'text';            Hex: '#D4D4D4'),
-    (Key: 'text.secondary';  Hex: '#808080'),
+    (Key: 'text.secondary';  Hex: '#A0A0A0'),
     (Key: 'text.disabled';   Hex: '#5A5A5A'),
     (Key: 'text.inverse';    Hex: '#FFFFFF'),
     (Key: 'text.link';       Hex: '#479EF5'),
@@ -2648,6 +2652,17 @@ begin
   var Ground := TColorArgb.FromColor(ABackground);
   var OfWhite := Ground.ContrastRatio(TColorArgb.FromColor(clWhite));
   Result := if (OfWhite >= 4.5) or (OfWhite >= Ground.ContrastRatio(TColorArgb.FromColor(Dark))) then clWhite else Dark;
+end;
+
+function ReadableTextColor(AText, ABackground: TColor): TColor;
+begin
+  if (ABackground = clNone) or (ABackground = clDefault) then
+  begin
+    Exit(AText);
+  end;
+
+  Result := if TColorArgb.FromColor(AText).ContrastRatio(TColorArgb.FromColor(ABackground)) >= 3 then AText
+    else TextColorOn(ABackground);
 end;
 
 function BlendColor(AFrom, ATo: TColor; AT: Single): TColor;

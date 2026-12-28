@@ -80,9 +80,10 @@ type
   TMessageBoxHandler = function(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
     const ACaption: string; ADefault: TMessageButtons; ATimeout: Integer): Integer;
 
-  { The time a dialog has left before it closes by itself. By the clock (GetTickCount64), not by counting timer
-    ticks: a tick that comes late does not make the dialog stay longer. What passes while it is paused (another modal
-    above the dialog) is not counted. }
+  { The time a dialog has left before it closes by itself. By the clock, not by counting timer ticks: a tick that comes
+    late does not make the dialog stay longer. It begins with the first Poll, not with Start: a timer's message comes
+    when nothing is left to paint, so that is when the dialog is there to be read - on a busy machine its window may
+    take a while. What passes while it is paused (another modal above the dialog) is not counted. }
   TCountdown = record
   private
     FLimit: Integer;
@@ -90,6 +91,8 @@ type
     { from when on the time is not counted yet }
     FMark: UInt64;
     FPaused: Boolean;
+    { the first Poll has been }
+    FBegun: Boolean;
   public
     procedure Start(ALimit: Integer);
     procedure Pause;
@@ -102,6 +105,7 @@ type
     { "Closing in 5 s", as the user reads it }
     function Text: string;
     property Paused: Boolean read FPaused;
+    property Begun: Boolean read FBegun;
   end;
 
 const
@@ -110,6 +114,8 @@ const
   TD_TIMEOUT = 99;
   { how often the time left is looked at }
   CountdownInterval = 100;
+  { ... and how soon the first time, which begins the counting }
+  CountdownFirstInterval = 10;
 
 var
   { the platform's own box, themed (Vcl.TaskDialog sets it when it is linked); nil: Windows' MessageBoxW - its look
@@ -131,7 +137,7 @@ function CountdownText(AMilliseconds: Integer): string;
 implementation
 
 uses
-  System.Lang, Vcl.Base.Controls, Vcl.Base.Forms;
+  System.Diagnostics, System.Lang, Vcl.FormFile, Vcl.Base.Controls, Vcl.Base.Forms;
 
 const
   CLSID_FileOpenDialog: TGUID = '{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}';
@@ -149,19 +155,29 @@ begin
   Result := Format(SLangDef('taskdialog.timeout', '%d초 후 닫힘'), [(Int64(Max(0, AMilliseconds)) + 999) div 1000]);
 end;
 
+{ milliseconds; GetTickCount64 goes on in steps of 16, and a dialog closed up to that much too early }
+function ClockTime: UInt64;
+begin
+  var Frequency := TStopwatch.Frequency;
+  var Count := TStopwatch.GetTimeStamp;
+  Result := UInt64(Count div Frequency) * 1000 + UInt64((Count mod Frequency) * 1000 div Frequency);
+end;
+
 procedure TCountdown.Start(ALimit: Integer);
 begin
   FLimit := ALimit;
   FCounted := 0;
-  FMark := GetTickCount64;
+  FMark := 0;
   FPaused := False;
+  FBegun := False;
 end;
 
 procedure TCountdown.Pause;
 begin
   if FPaused then
     Exit;
-  FCounted := FCounted + (GetTickCount64 - FMark);
+  if FBegun then
+    FCounted := FCounted + (ClockTime - FMark);
   FPaused := True;
 end;
 
@@ -169,7 +185,7 @@ procedure TCountdown.Resume;
 begin
   if not FPaused then
     Exit;
-  FMark := GetTickCount64;
+  FMark := ClockTime;
   FPaused := False;
 end;
 
@@ -179,9 +195,14 @@ begin
     FPaused := True
   else if FPaused then
     Resume
+  else if not FBegun then
+  begin
+    FBegun := True;
+    FMark := ClockTime;
+  end
   else
   begin
-    var Now := GetTickCount64;
+    var Now := ClockTime;
     FCounted := FCounted + (Now - FMark);
     FMark := Now;
   end;
@@ -255,6 +276,8 @@ begin
     EnumThreadWindows(GetCurrentThreadId, @FindBoxWindow, LPARAM(Box));
   if Box^.Window = 0 then
     Exit;
+  if not Box^.Countdown.Begun then
+    Box^.Timer := SetTimer(0, Box^.Timer, CountdownInterval, @BoxTimerProc);
   Box^.Countdown.Poll(not IsWindowEnabled(Box^.Window));
   if Box^.Countdown.Paused then
     Exit;
@@ -288,7 +311,7 @@ begin
   Box.Countdown.Start(ATimeout);
   Box.Outer := InnermostBox;
   InnermostBox := @Box;
-  Box.Timer := SetTimer(0, 0, Min(CountdownInterval, ATimeout), @BoxTimerProc);
+  Box.Timer := SetTimer(0, 0, CountdownFirstInterval, @BoxTimerProc);
   Box.Hook := SetWindowsHookExW(WH_GETMESSAGE, @BoxMessageHook, 0, GetCurrentThreadId);
   try
     Result := Integer(MessageBoxW(DialogOwnerWindow, PWideChar(AText), PWideChar(ACaption), AStyle));
@@ -314,6 +337,8 @@ end;
 { MessageBoxW, or the one that closes by itself, told as a modal window (Application.OnModalBegin) }
 function ModalMessageBox(const AText, ACaption: UnicodeString; AStyle: MESSAGEBOX_STYLE; ATimeout: Integer): Integer;
 begin
+  { lumi build's form check: nobody is there to answer }
+  AnswerFormCheck;
   if Assigned(Application) then
     Application.ModalStarted;
   try

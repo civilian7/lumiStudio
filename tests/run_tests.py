@@ -324,10 +324,12 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
 #       System.Xml against SC's cases, the string/number/char helpers against Delphi's output, the RTL
 #       semantic checks taken from MoonCompiler's RTL-test), the user's manual (lumi manual), lumi lint, an application in
 #       packages of its own and the LumiTests projects of the JSON and REST datasets
-for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), ('rtl/xml/run_xml.py', 'xml', 'XML OK'),
+for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), ('rtl/floattext/run_floattext.py', 'float text', 'FLOAT TEXT OK'),
+                             ('rtl/xml/run_xml.py', 'xml', 'XML OK'),
                              ('rtl/helpers/run_helpers.py', 'helpers', 'HELPER COMPARE OK'),
                              ('rtl/netencoding/run_netencoding.py', 'netencoding', 'NETENCODING COMPARE OK'),
                              ('rtl/semantic/run.py', 'rtl semantic', 'RTL SEMANTIC OK'),
+                             ('rtl/poolexit/run_poolexit.py', 'pool exit', 'POOL EXIT OK'),
                              ('run_manual.py', 'manual', 'MANUAL OK'), ('run_lint.py', 'lint', 'LINT OK'),
                              ('run_uses.py', 'uses', 'USES OK'), ('run_terms.py', 'terms', 'TERMS OK'), ('run_phrases.py', 'phrases', 'PHRASES OK'), ('run_origin.py', 'origin', 'ORIGIN OK'), ('run_ci_run.py', 'ci run', 'CI RUN OK'),
                              ('run_format.py', 'format', 'FORMAT OK'), ('run_arguments.py', 'arguments', 'ARGUMENTS OK'),
@@ -339,6 +341,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('run_deployment.py', 'deployment', 'DEPLOYMENT OK'),
                              ('run_formbases.py', 'form bases', 'FORM BASES OK'),
                              ('run_formpaths.py', 'form paths', 'FORM PATHS OK'),
+                             ('run_formcheck.py', 'form check', 'FORM CHECK OK'),
                              ('run_namedunits.py', 'named units', 'NAMED UNITS OK'),
                              ('run_goneunits.py', 'units whose source is gone', 'GONE UNITS OK'),
                              ('net/client/run_client.py', 'lumi client', 'CLIENT OK')]:

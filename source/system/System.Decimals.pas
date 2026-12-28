@@ -496,6 +496,11 @@ function TryReadNumber(const AText: string; out AValue: Double): Boolean; overlo
 
 implementation
 
+{$REGION 'uses'}
+uses
+  System.Internal.FloatText;
+{$ENDREGION}
+
 resourcestring
   SDecimalInvalid = '''%s'' is not a number';
   SDecimalNotWhole = '%s does not fit a whole number (Int64)';
@@ -2037,42 +2042,24 @@ begin
 end;
 
 function TDecimal.TryToDouble(out AValue: Double): Boolean;
-const
-  { 15자리 정수도 이 10 의 거듭제곱도 Double 에 그대로 담기므로, 한 번 곱하거나 나눈 값이 가장 가까운 Double 이다 }
-  CExactDigits = 15;
-  CPowers: array[0..22] of Double = (1E0, 1E1, 1E2, 1E3, 1E4, 1E5, 1E6, 1E7, 1E8, 1E9, 1E10, 1E11, 1E12, 1E13, 1E14, 1E15,
-    1E16, 1E17, 1E18, 1E19, 1E20, 1E21, 1E22);
 begin
   AValue := 0;
-  if (Length(FDigits) <= CExactDigits) and (FExponent >= -High(CPowers)) and (FExponent <= High(CPowers)) then
+  if IsZero then
   begin
-    var LWhole: Int64 := 0;
-    for var I := 1 to Length(FDigits) do
-    begin
-      LWhole := LWhole * 10 + Ord(FDigits[I]) - Ord('0');
-    end;
-
-    AValue := LWhole;
-    if FExponent < 0 then
-    begin
-      AValue := AValue / CPowers[-FExponent];
-    end
-    else
-    begin
-      AValue := AValue * CPowers[FExponent];
-    end;
-
-    if FNegative then
-    begin
-      AValue := -AValue;
-    end;
-
     Exit(True);
   end;
 
-  Result := IsZero or ((GetIntegerDigits <= 309) and
-    TryStrToFloat((if FNegative then '-' else '') + FDigits + 'E' + IntToStr(FExponent), AValue,
-      TFormatSettings.Invariant));
+  Result := (GetIntegerDigits <= 309) and TextToDouble(PChar(FDigits), Length(FDigits), '.', FExponent, AValue) and
+    not AValue.IsInfinity;
+  if not Result then
+  begin
+    AValue := 0;
+  end
+  else
+  if FNegative then
+  begin
+    AValue := -AValue;
+  end;
 end;
 
 function TDecimal.Truncate: TDecimal;

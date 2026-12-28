@@ -769,7 +769,8 @@ begin
   S:=Ident;
   Result:=(Length(S)>1) and (S[1]='x');
   if Result then
-    Color:=Integer(StringToAlphaColor(S))
+    // xFFFF0000; an x and no number is no color
+    Result:=TryStrToInt('$'+Copy(S,2),Color)
   else
     begin
     Result:=IdentToInt(S,Color,AlphaColorNames);

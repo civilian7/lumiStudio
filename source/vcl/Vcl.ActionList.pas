@@ -110,9 +110,9 @@ type
     property ImageIndex: TImageIndex read FImageIndex write SetImageIndex default -1;
     property ImageName: TImageName read FImageName write SetImageName;
     property ShortCut: TShortCut read FShortCut write SetShortCut default 0;
-    { On a form with KeyEntry, a shortcut, a button or a menu item of this action makes what is being typed the value
-      before it runs, and does not run it when that is no value. False for one that has nothing to do with the values
-      (Close, Help) }
+    { A shortcut, a button or a menu item of this action makes what is being typed the value before it runs, and does not
+      run it when that is no value. False for one that has nothing to do with the values (Close, Help) or gives them up
+      (a Cancel of the program's own) }
     property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
     property SecondaryShortCuts: TShortCutList read GetSecondaryShortCuts write SetSecondaryShortCuts;
     property Visible: Boolean read FVisible write SetVisible default True;
@@ -266,6 +266,9 @@ function ActionShortCut(AForm: TComponent; AShortCut: TShortCut): Boolean;
 var
   { an action goes: Vcl.WinForms forgets what its updates said (a new action may have the same address) }
   ActionFreedHook: procedure(AAction: Pointer) = nil;
+  { the actions of AForm's commands (Vcl.CommandManager sets it): the form does not own that list, so that its
+    Components are only what the application put there, as in Delphi. nil: it has none }
+  CommandActionList: function(AForm: TComponent): TCustomActionList = nil;
 
 implementation
 
@@ -872,6 +875,12 @@ begin
   Result := False;
   if (AForm = nil) or (AShortCut = 0) then
     Exit;
+  if Assigned(CommandActionList) then
+  begin
+    var Commands := CommandActionList(AForm);
+    if Assigned(Commands) and Commands.IsShortCut(AShortCut) then
+      Exit(True);
+  end;
   for var I := 0 to AForm.ComponentCount - 1 do
     if (AForm.Components[I] is TCustomActionList) and (TCustomActionList(AForm.Components[I]).State = asNormal) and
       TCustomActionList(AForm.Components[I]).IsShortCut(AShortCut) then

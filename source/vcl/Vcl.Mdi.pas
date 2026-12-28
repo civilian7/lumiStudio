@@ -2101,6 +2101,7 @@ begin
       Item.Shortcut := KEYS_SHOWN[Command];
       Item.Tag := Ord(Command) + 1;
       Item.OnClick := SystemItemClick;
+      Item.FinishesEdit := False;
     end;
 
   for var Item in AItems do
@@ -2153,6 +2154,7 @@ const
     Result.Caption := AGlyph;
     Result.Tag := Ord(ACommand) + 1;
     Result.OnClick := SystemItemClick;
+    Result.FinishesEdit := False;
     Result.RightAligned := AAtRight;
   end;
 

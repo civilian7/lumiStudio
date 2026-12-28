@@ -3304,7 +3304,8 @@ type
 implementation
 
 uses
-  sysconst;
+  sysconst,
+  System.Internal.FloatText;
 
 {$DEFINE HAS_TTHREAD_GETSYSTEMTIMES}
 function WinGetSystemTimes(IdleTime, KernelTime, UserTime: PQWord): LongBool; stdcall;
@@ -7046,11 +7047,15 @@ end;
 
 Function TParser.TokenFloat: Extended;
 
-var errcode : word;
+var
+  Text: UnicodeString;
+  Value: Double;
 
 begin
-  Val(fLastTokenStr,Result,errcode);
-  if errcode<>0 then
+  Text:=UnicodeString(fLastTokenStr);
+  if TextToDouble(PWideChar(Text),Length(Text),'.',0,Value) then
+    Result:=Value
+  else
     ErrorFmt(SParInvalidFloat,[fLastTokenStr]);
 end;
 
@@ -16698,6 +16703,27 @@ var
    OutStr(res);
   end;
 
+  { 17 digits, as Str writes them (a sign or a space, one digit, a point, E and three digits), and all of them right }
+  function ExtendedText(const AValue: Double): string;
+  var
+    Digits, Exponent: string;
+    Power: Integer;
+  begin
+    if (AValue=0) or AValue.IsNan or AValue.IsInfinity then
+    begin
+      Str(AValue,Result);
+      Exit;
+    end;
+    Digits:=UIntToStr(RoundedDecimal(AValue,17,Power));
+    Inc(Power,16);
+    Exponent:=IntToStr(Abs(Power));
+    Result:=Digits[1]+'.'+Copy(Digits,2,16)+'E'+BoolToStr(Power<0,'-','+')+StringOfChar('0',3-Length(Exponent))+Exponent;
+    if AValue<0 then
+      Result:='-'+Result
+    else
+      Result:=' '+Result;
+  end;
+
   procedure OutString(s: RawByteString);
   begin
     OutChars(Pointer(S),PAnsiChar(S)+Length(S),@CharToOrd,Encoding=oteLFM);
@@ -16910,8 +16936,7 @@ var
         vaInt64: OutLn(IntToStr(Int64(ReadQWord)));
         vaExtended: begin
             ext:=ReadExtended;
-            Str(ext,S);// Do not use localized strings.
-            OutLn(S);
+            OutLn(ExtendedText(ext));
           end;
         vaString: begin
             OutString(ReadSStr);
