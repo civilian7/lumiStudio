@@ -71,6 +71,12 @@ Some COM interfaces now have Delphi's parameters. Code that implements or calls 
 
 `OleCreatePropertyFrame` has Delphi's form, which takes addresses, beside the one it had.
 
+### ZIP work tells how far it is
+
+`TZipFile.OnProgress` tells how many bytes are done while a file is added, read or extracted. `ExtractZipFile` and `ZipDirectoryContents` take it as their last argument. An exception raised in the event stops the work, and an archive being written keeps what was added before.
+
+The columns of a `TDBGrid` also have Delphi's name `Columns[I].FieldName`.
+
 ### Windows enumerations have their right size
 
 `AsyncStatus`, `TrustLevel`, `NotificationSetting`, `UI_UserConsentVerificationResult`, `JOBOBJECTINFOCLASS` and others were one byte, so Windows could write over the variables beside them in the barcode scanner and in Windows Hello. They now have four bytes, as in Windows. A record that holds one of them and was saved to a file has another size.

@@ -142,15 +142,11 @@ type
   strict private
     FTitleView: TColumnTitle;
     function  GetField: TField;
-    function  GetFieldName: string;
     function  GetTitle: TColumnTitle;
-    procedure SetFieldName(const AValue: string);
   public
     destructor Destroy; override;
     /// <summary>이 컬럼이 보이는 필드. 데이터셋이 없거나 그런 필드가 없으면 nil.</summary>
     property Field: TField read GetField;
-    /// <summary><c>DataField</c> 의 델파이 이름.</summary>
-    property FieldName: string read GetFieldName write SetFieldName;
     /// <summary>머리글. 글은 <c>Title.Caption</c>.</summary>
     property Title: TColumnTitle read GetTitle;
   end;
@@ -822,16 +818,6 @@ begin
   begin
     Result := TCustomDBGrid(LGrid).DataSource.DataSet.FindField(DataField);
   end;
-end;
-
-function TColumn.GetFieldName: string;
-begin
-  Result := DataField;
-end;
-
-procedure TColumn.SetFieldName(const AValue: string);
-begin
-  DataField := AValue;
 end;
 
 function TColumn.GetTitle: TColumnTitle;

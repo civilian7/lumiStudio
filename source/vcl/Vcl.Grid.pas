@@ -1095,6 +1095,8 @@ type
     property LookupDisplayField: string read FLookupDisplayField write SetLookupDisplayField;
     /// <summary>룩업 목록이 이미 확정됐는지.</summary>
     property LookupLoaded: Boolean read FLookupLoaded;
+    /// <summary><c>DataField</c> 의 델파이 이름(<c>TDBGrid</c> 의 <c>Columns[I].FieldName</c>).</summary>
+    property FieldName: string read FDataField write SetDataField;
   published
     /// <summary>셀 텍스트 가로 정렬(기본 왼쪽). 숫자 컬럼은 보통 오른쪽으로 둡니다.</summary>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;

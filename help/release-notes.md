@@ -71,6 +71,12 @@ COM 인터페이스 몇 개의 매개변수가 델파이와 같아졌습니다. 
 
 `OleCreatePropertyFrame`은 주소를 받는 델파이 꼴을 더했고, 전에 쓰던 꼴도 그대로 됩니다.
 
+### ZIP 작업의 진행률을 알 수 있습니다
+
+`TZipFile.OnProgress`가 파일을 넣고 읽고 푸는 동안 처리한 바이트 수를 알려 줍니다. `ExtractZipFile`과 `ZipDirectoryContents`에도 마지막 인자로 넘길 수 있습니다. 이벤트 안에서 예외를 일으키면 작업을 멈추며, 만들던 압축 파일은 그 전까지 넣은 것을 그대로 담고 있습니다.
+
+`TDBGrid`의 열은 델파이처럼 `Columns[I].FieldName`으로도 쓸 수 있습니다.
+
 ### Windows 열거형의 크기를 바로잡았습니다
 
 `AsyncStatus`, `TrustLevel`, `NotificationSetting`, `UI_UserConsentVerificationResult`, `JOBOBJECTINFOCLASS` 등이 1바이트여서, 바코드 스캐너와 Windows Hello 확인에서 Windows가 옆 변수의 메모리까지 쓸 수 있었습니다. 이제 Windows와 같은 4바이트입니다. 이 타입을 레코드에 넣어 파일로 저장했다면 크기가 달라집니다.
