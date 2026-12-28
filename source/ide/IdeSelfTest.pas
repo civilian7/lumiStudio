@@ -29,7 +29,7 @@ uses
   Vcl.PopupControl, Vcl.ButtonEdit, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, Vcl.Mermaid, Insight.Diagram,
   Vcl.Image, Vcl.Image.Types, Vcl.Memo, Vcl.StatusBar, Vcl.Grid, Vcl.Splitter, Vcl.ValEdit, Vcl.ComboBox,
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
-  IdeToolPalette, IdeDesignArea, IdeStrings, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
+  IdeToolPalette, IdeDesignArea, IdeStrings, IdeDebugger, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
   Vcl.Events, IdePackageEditor, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
   System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, Insight.Terms, IdeTermFix, Insight.TermFix, IdeNewProject, System.Diagnostics, Insight.Tests, IdeTests;
 {$ENDREGION}
@@ -7361,12 +7361,15 @@ begin
     sLineBreak + '  begin' + sLineBreak + '{$ENDIF}' + sLineBreak + '  end;' + sLineBreak + '  if not (try True except False) then;' + sLineBreak +
     'end;' + sLineBreak + 'begin' + sLineBreak + 'end.');
   var OwnSources := '';
-  { the sources from the exe's folder up (bin, or a test run's copy under out) }
+  { the sources from the exe's folder up (bin, or a test run's copy under out): the insight's units, in an installed IDE,
+    which has the platform's sources alone, the network's }
   var SourceRoot := ExtractFilePath(ParamStr(0));
-  while (Length(SourceRoot) > 3) and not DirectoryExists(SourceRoot + 'source\ide\insight') do
+  while (Length(SourceRoot) > 3) and not DirectoryExists(SourceRoot + 'source\rtl') do
     SourceRoot := ExtractFilePath(ExcludeTrailingPathDelimiter(SourceRoot));
-  var OwnFiles: TArray<string> := if DirectoryExists(SourceRoot + 'source\ide\insight') then
-    TDirectory.GetFiles(SourceRoot + 'source\ide\insight', '*.pas') else ['missing source\ide\insight'];
+  var OwnFolder := SourceRoot + 'source\ide\insight';
+  if not DirectoryExists(OwnFolder) then
+    OwnFolder := SourceRoot + 'source\net';
+  var OwnFiles: TArray<string> := if DirectoryExists(OwnFolder) then TDirectory.GetFiles(OwnFolder, '*.pas') else ['missing ' + OwnFolder];
   for var OwnFile in OwnFiles do
     if not FileExists(OwnFile) then
       OwnSources := OwnSources + OwnFile
@@ -7669,11 +7672,45 @@ begin
     Format('%s: %d', [ReferenceName, LocalFound]));
 end;
 
+procedure TestExceptionReport;
+begin
+  { the exception report's text: the exception and where, the raising thread's frames, the other threads, the modules
+    and the system }
+  var ReportText := '';
+  try
+    raise EConvertError.Create('report check');
+  except
+    on E: Exception do
+      ReportText := ExceptionReportText(E, ExceptAddr, ExceptFrameCount, ExceptFrames);
+  end;
+  Check('exception report', ReportText.Contains('Exception: EConvertError') and ReportText.Contains('Message: report check') and
+    ReportText.Contains('IdeSelfTest') and ReportText.Contains('(raised the exception):') and ReportText.Contains('Modules:') and
+    ReportText.Contains('lumiStudio.exe') and ReportText.Contains('System:'), ReportText.Replace(sLineBreak, ' | '));
+end;
+
+procedure TestErrorPlaces;
+begin
+  { the error window's call stack: file, line and routine from the debug information (an installed IDE has it too: bin's
+    .dbg files) - the program's, a package's its line and the routine it exports there }
+  var PlaceInProgram := ErrorPlace(@TIdeShell.ZoomActive);
+  { an address inside the ui package: its RTTI's property reader (a routine's address taken here would be the
+    program's import stub) }
+  var UiCode := CodePointer(GetPropInfo(Vcl.Base.Controls.TControl, 'Left')^.GetProc);
+  var PlaceInUi := ErrorSymbol(UiCode);
+  var LineInUi := ErrorPlace(UiCode);
+  Check('error report: lines in the call stack', PlaceInProgram.StartsWith('IdeShell.pas') and LineInUi.StartsWith('Vcl.') and
+    PlaceInUi.StartsWith('vcl.fpl: ') and PlaceInUi.ToUpper.Contains('GETLEFT'), PlaceInProgram + ' | ' + PlaceInUi + ' | ' + LineInUi + ' | ' + Trim(string(BackTraceStrFunc(UiCode))));
+  { a call stack's frame in a package: its line table's name for the file, found in the platform's source folder }
+  var FrameFile := PlatformFrameFile('..\..\source\vcl\Vcl.Forms.pas');
+  Check('call stack: a package frame''s source', FileExists(FrameFile) and FrameFile.EndsWith('source\vcl\Vcl.Forms.pas') and
+    not FrameFile.Contains('..') and (PlatformFrameFile('Unit1.pas') = 'Unit1.pas'), FrameFile);
+end;
+
 procedure TestFindSourceFile;
 begin
-  { Find source file: a unit of the platform's sources by its name }
-  var FoundSource := Shell.FindSourceFile('Insight.Outline.pas', '');
-  Check('open file at cursor: a platform unit', FoundSource.EndsWith('Insight.Outline.pas'), FoundSource);
+  { Find source file: a unit of the platform's sources by its name (an installed IDE has them, not its own) }
+  var FoundSource := Shell.FindSourceFile('Data.Sql.Components.pas', '');
+  Check('open file at cursor: a platform unit', FoundSource.EndsWith('source\data\Data.Sql.Components.pas'), FoundSource);
 end;
 
 procedure TestFindInFiles;
@@ -9821,6 +9858,11 @@ begin
     TestRefactoring(AEditor)
   else if SameText(AName, 'find') then
     TestFind
+  else if SameText(AName, 'errorReport') then
+  begin
+    TestExceptionReport;
+    TestErrorPlaces;
+  end
   else if SameText(AName, 'terms') then
     TestTerms
   else if SameText(AName, 'docking') then
@@ -11236,18 +11278,7 @@ begin
       DiagEnded.Contains(SRes(@SDiagEnded, [3])) and (DiagListed >= 3) and (Length(Diag.Sampler.Samples) = 0),
       Format('samples %d ended %s listed %d counters %s', [Length(DiagSamples), DiagEnded, DiagListed, DiagCounters]));
     TestStructuralSearch;
-    { the exception report's text: the exception and where, the raising thread's frames, the other threads, the modules
-      and the system }
-    var ReportText := '';
-    try
-      raise EConvertError.Create('report check');
-    except
-      on E: Exception do
-        ReportText := ExceptionReportText(E, ExceptAddr, ExceptFrameCount, ExceptFrames);
-    end;
-    Check('exception report', ReportText.Contains('Exception: EConvertError') and ReportText.Contains('Message: report check') and
-      ReportText.Contains('IdeSelfTest') and ReportText.Contains('(raised the exception):') and ReportText.Contains('Modules:') and
-      ReportText.Contains('lumiStudio.exe') and ReportText.Contains('System:'), ReportText.Replace(sLineBreak, ' | '));
+    TestExceptionReport;
     TestBuildConfigurations;
     TestFindInForms;
     { Spelling: the words of comments and strings (not a directive's, a dotted or CamelCase name's), Windows' checker
@@ -12363,15 +12394,7 @@ begin
       '  try|    X := case Y of 1: 2; else 3;|  finally|    Z;|  end;|end;|uses A|  , B;|';
     Check('format source: indentation', Reindented = ReindentWanted.Replace('|', #13#10),
       Reindented.Replace(#13#10, '|'));
-    { the error window's call stack: file, line and routine from the debug information - the program's, a
-      package's by the routine it exports there (packages do not link with -gw yet - compiler backlog) }
-    var PlaceInProgram := ErrorPlace(@TIdeShell.ZoomActive);
-    { an address inside the ui package: its RTTI's property reader (a routine's address taken here would be the
-      program's import stub) }
-    var UiCode := CodePointer(GetPropInfo(Vcl.Base.Controls.TControl, 'Left')^.GetProc);
-    var PlaceInUi := ErrorSymbol(UiCode);
-    Check('error report: lines in the call stack', PlaceInProgram.StartsWith('IdeShell.pas') and
-      PlaceInUi.StartsWith('vcl.fpl: ') and PlaceInUi.ToUpper.Contains('GETLEFT'), PlaceInProgram + ' | ' + PlaceInUi + ' | ' + Trim(string(BackTraceStrFunc(UiCode))));
+    TestErrorPlaces;
     TestCodeLens;
     { View > Zoom In / Reset Zoom on the editor in front }
     ExecuteCommand('view.zoomIn');

@@ -201,6 +201,10 @@ type
     procedure MoveWatchToGroup(const AExpression, AGroup: string);
   end;
 
+{ a call stack's file in one of the platform's packages: the line table names it from where it was built
+  (..\..\source\vcl\Vcl.Forms.pas), here it is in the platform's source folder; any other file as it is }
+function PlatformFrameFile(const AFile: string): string;
+
 implementation
 
 {$REGION 'uses'}
@@ -706,6 +710,7 @@ begin
         for var Candidate in Shell.SearchFiles('*.pas;*.fpr;*.dpr', Shell.FFolder) do
           if SameText(ExtractFileName(Candidate), ExtractFileName(Place.FileName)) then
             Place.FileName := Candidate;
+        Place.FileName := PlatformFrameFile(Place.FileName);
         CallStackPlaces := CallStackPlaces + [Place];
         var Shown := if Frame.S['routine'] <> '' then Frame.S['routine']
           else if Frame.S['module'] <> '' then Frame.S['module'] + '+' + Frame.S['offset'] else Frame.S['address'];
@@ -1596,6 +1601,17 @@ begin
       Extra.Free;
     end;
   end;
+end;
+
+function PlatformFrameFile(const AFile: string): string;
+begin
+  Result := AFile;
+  var Tail := AFile.Replace('/', '\');
+  while Tail.StartsWith('..\') do
+    Tail := Tail.Substring(3);
+  var PlatformFile := ExpandFileName(ExtractFilePath(LumiExePath) + '..\' + Tail);
+  if Tail.StartsWith('source\') and FileExists(PlatformFile) then
+    Result := PlatformFile;
 end;
 
 procedure TIdeDebugger.CallStackDblClick(ASender: TObject; AIndex: Integer);
