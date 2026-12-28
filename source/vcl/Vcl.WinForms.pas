@@ -2734,7 +2734,160 @@ begin
   Result := CallNextHookEx(HoverHook, ACode, AWParam, ALParam);
 end;
 
+{ ---- the target of an action ---- }
+
+type
+  { the control that had the focus before a button or a ribbon took it, for as long as it lives }
+  TFocusMemory = class(TComponent)
+  protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+  public
+    Control: Vcl.Base.Controls.TControl;
+    procedure Remember(AControl: Vcl.Base.Controls.TControl);
+  end;
+  TShortCutFormAccess = class(Vcl.Base.Forms.TForm);
+
+var
+  FocusMemory: TFocusMemory;
+
+procedure TFocusMemory.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited;
+  if (Operation = opRemove) and (AComponent = Control) then
+    Control := nil;
+end;
+
+procedure TFocusMemory.Remember(AControl: Vcl.Base.Controls.TControl);
+begin
+  if AControl = Control then
+    Exit;
+  if Assigned(Control) then
+    Control.RemoveFreeNotification(Self);
+  Control := AControl;
+  if Assigned(Control) then
+    Control.FreeNotification(Self);
+end;
+
+function IsInside(AControl, AAround: Vcl.Base.Controls.TControl): Boolean;
+begin
+  while Assigned(AControl) and (AControl <> AAround) do
+    AControl := AControl.Parent;
+  Result := Assigned(AControl);
+end;
+
+{ visible and enabled, and so is everything around it }
+function IsUsable(AControl: Vcl.Base.Controls.TControl): Boolean;
+begin
+  while Assigned(AControl) and ((AControl is Vcl.Base.Forms.TForm) or AControl.OwnVisible) and AControl.Enabled do
+    AControl := AControl.Parent;
+  Result := AControl = nil;
+end;
+
+{ the only control in AAround that can be the target; ASeveral: there are more. ASkip and what is in it is not asked }
+function OnlyTarget(AAction: TContainedAction; AAround, ASkip: Vcl.Base.Controls.TControl;
+  var ASeveral: Boolean): Vcl.Base.Controls.TControl;
+begin
+  Result := nil;
+  for var I := 0 to AAround.ChildCount - 1 do
+  begin
+    var Child := AAround.Children[I];
+    if (Child = ASkip) or not Child.OwnVisible or not Child.Enabled then
+      Continue;
+    var Found := if AAction.HandlesTarget(Child) then Child else OnlyTarget(AAction, Child, ASkip, ASeveral);
+    if Assigned(Found) and Assigned(Result) then
+      ASeveral := True;
+    if ASeveral then
+      Exit(nil);
+    if Assigned(Found) then
+      Result := Found;
+  end;
+end;
+
+{ What an action is for: its fixed target; else the focused control or what is around it; else the only control of the
+  active form that takes it (Delphi: the first one it finds - it may be the wrong grid whose row goes). In an MDI main
+  form the active child first. AUnknown: no window of the program is active, nothing can be said }
+function FindTargetOf(AAction: TContainedAction; out AUnknown: Boolean): TComponent;
+begin
+  AUnknown := False;
+  Result := AAction.FixedTarget;
+  if Assigned(Result) then
+    Exit(if AAction.HandlesTarget(Result) then Result else nil);
+
+  var Window := FormOfWindow(GetActiveWindow);
+  { a popup with a window of its own: the one it was opened from }
+  while Assigned(Window) and Window.KeepsTab do
+    Window := FormOfWindow(GetWindow(Window.Handle, GW_OWNER));
+  if Window = nil then
+  begin
+    AUnknown := True;
+    Exit;
+  end;
+
+  var Child: Vcl.Base.Controls.TControl := TShortCutFormAccess(Window).ShortCutForm;
+  var Children: Vcl.Base.Controls.TControl := nil;
+  if Assigned(Child) and Assigned(Child.Parent) then
+    Children := Child.Parent.Parent;
+
+  if FocusMemory = nil then
+    FocusMemory := TFocusMemory.Create(nil);
+  var Control: Vcl.Base.Controls.TControl := Window.FocusedControl;
+  if Assigned(Control) and not Control.GivesCommands then
+    FocusMemory.Remember(Control)
+  else if Assigned(FocusMemory.Control) and IsInside(FocusMemory.Control, Window) and IsUsable(FocusMemory.Control) and
+    (not Assigned(Children) or not IsInside(FocusMemory.Control, Children) or IsInside(FocusMemory.Control, Child)) then
+    Control := FocusMemory.Control;
+
+  var Several := False;
+  if Assigned(Child) then
+  begin
+    if IsInside(Control, Child) then
+    begin
+      while Control <> Child do
+      begin
+        if AAction.HandlesTarget(Control) then
+          Exit(Control);
+        Control := Control.Parent;
+      end;
+      if AAction.HandlesTarget(Child) then
+        Exit(Child);
+      Control := Child.Parent;
+    end;
+    if not AAction.NeedsChosenTarget then
+    begin
+      Result := OnlyTarget(AAction, Child, nil, Several);
+      if Assigned(Result) or Several then
+        Exit;
+    end;
+  end;
+
+  while Assigned(Control) do
+  begin
+    if AAction.HandlesTarget(Control) then
+      Exit(Control);
+    Control := Control.Parent;
+  end;
+  if not AAction.NeedsChosenTarget then
+  begin
+    Result := OnlyTarget(AAction, Window, Children, Several);
+    if Assigned(Result) or Several then
+      Exit;
+  end;
+  if AAction.HandlesTarget(Vcl.Base.Forms.Application) then
+    Result := Vcl.Base.Forms.Application;
+end;
+
+function TellTarget(AAction: TContainedAction; AExecute: Boolean): Boolean;
+begin
+  var Unknown: Boolean;
+  var Target := FindTargetOf(AAction, Unknown);
+  if Target = nil then
+    { the program is not in front: its actions stay as they are }
+    Exit(Unknown and not AExecute);
+  Result := if AExecute then Target.ExecuteAction(AAction) else Target.UpdateAction(AAction);
+end;
+
 initialization
+  ActionTargetHook := TellTarget;
   FormFileSets := @IsSetByFormFile;
   RegisterFrameBase(TCustomFrame);
   HoverHook := SetWindowsHookEx(WH_MOUSE, @HoverHookProc, 0, GetCurrentThreadId);
@@ -2745,6 +2898,8 @@ initialization
 finalization
   RemoveStyleListener(ReadScreenFonts);
   ActionIdleHook := nil;
+  ActionTargetHook := nil;
+  FreeAndNil(FocusMemory);
   FreeAndNil(LiveForms);
   if HoverTimer <> 0 then
     KillTimer(0, HoverTimer);

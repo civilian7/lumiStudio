@@ -1127,6 +1127,7 @@ function TIdeTests.BuildPanel(AOwner: TComponent): TPanel;
 begin
   Result := TPanel.Create(AOwner);
   TestTree := TTreeView.Create(Result);
+  TestTree.ToggleOnNodeClick := False;
   TestTree.Name := 'TestTree';
   TestTree.Parent := Result;
   TestTree.Align := alClient;

@@ -801,6 +801,9 @@ type
       it was, as Windows' do - their keys (F10, Alt, Tab) still reach them (user 2026-12-09: Edit > XML Documentation
       Comment from the menu, the editor did not get what was typed next) }
     function FocusOnClick: Boolean; virtual;
+    { it has the focus only to run commands on what had it before (a menu bar, a tool bar, a ribbon, a button with an
+      action): a standard action looks for its target there }
+    function GivesCommands: Boolean; virtual;
     { Tab goes round inside it only, while the focus is in it (the frame of an MDI child); False by default }
     function KeepsTab: Boolean; virtual;
     { other controls go inside it in a designer (a form, a panel, a group box) }
@@ -2155,6 +2158,11 @@ end;
 function TControl.FocusOnClick: Boolean;
 begin
   Result := True;
+end;
+
+function TControl.GivesCommands: Boolean;
+begin
+  Result := False;
 end;
 
 function TControl.KeepsTab: Boolean;

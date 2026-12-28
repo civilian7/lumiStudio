@@ -22,7 +22,6 @@ DIALOGS = [
     ('newComponent', 'component.new', {}),
     ('installComponent', 'component.install', {}),
     ('importComponent', 'component.import', {}),
-    ('newCustomize', 'file.new.customize', {}),
     ('favorite', 'file.openFavorite.properties', {}),
     ('toolbarsCustomize', 'view.toolbars.customize', {}),
     ('desktopsSetDebug', 'view.desktops.setDebug', {}),

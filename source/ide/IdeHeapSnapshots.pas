@@ -219,6 +219,7 @@ begin
   FList.SetBounds(Left + 8, 3, 320, 28);
   FList.OnChange := ListChanged;
   Tree := TTreeView.Create(Self);
+  Tree.ToggleOnNodeClick := False;
   Tree.Parent := Panel;
   Tree.Align := alClient;
 end;

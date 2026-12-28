@@ -122,6 +122,12 @@ type
     destructor Destroy; override;
     { FinishesEdit; False too for an action on the text being typed (cut, paste, scroll) }
     function FinishesEditFirst: Boolean; virtual;
+    { the one component the action is for (a standard action's Control), whatever has the focus; nil: it is looked for }
+    function FixedTarget: TComponent; virtual;
+    { it takes something away or writes over it: never done to a control only because the form has no other one }
+    function NeedsChosenTarget: Boolean; virtual;
+    { the class acts on a target (it overrides HandlesTarget) }
+    function TakesTargets: Boolean;
     function Execute: Boolean; override;
     function Update: Boolean; override;
     function GetParentComponent: TComponent; override;
@@ -266,6 +272,9 @@ function ActionShortCut(AForm: TComponent; AShortCut: TShortCut): Boolean;
 var
   { an action goes: Vcl.WinForms forgets what its updates said (a new action may have the same address) }
   ActionFreedHook: procedure(AAction: Pointer) = nil;
+  { finds the target of an action nothing has handled and has it execute or update the action (Vcl.WinForms). False:
+    there is none }
+  ActionTargetHook: function(AAction: TContainedAction; AExecute: Boolean): Boolean = nil;
   { the actions of AForm's commands (Vcl.CommandManager sets it): the form does not own that list, so that its
     Components are only what the application put there, as in Delphi. nil: it has none }
   CommandActionList: function(AForm: TComponent): TCustomActionList = nil;
@@ -558,6 +567,30 @@ begin
   Result := FFinishesEdit;
 end;
 
+function TContainedAction.FixedTarget: TComponent;
+begin
+  Result := nil;
+end;
+
+function TContainedAction.NeedsChosenTarget: Boolean;
+begin
+  Result := False;
+end;
+
+type
+  THandlesTarget = function(Target: TObject): Boolean of object;
+
+var
+  { an action whose HandlesTarget is TBasicAction's own }
+  PlainAction: TBasicAction;
+
+function TContainedAction.TakesTargets: Boolean;
+begin
+  var Own: THandlesTarget := HandlesTarget;
+  var Plain: THandlesTarget := PlainAction.HandlesTarget;
+  Result := TMethod(Own).Code <> TMethod(Plain).Code;
+end;
+
 function TContainedAction.Execute: Boolean;
 begin
   if Suspended then
@@ -565,6 +598,11 @@ begin
   if FAutoCheck and Enabled then
     Checked := not Checked;
   Result := (Assigned(FActionList) and FActionList.ExecuteAction(Self)) or inherited Execute;
+  if Result or not Assigned(ActionTargetHook) or not TakesTargets then
+    Exit;
+  { whether the target can do it now: a shortcut or a call may come before the next idle }
+  Update;
+  Result := Enabled and ActionTargetHook(Self, True);
 end;
 
 function TContainedAction.Update: Boolean;
@@ -577,6 +615,15 @@ begin
   if Suspended then
     Exit(False);
   Result := (Assigned(FActionList) and FActionList.UpdateAction(Self)) or inherited Update;
+  { the target says whether it can be done; not asked when the program's OnExecute does it }
+  if not Result and Assigned(ActionTargetHook) and not Assigned(OnExecute) and not (csDesigning in ComponentState) and
+    TakesTargets then
+  begin
+    Result := ActionTargetHook(Self, False);
+    if not Result and not (Assigned(FActionList) and Assigned(FActionList.OnExecute)) then
+      Enabled := False;
+    Exit;
+  end;
   if not Result and FDisableIfNoHandler and Enabled and not (csDesigning in ComponentState) and
     not (Assigned(FActionList) and Assigned(FActionList.OnExecute)) then
     Enabled := Assigned(OnExecute);
@@ -888,6 +935,10 @@ begin
 end;
 
 initialization
+  PlainAction := TBasicAction.Create(nil);
   RegisterClasses([TActionList, TAction]);
+
+finalization
+  FreeAndNil(PlainAction);
 
 end.

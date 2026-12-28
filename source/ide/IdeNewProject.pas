@@ -716,7 +716,7 @@ begin
   var Names: TArray<string> := ['', 'README.md', 'CHANGELOG.md', ''];
   var Icons: TArray<string> := ['file', 'file', 'file', 'file'];
   var Details: TArray<string> := ['', '', '', ''];
-  var Kind: Integer := Shell.ChooseFrom(PlainCaption(SRes(@SCmdFileNewDocument)), Titles, Icons, Details);
+  var Kind: Integer := Shell.ChooseOfFew(PlainCaption(SRes(@SCmdFileNewDocument)), Titles, Icons, Details);
   if Kind < 0 then
     Exit;
   { README and the change log beside the project, the others in docs\ (a folder chosen in the tree: there) }

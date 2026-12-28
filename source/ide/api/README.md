@@ -278,31 +278,10 @@ Arguments: `name: type`, `?` when optional.
 | `file.exit` | Exit |  |  |
 | `file.new.activeX` | ActiveX Control: a form as an .ocx (the New Project dialog, its template chosen) |  |  |
 | `file.new.consoleApp` | Console Application (the New Project dialog, its template chosen) |  |  |
-| `file.new.customize` | Customize |  |  |
 | `file.new.dataModule` | Data Module |  |  |
 | `file.new.document` | New Document: a Markdown document of the project's, its kind and name asked |  |  |
 | `file.new.form` | Form |  |  |
 | `file.new.frame` | Frame |  |  |
-| `file.new.item.1` |  |  |  |
-| `file.new.item.10` |  |  |  |
-| `file.new.item.11` |  |  |  |
-| `file.new.item.12` |  |  |  |
-| `file.new.item.13` |  |  |  |
-| `file.new.item.14` |  |  |  |
-| `file.new.item.15` |  |  |  |
-| `file.new.item.16` |  |  |  |
-| `file.new.item.17` |  |  |  |
-| `file.new.item.18` |  |  |  |
-| `file.new.item.19` |  |  |  |
-| `file.new.item.2` |  |  |  |
-| `file.new.item.20` |  |  |  |
-| `file.new.item.3` |  |  |  |
-| `file.new.item.4` |  |  |  |
-| `file.new.item.5` |  |  |  |
-| `file.new.item.6` |  |  |  |
-| `file.new.item.7` |  |  |  |
-| `file.new.item.8` |  |  |  |
-| `file.new.item.9` |  |  |  |
 | `file.new.library` | DLL (the New Project dialog, its template chosen) |  |  |
 | `file.new.other` | Other |  |  |
 | `file.new.package` | Package (the New Project dialog, its template chosen) |  |  |

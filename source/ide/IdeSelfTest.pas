@@ -1936,7 +1936,7 @@ procedure TestProjectFolders;
   begin
     Result := '';
     for var I := 0 to ANodes.Count - 1 do
-      if ANodes[I].Tag = 0 then
+      if (ANodes[I].Tag = 0) or (ANodes[I].Tag = ProjectNodeCode) then
         Result := Result + ANodes[I].Text + (if ANodes[I].Children.Count > 0 then '(' + TreeText(ANodes[I].Children) + ')' else '') + ' ';
   end;
 
@@ -1970,8 +1970,8 @@ begin
     Shell.WatchProjectFiles;
     var AfterAdded := TreeText(Shell.Tree.RootNodes);
     Check('project folders: the units below the project, one made outside', Shell.Tree.RootNodes[0].Children[2].Expanded and
-      (AsOpened = 'Tool(src(engine(Core.pas ) MainUnit.pas(MainUnit.form ) ) ) ') and
-      (AfterAdded = 'Tool(src(engine(Added.pas Core.pas ) MainUnit.pas(MainUnit.form ) ) ) ') and
+      (AsOpened = 'Tool(' + SRes(@SProjectCodeNode) + '(src(engine(Core.pas ) MainUnit.pas(MainUnit.form ) ) ) ) ') and
+      (AfterAdded = 'Tool(' + SRes(@SProjectCodeNode) + '(src(engine(Added.pas Core.pas ) MainUnit.pas(MainUnit.form ) ) ) ) ') and
       (Length(Shell.ProjectArea.ProjectUnits) = 3) and (Length(Shell.ProjectArea.ProjectForms) = 1), AsOpened + '| ' + AfterAdded);
 
     { units in folders that are not on the project's path: the chosen one in, the other of its folder left out }
@@ -2014,6 +2014,44 @@ begin
     Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'projectfolders.bmp');
     Blank.Caption := 'x';
     Check('designer: an empty transparent label is blank', WasBlank and not Blank.PaintsNothing, '');
+
+    { File > New > Other: every kind with its icon, what the chosen one is, OK and Cancel; nothing to search in }
+    var Kinds := 0;
+    var Pictured := 0;
+    var Buttons := 0;
+    var Searches := 0;
+    var Lists := 0;
+    var About := '';
+    ShootDialog('newitems', procedure begin ExecuteCommand('file.new.other'); end,
+      procedure(AForm: Vcl.Base.Forms.TForm)
+      begin
+        for var Index := 0 to AForm.ComponentCount - 1 do
+        begin
+          var Part := AForm.Components[Index];
+          if Part is TListBox then
+          begin
+            { a tab each: the IDE's kinds, the templates }
+            var List := TListBox(Part);
+            Inc(Kinds, List.Items.Count);
+            Inc(Lists);
+            if About = '' then
+              About := List.Items[0].Description;
+            for var Row := 0 to List.Items.Count - 1 do
+              if (List.Items[Row].IconName <> '') and (List.Items[Row].Description <> '') then
+                Inc(Pictured);
+          end
+          else if Part is Vcl.Buttons.TButton then
+            Inc(Buttons)
+          else if Part is TEdit then
+            Inc(Searches);
+        end;
+        for var Index := 0 to AForm.ComponentCount - 1 do
+          if AForm.Components[Index] is TPageControl then
+            TPageControl(AForm.Components[Index]).ActiveTabIndex := 1;
+        AForm.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'newitems-templates.bmp');
+      end);
+    Check('new items: icons, a description, OK and Cancel', (Kinds > 9) and (Pictured = Kinds) and (Buttons = 2) and
+      (Searches = 0) and (Lists = 2) and (About = SRes(@SNewAboutVclApp)), Format('%d %d %d %d %s', [Kinds, Pictured, Buttons, Searches, About]));
   finally
     Shell.CloseProject;
     if FolderBefore <> '' then
@@ -11471,9 +11509,11 @@ begin
       end;
     var NewDesign := Shell.FormDesigner.ActiveDesign;
     var NewFormNode := False;
-    for var Node in Shell.Tree.RootNodes[0].Children do
-      if Node.Text = 'Unit1.pas' then
-        NewFormNode := (Node.Children.Count = 1) and (Node.Children[0].Text = 'Unit1.form');
+    for var Group in Shell.Tree.RootNodes[0].Children do
+      if Group.Tag = ProjectNodeCode then
+        for var Node in Group.Children do
+          if Node.Text = 'Unit1.pas' then
+            NewFormNode := (Node.Children.Count = 1) and (Node.Children[0].Text = 'Unit1.form');
     Check('new form from toolbar includes its unit', Assigned(NewDesign) and
       (Length(Shell.FormDesigner.Designs) = DesignsBefore + 1) and FileExists(NewUnitFile) and
       (NewDesign.Designed.FormClassName = 'TForm1') and (NewDesign.Surface.Caption = 'Form1') and NewFormNode and
@@ -11855,19 +11895,6 @@ begin
     Shell.Settings.ApplyOptions;
     Check('editor options', EditorTook and (RoundTrip.EditorFont = 'Consolas') and (RoundTrip.EditorFontSize = 13) and
       (RoundTrip.TabWidth = 4) and RoundTrip.AutoCompletion, BoolToStr(EditorTook, True));
-    { File > New > Customize: a chosen repository item in the New menu, its command making it }
-    Shell.NewMenuItems := ['CheckItem'];
-    Shell.BuildMenu;
-    var NewMenuCaptions := '';
-    for var ItemIndex := 0 to Shell.Menu.Items[0].Items.Count - 1 do
-      if PlainCaption(Shell.Menu.Items[0].Items[ItemIndex].Caption) = PlainCaption(SRes(@SCmdFileNew)) then
-        for var Sub := 0 to Shell.Menu.Items[0].Items[ItemIndex].Items.Count - 1 do
-          NewMenuCaptions := NewMenuCaptions + Shell.Menu.Items[0].Items[ItemIndex].Items[Sub].Caption + '|';
-    var ItemCommandTitle := FindCommand('file.new.item.1').Caption;
-    Shell.NewMenuItems := nil;
-    Shell.BuildMenu;
-    Check('file new customize', NewMenuCaptions.EndsWith('|CheckItem|') and (ItemCommandTitle = 'CheckItem') and
-      FindCommand('file.new.customize').IsEnabled, NewMenuCaptions + ' ' + ItemCommandTitle);
     Check('template libraries', (LibraryItems = 'CheckItem,TeamItem') and SameText(LibraryItemFolder, TPath.Combine(LibraryFolder, 'TeamItem')) and
       FindCommand('tools.templateLibraries').IsEnabled, LibraryItems + ' ' + LibraryItemFolder);
     TDirectory.Delete(Shell.RepositoryFolder, True);

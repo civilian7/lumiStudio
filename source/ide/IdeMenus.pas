@@ -28,7 +28,6 @@ resourcestring
   SCmdFileNewDataModule = '데이터 모듈(&D)';
   SCmdFileNewDocument = '문서(&M)...';
   SCmdFileNewOther = '기타(&O)...';
-  SCmdFileNewCustomize = '사용자 지정(&C)...';
   SCmdFileOpen = '열기(&O)...';
   SCmdFileOpenProject = '프로젝트 열기(&J)...';
   SCmdFileOpenFromVersionControl = '버전 관리에서 열기(&V)...';
@@ -36,6 +35,10 @@ resourcestring
   SCmdFileReopenEmpty = '(목록 없음)';
   SCmdFileOpenFavorite = '즐겨찾기 열기(&F)';
   SCmdFileOpenFavoriteProperties = '속성(&P)...';
+  SCmdFileTabLists = '탭 목록(&T)';
+  SCmdWindowSaveFileSet = '열린 탭 목록 저장(&S)...';
+  SCmdWindowOpenFileSet = '저장한 탭 목록 열기(&O)...';
+  SCmdWindowDeleteFileSet = '저장한 탭 목록 삭제(&D)...';
   SCmdFileSave = '저장(&S)';
   SCmdFileSaveAs = '다른 이름으로 저장(&A)...';
   SCmdFileSaveProjectAs = '프로젝트를 다른 이름으로 저장(&E)...';
@@ -324,9 +327,6 @@ resourcestring
   SCmdViewNewEditWindow = '새 편집 창(&E)';
   SCmdWindowNext = '다음 창(&N)';
   SCmdWindowList = '창 목록(&L)...';
-  SCmdWindowSaveFileSet = '열린 파일 묶음 저장(&S)...';
-  SCmdWindowOpenFileSet = '파일 묶음 열기(&O)...';
-  SCmdWindowDeleteFileSet = '파일 묶음 삭제(&D)...';
   SCmdHelp = '도움말(&H)';
   SCmdHelpContents = '도움말(&H)';
   SCmdHelpDocuments = '도움말 문서(&D)...';
@@ -375,7 +375,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..399] of TMenuEntry = (
+  MenuEntries: array[0..398] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -392,7 +392,6 @@ const
     (Level: 2; Id: 'file.new.document'; Title: @SCmdFileNewDocument; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.other'; Title: @SCmdFileNewOther; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'file.new.customize'; Title: @SCmdFileNewCustomize; Shortcut: ''; IsMenu: False; When: 'repository'; Hidden: False),
     (Level: 1; Id: 'file.open'; Title: @SCmdFileOpen; Shortcut: 'Ctrl+O'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.openProject'; Title: @SCmdFileOpenProject; Shortcut: 'Ctrl+F11'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.openFromVersionControl'; Title: @SCmdFileOpenFromVersionControl; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -400,6 +399,10 @@ const
     (Level: 2; Id: 'file.reopen.empty'; Title: @SCmdFileReopenEmpty; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.openFavorite'; Title: @SCmdFileOpenFavorite; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.openFavorite.properties'; Title: @SCmdFileOpenFavoriteProperties; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'file.tabLists'; Title: @SCmdFileTabLists; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
+    (Level: 2; Id: 'window.saveFileSet'; Title: @SCmdWindowSaveFileSet; Shortcut: ''; IsMenu: False; When: 'projectPages'; Hidden: False),
+    (Level: 2; Id: 'window.openFileSet'; Title: @SCmdWindowOpenFileSet; Shortcut: ''; IsMenu: False; When: 'fileSets'; Hidden: False),
+    (Level: 2; Id: 'window.deleteFileSet'; Title: @SCmdWindowDeleteFileSet; Shortcut: ''; IsMenu: False; When: 'fileSets'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.save'; Title: @SCmdFileSave; Shortcut: 'Ctrl+S'; IsMenu: False; When: 'modified'; Hidden: False),
     (Level: 1; Id: 'file.saveAs'; Title: @SCmdFileSaveAs; Shortcut: ''; IsMenu: False; When: 'saveable'; Hidden: False),
@@ -748,10 +751,6 @@ const
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'window.next'; Title: @SCmdWindowNext; Shortcut: 'Alt+End'; IsMenu: False; When: 'windows'; Hidden: False),
     (Level: 1; Id: 'window.list'; Title: @SCmdWindowList; Shortcut: 'Alt+0'; IsMenu: False; When: 'pages'; Hidden: False),
-    (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'window.saveFileSet'; Title: @SCmdWindowSaveFileSet; Shortcut: ''; IsMenu: False; When: 'projectPages'; Hidden: False),
-    (Level: 1; Id: 'window.openFileSet'; Title: @SCmdWindowOpenFileSet; Shortcut: ''; IsMenu: False; When: 'fileSets'; Hidden: False),
-    (Level: 1; Id: 'window.deleteFileSet'; Title: @SCmdWindowDeleteFileSet; Shortcut: ''; IsMenu: False; When: 'fileSets'; Hidden: False),
     (Level: 0; Id: 'help'; Title: @SCmdHelp; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'help.contents'; Title: @SCmdHelpContents; Shortcut: 'F1'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.documents'; Title: @SCmdHelpDocuments; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -819,18 +818,17 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..239] of TMenuIcon = (
+  MenuIcons: array[0..238] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
     (Id: 'file.new.consoleApp'; Icon: 'terminal'),
-    (Id: 'file.new.library'; Icon: 'function'),
-    (Id: 'file.new.activeX'; Icon: 'rect'),
+    (Id: 'file.new.library'; Icon: 'project-library'),
+    (Id: 'file.new.activeX'; Icon: 'project-activex'),
     (Id: 'file.new.package'; Icon: 'plugin'),
     (Id: 'file.new.unit'; Icon: 'file-new'),
     (Id: 'file.new.frame'; Icon: 'rect'),
     (Id: 'file.new.dataModule'; Icon: 'database'),
-    (Id: 'file.new.customize'; Icon: 'settings'),
     (Id: 'file.openFromVersionControl'; Icon: 'commit'),
     (Id: 'file.openFavorite.properties'; Icon: 'settings'),
     (Id: 'file.saveAs'; Icon: 'file-saveas'),
@@ -1287,7 +1285,6 @@ const
     (Res: @SCmdFileNewDataModule; Name: 'SCmdFileNewDataModule'),
     (Res: @SCmdFileNewDocument; Name: 'SCmdFileNewDocument'),
     (Res: @SCmdFileNewOther; Name: 'SCmdFileNewOther'),
-    (Res: @SCmdFileNewCustomize; Name: 'SCmdFileNewCustomize'),
     (Res: @SCmdFileOpen; Name: 'SCmdFileOpen'),
     (Res: @SCmdFileOpenProject; Name: 'SCmdFileOpenProject'),
     (Res: @SCmdFileOpenFromVersionControl; Name: 'SCmdFileOpenFromVersionControl'),
@@ -1295,6 +1292,10 @@ const
     (Res: @SCmdFileReopenEmpty; Name: 'SCmdFileReopenEmpty'),
     (Res: @SCmdFileOpenFavorite; Name: 'SCmdFileOpenFavorite'),
     (Res: @SCmdFileOpenFavoriteProperties; Name: 'SCmdFileOpenFavoriteProperties'),
+    (Res: @SCmdFileTabLists; Name: 'SCmdFileTabLists'),
+    (Res: @SCmdWindowSaveFileSet; Name: 'SCmdWindowSaveFileSet'),
+    (Res: @SCmdWindowOpenFileSet; Name: 'SCmdWindowOpenFileSet'),
+    (Res: @SCmdWindowDeleteFileSet; Name: 'SCmdWindowDeleteFileSet'),
     (Res: @SCmdFileSave; Name: 'SCmdFileSave'),
     (Res: @SCmdFileSaveAs; Name: 'SCmdFileSaveAs'),
     (Res: @SCmdFileSaveProjectAs; Name: 'SCmdFileSaveProjectAs'),
@@ -1583,9 +1584,6 @@ const
     (Res: @SCmdViewNewEditWindow; Name: 'SCmdViewNewEditWindow'),
     (Res: @SCmdWindowNext; Name: 'SCmdWindowNext'),
     (Res: @SCmdWindowList; Name: 'SCmdWindowList'),
-    (Res: @SCmdWindowSaveFileSet; Name: 'SCmdWindowSaveFileSet'),
-    (Res: @SCmdWindowOpenFileSet; Name: 'SCmdWindowOpenFileSet'),
-    (Res: @SCmdWindowDeleteFileSet; Name: 'SCmdWindowDeleteFileSet'),
     (Res: @SCmdHelp; Name: 'SCmdHelp'),
     (Res: @SCmdHelpContents; Name: 'SCmdHelpContents'),
     (Res: @SCmdHelpDocuments; Name: 'SCmdHelpDocuments'),

@@ -303,6 +303,7 @@ begin
       end;
     end).Hint := SRes(@SApiViewClearHistory);
   FHistoryTree := TTreeView.Create(Self);
+  FHistoryTree.ToggleOnNodeClick := False;
   FHistoryTree.Parent := LHistory;
   FHistoryTree.Align := alClient;
   FHistoryTree.OnNodeDblClick := HistoryDblClick;

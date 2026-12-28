@@ -532,6 +532,8 @@ type
     { ---- actions (VCL) ---- }
     function GetAction: TBasicAction; virtual;
     procedure SetAction(AValue: TBasicAction); virtual;
+    { one with an action does }
+    function GivesCommands: Boolean; override;
     { the action's state copied onto the control; with CheckDefaults only where
       the control still has its default }
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); virtual;
@@ -1757,6 +1759,11 @@ begin
 end;
 
 { ---- actions ---- }
+
+function TCustomWinControl.GivesCommands: Boolean;
+begin
+  Result := Assigned(FActionLink) and Assigned(FActionLink.Action);
+end;
 
 function TCustomWinControl.GetAction: TBasicAction;
 begin

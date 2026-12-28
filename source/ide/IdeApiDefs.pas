@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..703] of TApiMethod = (
+  Methods: array[0..682] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -398,31 +398,10 @@ const
     (Id: 'file.exit'; Schema: ''),
     (Id: 'file.new.activeX'; Schema: ''),
     (Id: 'file.new.consoleApp'; Schema: ''),
-    (Id: 'file.new.customize'; Schema: ''),
     (Id: 'file.new.dataModule'; Schema: ''),
     (Id: 'file.new.document'; Schema: ''),
     (Id: 'file.new.form'; Schema: ''),
     (Id: 'file.new.frame'; Schema: ''),
-    (Id: 'file.new.item.1'; Schema: ''),
-    (Id: 'file.new.item.10'; Schema: ''),
-    (Id: 'file.new.item.11'; Schema: ''),
-    (Id: 'file.new.item.12'; Schema: ''),
-    (Id: 'file.new.item.13'; Schema: ''),
-    (Id: 'file.new.item.14'; Schema: ''),
-    (Id: 'file.new.item.15'; Schema: ''),
-    (Id: 'file.new.item.16'; Schema: ''),
-    (Id: 'file.new.item.17'; Schema: ''),
-    (Id: 'file.new.item.18'; Schema: ''),
-    (Id: 'file.new.item.19'; Schema: ''),
-    (Id: 'file.new.item.2'; Schema: ''),
-    (Id: 'file.new.item.20'; Schema: ''),
-    (Id: 'file.new.item.3'; Schema: ''),
-    (Id: 'file.new.item.4'; Schema: ''),
-    (Id: 'file.new.item.5'; Schema: ''),
-    (Id: 'file.new.item.6'; Schema: ''),
-    (Id: 'file.new.item.7'; Schema: ''),
-    (Id: 'file.new.item.8'; Schema: ''),
-    (Id: 'file.new.item.9'; Schema: ''),
     (Id: 'file.new.library'; Schema: ''),
     (Id: 'file.new.other'; Schema: ''),
     (Id: 'file.new.package'; Schema: ''),

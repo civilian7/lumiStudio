@@ -61,7 +61,7 @@ begin
     Splash.Align := alClient;
     Splash.Title := ProductName;
     Splash.Codename := ProductCodename;
-    Splash.Detail := Format(SRes(@SSplashBuild), [FormatDateTime('yyyy-mm-dd', FileDateToDateTime(FileAge(ParamStr(0))))]);
+    Splash.Detail := 'v' + IdeVersion + '  '#$00B7'  ' + Format(SRes(@SSplashBuild), [FormatDateTime('yyyy-mm-dd', FileDateToDateTime(FileAge(ParamStr(0))))]);
     SplashWindow.Show;
     SplashStep(Splash, SRes(@SSplashStarting));
     { the steps inside building the IDE and opening the project on it too (each package as it loads) }

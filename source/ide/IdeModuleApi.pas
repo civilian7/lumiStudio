@@ -1748,6 +1748,7 @@ begin
     for var Extracted in Found do
       Holder.Names := Holder.Names + [Extracted.Name];
     var List := TTreeView.Create(Dialog);
+    List.ToggleOnNodeClick := False;
     List.Parent := Dialog;
     List.ShowCheckBoxes := True;
     TCodeRows.Create(Dialog, Shell, Editor, crCode).Attach(List);

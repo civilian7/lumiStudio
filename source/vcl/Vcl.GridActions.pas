@@ -105,6 +105,8 @@ type
   protected
     function TargetClass: TControlClass; override;
   public
+    /// <summary>붙여넣기·행 삭제·엑셀 가져오기는 고정했거나 포커스가 있는 그리드에만 한다.</summary>
+    function  NeedsChosenTarget: Boolean; override;
     /// <summary>명령이 정해졌고 대상 그리드가 있으면 True.</summary>
     function  HandlesTarget(Target: TObject): Boolean; override;
     /// <summary>명령의 사용 가능·표시·체크 상태를 액션에 옮긴다.</summary>
@@ -396,6 +398,11 @@ begin
   begin
     Result := Hub.CommandFor(TCustomGrid(LGrid), KindOf(FCommand));
   end;
+end;
+
+function TGridAction.NeedsChosenTarget: Boolean;
+begin
+  Result := FCommand in [gaPaste, gaDeleteRow, gaImportXlsx];
 end;
 
 function TGridAction.HandlesTarget(Target: TObject): Boolean;

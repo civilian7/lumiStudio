@@ -1129,6 +1129,7 @@ begin
   try
     Dialog.BorderStyle := bsSizeable;
     var Tree := TTreeView.Create(Dialog);
+    Tree.ToggleOnNodeClick := False;
     Tree.Parent := Dialog;
     Tree.OnNodeExpand := DebugNodeExpand;
     Tree.OnNodeDblClick := InspectorNodeDblClick;

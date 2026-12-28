@@ -693,6 +693,7 @@ type
   public
     { a click on it leaves the focus where it was (Windows' tool bars): Tab still brings it here }
     function FocusOnClick: Boolean; override;
+    function GivesCommands: Boolean; override;
     /// <summary>
     ///   자식 컨트롤(<c>TToolButton</c>·입력 칸·콤보 …)을 호스트 항목으로 맡아 한 줄로 늘어놓고 넘치면 접는가
     ///   (Delphi 의 <c>TToolBar</c>). 디자인 중과 폼 파일에서 자식이 읽힌 툴바는 자동으로 켜진다.
@@ -1904,6 +1905,7 @@ type
   public
     { a click on it leaves the focus where it was (Windows' menus): F10 and Alt still bring the keys here }
     function FocusOnClick: Boolean; override;
+    function GivesCommands: Boolean; override;
   protected
     /// <summary>포커스가 들어오면(F10·Alt 이후, 코드로 준 포커스) 첫 항목을 키보드 커서로 잡는다.</summary>
     /// <remarks>
@@ -7408,6 +7410,11 @@ begin
   AMsg.Result := AMsg.Result or DLGC_WANTARROWS or DLGC_WANTCHARS;
 end;
 
+function TToolBar.GivesCommands: Boolean;
+begin
+  Result := True;
+end;
+
 function TToolBar.FocusOnClick: Boolean;
 begin
   Result := False;
@@ -8179,6 +8186,11 @@ begin
   FHotIndex := AValue;
   ChangeHotPart(AValue);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
   NotifyLongHint;
+end;
+
+function TMenuBar.GivesCommands: Boolean;
+begin
+  Result := True;
 end;
 
 function TMenuBar.FocusOnClick: Boolean;

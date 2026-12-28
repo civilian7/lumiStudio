@@ -164,11 +164,12 @@ const
   { Help > What's New: the releases' notes }
   IdeReleaseNotesUrl = 'https://github.com/civilian7/lumiStudio/releases';
   { the project manager's nodes that are no file (their Tag): Build Configurations and one configuration, Target
-    Platforms and one platform }
+    Platforms and one platform, Code (the sources) }
   ProjectNodeConfigurations = 1;
   ProjectNodeConfiguration = 2;
   ProjectNodePlatforms = 3;
   ProjectNodePlatform = 4;
+  ProjectNodeCode = 5;
   { a project's Documents node and its folders: DocFolders[Tag - ProjectNodeDocFolder] }
   ProjectNodeDocFolder = 1000;
 
@@ -211,6 +212,12 @@ type
   end;
 
   { a list to choose from (View | Units, Forms): double click or Enter chooses, Esc cancels }
+  { the rows of a tab in File > New > Other }
+  TNewItemList = record
+    Titles, Icons, Details: TArray<string>;
+    procedure Add(const ATitle, AIcon, ADetail: string);
+  end;
+
   TListChoice = class
     Dialog: Vcl.WinForms.TWinForm;
     Filter: TEdit;
@@ -572,6 +579,10 @@ type
     { AIcons: each item's icon (the icon registry's name), ADetails: each one's description, shown under the list
       for the chosen row; nil: none }
     function ChooseFrom(const ACaption: string; const AItems, AIcons, ADetails: TArray<string>): Integer; overload;
+    { the same for a list that is seen whole: nothing to search in, OK and Cancel below }
+    function ChooseOfFew(const ACaption: string; const AItems, AIcons, ADetails: TArray<string>): Integer;
+    { File > New > Other: the chosen row of one of the two tabs, -1 none }
+    function ChooseNewItem(const AKinds, ATemplates: TNewItemList; out AIsTemplate: Boolean): Integer;
     { Delphi's IDE Insight (Ctrl+.): the commands (with their keys), the project's files and the palette's
       components in one list, filtered as typed; the chosen one runs, opens or is picked for the form }
     function InsightEntries: TArray<TInsightEntry>;
@@ -1079,9 +1090,6 @@ type
     { the template libraries' list (template-libraries.txt beside the recent files, a folder a line) }
     procedure LoadTemplateLibraries;
     procedure SaveTemplateLibraries;
-    procedure LoadNewMenuItems;
-    procedure SaveNewMenuItems;
-    procedure CustomizeNewMenu;
     { View > New Edit Window: the file's buffer shared (TSharedEditorGroup, owned by the editor - the window
       too, so both go with the file's tab); scrolling, caret and selection the window's own }
     function NewEditWindow(AEditor: TCodeEditor): TEditWindow;
@@ -1185,9 +1193,6 @@ type
     { the status bar: when the message goes (0: an error stays), when the project cell is read again }
     { Tools > Template Libraries: more folders of repository items (a team's shared folder), after the user's own }
     TemplateLibraries: TArray<string>;
-    { File > New > Customize: the repository items the File > New menu offers (commands file.new.item.1 .. 20);
-      new-menu.txt beside the recent files }
-    NewMenuItems: TArray<string>;
     { the panels' own menu items, by panel id }
     PanelMenuIds: TArray<string>;
     PanelMenuBuilds: TArray<TPanelMenuBuild>;
@@ -1905,6 +1910,7 @@ begin
   ViewTabs.OnChange := ViewTabChange;
 
   Tree := TTreeView.Create(Self);
+  Tree.ToggleOnNodeClick := False;
   Tree.OnNodeDblClick := TreeNodeDblClick;
   { Delphi's project manager: a bare chevron, then each node's kind as its icon }
   Tree.ExpandGlyphKind := egkChevron;
@@ -2014,6 +2020,7 @@ begin
   Debugging.CallStack.OnSelect := Debugging.CallStackSelect;
   NewPanel('callstack', Debugging.CallStack, BottomDock);
   Debugging.LocalVariables := TTreeView.Create(Self);
+  Debugging.LocalVariables.ToggleOnNodeClick := False;
   Debugging.LocalVariables.OnNodeExpand := Debugging.DebugNodeExpand;
   NewPanel('locals', Debugging.LocalVariables, BottomDock);
   Debugging.WatchPanel := TPanel.Create(Self);
@@ -2026,6 +2033,7 @@ begin
   Debugging.WatchTabs.TabIndex := 0;
   Debugging.WatchTabs.OnChange := Debugging.WatchTabChange;
   Debugging.Watches := TTreeView.Create(Debugging.WatchPanel);
+  Debugging.Watches.ToggleOnNodeClick := False;
   Debugging.Watches.Parent := Debugging.WatchPanel;
   Debugging.Watches.Align := alClient;
   Debugging.Watches.OnNodeExpand := Debugging.DebugNodeExpand;
@@ -2105,6 +2113,7 @@ begin
   ApplyButton.SetBounds(4, 3, 96, 26);
   ApplyButton.OnClick := PendingApplyClick;
   PendingTree := TTreeView.Create(PendingPanel);
+  PendingTree.ToggleOnNodeClick := False;
   PendingTree.Parent := PendingPanel;
   PendingTree.Align := alClient;
   PendingTree.ShowCheckBoxes := True;
@@ -2150,6 +2159,7 @@ begin
   DataRows.Height := 220;
   DataRows.ReadOnly := True;
   DataTree := TTreeView.Create(DataPanel);
+  DataTree.ToggleOnNodeClick := False;
   DataTree.Parent := DataPanel;
   DataTree.Align := alClient;
   DataTree.OnNodeDblClick := procedure(ANode: TTreeNode) begin if Assigned(ANode) then ShowDataRows(ANode.Hint); end;
@@ -2205,6 +2215,7 @@ begin
   Debugging.ModuleList := TListBox.Create(Self);
   NewPanel('modules', Debugging.ModuleList, BottomDock);
   LeakTree := TTreeView.Create(Self);
+  LeakTree.ToggleOnNodeClick := False;
   LeakTree.OnNodeDblClick := LeakNodeDblClick;
   NewPanel('leaks', LeakTree, BottomDock);
   Debugging.CpuList := TListBox.Create(Self);
@@ -2219,14 +2230,17 @@ begin
   Debugging.DebugTimer.OnTimer := Debugging.DebugTick;
   Debugging.DebugTimer.Enabled := True;
   Structure := TTreeView.Create(Self);
+  Structure.ToggleOnNodeClick := False;
   Structure.Name := 'StructureTree';
   Palette := TIdeToolPalette.Create(Self);
   Palette.Name := 'ToolPalette';
   NewPanel('structure', Structure, LeftDock);
   ClassTree := TTreeView.Create(Self);
+  ClassTree.ToggleOnNodeClick := False;
   ClassTree.OnNodeDblClick := ClassTreeDblClick;
   NewPanel('classes', ClassTree, LeftDock);
   CodeInsight.HierarchyTree := TTreeView.Create(Self);
+  CodeInsight.HierarchyTree.ToggleOnNodeClick := False;
   CodeInsight.HierarchyTree.OnNodeDblClick := ClassTreeDblClick;
   NewPanel('hierarchy', CodeInsight.HierarchyTree, BottomDock);
   { the call hierarchy's two ways: callers, callees }
@@ -2263,6 +2277,7 @@ begin
   FileFilter.SearchIcon := True;
   FileFilter.OnChange := FileFilterChange;
   FileTree := TTreeView.Create(FilesPanel);
+  FileTree.ToggleOnNodeClick := False;
   FileTree.Name := 'FileTree';
   FileTree.Parent := FilesPanel;
   FileTree.Align := alClient;
@@ -2277,9 +2292,11 @@ begin
     end;
   NewPanel('files', FilesPanel, RightDock);
   CodeInsight.MetricsTree := TTreeView.Create(Self);
+  CodeInsight.MetricsTree.ToggleOnNodeClick := False;
   CodeInsight.MetricsTree.OnNodeDblClick := ClassTreeDblClick;
   NewPanel('metrics', CodeInsight.MetricsTree, BottomDock);
   Runner.ProfileTree := TTreeView.Create(Self);
+  Runner.ProfileTree.ToggleOnNodeClick := False;
   Runner.ProfileTree.OnNodeDblClick := ClassTreeDblClick;
   Runner.ProfileEvents := TStringList.Create;
   NewPanel('profiler', Runner.ProfileTree, BottomDock);
@@ -2337,6 +2354,7 @@ begin
         Length(CodeInsight.MetricsRows) > 1;
     end);
   ProjectArea.DependencyTree := TTreeView.Create(Self);
+  ProjectArea.DependencyTree.ToggleOnNodeClick := False;
   ProjectArea.DependencyTree.OnNodeDblClick := FileTreeDblClick;
   NewPanel('dependencies', ProjectArea.DependencyTree, RightDock);
   { the palette under its search box }
@@ -2386,7 +2404,6 @@ begin
   begin
     FormDesigner.LoadComponentTemplates;
     LoadTemplateLibraries;
-    LoadNewMenuItems;
   end;
 
   { Delphi's layout: left the structure over the object inspector, the editors
@@ -2536,23 +2553,6 @@ begin
       var Names := AShell.Desktops.SavedDesktops;
       if AIndex <= High(Names) then
         AShell.Desktops.LoadDesktop(Names[AIndex]);
-    end;
-end;
-
-function NewMenuItemTitle(AShell: TIdeShell; AIndex: Integer): TCommandText;
-begin
-  Result := function: string
-    begin
-      Result := if AIndex <= High(AShell.NewMenuItems) then AShell.RepositoryItemTitle(AShell.NewMenuItems[AIndex]) else '';
-    end;
-end;
-
-function NewMenuItemRun(AShell: TIdeShell; AIndex: Integer): TCommandHandler;
-begin
-  Result := procedure(ACall: TCommandCall)
-    begin
-      if AIndex <= High(AShell.NewMenuItems) then
-        AShell.UseRepositoryItem(AShell.NewMenuItems[AIndex]);
     end;
 end;
 
@@ -3101,13 +3101,6 @@ begin
   for var Number := 1 to 20 do
     RegisterCommand('view.desktops.item.' + IntToStr(Number), DesktopItemTitle(Self, Number - 1), DesktopItemRun(Self, Number - 1),
       'view', '', '', '', Self);
-  { the repository items put into File > New (Customize) }
-  for var Number := 1 to 20 do
-  begin
-    RegisterCommand('file.new.item.' + IntToStr(Number), NewMenuItemTitle(Self, Number - 1), NewMenuItemRun(Self, Number - 1),
-      'file', '', '', '', Self);
-    GCommandWhen.AddOrSetValue('file.new.item.' + IntToStr(Number), 'folder');
-  end;
   RegisterCommand('edit.quickFix', function: string begin Result := SRes(@SQuickFix); end,
     procedure(ACall: TCommandCall) begin Diagnostics.QuickFixCommand; end, 'edit', 'Alt+Enter', '', '', Self);
   RegisterCommand('edit.macro.record', function: string begin Result := SRes(@SMacroRecord); end,
@@ -3750,8 +3743,6 @@ begin
     Result := Assigned(Tabs.ActivePage) or (FFolder <> '') or (ProjectArea.GroupFile <> '')
   else if AWhen = 'folder' then
     Result := FFolder <> ''
-  else if AWhen = 'repository' then
-    Result := Length(RepositoryItems) > 0
   else if AWhen = 'saveable' then
     Result := Assigned(Design) or Assigned(Code) or ApiClient.Owns(Tabs.ActivePage)
   else if AWhen = 'file' then
@@ -4087,19 +4078,6 @@ begin
           end;
         end;
       end;
-  { the repository items chosen in File > New > Customize, at the New menu's end (Delphi's) }
-  if (Length(NewMenuItems) > 0) and (Menu.Items.Count > 0) then
-    for var ItemIndex := 0 to Menu.Items[0].Items.Count - 1 do
-    begin
-      var Item := Menu.Items[0].Items[ItemIndex];
-      if PlainCaption(Item.Caption) = PlainCaption(SRes(@SCmdFileNew)) then
-      begin
-        Item.AddSeparator;
-        for var Index := 0 to Min(High(NewMenuItems), 19) do
-          Item.AddItem(RepositoryItemTitle(NewMenuItems[Index]), MenuClickOf('file.new.item.' + IntToStr(Index + 1)), '');
-        Break;
-      end;
-    end;
 end;
 
 procedure TIdeShell.FillCodeTools(AMode: Integer);
@@ -4364,6 +4342,34 @@ end;
 
 { the editor's whole text replaced as one undo step (below) }
 
+{ what File > New > Other says of one of its items; '' of another command }
+function NewItemAbout(const AId: string): string;
+begin
+  Result := '';
+  if AId = 'file.new.vclApp' then
+    Result := SRes(@SNewAboutVclApp)
+  else if AId = 'file.new.consoleApp' then
+    Result := SRes(@SNewAboutConsoleApp)
+  else if AId = 'file.new.library' then
+    Result := SRes(@SNewAboutLibrary)
+  else if AId = 'file.new.activeX' then
+    Result := SRes(@SNewAboutActiveX)
+  else if AId = 'file.new.package' then
+    Result := SRes(@SNewAboutPackage)
+  else if AId = 'file.new.testProject' then
+    Result := SRes(@SNewAboutTestProject)
+  else if AId = 'file.new.form' then
+    Result := SRes(@SNewAboutForm)
+  else if AId = 'file.new.unit' then
+    Result := SRes(@SNewAboutUnit)
+  else if AId = 'file.new.frame' then
+    Result := SRes(@SNewAboutFrame)
+  else if AId = 'file.new.dataModule' then
+    Result := SRes(@SNewAboutDataModule)
+  else if AId = 'file.new.testCase' then
+    Result := SRes(@SNewAboutTestCase);
+end;
+
 procedure TIdeShell.BindCommands;
 begin
   Router.Route('file.open', procedure begin ChooseFile; end);
@@ -4443,38 +4449,39 @@ begin
     begin
       { what can be made now: a form needs a project's folder }
       var Ids: TArray<string> := nil;
-      var Titles: TArray<string> := nil;
+      var Kinds, Templates: TNewItemList;
       for var Id in NewItemIds do
         if FindCommand(Id).IsAvailable then
         begin
           Ids := Ids + [Id];
-          Titles := Titles + [PlainCaption(FindCommand(Id).Caption)];
+          var Icon := IconOfCommand(Id);
+          Kinds.Add(PlainCaption(FindCommand(Id).Caption), if Icon <> '' then Icon else 'project-tests', NewItemAbout(Id));
         end;
-      { the plugins' wizards (wizard.register), then the object repository's items }
+      { the plugins' wizards (wizard.register) }
       for var Wizard in PluginWizards do
         if Assigned(FindCommand(Wizard.Command)) then
         begin
           Ids := Ids + [Wizard.Command];
-          Titles := Titles + [Wizard.Title];
+          Kinds.Add(Wizard.Title, 'plugin', '');
         end;
+      { the object repository's items }
       var Items: TArray<string> := nil;
       if FFolder <> '' then
         Items := RepositoryItems;
-      { an item's description under the list }
-      var Details: TArray<string> := nil;
-      SetLength(Details, Length(Titles));
       for var Name in Items do
       begin
         var Item: TRepositoryItem;
         ReadRepositoryItem(RepositoryItemFolder(Name), Item);
-        Titles := Titles + [Item.Title];
-        Details := Details + [Item.Description];
+        Templates.Add(Item.Title, 'project-form', Item.Description);
       end;
-      var Chosen := ChooseFrom(PlainCaption(SRes(@SCmdFileNewOther)), Titles, nil, Details);
-      if (Chosen >= 0) and (Chosen <= High(Ids)) then
-        ExecuteCommand(Ids[Chosen])
-      else if (Chosen > High(Ids)) and (Chosen - Length(Ids) <= High(Items)) then
-        UseRepositoryItem(Items[Chosen - Length(Ids)]);
+      var IsTemplate: Boolean;
+      var Chosen := ChooseNewItem(Kinds, Templates, IsTemplate);
+      if Chosen < 0 then
+        Exit;
+      if IsTemplate then
+        UseRepositoryItem(Items[Chosen])
+      else
+        ExecuteCommand(Ids[Chosen]);
     end);
 
   { the project group (Delphi's .groupproj) }
@@ -4823,7 +4830,6 @@ begin
         Window.Show;
     end);
 
-  Router.Route('file.new.customize', procedure begin CustomizeNewMenu; end);
   Router.Route('tools.templateLibraries', procedure begin ShowTemplateLibraries(Self); end);
   Router.Route('tools.repository', procedure begin ShowRepository(Self); end);
   Router.Route('tools.apiClient.show', procedure begin ApiClient.Show; end);
@@ -7352,11 +7358,13 @@ procedure TIdeShell.FillProjectTree;
     var Root := IncludeTrailingPathDelimiter(ExpandFileName(AFolder));
     { a folder of the sources below the project's (src\engine): its node under those of the folders above it }
     var FolderNodes := autofree TDictionary<string, TTreeNode>.Create;
+    { they are under Code, beside Documents }
+    var CodeNode: TTreeNode := nil;
     var NodeOf: TFunc<string, TTreeNode> := nil;
     NodeOf := function(AFileFolder: string): TTreeNode
       begin
         if Length(AFileFolder) < Length(Root) then
-          Exit(ANode);
+          Exit(CodeNode);
         if FolderNodes.TryGetValue(LowerCase(AFileFolder), Result) then
           Exit;
         Result := NodeOf(ExtractFileDir(AFileFolder)).AddChild(ExtractFileName(AFileFolder));
@@ -7383,6 +7391,12 @@ procedure TIdeShell.FillProjectTree;
         Result.Hint := AFileName;
         Result.IconName := ProjectFileIcon(AFileName);
       end;
+    if Length(Units) + Length(Forms) + Length(Others) > 0 then
+    begin
+      CodeNode := ANode.AddChild(SRes(@SProjectCodeNode));
+      CodeNode.IconName := 'project-code';
+      CodeNode.Tag := ProjectNodeCode;
+    end;
     { the folders first, in their order }
     for var FileName in Units + Forms + Others do
       NodeOf(ExtractFileDir(FileName));
@@ -7408,6 +7422,8 @@ procedure TIdeShell.FillProjectTree;
     NodeOf := nil;
     for var FolderNode in FolderNodes.Values do
       FolderNode.Expanded := True;
+    if Assigned(CodeNode) then
+      CodeNode.Expanded := True;
 
     { the project's documents (LumiDocs: .lumiproj "docs", else its *.md and docs\), under their folders }
     var Documents := ProjectDocuments(AFolder, ProjectArea.ReadProjectSetting(AFolder, 'docs').Split([';'], TStringSplitOptions.ExcludeEmpty));
@@ -8368,6 +8384,7 @@ begin
   Body.Parent := ADialog;
   Body.Align := alClient;
   ATree := TTreeView.Create(ADialog);
+  ATree.ToggleOnNodeClick := False;
   ATree.Parent := Body;
   ATree.Align := alLeft;
   ATree.Width := ATreeWidth;
@@ -12801,49 +12818,6 @@ begin
   Result.View.TextPosition := AEditor.TextPosition;
 end;
 
-procedure TIdeShell.LoadNewMenuItems;
-begin
-  NewMenuItems := nil;
-  var ListFile := ExtractFilePath(RecentFile) + 'new-menu.txt';
-  if FileExists(ListFile) then
-    for var Line in TFile.ReadAllLines(ListFile, TEncoding.UTF8) do
-      if Trim(Line) <> '' then
-        NewMenuItems := NewMenuItems + [Trim(Line)];
-end;
-
-procedure TIdeShell.SaveNewMenuItems;
-begin
-  if Vcl.Base.Forms.Application.Unattended then
-    Exit;
-  ForceDirectories(ExtractFilePath(RecentFile));
-  TFile.WriteAllLines(ExtractFilePath(RecentFile) + 'new-menu.txt', NewMenuItems, TEncoding.UTF8);
-end;
-
-procedure TIdeShell.CustomizeNewMenu;
-begin
-  var Items := RepositoryItems;
-  var Dialog := ModalDialog(PlainCaption(SRes(@SCmdFileNewCustomize)), dsMedium);
-  try
-    var Boxes := TListBox.Create(Dialog);
-    Boxes.Parent := Dialog;
-    Boxes.ShowCheckBoxes := True;
-    for var Title in Items do
-      Boxes.Items.Add(RepositoryItemTitle(Title)).Checked := IsListed(Title, NewMenuItems);
-    DialogButtons(Dialog);
-    ArrangeDialog(Dialog, []);
-    if Dialog.ShowModal <> mrOk then
-      Exit;
-    NewMenuItems := nil;
-    for var Index := 0 to High(Items) do
-      if Boxes.Items[Index].Checked then
-        NewMenuItems := NewMenuItems + [Items[Index]];
-    SaveNewMenuItems;
-    BuildMenu;
-  finally
-    Dialog.Free;
-  end;
-end;
-
 function TIdeShell.UseRepositoryItem(const ATitle: string): TDesign;
 begin
   Result := nil;
@@ -14283,8 +14257,9 @@ end;
 function TIdeShell.NewItemIds: TArray<string>;
 begin
   Result := nil;
-  for var Id in ['file.new.vclApp', 'file.new.consoleApp', 'file.new.form', 'file.new.unit', 'file.new.frame', 'file.new.dataModule', 'file.new.library', 'file.new.activeX', 'file.new.package', 'file.new.testProject',
-    'file.new.testCase'] do
+  { the projects, then the files }
+  for var Id in ['file.new.vclApp', 'file.new.consoleApp', 'file.new.library', 'file.new.activeX', 'file.new.package',
+    'file.new.testProject', 'file.new.form', 'file.new.unit', 'file.new.frame', 'file.new.dataModule', 'file.new.testCase'] do
     if Assigned(FindCommand(Id)) and Assigned(ActionFor(Id)) then
       Result := Result + [Id];
 end;
@@ -17317,9 +17292,16 @@ begin
   Result := if Pos('\', AName) > 0 then ExtractFileName(AName) else AName;
 end;
 
+procedure TNewItemList.Add(const ATitle, AIcon, ADetail: string);
+begin
+  Titles := Titles + [ATitle];
+  Icons := Icons + [AIcon];
+  Details := Details + [ADetail];
+end;
+
 procedure TListChoice.Refill;
 begin
-  var Mask := Trim(Filter.Text);
+  var Mask := if Assigned(Filter) then Trim(Filter.Text) else '';
   List.Items.BeginUpdate;
   try
     List.Items.Clear;
@@ -17464,6 +17446,115 @@ begin
   finally
     Choice.Dialog.Free;
     Choice.Free;
+  end;
+end;
+
+{ a row each: the icon, the name and what it is under the name, a line between two }
+procedure FillTallRows(AList: TListBox; const AItems, AIcons, ADetails: TArray<string>);
+begin
+  AList.IconSize := MulDiv(40, AList.CurrentPPI, 96);
+  AList.SeparatorMode := lsmAlways;
+  AList.Items.Clear;
+  for var Index := 0 to High(AItems) do
+  begin
+    var Row := AList.Items.Add(AItems[Index], if Index <= High(AIcons) then AIcons[Index] else '');
+    Row.Height := 60;
+    if Index <= High(ADetails) then
+      Row.Description := ADetails[Index];
+  end;
+  if Length(AItems) > 0 then
+    AList.SelectedIndex := 0;
+end;
+
+type
+  { File > New > Other: the kinds the IDE makes and the templates, a tab each }
+  TNewItemsDialog = class
+    Dialog: Vcl.WinForms.TWinForm;
+    Tabs: TPageControl;
+    Lists: array[0..1] of TListBox;
+    Ok: TButton;
+    procedure RowDblClick(ASender: TObject; AIndex: Integer);
+    procedure TabChanged(ASender: TObject; ATabIndex: Integer);
+  end;
+
+procedure TNewItemsDialog.RowDblClick(ASender: TObject; AIndex: Integer);
+begin
+  if AIndex >= 0 then
+    Dialog.ModalResult := mrOk;
+end;
+
+procedure TNewItemsDialog.TabChanged(ASender: TObject; ATabIndex: Integer);
+begin
+  Ok.Enabled := (ATabIndex >= 0) and (Lists[ATabIndex].Items.Count > 0);
+end;
+
+function TIdeShell.ChooseNewItem(const AKinds, ATemplates: TNewItemList; out AIsTemplate: Boolean): Integer;
+begin
+  Result := -1;
+  AIsTemplate := False;
+  var Choice := autofree TNewItemsDialog.Create;
+  Choice.Dialog := ModalDialog(PlainCaption(SRes(@SCmdFileNew)), dsLarge);
+  try
+    DialogButtons(Choice.Dialog);
+    for var Index := 0 to Choice.Dialog.ComponentCount - 1 do
+      if (Choice.Dialog.Components[Index] is TButton) and TButton(Choice.Dialog.Components[Index]).Default then
+        Choice.Ok := TButton(Choice.Dialog.Components[Index]);
+    Choice.Tabs := TPageControl.Create(Choice.Dialog);
+    Choice.Tabs.Parent := Choice.Dialog;
+    Choice.Tabs.Align := alClient;
+    Choice.Tabs.AlignWithMargins := True;
+    Choice.Tabs.Margins.SetBounds(16, 8, 16, 12);
+    Choice.Tabs.Options := [];
+    Choice.Tabs.TabCloseStyle := tcsNone;
+    for var Index := 0 to 1 do
+    begin
+      var Page := Choice.Tabs.AddTab(SRes(if Index = 0 then @SNewItemsSystem else @SNewProjectUserTemplates));
+      var List := TListBox.Create(Choice.Dialog);
+      List.Parent := Page;
+      List.Align := alClient;
+      List.OnDblClickItem := Choice.RowDblClick;
+      var Shown := if Index = 0 then AKinds else ATemplates;
+      FillTallRows(List, Shown.Titles, Shown.Icons, Shown.Details);
+      Choice.Lists[Index] := List;
+    end;
+    { a template is put in the open project }
+    if FFolder = '' then
+      Choice.Lists[1].EmptyText := SRes(@SFileSetNoProject);
+    Choice.Tabs.ActiveTabIndex := 0;
+    Choice.Tabs.OnTabChange := Choice.TabChanged;
+    Choice.TabChanged(nil, 0);
+    Choice.Dialog.ActiveControl := Choice.Lists[0];
+    if Choice.Dialog.ShowModal <> mrOk then
+      Exit;
+    AIsTemplate := Choice.Tabs.ActiveTabIndex = 1;
+    Result := Choice.Lists[Choice.Tabs.ActiveTabIndex].SelectedIndex;
+  finally
+    Choice.Dialog.Free;
+  end;
+end;
+
+function TIdeShell.ChooseOfFew(const ACaption: string; const AItems, AIcons, ADetails: TArray<string>): Integer;
+const
+  SIDE = 16;
+begin
+  Result := -1;
+  var Choice := autofree TListChoice.Create;
+  Choice.Dialog := ModalDialog(ACaption, if Length(AItems) > 5 then dsLarge else dsMedium);
+  try
+    Choice.Names := AItems;
+    Choice.Icons := AIcons;
+    DialogButtons(Choice.Dialog);
+    Choice.List := TListBox.Create(Choice.Dialog);
+    Choice.List.Parent := Choice.Dialog;
+    Choice.List.SetBounds(SIDE, SIDE, Choice.Dialog.ClientWidth - 2 * SIDE, Choice.Dialog.ClientHeight - 44 - 2 * SIDE);
+    Choice.List.OnDblClickItem := Choice.ItemDblClick;
+    Choice.Refill;
+    FillTallRows(Choice.List, AItems, AIcons, ADetails);
+    Choice.Dialog.ActiveControl := Choice.List;
+    if Choice.Dialog.ShowModal = mrOk then
+      Result := Choice.List.SelectedIndex;
+  finally
+    Choice.Dialog.Free;
   end;
 end;
 
@@ -18674,6 +18765,15 @@ begin
   { a Markdown document (a page with M), the Documents node and its folders (a book) }
   TSvgIconRegistry.Add('project-document',
     'M6 3h8l4 4v14H6z M14 3v4h4 M8.5 17v-6l2 3 2-3v6 M15.5 11v6 M14 15.5l1.5 1.5 1.5-1.5', 24, 24, SVG_ICON_STROKE);
+  { a DLL (a block), an ActiveX control (a control in a window), tests (a list ticked off) }
+  TSvgIconRegistry.Add('project-library',
+    'M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9', 24, 24, SVG_ICON_STROKE);
+  TSvgIconRegistry.Add('project-activex',
+    'M3 5h18v14H3z M3 9h18 M8 12h8v4H8z', 24, 24, SVG_ICON_STROKE);
+  TSvgIconRegistry.Add('project-tests',
+    'M4 6l1.5 1.5L8 5 M4 12l1.5 1.5L8 11 M4 18l1.5 1.5L8 17 M11 6h9 M11 12h9 M11 18h9', 24, 24, SVG_ICON_STROKE);
+  TSvgIconRegistry.Add('project-code',
+    'M8 6l-6 6 6 6 M16 6l6 6-6 6 M14 4l-4 16', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-documents',
     'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z M4 20a2 2 0 0 0 2 2h13v-4 M8 7h7 M8 10h5', 24, 24, SVG_ICON_STROKE);
 end;

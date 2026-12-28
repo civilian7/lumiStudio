@@ -301,6 +301,8 @@ type
     FExpandMenuOwn: TComponent;
     /// <summary>노드 아무 자리나 눌러도 펼침이 뒤집히는가(<see cref="ToggleOnNodeClick"/>).</summary>
     FToggleOnNodeClick: Boolean;
+    { 마지막 누름이 토글·체크박스·빈 곳이었다 — 그 자리의 더블클릭은 고른 노드에 한 것이 아니다. }
+    FPressedOffNode: Boolean;
     FIconTogglesExpand: Boolean;
     /// <summary>토글을 본문 색으로 그리는가(<see cref="ExpandGlyphStrong"/>).</summary>
     FExpandGlyphStrong: Boolean;
@@ -4165,6 +4167,7 @@ begin
   end;
 
   var LPrevSel := FSelectedIndex;   // 좌클릭 선택 변경 시 OnNodeSelected 발화용 스냅샷
+  FPressedOffNode := True;
 
   if IsScrollDragging or IsScrollBarHit(AX, AY) then
     Exit;
@@ -4271,6 +4274,7 @@ begin
   end;
 
   { 선택 갱신 — 다중 선택이면 Ctrl/Shift 를 해석하고, 아니면 단일 선택이다. }
+  FPressedOffNode := False;
   UpdateSelectionFromInput(LIndex, AShift);
 
   if AButton = mbLeft then
@@ -4445,6 +4449,29 @@ begin
   inherited;
   if FreedInEvent then
   begin
+    Exit;
+  end;
+
+  if FPressedOffNode then
+  begin
+    { 토글을 빠르게 두 번 누른 것 — 두 번째도 한 번의 누름이다(그때는 MouseDown 이 오지 않는다). }
+    var LPos := DblClickPos;
+    var LAt := if LPos.Y < EffectiveHeaderHeight then -1 else GetNodeAt(LPos.Y);
+    if (LAt >= 0) and (FAnimNode = nil) and not FToggleOnNodeClick then
+    begin
+      var LLeft := 0;
+      var LRight := 0;
+      LNode := GetDisplayNodes[LAt];
+      if ExpandGlyphBand(LNode, LLeft, LRight) and (LPos.X >= LLeft) and (LPos.X < LRight) then
+      begin
+        ToggleNodeExpand(LNode, LAt);
+        if FAnimNode = nil then
+        begin
+          InvalidateTree;
+        end;
+      end;
+    end;
+
     Exit;
   end;
 

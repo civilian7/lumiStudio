@@ -19,9 +19,6 @@
     "file.new.consoleApp": {
       "description": "Console Application (the New Project dialog, its template chosen)"
     },
-    "file.new.customize": {
-      "description": "Customize"
-    },
     "file.new.dataModule": {
       "description": "Data Module"
     },
@@ -30,66 +27,6 @@
     },
     "file.new.frame": {
       "description": "Frame"
-    },
-    "file.new.item.1": {
-      "description": ""
-    },
-    "file.new.item.10": {
-      "description": ""
-    },
-    "file.new.item.11": {
-      "description": ""
-    },
-    "file.new.item.12": {
-      "description": ""
-    },
-    "file.new.item.13": {
-      "description": ""
-    },
-    "file.new.item.14": {
-      "description": ""
-    },
-    "file.new.item.15": {
-      "description": ""
-    },
-    "file.new.item.16": {
-      "description": ""
-    },
-    "file.new.item.17": {
-      "description": ""
-    },
-    "file.new.item.18": {
-      "description": ""
-    },
-    "file.new.item.19": {
-      "description": ""
-    },
-    "file.new.item.2": {
-      "description": ""
-    },
-    "file.new.item.20": {
-      "description": ""
-    },
-    "file.new.item.3": {
-      "description": ""
-    },
-    "file.new.item.4": {
-      "description": ""
-    },
-    "file.new.item.5": {
-      "description": ""
-    },
-    "file.new.item.6": {
-      "description": ""
-    },
-    "file.new.item.7": {
-      "description": ""
-    },
-    "file.new.item.8": {
-      "description": ""
-    },
-    "file.new.item.9": {
-      "description": ""
     },
     "file.new.other": {
       "description": "Other"

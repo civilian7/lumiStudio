@@ -23,6 +23,7 @@ uses
   MouseShiftTests,
   PickerCheckTests,
   ShowingChangedTests,
+  StandardActionTests,
   ControlDefectsTests,
   DownscaleTests,
   FontNameTests,

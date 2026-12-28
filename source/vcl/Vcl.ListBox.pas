@@ -4713,8 +4713,9 @@ begin
     begin
       { 주의: 아이콘은 <b>제목 줄</b>을 기준으로 세로 가운데다 — 행 전체 기준으로 잡으면
         설명이 붙은 항목에서 아이콘만 아래로 내려가 제목과 어긋난다(좌상 정렬이 기본).
-        설명이 없으면 제목 줄 = 행이다. }
-      var LIconY := LY + (FItemHeight - FIconSize) div 2;
+        설명이 없으면 제목 줄 = 행이다. 제목 줄보다 큰 아이콘은 제목과 설명 두 줄에 걸친
+        것이라 행 전체의 가운데다. }
+      var LIconY := LY + ((if FIconSize > FItemHeight then LItemH else FItemHeight) - FIconSize) div 2;
       LIcon.Draw(D2D, LIconLeft, LIconY, FIconSize, LTextColor, LAlpha);
     end;
 
@@ -4727,9 +4728,16 @@ begin
     { 설명이 있으면 제목은 <b>위쪽 한 줄</b>만 차지한다 — 없으면 행 전체에서
       세로 가운데다(DrawTextRect 가 세로 중앙 정렬이라 rect 만 좁히면 된다). }
     var LTitleH := LItemH;
+    var LTextY := LY;
     if LItem.Description <> '' then
     begin
       LTitleH := FItemHeight;
+      { 제 높이(Height)가 두 글보다 크면 제목과 설명을 묶어 행의 가운데에 둔다 }
+      if LItem.Height > 0 then
+      begin
+        LTextY := LY + Max(0, LItemH - FItemHeight -
+          DescLineCount(LItem.Description) * MulDiv(CDescHeightLogical, CurrentPPI, 96)) div 2;
+      end;
     end;
 
     { 주의: 제목과 설명의 왼쪽을 같은 값으로 맞춘다 — DrawTextRect 는 기본 여백 4 를 안쪽으로
@@ -4738,19 +4746,19 @@ begin
     var LTextDrawn := False;
     if Assigned(FOnDrawItemText) then
     begin
-      FOnDrawItemText(Self, D2D, I, Rect(LTextLeft + LTextInset, LY, LRowRight - LTextRPad, LY + LTitleH),
+      FOnDrawItemText(Self, D2D, I, Rect(LTextLeft + LTextInset, LTextY, LRowRight - LTextRPad, LTextY + LTitleH),
         LSelected, I = FHoverIndex, LTextDrawn);
     end;
     if not LTextDrawn and (FTabWidth > 0) and (Pos(#9, LItem.Caption) > 0) then
     begin
-      DrawTabbedText(Rect(LTextLeft, LY, LRowRight - LTextRPad, LY + LTitleH), LItem.Caption, LTextColor, LAlpha,
+      DrawTabbedText(Rect(LTextLeft, LTextY, LRowRight - LTextRPad, LTextY + LTitleH), LItem.Caption, LTextColor, LAlpha,
         LTextInset);
     end
     else
     if not LTextDrawn then
     begin
       D2D.DrawTextRect(
-        Rect(LTextLeft, LY, LRowRight - LTextRPad, LY + LTitleH),
+        Rect(LTextLeft, LTextY, LRowRight - LTextRPad, LTextY + LTitleH),
         LItem.Caption, taLeftJustify, LTextColor, LAlpha, LTextInset);
     end;
 
@@ -4763,7 +4771,7 @@ begin
       섞인 짧은 부연을 한 줄에 담기에 맞는다. 글자는 제목보다 한 단계 작고 흐리게. }
     if (LItem.Description <> '') and not LColumns then
     begin
-      var LDescRect := Rect(LTextLeft + LTextInset, LY + FItemHeight,
+      var LDescRect := Rect(LTextLeft + LTextInset, LTextY + FItemHeight,
         LRowRight - LTextRPad, LY + LItemH);
 
       var LDescSize := Font.Size - 1;

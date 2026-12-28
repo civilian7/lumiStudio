@@ -33,7 +33,6 @@ file|파일(&F)|&File|
     file.new.document|문서(&M)...|Docu&ment...||project
     -
     file.new.other|기타(&O)...|&Other...|
-    file.new.customize|사용자 지정(&C)...|&Customize...||repository
   file.open|열기(&O)...|&Open...|Ctrl+O
   file.openProject|프로젝트 열기(&J)...|Open Pro&ject...|Ctrl+F11
   file.openFromVersionControl|버전 관리에서 열기(&V)...|Open From &Version Control...|
@@ -41,6 +40,10 @@ file|파일(&F)|&File|
     file.reopen.empty|(목록 없음)|(empty)|
   file.openFavorite|즐겨찾기 열기(&F)|Open &Favorite|
     file.openFavorite.properties|속성(&P)...|&Properties...|
+  file.tabLists|탭 목록(&T)|&Tab Lists|
+    window.saveFileSet|열린 탭 목록 저장(&S)...|&Save the Open Tabs...||projectPages
+    window.openFileSet|저장한 탭 목록 열기(&O)...|&Open a Saved List...||fileSets
+    window.deleteFileSet|저장한 탭 목록 삭제(&D)...|&Delete Saved Lists...||fileSets
   -
   file.save|저장(&S)|&Save|Ctrl+S|modified
   file.saveAs|다른 이름으로 저장(&A)...|Save &As...||saveable
@@ -389,10 +392,6 @@ window|창(&W)|&Window|
   -
   window.next|다음 창(&N)|&Next Window|Alt+End|windows
   window.list|창 목록(&L)...|Window &List...|Alt+0|pages
-  -
-  window.saveFileSet|열린 파일 묶음 저장(&S)...|&Save File Set...||projectPages
-  window.openFileSet|파일 묶음 열기(&O)...|&Open File Set...||fileSets
-  window.deleteFileSet|파일 묶음 삭제(&D)...|&Delete File Sets...||fileSets
 help|도움말(&H)|&Help|
   help.contents|도움말(&H)|lumiStudio &Help|F1
   help.documents|도움말 문서(&D)...|Help &Documents...|
@@ -434,7 +433,6 @@ CONDITIONS = {
     'file': 'a unit or a form in front',
     'saveable': 'a unit, a form or the API client in front',
     'folder': 'a project (or a folder) open',
-    'repository': 'the object repository has items',
     'modified': 'the file in front changed',
     'code': 'a code editor in front (not its form)',
     'writable': 'a code editor in front that can be changed',
@@ -482,9 +480,9 @@ align|designer.align.lefts:align-left|designer.align.centers:align-center-h|desi
 
 # the icons beside the menu items (a name of Vcl.Svg's registry; main() checks each): the tool bars' own buttons keep theirs
 MENU_ICONS = {
-    'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.library': 'function', 'file.new.activeX': 'rect', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
+    'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.library': 'project-library', 'file.new.activeX': 'project-activex', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
     'file.new.form': 'file-template', 'file.new.frame': 'rect', 'file.new.dataModule': 'database', 'file.new.other': 'file-new',
-    'file.new.customize': 'settings', 'file.openFromVersionControl': 'commit', 'file.openFavorite.properties': 'settings',
+    'file.openFromVersionControl': 'commit', 'file.openFavorite.properties': 'settings',
     'file.save': 'file-save', 'file.saveAs': 'file-saveas', 'file.saveProjectAs': 'file-saveas', 'file.saveAll': 'save-all',
     'file.close': 'close', 'file.closeAll': 'close-all', 'file.compare': 'diff', 'file.compareWith': 'diff',
     'file.print': 'printer', 'file.exit': 'window-close',
@@ -933,6 +931,8 @@ def main():
     out.append(',\n'.join(f"    (Bar: {pascal_string(bar)}; Id: {pascal_string(command_id)}; Icon: {pascal_string(icon)})"
                           for bar, command_id, icon in tools) + ');')
     svg = (here.parent / 'vcl' / 'Vcl.Svg.pas').read_text(encoding='utf-8-sig')
+    # the IDE's own icons too (RegisterProjectIcons)
+    svg += (here / 'IdeShell.pas').read_text(encoding='utf-8-sig')
     known = set(re.findall(r"TSvgIconRegistry\.Add\('([a-z0-9-]+)'", svg))
     tooled = {c for _b, c, _i in tools}
     for command_id, icon in MENU_ICONS.items():

@@ -60,8 +60,10 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     /// <summary>고정 컨트롤이 대상 클래스에 속하거나 VCL 후보가 대상 클래스에 속하고 보이면 True를 반환한다.</summary>
-    /// <remarks>주의: 고정 컨트롤의 클래스가 맞지 않으면 VCL 후보에 액션이 적용될 수 있다.</remarks>
+    /// <remarks>고정 컨트롤이 있으면 그것만 본다. 그 클래스가 맞지 않으면 포커스 쪽으로 넘어가지 않고 False다.</remarks>
     function HandlesTarget(Target: TObject): Boolean; override;
+    /// <summary><see cref="Control"/>.</summary>
+    function FixedTarget: TComponent; override;
     /// <summary>대상 컨트롤을 찾으면 액션을 활성화하고, 없으면 비활성화한다.</summary>
     /// <remarks>주의: 숨겨진 컨트롤도 대상으로 해석되면 액션이 활성화된다.</remarks>
     procedure UpdateTarget(Target: TObject); override;
@@ -152,6 +154,8 @@ type
   public
     /// <summary>False — 치고 있는 글을 다루는 명령이라 확정하지 않는다.</summary>
     function FinishesEditFirst: Boolean; override;
+    /// <summary>잘라내기·붙여넣기·삭제는 고정했거나 포커스가 있는 컨트롤에만 한다.</summary>
+    function NeedsChosenTarget: Boolean; override;
   protected
     function TargetClass: TControlClass; override;
   public
@@ -291,6 +295,8 @@ type
     /// <param name="ACommand">명령.</param>
     class function Bind(AClient: TObject; AControl: TControl;
       ACommand: TMediaCommand): TMediaAction; static;
+    /// <summary><see cref="Player"/>, 없으면 Control.</summary>
+    function FixedTarget: TComponent; override;
     { 재생은 칸의 값과 상관없다 }
     function FinishesEditFirst: Boolean; override;
   published
@@ -342,6 +348,8 @@ type
     function HasCommand: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
+    /// <summary>지우기는 고정했거나 포커스가 있는 컨트롤에만 한다.</summary>
+    function  NeedsChosenTarget: Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
     /// <summary>명령의 기본 캡션.</summary>
@@ -616,10 +624,11 @@ function TControlAction.ResolveTarget(ATarget: TObject): TControl;
 begin
   Result := nil;
 
-  { 고정 대상이 있으면 포커스와 무관하게 그것을 쓴다. }
-  if Assigned(FControl) and (FControl is TargetClass) then
+  { 고정 대상이 있으면 포커스와 무관하게 그것만 쓴다. 받을 수 없는 종류면 대상이 없는 것이다 — 고른 적 없는 컨트롤에
+    실행하지 않는다. }
+  if Assigned(FControl) then
   begin
-    Exit(FControl);
+    Exit(if FControl is TargetClass then FControl else nil);
   end;
 
   if (ATarget is TargetClass) then
@@ -630,14 +639,19 @@ end;
 
 function TControlAction.HandlesTarget(Target: TObject): Boolean;
 begin
-  { 고정 대상이 있으면 후보와 무관하게 항상 처리한다 — 그래야 포커스가 다른 곳에 있어도
+  { 고정 대상이 있으면 후보와 무관하게 그것으로 정한다 — 그래야 포커스가 다른 곳에 있어도
     툴바 버튼이 살아 있다. }
-  if Assigned(FControl) and (FControl is TargetClass) then
+  if Assigned(FControl) then
   begin
-    Exit(True);
+    Exit(FControl is TargetClass);
   end;
 
   Result := (Target is TargetClass) and TControl(Target).Visible;
+end;
+
+function TControlAction.FixedTarget: TComponent;
+begin
+  Result := FControl;
 end;
 
 procedure TControlAction.UpdateTarget(Target: TObject);
@@ -781,6 +795,11 @@ end;
 function TEditAction.FinishesEditFirst: Boolean;
 begin
   Result := False;
+end;
+
+function TEditAction.NeedsChosenTarget: Boolean;
+begin
+  Result := FCommand in [ecCut, ecPaste, ecDelete];
 end;
 
 function TEditAction.TargetClass: TControlClass;
@@ -1212,6 +1231,11 @@ begin
   Result := Supports(FindTarget(ATarget), IMediaTarget, AMedia);
 end;
 
+function TMediaAction.FixedTarget: TComponent;
+begin
+  Result := if Assigned(FPlayer) then FPlayer else inherited FixedTarget;
+end;
+
 function TMediaAction.HandlesTarget(Target: TObject): Boolean;
 begin
   var LTarget: IMediaTarget;
@@ -1428,6 +1452,11 @@ begin
   inherited;
 
   FConfirmClear := True;
+end;
+
+function TContentAction.NeedsChosenTarget: Boolean;
+begin
+  Result := FCommand = ccClear;
 end;
 
 function TContentAction.TargetIID: TGUID;

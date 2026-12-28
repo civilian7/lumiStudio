@@ -161,7 +161,7 @@ resourcestring
   SFilterSourceFiles = '소스 파일';
   SFilterProjectFiles = '프로젝트 파일';
   SFilterAllFiles = '모든 파일';
-  SFileSetReplaceAsk = '파일 묶음 %s 이(가) 이미 있습니다. 바꿀까요?';
+  SFileSetReplaceAsk = '탭 목록 %s 이(가) 이미 있습니다. 바꿀까요?';
   SToolFolder = '작업 폴더';
   SToolMacros = '매크로(&M)';
   SToolProgramFilter = '프로그램 (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|모든 파일 (*.*)|*.*';
@@ -354,6 +354,20 @@ resourcestring
   SNewProjectBadName = '프로젝트 이름은 식별자여야 합니다: %s';
   SNewProjectExists = '이미 있는 폴더입니다: %s';
   SProjectDocumentsNode = '문서';
+  SProjectCodeNode = '코드';
+  { File > New > Other: its first tab, then what each item makes }
+  SNewItemsSystem = '시스템';
+  SNewAboutVclApp = '폼이 있는 Windows 프로그램';
+  SNewAboutConsoleApp = '창 없이 콘솔에서 실행하는 프로그램';
+  SNewAboutLibrary = '다른 프로그램이 불러 쓰는 DLL';
+  SNewAboutActiveX = 'Excel 같은 프로그램에 넣는 ActiveX 컨트롤(OCX)';
+  SNewAboutPackage = '컴포넌트와 유닛을 묶어 IDE에 설치하는 패키지';
+  SNewAboutTestProject = '단위 테스트를 실행하는 프로젝트';
+  SNewAboutForm = '새 창 하나: 유닛과 폼 파일';
+  SNewAboutUnit = '빈 Pascal 유닛';
+  SNewAboutFrame = '여러 폼에 넣어 쓰는 컨트롤 묶음';
+  SNewAboutDataModule = '데이터베이스 연결처럼 화면에 없는 컴포넌트를 모아 두는 곳';
+  SNewAboutTestCase = '테스트 프로젝트에 넣는 테스트 클래스';
   SNewDocumentName = '파일 이름';
   SNewDocumentExists = '이미 있는 파일입니다: %s';
   SDocTemplateBlank = '빈 문서';
@@ -1195,11 +1209,11 @@ resourcestring
   SProjectCleanFailed = '%s 을(를) 지우지 못했습니다: %s';
   SLogRunNoOutput = '빌드는 됐지만 실행할 파일이 없습니다';
   SLogNoExecutionSource = '실행 지점의 소스를 찾을 수 없습니다: %s';
-  SFileSetNoName = '파일 묶음에는 이름이 필요합니다';
+  SFileSetNoName = '탭 목록에는 이름이 필요합니다';
   SFileSetNoProject = '열린 프로젝트가 없습니다';
-  SFileSetUnknown = '그런 파일 묶음이 없습니다: %s';
-  SLogFileSetNone = '저장된 파일 묶음이 없습니다';
-  SLogFileSetSaved = '파일 묶음 %s: 파일 %d개를 저장했습니다 (저장하지 않은 새 파일은 빼고)';
+  SFileSetUnknown = '그런 탭 목록이 없습니다: %s';
+  SLogFileSetNone = '저장한 탭 목록이 없습니다';
+  SLogFileSetSaved = '탭 목록 %s: 파일 %d개를 저장했습니다 (저장하지 않은 새 파일은 빼고)';
   SStatusModified = '수정됨';
   SStatusInsert = '삽입';
   SStatusOverwrite = '덮어쓰기';
@@ -1250,8 +1264,8 @@ resourcestring
   SOptionsImport = '설정 가져오기...';
   SOptionsExported = '설정을 내보냈습니다: %s';
   SOptionsImported = '설정을 가져왔습니다: %s';
-  SFileSetSave = '열린 파일 묶음 저장...';
-  SFileSetOpen = '열린 파일 묶음 열기...';
+  SFileSetSave = '열린 탭 목록 저장...';
+  SFileSetOpen = '저장한 탭 목록 열기...';
   SPromptFileSetName = '묶음 이름:';
   SProjectConfigurationsNode = '빌드 구성';
   SProjectPlatformsNode = '대상 플랫폼';
@@ -1309,7 +1323,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1273] of TResStringItem = (
+  IdeStringItems: array[0..1286] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1676,6 +1690,19 @@ const
     (Res: @SNewProjectBadName; Name: 'SNewProjectBadName'),
     (Res: @SNewProjectExists; Name: 'SNewProjectExists'),
     (Res: @SProjectDocumentsNode; Name: 'SProjectDocumentsNode'),
+    (Res: @SProjectCodeNode; Name: 'SProjectCodeNode'),
+    (Res: @SNewItemsSystem; Name: 'SNewItemsSystem'),
+    (Res: @SNewAboutVclApp; Name: 'SNewAboutVclApp'),
+    (Res: @SNewAboutConsoleApp; Name: 'SNewAboutConsoleApp'),
+    (Res: @SNewAboutLibrary; Name: 'SNewAboutLibrary'),
+    (Res: @SNewAboutActiveX; Name: 'SNewAboutActiveX'),
+    (Res: @SNewAboutPackage; Name: 'SNewAboutPackage'),
+    (Res: @SNewAboutTestProject; Name: 'SNewAboutTestProject'),
+    (Res: @SNewAboutForm; Name: 'SNewAboutForm'),
+    (Res: @SNewAboutUnit; Name: 'SNewAboutUnit'),
+    (Res: @SNewAboutFrame; Name: 'SNewAboutFrame'),
+    (Res: @SNewAboutDataModule; Name: 'SNewAboutDataModule'),
+    (Res: @SNewAboutTestCase; Name: 'SNewAboutTestCase'),
     (Res: @SNewDocumentName; Name: 'SNewDocumentName'),
     (Res: @SNewDocumentExists; Name: 'SNewDocumentExists'),
     (Res: @SDocTemplateBlank; Name: 'SDocTemplateBlank'),
