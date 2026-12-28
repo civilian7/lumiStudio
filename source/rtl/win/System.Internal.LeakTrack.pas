@@ -283,19 +283,27 @@ begin
   var Before := ABlock;
   { an expected block stays expected as it grows (a lasting list's items) }
   var Expected := False;
+  var SizeBefore: PtrUInt := 0;
   if Before <> nil then
   begin
+    { out of the table before it may move: the report, read meanwhile, must not look at a block given back }
     EnterCriticalSection(TableLock);
     try
       var Entry := EntryOf(Before);
-      Expected := Assigned(Entry) and Entry^.Library_;
+      if Assigned(Entry) then
+      begin
+        Expected := Entry^.Library_;
+        SizeBefore := Entry^.Size;
+        Remove(Before);
+      end;
     finally
       LeaveCriticalSection(TableLock);
     end;
   end;
   Result := Old.ReAllocMem(ABlock, ASize);
-  if Before <> nil then
-    Forget(Before);
+  { no memory: the block is still there as it was }
+  if (Result = nil) and (ASize <> 0) then
+    ASize := SizeBefore;
   if ABlock <> nil then
     Remember(ABlock, ASize, get_frame, Expected);
 end;
@@ -781,11 +789,15 @@ initialization
 finalization
   if Active then
   begin
-    { what is still allocated now is the program's leaks: the old manager again, then the report }
-    SetMemoryManager(Old);
+    { what is still allocated now is the program's leaks.  A program's other threads still run: the manager and the
+      lock are kept to the end of the process, so that a thread waits before it gives back a block the report reads.
+      A library that goes gives both back. }
+    if IsLibrary then
+      SetMemoryManager(Old);
     EnterCriticalSection(TableLock);
     Active := False;
     WriteGroups(@ReportName[0], False);
-    LeaveCriticalSection(TableLock);
+    if IsLibrary then
+      LeaveCriticalSection(TableLock);
   end;
 end.

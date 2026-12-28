@@ -802,6 +802,23 @@ if code == 0:
     check(ran.returncode == 0 and ran.stdout.startswith('ok') and leaks.exists(), 'leak report: the walk ends at the end of the stack',
           (ran.stdout + ran.stderr)[-300:])
 
+# a program that ends while its threads allocate: its exit code, and a report that finishes with what it left behind
+code, result = lumi('build', ROOT / 'tests' / 'leakthreads')
+check(code == 0, 'leak report with running threads: builds', str(result)[:200])
+if code == 0:
+    exe = TEST_OUT / 'leakthreads' / 'LeakThreads.exe'
+    leaks = TEST_OUT / 'leakthreads' / 'leaks.txt'
+    wrong = []
+    for _ in range(30):
+        leaks.unlink(missing_ok=True)
+        ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60,
+                             creationflags=FLAGS, env=dict(os.environ, LUMI_LEAKS=str(leaks)))
+        groups = [json.loads(line) for line in leaks.read_text(encoding='utf-8').splitlines()] if leaks.exists() else []
+        if (ran.returncode != 7 or not groups or groups[-1]['kind'] != 'done'
+                or [group['count'] for group in groups if group.get('name') == 'TLeftBehind'] != [1]):
+            wrong.append((ran.returncode, (ran.stdout + ran.stderr)[-200:]))
+    check(not wrong, 'leak report with running threads: 30 of 30 complete', str(wrong[:2]))
+
 code, result = lumi('build', ROOT / 'tests' / 'lineinfo')
 check(code == 0, 'line info: builds', str(result)[:200])
 if code == 0:
