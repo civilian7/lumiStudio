@@ -394,6 +394,20 @@ function GetMValue(cmyk: COLORREF): Byte;
 function GetCValue(cmyk: COLORREF): Byte;
 function MAKEROP4(fore, back: DWORD): DWORD;
 
+const
+  { winerror.h: in an HRESULT made of an NTSTATUS }
+  FACILITY_NT_BIT = $10000000;
+
+{ winerror.h: an HRESULT and its parts, by Delphi's names. The parts are shifted as a DWORD: severity is 0 or 1 }
+function IsError(Status: HRESULT): BOOL;
+function HResultCode(hr: HRESULT): Integer;
+function HResultFacility(hr: HRESULT): Integer;
+function HResultSeverity(hr: HRESULT): Integer;
+function MakeResult(Severity, Facility, Code: Integer): HRESULT;
+{ what is an HRESULT already (negative) stays as it is, as the SDK has it; Delphi's makes another error of it }
+function HResultFromWin32(x: Integer): HRESULT;
+function HResultFromNT(x: Integer): HRESULT;
+
 { minwinbase.h: the overlapped operation has ended }
 function HasOverlappedIoCompleted(const Overlapped: TOverlapped): BOOL;
 
@@ -752,6 +766,41 @@ end;
 function MAKEROP4(fore, back: DWORD): DWORD;
 begin
   Result := ((back shl 8) and $FF000000) or fore;
+end;
+
+function IsError(Status: HRESULT): BOOL;
+begin
+  Result := Status < 0;
+end;
+
+function HResultCode(hr: HRESULT): Integer;
+begin
+  Result := hr and $FFFF;
+end;
+
+function HResultFacility(hr: HRESULT): Integer;
+begin
+  Result := Integer((DWORD(hr) shr 16) and $1FFF);
+end;
+
+function HResultSeverity(hr: HRESULT): Integer;
+begin
+  Result := Integer(DWORD(hr) shr 31);
+end;
+
+function MakeResult(Severity, Facility, Code: Integer): HRESULT;
+begin
+  Result := HRESULT((DWORD(Severity) shl 31) or (DWORD(Facility) shl 16) or DWORD(Code));
+end;
+
+function HResultFromWin32(x: Integer): HRESULT;
+begin
+  Result := HRESULT_FROM_WIN32(DWORD(x));
+end;
+
+function HResultFromNT(x: Integer): HRESULT;
+begin
+  Result := x or FACILITY_NT_BIT;
 end;
 
 function HasOverlappedIoCompleted(const Overlapped: TOverlapped): BOOL;

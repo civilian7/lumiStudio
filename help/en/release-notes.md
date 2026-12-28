@@ -53,6 +53,10 @@ In an application with the update launcher, **Update** first looks for other run
 
 When `EditorMode` was turned on before the grid was first painted, in `OnShow` for instance, the first painting ended the edit, and the cell could be left with only the beginning of what was typed. Renaming an item of a `TListView` had the same fault. Both are fixed.
 
+### HRESULT functions in `Winapi.Windows`
+
+`MakeResult`, `IsError`, `HResultCode`, `HResultFacility`, `HResultSeverity`, `HResultFromWin32` and `HResultFromNT` are there, with Delphi's results. The one difference: `HResultFromWin32` returns a negative value, which is an HRESULT already, as it is, like the Windows SDK.
+
 ### The installer adds a desktop shortcut
 
 "Create a desktop shortcut" is now selected from the start. Clear it if you do not want one. An update from 0.4.0 keeps the choice you made then.

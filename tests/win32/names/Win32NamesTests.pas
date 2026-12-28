@@ -64,6 +64,7 @@ type
     procedure MacrosOfTheHeaders;
     { the name without a letter is the W function's still }
     procedure PlainNamesAreWide;
+    procedure Result_PartsAreDelphis;
   end;
 
   { a parameter named as its type, as the SDK's headers have it }
@@ -608,6 +609,18 @@ begin
   Chk.AreEqual(Integer(SHARD_PATHW), Integer(SHARD_PATH), 'SHARD_PATH');
   var Pick: FONTENUMPROC := nil;
   Chk.IsTrue(not Assigned(Pick), 'FONTENUMPROC');
+end;
+
+procedure TWin32NamesTests.Result_PartsAreDelphis;
+begin
+  { the values of Delphi 13 }
+  Chk.AreEqual(Integer($88760005), Integer(MakeResult(1, $876, 5)));
+  Chk.AreEqual(Integer($80070005), Integer(HResultFromWin32(ERROR_ACCESS_DENIED)));
+  Chk.AreEqual(Integer($80070005), Integer(HResultFromWin32(Integer($80070005))));
+  Chk.AreEqual(5, HResultCode(E_ACCESSDENIED));
+  Chk.AreEqual(7, HResultFacility(E_ACCESSDENIED));
+  Chk.AreEqual(1, HResultSeverity(E_ACCESSDENIED));
+  Chk.IsTrue(IsError(E_ACCESSDENIED) and not IsError(S_OK));
 end;
 
 initialization

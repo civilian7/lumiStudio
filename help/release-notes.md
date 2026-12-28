@@ -53,6 +53,10 @@ DSN으로 접속하거나 다른 데이터베이스의 ODBC 드라이버를 쓰�
 
 `OnShow`처럼 그리드가 처음 그려지기 전에 `EditorMode`를 켜면, 첫 그리기가 편집을 끝내 그때까지 친 앞부분만 칸에 들어갈 수 있었습니다. `TListView`의 항목 이름 편집도 같았고, 둘 다 고쳤습니다.
 
+### `Winapi.Windows`에 HRESULT 함수를 더했습니다
+
+`MakeResult`, `IsError`, `HResultCode`, `HResultFacility`, `HResultSeverity`, `HResultFromWin32`, `HResultFromNT`를 쓸 수 있습니다. 값은 델파이와 같습니다. 다만 `HResultFromWin32`에 이미 HRESULT인 음수를 넘기면 Windows SDK처럼 그대로 돌려줍니다.
+
 ### 설치하면 바탕 화면에 바로 가기가 생깁니다
 
 설치할 때 "바탕 화면에 바로 가기 만들기"가 처음부터 선택되어 있습니다. 필요 없으면 끄십시오. 0.4.0에서 업데이트하면 그때 고른 대로 합니다.
