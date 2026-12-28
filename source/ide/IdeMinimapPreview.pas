@@ -113,6 +113,8 @@ begin
   if Window = nil then
   begin
     Window := TMinimapPreviewWindow.CreateNew(ShellForm);
+    { the editor keeps the focus }
+    Window.ShowActivated := False;
     View := TCodeEditor.Create(Window);
     View.Parent := Window;
     View.Align := alClient;
@@ -152,8 +154,6 @@ begin
   var Left := Max(Area.Left, MinimapLeft - WindowWidth - 6);
   var Top := EnsureRange(AY - Height div 2, Area.Top, Max(Area.Top, Area.Bottom - Height));
   Window.SetBounds(Left, Top, WindowWidth, Height);
-  { shown without taking the focus from the editor (WS_EX_NOACTIVATE, and SW_SHOWNOACTIVATE first) }
-  ShowWindow(Window.Handle, SW_SHOWNOACTIVATE);
   Window.Visible := True;
 end;
 

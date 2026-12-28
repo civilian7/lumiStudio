@@ -143,9 +143,14 @@ begin
     'begin' + #10 + '  Result := 1;' + #10 + 'end;' + #10#10 + 'end.' + #10;
 end;
 
+{ the messages waiting, and a paint: some places are only known once a control is painted (a bar's buttons, a table's
+  cells, the boxes of a diagram), and a window nobody sees - the run on a desktop of its own - paints seldom }
 procedure Pump;
 begin
-  for var Round := 1 to 3 do
+  Application.ProcessMessages;
+  if Assigned(Shell) and Shell.HandleAllocated then
+    RedrawWindow(Shell.Handle, nil, 0, RDW_INVALIDATE or RDW_UPDATENOW);
+  for var Round := 1 to 2 do
     Application.ProcessMessages;
 end;
 
@@ -2836,7 +2841,12 @@ function NewFormDesign: TDesign;
 begin
   Result := DesignOfFile('Unit1.form');
   if Assigned(Result) then
+  begin
+    { in front: the checks before may have closed the page they had there }
+    Result := Shell.FormDesigner.OpenDesign(Result.FileName);
+    Pump;
     Exit;
+  end;
   ExecuteCommand('file.new.form');
   Pump;
   ExecuteCommand('designer.add', '{"class":"TEdit","x":120,"y":200}');
@@ -3598,7 +3608,15 @@ begin
       ForTwo.Contains('[' + PlainCaption(SRes(@SAlignBarLefts)).TrimRight(['.']) + ']') and
       not ForTwo.Contains('[' + PlainCaption(SRes(@SCmdEditTabOrder)).TrimRight(['.']) + ']'),
       Format('form %s / pages %s / two %s', [ForForm, ForPages, ForTwo]));
-    { each button's tooltip: the hint window's request on the button's place answers its text }
+    { each button's tooltip: the hint window's request on the button's place answers its text. The buttons get their
+      places when the bar is painted, which has not come yet at times }
+    Design.Actions.Invalidate;
+    var BarPainted := GetTickCount64 + 3000;
+    while (Design.Actions.Items.Count > 0) and Design.Actions.Items[0].Bounds.IsEmpty and (GetTickCount64 < BarPainted) do
+    begin
+      Application.ProcessMessages;
+      Sleep(10);
+    end;
     var TipsMissing := '';
     for var I := 0 to Design.Actions.Items.Count - 1 do
     begin
@@ -3611,7 +3629,8 @@ begin
       if (Answer <> 0) or (Tip.HintStr = '') then
         TipsMissing := TipsMissing + Button.Hint + ' ';
     end;
-    Check('designer action bar tooltips', (Design.Actions.Items.Count > 0) and (TipsMissing = ''), TipsMissing);
+    Check('designer action bar tooltips', (Design.Actions.Items.Count > 0) and (TipsMissing = ''),
+      $'{Design.Actions.Items.Count} buttons, bar {Design.Actions.Width} x {Design.Actions.Height}, shown {Design.Actions.Showing}, the first at {Design.Actions.Items[0].Bounds.Left}..{Design.Actions.Items[0].Bounds.Right}: ' + TipsMissing);
     { the hover's way to it: the control and the hint at a screen point over the first button }
     var HoverTip := '';
     for var I := 0 to Design.Actions.Items.Count - 1 do
@@ -4147,6 +4166,7 @@ begin
     var Dropped := NewDesign.Designer.AddControl(Vcl.Edit.TEdit, Table, Target.X, Target.Y) as Vcl.Edit.TEdit;
     Pump;
     var InCell := Dropped.BoundsRect = Table.CellRect(1, 0);
+    var CellNotes := Format(', dropped at %d,%d %d x %d, its cell %d,%d %d x %d', [Dropped.Left, Dropped.Top, Dropped.Width, Dropped.Height, Table.CellRect(1, 0).Left, Table.CellRect(1, 0).Top, Table.CellRect(1, 0).Width, Table.CellRect(1, 0).Height]);
     TableStage := 'drag';
     var CellPoint := function(ACol, ARow: Integer): LPARAM
       begin
@@ -4181,7 +4201,7 @@ begin
     var TableText := NewDesign.Designer.Save;
     Check('table: controls in cells', InCell and Dragged and Kept and Merged and TableText.Contains('Left = 5') and
       TableText.Contains('ColSpan = 2'), Format('drop %s drag %s keys %s merge %s', [BoolToStr(InCell, True),
-      BoolToStr(Dragged, True), BoolToStr(Kept, True), BoolToStr(Merged, True)]) + sLineBreak + TableText);
+      BoolToStr(Dragged, True), BoolToStr(Kept, True), BoolToStr(Merged, True)]) + CellNotes + sLineBreak + TableText);
     NewDesign.Designer.Select(Table);
     NewDesign.Designer.DeleteSelected;
     Pump;
@@ -10020,7 +10040,7 @@ begin
     var PaletteFolded := string.Join(',', Shell.Palette.VisibleNames);
     Shell.Palette.FoldPage('Standard', False);
     Check('tool palette', PaletteAll.StartsWith('[Standard],TMenuBar,TPopupMenu,TLabel,TEdit,TMemo,TButton') and (Pos('<path', FormClassIcon(Vcl.Buttons.TButton)) > 0) and
-      PaletteFiltered.StartsWith('TEdit') and (PaletteMasked = 'TCheckBox,TListBox,TComboBox,TGroupBox,TScrollBox,TPaintBox,TSearchBox,TShellTreeComboBox,TDBListBox,' +
+      PaletteFiltered.StartsWith('TEdit') and (PaletteMasked = 'TCheckBox,TListBox,TComboBox,TGroupBox,TScrollBox,TFieldBox,TPaintBox,TSearchBox,TShellTreeComboBox,TDBListBox,' +
         'TDBComboBox,TDBCheckBox') and
       not PaletteFolded.Contains('TLabel') and PaletteFolded.StartsWith('[Standard],[Additional]'),
       PaletteAll + ' | ' + PaletteFiltered + ' | ' + PaletteMasked + ' | ' + PaletteFolded);
@@ -10450,14 +10470,14 @@ begin
         Sleep(20);
       end;
       { the exit notice arrives as a message after the process is gone }
-      var Settle := GetTickCount64 + 500;
-      while GetTickCount64 < Settle do
+      var Ended := GetTickCount64;
+      while Shell.Terminal.Active and (GetTickCount64 < Ended + 5000) do
       begin
         Application.ProcessMessages;
         Sleep(20);
       end;
       Check('terminal exit', not Shell.Terminal.IsAlive and (Shell.Terminal.ExitCode = 4),
-        'exit code=' + IntToStr(Shell.Terminal.ExitCode));
+        $'exit code={Shell.Terminal.ExitCode} active={Shell.Terminal.Active}, told after {GetTickCount64 - Ended} ms');
     end;
     { the structure of a unit: uses, types with their methods, routines; a node goes to its line }
     var ShapesFile := ExtractFilePath(MainFile) + 'Shapes.pas';
@@ -10494,15 +10514,16 @@ begin
     var PreviewShown := Shell.MinimapPreview.Showing and (Shell.MinimapPreview.ShownLine = 0) and
       Shell.MinimapPreview.View.Text.StartsWith(ShapesEditor.Lines[0]);
     { the editor keeps the focus: the window is not activated }
-    var PreviewNotActive := Assigned(Shell.MinimapPreview.Window) and (GetActiveWindow <> Shell.MinimapPreview.Window.Handle) and
-      not Shell.MinimapPreview.View.Focused;
+    var PreviewActive := Assigned(Shell.MinimapPreview.Window) and (GetActiveWindow = Shell.MinimapPreview.Window.Handle);
+    var PreviewFocused := Assigned(Shell.MinimapPreview.View) and Shell.MinimapPreview.View.Focused;
+    var PreviewNotActive := Assigned(Shell.MinimapPreview.Window) and not PreviewActive and not PreviewFocused;
     var PreviewText := if Assigned(Shell.MinimapPreview.View) then Shell.MinimapPreview.View.Text.Substring(0, 30) else '';
     Shell.MinimapPreview.EditorMouseMove(ShapesEditor, [], 10, 10);
     var PreviewHidden := not Shell.MinimapPreview.Showing;
     Shell.EditorsMinimap := MinimapWas;
     Shell.ApplyEditorView;
     Check('minimap preview', PreviewShown and PreviewNotActive and PreviewHidden,
-      $'{PreviewShown} {PreviewNotActive} {PreviewHidden} line {LineAtMinimap} at {MinimapX}: ' + PreviewText);
+      $'{PreviewShown} {PreviewNotActive} {PreviewHidden} active {PreviewActive} focused {PreviewFocused} line {LineAtMinimap} at {MinimapX}: ' + PreviewText);
     { the fold commands: the methods' bodies folded (the class's declaration not), then all open again; the
       current block around the caret }
     var ShapesFoldRanges := '';

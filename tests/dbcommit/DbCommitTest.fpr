@@ -1621,7 +1621,8 @@ begin
     'select * from t for no key update', 'select replace(a, ''x'', ''y''), insert (a, 1, 1, ''z'') from t',
     'select ''into t'', "into", [into x] from t', 'select k into @k from t', 'select 1; select 2;',
     'select E''it\''s; delete from t''', 'select (select max(k) from u) from t', 'select 1 -- ; delete from t'] do
-    Check(IsOnlyReading(Sql), 'only reads: ' + Sql);
+    { one line: run_tests.py reads the report line by line }
+    Check(IsOnlyReading(Sql), 'only reads: ' + Sql.Replace(#10, ' '));
   for var Sql in ['', ';', 'insert into t select * from u', 'update t set a = 1', 'select * into #t from u', 'select * into t from u',
     'select * into "t" from u', 'select * into [t] from u', 'create table t as select 1', 'with a as (select 1) insert into t select * from a',
     'with a as (select 1) update t set k = 1', 'with a as (select 1)', 'select 1; delete from t', 'select 1 delete from t',

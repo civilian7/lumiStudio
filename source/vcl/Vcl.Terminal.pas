@@ -114,6 +114,9 @@ type
     //   되어 메시지가 영영 처리되지 않고, VCL 자료구조를 락 없이 변형한다.
     //   콜백은 이 필드만 읽는다(게터 호출 금지).
     FHwndForCallbacks: HWND;
+    { the shell has ended and WMRataExit has not run yet: 1. Set on the session's thread }
+    FEndPending: Integer;
+    FEndCode: Integer;
     // WM_CHAR 로 도착한 high 서로게이트(짝을 기다리는 중). #0 = 대기 없음.
     FPendingHighSurrogate: Char;
     // 마지막 렌더에서 커서가 실제로 그려졌는지. blink-off 지우기(InvertRect)는 백버퍼에
@@ -734,6 +737,9 @@ begin
   if AUser = nil then
     Exit;
   LCtrl := TTerminal(AUser);
+  { kept first: a shell that ends while the control has no window is told by CreateWnd }
+  LCtrl.FEndCode := AExitCode;
+  InterlockedExchange(LCtrl.FEndPending, 1);
   if LCtrl.FHwndForCallbacks <> 0 then
     PostMessage(LCtrl.FHwndForCallbacks, WM_RATA_EXIT, 0, AExitCode);
 end;
@@ -913,6 +919,9 @@ procedure TTerminal.CreateWnd;
 begin
   inherited;
   FHwndForCallbacks := Handle;   // 콜백이 읽을 스냅샷(게터는 UI 스레드에서만 호출한다).
+  { the shell ended while there was no window to tell }
+  if InterlockedCompareExchange(FEndPending, 0, 0) <> 0 then
+    PostMessage(FHwndForCallbacks, WM_RATA_EXIT, 0, FEndCode);
   UpdateCellSize;
   HookParentForm;   // 핸들 재생성(RecreateWnd) 후에도 훅을 유지한다.
 
@@ -1798,6 +1807,9 @@ end;
 
 procedure TTerminal.WMRataExit(var AMessage: TMessage);
 begin
+  { told already, or a shell before the one that runs now }
+  if InterlockedExchange(FEndPending, 0) = 0 then
+    Exit;
   FActive := False;
   FExitCode := AMessage.LParam;
   if Assigned(FOnExit) then
@@ -2214,6 +2226,7 @@ begin
     end;
   end;
 
+  FEndPending := 0;
   FillChar(LOpts, SizeOf(LOpts), 0);
   LShellPath := UTF8Encode(FShellPath);
   LShellArgs := UTF8Encode(FShellArgs);
