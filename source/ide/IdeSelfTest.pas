@@ -31,7 +31,7 @@ uses
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeDebugger, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
   Vcl.Events, IdePackageEditor, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
-  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, Insight.Terms, IdeTermFix, Insight.TermFix, IdeNewProject, System.Diagnostics, Insight.Tests, IdeTests;
+  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, Insight.Terms, IdeTermFix, Insight.TermFix, IdeNewProject, System.Diagnostics, Insight.Tests, IdeTests, IdeStandardActions;
 {$ENDREGION}
 
 type
@@ -4725,11 +4725,44 @@ begin
     var SharedActionSelected := Assigned(SharedActionWindow) and (Shell.Inspector.Component = Action);
     if SharedActionWindow is TInspectorCollectionDialog then
     begin
+      var EditorWindow := TInspectorCollectionDialog(SharedActionWindow).Handle;
+      SetActiveWindow(EditorWindow);
+      var EditorOwner := GetWindow(EditorWindow, GW_OWNER);
       TInspectorCollectionDialog(SharedActionWindow).Close;
       Pump;
+      Check('action list editor closed: the IDE is active again', (EditorOwner = Shell.Handle) and (GetActiveWindow = Shell.Handle),
+        Format('shell %d, owner %d, active %d, editor %d', [Shell.Handle, EditorOwner, GetActiveWindow, EditorWindow]));
     end;
     Check('action list editor shares the main inspector and restores the component',
       SharedActionSelected and (Shell.Inspector.Component = ListComponent), '');
+    { the standard actions: every command has its words, one put in the list is in the form file with its command }
+    var Standard := StandardActions;
+    var Wordless := '';
+    var CopyAt, AddRowAt := -1;
+    for var StandardAt := 0 to High(Standard) do
+    begin
+      if Standard[StandardAt].Title = '' then
+        Wordless := Wordless + Standard[StandardAt].BaseName + ' ';
+      if Standard[StandardAt].BaseName = 'EditCopy' then
+        CopyAt := StandardAt
+      else if Standard[StandardAt].BaseName = 'GridAddRow' then
+        AddRowAt := StandardAt;
+    end;
+    Check('standard actions: the ones to choose', (Length(Standard) = 84) and (Wordless = '') and (CopyAt >= 0) and (AddRowAt >= 0),
+      Format('%d, wordless: %s', [Length(Standard), Wordless]));
+    if (CopyAt >= 0) and (AddRowAt >= 0) then
+    begin
+      var CopyAction := AddStandardAction(TActionList(ListComponent), Standard[CopyAt]);
+      var SecondCopy := AddStandardAction(TActionList(ListComponent), Standard[CopyAt]);
+      var RowAction := AddStandardAction(TActionList(ListComponent), Standard[AddRowAt]);
+      var StandardText := NewDesign.Designer.Save;
+      Check('standard actions: in the form file', StandardText.Contains('EditCopy1: TEditAction {') and StandardText.Contains('Command = ecCopy') and
+        StandardText.Contains('EditCopy2: TEditAction {') and StandardText.Contains('GridAddRow1: TGridAction {') and StandardText.Contains('Command = gaAddRow'),
+        StandardText.Replace(#10, ' / '));
+      CopyAction.Free;
+      SecondCopy.Free;
+      RowAction.Free;
+    end;
     Shell.CreateEventHandler(NewDesign, Action, 'OnExecute');
     var ListFormText := NewDesign.Designer.Save;
     var ListUnit := Shell.UnitText(ExtractFilePath(TPath.Combine(Shell.FFolder, 'Hello.pas')) + 'Unit1.pas');

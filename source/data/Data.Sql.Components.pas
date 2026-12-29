@@ -1104,6 +1104,10 @@ type
     /// </exception>
     procedure RefreshRecord;
     procedure CancelUpdates; override;
+    /// <summary>CachedUpdates 이면 True.</summary>
+    function CanSaveUpdates: Boolean; override;
+    /// <summary>ApplyUpdates 와 같다.</summary>
+    procedure SaveUpdates; override;
     /// <summary>
     ///   비-SELECT SQL(INSERT/UPDATE/DELETE 등)을 즉시 실행하는 고전 실행 표면.
     ///     결과셋을 여는 SELECT 는 <c>Open</c>/<c>Active</c> 를 사용할 것 — <c>ExecSQL</c> 은 결과셋을
@@ -7365,6 +7369,16 @@ begin
   begin
     Refresh;
   end;
+end;
+
+function TCustomQuery.CanSaveUpdates: Boolean;
+begin
+  Result := FCachedUpdates;
+end;
+
+procedure TCustomQuery.SaveUpdates;
+begin
+  ApplyUpdates(-1);
 end;
 
 procedure TCustomQuery.CancelUpdates;

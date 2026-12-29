@@ -179,6 +179,19 @@ grid.footer.none=None
 grid.group.subtotal=Subtotal
 
 # 액션 결과 요약
+action.dataset.applyupdates=Save All Changes
+action.dataset.cancel=Cancel
+action.dataset.cancelupdates=Cancel All Changes
+action.dataset.cancelupdates.confirm=Discard all unsaved changes?
+action.dataset.delete=Delete
+action.dataset.edit=Edit
+action.dataset.first=First Record
+action.dataset.insert=Insert
+action.dataset.last=Last Record
+action.dataset.next=Next Record
+action.dataset.post=Post
+action.dataset.prior=Prior Record
+action.dataset.refresh=Refresh
 action.result.none=No result
 
 # 그리드 — 행 삭제 확인

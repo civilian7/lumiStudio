@@ -1076,6 +1076,18 @@ resourcestring
   SOptionsDebugChildren = '자식 프로세스 디버그(&S)';
   SAboutLoadedPackages = '불러온 패키지';
   SFileNotJson = '%s 파일이 JSON 형식에 맞지 않아 고치지 않았습니다. 파일을 먼저 바로잡으십시오.';
+  SActionsDataSet = '데이터셋';
+  SActionsGrid = '그리드';
+  SActionsExport = '내보내기';
+  SActionsPrint = '인쇄';
+  SActionsContent = '내용';
+  SActionsScroll = '스크롤';
+  SActionsNavigate = '이동';
+  SActionsView = '보기';
+  SActionsFind = '찾기';
+  SActionsEdit = '편집';
+  SActionsCategory = '분류';
+  SActionsAdd = '표준 액션 추가...';
   SBugReportSend = 'GitHub에 신고하기';
   SBugReportCopied = '내용이 길어 앞부분만 넘어갔습니다. 전체 내용은 클립보드에 있으니 GitHub 입력란에 붙여 넣으십시오.';
   SBugReportPublic = '아래 내용이 GitHub 이슈로 공개됩니다. 읽어 보고 빼거나 덧붙일 것을 고친 다음 버튼을 누르십시오. GitHub에서 한 번 더 확인하고 등록합니다.';
@@ -1380,7 +1392,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1343] of TResStringItem = (
+  IdeStringItems: array[0..1355] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2464,6 +2476,18 @@ const
     (Res: @SOptionsDebugChildren; Name: 'SOptionsDebugChildren'),
     (Res: @SAboutLoadedPackages; Name: 'SAboutLoadedPackages'),
     (Res: @SFileNotJson; Name: 'SFileNotJson'),
+    (Res: @SActionsDataSet; Name: 'SActionsDataSet'),
+    (Res: @SActionsGrid; Name: 'SActionsGrid'),
+    (Res: @SActionsExport; Name: 'SActionsExport'),
+    (Res: @SActionsPrint; Name: 'SActionsPrint'),
+    (Res: @SActionsContent; Name: 'SActionsContent'),
+    (Res: @SActionsScroll; Name: 'SActionsScroll'),
+    (Res: @SActionsNavigate; Name: 'SActionsNavigate'),
+    (Res: @SActionsView; Name: 'SActionsView'),
+    (Res: @SActionsFind; Name: 'SActionsFind'),
+    (Res: @SActionsEdit; Name: 'SActionsEdit'),
+    (Res: @SActionsCategory; Name: 'SActionsCategory'),
+    (Res: @SActionsAdd; Name: 'SActionsAdd'),
     (Res: @SBugReportSend; Name: 'SBugReportSend'),
     (Res: @SBugReportCopied; Name: 'SBugReportCopied'),
     (Res: @SBugReportPublic; Name: 'SBugReportPublic'),

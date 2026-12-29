@@ -2352,6 +2352,20 @@ type
     Property Params : TParams Read FParams Write SetParams;
   end;
 
+{ a data set that gathers changes and saves them together (TQuery with CachedUpdates, TMemTable with an UpdateDataSet,
+  TRestDataSet): what an action or a tool needs of it, whatever its class }
+
+  IPendingUpdates = interface
+    ['{6E0C1B52-3B0B-4C1B-9E7B-5D9C2C1F7A41}']
+    { it has a place to save them to }
+    function CanSaveUpdates: Boolean;
+    function HasUpdates: Boolean;
+    { all or an exception }
+    procedure SaveUpdates;
+    { back to the values last saved }
+    procedure DropUpdates;
+  end;
+
 { TDataSource }
 
   TDataChangeEvent = procedure(Sender: TObject; Field: TField) of object;

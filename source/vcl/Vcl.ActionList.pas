@@ -126,6 +126,9 @@ type
     function FixedTarget: TComponent; virtual;
     { it takes something away or writes over it: never done to a control only because the form has no other one }
     function NeedsChosenTarget: Boolean; virtual;
+    { what the action works on when ATarget is its target: ATarget, or what ATarget shows (a data source). Controls of
+      one subject are one target }
+    function SubjectOf(ATarget: TObject): TObject; virtual;
     { the class acts on a target (it overrides HandlesTarget) }
     function TakesTargets: Boolean;
     function Execute: Boolean; override;
@@ -570,6 +573,11 @@ end;
 function TContainedAction.FixedTarget: TComponent;
 begin
   Result := nil;
+end;
+
+function TContainedAction.SubjectOf(ATarget: TObject): TObject;
+begin
+  Result := ATarget;
 end;
 
 function TContainedAction.NeedsChosenTarget: Boolean;

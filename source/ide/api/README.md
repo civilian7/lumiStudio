@@ -356,8 +356,8 @@ Arguments: `name: type`, `?` when optional.
 | `help.addTopic` | Add a help topic: F1 on its keyword shows its text (Markdown) or opens its address | keyword: string, text: string?, url: string? |  |
 | `help.bugReport` | Create Bug Report |  |  |
 | `help.checkUpdates` | Check for Updates |  |  |
-| `help.contents` | RAD Studio Help |  |  |
-| `help.documents` | Help Documents |  |  |
+| `help.contents` | Help on the name at the caret; without one, the help documents |  |  |
+| `help.documents` | The help documents |  |  |
 | `help.lookup` | A word's help topic | keyword: string | found: boolean?, keyword: string?, text: string?, url: string? |
 | `help.removeAboutLine` | Remove a line from Help > About | text: string |  |
 | `help.removeTopic` | Remove a help topic | keyword: string |  |

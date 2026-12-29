@@ -9,7 +9,8 @@ uses
   LumiTests,
   MemTableTests,
   MemTableSaveTests,
-  GridMasterTests;
+  GridMasterTests,
+  DataSetActionTests;
 {$ENDREGION}
 
 begin

@@ -18,6 +18,7 @@ contains
   Lumi,
   Vcl.DataControls,
   Vcl.DataSetBinding,
+  Vcl.DBActns,
   Vcl.DBCtrls,
   Vcl.DbExtraCtrls,
   Vcl.DbFieldControls,

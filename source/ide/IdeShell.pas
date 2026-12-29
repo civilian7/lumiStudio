@@ -1474,7 +1474,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions;
 {$ENDREGION}
 
 type
@@ -4170,7 +4170,7 @@ begin
     else if Panel.PanelId = 'breakpoints' then Panel.Title := PlainCaption(SRes(@SCmdViewDebugBreakpoints))
     else if Panel.PanelId = 'changes' then Panel.Title := SRes(@SGitChanges)
     else if Panel.PanelId = 'gitHistory' then Panel.Title := PlainCaption(SRes(@SCmdViewGitHistory))
-    else if Panel.PanelId = 'help' then Panel.Title := PlainCaption(SRes(@SCmdHelpContents))
+    else if Panel.PanelId = 'help' then Panel.Title := PlainCaption(SRes(@SCmdHelpDocuments))
     else if Panel.PanelId = 'dataExplorer' then Panel.Title := PlainCaption(SRes(@SCmdViewDataExplorer))
     else if Panel.PanelId = 'tests' then Panel.Title := PlainCaption(SRes(@SCmdViewTestExplorer))
     else if Panel.PanelId = 'todo' then Panel.Title := PlainCaption(SRes(@SCmdViewToDoList))
@@ -17875,7 +17875,9 @@ type
   TActionListDialog = class(TInspectorCollectionDialog)
   private
     FActions: TCustomActionList;
+    procedure AddStandard;
   protected
+    procedure AddMoreTools; override;
     function ItemCount: Integer; override;
     function ItemAt(AIndex: Integer): TPersistent; override;
     procedure CreateColumns; override;
@@ -17893,7 +17895,7 @@ begin
   inherited CreateFor(nil, False);
   { Delphi's: the form and the list }
   var Title := AList.Name;
-  if Assigned(AList.Owner) then
+  if Assigned(AList.Owner) and (AList.Owner.Name <> '') then
     Title := AList.Owner.Name + '.' + Title;
   SetTitle(Title);
 end;
@@ -17908,10 +17910,27 @@ begin
   Result := FActions.Actions[AIndex];
 end;
 
+procedure TActionListDialog.AddMoreTools;
+begin
+  AddListTool(FTools, 'star', SRes(@SActionsAdd), AddStandard);
+end;
+
+procedure TActionListDialog.AddStandard;
+begin
+  var Chosen := ChooseStandardActions(DesignShell);
+  if Chosen = nil then
+    Exit;
+  var Last := -1;
+  for var Item in Chosen do
+    Last := AddStandardAction(FActions, Item).Index;
+  Changed;
+  RebuildList(Last);
+end;
+
 procedure TActionListDialog.CreateColumns;
 begin
-  FList.Columns.Add(SRes(@SColumnName), 120);
-  FList.Columns.Add(SRes(@SColumnShortCut), 90);
+  FList.Columns.Add(SRes(@SColumnName), 160);
+  FList.Columns.Add(SRes(@SColumnShortCut), 70);
   FList.Columns.Add(SRes(@SColumnCaption), 150);
   { the pictures the actions count in }
   if FActions is Vcl.ActionList.TActionList then
@@ -17927,6 +17946,8 @@ begin
     Exit;
   var Custom := TCustomAction(Action);
   ARow.ImageIndex := Custom.ImageIndex;
+  if FList.Images = nil then
+    ARow.IconName := Custom.ImageName;
   ARow.SubItems.Add(ShortCutToText(Custom.ShortCut));
   ARow.SubItems.Add(StringReplace(Custom.Caption, '&', '', [rfReplaceAll]));
 end;

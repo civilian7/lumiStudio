@@ -24,6 +24,7 @@ uses
   Vcl.DataControls,
   Vcl.DbLookupCombo,
   Vcl.DbNumberEdit,
+  Vcl.DBActns,
   Vcl.Db.Design,
   Vcl.MemTable.Design,
   Vcl.DbGrid.Design,
@@ -109,6 +110,8 @@ begin
   RegisterFormClassIcon(Vcl.DataControls.TDBRating, DecodeEmbedded(RatingIcon));
   RegisterFormClassIcon(Vcl.DataControls.TDBColorButton, DecodeEmbedded(ButtonIcon));
   RegisterFormClassIcon(Vcl.DBGrids.TDBVerticalGrid, DecodeEmbedded(GridIcon));
+
+  RegisterClasses([Vcl.DBActns.TDataSetAction]);
 
   RegisterComponentEditor(Data.DB.TDataSource, Vcl.Db.Design.TDataSourceEditor);
   RegisterComponentEditor(Vcl.MemTable.TMemTable, Vcl.MemTable.Design.TMemTableEditor);

@@ -2783,7 +2783,7 @@ begin
   Result := AControl = nil;
 end;
 
-{ the only control in AAround that can be the target; ASeveral: there are more. ASkip and what is in it is not asked }
+{ the only control in AAround that can be the target (of several with one subject, the first); ASeveral: there are more. ASkip and what is in it is not asked }
 function OnlyTarget(AAction: TContainedAction; AAround, ASkip: Vcl.Base.Controls.TControl;
   var ASeveral: Boolean): Vcl.Base.Controls.TControl;
 begin
@@ -2794,11 +2794,11 @@ begin
     if (Child = ASkip) or not Child.OwnVisible or not Child.Enabled then
       Continue;
     var Found := if AAction.HandlesTarget(Child) then Child else OnlyTarget(AAction, Child, ASkip, ASeveral);
-    if Assigned(Found) and Assigned(Result) then
+    if Assigned(Found) and Assigned(Result) and (AAction.SubjectOf(Found) <> AAction.SubjectOf(Result)) then
       ASeveral := True;
     if ASeveral then
       Exit(nil);
-    if Assigned(Found) then
+    if Assigned(Found) and (Result = nil) then
       Result := Found;
   end;
 end;

@@ -11,10 +11,10 @@
       "description": "Check for Updates"
     },
     "help.contents": {
-      "description": "RAD Studio Help"
+      "description": "Help on the name at the caret; without one, the help documents"
     },
     "help.documents": {
-      "description": "Help Documents"
+      "description": "The help documents"
     },
     "help.whatsNew": {
       "description": "What's New"

@@ -328,8 +328,7 @@ resourcestring
   SCmdWindowNext = '다음 창(&N)';
   SCmdWindowList = '창 목록(&L)...';
   SCmdHelp = '도움말(&H)';
-  SCmdHelpContents = '도움말(&H)';
-  SCmdHelpDocuments = '도움말 문서(&D)';
+  SCmdHelpDocuments = '도움말(&H)';
   SCmdHelpWhatsNew = '새 기능(&W)';
   SCmdHelpCheckUpdates = '업데이트 확인(&U)...';
   SCmdHelpAbout = '정보(&A)...';
@@ -346,6 +345,7 @@ resourcestring
   SCmdViewStickyScroll = '고정 스크롤';
   SCmdViewCodeLens = '코드 렌즈';
   SCmdViewParameterNames = '매개변수 이름 힌트';
+  SCmdHelpContents = '커서 위치 도움말';
   SCmdHelpBugReport = '버그 보고서 만들기';
   SCmdViewMarkdownPreview = 'Markdown 미리 보기';
   SCmdMarkdownBold = '굵게';
@@ -768,7 +768,6 @@ const
     (Level: 1; Id: 'window.next'; Title: @SCmdWindowNext; Shortcut: 'Alt+End'; IsMenu: False; When: 'windows'; Hidden: False),
     (Level: 1; Id: 'window.list'; Title: @SCmdWindowList; Shortcut: 'Alt+0'; IsMenu: False; When: 'pages'; Hidden: False),
     (Level: 0; Id: 'help'; Title: @SCmdHelp; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
-    (Level: 1; Id: 'help.contents'; Title: @SCmdHelpContents; Shortcut: 'F1'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.documents'; Title: @SCmdHelpDocuments; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.whatsNew'; Title: @SCmdHelpWhatsNew; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -788,6 +787,7 @@ const
     (Level: 1; Id: 'view.stickyScroll'; Title: @SCmdViewStickyScroll; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'view.codeLens'; Title: @SCmdViewCodeLens; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'view.parameterNames'; Title: @SCmdViewParameterNames; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
+    (Level: 1; Id: 'help.contents'; Title: @SCmdHelpContents; Shortcut: 'F1'; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'help.bugReport'; Title: @SCmdHelpBugReport; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'view.markdownPreview'; Title: @SCmdViewMarkdownPreview; Shortcut: ''; IsMenu: False; When: 'markdown'; Hidden: True),
     (Level: 1; Id: 'markdown.bold'; Title: @SCmdMarkdownBold; Shortcut: 'Ctrl+B'; IsMenu: False; When: 'markdownSource'; Hidden: True),
@@ -1630,7 +1630,6 @@ const
     (Res: @SCmdWindowNext; Name: 'SCmdWindowNext'),
     (Res: @SCmdWindowList; Name: 'SCmdWindowList'),
     (Res: @SCmdHelp; Name: 'SCmdHelp'),
-    (Res: @SCmdHelpContents; Name: 'SCmdHelpContents'),
     (Res: @SCmdHelpDocuments; Name: 'SCmdHelpDocuments'),
     (Res: @SCmdHelpWhatsNew; Name: 'SCmdHelpWhatsNew'),
     (Res: @SCmdHelpCheckUpdates; Name: 'SCmdHelpCheckUpdates'),
@@ -1648,6 +1647,7 @@ const
     (Res: @SCmdViewStickyScroll; Name: 'SCmdViewStickyScroll'),
     (Res: @SCmdViewCodeLens; Name: 'SCmdViewCodeLens'),
     (Res: @SCmdViewParameterNames; Name: 'SCmdViewParameterNames'),
+    (Res: @SCmdHelpContents; Name: 'SCmdHelpContents'),
     (Res: @SCmdHelpBugReport; Name: 'SCmdHelpBugReport'),
     (Res: @SCmdViewMarkdownPreview; Name: 'SCmdViewMarkdownPreview'),
     (Res: @SCmdMarkdownBold; Name: 'SCmdMarkdownBold'),

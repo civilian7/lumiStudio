@@ -115,6 +115,8 @@ type
     function ShowModalInside(AHost: TWinControl): Integer;
     procedure BelongToActiveWindow;
     procedure StandOverOwner;
+    { off the screen; the active one gives its owner the activation first }
+    procedure HideWindow;
     { ShowModal between OnModalBegin and OnModalEnd; AActiveBefore: the window that is active again afterwards }
     function RunModal(AActiveBefore: HWND): Integer;
     procedure GiveOwnerBack;
@@ -2301,7 +2303,7 @@ begin
   begin
     FStaysHidden := FHiddenWithOwner;
     FHiddenWithOwner := False;
-    ShowWindow(FHandle, SW_HIDE);
+    HideWindow;
     { off the screen already: no window message tells it }
     UpdateShown;
     DoHide;
@@ -2575,6 +2577,19 @@ end;
 
 { Windows keeps a window over its owner only when it makes it for that owner: one that is given its owner later stays
   where it is, and one of an owner that stays on top is under it - seen by nobody, with all else disabled }
+{ Windows activates whatever window comes next when the active one hides, and that may be another program's: the owner
+  is made active while this window is still there (as Delphi does). A disabled owner is a dialog's in front of it. }
+procedure TForm.HideWindow;
+begin
+  if GetActiveWindow = FHandle then
+  begin
+    var Above := GetWindow(FHandle, GW_OWNER);
+    if (Above <> 0) and IsWindowVisible(Above) and IsWindowEnabled(Above) then
+      SetActiveWindow(Above);
+  end;
+  ShowWindow(FHandle, SW_HIDE);
+end;
+
 procedure TForm.StandOverOwner;
 const
   Quietly = SWP_NOACTIVATE or SWP_NOMOVE or SWP_NOSIZE;
@@ -2951,7 +2966,7 @@ begin
         FClosed := True;
         if Assigned(FOnClose) then FOnClose(Self);
         DropTypedWhenCancelled;
-        ShowWindow(FHandle, SW_HIDE);
+        HideWindow;
         if Assigned(Application) and (Application.MainForm = Self) then
           PostQuitMessage(0);
       end;
