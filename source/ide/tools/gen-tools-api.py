@@ -76,9 +76,11 @@ def pascal_text(text):
 
 def write_if_changed(path, data):
     # a file that comes out the same is left alone: its time would say "changed" to the build and the commit hook
-    if path.exists() and path.read_bytes() == data:
+    # (its line ends are the checkout's: git makes them CRLF or LF)
+    lf = lambda text: text.replace(b'\r\n', b'\n')
+    if path.exists() and lf(path.read_bytes()) == lf(data):
         return
-    path.write_bytes(data)
+    path.write_bytes(lf(data).replace(b'\n', b'\r\n') if path.suffix == '.pas' else data)
 
 
 def write_pascal(services):

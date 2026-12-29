@@ -237,6 +237,8 @@ type
     { AMargins of a title bar that is one of the aligned children: it stays at the window's edges, and the free space
       begins below it }
     function BarMargins(const AMargins: TRectF): TRectF;
+    { controls are put on every form, whatever its ControlStyle says }
+    function AcceptsControls: Boolean; override;
     function AutomationKind: TAutomationKind; override;
     function AutomationName: string; override;
     constructor Create(AOwner: TComponent); override;
@@ -2694,6 +2696,11 @@ begin
   end;
   if FHandle <> 0 then
     PostMessageW(FHandle, WM_CLOSE, 0, 0);
+end;
+
+function TForm.AcceptsControls: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TForm.Paint(ACanvas: TCanvas);
