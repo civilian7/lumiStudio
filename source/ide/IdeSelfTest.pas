@@ -819,46 +819,35 @@ begin
     (OwnClasses.IndexOf('TNotepadWindow') < 0) and (GroupUnits.IndexOf('notepad') >= 0),
     Format('%d classes, %d own, %d units', [Length(GroupClasses.Nodes), Length(OwnClasses.Nodes), Length(GroupUnits.Nodes)]));
 
-  { the tab order list: a line pressed and dragged over the others moves, the ones between move over by one }
-  var DragList := TListBox.Create(Shell);
+  { the order the places give: rows from the top, each from the left }
+  { the tab order's list: a row pressed and dragged over the fourth goes in before it }
+  var DragList := TListView.Create(Shell);
   DragList.Parent := Shell;
   DragList.SetBounds(0, 0, 200, 240);
-  var DragOrder := TArray<string>.Create('A', 'B', 'C', 'D');
-  var DragFill := procedure
+  DragList.ViewStyle := lvsReport;
+  DragList.HeaderSort := False;
+  DragList.Columns.Add('Name', 150);
+  for var Letter in TArray<string>.Create('A', 'B', 'C', 'D') do
+    DragList.Items.Add(Letter);
+  var MovedTo := -1;
+  TListReorder.Create(DragList, procedure(AIndex: Integer) begin MovedTo := AIndex; end);
+  Pump;
+  var RowAt := function(ARow: Integer): LPARAM
     begin
-      DragList.Items.Clear;
-      for var Name in DragOrder do
-        DragList.Items.Add(Name);
+      var Place := DragList.ItemRect(ARow);
+      var Point := DragList.ClientToScreen(System.Types.Point(20, (Place.Top + Place.Bottom) div 2));
+      Winapi.Windows.ScreenToClient(Shell.Handle, Point);
+      Result := MakeLParam(Point.X, Point.Y);
     end;
-  DragFill();
-  var DragReorder := TListReorder.Create(DragList, procedure(AFrom, ATo: Integer)
-    begin
-      var Moved := DragOrder[AFrom];
-      if ATo > AFrom then
-        for var Place := AFrom to ATo - 1 do
-          DragOrder[Place] := DragOrder[Place + 1]
-      else
-        for var Place := AFrom downto ATo + 1 do
-          DragOrder[Place] := DragOrder[Place - 1];
-      DragOrder[ATo] := Moved;
-      DragFill();
-    end);
-  { a pixel inside a line: the first one the list answers with the line }
-  var LineY := function(ALine: Integer): Integer
-    begin
-      Result := -1;
-      for var Y := 0 to DragList.Height - 1 do
-        if DragList.ItemAtY(Y) = ALine then
-          Exit(Y + 2);
-    end;
-  var Held := LineY(0);
-  var Dropped := LineY(2);
-  DragReorder.MouseDown(DragList, mbLeft, [], 10, Held);
-  DragReorder.MouseMove(DragList, [], 10, Dropped);
-  DragReorder.MouseUp(DragList, mbLeft, [], 10, Dropped);
-  Check('tab order: dragged', (Held >= 0) and (string.Join('', DragOrder) = 'BCAD'), string.Join('', DragOrder) + ' from ' + IntToStr(Held) + ' to ' + IntToStr(Dropped));
+  SendMessage(Shell.Handle, WM_LBUTTONDOWN, MK_LBUTTON, RowAt(0));
+  SendMessage(Shell.Handle, WM_MOUSEMOVE, MK_LBUTTON, RowAt(1));
+  SendMessage(Shell.Handle, WM_MOUSEMOVE, MK_LBUTTON, RowAt(3));
+  SendMessage(Shell.Handle, WM_LBUTTONUP, 0, RowAt(3));
+  var DragOrder := '';
+  for var Row := 0 to DragList.Items.Count - 1 do
+    DragOrder := DragOrder + DragList.Items[Row].Caption;
+  Check('tab order: dragged', (DragOrder = 'BCAD') and (MovedTo = 2), Format('%s, moved to %d', [DragOrder, MovedTo]));
   DragList.Free;
-  { the order the places give: rows from the top, each from the left }
   var SortHost := TPanel.Create(Shell);
   SortHost.Parent := Shell;
   var SortPlaces: TArray<Vcl.Base.Controls.TControl> := [];
@@ -3394,9 +3383,10 @@ begin
                     var Part := Dialog.Components[ChildIndex];
                     if Part is TObjectInspector then
                       HasLocalInspector := True
-                    else if (Part is Vcl.Buttons.TButton) and
-                      (Vcl.Buttons.TButton(Part).IconName = 'add') then
-                      Vcl.Buttons.TButton(Part).OnClick(Part);
+                    else if Part is TToolBar then
+                      for var ToolIndex := 0 to TToolBar(Part).Items.Count - 1 do
+                        if TToolBar(Part).Items[ToolIndex].IconName = 'add' then
+                          TToolBar(Part).Items[ToolIndex].InvokeClickHandlers;
                   end;
                   var Column := Shell.Inspector.Component;
                   if Column is TCollectionItem then
@@ -4204,17 +4194,17 @@ begin
     var Window := TInspectorCollectionDialog(DesignWindowOf(Bar));
     if Assigned(Window) and (Window.ClassName = 'TMenuBarEditorDialog') then
     begin
-      var MenuList: TListBox := nil;
+      var MenuList: TListView := nil;
       var MenuHasLocalInspector := False;
       for var Index := 0 to Window.ComponentCount - 1 do
       begin
         var Child := Window.Components[Index];
-        if Child is TListBox then
-          MenuList := TListBox(Child)
+        if Child is TListView then
+          MenuList := TListView(Child)
         else if Child is TObjectInspector then
           MenuHasLocalInspector := True;
       end;
-      var Tools := TToolBar(Window.FindComponent('MenuDesignerTools'));
+      var Tools := TToolBar(Window.FindComponent('CollectionTools'));
       var MoveUp: TToolItem := nil;
       var AddChild: TToolItem := nil;
       var AddSeparator: TToolItem := nil;
@@ -4363,7 +4353,7 @@ begin
         AddSeparator.InvokeClickHandlers;
         DedicatedMenuWorks := BindingKept and (FileItem.Items.Count = 4) and (FileItem.Items[0] = Second) and
           FileItem.Items[3].IsSeparator and (MenuList.Items.Count = 5) and NewDesign.Modified and
-          (Tools.Parent.Align = alTop) and Assigned(OpenTemplate) and Assigned(SaveTemplate);
+          (Tools.Align = alTop) and Assigned(OpenTemplate) and Assigned(SaveTemplate);
         Second.Shortcut := 'Ctrl+R';
         Second.IconName := 'file-save';
         var CopyMenu := TMenuBar.Create(nil);
@@ -11378,8 +11368,8 @@ begin
             var Window := Vcl.WinForms.TWinForm(Shell.Components[ComponentIndex]);
             WindowLists := WindowLists + '[' + Window.Caption + '] ';
             for var ControlIndex := 0 to Window.ControlCount - 1 do
-              if Window.Controls[ControlIndex] is TListBox then
-                WindowLists := WindowLists + IntToStr(TListBox(Window.Controls[ControlIndex]).Items.Count) + ' ';
+              if Window.Controls[ControlIndex] is TListView then
+                WindowLists := WindowLists + IntToStr(TListView(Window.Controls[ControlIndex]).Items.Count) + ' ';
             Window.ModalResult := mrCancel;
           end;
       end);

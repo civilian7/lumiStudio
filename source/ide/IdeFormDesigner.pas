@@ -7,23 +7,19 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, Winapi.Windows, Vcl.Panel, Vcl.Edit, Vcl.Labels, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.Designer,
-  Vcl.PageControl, Vcl.ListBox, Vcl.Bar, Vcl.Style, Vcl.Styles, Vcl.Themes, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
+  Vcl.PageControl, Vcl.ListBox, Vcl.ListView, Vcl.Bar, Vcl.Style, Vcl.Styles, Vcl.Themes, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
   IdeDesignArea, IdeToolPalette, IdeQuickEdit, IdeFileSync, Insight.TermFix;
 {$ENDREGION}
 
 type
-  { a list whose items are moved with the mouse: pressed on one and dragged over the others, the item follows the pointer
-    (MoveItem(From, To) puts the item at From to To; the list is the caller's to fill again) }
+  { a list view whose rows are dragged to another place: AMoved after it, with the row's new place (the rows carry
+    what they stand for in Data) }
   TListReorder = class(TComponent)
   private
-    FPressed: Integer;
+    FMoved: TProc<Integer>;
+    procedure Moved(ASender: TObject; AIndex: Integer);
   public
-    List: TListBox;
-    MoveItem: TProc<Integer, Integer>;
-    constructor Create(AList: TListBox; const AMoveItem: TProc<Integer, Integer>); reintroduce;
-    procedure MouseDown(ASender: TObject; AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
-    procedure MouseMove(ASender: TObject; AShift: TShiftState; AX, AY: Integer);
-    procedure MouseUp(ASender: TObject; AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+    constructor Create(AList: TListView; const AMoved: TProc<Integer>); reintroduce;
   end;
 
   { the controls in the order their places give: rows from the top (controls whose tops are within half a height of the row's
@@ -353,38 +349,17 @@ begin
   end;
 end;
 
-constructor TListReorder.Create(AList: TListBox; const AMoveItem: TProc<Integer, Integer>);
+constructor TListReorder.Create(AList: TListView; const AMoved: TProc<Integer>);
 begin
   inherited Create(AList);
-  List := AList;
-  MoveItem := AMoveItem;
-  FPressed := -1;
-  AList.OnMouseDown := MouseDown;
-  AList.OnMouseMove := MouseMove;
-  AList.OnMouseUp := MouseUp;
+  FMoved := AMoved;
+  AList.AllowDragReorder := True;
+  AList.OnItemMoved := Moved;
 end;
 
-procedure TListReorder.MouseDown(ASender: TObject; AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+procedure TListReorder.Moved(ASender: TObject; AIndex: Integer);
 begin
-  FPressed := if AButton = mbLeft then List.ItemAtY(AY) else -1;
-end;
-
-procedure TListReorder.MouseMove(ASender: TObject; AShift: TShiftState; AX, AY: Integer);
-begin
-  { no check of the button here: the list holds the mouse from the press to the release }
-  if FPressed < 0 then
-    Exit;
-  var Over := List.ItemAtY(AY);
-  if (Over >= 0) and (Over <> FPressed) then
-  begin
-    MoveItem(FPressed, Over);
-    FPressed := Over;
-  end;
-end;
-
-procedure TListReorder.MouseUp(ASender: TObject; AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
-begin
-  FPressed := -1;
+  FMoved(AIndex);
 end;
 
 type
@@ -822,10 +797,15 @@ begin
   var Order := Design.Designer.NonVisualComponents;
   var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdEditCreationOrder)), dsMedium);
   try
-    var List := TListBox.Create(Dialog);
-    List.Parent := Dialog;
-    for var Component in Order do
-      List.Items.Add(Component.Name + ': ' + Component.ClassName);
+    var Tools := NewListTools(Dialog);
+    var List := NewNameList(Dialog, Dialog, SRes(@SColumnName), 260);
+    List.Columns.Add(SRes(@SColumnType), 240);
+    var Fill := procedure
+      begin
+        List.Items.Clear;
+        for var Component in Order do
+          List.Items.Add(Component.Name).SubItems.Add(Component.ClassName);
+      end;
     var Move := procedure(ADelta: Integer)
       begin
         var At := List.SelectedIndex;
@@ -834,19 +814,12 @@ begin
         var Swap := Order[At];
         Order[At] := Order[At + ADelta];
         Order[At + ADelta] := Swap;
-        List.Items.Clear;
-        for var Component in Order do
-          List.Items.Add(Component.Name + ': ' + Component.ClassName);
+        Fill();
         List.SelectedIndex := At + ADelta;
       end;
-    var Up := TButton.Create(Dialog);
-    Up.Parent := Dialog;
-    Up.Caption := #$2191;
-    Up.OnClick := TabOrderMoveHandler(Move, -1);
-    var Down := TButton.Create(Dialog);
-    Down.Parent := Dialog;
-    Down.Caption := #$2193;
-    Down.OnClick := TabOrderMoveHandler(Move, 1);
+    AddListTool(Tools, 'arrow-up', SRes(@STabOrderUp), procedure begin Move(-1); end);
+    AddListTool(Tools, 'arrow-down', SRes(@STabOrderDown), procedure begin Move(1); end);
+    Fill();
     if List.Items.Count > 0 then
       List.SelectedIndex := 0;
     Shell.DialogButtons(Dialog);
@@ -871,14 +844,22 @@ begin
   var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdEditTabOrder)), dsMedium);
   TabOrderWindow := Dialog;
   try
-    var List := TListBox.Create(Dialog);
-    List.Parent := Dialog;
-    { each line starts with its place in the tab order (from 1) }
+    var Tools := NewListTools(Dialog);
+    Tools.Align := alTop;
+    var List := NewNameList(Dialog, Dialog, '#', 48);
+    List.Columns.Add(SRes(@SColumnName), 240);
+    List.Columns.Add(SRes(@SColumnType), 220);
+    { each row starts with its place in the tab order (from 1) and carries its control }
     var Fill := procedure
       begin
         List.Items.Clear;
         for var Place := 0 to High(Order) do
-          List.Items.Add(Format('%d. %s: %s', [Place + 1, Order[Place].Name, Order[Place].ClassName]));
+        begin
+          var Row := List.Items.Add(IntToStr(Place + 1));
+          Row.SubItems.Add(Order[Place].Name);
+          Row.SubItems.Add(Order[Place].ClassName);
+          Row.Data := Order[Place];
+        end;
       end;
     Fill();
     { a control to a new place: the ones between move over by one }
@@ -902,23 +883,25 @@ begin
         MoveTo(List.SelectedIndex, List.SelectedIndex + ADelta);
       end;
     { the tools on top (the footer is the dialog's buttons): up, down, and the order the places give }
-    var Tools := TToolBar.Create(Dialog);
-    Tools.Parent := Dialog;
-    Tools.Align := alTop;
-    Tools.ShowHint := True;
-    Tools.AddButton('arrow-up', procedure begin Move(-1); end).Hint := SRes(@STabOrderUp);
-    Tools.AddButton('arrow-down', procedure begin Move(1); end).Hint := SRes(@STabOrderDown);
+    AddListTool(Tools, 'arrow-up', SRes(@STabOrderUp), procedure begin Move(-1); end);
+    AddListTool(Tools, 'arrow-down', SRes(@STabOrderDown), procedure begin Move(1); end);
     Tools.AddSeparator;
-    Tools.AddButton('sort', procedure
+    AddListTool(Tools, 'sort', SRes(@STabOrderByPosition), procedure
       begin
         SortByPosition(Order);
         Fill();
         if List.Items.Count > 0 then
           List.SelectedIndex := 0;
-      end).Hint := SRes(@STabOrderByPosition);
+      end);
     List.Align := alClient;
     { and with the mouse: a line held and dragged over the others }
-    TListReorder.Create(List, MoveTo);
+    TListReorder.Create(List, procedure(AIndex: Integer)
+      begin
+        for var Place := 0 to High(Order) do
+          Order[Place] := Vcl.Base.Controls.TControl(List.Items[Place].Data);
+        Fill();
+        List.SelectedIndex := AIndex;
+      end);
     if List.Items.Count > 0 then
       List.SelectedIndex := 0;
     Shell.DialogButtons(Dialog);

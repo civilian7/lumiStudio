@@ -531,18 +531,19 @@ type
     at the start (Application.CreateForm in the main program), the main form first of them }
   TFormsPage = class(TComponent)
   public
-    List: TListBox;
+    List: TListView;
     MainForm: TComboBox;
-    UpButton, DownButton: TButton;
+    Tools: TToolBar;
+    UpButton, DownButton: TToolItem;
     Forms: TArray<TProjectForm>;
     Created: TArray<Boolean>;
     procedure Show(ASelect: Integer);
     procedure FillMain;
     procedure CheckClick(ASender: TObject; AIndex: Integer);
-    procedure MoveUp(Sender: TObject);
-    procedure MoveDown(Sender: TObject);
+    procedure MoveUp;
+    procedure MoveDown;
     { the buttons that would do something to the row selected }
-    procedure Selected(ASender: TObject; AIndex: Integer);
+    procedure Selected(ASender: TObject);
     { the forms to create, the main one first }
     function Chosen: TArray<TProjectForm>;
   end;
@@ -563,13 +564,15 @@ begin
   if (ASelect >= 0) and (ASelect < List.Items.Count) then
     List.SelectedIndex := ASelect;
   { set by code it raises no event }
-  Selected(List, List.SelectedIndex);
+  Selected(List);
 end;
 
-procedure TFormsPage.Selected(ASender: TObject; AIndex: Integer);
+procedure TFormsPage.Selected(ASender: TObject);
 begin
-  UpButton.Enabled := AIndex > 0;
-  DownButton.Enabled := (AIndex >= 0) and (AIndex < High(Forms));
+  var At := List.SelectedIndex;
+  UpButton.Enabled := At > 0;
+  DownButton.Enabled := (At >= 0) and (At < High(Forms));
+  Tools.Invalidate;
 end;
 
 procedure TFormsPage.FillMain;
@@ -592,7 +595,7 @@ begin
   FillMain;
 end;
 
-procedure TFormsPage.MoveUp(Sender: TObject);
+procedure TFormsPage.MoveUp;
 begin
   var At := List.SelectedIndex;
   if At < 1 then
@@ -606,7 +609,7 @@ begin
   Show(At - 1);
 end;
 
-procedure TFormsPage.MoveDown(Sender: TObject);
+procedure TFormsPage.MoveDown;
 begin
   var At := List.SelectedIndex;
   if (At < 0) or (At >= High(Forms)) then
@@ -1905,18 +1908,12 @@ begin
     NotifyBox.Caption := SRes(@SOptionsNotifyExceptions);
     NotifyBox.Checked := Shell.Options.NotifyExceptions;
     NewOptionsSection(DebuggerPage, SRes(@SOptionsIgnoredExceptions));
-    var IgnoredList := TListBox.Create(Dialog);
-    IgnoredList.Parent := DebuggerPage;
+    var IgnoredTools := NewListTools(DebuggerPage);
+    var IgnoredList := NewNameList(Dialog, DebuggerPage, SRes(@SOptionsExceptionType), 480);
     IgnoredList.Height := 150;
     for var Ignored in Shell.Options.IgnoredExceptions.Split([';'], TStringSplitOptions.ExcludeEmpty) do
       IgnoredList.Items.Add(Ignored);
-    var AddIgnoredButton := TButton.Create(Dialog);
-    AddIgnoredButton.Parent := DebuggerPage;
-    AddIgnoredButton.Caption := SRes(@SOptionsAddException);
-    var RemoveIgnoredButton := TButton.Create(Dialog);
-    RemoveIgnoredButton.Parent := DebuggerPage;
-    RemoveIgnoredButton.Caption := SRes(@SOptionsRemoveException);
-    AddIgnoredButton.OnClick := ToolButtonHandler(procedure
+    AddListTool(IgnoredTools, 'add', SRes(@SOptionsAddException), procedure
       begin
         var Name := '';
         if not InputQuery(DialogCaption(SRes(@SOptionsAddException)).Replace('...', ''), SRes(@SOptionsExceptionType), Name) then
@@ -1932,7 +1929,7 @@ begin
           Found := IgnoredList.Items.Add(Name).Index;
         IgnoredList.SelectedIndex := Found;
       end);
-    RemoveIgnoredButton.OnClick := ToolButtonHandler(procedure
+    AddListTool(IgnoredTools, 'trash', SRes(@SOptionsRemoveException), procedure
       begin
         IgnoredList.DeleteAndSelectNext;
       end);
@@ -1977,18 +1974,10 @@ begin
       Row.SubItems.Add(Pair.Value);
     end;
     var OverridesSection := NewOptionsSection(EnvArea, SRes(@SOptionsUserOverrides));
-    var AddOverride := TButton.Create(Dialog);
-    AddOverride.Parent := EnvArea;
-    AddOverride.Caption := SRes(@SEnvAddOverride);
-    var NewOverride := TButton.Create(Dialog);
-    NewOverride.Parent := EnvArea;
-    NewOverride.Caption := SRes(@SEnvNew);
-    var EditOverride := TButton.Create(Dialog);
-    EditOverride.Parent := EnvArea;
-    EditOverride.Caption := SRes(@SEnvEdit);
-    var DeleteOverride := TButton.Create(Dialog);
-    DeleteOverride.Parent := EnvArea;
-    DeleteOverride.Caption := SRes(@SEnvDelete);
+    var OverrideTools := NewListTools(EnvArea);
+    var AddOverride: TToolItem := nil;
+    var EditOverride: TToolItem := nil;
+    var DeleteOverride: TToolItem := nil;
     var OverridesList := TListView.Create(Dialog);
     OverridesList.Parent := EnvArea;
     OverridesList.ViewStyle := lvsReport;
@@ -2005,6 +1994,7 @@ begin
         AddOverride.Enabled := SystemList.SelectedIndex >= 0;
         EditOverride.Enabled := OverridesList.SelectedIndex >= 0;
         DeleteOverride.Enabled := OverridesList.SelectedIndex >= 0;
+        OverrideTools.Invalidate;
       end;
     { a variable's name and value asked (Delphi's New User Variable): false when cancelled }
     var AskVariable := function(const ACaption: string; var AName, AValue: string): Boolean
@@ -2059,7 +2049,7 @@ begin
         OverridesList.SelectedIndex := At;
         EnvButtons();
       end;
-    AddOverride.OnClick := ToolButtonHandler(procedure
+    AddOverride := AddListTool(OverrideTools, 'copy', SRes(@SEnvAddOverride), procedure
       begin
         var At := SystemList.SelectedIndex;
         if At < 0 then
@@ -2069,7 +2059,7 @@ begin
         if AskVariable(SRes(@SEnvEditTitle), Name, Value) then
           PutOverride(Name, Value);
       end);
-    NewOverride.OnClick := ToolButtonHandler(procedure
+    AddListTool(OverrideTools, 'add', SRes(@SEnvNew), procedure
       begin
         var Name := '';
         var Value := '';
@@ -2089,9 +2079,9 @@ begin
           PutOverride(Name, Value);
         end;
       end;
-    EditOverride.OnClick := ToolButtonHandler(EditChosen);
+    EditOverride := AddListTool(OverrideTools, 'pen', SRes(@SEnvEdit), EditChosen);
     OverridesList.OnDblClick := ToolButtonHandler(EditChosen);
-    DeleteOverride.OnClick := ToolButtonHandler(procedure
+    DeleteOverride := AddListTool(OverrideTools, 'trash', SRes(@SEnvDelete), procedure
       begin
         OverridesList.DeleteAndSelectNext;
         EnvButtons();
@@ -2104,18 +2094,15 @@ begin
       begin
         var Width := EnvArea.ClientWidth - 32;
         var Height := EnvArea.ClientHeight;
-        var ListHeight := Max((Height - 4 - 34 - 16 - 34 - 36 - 36 - 12) div 2, 80);
+        var ListHeight := Max((Height - 4 - 34 - 16 - 34 - 34 - 12) div 2, 80);
         { Delphi's: the system's section, the overrides' section indented under it }
         PlaceOptionsSection(SystemSection, 16, 4, Width);
         SystemList.SetBounds(16, 38, Width, ListHeight);
         var Y := 38 + ListHeight + 16;
         var Indent := 48;
         PlaceOptionsSection(OverridesSection, Indent, Y, 16 + Width - Indent);
-        AddOverride.SetBounds(Indent, Y + 34, 200, 28);
-        NewOverride.SetBounds(Indent, Y + 70, 110, 28);
-        EditOverride.SetBounds(Indent + 118, Y + 70, 110, 28);
-        DeleteOverride.SetBounds(Indent + 236, Y + 70, 110, 28);
-        OverridesList.SetBounds(Indent, Y + 106, 16 + Width - Indent, Max(Height - (Y + 106) - 12, 60));
+        OverrideTools.SetBounds(Indent, Y + 34, 16 + Width - Indent, 30);
+        OverridesList.SetBounds(Indent, Y + 68, 16 + Width - Indent, Max(Height - (Y + 68) - 12, 60));
       end;
     EnvArea.OnResize := ToolButtonHandler(EnvLayout);
     { Code Insight: completion (on, its delay), the parameter hint }
@@ -2373,6 +2360,7 @@ begin
     RecentFilesBox.Value := Shell.Options.RecentFileCount;
     RecentFilesLabel.FocusControl := RecentFilesBox;
     NewOptionsSection(Holder.Pages[27], SRes(@SOptionsSectionReopenItems));
+    var ReopenTools := NewListTools(Holder.Pages[27]);
     var ReopenList := TListView.Create(Dialog);
     ReopenList.Parent := Holder.Pages[27];
     ReopenList.ViewStyle := lvsReport;
@@ -2394,10 +2382,12 @@ begin
     ReadList(Shell.RecentFile, 0);
     ReadList(Shell.RecentFilesFile, 1);
     var ReopenChanged := False;
-    var DeleteMissingButton := TButton.Create(Dialog);
-    DeleteMissingButton.Parent := Holder.Pages[27];
-    DeleteMissingButton.Caption := SRes(@SOptionsReopenDeleteMissing);
-    DeleteMissingButton.OnClick := ToolButtonHandler(procedure
+    AddListTool(ReopenTools, 'trash', SRes(@SEnvDelete), procedure
+      begin
+        if ReopenList.DeleteAndSelectNext > 0 then
+          ReopenChanged := True;
+      end);
+    AddListTool(ReopenTools, 'eraser', SRes(@SOptionsReopenDeleteMissing), procedure
       begin
         for var I := ReopenList.Items.Count - 1 downto 0 do
           if not DirectoryExists(ReopenList.Items[I].Caption) and not FileExists(ReopenList.Items[I].Caption) then
@@ -2406,18 +2396,7 @@ begin
             ReopenChanged := True;
           end;
       end);
-    var DeleteReopenButton := TButton.Create(Dialog);
-    DeleteReopenButton.Parent := Holder.Pages[27];
-    DeleteReopenButton.Caption := SRes(@SEnvDelete);
-    DeleteReopenButton.OnClick := ToolButtonHandler(procedure
-      begin
-        if ReopenList.DeleteAndSelectNext > 0 then
-          ReopenChanged := True;
-      end);
-    var ClearReopenButton := TButton.Create(Dialog);
-    ClearReopenButton.Parent := Holder.Pages[27];
-    ClearReopenButton.Caption := SRes(@SOptionsReopenClear);
-    ClearReopenButton.OnClick := ToolButtonHandler(procedure
+    AddListTool(ReopenTools, 'close', SRes(@SOptionsReopenClear), procedure
       begin
         ReopenList.ClearItems;
         ReopenChanged := True;
@@ -3337,23 +3316,14 @@ begin
     FormsLabel.Caption := SRes(@SProjectAutoCreateForms);
     FormsLabel.SetBounds(16, RowTop(1) + 4, Wide, 20);
     var ListTop := RowTop(1) + 28;
-    FormsPage.List := TListBox.Create(Dialog);
-    FormsPage.List.Parent := Holder.Pages[9];
+    FormsPage.Tools := NewListTools(Holder.Pages[9]);
+    FormsPage.Tools.SetBounds(16, ListTop, Wide, 30);
+    FormsPage.UpButton := AddListTool(FormsPage.Tools, 'arrow-up', SRes(@SMacroLibraryMoveUp), FormsPage.MoveUp);
+    FormsPage.DownButton := AddListTool(FormsPage.Tools, 'arrow-down', SRes(@SMacroLibraryMoveDown), FormsPage.MoveDown);
+    FormsPage.List := NewNameList(Dialog, Holder.Pages[9], SRes(@SColumnName), 480);
     FormsPage.List.ShowCheckBoxes := True;
-    FormsPage.List.SetBounds(16, ListTop, Wide - ButtonWidth - 8, PageHeight - 12 - ListTop);
+    FormsPage.List.SetBounds(16, ListTop + 34, Wide, PageHeight - 12 - ListTop - 34);
     FormsLabel.FocusControl := FormsPage.List;
-    var UpButton := TButton.Create(Dialog);
-    UpButton.Parent := Holder.Pages[9];
-    UpButton.Caption := SRes(@SMacroLibraryMoveUp);
-    UpButton.SetBounds(FieldLeft + FieldWidth - ButtonWidth, ListTop, ButtonWidth, RowHeight);
-    UpButton.OnClick := FormsPage.MoveUp;
-    var DownButton := TButton.Create(Dialog);
-    DownButton.Parent := Holder.Pages[9];
-    DownButton.Caption := SRes(@SMacroLibraryMoveDown);
-    DownButton.SetBounds(FieldLeft + FieldWidth - ButtonWidth, ListTop + RowHeight + 8, ButtonWidth, RowHeight);
-    DownButton.OnClick := FormsPage.MoveDown;
-    FormsPage.UpButton := UpButton;
-    FormsPage.DownButton := DownButton;
     FormsPage.List.OnSelect := FormsPage.Selected;
     if (MainProgram <> '') and FileExists(MainProgram) then
     begin
@@ -3381,7 +3351,7 @@ begin
     end;
     FormsPage.Show(-1);
     FormsPage.FillMain;
-    FormsPage.List.OnCheckClick := FormsPage.CheckClick;
+    FormsPage.List.OnItemChecked := FormsPage.CheckClick;
 
     State.PreBuild := PreBuildBox;
     State.PostBuild := PostBuildBox;
@@ -3445,10 +3415,10 @@ begin
         var Manager := Shell.ModalDialog(PlainCaption(SRes(@SConfigManager)), dsMedium);
         try
           var Bar := Shell.DialogBar(Manager);
-          var ButtonLeft := Manager.ClientWidth - 16 - ButtonWidth;
-          var List := TListBox.Create(Manager);
-          List.Parent := Manager;
-          List.SetBounds(16, 16, ButtonLeft - 32, Manager.ClientHeight - Bar.Height - 32);
+          var Tools := NewListTools(Manager);
+          Tools.SetBounds(16, 12, Manager.ClientWidth - 32, 30);
+          var List := NewNameList(Manager, Manager, SRes(@SConfigName), Manager.ClientWidth - 60);
+          List.SetBounds(16, 46, Manager.ClientWidth - 32, Manager.ClientHeight - Bar.Height - 58);
           { the configurations (not the project's own), the active one marked; AIndex chosen (State.Names') }
           var RefillList := procedure(AIndex: Integer)
             begin
@@ -3463,17 +3433,7 @@ begin
             begin
               Result := List.SelectedIndex + 1;
             end;
-          var Row := 0;
-          var Command := procedure(const ACaption: string; const AAction: TProc)
-            begin
-              var Button := TButton.Create(Manager);
-              Button.Parent := Manager;
-              Button.Caption := ACaption;
-              Button.SetBounds(ButtonLeft, 16 + Row * (RowHeight + 8), ButtonWidth, RowHeight);
-              Button.OnClick := ToolButtonHandler(AAction);
-              Row := Row + 1;
-            end;
-          Command(SRes(@SConfigNew), procedure
+          AddListTool(Tools, 'add', SRes(@SConfigNew), procedure
             begin
               var Name := AskName(SRes(@SConfigNew), '');
               if Name = '' then
@@ -3493,7 +3453,7 @@ begin
               State.MarkOwn;
               RefillList(State.Shown);
             end);
-          Command(SRes(@SFilesRename), procedure
+          AddListTool(Tools, 'pen', SRes(@SFilesRename), procedure
             begin
               var Chosen := Picked();
               if Chosen < 1 then
@@ -3509,7 +3469,7 @@ begin
                 ActiveNow := Name;
               RefillList(Chosen);
             end);
-          Command(SRes(@SToolRemove), procedure
+          AddListTool(Tools, 'trash', SRes(@SToolRemove), procedure
             begin
               var Gone := Picked();
               if Gone < 1 then
@@ -3536,7 +3496,7 @@ begin
                 State.Shown := State.Shown - 1;
               RefillList(Gone);
             end);
-          Command(SRes(@SConfigMakeActive), procedure
+          AddListTool(Tools, 'check', SRes(@SConfigMakeActive), procedure
             begin
               var Chosen := Picked();
               if Chosen < 1 then

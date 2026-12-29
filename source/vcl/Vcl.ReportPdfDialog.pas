@@ -13,8 +13,9 @@ uses
   Vcl.Forms,
   Vcl.Edit,
   Vcl.CheckControls,
+  Vcl.Bar,
   Vcl.Buttons,
-  Vcl.ListBox,
+  Vcl.ListView,
   Reporting.Pdf;
 {$ENDREGION}
 
@@ -23,14 +24,15 @@ type
   private
     FPassword, FRepeated: TEdit;
     FAllowPrint, FAllowCopy, FAllowModify, FArchive: TCheckBox;
-    FFiles: TListBox;
-    FAdd, FRemove: TButton;
+    FFiles: TListView;
+    FRemove: TToolItem;
+    FTools: TToolBar;
     { with their folders, as in the list }
     FFileNames: TList<string>;
     function NewCheck(const AName, ACaption: string; ALeft, ATop, AWidth: Integer; AChecked: Boolean): TCheckBox;
     function NewPassword(const AName, ACaption: string; ATop: Integer): TEdit;
     procedure ShowState(ASender: TObject);
-    procedure FileChosen(ASender: TObject; AIndex: Integer);
+    procedure FileChosen(ASender: TObject);
     procedure AddClicked(ASender: TObject);
     procedure RemoveClicked(ASender: TObject);
     procedure CloseAsked(ASender: TObject; var ACanClose: Boolean);
@@ -87,7 +89,6 @@ const
   RowHeight = 28;
   RowGap = 8;
   FilesHeight = 112;
-  ButtonWidth = 88;
   FooterRoom = 80;
 
 constructor TReportPdfDialog.CreateNew(AOwner: TComponent; ADummy: Integer);
@@ -121,27 +122,24 @@ begin
   Title.AutoSize := False;
   Title.Caption := SRes(@SPdfOptionsFiles);
   Title.SetBounds(ScaleValue(Margin), ScaleValue(RowTop), ScaleValue(LabelWidth), ScaleValue(RowHeight));
-  var ButtonLeft := DialogWidth - Margin - ButtonWidth;
-  FFiles := TListBox.Create(Self);
+  var ListWidth := DialogWidth - Margin - CheckLeft;
+  FTools := TToolBar.Create(Self);
+  FTools.Name := 'FileTools';
+  FTools.Parent := Self;
+  FTools.ShowHint := True;
+  FTools.SetBounds(ScaleValue(CheckLeft), ScaleValue(RowTop), ScaleValue(ListWidth), ScaleValue(30));
+  var Add := FTools.AddButton('add', procedure begin AddClicked(nil); end);
+  Add.Hint := SRes(@SPdfOptionsAdd).TrimRight(['.']);
+  FRemove := FTools.AddButton('trash', procedure begin RemoveClicked(nil); end);
+  FRemove.Hint := SRes(@SPdfOptionsRemove);
+  FFiles := TListView.Create(Self);
   FFiles.Name := 'Files';
   FFiles.Parent := Self;
-  FFiles.SetBounds(ScaleValue(CheckLeft), ScaleValue(RowTop), ScaleValue(ButtonLeft - RowGap - CheckLeft),
-    ScaleValue(FilesHeight));
+  FFiles.ViewStyle := lvsReport;
+  FFiles.HeaderSort := False;
+  FFiles.Columns.Add(SRes(@SPdfOptionsFiles), ListWidth - 24);
+  FFiles.SetBounds(ScaleValue(CheckLeft), ScaleValue(RowTop + 34), ScaleValue(ListWidth), ScaleValue(FilesHeight - 34));
   FFiles.OnSelect := FileChosen;
-  FAdd := TButton.Create(Self);
-  FAdd.Name := 'AddFile';
-  FAdd.Caption := SRes(@SPdfOptionsAdd);
-  FAdd.Parent := Self;
-  FAdd.SetBounds(ScaleValue(ButtonLeft), ScaleValue(RowTop), ScaleValue(ButtonWidth), ScaleValue(RowHeight));
-  FAdd.OnClick := AddClicked;
-  FRemove := TButton.Create(Self);
-  FRemove.Name := 'RemoveFile';
-  FRemove.Caption := SRes(@SPdfOptionsRemove);
-  FRemove.Parent := Self;
-  FRemove.SetBounds(ScaleValue(ButtonLeft), ScaleValue(RowTop + RowHeight + RowGap), ScaleValue(ButtonWidth),
-    ScaleValue(RowHeight));
-  FRemove.OnClick := RemoveClicked;
-
   TDialogFooter.Create(Self, [dbOK, dbCancel]).BtnOK.Default := True;
   OnCloseQuery := CloseAsked;
   ShowState(nil);
@@ -186,9 +184,10 @@ begin
   for var Editor in TArray<TControl>.Create(FPassword, FRepeated, FAllowPrint, FAllowCopy, FAllowModify) do
     Editor.Enabled := not FArchive.Checked;
   FRemove.Enabled := FFiles.SelectedIndex >= 0;
+  FTools.Invalidate;
 end;
 
-procedure TReportPdfDialog.FileChosen(ASender: TObject; AIndex: Integer);
+procedure TReportPdfDialog.FileChosen(ASender: TObject);
 begin
   ShowState(ASender);
 end;
@@ -198,7 +197,7 @@ begin
   if FFileNames.Contains(AFileName) then
     Exit;
   FFileNames.Add(AFileName);
-  FFiles.Add(TPath.GetFileName(AFileName));
+  FFiles.Items.Add(TPath.GetFileName(AFileName));
 end;
 
 procedure TReportPdfDialog.AddClicked(ASender: TObject);
@@ -221,9 +220,9 @@ begin
   if Chosen < 0 then
     Exit;
   FFileNames.Delete(Chosen);
-  FFiles.Clear;
+  FFiles.Items.Clear;
   for var FileName in FFileNames do
-    FFiles.Add(TPath.GetFileName(FileName));
+    FFiles.Items.Add(TPath.GetFileName(FileName));
   FFiles.SelectedIndex := if Chosen < FFileNames.Count then Chosen else FFileNames.Count - 1;
   ShowState(nil);
 end;

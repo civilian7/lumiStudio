@@ -9,7 +9,7 @@ interface
 uses
   System.SysUtils, System.Classes, System.UITypes, System.RegularExpressions, Winapi.Windows, Winapi.Messages,
   Win32.Storage.FileSystem, Win32.UI.WindowsAndMessaging, Win32.Graphics.Gdi, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Graphics,
-  Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.Designer, Vcl.Timers, System.Json, Vcl.TreeView, Vcl.Memo, Vcl.ListBox, Vcl.Direct2D, Vcl.ListView,
+  Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.Designer, Vcl.Timers, System.Json, Vcl.TreeView, Vcl.Memo, Vcl.ImgList, Vcl.ListBox, Vcl.Direct2D, Vcl.ListView,
   Vcl.PageControl, Vcl.Dock.Panel, Vcl.Dock.Host, Vcl.Dock.Splitter, Vcl.Splitter, Vcl.Panel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.Labels, Insight.Outline, Vcl.Tabs,
   Vcl.Inspector, Vcl.Inspector.Editors, Vcl.Inspector.Types, Vcl.Bar, Vcl.Terminal, Vcl.TextEditor.CodeEditor,
   Vcl.TextEditor.SharedEditors, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.StatusBar, Vcl.ImageBox,
@@ -1367,6 +1367,12 @@ function ConstParameterList(const AHeader: string): string;
 function IsTypeOrDescendant(const AContext: TCodeContext; const ATypeName, AOwner: string): Boolean;
 function ChainBefore(const ALine: string; AStop: Integer): string;
 function ToolButtonHandler(const AAction: TProc): TNotifyEvent;
+{ a dialog's list editing buttons: a tool bar over the list (ArrangeRows gives it a row), each button a picture with
+  its words as the hint }
+function NewListTools(AParent: TControl): TToolBar;
+function AddListTool(ATools: TToolBar; const AIcon, ACaption: string; const AAction: TProc): TToolItem;
+{ a list view of one column, as a list box looks; its rows stay as added }
+function NewNameList(AOwner: TComponent; AParent: TWinControl; const AColumn: string; AWidth: Integer): TListView;
 { a list's OnSelect: AShow with the item chosen }
 function ToolListChangeHandler(AList: TListBox; const AShow: TProc<Integer>): TListBoxItemEvent;
 { a box with its browse button inside it, at its right end (the folder icon; Delphi's '...' beside the box): AAction on
@@ -1465,7 +1471,7 @@ uses
   System.IOUtils, System.Math, System.TypInfo, System.Masks, System.Generics.Collections, Win32.System.Threading, Win32.System.Memory,
   Win32.UI.Shell, Win32.System.Ole, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, Vcl.FormFile, Vcl.CommandServer, Vcl.Events,
   Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
-  Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format, LumiFormat,
+  Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
   IdeDesignArea, IdeFiles, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix;
@@ -2702,6 +2708,29 @@ begin
   var Holder := TToolButtonHolder.Create(Application);
   Holder.Action := AAction;
   Result := Holder.Click;
+end;
+
+function NewListTools(AParent: TControl): TToolBar;
+begin
+  Result := TToolBar.Create(AParent);
+  Result.Parent := AParent;
+  Result.Height := 30;
+  Result.ShowHint := True;
+end;
+
+function AddListTool(ATools: TToolBar; const AIcon, ACaption: string; const AAction: TProc): TToolItem;
+begin
+  Result := ATools.AddButton(AIcon, AAction);
+  Result.Hint := PlainCaption(ACaption).TrimRight(['.']);
+end;
+
+function NewNameList(AOwner: TComponent; AParent: TWinControl; const AColumn: string; AWidth: Integer): TListView;
+begin
+  Result := TListView.Create(AOwner);
+  Result.Parent := AParent;
+  Result.ViewStyle := lvsReport;
+  Result.HeaderSort := False;
+  Result.Columns.Add(AColumn, AWidth);
 end;
 
 function NewBrowseEdit(AOwner: TComponent; AParent: TWinControl; const AText: string; const AAction: TProc): TButtonEdit;
@@ -8578,13 +8607,20 @@ begin
   begin
     var Item := Items[Index];
     if not (Item is TCustomLabel) and not (Item is TCustomCheckBox) and not (Item is TButton) and not (Item is TRadioGroup) and
-      not IsField(Item) and not (Item is TDivider) and not (Item is TOptionColumns) then
+      not IsField(Item) and not (Item is TDivider) and not (Item is TOptionColumns) and not (Item is TToolBar) then
     begin
       Grown := Item;
       GrownAt := Index;
     end;
     { a section's title (Delphi's options pages: the title, a line after it to the right): the divider writes its
       caption 8 pixels in, so it starts 8 before the rows }
+    if Item is TToolBar then
+    begin
+      Item.SetBounds(ALeft, Top, AWide, 30);
+      Inc(Top, 34);
+      Inc(Index);
+      Continue;
+    end;
     if Item is TDivider then
     begin
       if Top > ATop then
@@ -13806,8 +13842,8 @@ begin
     var Heading := TLabel.Create(Dialog);
     Heading.Parent := Dialog;
     Heading.Caption := SRes(@SPackagesDesign);
-    var List := TListBox.Create(Dialog);
-    List.Parent := Dialog;
+    var Tools := NewListTools(Dialog);
+    var List := NewNameList(Dialog, Dialog, SRes(@SColumnName), 640);
     List.ShowCheckBoxes := True;
     Heading.FocusControl := List;
     var PathLabel := TLabel.Create(Dialog);
@@ -13826,7 +13862,7 @@ begin
           Result := ChangeFileExt(ExtractFileName(AFile), '');
       end;
     { the platform's are turned off (their check box), not removed }
-    var Remove: TButton := nil;
+    var Remove: TToolItem := nil;
     var Chosen := function: Integer
       begin
         Result := List.SelectedIndex;
@@ -13842,7 +13878,10 @@ begin
         if (At >= 0) and (WaitingReason(Rows[At].FileName) <> '') then
           PathLabel.Caption := WaitingReason(Rows[At].FileName);
         if Assigned(Remove) then
+        begin
           Remove.Enabled := (At >= 0) and not Rows[At].Platform_;
+          Tools.Invalidate;
+        end;
       end;
     { a row where its title sorts it }
     var AddRow: TProc<string, Boolean, Boolean> := procedure(AFile: string; AChecked, APlatform: Boolean)
@@ -13855,10 +13894,9 @@ begin
         Row.FileName := AFile;
         Row.Platform_ := APlatform;
         Insert(Row, Rows, At);
-        var Item := Vcl.ListBox.TListItem(List.Items.Insert(At));
+        var Item := Vcl.ListView.TListItem(List.Items.Insert(At));
         Item.Caption := Title;
         Item.Checked := AChecked;
-        Item.OnSelect := ToolButtonHandler(ShowChosen);
       end;
     for var FileName in Platform_ do
       AddRow(FileName, LoadedNow(FileName), True);
@@ -13869,10 +13907,7 @@ begin
     for var Off in Options.DisabledPackages.Split([';']) do
       if (Off <> '') and not PackageListed(PlatformList, Off) then
         AddRow(Off, False, False);
-    var Add := TButton.Create(Dialog);
-    Add.Parent := Dialog;
-    Add.Caption := SRes(@SPackagesAdd);
-    Add.OnClick := ToolButtonHandler(procedure
+    AddListTool(Tools, 'add', SRes(@SPackagesAdd), procedure
       begin
         var FileDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
         try
@@ -13888,10 +13923,7 @@ begin
           FileDialog.Free;
         end;
       end);
-    Remove := TButton.Create(Dialog);
-    Remove.Parent := Dialog;
-    Remove.Caption := SRes(@SPackagesRemove);
-    Remove.OnClick := ToolButtonHandler(procedure
+    Remove := AddListTool(Tools, 'trash', SRes(@SPackagesRemove), procedure
       begin
         var At := Chosen();
         if (At < 0) or Rows[At].Platform_ then
@@ -13911,10 +13943,7 @@ begin
           Result := '';
       end;
     var EditSource := '';
-    var EditIt := TButton.Create(Dialog);
-    EditIt.Parent := Dialog;
-    EditIt.Caption := SRes(@SPackagesEdit);
-    EditIt.OnClick := ToolButtonHandler(procedure
+    AddListTool(Tools, 'pen', SRes(@SPackagesEdit), procedure
       begin
         var At := Chosen();
         if At < 0 then
@@ -13926,16 +13955,14 @@ begin
           Dialog.ModalResult := mrOk;
       end);
     { Components: what the package registered (its Register procedures), by palette page }
-    var ComponentsIt := TButton.Create(Dialog);
-    ComponentsIt.Parent := Dialog;
-    ComponentsIt.Caption := SRes(@SPackagesComponents);
-    ComponentsIt.OnClick := ToolButtonHandler(procedure
+    AddListTool(Tools, 'list-bullet', SRes(@SPackagesComponents), procedure
       begin
         var At := Chosen();
         if At < 0 then
           Exit;
         PackageComponentsDialog(Rows[At].FileName, List.Items[At].Caption);
       end);
+    List.OnSelect := ToolButtonHandler(ShowChosen);
     DialogButtons(Dialog);
     ArrangeDialog(Dialog, []);
     if List.Items.Count > 0 then
@@ -17382,7 +17409,7 @@ type
     FEvents: TStringList;
     FEntries: TArray<TMenuItem>;
     FIndents: TArray<Integer>;
-    FAddChild, FAddSeparator, FDeleteTool, FUpTool, FDownTool: TToolItem;
+    FAddChild, FAddSeparator: TToolItem;
     procedure ExchangeTemplate(ASave: Boolean);
     procedure ReadItems(AItems: TMenuItems; ADepth: Integer);
     procedure RefreshItems;
@@ -17394,7 +17421,10 @@ type
     function EventBindings: TArray<TMenuBarEventBinding>;
     procedure RestoreBindings(const ABindings: TArray<TMenuBarEventBinding>);
   protected
-    procedure CreateControls; override;
+    procedure AddMoreTools; override;
+    procedure CreateColumns; override;
+    procedure CreateTools; override;
+    procedure FillRow(AIndex: Integer; ARow: TListItem); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure RebuildList(ASelectIndex: Integer); override;
     procedure UpdateButtons; override;
@@ -17577,36 +17607,31 @@ begin
   SetTitle(Caption);
 end;
 
-procedure TMenuBarEditorDialog.CreateControls;
+procedure TMenuBarEditorDialog.AddMoreTools;
+begin
+  FAddChild := FTools.AddButton('tab-next', procedure begin AddChildClick(nil); end);
+  FAddChild.Hint := SRes(@SMenuBarAddChild);
+  FAddSeparator := FTools.AddButton('line', procedure begin AddSeparatorClick(nil); end);
+  FAddSeparator.Hint := SRes(@SMenuBarAddSeparator);
+end;
+
+procedure TMenuBarEditorDialog.CreateTools;
 begin
   inherited;
-  for var Button in [FBtnAdd, FBtnDelete, FBtnUp, FBtnDown] do
-    Button.Visible := False;
-  FPanelButtons.Parent := ContentPanel;
-  FPanelButtons.Align := alTop;
-  FPanelButtons.Height := MulDiv(30, CurrentPPI, 96);
+  FTools.AddSeparator;
+  FTools.AddButton('folder-open', procedure begin ExchangeTemplate(False); end).Hint := SRes(@SMenuBarTemplateOpen);
+  FTools.AddButton('file-save', procedure begin ExchangeTemplate(True); end).Hint := SRes(@SMenuBarTemplateSave);
+end;
 
-  var Tools := TToolBar.Create(Self);
-  Tools.Name := 'MenuDesignerTools';
-  Tools.Parent := FPanelButtons;
-  Tools.Align := alClient;
-  Tools.ShowHint := True;
-  Tools.AddButton('add', procedure begin DoAdd; end).Hint := FBtnAdd.Hint;
-  FAddChild := Tools.AddButton('tab-next', procedure begin AddChildClick(nil); end);
-  FAddChild.Hint := SRes(@SMenuBarAddChild);
-  FAddSeparator := Tools.AddButton('line', procedure begin AddSeparatorClick(nil); end);
-  FAddSeparator.Hint := SRes(@SMenuBarAddSeparator);
-  FDeleteTool := Tools.AddButton('trash', procedure begin DoDelete; end);
-  FDeleteTool.Hint := FBtnDelete.Hint;
-  Tools.AddSeparator;
-  FUpTool := Tools.AddButton('arrow-up', procedure begin DoMove(-1); end);
-  FUpTool.Hint := FBtnUp.Hint;
-  FDownTool := Tools.AddButton('arrow-down', procedure begin DoMove(1); end);
-  FDownTool.Hint := FBtnDown.Hint;
-  Tools.AddSeparator;
-  Tools.AddButton('folder-open', procedure begin ExchangeTemplate(False); end).Hint := SRes(@SMenuBarTemplateOpen);
-  Tools.AddButton('file-save', procedure begin ExchangeTemplate(True); end).Hint := SRes(@SMenuBarTemplateSave);
-  UpdateButtons;
+procedure TMenuBarEditorDialog.CreateColumns;
+begin
+  { the menu's tree, indented: one column }
+  FList.Columns.Add(SRes(@SInspectorCollectionItem), 200);
+end;
+
+procedure TMenuBarEditorDialog.FillRow(AIndex: Integer; ARow: TListItem);
+begin
+  ARow.Caption := ItemText(AIndex);
 end;
 
 procedure TMenuBarEditorDialog.Notification(AComponent: TComponent; Operation: TOperation);
@@ -17663,18 +17688,13 @@ procedure TMenuBarEditorDialog.UpdateButtons;
 begin
   inherited;
   var Item := SelectedEntry;
-  FBtnUp.Enabled := Assigned(Item) and (Item.Index > 0);
-  FBtnDown.Enabled := Assigned(Item) and (Item.Index < Item.Collection.Count - 1);
+  FToolUp.Enabled := Assigned(Item) and (Item.Index > 0);
+  FToolDown.Enabled := Assigned(Item) and (Item.Index < Item.Collection.Count - 1);
   if Assigned(FAddChild) then
     FAddChild.Enabled := Assigned(Item) and not Item.IsSeparator;
   if Assigned(FAddSeparator) then
     FAddSeparator.Enabled := Assigned(Item) and (Item.Collection <> FMenu.Items);
-  if Assigned(FDownTool) then
-  begin
-    FDeleteTool.Enabled := FBtnDelete.Enabled;
-    FUpTool.Enabled := FBtnUp.Enabled;
-    FDownTool.Enabled := FBtnDown.Enabled;
-  end;
+  FTools.Invalidate;
 end;
 
 function TMenuBarEditorDialog.ItemCount: Integer;
@@ -17854,11 +17874,12 @@ type
   { the action list editor's window: the collection editor's, its items a list's actions }
   TActionListDialog = class(TInspectorCollectionDialog)
   private
-    FList: TCustomActionList;
+    FActions: TCustomActionList;
   protected
     function ItemCount: Integer; override;
     function ItemAt(AIndex: Integer): TPersistent; override;
-    function ItemText(AIndex: Integer): string; override;
+    procedure CreateColumns; override;
+    procedure FillRow(AIndex: Integer; ARow: TListItem); override;
     function AddItem: Integer; override;
     procedure DeleteItem(AIndex: Integer); override;
     procedure MoveItem(AIndex, ANewIndex: Integer); override;
@@ -17868,7 +17889,7 @@ type
 
 constructor TActionListDialog.CreateForList(AList: TCustomActionList);
 begin
-  FList := AList;
+  FActions := AList;
   inherited CreateFor(nil, False);
   { Delphi's: the form and the list }
   var Title := AList.Name;
@@ -17879,43 +17900,58 @@ end;
 
 function TActionListDialog.ItemCount: Integer;
 begin
-  Result := if Assigned(FList) then FList.ActionCount else 0;
+  Result := if Assigned(FActions) then FActions.ActionCount else 0;
 end;
 
 function TActionListDialog.ItemAt(AIndex: Integer): TPersistent;
 begin
-  Result := FList.Actions[AIndex];
+  Result := FActions.Actions[AIndex];
 end;
 
-function TActionListDialog.ItemText(AIndex: Integer): string;
+procedure TActionListDialog.CreateColumns;
 begin
-  var Action := FList.Actions[AIndex];
-  Result := Action.Name;
-  if (Action is TCustomAction) and (TCustomAction(Action).Caption <> '') then
-    Result := Result + ' - ' + StringReplace(TCustomAction(Action).Caption, '&', '', [rfReplaceAll]);
+  FList.Columns.Add(SRes(@SColumnName), 120);
+  FList.Columns.Add(SRes(@SColumnShortCut), 90);
+  FList.Columns.Add(SRes(@SColumnCaption), 150);
+  { the pictures the actions count in }
+  if FActions is Vcl.ActionList.TActionList then
+    if Vcl.ActionList.TActionList(FActions).Images is TImageList then
+      FList.Images := TImageList(Vcl.ActionList.TActionList(FActions).Images);
+end;
+
+procedure TActionListDialog.FillRow(AIndex: Integer; ARow: TListItem);
+begin
+  var Action := FActions.Actions[AIndex];
+  ARow.Caption := Action.Name;
+  if not (Action is TCustomAction) then
+    Exit;
+  var Custom := TCustomAction(Action);
+  ARow.ImageIndex := Custom.ImageIndex;
+  ARow.SubItems.Add(ShortCutToText(Custom.ShortCut));
+  ARow.SubItems.Add(StringReplace(Custom.Caption, '&', '', [rfReplaceAll]));
 end;
 
 function TActionListDialog.AddItem: Integer;
 begin
   { the form owns it (a field of the form class, as Delphi's), the list holds it }
-  var Owner := FList.Owner;
+  var Owner := FActions.Owner;
   var Number := 1;
   while Owner.FindComponent('Action' + IntToStr(Number)) <> nil do
     Inc(Number);
   var Action := Vcl.ActionList.TAction.Create(Owner);
   Action.Name := 'Action' + IntToStr(Number);
-  Action.ActionList := FList;
+  Action.ActionList := FActions;
   Result := Action.Index;
 end;
 
 procedure TActionListDialog.DeleteItem(AIndex: Integer);
 begin
-  FList.Actions[AIndex].Free;
+  FActions.Actions[AIndex].Free;
 end;
 
 procedure TActionListDialog.MoveItem(AIndex, ANewIndex: Integer);
 begin
-  FList.Actions[AIndex].Index := ANewIndex;
+  FActions.Actions[AIndex].Index := ANewIndex;
 end;
 
 function TActionListEditor.GetVerbCount: Integer;

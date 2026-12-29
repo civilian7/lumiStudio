@@ -360,6 +360,7 @@ type
 
     FOnItemDblClick: TListItemEvent;
     FOnItemMoved: TListItemEvent;
+    FOnItemChecked: TListItemEvent;
     FAllowItemEdit: Boolean;
     FEditItem: TListItem;          { 이름을 고치는 중인 항목(nil=없음) }
     FItemEditor: TEdit;            { 처음 고칠 때 만든다 }
@@ -918,6 +919,8 @@ type
     ///   사용자가 끌어서 항목을 옮긴 <b>뒤</b> 발생합니다. 인자는 <b>놓인 자리</b>입니다.
     /// </summary>
     property OnItemMoved: TListItemEvent read FOnItemMoved write FOnItemMoved;
+    /// <summary>사용자가 항목의 체크 상자를 누르거나 Space 로 상태를 바꾸었을 때(코드로 바꾼 것은 알리지 않는다).</summary>
+    property OnItemChecked: TListItemEvent read FOnItemChecked write FOnItemChecked;
     /// <summary>F2 로 항목 이름(첫 칸)을 그 자리에서 고칠 수 있는지(기본 <c>False</c>).</summary>
     /// <remarks>Enter 나 다른 곳을 누르면 넣고 Esc 면 버린다. 코드에서는 <see cref="BeginItemEdit"/>.</remarks>
     property AllowItemEdit: Boolean read FAllowItemEdit write FAllowItemEdit default False;
@@ -2160,6 +2163,20 @@ begin
     Exit;
   end;
 
+  { Space: 고른 항목의 체크를 뒤집는다(상자를 보여 줄 때만) — 형제 TListBox 와 같다. 마우스로만 되면 키보드로 켜고 끌 수 없다. }
+  if FShowCheckBoxes and (AKey = VK_SPACE) and (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) then
+  begin
+    AKey := 0;
+    FItems[FSelectedIndex].Checked := not FItems[FSelectedIndex].Checked;
+    Invalidate;
+    if Assigned(FOnItemChecked) then
+    begin
+      FOnItemChecked(Self, FSelectedIndex);
+    end;
+
+    Exit;
+  end;
+
   { Ctrl+A 전체 선택 — 다중 선택일 때만. }
   if FMultiSelect and (AKey = Ord('A')) and (ssCtrl in AShift) then
   begin
@@ -2375,6 +2392,14 @@ begin
       if FShowCheckBoxes and PtInRect(HeaderCheckRect, Point(AX, AY)) then
       begin
         CheckAll(not AllChecked);
+        if Assigned(FOnItemChecked) then
+        begin
+          for var I := 0 to FItems.Count - 1 do
+          begin
+            FOnItemChecked(Self, I);
+          end;
+        end;
+
         Exit;
       end;
 
@@ -2433,6 +2458,11 @@ begin
   begin
     FItems[LIdx].Checked := not FItems[LIdx].Checked;
     Invalidate;
+    if Assigned(FOnItemChecked) then
+    begin
+      FOnItemChecked(Self, LIdx);
+    end;
+
     Exit;
   end;
 

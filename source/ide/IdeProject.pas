@@ -1350,19 +1350,22 @@ begin
   var Items := ReadResources(Shell.FFolder);
   var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectResources)), dsMedium);
   try
-    var List := TListBox.Create(Dialog);
-    List.Parent := Dialog;
+    var Tools := NewListTools(Dialog);
+    var List := NewNameList(Dialog, Dialog, SRes(@SColumnName), 140);
+    List.Columns.Add(SRes(@SColumnKind), 90);
+    List.Columns.Add(SRes(@SColumnFile), 440);
     var Fill := procedure
       begin
         List.Items.Clear;
         for var Item in Items do
-          List.Items.Add(Format('%s   %s   %s', [Item.Name, Item.Kind, Item.FileName]));
+        begin
+          var Row := List.Items.Add(Item.Name);
+          Row.SubItems.Add(Item.Kind);
+          Row.SubItems.Add(Item.FileName);
+        end;
       end;
     Fill();
-    var Add := TButton.Create(Dialog);
-    Add.Parent := Dialog;
-    Add.Caption := SRes(@SToolAdd);
-    Add.OnClick := ToolButtonHandler(procedure
+    AddListTool(Tools, 'add', SRes(@SToolAdd), procedure
       begin
         var FileDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
         try
@@ -1391,10 +1394,7 @@ begin
           FileDialog.Free;
         end;
       end);
-    var Remove := TButton.Create(Dialog);
-    Remove.Parent := Dialog;
-    Remove.Caption := SRes(@SToolRemove);
-    Remove.OnClick := ToolButtonHandler(procedure
+    AddListTool(Tools, 'trash', SRes(@SToolRemove), procedure
       begin
         var At := List.SelectedIndex;
         if (At >= 0) and (At <= High(Items)) then

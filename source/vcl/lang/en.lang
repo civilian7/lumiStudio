@@ -2050,6 +2050,7 @@ Data.Excel.Import.Xlsx.SXlsxTooManyCells=The xlsx sheet is too large — %d rows
 Vcl.Inspector.Dialogs.SInspectorCollectionAdd=Add New
 Vcl.Inspector.Dialogs.SInspectorCollectionDelete=Delete Selected
 Vcl.Inspector.Dialogs.SInspectorCollectionDown=Move Down
+Vcl.Inspector.Dialogs.SInspectorCollectionItem=Item
 Vcl.Inspector.Dialogs.SInspectorCollectionTitle=Collection Editor
 Vcl.Inspector.Dialogs.SInspectorCollectionUp=Move Up
 Vcl.Inspector.Dialogs.SInspectorTreeAddChild=Add Child

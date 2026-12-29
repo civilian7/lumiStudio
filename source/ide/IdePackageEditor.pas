@@ -56,7 +56,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Math, Vcl.WinControls, Vcl.Base.Forms, Vcl.Commands, Vcl.Base.Dialogs, System.Json, System.Lang, Vcl.Panel, Vcl.Labels, Vcl.PageControl, Vcl.Buttons, Vcl.ListBox,
+  System.IOUtils, System.Math, Vcl.WinControls, Vcl.Base.Forms, Vcl.Commands, Vcl.Base.Dialogs, System.Json, System.Lang, Vcl.Panel, Vcl.Labels, Vcl.PageControl, Vcl.Buttons, Vcl.Bar, Vcl.ListView, Vcl.ListBox,
   Vcl.TextEditor.CodeEditor, IdeShell, IdeStrings, IdeFiles, IdeMenus, LumiProjectFile;
 {$ENDREGION}
 
@@ -391,19 +391,21 @@ end;
 type
   TPackageSelection = class(TComponent)
   public
-    Lists: TArray<TListBox>;
-    RemoveButton: TButton;
-    procedure Select(ASender: TObject; AIndex: Integer);
+    Lists: TArray<TListView>;
+    Tools: TToolBar;
+    RemoveButton: TToolItem;
+    procedure Select(ASender: TObject);
   end;
 
-procedure TPackageSelection.Select(ASender: TObject; AIndex: Integer);
+procedure TPackageSelection.Select(ASender: TObject);
 begin
-  if AIndex < 0 then
+  if TListView(ASender).SelectedIndex < 0 then
     Exit;
   for var List in Lists do
     if List <> ASender then
       List.SelectedIndex := -1;
   RemoveButton.Enabled := True;
+  Tools.Invalidate;
 end;
 
 procedure TIdePackageEditor.ShowEditor(const AFileName: string);
@@ -417,19 +419,19 @@ begin
 
   var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdComponentPackageEditor)).TrimRight(['.']) + ' - ' + ExtractFileName(FileName), dsLarge);
   try
+    var Tools := NewListTools(Dialog);
     var ContainsLabel := TLabel.Create(Dialog);
     ContainsLabel.Parent := Dialog;
     ContainsLabel.Caption := PackageContains;
-    var ContainsList := TListBox.Create(Dialog);
-    ContainsList.Parent := Dialog;
+    var ContainsList := NewNameList(Dialog, Dialog, SRes(@SColumnName), 420);
 
     var RequiresLabel := TLabel.Create(Dialog);
     RequiresLabel.Parent := Dialog;
     RequiresLabel.Caption := PackageRequires;
-    var RequiresList := TListBox.Create(Dialog);
-    RequiresList.Parent := Dialog;
+    var RequiresList := NewNameList(Dialog, Dialog, SRes(@SColumnName), 420);
 
     var Buttons: TArray<TButton> := nil;
+    var RemoveButton: TToolItem := nil;
     var Fill: TProc := procedure
       begin
         var Text := PackageText(FileName);
@@ -439,8 +441,11 @@ begin
         RequiresList.Items.Clear;
         for var Entry in PackageEntries(Text, PackageRequires) do
           RequiresList.Items.Add(Entry);
-        if Assigned(Buttons) then
-          Buttons[2].Enabled := False;
+        if Assigned(RemoveButton) then
+        begin
+          RemoveButton.Enabled := False;
+          Tools.Invalidate;
+        end;
       end;
 
     { the buttons down the right side (a gap before the project's), all as wide as the widest caption }
@@ -453,7 +458,7 @@ begin
         Buttons := Buttons + [Result];
       end;
 
-    AddButton(@SPackageEditorAddUnit, procedure
+    AddListTool(Tools, 'add', SRes(@SPackageEditorAddUnit), procedure
       begin
         var FileDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
         try
@@ -465,7 +470,7 @@ begin
         end;
         Fill();
       end);
-    AddButton(@SPackageEditorAddRequires, procedure
+    AddListTool(Tools, 'link', SRes(@SPackageEditorAddRequires), procedure
       begin
         var Names := PackagesToRequire(FileName);
         var Chosen := Shell.ChooseFrom(PlainCaption(SRes(@SPackageEditorAddRequires)), Names);
@@ -473,7 +478,7 @@ begin
           AddRequires(FileName, Names[Chosen]);
         Fill();
       end);
-    var RemoveButton := AddButton(@SToolRemove, procedure
+    RemoveButton := AddListTool(Tools, 'trash', SRes(@SToolRemove), procedure
       begin
         var InContains := ContainsList.SelectedIndex >= 0;
         var List := if InContains then ContainsList else RequiresList;
@@ -483,11 +488,13 @@ begin
         Fill();
         { the next one there, to be removed as well }
         List.SelectedIndex := Min(Place, List.Items.Count - 1);
-        Buttons[2].Enabled := List.SelectedIndex >= 0;
+        RemoveButton.Enabled := List.SelectedIndex >= 0;
+        Tools.Invalidate;
       end);
     { one selection over the two lists: what Remove takes out }
     var Selection := TPackageSelection.Create(Dialog);
     Selection.Lists := [ContainsList, RequiresList];
+    Selection.Tools := Tools;
     Selection.RemoveButton := RemoveButton;
     ContainsList.OnSelect := Selection.Select;
     RequiresList.OnSelect := Selection.Select;
@@ -511,14 +518,15 @@ begin
       ButtonWidth := Max(ButtonWidth, Button.PreferredWidth);
     var ButtonLeft := Dialog.ClientWidth - 16 - ButtonWidth;
     for var Index := 0 to High(Buttons) do
-      Buttons[Index].SetBounds(ButtonLeft, 40 + Index * 36 + (if Index >= 3 then 16 else 0), ButtonWidth, 28);
+      Buttons[Index].SetBounds(ButtonLeft, 74 + Index * 36, ButtonWidth, 28);
     { the two lists side by side, their names above them }
     var ListWidth := (ButtonLeft - 16 - 16 - 16) div 2;
-    var ListHeight := Dialog.ClientHeight - 44 - 16 - 40;
-    ContainsLabel.SetBounds(16, 16, ListWidth, 20);
-    ContainsList.SetBounds(16, 40, ListWidth, ListHeight);
-    RequiresLabel.SetBounds(32 + ListWidth, 16, ListWidth, 20);
-    RequiresList.SetBounds(32 + ListWidth, 40, ListWidth, ListHeight);
+    var ListHeight := Dialog.ClientHeight - 44 - 16 - 74;
+    Tools.SetBounds(16, 12, 2 * ListWidth + 16, 30);
+    ContainsLabel.SetBounds(16, 50, ListWidth, 20);
+    ContainsList.SetBounds(16, 74, ListWidth, ListHeight);
+    RequiresLabel.SetBounds(32 + ListWidth, 50, ListWidth, 20);
+    RequiresList.SetBounds(32 + ListWidth, 74, ListWidth, ListHeight);
     Dialog.ShowModal;
   finally
     Dialog.Free;

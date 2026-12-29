@@ -2050,6 +2050,7 @@ Data.Excel.Import.Xlsx.SXlsxTooManyCells=xlsx 시트가 너무 큽니다 — %d�
 Vcl.Inspector.Dialogs.SInspectorCollectionAdd=추가
 Vcl.Inspector.Dialogs.SInspectorCollectionDelete=삭제
 Vcl.Inspector.Dialogs.SInspectorCollectionDown=아래로
+Vcl.Inspector.Dialogs.SInspectorCollectionItem=항목
 Vcl.Inspector.Dialogs.SInspectorCollectionTitle=컬렉션 편집
 Vcl.Inspector.Dialogs.SInspectorCollectionUp=위로
 Vcl.Inspector.Dialogs.SInspectorTreeAddChild=하위 추가

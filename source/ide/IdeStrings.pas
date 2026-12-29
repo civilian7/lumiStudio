@@ -622,6 +622,12 @@ resourcestring
   SMenuBarNewItem = '새 메뉴 항목';
   SVerbMenuDesigner = '메뉴 디자이너...';
   SVerbActionListEditor = '액션 목록 편집기...';
+  SColumnName = '이름';
+  SColumnCaption = '캡션';
+  SColumnShortCut = '단축키';
+  SColumnType = '타입';
+  SColumnKind = '종류';
+  SColumnFile = '파일';
   SAlignBarLefts = '왼쪽 가장자리 맞춤';
   SAlignBarCenters = '가로 가운데 맞춤';
   SAlignBarCenterAcross = '창에서 가로 가운데';
@@ -1374,7 +1380,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1337] of TResStringItem = (
+  IdeStringItems: array[0..1343] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2008,6 +2014,12 @@ const
     (Res: @SMenuBarNewItem; Name: 'SMenuBarNewItem'),
     (Res: @SVerbMenuDesigner; Name: 'SVerbMenuDesigner'),
     (Res: @SVerbActionListEditor; Name: 'SVerbActionListEditor'),
+    (Res: @SColumnName; Name: 'SColumnName'),
+    (Res: @SColumnCaption; Name: 'SColumnCaption'),
+    (Res: @SColumnShortCut; Name: 'SColumnShortCut'),
+    (Res: @SColumnType; Name: 'SColumnType'),
+    (Res: @SColumnKind; Name: 'SColumnKind'),
+    (Res: @SColumnFile; Name: 'SColumnFile'),
     (Res: @SAlignBarLefts; Name: 'SAlignBarLefts'),
     (Res: @SAlignBarCenters; Name: 'SAlignBarCenters'),
     (Res: @SAlignBarCenterAcross; Name: 'SAlignBarCenterAcross'),
