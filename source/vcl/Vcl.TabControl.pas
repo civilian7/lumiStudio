@@ -170,7 +170,6 @@ type
     /// <summary>탭 줄 전체를 탭 줄 좌표로 그린다. 세로 띠면 <see cref="DoPaintD2D"/> 가 변환을 씌워 부른다.</summary>
     procedure PaintTabBar(ACanvas: TD2DCanvas);
     procedure SetTabIndex(AValue: Integer);
-    procedure ChooseTab(AIndex: Integer);
     procedure SetTabPosition(AValue: TTabPosition);
     procedure SetTabStyle(AValue: TTabStyle);
     procedure SetTabs(AValue: TTabItems);
@@ -269,6 +268,11 @@ type
     function  TabRect(AIndex: Integer): TRect; virtual;
     /// <summary>그 점의 탭. 없으면 -1(TCM_HITTEST).</summary>
     function  TabAtPos(AX, AY: Integer): Integer; virtual;
+    /// <summary>사용자가 누른 것처럼 탭을 고른다 — <c>OnChanging</c> 이 막을 수 있고 <c>OnChange</c> 가 불린다.</summary>
+    procedure ChooseTab(AIndex: Integer);
+    /// <summary>활성 탭의 다음(이전) 탭의 인덱스. 끈 탭은 건너뛴다. 없으면 -1.</summary>
+    /// <param name="AWraps">끝에서 반대편 끝으로 이어 간다.</param>
+    function  NextTabIndex(AGoForward: Boolean; AWraps: Boolean = False): Integer;
 
   protected
 
@@ -817,6 +821,16 @@ function TCustomTabControl.IsSelectable(AIndex: Integer): Boolean;
 begin
   Result := (AIndex >= 0) and (AIndex < FTabs.Count)
     and FTabs[AIndex].Visible and FTabs[AIndex].Enabled;
+end;
+
+function TCustomTabControl.NextTabIndex(AGoForward, AWraps: Boolean): Integer;
+begin
+  var LStep := if AGoForward then 1 else -1;
+  Result := NextSelectable(FTabIndex, LStep);
+  if (Result = FTabIndex) and AWraps then
+    Result := NextSelectable(if AGoForward then -1 else FTabs.Count, LStep);
+  if (Result = FTabIndex) or (Result < 0) or (Result >= FTabs.Count) then
+    Result := -1;
 end;
 
 function TCustomTabControl.NextSelectable(AFrom, ADelta: Integer): Integer;

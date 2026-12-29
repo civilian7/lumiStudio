@@ -687,7 +687,7 @@ type
   ///   NULL 이 든 비교는 맞지 않는 것으로 본다. 타입이 맞지 않는 식은 예외가 난다.</para>
   ///   <para>팔레트에 올라가는 것은 파생 <c>TMemoryDataSet</c> 입니다.</para>
   /// </remarks>
-  TCustomMemoryDataSet = class(TCalcRowsDataSet, IRowBatch, IPendingUpdates)
+  TCustomMemoryDataSet = class(TCalcRowsDataSet, IRowBatch, IPendingUpdates, IRecordUpdates)
   strict private
     FFieldLabels: TStrings;                    // 필드 이름=한글 이름 — 열 때 DisplayLabel 로 옮긴다
     FSchema: TArray<TMemoryFieldDef>;
@@ -1848,6 +1848,12 @@ type
     procedure SaveUpdates; virtual;
     /// <summary>CancelUpdates 와 같다(<c>IPendingUpdates</c>).</summary>
     procedure DropUpdates;
+    /// <summary>현재 행이 편집 중이거나 저장된 값과 다른가(<c>IRecordUpdates</c>).</summary>
+    function CanRevertRecord: Boolean;
+    /// <summary>편집 중이거나 되돌릴 변경이 있는가(<c>IRecordUpdates</c>).</summary>
+    function CanUndoChange: Boolean;
+    /// <summary>편집 중이면 치던 것만 버리고, 아니면 마지막 변경을 되돌린다(<c>IRecordUpdates</c>).</summary>
+    procedure UndoChange;
     /// <summary>현재 레코드 하나만 편집 전 값으로 되돌립니다.</summary>
     procedure RevertCurrentRecord;
     /// <summary>현재 행을 원래대로 — 델파이의 이름. RevertCurrentRecord 와 같다.</summary>
@@ -10257,6 +10263,25 @@ end;
 procedure TCustomMemoryDataSet.DropUpdates;
 begin
   CancelUpdates;
+end;
+
+function TCustomMemoryDataSet.CanRevertRecord: Boolean;
+begin
+  Result := Active and ((State in dsEditModes) or (not IsEmpty and (UpdateStatus <> usUnmodified)));
+end;
+
+function TCustomMemoryDataSet.CanUndoChange: Boolean;
+begin
+  Result := Active and ((State in dsEditModes) or (FJournal.Count > 0));
+end;
+
+procedure TCustomMemoryDataSet.UndoChange;
+begin
+  { UndoLastChange would take back the change before the typing too }
+  if State in dsEditModes then
+    Cancel
+  else
+    UndoLastChange;
 end;
 
 function TCustomMemoryDataSet.UpdatesPending: Boolean;

@@ -1,0 +1,17 @@
+program StdActionsTest;
+
+{ The standard actions that Delphi has and the ones of the grids: which are there for a target, and what they do to it. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ProgramActionTests,
+  GridActionTests,
+  ControlToolBarTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

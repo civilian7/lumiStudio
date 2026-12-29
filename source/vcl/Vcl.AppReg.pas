@@ -23,6 +23,7 @@ uses
   Vcl.CommandList,
   Vcl.Ribbon,
   Vcl.Backstage,
+  Vcl.AppActns,
   Vcl.Designer.Editors,
   Vcl.Ribbon.Design;
 {$ENDREGION}
@@ -56,7 +57,9 @@ begin
   RegisterFormClassIcon(Vcl.Ribbon.TRibbon, DecodeEmbedded(RibbonIcon));
   RegisterFormClassIcon(Vcl.Backstage.TBackstage, DecodeEmbedded(BackstageIcon));
 
-  RegisterClasses([Vcl.Workbench.TWorkbenchPanel]);
+  RegisterClasses([Vcl.Workbench.TWorkbenchPanel,
+    Vcl.AppActns.THelpAction,
+    Vcl.AppActns.TDownloadAction]);
 
   RegisterComponentEditor(Vcl.NavView.TNavView, Vcl.Designer.Editors.TNavItemsEditor);
   RegisterComponentEditor(Vcl.Ribbon.TRibbon, Vcl.Ribbon.Design.TRibbonEditor);

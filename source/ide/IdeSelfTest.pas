@@ -4748,7 +4748,7 @@ begin
       else if Standard[StandardAt].BaseName = 'GridAddRow' then
         AddRowAt := StandardAt;
     end;
-    Check('standard actions: the ones to choose', (Length(Standard) = 84) and (Wordless = '') and (CopyAt >= 0) and (AddRowAt >= 0),
+    Check('standard actions: the ones to choose', (Length(Standard) = 280) and (Wordless = '') and (CopyAt >= 0) and (AddRowAt >= 0),
       Format('%d, wordless: %s', [Length(Standard), Wordless]));
     if (CopyAt >= 0) and (AddRowAt >= 0) then
     begin

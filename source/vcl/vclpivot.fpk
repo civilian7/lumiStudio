@@ -19,6 +19,7 @@ contains
   Vcl.PivotDataSetSource,
   Vcl.PivotFieldList,
   Vcl.PivotGrid,
+  Vcl.PivotActions,
   Vcl.PivotValueDlg,
   Vcl.DbPivotLink;
 

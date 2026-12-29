@@ -159,6 +159,8 @@ type
     /// <summary>런타임 부가 데이터. 폼 파일에 저장되지 않습니다.</summary>
     /// <remarks>주의: 소유하지 않는다 — 넣은 쪽이 해제한다. <c>TObject</c> 참조라 스트리밍 대상이 아니다.</remarks>
     property Data: TObject read FData write FData;
+    /// <summary>다른 항목의 published 값을 모두 받는다. <c>Data</c> 와 선택은 받지 않는다.</summary>
+    procedure Assign(ASource: TPersistent); override;
 
     /// <summary>
     ///   이 항목이 선택되어 있는지. <see cref="TListBox.MultiSelect"/> 가
@@ -1432,6 +1434,33 @@ resourcestring
   SListBoxCountNotVirtual = 'Count 는 가상 목록(Style = lbVirtual, lbVirtualOwnerDraw)에서만 0 이상으로 정할 수 있습니다';
 
 {$REGION 'TListItem'}
+
+procedure TListItem.Assign(ASource: TPersistent);
+begin
+  if not (ASource is TListItem) then
+  begin
+    inherited;
+    Exit;
+  end;
+
+  var LFrom := TListItem(ASource);
+  IsGroupHeader := LFrom.IsGroupHeader;
+  IsSeparator := LFrom.IsSeparator;
+  Caption := LFrom.Caption;
+  Description := LFrom.Description;
+  Checked := LFrom.Checked;
+  Color := LFrom.Color;
+  Enabled := LFrom.Enabled;
+  FontName := LFrom.FontName;
+  Height := LFrom.Height;
+  Hint := LFrom.Hint;
+  IconName := LFrom.IconName;
+  ImageIndex := LFrom.ImageIndex;
+  Locked := LFrom.Locked;
+  Tag := LFrom.Tag;
+  Value := LFrom.Value;
+  HasValue := LFrom.HasValue;
+end;
 
 constructor TListItem.Create(ACollection: TCollection);
 begin

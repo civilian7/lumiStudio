@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   데이터셋 액션 — 처음·이전·다음·끝, 추가·삭제·편집·저장·취소, 새로 고침, 모아 둔 변경의 저장과 취소.
+///   데이터셋 액션 — 처음·이전·다음·끝, 추가·삭제·편집·저장·취소, 새로 고침, 모아 둔 변경의 저장과 취소, 한 레코드·한 변경 되돌리기.
 ///   델파이의 TDataSetFirst … TDataSetRefresh 를 <see cref="TDataSetAction.Command"/> 하나로 고른다.
 /// </summary>
 unit Vcl.DBActns;
@@ -18,7 +18,7 @@ type
   /// <summary>데이터셋 액션의 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
   /// <remarks>daFirst … daRefresh 는 <c>TNavigateBtn</c> 과 같은 차례다.</remarks>
   TDataSetCommand = (daNone, daFirst, daPrior, daNext, daLast, daInsert, daDelete, daEdit, daPost, daCancel, daRefresh,
-    daApplyUpdates, daCancelUpdates);
+    daApplyUpdates, daCancelUpdates, daRevertRecord, daUndoChange);
 
   /// <summary>
   ///   데이터셋을 옮겨 다니고 고치는 액션. 대상은 <see cref="DataSource"/> 의 데이터셋이고, 비워 두면 포커스를 가진 데이터
@@ -26,7 +26,7 @@ type
   /// </summary>
   /// <remarks>
   ///   포커스가 데이터 컨트롤에 없으면, 폼의 데이터 컨트롤이 모두 한 <c>TDataSource</c> 를 볼 때 그것을 쓴다. 둘 이상이면
-  ///   흐려진다. 삭제와 변경 모두 취소는 고정했거나 포커스가 있는 쪽에만 한다.
+  ///   흐려진다. 삭제와, 저장하지 않은 변경을 버리는 명령은 고정했거나 포커스가 있는 쪽에만 한다.
   /// </remarks>
   TDataSetAction = class(TControlAction)
   private
@@ -42,11 +42,11 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>삭제와 취소는 치던 것을 버리므로 확정하지 않는다.</summary>
+    /// <summary>삭제와 취소, 되돌리기는 치던 것을 버리므로 확정하지 않는다.</summary>
     function FinishesEditFirst: Boolean; override;
     /// <summary><see cref="DataSource"/>, 없으면 <c>Control</c>.</summary>
     function FixedTarget: TComponent; override;
-    /// <summary>삭제와 변경 모두 취소는 True.</summary>
+    /// <summary>삭제와, 저장하지 않은 변경을 버리는 명령은 True.</summary>
     function NeedsChosenTarget: Boolean; override;
     /// <summary>같은 <c>TDataSource</c> 를 보는 컨트롤은 대상 하나다.</summary>
     function SubjectOf(ATarget: TObject): TObject; override;
@@ -67,7 +67,7 @@ type
   published
     /// <summary>명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
     property Command: TDataSetCommand read FCommand write SetCommand default daNone;
-    /// <summary>삭제와 변경 모두 취소를 하기 전에 묻는다(기본 켬).</summary>
+    /// <summary>삭제, 변경 모두 취소, 레코드 되돌리기를 하기 전에 묻는다(기본 켬). 편집 중인 레코드는 묻지 않는다.</summary>
     property Confirm: Boolean read FConfirm write FConfirm default True;
     /// <summary>적용할 데이터셋의 데이터 소스. 비워 두면 포커스를 가진 데이터 컨트롤의 것이다.</summary>
     property DataSource: TDataSource read FDataSource write SetDataSource;
@@ -98,6 +98,8 @@ begin
     daRefresh: Result := SLangDef('action.dataset.refresh', '새로 고침');
     daApplyUpdates: Result := SLangDef('action.dataset.applyupdates', '변경 모두 저장');
     daCancelUpdates: Result := SLangDef('action.dataset.cancelupdates', '변경 모두 취소');
+    daRevertRecord: Result := SLangDef('action.dataset.revertrecord', '레코드 되돌리기');
+    daUndoChange: Result := SLangDef('action.dataset.undochange', '마지막 변경 취소');
   else
     Result := '';
   end;
@@ -106,7 +108,7 @@ end;
 class function TDataSetAction.CommandIcon(ACommand: TDataSetCommand): string;
 const
   Icons: array[TDataSetCommand] of string = ('', 'first', 'prev', 'next', 'last', 'add', 'trash', 'pen', 'check', 'close',
-    'refresh', 'save-all', 'undo');
+    'refresh', 'save-all', 'undo', 'undo', 'undo');
 begin
   Result := Icons[ACommand];
 end;
@@ -117,6 +119,7 @@ begin
     Exit(False);
   var Editing := ADataSet.State in dsEditModes;
   var Updates: IPendingUpdates;
+  var Records: IRecordUpdates;
   case ACommand of
     daFirst, daPrior: Result := not ADataSet.Bof;
     daNext, daLast: Result := not ADataSet.Eof;
@@ -129,6 +132,8 @@ begin
     daApplyUpdates: Result := Supports(ADataSet, IPendingUpdates, Updates) and Updates.CanSaveUpdates and
       (Editing or Updates.HasUpdates);
     daCancelUpdates: Result := Supports(ADataSet, IPendingUpdates, Updates) and Updates.HasUpdates;
+    daRevertRecord: Result := Supports(ADataSet, IRecordUpdates, Records) and Records.CanRevertRecord;
+    daUndoChange: Result := Supports(ADataSet, IRecordUpdates, Records) and Records.CanUndoChange;
   else
     Result := False;
   end;
@@ -201,7 +206,8 @@ end;
 
 function TDataSetAction.FinishesEditFirst: Boolean;
 begin
-  Result := inherited FinishesEditFirst and not (FCommand in [daDelete, daCancel, daCancelUpdates]);
+  Result := inherited FinishesEditFirst and not (FCommand in [daDelete, daCancel, daCancelUpdates, daRevertRecord,
+    daUndoChange]);
 end;
 
 function TDataSetAction.FixedTarget: TComponent;
@@ -213,7 +219,7 @@ end;
 
 function TDataSetAction.NeedsChosenTarget: Boolean;
 begin
-  Result := FCommand in [daDelete, daCancelUpdates];
+  Result := FCommand in [daDelete, daCancelUpdates, daRevertRecord, daUndoChange];
 end;
 
 function TDataSetAction.SubjectOf(ATarget: TObject): TObject;
@@ -245,6 +251,10 @@ begin
       daCancelUpdates:
         if not ConfirmDanger(SLangDef('action.dataset.cancelupdates.confirm', '저장하지 않은 변경을 모두 버릴까요?')) then
           Exit;
+      daRevertRecord:
+        if not (DataSet.State in dsEditModes) and
+          not ConfirmDanger(SLangDef('action.dataset.revertrecord.confirm', '이 레코드의 저장하지 않은 변경을 버릴까요?')) then
+          Exit;
     end;
   case FCommand of
     daFirst: DataSet.First;
@@ -263,6 +273,8 @@ begin
         (DataSet as IPendingUpdates).SaveUpdates;
       end;
     daCancelUpdates: (DataSet as IPendingUpdates).DropUpdates;
+    daRevertRecord: (DataSet as IRecordUpdates).RevertRecord;
+    daUndoChange: (DataSet as IRecordUpdates).UndoChange;
   end;
 end;
 

@@ -7,6 +7,8 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.ControlCommands,
+  Vcl.ActionTargets,
   System.SysUtils,
   System.Classes,
   System.Types,
@@ -67,7 +69,7 @@ type
     Keys: string;
   end;
 
-  TSpreadsheet = class(TPanel)
+  TSpreadsheet = class(TPanel, IFindTarget, ICommandProvider, IDefaultMenu)
   strict private
     FToolTexts: TArray<TSheetToolText>;
     FFormats: TBarDropdownItem;
@@ -111,6 +113,7 @@ type
     procedure EditGoesOn(Sender: TObject);
     procedure SayProblem(Sender: TObject; const AText: string);
     procedure ShowCellMenu(Sender: TObject);
+    procedure FillCellMenu(AMenu: TPopupMenu);
     procedure ShowTabMenu(Sender: TObject);
     procedure SheetKey(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure TabChanges(Sender: TObject; NewTab: Integer; var AllowChange: Boolean);
@@ -131,8 +134,6 @@ type
     procedure ShowTotals;
     procedure PlaceTabs;
     procedure ShowTabItems;
-    procedure FormatAs(const AFormat: string);
-    procedure ChangeDecimals(ABy: Integer);
     procedure Attempt(const AAction: TProc);
   protected
     procedure Resize; override;
@@ -158,6 +159,22 @@ type
     procedure AskTable;
     { the format of the selected cells }
     procedure AskFormat;
+    { the number format of the selected cells, as Excel writes it: '#,##0' }
+    procedure FormatAs(const AFormat: string);
+    { one digit more (1) or less (-1) behind the point }
+    procedure ChangeDecimals(ABy: Integer);
+    { the table of the active cell becomes plain cells, after a question }
+    procedure AskTableToRange;
+    procedure CopyThisSheet;
+
+    { ---- TFindAction ---- }
+    function CanFind(ACommand: TFindCommand): Boolean;
+    procedure ExecuteFind(ACommand: TFindCommand);
+
+    { ---- TControlToolBar and the menu of the cells ---- }
+    procedure ListCommands(AList: TControlCommands);
+    function ShowsDefaultMenu: Boolean;
+    function FillDefaultMenu(AMenu: TPopupMenu; const ASpot: TPoint): TObject;
 
     property Book: TSheetBook read FBook;
     property Grid: TSheetGrid read FGrid;
@@ -181,6 +198,8 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.StdActns,
+  Vcl.SheetActions,
   Winapi.Windows,
   System.Math,
   System.StrUtils,
@@ -946,6 +965,28 @@ begin
     TSheetTableDialog.Execute(FGrid);
 end;
 
+procedure TSpreadsheet.AskTableToRange;
+begin
+  if not ReadOnly and FGrid.EndEdit(True) and (FGrid.TableHere >= 0) and
+    (MessageDlg(SRes(@SSheetToRangeAsk), mtConfirmation, [mbYes, mbNo], 0) = mrYes) then
+    FGrid.ConvertTableToRange;
+end;
+
+function TSpreadsheet.CanFind(ACommand: TFindCommand): Boolean;
+begin
+  Result := (ACommand in [fdFind, fdFindNext, fdFindPrev]) or ((ACommand = fdReplace) and not ReadOnly);
+end;
+
+procedure TSpreadsheet.ExecuteFind(ACommand: TFindCommand);
+begin
+  if not CanFind(ACommand) then
+    Exit;
+  if (ACommand in [fdFindNext, fdFindPrev]) and (FFinder <> nil) then
+    FFinder.FindNext(ACommand = fdFindPrev)
+  else
+    AskFind(ACommand = fdReplace);
+end;
+
 procedure TSpreadsheet.AskFormat;
 begin
   if not ReadOnly and FGrid.EndEdit(True) then
@@ -954,47 +995,46 @@ end;
 
 { ---- the menus ---- }
 
-procedure TSpreadsheet.ShowCellMenu(Sender: TObject);
+procedure TSpreadsheet.FillCellMenu(AMenu: TPopupMenu);
 begin
-  FCellMenu.Clear;
   var Area := FGrid.CurrentArea;
   var IsRows := Area.ColCount >= SheetColLimit;
   var IsCols := Area.RowCount >= SheetRowLimit;
   if not ReadOnly then
-    FCellMenu.AddItem(SRes(@SSheetCut), procedure(ASender: TObject) begin FGrid.CopySelection(True); end, 'Ctrl+X', 'cut');
-  FCellMenu.AddItem(SRes(@SSheetCopy), procedure(ASender: TObject) begin FGrid.CopySelection; end, 'Ctrl+C', 'copy');
+    AMenu.AddItem(SRes(@SSheetCut), procedure(ASender: TObject) begin FGrid.CopySelection(True); end, 'Ctrl+X', 'cut');
+  AMenu.AddItem(SRes(@SSheetCopy), procedure(ASender: TObject) begin FGrid.CopySelection; end, 'Ctrl+C', 'copy');
   if not ReadOnly then
   begin
-    FCellMenu.AddItem(SRes(@SSheetPaste), procedure(ASender: TObject) begin FGrid.PasteHere; end, 'Ctrl+V', 'paste');
-    FCellMenu.AddItem(SRes(@SSheetPasteValues), procedure(ASender: TObject) begin FGrid.PasteHere(pkValues); end, 'Ctrl+Shift+V');
-    FCellMenu.AddItem(SRes(@SSheetPasteFormulas), procedure(ASender: TObject) begin FGrid.PasteHere(pkFormulas); end);
-    FCellMenu.AddItem(SRes(@SSheetPasteStyles), procedure(ASender: TObject) begin FGrid.PasteHere(pkStyles); end);
-    FCellMenu.AddSeparator;
+    AMenu.AddItem(SRes(@SSheetPaste), procedure(ASender: TObject) begin FGrid.PasteHere; end, 'Ctrl+V', 'paste');
+    AMenu.AddItem(SRes(@SSheetPasteValues), procedure(ASender: TObject) begin FGrid.PasteHere(pkValues); end, 'Ctrl+Shift+V');
+    AMenu.AddItem(SRes(@SSheetPasteFormulas), procedure(ASender: TObject) begin FGrid.PasteHere(pkFormulas); end);
+    AMenu.AddItem(SRes(@SSheetPasteStyles), procedure(ASender: TObject) begin FGrid.PasteHere(pkStyles); end);
+    AMenu.AddSeparator;
     if IsRows then
     begin
-      FCellMenu.AddItem(SRes(@SSheetInsert), procedure(ASender: TObject) begin FGrid.InsertRowsHere; end);
-      FCellMenu.AddItem(SRes(@SSheetDelete), procedure(ASender: TObject) begin FGrid.DeleteRowsHere; end);
+      AMenu.AddItem(SRes(@SSheetInsert), procedure(ASender: TObject) begin FGrid.InsertRowsHere; end);
+      AMenu.AddItem(SRes(@SSheetDelete), procedure(ASender: TObject) begin FGrid.DeleteRowsHere; end);
     end
     else if IsCols then
     begin
-      FCellMenu.AddItem(SRes(@SSheetInsert), procedure(ASender: TObject) begin FGrid.InsertColsHere; end);
-      FCellMenu.AddItem(SRes(@SSheetDelete), procedure(ASender: TObject) begin FGrid.DeleteColsHere; end);
+      AMenu.AddItem(SRes(@SSheetInsert), procedure(ASender: TObject) begin FGrid.InsertColsHere; end);
+      AMenu.AddItem(SRes(@SSheetDelete), procedure(ASender: TObject) begin FGrid.DeleteColsHere; end);
     end
     else
     begin
-      FCellMenu.AddItem(SRes(@SSheetInsertRows), procedure(ASender: TObject) begin FGrid.InsertRowsHere; end, '', 'table-row-above');
-      FCellMenu.AddItem(SRes(@SSheetInsertCols), procedure(ASender: TObject) begin FGrid.InsertColsHere; end, '', 'table-column-left');
-      FCellMenu.AddItem(SRes(@SSheetDeleteRows), procedure(ASender: TObject) begin FGrid.DeleteRowsHere; end, '', 'table-row-delete');
-      FCellMenu.AddItem(SRes(@SSheetDeleteCols), procedure(ASender: TObject) begin FGrid.DeleteColsHere; end, '', 'table-column-delete');
+      AMenu.AddItem(SRes(@SSheetInsertRows), procedure(ASender: TObject) begin FGrid.InsertRowsHere; end, '', 'table-row-above');
+      AMenu.AddItem(SRes(@SSheetInsertCols), procedure(ASender: TObject) begin FGrid.InsertColsHere; end, '', 'table-column-left');
+      AMenu.AddItem(SRes(@SSheetDeleteRows), procedure(ASender: TObject) begin FGrid.DeleteRowsHere; end, '', 'table-row-delete');
+      AMenu.AddItem(SRes(@SSheetDeleteCols), procedure(ASender: TObject) begin FGrid.DeleteColsHere; end, '', 'table-column-delete');
     end;
-    FCellMenu.AddItem(SRes(@SSheetClear), procedure(ASender: TObject) begin FGrid.ClearSelected; end, 'Del', 'eraser');
-    FCellMenu.AddSeparator;
+    AMenu.AddItem(SRes(@SSheetClear), procedure(ASender: TObject) begin FGrid.ClearSelected; end, 'Del', 'eraser');
+    AMenu.AddSeparator;
     if IsRows or IsCols then
     begin
       var OfRows := IsRows;
-      FCellMenu.AddItem(SRes(@SSheetHide), procedure(ASender: TObject) begin FGrid.HideHere(OfRows, True); end);
-      FCellMenu.AddItem(SRes(@SSheetShow), procedure(ASender: TObject) begin FGrid.HideHere(OfRows, False); end);
-      FCellMenu.AddItem(SRes(@SSheetFit),
+      AMenu.AddItem(SRes(@SSheetHide), procedure(ASender: TObject) begin FGrid.HideHere(OfRows, True); end);
+      AMenu.AddItem(SRes(@SSheetShow), procedure(ASender: TObject) begin FGrid.HideHere(OfRows, False); end);
+      AMenu.AddItem(SRes(@SSheetFit),
         procedure(ASender: TObject)
         begin
           if OfRows then
@@ -1002,38 +1042,108 @@ begin
           else
             FGrid.FitCols;
         end);
-      FCellMenu.AddSeparator;
+      AMenu.AddSeparator;
     end;
-    FCellMenu.AddItem(SRes(@SSheetSortUp), procedure(ASender: TObject) begin FGrid.SortHere(False); end);
-    FCellMenu.AddItem(SRes(@SSheetSortDown), procedure(ASender: TObject) begin FGrid.SortHere(True); end);
+    AMenu.AddItem(SRes(@SSheetSortUp), procedure(ASender: TObject) begin FGrid.SortHere(False); end);
+    AMenu.AddItem(SRes(@SSheetSortDown), procedure(ASender: TObject) begin FGrid.SortHere(True); end);
     if FGrid.TableHere >= 0 then
     begin
-      FCellMenu.AddItem(SRes(@SSheetTotalsRow), procedure(ASender: TObject) begin FGrid.ToggleTotals; end, 'Ctrl+Shift+T').Checked :=
+      AMenu.AddItem(SRes(@SSheetTotalsRow), procedure(ASender: TObject) begin FGrid.ToggleTotals; end, 'Ctrl+Shift+T').Checked :=
         FGrid.Sheet.Layout.Tables[FGrid.TableHere].HasTotals;
-      FCellMenu.AddItem(SRes(@SSheetToRange),
+      AMenu.AddItem(SRes(@SSheetToRange),
         procedure(ASender: TObject)
         begin
-          if MessageDlg(SRes(@SSheetToRangeAsk), mtConfirmation, [mbYes, mbNo], 0) = mrYes then
-            FGrid.ConvertTableToRange;
+          AskTableToRange;
         end);
     end
     else
-      FCellMenu.AddItem(SRes(@SSheetTable), procedure(ASender: TObject) begin AskTable; end, 'Ctrl+T', 'table');
+      AMenu.AddItem(SRes(@SSheetTable), procedure(ASender: TObject) begin AskTable; end, 'Ctrl+T', 'table');
     var Filter: TSheetFilter;
-    FCellMenu.AddItem(SRes(@SSheetFilter), procedure(ASender: TObject) begin FGrid.ToggleFilter; end, 'Ctrl+Shift+L', 'filter').Checked :=
+    AMenu.AddItem(SRes(@SSheetFilter), procedure(ASender: TObject) begin FGrid.ToggleFilter; end, 'Ctrl+Shift+L', 'filter').Checked :=
       FGrid.FilterHere(Filter);
     if Filter.IsOn then
     begin
-      FCellMenu.AddItem(SRes(@SSheetFilterClear), procedure(ASender: TObject) begin FGrid.ClearFilterHere; end);
-      FCellMenu.AddItem(SRes(@SSheetFilterAgain), procedure(ASender: TObject) begin FGrid.ApplyFilterHere; end, 'Ctrl+Alt+L');
+      AMenu.AddItem(SRes(@SSheetFilterClear), procedure(ASender: TObject) begin FGrid.ClearFilterHere; end);
+      AMenu.AddItem(SRes(@SSheetFilterAgain), procedure(ASender: TObject) begin FGrid.ApplyFilterHere; end, 'Ctrl+Alt+L');
     end;
-    FCellMenu.AddSeparator;
-    FCellMenu.AddItem(SRes(@SSheetCellFormat), procedure(ASender: TObject) begin AskFormat; end, 'Ctrl+1');
+    AMenu.AddSeparator;
+    AMenu.AddItem(SRes(@SSheetCellFormat), procedure(ASender: TObject) begin AskFormat; end, 'Ctrl+1');
     var IsFrozen := (FGrid.Sheet.Layout.FrozenRows > 0) or (FGrid.Sheet.Layout.FrozenCols > 0);
-    FCellMenu.AddItem(if IsFrozen then SRes(@SSheetUnfreeze) else SRes(@SSheetFreeze), procedure(ASender: TObject) begin FGrid.FreezeHere; end);
+    AMenu.AddItem(if IsFrozen then SRes(@SSheetUnfreeze) else SRes(@SSheetFreeze), procedure(ASender: TObject) begin FGrid.FreezeHere; end);
   end;
+end;
+
+{ the app's own menu comes instead; its DefaultItems puts these in it too }
+procedure TSpreadsheet.ShowCellMenu(Sender: TObject);
+begin
   var Spot := Mouse.CursorPos;
+  if Assigned(PopupMenu) then
+  begin
+    PopupContextMenu(Self, PopupMenu, ScreenToClient(Spot));
+    Exit;
+  end;
+  FCellMenu.Clear;
+  FillCellMenu(FCellMenu);
   FCellMenu.Popup(Spot.X, Spot.Y);
+end;
+
+function TSpreadsheet.ShowsDefaultMenu: Boolean;
+begin
+  Result := False;
+end;
+
+function TSpreadsheet.FillDefaultMenu(AMenu: TPopupMenu; const ASpot: TPoint): TObject;
+begin
+  Result := nil;
+  FillCellMenu(AMenu);
+end;
+
+procedure TSpreadsheet.ListCommands(AList: TControlCommands);
+
+  { the cells are in the grid inside }
+  procedure Edit(const AId: string; ACommand: TEditCommand; const AKeys: string);
+  begin
+    var Action := TEditAction.Create(nil);
+    Action.Command := ACommand;
+    AList.Add(AId, Action, [cpToolBar], AKeys);
+    Action.Control := FGrid;
+  end;
+
+  procedure Add(const AId: string; ACommand: TSheetCommand; APlaces: TCommandPlaces = [cpToolBar]);
+  begin
+    var Action := TSheetAction.Create(nil);
+    Action.Command := ACommand;
+    AList.Add(AId, Action, APlaces).NeedsUser := ACommand in [shFormatCells, shTable, shRenameSheet, shDeleteSheet];
+  end;
+
+begin
+  Edit('Undo', ecUndo, 'Ctrl+Z');
+  Edit('Redo', ecRedo, 'Ctrl+Y');
+  AList.Line;
+  Edit('Cut', ecCut, 'Ctrl+X');
+  Edit('Copy', ecCopy, 'Ctrl+C');
+  Edit('Paste', ecPaste, 'Ctrl+V');
+  AList.Line;
+  Add('Merge', shMerge);
+  Add('Wrap', shWrap);
+  Add('FormatCells', shFormatCells);
+  AList.Line;
+  Add('Sum', shSum);
+  Add('SortAscending', shSortAscending);
+  Add('SortDescending', shSortDescending);
+  Add('Filter', shFilter);
+  Add('Table', shTable);
+  Add('Freeze', shFreeze);
+  AList.Line;
+  Add('InsertRows', shInsertRows, []);
+  Add('InsertColumns', shInsertColumns, []);
+  Add('DeleteRows', shDeleteRows, []);
+  Add('DeleteColumns', shDeleteColumns, []);
+  Add('Clear', shClear, []);
+  Add('NewSheet', shNewSheet, []);
+  Add('CopySheet', shCopySheet, []);
+  Add('RenameSheet', shRenameSheet, []);
+  Add('DeleteSheet', shDeleteSheet, []);
 end;
 
 procedure TSpreadsheet.ShowTabMenu(Sender: TObject);
@@ -1047,11 +1157,7 @@ begin
   FTabMenu.AddItem(SRes(@SSheetCopySheet),
     procedure(ASender: TObject)
     begin
-      Attempt(
-        procedure
-        begin
-          Sheet := FBook.CopySheet(Sheet);
-        end);
+      CopyThisSheet;
     end);
   var Spot := Mouse.CursorPos;
   FTabMenu.Popup(Spot.X, Spot.Y);
@@ -1123,6 +1229,17 @@ begin
         (MessageDlg(Format(SRes(@SSheetDeleteAsk), [Gone.Name]), mtConfirmation, [mbOK, mbCancel], 0) <> mrOk) then
         Exit;
       FBook.DeleteSheet(Gone);
+    end);
+end;
+
+procedure TSpreadsheet.CopyThisSheet;
+begin
+  if not FGrid.EndEdit(True) then
+    Exit;
+  Attempt(
+    procedure
+    begin
+      Sheet := FBook.CopySheet(Sheet);
     end);
 end;
 

@@ -20,6 +20,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.ControlCommands,
   Vcl.Base.Controls,
   Vcl.EditTarget,
   Vcl.ActionTargets,
@@ -174,8 +175,9 @@ type
   end;
 
   /// <summary>세로 그리드의 구현 본체.</summary>
-  TCustomVerticalGrid = class(TScrollControl, IAccessibleControl, IEditTarget, IExportTarget)
+  TCustomVerticalGrid = class(TScrollControl, IAccessibleControl, IEditTarget, IExportTarget, ICommandProvider)
   strict private
+    FDefaultPopupMenu: Boolean;
     /// <summary>
     ///   접혀 있는 범주 이름들.
     /// </summary>
@@ -503,6 +505,10 @@ type
     /// <param name="ACategory">범주 이름(대소문자 무시).</param>
     /// <returns>접혀 있으면 True.</returns>
     function  IsCategoryCollapsed(const ACategory: string): Boolean;
+    /// <summary>툴바와 기본 메뉴에 내놓는 명령 목록을 채운다(<c>ICommandProvider</c>).</summary>
+    procedure ListCommands(AList: TControlCommands);
+    /// <summary><c>DefaultPopupMenu</c>.</summary>
+    function  ShowsDefaultMenu: Boolean;
     /// <summary>범주를 접거나 편다.</summary>
     /// <param name="ACategory">범주 이름(대소문자 무시).</param>
     /// <param name="AValue">True 면 접는다.</param>
@@ -523,6 +529,10 @@ type
     property HeaderWidth: Integer read FHeaderWidth write SetHeaderWidth default 120;
     /// <summary>값 열을 하나만 둘지, 레코드마다 둘지.</summary>
     property LayoutStyle: TVertLayoutStyle read FLayoutStyle write SetLayoutStyle default vlsSingleRecord;
+
+    /// <summary>오른쪽 클릭에 기본 메뉴(복사·펼치기·내보내기)를 띄운다. <c>PopupMenu</c> 를 걸면 그 메뉴가 뜨고, 그 메뉴의 <c>DefaultItems</c> 를
+    ///   바꾸면 기본 항목도 함께 뜬다. (기본: True)</summary>
+    property DefaultPopupMenu: Boolean read FDefaultPopupMenu write FDefaultPopupMenu default True;
     /// <summary>값 열 개수(다중 모드에서만 의미가 있다).</summary>
     property RecordCount: Integer read FRecordCount write SetRecordCount default 1;
     /// <summary>레코드 헤더의 높이(96DPI 논리값).</summary>
@@ -580,6 +590,8 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.StdActns,
+  Vcl.VerticalGridActions,
   System.Lang,
   System.Decimals,
   Vcl.GridFilterBuilder,   { TryParseFilterDate }
@@ -865,6 +877,7 @@ end;
 constructor TCustomVerticalGrid.Create(AOwner: TComponent);
 begin
   inherited;
+  FDefaultPopupMenu := True;
 
   FCategoryNames := TStringList.Create;
   FCollapsed := TStringList.Create;
@@ -2963,5 +2976,46 @@ begin
   end;
 end;
 {$ENDREGION}
+
+procedure TCustomVerticalGrid.ListCommands(AList: TControlCommands);
+
+  procedure Edit(const AId: string; ACommand: TEditCommand; const AKeys: string);
+  begin
+    var Action := TEditAction.Create(nil);
+    Action.Command := ACommand;
+    AList.Add(AId, Action, [cpToolBar, cpMenu], AKeys).HidesWhenOff := ACommand <> ecCopy;
+  end;
+
+  procedure Add(const AId: string; ACommand: TVerticalGridCommand; APlaces: TCommandPlaces);
+  begin
+    var Action := TVerticalGridAction.Create(nil);
+    Action.Command := ACommand;
+    var Item := AList.Add(AId, Action, APlaces);
+    Item.HidesWhenOff := True;
+    Item.NeedsUser := ACommand = vgEdit;
+  end;
+
+begin
+  Add('Edit', vgEdit, [cpMenu]);
+  Edit('Copy', ecCopy, 'Ctrl+C');
+  Edit('Paste', ecPaste, 'Ctrl+V');
+  Add('CopyAll', vgCopyAll, [cpMenu]);
+  AList.Line;
+  Add('CollapseCategory', vgCollapseCategory, []);
+  Add('ExpandAll', vgExpandAll, [cpToolBar, cpMenu]);
+  Add('CollapseAll', vgCollapseAll, [cpToolBar, cpMenu]);
+  Add('ShowCategories', vgShowCategories, [cpToolBar, cpMenu]);
+  AList.Line;
+  Add('FirstRecord', vgFirstRecord, []);
+  Add('PriorRecord', vgPriorRecord, []);
+  Add('NextRecord', vgNextRecord, []);
+  Add('LastRecord', vgLastRecord, []);
+  AList.AddExport([exCsv, exXlsx, exHtml]);
+end;
+
+function TCustomVerticalGrid.ShowsDefaultMenu: Boolean;
+begin
+  Result := FDefaultPopupMenu;
+end;
 
 end.

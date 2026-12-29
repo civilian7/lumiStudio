@@ -851,7 +851,6 @@ type
     function  PageBackgroundColor: TColor;
     procedure SetActiveTabColor(AValue: TColor);
     procedure SetActiveTabIndex(AValue: Integer);
-    function  ChooseTab(AIndex: Integer): Boolean;
     function  IsColorStored: Boolean;
     procedure SetAddButtonEnabled(AValue: Boolean);
     procedure SetShowNavButtons(AValue: Boolean);
@@ -1115,6 +1114,12 @@ type
     ///   (표준과 달리 되감지 않는다 — 마법사에서 마지막 다음이 처음이면 곤란하다).</para>
     /// </remarks>
     procedure SelectNextPage(AGoForward: Boolean);
+    /// <summary>사용자가 누른 것처럼 탭을 고른다 — <c>OnChanging</c> 이 막을 수 있고 <c>OnChange</c> 가 불린다.</summary>
+    /// <returns>그 탭이 활성이면 True.</returns>
+    function  ChooseTab(AIndex: Integer): Boolean;
+    /// <summary>활성 탭의 다음(이전) 탭의 인덱스. 숨기거나 끈 탭은 건너뛴다. 없으면 -1.</summary>
+    /// <param name="AWraps">끝에서 반대편 끝으로 이어 간다.</param>
+    function  NextTabIndex(AGoForward: Boolean; AWraps: Boolean = False): Integer;
 
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -5182,6 +5187,14 @@ begin
 end;
 
 { the user's own change of tab: OnChanging may refuse it }
+function TPageControl.NextTabIndex(AGoForward, AWraps: Boolean): Integer;
+begin
+  Result := NextSelectableTab(FActiveTabIndex, if AGoForward then 1 else -1);
+  if (Result = FActiveTabIndex) or (not AWraps and (Result >= 0) and (FActiveTabIndex >= 0) and
+    ((Result > FActiveTabIndex) <> AGoForward)) then
+    Result := -1;
+end;
+
 function TPageControl.ChooseTab(AIndex: Integer): Boolean;
 begin
   if AIndex = FActiveTabIndex then

@@ -19,7 +19,8 @@ uses
   Vcl.FormFile.Design,
   Vcl.PivotGrid,
   Vcl.PivotFieldList,
-  Vcl.DbPivotLink;
+  Vcl.DbPivotLink,
+  Vcl.PivotActions;
 {$ENDREGION}
 
 resourcestring
@@ -42,6 +43,8 @@ begin
   RegisterFormClassIcon(Vcl.PivotGrid.TPivotGrid, DecodeEmbedded(GridIcon));
   RegisterFormClassIcon(Vcl.PivotFieldList.TPivotFieldList, DecodeEmbedded(ListBoxIcon));
   RegisterFormClassIcon(Vcl.DbPivotLink.TDBPivotLink, DecodeEmbedded(DataSourceIcon));
+
+  RegisterClasses([Vcl.PivotActions.TPivotAction]);
 
   RegisterComponentDescription(Vcl.PivotGrid.TPivotGrid, @SPivotGridDescription);
   RegisterComponentDescription(Vcl.PivotFieldList.TPivotFieldList, @SPivotFieldListDescription);

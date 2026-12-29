@@ -2366,6 +2366,19 @@ type
     procedure DropUpdates;
   end;
 
+{ a data set that can take back one change of those it gathers: of the current record, or the last one made }
+
+  IRecordUpdates = interface
+    ['{C1A4E8D3-72F6-4B0D-8E95-3F6B1D7A2C58}']
+    { the current record is being typed, or differs from what was saved }
+    function CanRevertRecord: Boolean;
+    { the record as it was saved; an inserted one goes }
+    procedure RevertRecord;
+    function CanUndoChange: Boolean;
+    { what is being typed; else the last change made }
+    procedure UndoChange;
+  end;
+
 { TDataSource }
 
   TDataChangeEvent = procedure(Sender: TObject; Field: TField) of object;

@@ -4033,6 +4033,7 @@ Vcl.ControlsReg.STreeViewDescription=항목을 계층(트리)으로 보여 줍�
 Vcl.ControlsReg.SListViewDescription=항목을 아이콘, 목록, 자세히 보기로 보여 줍니다.
 Vcl.ControlsReg.SStatusBarDescription=창 아래쪽 상태 표시줄입니다.
 Vcl.ControlsReg.SToolBarDescription=버튼을 늘어놓는 툴바입니다.
+Vcl.ControlsReg.SControlToolBarDescription=Control 에 지정한 그리드·목록·로그 뷰의 명령을 버튼으로 채우는 툴바입니다.
 Vcl.ControlsReg.SToolButtonDescription=툴바에 올리는 버튼입니다. 버튼, 체크, 드롭다운, 구분선을 고릅니다.
 Vcl.ControlsReg.SImageListDescription=메뉴와 버튼 같은 컨트롤이 번호로 고르는 SVG 아이콘 모음입니다.
 Vcl.ControlsReg.SGlobalHotKeysDescription=앱이 뒤에 있어도 받는 전역 핫키를 등록하고, 누르면 할 일을 실행합니다.

@@ -17,7 +17,8 @@ uses
   System.Lang,
   Vcl.FormFile,
   Vcl.FormFile.Design,
-  Vcl.Sheet;
+  Vcl.Sheet,
+  Vcl.SheetActions;
 {$ENDREGION}
 
 resourcestring
@@ -33,6 +34,8 @@ begin
   RegisterComponents('Additional', [Vcl.Sheet.TSpreadsheet]);
 
   RegisterFormClassIcon(Vcl.Sheet.TSpreadsheet, DecodeEmbedded(GridIcon));
+
+  RegisterClasses([Vcl.SheetActions.TSheetAction]);
 
   RegisterComponentDescription(Vcl.Sheet.TSpreadsheet, @SSpreadsheetDescription);
 end;

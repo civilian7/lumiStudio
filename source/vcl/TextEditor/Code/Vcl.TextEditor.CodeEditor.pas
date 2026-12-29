@@ -4675,7 +4675,7 @@ end;
 function TCodeEditor.CanFind(ACommand: TFindCommand): Boolean;
 begin
   case ACommand of
-    fdFind, fdFindNext, fdFindPrev:
+    fdFind, fdFindNext, fdFindPrev, fdFindFirst:
       Result := Text <> '';
     fdReplace:
       Result := (Text <> '') and not ReadOnly;
@@ -4695,6 +4695,14 @@ begin
       FindPrevious;
     fdReplace:
       ShowFindDialog(sfmReplace);
+    fdFindFirst:
+      if Search.SearchText = '' then
+        ShowFindDialog(sfmFind)
+      else
+      begin
+        MoveCaretToBeginning;
+        FindNext;
+      end;
   end;
 end;
 

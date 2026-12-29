@@ -1,6 +1,6 @@
 ﻿unit IdeStandardActions;
 
-{ The action list editor's "Add Standard Action": the actions the platform brings (Vcl.StdActns, Vcl.DBActns, Vcl.GridActions), one row
+{ The action list editor's "Add Standard Action": the actions the platform brings (the units in uses below), one row
   for each command of each class - Copy, Add Row - to be put in a list and used without a line of code.
 
   The rows are read from the classes themselves: what a class with an enumerated Command makes of each value (its caption,
@@ -89,6 +89,11 @@ function StandardActions: TArray<TStandardAction>;
       var Sample := ActionOf(Row, nil);
       try
         Row.Title := Sample.Caption;
+        { the two that fill a list say nothing themselves: their caption is the program's }
+        if AClassName = 'TStaticListAction' then
+          Row.Title := SRes(@SActionStaticList)
+        else if AClassName = 'TVirtualListAction' then
+          Row.Title := SRes(@SActionVirtualList);
         Row.Icon := Sample.ImageName;
       finally
         Sample.Free;
@@ -104,6 +109,24 @@ begin
   AddClass(Result, 'TViewAction', SRes(@SActionsView));
   AddClass(Result, 'TNavigateAction', SRes(@SActionsNavigate));
   AddClass(Result, 'TDataSetAction', SRes(@SActionsDataSet));
+  AddClass(Result, 'TFileAction', SRes(@SActionsFile));
+  AddClass(Result, 'TDialogAction', SRes(@SActionsDialog));
+  AddClass(Result, 'TFormatAction', SRes(@SActionsFormat));
+  AddClass(Result, 'TListAction', SRes(@SActionsList));
+  AddClass(Result, 'TStaticListAction', SRes(@SActionsList));
+  AddClass(Result, 'TVirtualListAction', SRes(@SActionsList));
+  AddClass(Result, 'TTabAction', SRes(@SActionsTab));
+  AddClass(Result, 'TWindowAction', SRes(@SActionsWindow));
+  AddClass(Result, 'TInternetAction', SRes(@SActionsInternet));
+  AddClass(Result, 'TDownloadAction', SRes(@SActionsInternet));
+  AddClass(Result, 'THelpAction', SRes(@SActionsHelp));
+  AddClass(Result, 'TBarCustomizeAction', SRes(@SActionsView));
+  AddClass(Result, 'TMediaAction', SRes(@SActionsMedia));
+  AddClass(Result, 'TTreeListAction', SRes(@SActionsTreeList));
+  AddClass(Result, 'TBandGridAction', SRes(@SActionsBandGrid));
+  AddClass(Result, 'TVerticalGridAction', SRes(@SActionsVerticalGrid));
+  AddClass(Result, 'TPivotAction', SRes(@SActionsPivot));
+  AddClass(Result, 'TSheetAction', SRes(@SActionsSheet));
   for var Name in TArray<string>(['TScrollHomeAction', 'TScrollEndAction', 'TScrollPageUpAction', 'TScrollPageDownAction']) do
     AddClass(Result, Name, SRes(@SActionsScroll));
   AddClass(Result, 'TContentAction', SRes(@SActionsContent));

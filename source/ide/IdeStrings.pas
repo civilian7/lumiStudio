@@ -1076,6 +1076,22 @@ resourcestring
   SOptionsDebugChildren = '자식 프로세스 디버그(&S)';
   SAboutLoadedPackages = '불러온 패키지';
   SFileNotJson = '%s 파일이 JSON 형식에 맞지 않아 고치지 않았습니다. 파일을 먼저 바로잡으십시오.';
+  SActionVirtualList = '목록 채우기 (이벤트에서 항목 제공)';
+  SActionStaticList = '목록 채우기 (항목 직접 입력)';
+  SActionsSheet = '스프레드시트';
+  SActionsPivot = '피벗 그리드';
+  SActionsVerticalGrid = '세로 그리드';
+  SActionsBandGrid = '밴드 그리드';
+  SActionsTreeList = '트리 리스트';
+  SActionsMedia = '미디어';
+  SActionsHelp = '도움말';
+  SActionsInternet = '인터넷';
+  SActionsWindow = '창';
+  SActionsTab = '탭';
+  SActionsList = '목록';
+  SActionsFormat = '서식';
+  SActionsDialog = '대화상자';
+  SActionsFile = '파일';
   SActionsDataSet = '데이터셋';
   SActionsGrid = '그리드';
   SActionsExport = '내보내기';
@@ -1392,7 +1408,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1355] of TResStringItem = (
+  IdeStringItems: array[0..1371] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2476,6 +2492,22 @@ const
     (Res: @SOptionsDebugChildren; Name: 'SOptionsDebugChildren'),
     (Res: @SAboutLoadedPackages; Name: 'SAboutLoadedPackages'),
     (Res: @SFileNotJson; Name: 'SFileNotJson'),
+    (Res: @SActionVirtualList; Name: 'SActionVirtualList'),
+    (Res: @SActionStaticList; Name: 'SActionStaticList'),
+    (Res: @SActionsSheet; Name: 'SActionsSheet'),
+    (Res: @SActionsPivot; Name: 'SActionsPivot'),
+    (Res: @SActionsVerticalGrid; Name: 'SActionsVerticalGrid'),
+    (Res: @SActionsBandGrid; Name: 'SActionsBandGrid'),
+    (Res: @SActionsTreeList; Name: 'SActionsTreeList'),
+    (Res: @SActionsMedia; Name: 'SActionsMedia'),
+    (Res: @SActionsHelp; Name: 'SActionsHelp'),
+    (Res: @SActionsInternet; Name: 'SActionsInternet'),
+    (Res: @SActionsWindow; Name: 'SActionsWindow'),
+    (Res: @SActionsTab; Name: 'SActionsTab'),
+    (Res: @SActionsList; Name: 'SActionsList'),
+    (Res: @SActionsFormat; Name: 'SActionsFormat'),
+    (Res: @SActionsDialog; Name: 'SActionsDialog'),
+    (Res: @SActionsFile; Name: 'SActionsFile'),
     (Res: @SActionsDataSet; Name: 'SActionsDataSet'),
     (Res: @SActionsGrid; Name: 'SActionsGrid'),
     (Res: @SActionsExport; Name: 'SActionsExport'),

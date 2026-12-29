@@ -82,6 +82,42 @@ type
     property OnHint;
   end;
 
+  /// <summary>컨트롤이 아니라 프로그램에 하는 일(파일 열기, 도움말, 웹 주소 …)의 바탕. 창이 앞에 있는 동안 언제나 쓸 수 있다.</summary>
+  TProgramAction = class(TCustomAction)
+  private
+    FBeforeExecute: TNotifyEvent;
+    FOnAccept: TNotifyEvent;
+    FOnCancel: TNotifyEvent;
+  protected
+    /// <summary>명령이 정해졌는가(없음이 아닌가).</summary>
+    function  HasCommand: Boolean; virtual;
+    /// <summary>지금 할 수 있는가.</summary>
+    function  CanRun: Boolean; virtual;
+    /// <summary>일을 한다.</summary>
+    /// <returns>했으면 True. 사용자가 대화상자에서 취소했으면 False.</returns>
+    function  Run: Boolean; virtual; abstract;
+  public
+    /// <summary>명령이 정해졌고 후보가 <c>Application</c> 이면 True.</summary>
+    function  HandlesTarget(Target: TObject): Boolean; override;
+    procedure UpdateTarget(Target: TObject); override;
+    procedure ExecuteTarget(Target: TObject); override;
+  published
+    property Caption;
+    property Enabled;
+    property HelpContext;
+    property Hint;
+    property ImageIndex;
+    property ShortCut;
+    property Visible;
+    /// <summary>하기 전에 불린다 — 대화상자에 보일 처음 값을 여기서 넣는다.</summary>
+    property BeforeExecute: TNotifyEvent read FBeforeExecute write FBeforeExecute;
+    /// <summary>한 뒤에 불린다. 고른 것은 액션의 속성에 들어 있다.</summary>
+    property OnAccept: TNotifyEvent read FOnAccept write FOnAccept;
+    /// <summary>사용자가 대화상자에서 취소하면 불린다.</summary>
+    property OnCancel: TNotifyEvent read FOnCancel write FOnCancel;
+    property OnHint;
+  end;
+
   /// <summary>스크롤 컨트롤을 대상으로 하는 액션의 베이스.</summary>
   TScrollAction = class(TControlAction)
   public
@@ -467,6 +503,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Rtti,
+  Vcl.Base.Forms,
   Vcl.WinForms,
   Vcl.ShortCuts,
   // TextToShortCut
@@ -662,6 +699,45 @@ end;
 
 {$ENDREGION}
 
+{$REGION 'TProgramAction'}
+
+function TProgramAction.HasCommand: Boolean;
+begin
+  Result := True;
+end;
+
+function TProgramAction.CanRun: Boolean;
+begin
+  Result := True;
+end;
+
+function TProgramAction.HandlesTarget(Target: TObject): Boolean;
+begin
+  Result := HasCommand and Assigned(Target) and (Target = Vcl.Base.Forms.Application);
+end;
+
+procedure TProgramAction.UpdateTarget(Target: TObject);
+begin
+  Enabled := CanRun;
+end;
+
+procedure TProgramAction.ExecuteTarget(Target: TObject);
+begin
+  if Assigned(FBeforeExecute) then
+    FBeforeExecute(Self);
+  if not CanRun then
+    Exit;
+  if Run then
+  begin
+    if Assigned(FOnAccept) then
+      FOnAccept(Self);
+  end
+  else if Assigned(FOnCancel) then
+    FOnCancel(Self);
+end;
+
+{$ENDREGION}
+
 {$REGION '명령별 기본 아이콘'}
 function EditIcon(ACommand: TEditCommand): string;
 begin
@@ -738,6 +814,8 @@ begin
       Result := 'search';
     fdReplace:
       Result := 'replace';
+    fdFindFirst:
+      Result := 'search';
   else
     Result := '';
   end;
@@ -1093,6 +1171,7 @@ begin
     fdFindNext: Result := SLangDef('action.find.next', '다음 찾기');
     fdFindPrev: Result := SLangDef('action.find.prev', '이전 찾기');
     fdReplace: Result := SLangDef('action.find.replace', '바꾸기');
+    fdFindFirst: Result := SLangDef('action.find.first', '처음부터 찾기');
   else
     Result := '';
   end;

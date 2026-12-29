@@ -16,6 +16,7 @@ contains
   Vcl.AxCtrls,
   Vcl.ColorDialog,
   Vcl.ColorPicker,
+  Vcl.DialogActns,
   Vcl.DialogService,
   Vcl.FontDialog,
   Vcl.OleControl,

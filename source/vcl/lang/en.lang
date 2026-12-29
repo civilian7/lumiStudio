@@ -4213,6 +4213,7 @@ Vcl.ControlsReg.STreeViewDescription=Shows items as a tree.
 Vcl.ControlsReg.SListViewDescription=Shows items as icons, a list or report columns.
 Vcl.ControlsReg.SStatusBarDescription=A status bar at the bottom of a window.
 Vcl.ControlsReg.SToolBarDescription=A tool bar of buttons.
+Vcl.ControlsReg.SControlToolBarDescription=A tool bar that fills itself with the commands of its Control: a grid, a list, a log view.
 Vcl.ControlsReg.SToolButtonDescription=A button for a tool bar: a button, a check, a drop-down, a separator.
 Vcl.ControlsReg.SImageListDescription=SVG icons that menus, buttons and other controls pick by index.
 Vcl.ControlsReg.SGlobalHotKeysDescription=Registers global hotkeys, received even when the application is in the background, and runs what each is for.

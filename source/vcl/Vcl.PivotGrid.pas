@@ -13,6 +13,8 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.Bar,
+  Vcl.ControlCommands,
   Vcl.ActionTargets,
   System.SysUtils,
   System.Classes,
@@ -124,7 +126,7 @@ type
   ///   따라가고, 본문만 양방향으로 가상화 렌더링한다.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
-  TPivotGrid = class(TScrollControl, IAccessibleControl, IViewTarget, IExportTarget)
+  TPivotGrid = class(TScrollControl, IAccessibleControl, IViewTarget, IExportTarget, ICommandProvider, IDefaultMenu)
   private
     FChangeListeners: TList<TNotifyEvent>;
     FColWidth: Integer;            // 기본 폭(사용자가 따로 정하지 않은 열)
@@ -194,9 +196,8 @@ type
     procedure MoveSelectionPage(ADir: Integer);
     procedure MoveSelectionToColumn(ACol: Integer);
     function  ScreenRectOf(const AClientRect: TRect): TRect;
-    procedure SetSelectedCell(ARow, ACol: Integer);
     procedure SetSource(const AValue: IPivotDataSource);
-    procedure ToggleSelectedRow;
+    function  SelectedParentRow: TPivotAxisNode;
     procedure UpdateColWidthResize(AX: Integer);
     procedure UpdateRowHeaderResize(AX: Integer);
     function  IsFieldsStored: Boolean;
@@ -234,6 +235,7 @@ type
     /// <param name="AY">클라이언트 Y 좌표.</param>
     /// <param name="AScreenPt">메뉴를 띄울 화면 좌표.</param>
     procedure ShowPivotContextMenu(AX, AY: Integer; const AScreenPt: TPoint); virtual;
+    procedure FillPivotMenu(LMenu: TPopupMenu; AX, AY: Integer);
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure PaintBody(const AClip: TRect);
     procedure PaintCell(ARowLine, AColLine: Integer; const ARect: TRect; const AMeasureFields: TArray<TPivotField>);
@@ -271,6 +273,12 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   public
+    /// <summary>툴바에 내놓는 명령 목록을 채운다(<c>ICommandProvider</c>).</summary>
+    procedure ListCommands(AList: TControlCommands);
+    /// <summary>False — 누른 자리에 맞는 메뉴를 스스로 띄운다.</summary>
+    function  ShowsDefaultMenu: Boolean;
+    /// <summary>누른 자리의 기본 메뉴 항목을 더한다(<c>IDefaultMenu</c>).</summary>
+    function  FillDefaultMenu(AMenu: TPopupMenu; const ASpot: TPoint): TObject;
     /// <summary>컨트롤과 함께 피벗 엔진을 만든다. 96DPI 논리 상수를 현재 DPI 로 스케일해 초기 메트릭을 잡는다.</summary>
     constructor Create(AOwner: TComponent); override;
     /// <summary>소유한 엔진을 해제한다.</summary>
@@ -323,6 +331,18 @@ type
     ///   설정만으로는 자동 재계산되지 않는다.
     /// </summary>
     procedure Refresh;
+    /// <summary>셀을 고른다. 줄 번호는 화면의 행·열 줄이고 -1 이면 고르지 않는다.</summary>
+    procedure SetSelectedCell(ARow, ACol: Integer);
+    /// <summary>고른 셀의 행·열·값 필드. 고른 셀이 없으면 그 영역의 하나뿐인 필드, 여럿이면 nil.</summary>
+    function  SelectedField(AArea: TPivotArea): TPivotField;
+    /// <summary>고른 셀의 행 묶음을 펼치거나 접는다.</summary>
+    procedure ToggleSelectedRow;
+    /// <summary>고른 셀에 펼치거나 접을 행 묶음이 있는가.</summary>
+    function  CanToggleSelectedRow: Boolean;
+    /// <summary>고른 셀의 원본 행으로 <see cref="OnDrillThrough"/> 를 부른다.</summary>
+    procedure DrillThroughSelected;
+    /// <summary>고른 셀이 있고 자세히 보기가 켜져 있으며 처리기가 있는가.</summary>
+    function  CanDrillThrough: Boolean;
     /// <summary>보기 명령을 할 수 있는가(IViewTarget).</summary>
     function  CanView(ACommand: TViewCommand): Boolean;
     /// <summary>보기 명령을 수행한다(IViewTarget).</summary>
@@ -386,7 +406,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
-  Vcl.Bar,              { TPopupMenu — 오른쪽 클릭 메뉴 }
+  Vcl.PivotActions,              { TPopupMenu — 오른쪽 클릭 메뉴 }
   Data.FmtBcd,
   System.Decimals,
   Data.Export.Manager,   { TDataExport — 형식 이름으로 내보내기 }
@@ -2102,9 +2122,7 @@ begin
   end;
 end;
 
-procedure TPivotGrid.ShowPivotContextMenu(AX, AY: Integer; const AScreenPt: TPoint);
-var
-  LMenu: TPopupMenu;
+procedure TPivotGrid.FillPivotMenu(LMenu: TPopupMenu; AX, AY: Integer);
 
   { 정렬 3종. 클로저는 파라미터(AField/AKind)만 캡처한다 —
     주의: 인라인 변수를 캡처하면 컴파일되지 않고, 루프 변수를 캡처하면 슬롯을 공유한다. }
@@ -2208,78 +2226,83 @@ begin
     Exit;
   end;
 
-  LMenu := TPopupMenu.Create(nil);
-  try
-    var LPt := Point(AX, AY);
+  var LPt := Point(AX, AY);
 
-    if PtInRect(GetRowHeaderRect, LPt) then
+  if PtInRect(GetRowHeaderRect, LPt) then
+  begin
+    var LLine := (AY - GetRowHeaderRect.Top + ScrollTop) div FRowHeight;
+    AddAxisItems(FieldOfRowLine(LLine));
+  end
+  else
+  if PtInRect(GetColHeaderRect, LPt) then
+  begin
+    var LCol: Integer;
+    var LRow: Integer;
+    if BodyCellAt(AX, GetBodyRect.Top, LRow, LCol) then
     begin
-      var LLine := (AY - GetRowHeaderRect.Top + ScrollTop) div FRowHeight;
-      AddAxisItems(FieldOfRowLine(LLine));
-    end
-    else
-    if PtInRect(GetColHeaderRect, LPt) then
+      AddAxisItems(FieldOfColLine(LCol));
+    end;
+  end
+  else
+  if PtInRect(GetBodyRect, LPt) then
+  begin
+    var LRow: Integer;
+    var LCol: Integer;
+    if BodyCellAt(AX, AY, LRow, LCol) then
     begin
-      var LCol: Integer;
-      var LRow: Integer;
-      if BodyCellAt(AX, GetBodyRect.Top, LRow, LCol) then
+      { 값 표시 형식은 <b>측정 필드</b>의 성질이다 — 이 열이 어느 측정인지 엔진에 묻는다. }
+      var LMeasures := FEngine.Fields.FieldsInArea(pvaValue);
+      var LIdx := FEngine.MeasureOfColLine(LCol);
+      if (LIdx >= 0) and (LIdx < Length(LMeasures)) then
       begin
-        AddAxisItems(FieldOfColLine(LCol));
+        var LField := LMeasures[LIdx];
+        AddShowAs(LField, SLang('pivot.menu.showas.normal'), psNormal);
+        AddShowAs(LField, SLang('pivot.menu.showas.rowpercent'), psPercentOfRowTotal);
+        AddShowAs(LField, SLang('pivot.menu.showas.colpercent'), psPercentOfColumnTotal);
+        AddShowAs(LField, SLang('pivot.menu.showas.grandpercent'), psPercentOfGrandTotal);
+        AddShowAs(LField, SLang('pivot.menu.showas.running'), psRunningTotal);
+        AddShowAs(LField, SLang('pivot.menu.showas.rank'), psRank);
+        LMenu.AddSeparator;
+
+        AddFieldMoves(LField);
       end;
-    end
-    else
-    if PtInRect(GetBodyRect, LPt) then
-    begin
-      var LRow: Integer;
-      var LCol: Integer;
-      if BodyCellAt(AX, AY, LRow, LCol) then
+
+      if FEngine.DrillThroughEnabled then
       begin
-        { 값 표시 형식은 <b>측정 필드</b>의 성질이다 — 이 열이 어느 측정인지 엔진에 묻는다. }
-        var LMeasures := FEngine.Fields.FieldsInArea(pvaValue);
-        var LIdx := FEngine.MeasureOfColLine(LCol);
-        if (LIdx >= 0) and (LIdx < Length(LMeasures)) then
-        begin
-          var LField := LMeasures[LIdx];
-          AddShowAs(LField, SLang('pivot.menu.showas.normal'), psNormal);
-          AddShowAs(LField, SLang('pivot.menu.showas.rowpercent'), psPercentOfRowTotal);
-          AddShowAs(LField, SLang('pivot.menu.showas.colpercent'), psPercentOfColumnTotal);
-          AddShowAs(LField, SLang('pivot.menu.showas.grandpercent'), psPercentOfGrandTotal);
-          AddShowAs(LField, SLang('pivot.menu.showas.running'), psRunningTotal);
-          AddShowAs(LField, SLang('pivot.menu.showas.rank'), psRank);
-          LMenu.AddSeparator;
-
-          AddFieldMoves(LField);
-        end;
-
-        if FEngine.DrillThroughEnabled then
-        begin
-          LMenu.AddItem(SLang('pivot.menu.drillthrough'),
-            procedure(ASender: TObject)
-            begin
-              DrillThroughAt(LRow, LCol);
-            end);
-          LMenu.AddSeparator;
-        end;
+        LMenu.AddItem(SLang('pivot.menu.drillthrough'),
+          procedure(ASender: TObject)
+          begin
+            DrillThroughAt(LRow, LCol);
+          end);
+        LMenu.AddSeparator;
       end;
     end;
+  end;
 
-    LMenu.AddItem(SLang('pivot.menu.expand.all'),
-      procedure(ASender: TObject)
-      begin
-        FEngine.ExpandAll;
-      end);
-    LMenu.AddItem(SLang('pivot.menu.collapse.all'),
-      procedure(ASender: TObject)
-      begin
-        FEngine.CollapseAll;
-      end);
-    LMenu.AddSeparator;
+  LMenu.AddItem(SLang('pivot.menu.expand.all'),
+    procedure(ASender: TObject)
+    begin
+      FEngine.ExpandAll;
+    end);
+  LMenu.AddItem(SLang('pivot.menu.collapse.all'),
+    procedure(ASender: TObject)
+    begin
+      FEngine.CollapseAll;
+    end);
+  LMenu.AddSeparator;
 
-    LMenu.AddItem(SLang('pivot.menu.refresh'),
-      procedure(ASender: TObject)
-      begin
-        Refresh;
-      end);
+  LMenu.AddItem(SLang('pivot.menu.refresh'),
+    procedure(ASender: TObject)
+    begin
+      Refresh;
+    end);
+end;
+
+procedure TPivotGrid.ShowPivotContextMenu(AX, AY: Integer; const AScreenPt: TPoint);
+begin
+  var LMenu := TPopupMenu.Create(nil);
+  try
+    FillPivotMenu(LMenu, AX, AY);
 
     if LMenu.Items.Count > 0 then
     begin
@@ -2289,6 +2312,53 @@ begin
     { 주의: 추적 루프가 끝난 뒤에 해제한다 — Popup 은 닫힐 때까지 돌아오지 않는다. }
     LMenu.Free;
   end;
+end;
+
+function TPivotGrid.ShowsDefaultMenu: Boolean;
+begin
+  Result := False;
+end;
+
+function TPivotGrid.FillDefaultMenu(AMenu: TPopupMenu; const ASpot: TPoint): TObject;
+begin
+  Result := nil;
+  FillPivotMenu(AMenu, ASpot.X, ASpot.Y);
+end;
+
+procedure TPivotGrid.ListCommands(AList: TControlCommands);
+
+  procedure Add(const AId: string; ACommand: TPivotCommand; APlaces: TCommandPlaces; AField: TPivotActionField = pfRow);
+  begin
+    var LAction := TPivotAction.Create(nil);
+    LAction.Command := ACommand;
+    LAction.Field := AField;
+    AList.Add(AId, LAction, APlaces);
+  end;
+
+begin
+  Add('ExpandAll', pcExpandAll, [cpToolBar]);
+  Add('CollapseAll', pcCollapseAll, [cpToolBar]);
+  AList.Line;
+  AList.OpenFolder('ShowAs', SLangDef('action.pivot.showas', '값 표시 형식'), 'calculator');
+  Add('ShowNormal', pcShowNormal, [cpToolBar], pfValue);
+  Add('ShowPercentOfRow', pcShowPercentOfRow, [cpToolBar], pfValue);
+  Add('ShowPercentOfColumn', pcShowPercentOfColumn, [cpToolBar], pfValue);
+  Add('ShowPercentOfTotal', pcShowPercentOfTotal, [cpToolBar], pfValue);
+  Add('ShowRunningTotal', pcShowRunningTotal, [cpToolBar], pfValue);
+  Add('ShowRank', pcShowRank, [cpToolBar], pfValue);
+  AList.CloseFolder;
+  Add('Refresh', pcRefresh, [cpToolBar]);
+  AList.Line;
+  AList.AddExport([exCsv, exXlsx, exHtml]);
+  Add('SortRowsAscending', pcSortAscending, []);
+  Add('SortRowsDescending', pcSortDescending, []);
+  Add('SortColumnsAscending', pcSortAscending, [], pfColumn);
+  Add('SortColumnsDescending', pcSortDescending, [], pfColumn);
+  Add('SubtotalTop', pcSubtotalTop, []);
+  Add('SubtotalBottom', pcSubtotalBottom, []);
+  Add('SubtotalHidden', pcSubtotalHidden, []);
+  Add('ToggleRow', pcToggleRow, []);
+  Add('DrillThrough', pcDrillThrough, []);
 end;
 
 procedure TPivotGrid.Refresh;
@@ -2360,21 +2430,78 @@ begin
   FEngine.Source := AValue;
 end;
 
-procedure TPivotGrid.ToggleSelectedRow;
+function TPivotGrid.SelectedField(AArea: TPivotArea): TPivotField;
 begin
+  Result := nil;
+  case AArea of
+    pvaRow: Result := FieldOfRowLine(FSelRow);
+    pvaColumn: Result := FieldOfColLine(FSelCol);
+    pvaValue:
+      if (FSelCol >= 0) and (FSelCol < FEngine.ColLineCount) then
+      begin
+        var LMeasures := FEngine.Fields.FieldsInArea(pvaValue);
+        var LIndex := FEngine.MeasureOfColLine(FSelCol);
+        if (LIndex >= 0) and (LIndex < Length(LMeasures)) then
+        begin
+          Result := LMeasures[LIndex];
+        end;
+      end;
+  end;
+
+  if Result = nil then
+  begin
+    var LFields := FEngine.Fields.FieldsInArea(AArea);
+    if Length(LFields) = 1 then
+    begin
+      Result := LFields[0];
+    end;
+  end;
+end;
+
+function TPivotGrid.CanDrillThrough: Boolean;
+begin
+  Result := Assigned(FOnDrillThrough) and FEngine.DrillThroughEnabled and (FSelRow >= 0) and
+    (FSelRow < FEngine.RowLineCount) and (FSelCol >= 0) and (FSelCol < FEngine.ColLineCount);
+end;
+
+procedure TPivotGrid.DrillThroughSelected;
+begin
+  if CanDrillThrough then
+  begin
+    DrillThroughAt(FSelRow, FSelCol);
+  end;
+end;
+
+{ 고른 줄에서 펼치고 접을 묶음 — 자식이 없으면 부모. 없으면 nil. }
+function TPivotGrid.SelectedParentRow: TPivotAxisNode;
+begin
+  Result := nil;
   if (FSelRow < 0) or (FSelRow >= FEngine.RowLineCount) then
   begin
     Exit;
   end;
 
-  var LNode := FEngine.RowLine(FSelRow).Node;
-  var LTarget := LNode;
-  if LTarget.Children.Count = 0 then
+  Result := FEngine.RowLine(FSelRow).Node;
+  if Result.Children.Count = 0 then
   begin
-    LTarget := LTarget.Parent;
+    Result := Result.Parent;
   end;
 
-  if (not Assigned(LTarget)) or (LTarget.Level < 0) then
+  if Assigned(Result) and (Result.Level < 0) then
+  begin
+    Result := nil;
+  end;
+end;
+
+function TPivotGrid.CanToggleSelectedRow: Boolean;
+begin
+  Result := Assigned(SelectedParentRow);
+end;
+
+procedure TPivotGrid.ToggleSelectedRow;
+begin
+  var LTarget := SelectedParentRow;
+  if not Assigned(LTarget) then
   begin
     Exit;
   end;
@@ -2849,14 +2976,18 @@ end;
 {$REGION 'TPivotGrid (새로 고침·내보내기)'}
 function TPivotGrid.CanView(ACommand: TViewCommand): Boolean;
 begin
-  Result := ACommand = vwRefresh;
+  Result := (ACommand = vwRefresh) or ((ACommand in [vwExpandAll, vwCollapseAll]) and (FEngine.RowLineCount > 0));
 end;
 
 procedure TPivotGrid.ExecuteView(ACommand: TViewCommand);
 begin
-  if ACommand = vwRefresh then
-  begin
-    Refresh;
+  case ACommand of
+    vwRefresh:
+      Refresh;
+    vwExpandAll:
+      FEngine.ExpandAll;
+    vwCollapseAll:
+      FEngine.CollapseAll;
   end;
 end;
 

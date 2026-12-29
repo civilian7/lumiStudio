@@ -1,0 +1,15 @@
+program FluentTest;
+
+{ Vcl.Fluent: a screen written in code - chained calls, properties by name, lambdas on events. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  FluentTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

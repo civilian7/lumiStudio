@@ -72,7 +72,7 @@ PACKAGES = [
                    ('Vcl.UpDown', 'TUpDown', 'UpDown'), ('Vcl.DateTimePicker', 'TDateTimePicker', 'DateTimePicker'),
                    ('Vcl.MonthCalendar', 'TMonthCalendar', 'MonthCalendar'), ('Vcl.TreeView', 'TTreeView', 'TreeView'),
                    ('Vcl.ListView', 'TListView', 'ListView'), ('Vcl.StatusBar', 'TStatusBar', 'StatusBar'),
-                   ('Vcl.Bar', 'TToolBar', 'ToolBar'), ('Vcl.ToolButton', 'TToolButton', 'ToolButton'),
+                   ('Vcl.Bar', 'TToolBar', 'ToolBar'), ('Vcl.ControlToolBar', 'TControlToolBar', 'ToolBar'), ('Vcl.ToolButton', 'TToolButton', 'ToolButton'),
                    ('Vcl.ImgList', 'TImageList', 'Image')]),
         ('System', [('Vcl.GlobalHotKeys', 'TGlobalHotKeys', 'GlobalHotKeys')]),
         ('Windows 10', [('Vcl.WinXCtrls', 'TSwitch', 'Switch'), ('Vcl.WinXCtrls', 'TSearchBox', 'SearchBox')]),
@@ -203,7 +203,7 @@ TSpeedButton TMaskEdit TIPEdit TImage TShape TBevel TScrollBox TSplitter TFlowPa
 TValueListEditor TLinkLabel
 TSpinEdit TPaintBox TGrid
 TTabControl TPageControl TSlider TProgressBar TUpDown TDateTimePicker TMonthCalendar TTreeView TListView TStatusBar
-TToolBar TToolButton TImageList TTitleBar
+TToolBar TControlToolBar TToolButton TImageList TTitleBar
 TTimer
 TSwitch TSearchBox
 TPrintDialog TTaskDialog
@@ -300,6 +300,7 @@ DESCRIPTIONS = {
     'TTreeView': ('항목을 계층(트리)으로 보여 줍니다.', 'Shows items as a tree.'),
     'TListView': ('항목을 아이콘, 목록, 자세히 보기로 보여 줍니다.', 'Shows items as icons, a list or report columns.'),
     'TStatusBar': ('창 아래쪽 상태 표시줄입니다.', 'A status bar at the bottom of a window.'),
+    'TControlToolBar': ('Control 에 지정한 그리드·목록·로그 뷰의 명령을 버튼으로 채우는 툴바입니다.', 'A tool bar that fills itself with the commands of its Control: a grid, a list, a log view.'),
     'TToolBar': ('버튼을 늘어놓는 툴바입니다.', 'A tool bar of buttons.'),
     'TToolButton': ('툴바에 올리는 버튼입니다. 버튼, 체크, 드롭다운, 구분선을 고릅니다.', 'A button for a tool bar: a button, a check, a drop-down, a separator.'),
     'TSwitch': ('켬과 끔을 바꾸는 스위치입니다.', 'A toggle switch: on or off.'),
@@ -542,9 +543,18 @@ CLASSES = {'vclctrls': [('Vcl.PageControl', 'TPageTabSheet'), ('Vcl.ThumbView', 
                         ('Vcl.StdActns', 'TEditAction'), ('Vcl.StdActns', 'TViewAction'),
                         ('Vcl.StdActns', 'TNavigateAction'), ('Vcl.StdActns', 'TFindAction'),
                         ('Vcl.StdActns', 'TMediaAction'), ('Vcl.StdActns', 'TExportAction'),
-                        ('Vcl.StdActns', 'TContentAction'), ('Vcl.StdActns', 'TPrintAction')],
+                        ('Vcl.StdActns', 'TContentAction'), ('Vcl.StdActns', 'TPrintAction'),
+                        ('Vcl.ExtActns', 'TWindowAction'), ('Vcl.ExtActns', 'TTabAction'),
+                        ('Vcl.ExtActns', 'TFormatAction'), ('Vcl.ExtActns', 'TFileAction'),
+                        ('Vcl.ExtActns', 'TInternetAction'), ('Vcl.ListActns', 'TListAction'),
+                        ('Vcl.ListActns', 'TStaticListAction'), ('Vcl.ListActns', 'TVirtualListAction')],
            'vclgrid': [('Vcl.GridActions', 'TGridSelectAllAction'), ('Vcl.GridActions', 'TGridClearFiltersAction'),
-                       ('Vcl.GridActions', 'TGridPrintAction'), ('Vcl.GridActions', 'TGridAction')],
+                       ('Vcl.GridActions', 'TGridPrintAction'), ('Vcl.GridActions', 'TGridAction'),
+                       ('Vcl.TreeListActions', 'TTreeListAction'), ('Vcl.BandGridActions', 'TBandGridAction'),
+                       ('Vcl.VerticalGridActions', 'TVerticalGridAction')],
+           'vclpivot': [('Vcl.PivotActions', 'TPivotAction')],
+           'vclsheet': [('Vcl.SheetActions', 'TSheetAction')],
+           'vcldock': [('Vcl.BarActns', 'TBarCustomizeAction')],
            'vcldb': [('Vcl.DBActns', 'TDataSetAction')],
            'vcleditorcode': [('Vcl.TextEditor.Actions', 'TCodeEditorCutAction'),
                              ('Vcl.TextEditor.Actions', 'TCodeEditorCopyAction'),
@@ -553,8 +563,10 @@ CLASSES = {'vclctrls': [('Vcl.PageControl', 'TPageTabSheet'), ('Vcl.ThumbView', 
                              ('Vcl.TextEditor.Actions', 'TCodeEditorRedoAction'),
                              ('Vcl.TextEditor.Actions', 'TCodeEditorSelectAllAction')],
            'vclwebview': [('Vcl.MarkdownViewer', 'TMarkdownViewer')],
-           'vclx': [('Vcl.Wizard', 'TWizardPage'), ('Vcl.Breadcrumb', 'TBreadcrumb')],
-           'vclapp': [('Vcl.Workbench', 'TWorkbenchPanel')]}
+           'vclx': [('Vcl.Wizard', 'TWizardPage'), ('Vcl.Breadcrumb', 'TBreadcrumb'),
+                    ('Vcl.DialogActns', 'TDialogAction')],
+           'vclapp': [('Vcl.Workbench', 'TWorkbenchPanel'), ('Vcl.AppActns', 'THelpAction'),
+                      ('Vcl.AppActns', 'TDownloadAction')]}
 
 order = []
 lang = {'ko': [], 'en': []}

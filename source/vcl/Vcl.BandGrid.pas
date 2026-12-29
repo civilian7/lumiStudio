@@ -24,6 +24,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.ControlCommands,
   System.UITypes,
   System.Classes,
   System.SysUtils,
@@ -211,9 +212,6 @@ type
     function  ColumnFixKind(ACol: Integer): TBandFixKind;
     /// <summary>밴드 고정을 쓰는 밴드가 하나라도 있는지.</summary>
     function  HasBandFixing: Boolean;
-    /// <summary>접을 만한 밴드인지 — 남는 칸 외에 감출 것이 있어야 글리프를 띄운다.</summary>
-    /// <param name="ABandIndex">대상 밴드.</param>
-    function  BandCanCollapse(ABandIndex: Integer): Boolean;
     /// <summary>
     ///   해당 레벨에서 컬럼을 덮는 밴드. 컬럼의 밴드가 더 깊으면 조상을 거슬러 올라간다.
     /// </summary>
@@ -347,6 +345,11 @@ type
     /// <param name="ABandIndex">대상 밴드.</param>
     /// <param name="ACollapsed">True 면 접는다.</param>
     procedure SetBandCollapsed(ABandIndex: Integer; ACollapsed: Boolean);
+    /// <summary>접을 만한 밴드인지 — 남는 칸 외에 감출 것이 있어야 글리프를 띄운다.</summary>
+    /// <param name="ABandIndex">대상 밴드.</param>
+    function  BandCanCollapse(ABandIndex: Integer): Boolean;
+    /// <summary>그리드의 명령에 밴드 명령을 더한다.</summary>
+    procedure ListCommands(AList: TControlCommands); override;
 
     /// <summary>컬럼이 속한 밴드 인덱스. -1 이면 밴드 없음.</summary>
     /// <param name="ACol">컬럼 인덱스.</param>
@@ -371,6 +374,11 @@ type
   end;
 
 implementation
+
+{$REGION 'uses'}
+uses
+  Vcl.BandGridActions;
+{$ENDREGION}
 
 {$REGION 'TGridBand'}
 
@@ -2358,5 +2366,23 @@ begin
 end;
 
 {$ENDREGION}
+
+procedure TBandGrid.ListCommands(AList: TControlCommands);
+
+  procedure Add(const AId: string; ACommand: TBandGridCommand);
+  begin
+    var Action := TBandGridAction.Create(nil);
+    Action.Command := ACommand;
+    AList.Add(AId, Action, [cpMenu]).HidesWhenOff := True;
+  end;
+
+begin
+  inherited;
+  AList.Line;
+  Add('CollapseBand', bnCollapse);
+  Add('ExpandBand', bnExpand);
+  Add('CollapseAllBands', bnCollapseAll);
+  Add('ExpandAllBands', bnExpandAll);
+end;
 
 end.

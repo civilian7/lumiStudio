@@ -470,6 +470,8 @@ type
     ///   어느 노드였는지 알 방법이 없다) — 체크를 쓸 거면 <c>hmSelfRef</c> 로 둔다.
     /// </remarks>
     function  CheckedKeys: TArray<string>;
+    { 노드는 레코드다 }
+    function  OwnsStructure: Boolean; override;
   published
     /// <summary>바인딩할 TDataSource.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
@@ -1595,6 +1597,11 @@ begin
   finally
     LResult.Free;
   end;
+end;
+
+function TDBTreeList.OwnsStructure: Boolean;
+begin
+  Result := False;
 end;
 
 function TDBTreeList.CheckedKeys: TArray<string>;

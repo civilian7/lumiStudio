@@ -4,6 +4,8 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.Bar,
+  Vcl.ControlCommands,
   Vcl.ActionTargets,
   Vcl.Style,
   Winapi.Windows,
@@ -1776,7 +1778,7 @@ type
   ///   <para>대량으로 채울 때는 <see cref="BeginUpdate"/>/<see cref="EndUpdate"/> 로 감싸십시오.</para>
   /// </remarks>
   TCustomGrid = class(TCustomControl, IPrintable, IGridEditorHost, IEditTarget, IUndoTarget, IExportTarget,
-    ILineSized)
+    ILineSized, ICommandProvider, IDefaultMenu)
   private
     { 다음 HideEditor(True) 는 값만 쓰고 편집기를 열어 둔다(FinishEdit 를 제자리에서) }
     FEditorStays: Boolean;
@@ -2006,6 +2008,10 @@ type
     { 컨텍스트(우클릭) 메뉴 }
     FCustomMenuItems: TGridMenuItems;
     FDefaultPopupMenus: Boolean;
+    { 마지막으로 메뉴를 연 자리 — 앱의 PopupMenu 에 기본 항목을 합칠 때 쓴다 }
+    FMenuLocation: TGridMenuLocation;
+    FMenuCol: Integer;
+    FMenuRow: Integer;
 
     { ekImage 비트맵 캐시 — 키=파일경로. 디바이스 로스 시 무효화 }
     FImageCache: TDictionary<string, ID2D1Bitmap>;
@@ -3370,6 +3376,7 @@ type
     function  GetImageBitmap(const APath: string): ID2D1Bitmap;
     procedure OpenBlobViewer(ACol, ADataRow: Integer);
     procedure ShowGridContextMenu(ALocation: TGridMenuLocation; ACol, ARow: Integer; const AScreenPt: TPoint);
+    function  FillGridMenu(LMenu: TPopupMenu; ALocation: TGridMenuLocation; ACol, ARow: Integer): TObject;
     procedure SetCustomMenuItems(AValue: TGridMenuItems);
     procedure DoHeaderContextMenu(ACol: Integer; const AScreenPt: TPoint); virtual;
     /// <summary>
@@ -4078,6 +4085,15 @@ type
     /// </remarks>
     /// <returns>그룹화를 받을 수 있으면 True.</returns>
     function  CanGroup: Boolean;
+    /// <summary><c>TGridAction</c> 이 이 그리드를 대상으로 삼는가. 셀이 그리드의 것이 아닌 파생 클래스는 False.</summary>
+    function  TakesGridCommands: Boolean; virtual;
+    /// <summary>이 그리드가 툴바와 기본 메뉴에 내놓는 명령 목록을 채운다(<c>ICommandProvider</c>).</summary>
+    /// <param name="AList">채울 목록.</param>
+    procedure ListCommands(AList: TControlCommands); virtual;
+    /// <summary>False — 누른 자리(헤더·본문·요약 줄)에 맞는 메뉴를 스스로 띄운다.</summary>
+    function  ShowsDefaultMenu: Boolean;
+    /// <summary>마지막으로 누른 자리의 기본 메뉴 항목을 더한다(<c>IDefaultMenu</c>).</summary>
+    function  FillDefaultMenu(AMenu: TPopupMenu; const ASpot: TPoint): TObject;
     /// <summary>현재 그룹화 활성 여부 (gdmInternal + FGroupColumns.Count > 0).</summary>
     function  IsGrouped: Boolean;
     /// <summary>
@@ -4175,7 +4191,7 @@ type
     ///   셀 텍스트가 현재 <see cref="FindText"/> 와 일치하는지(대소문자 무시 부분일치).
     /// </summary>
     /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ARow">데이터 행 인덱스.</param>
+    /// <param name="ARow">화면에 보이는 순서의 행(<see cref="Row"/> 와 같은 번호).</param>
     /// <returns>검색어가 비어 있지 않고 셀 텍스트에 포함되면 True.</returns>
     function  IsFindMatch(ACol, ARow: Integer): Boolean;
 
@@ -4976,7 +4992,7 @@ uses
   System.StrUtils,
   System.Json,
   System.JsonHelpers,
-  Vcl.Bar,
+  Vcl.GridActions,
   Vcl.Color,
   System.CrashReport,
   System.Csv,         { 붙여넣기 — 따옴표로 감싼 탭 구분 값 }
@@ -18038,10 +18054,23 @@ begin
   FCustomMenuItems.Assign(AValue);
 end;
 
-procedure TCustomGrid.ShowGridContextMenu(ALocation: TGridMenuLocation;
-  ACol, ARow: Integer; const AScreenPt: TPoint);
-var
-  LMenu: TPopupMenu;
+procedure TCustomGrid.ListCommands(AList: TControlCommands);
+begin
+  ListGridCommands(AList);
+end;
+
+function TCustomGrid.ShowsDefaultMenu: Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomGrid.FillDefaultMenu(AMenu: TPopupMenu; const ASpot: TPoint): TObject;
+begin
+  Result := FillGridMenu(AMenu, FMenuLocation, FMenuCol, FMenuRow);
+end;
+
+{ LMenu 에 이 자리의 항목을 더한다. 돌려준 것은 항목보다 오래 살아야 한다 }
+function TCustomGrid.FillGridMenu(LMenu: TPopupMenu; ALocation: TGridMenuLocation; ACol, ARow: Integer): TObject;
 
   { 푸터 집계함수 항목 — 클로저는 파라미터(ACaption/AFunc) + 외부 파라미터(ACol)만 캡처 }
   procedure AddFooterFunc(const ACaption: string; AFunc: TFooterFunction);
@@ -18073,6 +18102,142 @@ var
   end;
 
 begin
+  var LFirst := LMenu.Items.Count;
+  Result := nil;
+  { ---- 기본 항목 ---- }
+  if FDefaultPopupMenus then
+  begin
+    case ALocation of
+      gmlHeader:
+        begin
+          if (ACol >= 0) and (ACol < FColumns.Count) and FColumns[ACol].Sortable then
+          begin
+            LMenu.AddItem(SLangDef('grid.menu.sort.asc', '오름차순 정렬'),
+              procedure(Sender: TObject)
+              begin
+                SortByColumn(ACol, soAscending);
+              end);
+            LMenu.AddItem(SLangDef('grid.menu.sort.desc', '내림차순 정렬'),
+              procedure(Sender: TObject)
+              begin
+                SortByColumn(ACol, soDescending);
+              end);
+            LMenu.AddItem(SLangDef('grid.menu.sort.clear', '정렬 해제'),
+              procedure(Sender: TObject)
+              begin
+                SortByColumn(ACol, soNone);
+              end);
+            LMenu.AddSeparator;
+          end;
+
+          if (ACol >= 0) and (ACol < FColumns.Count) and FColumns[ACol].CanGroup and
+             CanGroup and (not FGroupColumns.Contains(ACol)) then
+            LMenu.AddItem(SLangDef('grid.menu.group.by', '이 열로 그룹화'),
+              procedure(Sender: TObject)
+              begin
+                GroupByColumn(ACol);
+              end);
+
+          if (ACol >= 0) and FGroupColumns.Contains(ACol) then
+            LMenu.AddItem(SLangDef('grid.menu.group.remove', '그룹에서 빼기'),
+              procedure(Sender: TObject)
+              begin
+                UngroupColumn(ACol);
+              end);
+
+          if IsGrouped then
+          begin
+            LMenu.AddItem(SLangDef('grid.menu.expand.all', '모두 확장'),
+              procedure(Sender: TObject)
+              begin
+                ExpandAllGroups;
+              end);
+            LMenu.AddItem(SLangDef('grid.menu.collapse.all', '모두 축소'),
+              procedure(Sender: TObject)
+              begin
+                CollapseAllGroups;
+              end);
+            LMenu.AddItem(SLangDef('grid.menu.group.clear', '그룹 모두 해제'),
+              procedure(Sender: TObject)
+              begin
+                ClearGrouping;
+              end);
+          end;
+
+          if IsColumnFiltered(ACol) then
+            LMenu.AddItem(SLangDef('grid.menu.filter.clear', '필터 지우기'),
+              procedure(Sender: TObject)
+              begin
+                ClearFilter(ACol);
+              end);
+
+          LMenu.AddSeparator;
+          LMenu.AddItem(SLangDef('grid.menu.column.hide', '이 열 숨기기'),
+            procedure(Sender: TObject)
+            begin
+              if (ACol >= 0) and (ACol < FColumns.Count) then
+                FColumns[ACol].Visible := False;
+            end);
+
+          { 열 선택 — 숨긴 열을 다시 꺼낼 유일한 수단이다. '열 숨기기' 만 있고
+            되돌릴 길이 없으면 사용자는 열을 잃어버린 것으로 받아들인다. }
+          AddColumnChooserMenu(LMenu);
+        end;
+
+      gmlBody:
+        begin
+          var LCommands := CommandsOf(Self);
+          Result := LCommands;
+          FillCommandMenu(LMenu, LCommands);
+        end;
+
+      gmlFooter:
+        begin
+          AddFooterFunc(SLangDef('grid.footer.sum', '합계'), ffSum);
+          AddFooterFunc(SLangDef('grid.footer.avg', '평균'), ffAverage);
+          AddFooterFunc(SLangDef('grid.footer.count', '개수'), ffCount);
+          AddFooterFunc(SLangDef('grid.footer.min', '최소'), ffMin);
+          AddFooterFunc(SLangDef('grid.footer.max', '최대'), ffMax);
+          LMenu.AddSeparator;
+          AddFooterFunc(SLangDef('grid.footer.none', '없음'), ffNone);
+        end;
+    end;
+  end;
+
+  { 앞에 아무 항목도 없던 구분선(열이 아닌 자리의 헤더 메뉴)은 뺀다 }
+  while (LMenu.Items.Count > LFirst) and LMenu.Items[LFirst].IsSeparator do
+    LMenu.Items[LFirst].Free;
+
+  { ---- 사용자 지정 항목 ---- }
+  var LFirstCustom := True;
+  for var CI := 0 to FCustomMenuItems.Count - 1 do
+  begin
+    var LItem := FCustomMenuItems[CI];
+    if not (ALocation in LItem.Locations) then
+      Continue;
+
+    { 기본 항목과 사용자 항목 사이 구분선 1회 }
+    if LFirstCustom and (LMenu.Items.Count > 0) then
+      LMenu.AddSeparator;
+    LFirstCustom := False;
+
+    if LItem.Caption = '-' then
+    begin
+      LMenu.AddSeparator;
+      Continue;
+    end;
+
+    AddCustomEntry(LItem);
+  end;
+end;
+
+procedure TCustomGrid.ShowGridContextMenu(ALocation: TGridMenuLocation;
+  ACol, ARow: Integer; const AScreenPt: TPoint);
+begin
+  FMenuLocation := ALocation;
+  FMenuCol := ACol;
+  FMenuRow := ARow;
+
   { VCL PopupMenu 가 지정되면 그쪽 우선(VCL 기본 처리에 맡김) }
   if Assigned(PopupMenu) then
     Exit;
@@ -18094,167 +18259,15 @@ begin
       Exit;
   end;
 
-  LMenu := TPopupMenu.Create(nil);
+  var LMenu := TPopupMenu.Create(nil);
+  var LKept: TObject := nil;
   try
-    { ---- 기본 항목 ---- }
-    if FDefaultPopupMenus then
-    begin
-      case ALocation of
-        gmlHeader:
-          begin
-            if (ACol >= 0) and (ACol < FColumns.Count) and FColumns[ACol].Sortable then
-            begin
-              LMenu.AddItem(SLangDef('grid.menu.sort.asc', '오름차순 정렬'),
-                procedure(Sender: TObject)
-                begin
-                  SortByColumn(ACol, soAscending);
-                end);
-              LMenu.AddItem(SLangDef('grid.menu.sort.desc', '내림차순 정렬'),
-                procedure(Sender: TObject)
-                begin
-                  SortByColumn(ACol, soDescending);
-                end);
-              LMenu.AddItem(SLangDef('grid.menu.sort.clear', '정렬 해제'),
-                procedure(Sender: TObject)
-                begin
-                  SortByColumn(ACol, soNone);
-                end);
-              LMenu.AddSeparator;
-            end;
-
-            if (ACol >= 0) and (ACol < FColumns.Count) and FColumns[ACol].CanGroup and
-               CanGroup and (not FGroupColumns.Contains(ACol)) then
-              LMenu.AddItem(SLangDef('grid.menu.group.by', '이 열로 그룹화'),
-                procedure(Sender: TObject)
-                begin
-                  GroupByColumn(ACol);
-                end);
-
-            if (ACol >= 0) and FGroupColumns.Contains(ACol) then
-              LMenu.AddItem(SLangDef('grid.menu.group.remove', '그룹에서 빼기'),
-                procedure(Sender: TObject)
-                begin
-                  UngroupColumn(ACol);
-                end);
-
-            if IsGrouped then
-            begin
-              LMenu.AddItem(SLangDef('grid.menu.expand.all', '모두 확장'),
-                procedure(Sender: TObject)
-                begin
-                  ExpandAllGroups;
-                end);
-              LMenu.AddItem(SLangDef('grid.menu.collapse.all', '모두 축소'),
-                procedure(Sender: TObject)
-                begin
-                  CollapseAllGroups;
-                end);
-              LMenu.AddItem(SLangDef('grid.menu.group.clear', '그룹 모두 해제'),
-                procedure(Sender: TObject)
-                begin
-                  ClearGrouping;
-                end);
-            end;
-
-            if IsColumnFiltered(ACol) then
-              LMenu.AddItem(SLangDef('grid.menu.filter.clear', '필터 지우기'),
-                procedure(Sender: TObject)
-                begin
-                  ClearFilter(ACol);
-                end);
-
-            LMenu.AddSeparator;
-            LMenu.AddItem(SLangDef('grid.menu.column.hide', '이 열 숨기기'),
-              procedure(Sender: TObject)
-              begin
-                if (ACol >= 0) and (ACol < FColumns.Count) then
-                  FColumns[ACol].Visible := False;
-              end);
-
-            { 열 선택 — 숨긴 열을 다시 꺼낼 유일한 수단이다. '열 숨기기' 만 있고
-              되돌릴 길이 없으면 사용자는 열을 잃어버린 것으로 받아들인다. }
-            AddColumnChooserMenu(LMenu);
-          end;
-
-        gmlBody:
-          begin
-            LMenu.AddItem(SLangDef('grid.menu.copy', '복사'),
-              procedure(Sender: TObject)
-              begin
-                CopyToClipboard;
-              end);
-            { 붙여넣기는 편집 가능할 때만 보여 준다 — 눌러도 아무 일이 없는 항목을
-              띄우지 않는다. }
-            if not (goReadOnly in FOptions) then
-            begin
-              LMenu.AddItem(SLangDef('grid.menu.paste', '붙여넣기'),
-                procedure(Sender: TObject)
-                begin
-                  EditPaste;
-                end);
-            end;
-
-            LMenu.AddItem(SLangDef('grid.menu.selectall', '전체 선택'),
-              procedure(Sender: TObject)
-              begin
-                SelectAll;
-              end);
-
-            if IsGrouped then
-            begin
-              LMenu.AddSeparator;
-              LMenu.AddItem(SLangDef('grid.menu.expand.all', '모두 확장'),
-                procedure(Sender: TObject)
-                begin
-                  ExpandAllGroups;
-                end);
-              LMenu.AddItem(SLangDef('grid.menu.collapse.all', '모두 축소'),
-                procedure(Sender: TObject)
-                begin
-                  CollapseAllGroups;
-                end);
-            end;
-          end;
-
-        gmlFooter:
-          begin
-            AddFooterFunc(SLangDef('grid.footer.sum', '합계'), ffSum);
-            AddFooterFunc(SLangDef('grid.footer.avg', '평균'), ffAverage);
-            AddFooterFunc(SLangDef('grid.footer.count', '개수'), ffCount);
-            AddFooterFunc(SLangDef('grid.footer.min', '최소'), ffMin);
-            AddFooterFunc(SLangDef('grid.footer.max', '최대'), ffMax);
-            LMenu.AddSeparator;
-            AddFooterFunc(SLangDef('grid.footer.none', '없음'), ffNone);
-          end;
-      end;
-    end;
-
-    { ---- 사용자 지정 항목 ---- }
-    var LFirstCustom := True;
-    for var CI := 0 to FCustomMenuItems.Count - 1 do
-    begin
-      var LItem := FCustomMenuItems[CI];
-      if not (ALocation in LItem.Locations) then
-        Continue;
-
-      { 기본 항목과 사용자 항목 사이 구분선 1회 }
-      if LFirstCustom and (LMenu.Items.Count > 0) then
-        LMenu.AddSeparator;
-      LFirstCustom := False;
-
-      if LItem.Caption = '-' then
-      begin
-        LMenu.AddSeparator;
-        Continue;
-      end;
-
-      AddCustomEntry(LItem);
-    end;
-
+    LKept := FillGridMenu(LMenu, ALocation, ACol, ARow);
     if LMenu.Items.Count > 0 then
       LMenu.Popup(AScreenPt.X, AScreenPt.Y);
   finally
     LMenu.Free;
+    LKept.Free;
   end;
 end;
 
@@ -27070,6 +27083,11 @@ begin
     Result := LTitle + ': ' + LGR.GroupValue + '  (' + IntToStr(LGR.ChildCount) + ')'
   else
     Result := LGR.GroupValue + '  (' + IntToStr(LGR.ChildCount) + ')';
+end;
+
+function TCustomGrid.TakesGridCommands: Boolean;
+begin
+  Result := True;
 end;
 
 function TCustomGrid.CanGroup: Boolean;

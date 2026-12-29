@@ -19,7 +19,8 @@ uses
   Vcl.FormFile.Design,
   Vcl.Dock.Host,
   Vcl.Dock.Panel,
-  Vcl.BarContainer;
+  Vcl.BarContainer,
+  Vcl.BarActns;
 {$ENDREGION}
 
 resourcestring
@@ -40,6 +41,8 @@ begin
   RegisterFormClassIcon(Vcl.Dock.Host.TDockHost, DecodeEmbedded(PanelIcon));
   RegisterFormClassIcon(Vcl.Dock.Panel.TDockPanel, DecodeEmbedded(PanelIcon));
   RegisterFormClassIcon(Vcl.BarContainer.TBarContainer, DecodeEmbedded(ToolBarIcon));
+
+  RegisterClasses([Vcl.BarActns.TBarCustomizeAction]);
 
   RegisterComponentDescription(Vcl.Dock.Host.TDockHost, @SDockHostDescription);
   RegisterComponentDescription(Vcl.Dock.Panel.TDockPanel, @SDockPanelDescription);
