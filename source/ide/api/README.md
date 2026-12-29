@@ -431,12 +431,22 @@ Arguments: `name: type`, `?` when optional.
 
 | Method | Description | Arguments | Result |
 |---|---|---|---|
-| `markdown.bold` | Bold: the selection of the Markdown file in front between ** marks |  |  |
-| `markdown.code` | Code: the selection between ` marks |  |  |
-| `markdown.italic` | Italic: the selection between * marks |  |  |
-| `markdown.link` | Link: the selection as a link's text |  |  |
-| `markdown.list` | Bulleted List: the lines selected, or the caret's, as list items |  |  |
-| `markdown.quote` | Quote: the lines selected, or the caret's, as a quotation |  |  |
+| `markdown.bold` | Bold: the selection of the Markdown file in front, or the word at the caret, between ** marks; again takes them away |  |  |
+| `markdown.code` | Code: the same with ` marks |  |  |
+| `markdown.codeBlock` | Code Block: the lines selected, or the caret's, between fences; in a block, its fences taken away |  |  |
+| `markdown.heading1` | Heading 1: the lines selected, or the caret's; again takes it away |  |  |
+| `markdown.heading2` | Heading 2, as markdown.heading1 |  |  |
+| `markdown.heading3` | Heading 3, as markdown.heading1 |  |  |
+| `markdown.image` | Image: as markdown.link, a picture |  |  |
+| `markdown.italic` | Italic: the same with * marks |  |  |
+| `markdown.link` | Link: the selection, or the word at the caret, as a link's text (an address: as its address); in a link, its text alone |  |  |
+| `markdown.list` | Bulleted List: the lines selected, or the caret's, as list items; again takes the marks away |  |  |
+| `markdown.numberedList` | Numbered List: as markdown.list, the lines numbered from 1 |  |  |
+| `markdown.quote` | Quote: the lines selected, or the caret's, as a quotation; again takes it away |  |  |
+| `markdown.rule` | Horizontal Rule after the caret's line |  |  |
+| `markdown.strikethrough` | Strikethrough: the same as markdown.bold with ~~ marks |  |  |
+| `markdown.table` | Table: one of three columns after the caret's line |  |  |
+| `markdown.taskList` | Task List: as markdown.list, each with a check box |  |  |
 
 ## menu
 

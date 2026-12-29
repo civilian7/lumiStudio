@@ -105,6 +105,13 @@ FIXED = [
     # --- lumishell.dll: the terminal panel (the owner's RataShell; its crates: --crates) ---
     ('RataShell (rata_shell)', '0.1.0', 'MIT', 'lumishell.dll', 'rata-shell.txt', 'https://github.com/civilian7/SCShell',
      RATASHELL / 'LICENSE'),
+    # --- the help's pages (build-help.ps1; tools\help\requirements.txt) ---
+    ('Material for MkDocs', '9.8.3', 'MIT', 'bin\\help\\* (도움말 페이지)', 'mkdocs-material.txt',
+     'https://github.com/squidfunk/mkdocs-material', ROOT / 'tools' / 'licenses' / 'upstream' / 'mkdocs-material-LICENSE.txt'),
+    ('Lunr.js', '2.3.9', 'MIT', 'bin\\help\\* (도움말 페이지)', 'lunr.txt',
+     'https://github.com/olivernn/lunr.js', ROOT / 'tools' / 'licenses' / 'upstream' / 'lunr-LICENSE.txt'),
+    ('lunr-languages', 'Material for MkDocs 9.8.3', 'MPL-1.1', 'bin\\help\\* (도움말 페이지)', 'lunr-languages.txt',
+     'https://github.com/MihaiValentin/lunr-languages', ROOT / 'tools' / 'licenses' / 'upstream' / 'lunr-languages-LICENSE.txt'),
     # --- the database drivers (third_party\src\db, built by its build.ps1) and the client libraries beside them ---
     ('SQLite', '3.53.4', 'Public domain', 'lumisqlite.dll', 'sqlite.txt', 'https://sqlite.org',
      (DB / 'sqlite3' / 'sqlite3.h', r'^\*\* 2001-09-15$', r'^\*{20,}$')),

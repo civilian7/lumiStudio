@@ -34,8 +34,8 @@ type
     { Help > Help (F1): the name under the caret in the help panel - its declaration, its comment, where it is;
       else the help documents' window; False when there was nothing to show }
     function ShowHelp: Boolean;
-    { the help documents (help\*.md) in a window of their own: by subject at the left, the one chosen to read at the
-      right; False when there are none }
+    { the help documents in a window of their own: the pages build-help.ps1 made of help\*.md with MkDocs (bin\help);
+      False when they were not made }
     function ShowDocuments: Boolean;
     { Help > About (Delphi's): the program's icon with the licenses and Version Info at the left; the name, version and
       build, the packages loaded, Windows' version and memory at the right }
@@ -50,11 +50,16 @@ type
     function LoadedPackages: TArray<TLoadedPackage>;
     { 'Windows 11 (Version 26H2, OS Build 26300.10075, 64-bit Edition)' and the memory Windows has, as About shows }
     function WindowsLines: TArray<string>;
-    { Help > Create Bug Report: the About text, Windows' version and the newest of the error windows' log
+    { help.bugReport (no menu item: an error's own window reports it): the About text, Windows' version and the newest of the error windows' log
       (%LOCALAPPDATA%\Lumi\lumiStudio\errors.log, Vcl.Base.Forms) as tables in Markdown, bugreport.md beside it, opened in the editor;
       the file's name }
     function CreateBugReport: string;
     function BugReportText: string;
+    { the error window's Report button: AError, the environment and a place for what was being done, on a page in the browser
+      to be read and changed; its button opens GitHub's new issue with it. Nothing is sent before that }
+    procedure ReportError(const AError: string);
+    function IssueText(const AError: string): string;
+    function IssuePage(const AError: string): string;
     { a log's errors as a table, the newest first, the same ones counted, and each one's calls under it }
     function ErrorsReport(const ALog: string): string;
     function AboutText: string;
@@ -91,7 +96,7 @@ implementation
 {$REGION 'uses'}
 uses
   Winapi.Messages, System.IOUtils, System.RegularExpressions, System.UITypes, System.Math, System.StrUtils, Win32.UI.Shell, Vcl.Clipbrd, Vcl.IdeServices, Vcl.Memo, Vcl.Buttons, System.Lang, IdeShell,
-  System.Win.Registry, Vcl.Bevel, Vcl.Labels, Vcl.ListBox, Vcl.Edit, Vcl.Bar, Vcl.Splitter, System.Json, IdeSplash, IdeStrings, IdeFiles, IdeMenus;
+  System.Win.Registry, Vcl.Bevel, Vcl.Labels, Vcl.ListBox, Vcl.Edit, Vcl.Bar, Vcl.Edge, System.Json, IdeSplash, IdeStrings, IdeFiles, IdeMenus;
 {$ENDREGION}
 
 type
@@ -372,6 +377,64 @@ begin
     Editor.LoadFromFile(Result);
 end;
 
+{ a path under the user's folder names the user: the report is read by others }
+function WithoutUserFolder(const AText: string): string;
+begin
+  Result := AText;
+  var Folder := ExcludeTrailingPathDelimiter(GetEnvironmentVariable('USERPROFILE'));
+  if Folder <> '' then
+    Result := StringReplace(Result, Folder, '%USERPROFILE%', [rfReplaceAll, rfIgnoreCase]);
+end;
+
+function TIdeHelp.IssueText(const AError: string): string;
+begin
+  Result := '## ' + SRes(@SBugReportSteps) + sLineBreak + sLineBreak + sLineBreak + sLineBreak +
+    '## ' + SRes(@SBugReportError) + sLineBreak + sLineBreak + '~~~text' + sLineBreak + Trim(AError) + sLineBreak + '~~~' + sLineBreak +
+    sLineBreak + '## ' + SRes(@SBugReportEnvironment) + sLineBreak + sLineBreak + TableHead([SRes(@SBugReportItem), SRes(@SBugReportValue)]) +
+    TableRow([SRes(@SBugReportVersion), IdeVersion]) +
+    TableRow([SRes(@SBugReportBuild), FormatDateTime('yyyy-mm-dd hh:nn', TFile.GetLastWriteTime(ParamStr(0)))]);
+  var Lines := WindowsLines;
+  if Length(Lines) > 0 then
+    Result := Result + TableRow(['Windows', Lines[0]]);
+  { the packages and plugins that are not the IDE's own }
+  for var Package in LoadedPackages do
+    if Package.Version <> IdeVersion then
+      Result := Result + TableRow([SRes(@SBugReportPlugin), (Package.Name + ' ' + Package.Version).TrimRight]);
+  Result := WithoutUserFolder(Result);
+end;
+
+{ a text inside a page's element }
+function PageText(const AText: string): string;
+begin
+  Result := AText.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;').Replace('"', '&quot;');
+end;
+
+function TIdeHelp.IssuePage(const AError: string): string;
+const
+  { an address longer than this is refused by GitHub }
+  Script = 'function send(){var t=document.getElementById("t"),n=document.getElementById("n").value,b=t.value,' +
+    'u=function(x){return "' + IdeIssuesUrl + '?title="+encodeURIComponent(n)+"&body="+encodeURIComponent(x)};' +
+    'if(u(b).length>7500){t.select();document.execCommand("copy");document.getElementById("l").hidden=false;' +
+    'while(u(b).length>7000)b=b.slice(0,Math.floor(b.length*0.9));b+="\n\n(...)";}window.open(u(b),"_blank")}';
+begin
+  var Title := Trim(AError).Split([#13, #10])[0];
+  Result := '<!DOCTYPE html><html lang="' + CurrentLangCode + '"><meta charset="utf-8"><title>' + PageText(SRes(@SBugReportTitle)) + '</title>' +
+    '<style>:root{color-scheme:light dark}body{font:15px "Segoe UI","Malgun Gothic";max-width:860px;margin:32px auto;padding:0 16px}' +
+    'input,textarea{box-sizing:border-box;width:100%;font:13px Consolas,"Malgun Gothic";padding:8px}textarea{height:60vh;margin:12px 0}' +
+    'button{font:inherit;padding:8px 20px}</style><h1>' + PageText(ProductName + ' ' + SRes(@SBugReportTitle)) + '</h1><p>' +
+    PageText(SRes(@SBugReportPublic)) + '</p><input id="n" value="' + PageText(WithoutUserFolder(Title)) + '"><textarea id="t">' + #10 +
+    PageText(IssueText(AError)) + '</textarea><p id="l" hidden>' + PageText(SRes(@SBugReportCopied)) +
+    '</p><button onclick="send()">' + PageText(SRes(@SBugReportSend)) + '</button><script>' + Script + '</script></html>';
+end;
+
+procedure TIdeHelp.ReportError(const AError: string);
+begin
+  var FileName := IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Lumi\lumiStudio\bugreport.html';
+  ForceDirectories(ExtractFilePath(FileName));
+  TFile.WriteAllText(FileName, IssuePage(AError), TEncoding.UTF8);
+  ShellExecuteW(0, 'open', PWideChar(UnicodeString(FileName)), nil, nil, SW_SHOWNORMAL);
+end;
+
 procedure TIdeHelp.AboutDialog;
 const
   SideWidth = 200;
@@ -648,296 +711,162 @@ begin
   Result := ShowDocuments;
 end;
 
-{ a document's title: its first heading, else the file's name }
-function DocumentTitle(const AFileName: string): string;
-begin
-  for var Line in TFile.ReadAllLines(AFileName, TEncoding.UTF8) do
-    if Line.TrimLeft([#$FEFF]).StartsWith('# ') then
-      Exit(Trim(Copy(Line.TrimLeft([#$FEFF]), 3, MaxInt)));
-  Result := ChangeFileExt(ExtractFileName(AFileName), '');
-end;
-
-type
-  { a subject of the documents' window: its heading, its documents in their order (help\<name>.md) }
-  THelpSubject = record
-    Heading: PResStringRec;
-    Names: string;
-  end;
-
-const
-  HelpSubjects: array[0..5] of THelpSubject = (
-    (Heading: @SHelpSubjectStart; Names: 'release-notes,known-issues,delphi-components,platform-reference'),
-    (Heading: @SHelpSubjectIde; Names: 'welcome-page,theme-editor,language-editor,terms,unit-testing'),
-    (Heading: @SHelpSubjectScreens; Names: 'form-syntax,data-entry,fields,dialogs,mdi,ribbon,canvas-painting,svg'),
-    (Heading: @SHelpSubjectData; Names: 'memory-tables,object-json,reports,charts-user,charts'),
-    (Heading: @SHelpSubjectDevices; Names: 'barcode-scanning,barcode-reading,phone-link,system-monitoring'),
-    (Heading: @SHelpSubjectDeploy; Names: 'app-packages,libraries,github-actions'));
-
 type
   THelpWindow = class(Vcl.WinForms.TWinForm)
   strict private
-    FOwnerHelp: TIdeHelp;
-    FFolder: string;
-    { every document's file (the language's own where there is one), its title and its text, by name }
-    FNames, FFiles, FTitles, FTexts: TArray<string>;
-    { the documents read, the last one the one shown: Back goes to the one before }
-    FTrail: TArray<string>;
-    FSearch: TEdit;
-    FList: TListBox;
-    FTools: TToolBar;
-    FBack: TToolItem;
-    FView: TMarkdownViewer;
-    procedure LoadDocuments;
-    procedure FillList;
-    procedure SearchChange(ASender: TObject);
-    procedure ListSelect(ASender: TObject; AIndex: Integer);
-    procedure LinkClick(ASender: TObject; const AHref, AKind: string; ACtrl: Boolean);
+    FBack, FForward: TToolItem;
+    FView: TWebView;
+    { the language's folder in the site: 'ko', 'en' }
+    FLanguage: string;
+    procedure PageChanged(ASender: TObject; const AUri: string);
+    procedure PageShown(ASender: TObject; ASuccess: Boolean; AStatusCode: Integer);
+    procedure TitleChanged(ASender: TObject; const ATitle: string);
+    procedure PageKey(ASender: TObject; AKey: Word; AShift: TShiftState; var AForwardToHost: Boolean);
+    procedure PageMessage(ASender: TObject; const AJson: string);
     procedure WindowKeys(var AMsg: TWMKey; var AHandled: Boolean);
-    function IndexOfName(const AName: string): Integer;
-    procedure Display(AIndex: Integer);
   public
-    procedure Build(AHelp: TIdeHelp; const AFolder: string);
-    { the documents read again (the language may be another), the one shown kept }
+    procedure Build(const AFolder: string);
+    procedure ShowPage(const AName: string);
+    { the first page, or the one shown while the language is the same }
     procedure Open;
-    procedure ShowDocument(const AName: string);
-    procedure Back;
   end;
 
-{ the folder the help documents are in, from the IDE's folder up; '' none }
-function HelpFolder: string;
+const
+  { the site's folder as an address of its own (TWebView.AddVirtualHost): the search reads its index there, which a page
+    of file:// may not. No network is used; .example is no one's }
+  HelpHostName = 'lumistudio-help.example';
+
+{ the help's site (build-help.ps1) beside the IDE, '' when it was not made }
+function HelpSite: string;
 begin
-  var Root := ExtractFilePath(ParamStr(0));
-  while (Length(Root) > 3) and not DirectoryExists(Root + 'help') do
-    Root := ExtractFilePath(ExcludeTrailingPathDelimiter(Root));
-  Result := if DirectoryExists(Root + 'help') then Root + 'help\' else '';
+  Result := ExtractFilePath(ParamStr(0)) + 'help\';
+  if not FileExists(Result + 'ko\index.html') then
+    Result := '';
 end;
 
-procedure THelpWindow.Build(AHelp: TIdeHelp; const AFolder: string);
+function HelpLanguage(const ASite: string): string;
 begin
-  FOwnerHelp := AHelp;
-  FFolder := AFolder;
+  Result := if FileExists(ASite + CurrentLangCode + '\index.html') then CurrentLangCode else 'en';
+end;
+
+procedure THelpWindow.Build(const AFolder: string);
+begin
   BorderStyle := bsSizeable;
   Position := poOwnerFormCenter;
-  SetBounds(0, 0, 1100, 760);
+  { from 1220 on the page shows its list of subjects at the left; narrower it is behind a button }
+  SetBounds(0, 0, 1360, 860);
+  Caption := PlainCaption(SRes(@SCmdHelpDocuments));
   OnShortCut := WindowKeys;
 
-  var Side := TPanel.Create(Self);
-  Side.Parent := Self;
-  Side.Align := alLeft;
-  Side.Width := 280;
-  var SearchRow := TPanel.Create(Self);
-  SearchRow.Parent := Side;
-  SearchRow.Align := alTop;
-  SearchRow.Height := 44;
-  FSearch := TEdit.Create(Self);
-  FSearch.Parent := SearchRow;
-  FSearch.SetBounds(8, 8, 264, 28);
-  FSearch.Anchors := [akLeft, akTop, akRight];
-  FSearch.TextHint := SRes(@SHelpSearch);
-  FSearch.OnChange := SearchChange;
-  FList := TListBox.Create(Self);
-  FList.Name := 'HelpDocumentList';
-  FList.Parent := Side;
-  FList.Align := alClient;
-  FList.Border.Visible := False;
-  FList.OnSelect := ListSelect;
-
-  var Divider := TSplitter.Create(Self);
-  Divider.Parent := Self;
-  Divider.Align := alLeft;
-  Divider.Left := Side.Width + 1;
-
-  FTools := TToolBar.Create(Self);
-  FTools.Parent := Self;
-  FTools.Align := alTop;
-  FTools.Height := 34;
-  FBack := FTools.AddButton('chevron-left', procedure begin Back; end);
+  var Tools := TToolBar.Create(Self);
+  Tools.Name := 'HelpTools';
+  Tools.Parent := Self;
+  Tools.Align := alTop;
+  Tools.Height := 34;
+  FBack := Tools.AddButton('chevron-left', procedure begin FView.GoBack; end);
   FBack.Hint := SRes(@SHelpBack);
+  FForward := Tools.AddButton('chevron-right', procedure begin FView.GoForward; end);
+  FForward.Hint := SRes(@SHelpForward);
+  Tools.AddButton('home', procedure begin ShowPage('index'); end).Hint := SRes(@SHelpHome);
+  Tools.AddSeparator;
+  Tools.AddButton('printer', procedure begin FView.ExecuteScript('window.print()'); end).Hint := SRes(@SHelpPrint);
+  FBack.Enabled := False;
+  FForward.Enabled := False;
 
-  FView := TMarkdownViewer.Create(Self);
+  FView := TWebView.Create(Self);
+  FView.Name := 'HelpPages';
   FView.Parent := Self;
   FView.Align := alClient;
-  FView.OnLinkClick := LinkClick;
+  FView.OnSourceChanged := PageChanged;
+  FView.OnNavigationCompleted := PageShown;
+  FView.OnDocumentTitleChanged := TitleChanged;
+  FView.OnAcceleratorKey := PageKey;
+  FView.OnWebMessage := PageMessage;
+  FView.AddVirtualHost(HelpHostName, ExcludeTrailingPathDelimiter(AFolder));
+  FLanguage := '';
 end;
 
-procedure THelpWindow.LoadDocuments;
+procedure THelpWindow.ShowPage(const AName: string);
 begin
-  FNames := nil;
-  FFiles := nil;
-  FTitles := nil;
-  FTexts := nil;
-  for var Original in TDirectory.GetFiles(FFolder, '*.md') do
-  begin
-    var Name := ExtractFileName(Original);
-    var Shown := Original;
-    { in the language of now (help\<code>\; a third language: the English), where there is one }
-    if CurrentLangCode <> 'ko' then
-      for var Code in [CurrentLangCode, 'en'] do
-        if FileExists(FFolder + Code + '\' + Name) then
-        begin
-          Shown := FFolder + Code + '\' + Name;
-          Break;
-        end;
-    FNames := FNames + [ChangeFileExt(Name, '')];
-    FFiles := FFiles + [Shown];
-    { a reference's own heading says less than its place in the list }
-    FTitles := FTitles + [
-      if SameText(Name, 'platform-reference.md') then SRes(@SHelpTitlePlatform)
-      else if SameText(Name, 'delphi-components.md') then SRes(@SHelpTitleDelphi)
-      else DocumentTitle(Shown)];
-    FTexts := FTexts + [TFile.ReadAllText(Shown, TEncoding.UTF8)];
-  end;
-end;
-
-function THelpWindow.IndexOfName(const AName: string): Integer;
-begin
-  for var I := 0 to High(FNames) do
-    if SameText(FNames[I], AName) then
-      Exit(I);
-  Result := -1;
-end;
-
-{ the documents under their subjects; with a word to search, the ones that have it in the title or the text }
-procedure THelpWindow.FillList;
-begin
-  var Wanted := LowerCase(Trim(FSearch.Text));
-  var Listed: TArray<string> := nil;
-  var Add := procedure(const AHeading: string; const AIndexes: TArray<Integer>)
-    begin
-      var Headed := False;
-      for var Index in AIndexes do
-      begin
-        if (Wanted <> '') and not LowerCase(FTitles[Index]).Contains(Wanted) and not LowerCase(FTexts[Index]).Contains(Wanted) then
-          Continue;
-        if not Headed then
-          FList.AddGroupHeader(AHeading);
-        Headed := True;
-        FList.Add(FTitles[Index]).Value := FNames[Index];
-      end;
-    end;
-
-  FList.Clear;
-  for var Subject in HelpSubjects do
-  begin
-    var Indexes: TArray<Integer> := nil;
-    for var Name in Subject.Names.Split([',']) do
-    begin
-      Listed := Listed + [Name];
-      var Index := IndexOfName(Name);
-      if Index >= 0 then
-        Indexes := Indexes + [Index];
-    end;
-    Add(SRes(Subject.Heading), Indexes);
-  end;
-  { a document no subject names }
-  var Others: TArray<Integer> := nil;
-  for var I := 0 to High(FNames) do
-    if not MatchText(FNames[I], Listed) then
-      Others := Others + [I];
-  Add(SRes(@SHelpSubjectOther), Others);
-
-  { the one shown stays marked }
-  if Length(FTrail) > 0 then
-    for var I := 0 to FList.Items.Count - 1 do
-      if SameText(FList.Items[I].Value, FTrail[High(FTrail)]) then
-        FList.SelectedIndex := I;
-end;
-
-procedure THelpWindow.Display(AIndex: Integer);
-begin
-  Caption := FTitles[AIndex] + ' - ' + PlainCaption(SRes(@SCmdHelpDocuments));
-  FView.DocumentFolder := ExtractFilePath(FFiles[AIndex]);
-  FView.Markdown := FTexts[AIndex];
-  FBack.Enabled := Length(FTrail) > 1;
-  for var I := 0 to FList.Items.Count - 1 do
-    if SameText(FList.Items[I].Value, FNames[AIndex]) then
-      FList.SelectedIndex := I;
-end;
-
-procedure THelpWindow.ShowDocument(const AName: string);
-begin
-  var Index := IndexOfName(AName);
-  if Index < 0 then
-    Exit;
-  if (Length(FTrail) = 0) or not SameText(FTrail[High(FTrail)], AName) then
-    FTrail := FTrail + [FNames[Index]];
-  Display(Index);
-end;
-
-procedure THelpWindow.Back;
-begin
-  if Length(FTrail) < 2 then
-    Exit;
-  SetLength(FTrail, Length(FTrail) - 1);
-  var Index := IndexOfName(FTrail[High(FTrail)]);
-  if Index >= 0 then
-    Display(Index);
+  FView.Navigate('https://' + HelpHostName + '/' + FLanguage + '/' + AName + '.html');
 end;
 
 procedure THelpWindow.Open;
 begin
-  LoadDocuments;
-  FillList;
-  if Length(FTrail) = 0 then
-    ShowDocument('release-notes')
-  else
-    ShowDocument(FTrail[High(FTrail)]);
-  if (Length(FTrail) = 0) and (Length(FNames) > 0) then
-    ShowDocument(FNames[0]);
-end;
-
-procedure THelpWindow.SearchChange(ASender: TObject);
-begin
-  FillList;
-end;
-
-procedure THelpWindow.ListSelect(ASender: TObject; AIndex: Integer);
-begin
-  if (AIndex >= 0) and (AIndex < FList.Items.Count) and (FList.Items[AIndex].Value <> '') then
-    ShowDocument(FList.Items[AIndex].Value);
-end;
-
-{ another help document in this window, a web address in the browser }
-procedure THelpWindow.LinkClick(ASender: TObject; const AHref, AKind: string; ACtrl: Boolean);
-begin
-  if Pos('://', AHref) > 0 then
+  var Language := HelpLanguage(HelpSite);
+  if FLanguage <> Language then
   begin
-    ShellExecuteW(0, 'open', PWideChar(UnicodeString(AHref)), nil, nil, SW_SHOWNORMAL);
-    Exit;
+    FLanguage := Language;
+    ShowPage('index');
   end;
-  var Target := AHref;
-  if Pos('#', Target) > 0 then
-    Target := Copy(Target, 1, Pos('#', Target) - 1);
-  if Target <> '' then
-    ShowDocument(ChangeFileExt(ExtractFileName(Target.Replace('/', '\')), ''));
+end;
+
+procedure THelpWindow.PageChanged(ASender: TObject; const AUri: string);
+begin
+  FBack.Enabled := FView.CanGoBack;
+  FForward.Enabled := FView.CanGoForward;
+end;
+
+{ the history has the page only now: at PageChanged Back is still what it was }
+procedure THelpWindow.PageShown(ASender: TObject; ASuccess: Boolean; AStatusCode: Integer);
+begin
+  PageChanged(ASender, '');
+end;
+
+procedure THelpWindow.TitleChanged(ASender: TObject; const ATitle: string);
+begin
+  if ATitle <> '' then
+    Caption := ATitle;
+end;
+
+{ Esc in the page (tools\help\assets\help.js): the search open there takes it first, then the window closes }
+procedure THelpWindow.PageMessage(ASender: TObject; const AJson: string);
+begin
+  if AJson = 'lumi-close' then
+    PostMessageW(Handle, WM_CLOSE, 0, 0);
+end;
+
+{ the page has the keys: Alt+F4 is the window's }
+procedure THelpWindow.PageKey(ASender: TObject; AKey: Word; AShift: TShiftState; var AForwardToHost: Boolean);
+begin
+  if (AKey = VK_F4) and (AShift = [ssAlt]) then
+    AForwardToHost := True;
 end;
 
 procedure THelpWindow.WindowKeys(var AMsg: TWMKey; var AHandled: Boolean);
 begin
+  AHandled := True;
   if AMsg.CharCode = VK_ESCAPE then
-  begin
-    AHandled := True;
-    Close;
-  end
+    Close
   else if (AMsg.CharCode = VK_LEFT) and (GetKeyState(VK_MENU) < 0) then
-  begin
-    AHandled := True;
-    Back;
-  end;
+    FView.GoBack
+  else if (AMsg.CharCode = VK_RIGHT) and (GetKeyState(VK_MENU) < 0) then
+    FView.GoForward
+  else
+    AHandled := False;
 end;
 
 function TIdeHelp.ShowDocuments: Boolean;
 begin
-  var Folder := HelpFolder;
-  if Folder = '' then
+  var Site := HelpSite;
+  if Site = '' then
+  begin
+    Shell.Log(SRes(@SHelpNotMade));
     Exit(False);
+  end;
   Result := True;
+  { no WebView2 on this PC: the browser reads the same pages }
+  if not TWebView.IsRuntimeInstalled then
+  begin
+    ShellExecuteW(0, 'open', PWideChar(UnicodeString(Site + HelpLanguage(Site) + '\index.html')), nil, nil, SW_SHOWNORMAL);
+    Exit;
+  end;
   { a dialog in front (Options' Help button) would keep a window of its own from being used: over it, a dialog too }
   if Vcl.Base.Forms.Application.ModalLevel > 0 then
   begin
     var Over := THelpWindow.CreateNew(Shell);
     try
-      Over.Build(Self, Folder);
+      Over.Build(Site);
       Over.Open;
       Over.ShowModal;
     finally
@@ -948,7 +877,7 @@ begin
   if DocumentsWindow = nil then
   begin
     DocumentsWindow := THelpWindow.CreateNew(Shell);
-    THelpWindow(DocumentsWindow).Build(Self, Folder);
+    THelpWindow(DocumentsWindow).Build(Site);
   end;
   THelpWindow(DocumentsWindow).Open;
   DocumentsWindow.Show;

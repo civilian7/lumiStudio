@@ -18,7 +18,7 @@ uses
   IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeFileSync, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
-  IdeRepository, IdePhrases;
+  IdeRepository, IdePhrases, IdeMarkdown;
 {$ENDREGION}
 
 function MenuTemplateToJson(AItems: TMenuItems): string;
@@ -160,6 +160,7 @@ const
   { the project's home (About links it) }
   IdeHomeUrl = 'https://lumistudio.dev';
   { where its releases are }
+  IdeIssuesUrl = 'https://github.com/civilian7/lumiStudio/issues/new';
   IdeReleasesUrl = 'https://api.github.com/repos/civilian7/lumiStudio/releases/latest';
   { Help > What's New: the releases' notes }
   IdeReleaseNotesUrl = 'https://github.com/civilian7/lumiStudio/releases';
@@ -781,8 +782,8 @@ type
     function HasViewTabs(APage: TPageTabSheet): Boolean;
     { the Markdown source in front: its selection between two marks (none: the caret between them), or each of its lines
       after one }
-    procedure MarkMarkdown(const ABefore, AAfter: string);
-    procedure MarkMarkdownLines(const AMark: string);
+    { an edit of the Markdown text in front (IdeMarkdown): one undo step, the selection as the edit leaves it }
+    procedure EditMarkdown(const AEdit: TMarkdownEditProc);
     { a Markdown file's preview on its page (nil: not a Markdown page); it covers the editor while its tab is in front }
     function MarkdownPreviewOf(APage: TPageTabSheet): Vcl.Base.Controls.TControl;
     procedure ShowMarkdownPreview(APage: TPageTabSheet; AShow: Boolean);
@@ -1418,6 +1419,7 @@ const
 function HighlighterFor(const AFileName: string): string;
 procedure InsertText(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; const AText: string);
 function LanguageTabsOf(const AList, ALanguage: string; out AWidth: Integer; out AUseTabs: Boolean): Boolean;
+function LineEndText(ABreak: TTextEditorLineBreak): string;
 function LineEndingName(ABreak: TTextEditorLineBreak): string;
 function LineEndingOf(AEditor: TCodeEditor; out AMixed, AAny: Boolean): TTextEditorLineBreak;
 procedure ReplaceEditorText(AEditor: TCodeEditor; const AText: string; AFollowCaret: Boolean = False);
@@ -1690,44 +1692,77 @@ begin
     (Assigned(FormDesigner) and Assigned(FormDesigner.DesignOnPage(APage))));
 end;
 
-procedure TIdeShell.MarkMarkdown(const ABefore, AAfter: string);
+procedure TIdeShell.EditMarkdown(const AEdit: TMarkdownEditProc);
 begin
   var Editor := ActiveEditor;
   if (Editor = nil) or Editor.ReadOnly then
     Exit;
+  var Text: TMarkdownText;
+  Text.Lines := nil;
+  SetLength(Text.Lines, Max(1, Editor.Lines.Count));
+  for var I := 0 to Editor.Lines.Count - 1 do
+    Text.Lines[I] := Editor.Lines[I];
+  var Start := Editor.TextPosition;
+  var Finish := Start;
   if Editor.SelectionAvailable then
-    Editor.SelectedText := ABefore + Editor.SelectedText + AAfter
-  else
   begin
-    var Caret := Editor.TextPosition;
-    Editor.InsertText(ABefore + AAfter);
-    Editor.TextPosition := GetPosition(Caret.Char + Length(ABefore), Caret.Line);
+    Start := Editor.SelectionStartPosition;
+    Finish := Editor.SelectionEndPosition;
   end;
-  if Editor.CanFocus then
-    Editor.SetFocus;
-end;
+  Text.StartLine := Start.Line;
+  Text.StartChar := Start.Char - 1;
+  Text.FinishLine := Finish.Line;
+  Text.FinishChar := Finish.Char - 1;
+  var Before := Copy(Text.Lines, 0, Length(Text.Lines));
+  AEdit(Text);
 
-procedure TIdeShell.MarkMarkdownLines(const AMark: string);
-begin
-  var Editor := ActiveEditor;
-  if (Editor = nil) or Editor.ReadOnly then
-    Exit;
-  if Editor.SelectionAvailable then
+  { only the lines that are others now, in one undo step }
+  var First := 0;
+  while (First < Length(Before)) and (First < Length(Text.Lines)) and (Before[First] = Text.Lines[First]) do
+    Inc(First);
+  var Same := 0;
+  while (Same < Length(Before) - First) and (Same < Length(Text.Lines) - First) and
+    (Before[High(Before) - Same] = Text.Lines[High(Text.Lines) - Same]) do
+    Inc(Same);
+  var OldLast := High(Before) - Same;
+  var NewLines := Copy(Text.Lines, First, Length(Text.Lines) - Same - First);
+  if (OldLast >= First) or (NewLines <> nil) then
   begin
-    var Lines := Editor.SelectedText.Replace(#13#10, #10).Split([#10]);
-    for var I := 0 to High(Lines) do
-      { a selection of whole lines ends at the start of the next one }
-      if (I < High(Lines)) or (Lines[I] <> '') then
-        Lines[I] := AMark + Lines[I];
-    Editor.SelectedText := string.Join(sLineBreak, Lines);
-  end
-  else
-  begin
-    var Caret := Editor.TextPosition;
-    Editor.TextPosition := GetPosition(1, Caret.Line);
-    Editor.InsertText(AMark);
-    Editor.TextPosition := GetPosition(Caret.Char + Length(AMark), Caret.Line);
+    var From, Till: TTextEditorTextPosition;
+    { the file's own line ends }
+    var Mixed, Any: Boolean;
+    var LineEnd := LineEndText(LineEndingOf(Editor, Mixed, Any));
+    var Value := string.Join(LineEnd, NewLines);
+    if (OldLast >= First) and (NewLines <> nil) then
+    begin
+      From := GetPosition(1, First);
+      Till := GetPosition(Length(Before[OldLast]) + 1, OldLast);
+    end
+    else if First > 0 then
+    begin
+      { lines only added or only taken away: with the line break before them }
+      From := GetPosition(Length(Before[First - 1]) + 1, First - 1);
+      Till := if OldLast >= First then GetPosition(Length(Before[OldLast]) + 1, OldLast) else From;
+      if NewLines <> nil then
+        Value := LineEnd + Value;
+    end
+    else
+    begin
+      From := GetPosition(1, 0);
+      Till := if OldLast >= First then GetPosition(1, OldLast + 1) else From;
+      if NewLines <> nil then
+        Value := Value + LineEnd;
+    end;
+    Editor.TextBetween[From, Till] := Value;
+    Editor.Modified := True;
+    EditorChanged(Editor);
   end;
+
+  Start := GetPosition(Text.StartChar + 1, Text.StartLine);
+  Finish := GetPosition(Text.FinishChar + 1, Text.FinishLine);
+  Editor.TextPosition := Finish;
+  Editor.SelectionStartPosition := Start;
+  Editor.SelectionEndPosition := Finish;
   if Editor.CanFocus then
     Editor.SetFocus;
 end;
@@ -2733,6 +2768,11 @@ begin
   AMixed := Ord(CRLFs > 0) + Ord(LFs > 0) + Ord(CRs > 0) > 1;
   Result := if not AAny then AEditor.Lines.LineBreak else if (LFs > CRLFs) and (LFs >= CRs) then lbLF
     else if (CRs > CRLFs) and (CRs > LFs) then lbCR else lbCRLF;
+end;
+
+function LineEndText(ABreak: TTextEditorLineBreak): string;
+begin
+  Result := case ABreak of lbLF: string(#10); lbCR: string(#13); else string(#13#10);
 end;
 
 function LineEndingName(ABreak: TTextEditorLineBreak): string;
@@ -3940,6 +3980,7 @@ begin
   Inc(GContextBatch);
   try
     RefreshIdeToolBar(Tools);
+    RefreshIdeToolBar(CodeTools);
     for var Index := 0 to Menu.Items.Count - 1 do
       RefreshIdeMenu(Menu.Items[Index]);
   finally
@@ -4176,8 +4217,7 @@ procedure TIdeShell.FillCodeTools(AMode: Integer);
 
   procedure AddCodeTool(const ACommand, AIcon: string; AChecked: Boolean = False);
   begin
-    var Item := CodeTools.AddCommandItem(ACommand);
-    Item.IconName := AIcon;
+    var Item := AddCommandButton(CodeTools, ACommand, AIcon);
     Item.Checked := AChecked;
     var Command := FindCommand(ACommand);
     if Assigned(Command) then
@@ -4209,10 +4249,12 @@ begin
     AddCodeTool('view.modelView.resetLayout', 'layout');
     Exit;
   end;
-  { a Markdown file's preview: only the way back to its text }
+  { a Markdown file's preview: the way back to its text, and what is done with the page }
   if AMode = 6 then
   begin
     AddCodeTool('view.markdownPreview', 'eye', True);
+    CodeTools.AddSeparator;
+    AddCodeTool('file.print', 'printer');
     Exit;
   end;
   AddCodeTool('edit.undo', 'undo');
@@ -4228,12 +4270,25 @@ begin
       AddCodeTool('view.wordWrap', 'wrap', EditorsWordWrap);
       Exit;
     end;
+    AddCodeTool('markdown.heading1', 'heading-1');
+    AddCodeTool('markdown.heading2', 'heading-2');
+    AddCodeTool('markdown.heading3', 'heading-3');
+    CodeTools.AddSeparator;
     AddCodeTool('markdown.bold', 'format-bold');
     AddCodeTool('markdown.italic', 'format-italic');
-    AddCodeTool('markdown.code', 'code');
-    AddCodeTool('markdown.quote', 'quote');
+    AddCodeTool('markdown.strikethrough', 'format-strikethrough');
+    AddCodeTool('markdown.code', 'code-outline');
+    CodeTools.AddSeparator;
     AddCodeTool('markdown.list', 'list-bullet');
+    AddCodeTool('markdown.numberedList', 'list-ordered');
+    AddCodeTool('markdown.taskList', 'check-outline');
+    AddCodeTool('markdown.quote', 'quote');
+    CodeTools.AddSeparator;
     AddCodeTool('markdown.link', 'link');
+    AddCodeTool('markdown.image', 'image');
+    AddCodeTool('markdown.codeBlock', 'code-block-outline');
+    AddCodeTool('markdown.table', 'table');
+    AddCodeTool('markdown.rule', 'horizontal-rule-outline');
     CodeTools.AddSeparator;
     AddCodeTool('view.wordWrap', 'wrap', EditorsWordWrap);
     AddCodeTool('view.markdownPreview', 'eye');
@@ -4582,6 +4637,13 @@ begin
       var Editor := ActiveEditor;
       if (Editor = nil) or (Tabs.ActivePage = nil) then
         Exit;
+      { the page as it shows, not its source }
+      var Preview := MarkdownPreviewOf(Tabs.ActivePage);
+      if Assigned(Preview) and Preview.Visible then
+      begin
+        (Preview as TMarkdownViewer).Print;
+        Exit;
+      end;
       Editor.Print(ExtractFileName(Tabs.ActivePage.Hint));
     end);
 
@@ -4824,6 +4886,8 @@ begin
   end);
 
   Router.Route('help.bugReport', procedure begin HelpArea.CreateBugReport; end);
+  Vcl.Base.Forms.ErrorReportCaption := function: string begin Result := SRes(@SBugReportButton); end;
+  Vcl.Base.Forms.ErrorReportAction := procedure(const AReport: string) begin HelpArea.ReportError(AReport); end;
   Router.Route('help.about', procedure begin HelpArea.AboutDialog; end);
 
   { Delphi's F9: under the debugger (paused: on) }
@@ -5499,12 +5563,22 @@ begin
       ShowMarkdownPreview(Tabs.ActivePage, not Preview.Visible);
       UpdateStatus(nil);
     end);
-  Router.Route('markdown.bold', procedure begin MarkMarkdown('**', '**'); end);
-  Router.Route('markdown.italic', procedure begin MarkMarkdown('*', '*'); end);
-  Router.Route('markdown.code', procedure begin MarkMarkdown('`', '`'); end);
-  Router.Route('markdown.link', procedure begin MarkMarkdown('[', '](url)'); end);
-  Router.Route('markdown.quote', procedure begin MarkMarkdownLines('> '); end);
-  Router.Route('markdown.list', procedure begin MarkMarkdownLines('- '); end);
+  Router.Route('markdown.bold', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkInline(AText, '**'); end); end);
+  Router.Route('markdown.italic', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkInline(AText, '*'); end); end);
+  Router.Route('markdown.strikethrough', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkInline(AText, '~~'); end); end);
+  Router.Route('markdown.code', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkInline(AText, '`'); end); end);
+  Router.Route('markdown.heading1', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkLines(AText, mlHeading1); end); end);
+  Router.Route('markdown.heading2', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkLines(AText, mlHeading2); end); end);
+  Router.Route('markdown.heading3', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkLines(AText, mlHeading3); end); end);
+  Router.Route('markdown.list', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkLines(AText, mlBullet); end); end);
+  Router.Route('markdown.numberedList', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkLines(AText, mlNumber); end); end);
+  Router.Route('markdown.taskList', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkLines(AText, mlTask); end); end);
+  Router.Route('markdown.quote', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkLines(AText, mlQuote); end); end);
+  Router.Route('markdown.link', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkLink(AText, 'url', False); end); end);
+  Router.Route('markdown.image', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkLink(AText, 'image.png', True); end); end);
+  Router.Route('markdown.codeBlock', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin MarkCodeBlock(AText); end); end);
+  Router.Route('markdown.table', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin InsertTable(AText, SRes(@SMarkdownColumn)); end); end);
+  Router.Route('markdown.rule', procedure begin EditMarkdown(procedure(var AText: TMarkdownText) begin InsertRule(AText); end); end);
   Router.Route('view.wordWrap', procedure
     begin
       EditorsWordWrap := not EditorsWordWrap;
@@ -8075,7 +8149,10 @@ begin
     begin
       { the Source tab: the file's editor, focused }
       if Page is TPageTabSheet then
+      begin
         ShowMarkdownPreview(TPageTabSheet(Page), False);
+        UpdateStatus(nil);
+      end;
     end);
 
   var At := Mouse.CursorPos;

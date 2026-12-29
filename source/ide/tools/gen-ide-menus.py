@@ -398,7 +398,6 @@ help|도움말(&H)|&Help|
   -
   help.whatsNew|새 기능(&W)|&What's New|
   -
-  help.bugReport|버그 보고서 만들기(&B)|Create &Bug Report|
   help.checkUpdates|업데이트 확인(&U)...|Check for &Updates...|
   help.about|정보(&A)...|&About...|
 """
@@ -420,13 +419,24 @@ view.minimapLarge|큰 미니맵|Large Minimap|
 view.stickyScroll|고정 스크롤|Sticky Scroll|
 view.codeLens|코드 렌즈|Code Lens|
 view.parameterNames|매개변수 이름 힌트|Parameter Name Hints|
+help.bugReport|버그 보고서 만들기|Create Bug Report|
 view.markdownPreview|Markdown 미리 보기|Markdown Preview||markdown
-markdown.bold|굵게|Bold||markdownSource
-markdown.italic|기울임꼴|Italic||markdownSource
+markdown.bold|굵게|Bold|Ctrl+B|markdownSource
+markdown.italic|기울임꼴|Italic|Ctrl+I|markdownSource
+markdown.strikethrough|취소선|Strikethrough||markdownSource
 markdown.code|코드|Code||markdownSource
-markdown.quote|인용|Quote||markdownSource
+markdown.heading1|제목 1|Heading 1||markdownSource
+markdown.heading2|제목 2|Heading 2||markdownSource
+markdown.heading3|제목 3|Heading 3||markdownSource
 markdown.list|글머리 기호 목록|Bulleted List||markdownSource
+markdown.numberedList|번호 매기기 목록|Numbered List||markdownSource
+markdown.taskList|작업 목록|Task List||markdownSource
+markdown.quote|인용|Quote||markdownSource
 markdown.link|링크|Link||markdownSource
+markdown.image|이미지|Image||markdownSource
+markdown.codeBlock|코드 블록|Code Block||markdownSource
+markdown.table|표|Table||markdownSource
+markdown.rule|가로줄|Horizontal Rule||markdownSource
 run.parameters|매개변수...|Parameters...||project
 """
 # the contexts a command can need (the when column); the shell answers each (TIdeShell.ContextOf)
@@ -627,7 +637,11 @@ function RunShortcut(const AShortcut: string): Boolean;
 { The menu's items greyed as their commands are available now (its submenus' too): as a menu opens, and on the
   shell's tick (a menu whose items are all greyed is greyed on the bar too - it must not wait for its opening). }
 procedure RefreshIdeMenu(AMenu: TMenuItem);
-{ The tool bar's buttons greyed as their commands are available now (BuildIdeToolBar's, by their Tag). }
+{ A button that runs a command of the IDE. (TToolBar.AddCommandItem's name is looked up in the platform's TCommandManager,
+  which does not have the IDE's commands: such a button is drawn and does nothing.) }
+function AddCommandButton(ABar: TToolBar; const AId, AIcon: string): TToolItem;
+{ The tool bar's buttons greyed as their commands are available now (BuildIdeToolBar's by their Tag, AddCommandButton's by
+  their Name). }
 procedure RefreshIdeToolBar(ABar: TToolBar);
 { A menu caption without its access key: 'Open...' for '&Open...', '열기...' for '열기(&O)...' }
 function PlainCaption(const ACaption: string): string;
@@ -799,14 +813,23 @@ begin
   end;
 end;
 
+function AddCommandButton(ABar: TToolBar; const AId, AIcon: string): TToolItem;
+begin
+  Result := ABar.AddButton(AIcon, ButtonClickOf(AId));
+  Result.Name := AId;
+  var Command := FindCommand(AId);
+  Result.Enabled := not Assigned(Command) or Command.IsAvailable;
+end;
+
 procedure RefreshIdeToolBar(ABar: TToolBar);
 begin
   for var Index := 0 to ABar.Items.Count - 1 do
   begin
     var Item := ABar.Items[Index];
-    if (Item.Tag < 1) or (Item.Tag > Length(ToolEntries)) then
+    var Id := if (Item.Tag >= 1) and (Item.Tag <= Length(ToolEntries)) then ToolEntries[Item.Tag - 1].Id else Item.Name;
+    if Id = '' then
       Continue;
-    var Command := FindCommand(ToolEntries[Item.Tag - 1].Id);
+    var Command := FindCommand(Id);
     var Available := not Assigned(Command) or Command.IsAvailable;
     if Item.Enabled <> Available then
       Item.Enabled := Available;

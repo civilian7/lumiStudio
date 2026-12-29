@@ -1070,6 +1070,16 @@ resourcestring
   SOptionsDebugChildren = '자식 프로세스 디버그(&S)';
   SAboutLoadedPackages = '불러온 패키지';
   SFileNotJson = '%s 파일이 JSON 형식에 맞지 않아 고치지 않았습니다. 파일을 먼저 바로잡으십시오.';
+  SBugReportSend = 'GitHub에 신고하기';
+  SBugReportCopied = '내용이 길어 앞부분만 넘어갔습니다. 전체 내용은 클립보드에 있으니 GitHub 입력란에 붙여 넣으십시오.';
+  SBugReportPublic = '아래 내용이 GitHub 이슈로 공개됩니다. 읽어 보고 빼거나 덧붙일 것을 고친 다음 버튼을 누르십시오. GitHub에서 한 번 더 확인하고 등록합니다.';
+  SBugReportSteps = '무엇을 하고 있었습니까';
+  SBugReportButton = '버그 신고';
+  SHelpNotMade = '도움말 페이지가 없습니다. 소스에서 빌드했다면 build-help.ps1을 실행하십시오.';
+  SHelpPrint = '인쇄';
+  SHelpHome = '첫 페이지';
+  SHelpForward = '앞으로 (Alt+Right)';
+  SMarkdownColumn = '제목';
   SSafeDeleteOverload = '%s 은(는) 오버로드되어 있어 지우지 않았습니다';
   SChangeParamsNoCall = '%s(%d): %s 을(를) 호출하지 않고 참조하거나 인수를 알 수 없어 매개변수를 바꾸지 않았습니다';
   SChangeParamsOverload = '%s 은(는) 오버로드되어 있거나 조상 클래스에도 있어 매개변수를 바꾸지 않았습니다';
@@ -1088,17 +1098,7 @@ resourcestring
   SInspectTestData = '매개변수와 맞지 않는 테스트 데이터';
   SInspectTestNotRun = '실행되지 않는 테스트';
   SOptionsDamaged = '옵션 파일이 손상되어 %s 파일로 따로 보관했습니다. 옵션을 확인하십시오.';
-  SHelpTitleDelphi = '델파이 컴포넌트와 lumi 컴포넌트';
-  SHelpTitlePlatform = '플랫폼 참고서';
-  SHelpSubjectOther = '기타';
-  SHelpSubjectDeploy = '패키지와 배포';
-  SHelpSubjectDevices = '장치와 시스템';
-  SHelpSubjectData = '데이터, 차트, 리포트';
-  SHelpSubjectScreens = '폼과 화면';
-  SHelpSubjectIde = 'IDE 사용';
-  SHelpSubjectStart = 'lumiStudio';
   SHelpBack = '뒤로 (Alt+Left)';
-  SHelpSearch = '도움말 검색';
   SBugReportTitle = '버그 보고서';
   SBugReportEnvironment = '환경';
   SBugReportItem = '항목';
@@ -2452,6 +2452,16 @@ const
     (Res: @SOptionsDebugChildren; Name: 'SOptionsDebugChildren'),
     (Res: @SAboutLoadedPackages; Name: 'SAboutLoadedPackages'),
     (Res: @SFileNotJson; Name: 'SFileNotJson'),
+    (Res: @SBugReportSend; Name: 'SBugReportSend'),
+    (Res: @SBugReportCopied; Name: 'SBugReportCopied'),
+    (Res: @SBugReportPublic; Name: 'SBugReportPublic'),
+    (Res: @SBugReportSteps; Name: 'SBugReportSteps'),
+    (Res: @SBugReportButton; Name: 'SBugReportButton'),
+    (Res: @SHelpNotMade; Name: 'SHelpNotMade'),
+    (Res: @SHelpPrint; Name: 'SHelpPrint'),
+    (Res: @SHelpHome; Name: 'SHelpHome'),
+    (Res: @SHelpForward; Name: 'SHelpForward'),
+    (Res: @SMarkdownColumn; Name: 'SMarkdownColumn'),
     (Res: @SSafeDeleteOverload; Name: 'SSafeDeleteOverload'),
     (Res: @SChangeParamsNoCall; Name: 'SChangeParamsNoCall'),
     (Res: @SChangeParamsOverload; Name: 'SChangeParamsOverload'),
@@ -2470,17 +2480,7 @@ const
     (Res: @SInspectTestData; Name: 'SInspectTestData'),
     (Res: @SInspectTestNotRun; Name: 'SInspectTestNotRun'),
     (Res: @SOptionsDamaged; Name: 'SOptionsDamaged'),
-    (Res: @SHelpTitleDelphi; Name: 'SHelpTitleDelphi'),
-    (Res: @SHelpTitlePlatform; Name: 'SHelpTitlePlatform'),
-    (Res: @SHelpSubjectOther; Name: 'SHelpSubjectOther'),
-    (Res: @SHelpSubjectDeploy; Name: 'SHelpSubjectDeploy'),
-    (Res: @SHelpSubjectDevices; Name: 'SHelpSubjectDevices'),
-    (Res: @SHelpSubjectData; Name: 'SHelpSubjectData'),
-    (Res: @SHelpSubjectScreens; Name: 'SHelpSubjectScreens'),
-    (Res: @SHelpSubjectIde; Name: 'SHelpSubjectIde'),
-    (Res: @SHelpSubjectStart; Name: 'SHelpSubjectStart'),
     (Res: @SHelpBack; Name: 'SHelpBack'),
-    (Res: @SHelpSearch; Name: 'SHelpSearch'),
     (Res: @SBugReportTitle; Name: 'SBugReportTitle'),
     (Res: @SBugReportEnvironment; Name: 'SBugReportEnvironment'),
     (Res: @SBugReportItem; Name: 'SBugReportItem'),

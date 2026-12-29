@@ -331,7 +331,6 @@ resourcestring
   SCmdHelpContents = '도움말(&H)';
   SCmdHelpDocuments = '도움말 문서(&D)';
   SCmdHelpWhatsNew = '새 기능(&W)';
-  SCmdHelpBugReport = '버그 보고서 만들기(&B)';
   SCmdHelpCheckUpdates = '업데이트 확인(&U)...';
   SCmdHelpAbout = '정보(&A)...';
   SCmdToolsEditorOptions = '편집기 옵션...';
@@ -347,13 +346,24 @@ resourcestring
   SCmdViewStickyScroll = '고정 스크롤';
   SCmdViewCodeLens = '코드 렌즈';
   SCmdViewParameterNames = '매개변수 이름 힌트';
+  SCmdHelpBugReport = '버그 보고서 만들기';
   SCmdViewMarkdownPreview = 'Markdown 미리 보기';
   SCmdMarkdownBold = '굵게';
   SCmdMarkdownItalic = '기울임꼴';
+  SCmdMarkdownStrikethrough = '취소선';
   SCmdMarkdownCode = '코드';
-  SCmdMarkdownQuote = '인용';
+  SCmdMarkdownHeading1 = '제목 1';
+  SCmdMarkdownHeading2 = '제목 2';
+  SCmdMarkdownHeading3 = '제목 3';
   SCmdMarkdownList = '글머리 기호 목록';
+  SCmdMarkdownNumberedList = '번호 매기기 목록';
+  SCmdMarkdownTaskList = '작업 목록';
+  SCmdMarkdownQuote = '인용';
   SCmdMarkdownLink = '링크';
+  SCmdMarkdownImage = '이미지';
+  SCmdMarkdownCodeBlock = '코드 블록';
+  SCmdMarkdownTable = '표';
+  SCmdMarkdownRule = '가로줄';
   SCmdRunParameters = '매개변수...';
 
 type
@@ -381,7 +391,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..404] of TMenuEntry = (
+  MenuEntries: array[0..414] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -763,7 +773,6 @@ const
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.whatsNew'; Title: @SCmdHelpWhatsNew; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'help.bugReport'; Title: @SCmdHelpBugReport; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.checkUpdates'; Title: @SCmdHelpCheckUpdates; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.about'; Title: @SCmdHelpAbout; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.editorOptions'; Title: @SCmdToolsEditorOptions; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
@@ -779,13 +788,24 @@ const
     (Level: 1; Id: 'view.stickyScroll'; Title: @SCmdViewStickyScroll; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'view.codeLens'; Title: @SCmdViewCodeLens; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'view.parameterNames'; Title: @SCmdViewParameterNames; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
+    (Level: 1; Id: 'help.bugReport'; Title: @SCmdHelpBugReport; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'view.markdownPreview'; Title: @SCmdViewMarkdownPreview; Shortcut: ''; IsMenu: False; When: 'markdown'; Hidden: True),
-    (Level: 1; Id: 'markdown.bold'; Title: @SCmdMarkdownBold; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
-    (Level: 1; Id: 'markdown.italic'; Title: @SCmdMarkdownItalic; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.bold'; Title: @SCmdMarkdownBold; Shortcut: 'Ctrl+B'; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.italic'; Title: @SCmdMarkdownItalic; Shortcut: 'Ctrl+I'; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.strikethrough'; Title: @SCmdMarkdownStrikethrough; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
     (Level: 1; Id: 'markdown.code'; Title: @SCmdMarkdownCode; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
-    (Level: 1; Id: 'markdown.quote'; Title: @SCmdMarkdownQuote; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.heading1'; Title: @SCmdMarkdownHeading1; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.heading2'; Title: @SCmdMarkdownHeading2; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.heading3'; Title: @SCmdMarkdownHeading3; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
     (Level: 1; Id: 'markdown.list'; Title: @SCmdMarkdownList; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.numberedList'; Title: @SCmdMarkdownNumberedList; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.taskList'; Title: @SCmdMarkdownTaskList; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.quote'; Title: @SCmdMarkdownQuote; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
     (Level: 1; Id: 'markdown.link'; Title: @SCmdMarkdownLink; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.image'; Title: @SCmdMarkdownImage; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.codeBlock'; Title: @SCmdMarkdownCodeBlock; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.table'; Title: @SCmdMarkdownTable; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.rule'; Title: @SCmdMarkdownRule; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
     (Level: 1; Id: 'run.parameters'; Title: @SCmdRunParameters; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: True));
 
   ToolEntries: array[0..39] of TToolEntry = (
@@ -1095,7 +1115,11 @@ function RunShortcut(const AShortcut: string): Boolean;
 { The menu's items greyed as their commands are available now (its submenus' too): as a menu opens, and on the
   shell's tick (a menu whose items are all greyed is greyed on the bar too - it must not wait for its opening). }
 procedure RefreshIdeMenu(AMenu: TMenuItem);
-{ The tool bar's buttons greyed as their commands are available now (BuildIdeToolBar's, by their Tag). }
+{ A button that runs a command of the IDE. (TToolBar.AddCommandItem's name is looked up in the platform's TCommandManager,
+  which does not have the IDE's commands: such a button is drawn and does nothing.) }
+function AddCommandButton(ABar: TToolBar; const AId, AIcon: string): TToolItem;
+{ The tool bar's buttons greyed as their commands are available now (BuildIdeToolBar's by their Tag, AddCommandButton's by
+  their Name). }
 procedure RefreshIdeToolBar(ABar: TToolBar);
 { A menu caption without its access key: 'Open...' for '&Open...', '열기...' for '열기(&O)...' }
 function PlainCaption(const ACaption: string): string;
@@ -1267,14 +1291,23 @@ begin
   end;
 end;
 
+function AddCommandButton(ABar: TToolBar; const AId, AIcon: string): TToolItem;
+begin
+  Result := ABar.AddButton(AIcon, ButtonClickOf(AId));
+  Result.Name := AId;
+  var Command := FindCommand(AId);
+  Result.Enabled := not Assigned(Command) or Command.IsAvailable;
+end;
+
 procedure RefreshIdeToolBar(ABar: TToolBar);
 begin
   for var Index := 0 to ABar.Items.Count - 1 do
   begin
     var Item := ABar.Items[Index];
-    if (Item.Tag < 1) or (Item.Tag > Length(ToolEntries)) then
+    var Id := if (Item.Tag >= 1) and (Item.Tag <= Length(ToolEntries)) then ToolEntries[Item.Tag - 1].Id else Item.Name;
+    if Id = '' then
       Continue;
-    var Command := FindCommand(ToolEntries[Item.Tag - 1].Id);
+    var Command := FindCommand(Id);
     var Available := not Assigned(Command) or Command.IsAvailable;
     if Item.Enabled <> Available then
       Item.Enabled := Available;
@@ -1282,7 +1315,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..340] of TResStringItem = (
+  IdeMenuItems: array[0..350] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1600,7 +1633,6 @@ const
     (Res: @SCmdHelpContents; Name: 'SCmdHelpContents'),
     (Res: @SCmdHelpDocuments; Name: 'SCmdHelpDocuments'),
     (Res: @SCmdHelpWhatsNew; Name: 'SCmdHelpWhatsNew'),
-    (Res: @SCmdHelpBugReport; Name: 'SCmdHelpBugReport'),
     (Res: @SCmdHelpCheckUpdates; Name: 'SCmdHelpCheckUpdates'),
     (Res: @SCmdHelpAbout; Name: 'SCmdHelpAbout'),
     (Res: @SCmdToolsEditorOptions; Name: 'SCmdToolsEditorOptions'),
@@ -1616,13 +1648,24 @@ const
     (Res: @SCmdViewStickyScroll; Name: 'SCmdViewStickyScroll'),
     (Res: @SCmdViewCodeLens; Name: 'SCmdViewCodeLens'),
     (Res: @SCmdViewParameterNames; Name: 'SCmdViewParameterNames'),
+    (Res: @SCmdHelpBugReport; Name: 'SCmdHelpBugReport'),
     (Res: @SCmdViewMarkdownPreview; Name: 'SCmdViewMarkdownPreview'),
     (Res: @SCmdMarkdownBold; Name: 'SCmdMarkdownBold'),
     (Res: @SCmdMarkdownItalic; Name: 'SCmdMarkdownItalic'),
+    (Res: @SCmdMarkdownStrikethrough; Name: 'SCmdMarkdownStrikethrough'),
     (Res: @SCmdMarkdownCode; Name: 'SCmdMarkdownCode'),
-    (Res: @SCmdMarkdownQuote; Name: 'SCmdMarkdownQuote'),
+    (Res: @SCmdMarkdownHeading1; Name: 'SCmdMarkdownHeading1'),
+    (Res: @SCmdMarkdownHeading2; Name: 'SCmdMarkdownHeading2'),
+    (Res: @SCmdMarkdownHeading3; Name: 'SCmdMarkdownHeading3'),
     (Res: @SCmdMarkdownList; Name: 'SCmdMarkdownList'),
+    (Res: @SCmdMarkdownNumberedList; Name: 'SCmdMarkdownNumberedList'),
+    (Res: @SCmdMarkdownTaskList; Name: 'SCmdMarkdownTaskList'),
+    (Res: @SCmdMarkdownQuote; Name: 'SCmdMarkdownQuote'),
     (Res: @SCmdMarkdownLink; Name: 'SCmdMarkdownLink'),
+    (Res: @SCmdMarkdownImage; Name: 'SCmdMarkdownImage'),
+    (Res: @SCmdMarkdownCodeBlock; Name: 'SCmdMarkdownCodeBlock'),
+    (Res: @SCmdMarkdownTable; Name: 'SCmdMarkdownTable'),
+    (Res: @SCmdMarkdownRule; Name: 'SCmdMarkdownRule'),
     (Res: @SCmdRunParameters; Name: 'SCmdRunParameters'));
 
 initialization

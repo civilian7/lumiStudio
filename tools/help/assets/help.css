@@ -1,0 +1,4 @@
+/* the IDE's text: no web font is loaded */
+:root { --md-text-font: "Segoe UI", "Malgun Gothic"; --md-code-font: "Cascadia Mono", Consolas; }
+.md-typeset { word-break: keep-all; overflow-wrap: anywhere; }
+.md-typeset table:not([class]) th { min-width: 6rem; }

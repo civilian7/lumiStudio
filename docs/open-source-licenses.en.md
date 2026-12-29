@@ -29,6 +29,9 @@ The open-source software in lumiStudio and its licenses. The full texts are besi
 | [KaTeX fonts (ratex-katex-fonts)](https://github.com/KaTeX/katex-fonts) | 0.1.14 | OFL-1.1 | lumimermaid.dll | katex-fonts-OFL.txt |
 | [RataShell (rata_shell)](https://github.com/civilian7/SCShell) | 0.1.0 | MIT | lumishell.dll | rata-shell.txt |
 | [Tabler Icons](https://github.com/tabler/tabler-icons) | 3.62.0 | MIT | data\tabler-icons.db (the TImageList editor) | tabler-icons.txt |
+| [Material for MkDocs](https://github.com/squidfunk/mkdocs-material) | 9.8.3 | MIT | bin\help\* (the help pages) | mkdocs-material.txt |
+| [Lunr.js](https://github.com/olivernn/lunr.js) | 2.3.9 | MIT | bin\help\* (the help pages) | lunr.txt |
+| [lunr-languages](https://github.com/MihaiValentin/lunr-languages) | Material for MkDocs 9.8.3 | MPL-1.1 | bin\help\* (the help pages) | lunr-languages.txt |
 | [SQLite](https://sqlite.org) | 3.53.4 | Public domain | lumisqlite.dll | sqlite.txt |
 | [SQLite3 Multiple Ciphers](https://github.com/utelle/SQLite3MultipleCiphers) | 2.5.1 | MIT | lumisqlite.dll | sqlite3mc.txt |
 | [sqlite-vec](https://github.com/asg017/sqlite-vec) | 0.1.9 | MIT OR Apache-2.0 (MIT) | lumisqlite.dll | sqlite-vec.txt |

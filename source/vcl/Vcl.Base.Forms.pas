@@ -788,6 +788,15 @@ function ErrorSymbol(AAddress: CodePointer): string;
 function ShowErrorReport(E: TObject; AAddress: CodePointer; AFrameCount: Integer; AFrames: PCodePointer;
   AFatal: Boolean): Boolean;
 
+type
+  TErrorReportProc = reference to procedure(const AReport: string);
+
+var
+  { one more button on the error window, for a program that takes reports of its errors: what it says, and what it does with
+    the window's text. The window stays open. Without them there is no such button }
+  ErrorReportCaption: TFunc<string>;
+  ErrorReportAction: TErrorReportProc;
+
 { E keeps a command from running: the field being typed into refuses its value. AHint says how to take that back. The
   error window adds it; E.Message stays as it is. An OnException that shows a window of its own can ask for it with
   RefusalHint: '' for any other error }
@@ -3865,6 +3874,7 @@ type
 
 const
   ErrorCopyButton = 100;
+  ErrorReportButton = 101;
   ErrorContinueButton = 101;
   ErrorQuitButton = 102;
 
@@ -4113,6 +4123,15 @@ begin
     end;
     { the window stays }
     Result := S_FALSE;
+  end
+  else if (AMsg = Cardinal(TDN_BUTTON_CLICKED)) and (AWParam = ErrorReportButton) then
+  begin
+    try
+      ErrorReportAction(GErrorReportText);
+    except
+      { an error in the report of an error: the window with the first one is still there }
+    end;
+    Result := S_FALSE;
   end;
 end;
 
@@ -4218,7 +4237,7 @@ begin
       MessageBoxW(OwnerForDialog, PWideChar(UnicodeString(GErrorReportText)), PWideChar(UnicodeString(Title)), MB_ICONERROR or MB_OK);
       Exit;
     end;
-    var Buttons: array[0..2] of TASKDIALOG_BUTTON;
+    var Buttons: array[0..3] of TASKDIALOG_BUTTON;
     var Count := 0;
     var TextCopy := UnicodeString(SErrorCopy);
     var TextContinue := UnicodeString(SErrorContinue);
@@ -4235,6 +4254,14 @@ begin
     Buttons[Count].nButtonID := ErrorCopyButton;
     Buttons[Count].pszButtonText := PWideChar(TextCopy);
     Inc(Count);
+    var TextReport := UnicodeString('');
+    if Assigned(ErrorReportAction) and Assigned(ErrorReportCaption) then
+    begin
+      TextReport := UnicodeString(ErrorReportCaption());
+      Buttons[Count].nButtonID := ErrorReportButton;
+      Buttons[Count].pszButtonText := PWideChar(TextReport);
+      Inc(Count);
+    end;
     var WideTitle := UnicodeString(Title);
     var WideCause := UnicodeString(Cause);
     { where, then the exception; its call stack in the box below, always there - no Details toggle (user: toggled

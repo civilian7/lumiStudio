@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..688] of TApiMethod = (
+  Methods: array[0..698] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -596,10 +596,20 @@ const
       'd":["language"]}'),
     (Id: 'markdown.bold'; Schema: ''),
     (Id: 'markdown.code'; Schema: ''),
+    (Id: 'markdown.codeBlock'; Schema: ''),
+    (Id: 'markdown.heading1'; Schema: ''),
+    (Id: 'markdown.heading2'; Schema: ''),
+    (Id: 'markdown.heading3'; Schema: ''),
+    (Id: 'markdown.image'; Schema: ''),
     (Id: 'markdown.italic'; Schema: ''),
     (Id: 'markdown.link'; Schema: ''),
     (Id: 'markdown.list'; Schema: ''),
+    (Id: 'markdown.numberedList'; Schema: ''),
     (Id: 'markdown.quote'; Schema: ''),
+    (Id: 'markdown.rule'; Schema: ''),
+    (Id: 'markdown.strikethrough'; Schema: ''),
+    (Id: 'markdown.table'; Schema: ''),
+    (Id: 'markdown.taskList'; Schema: ''),
     (Id: 'menu.addContextItem'; Schema: '{"type":"object","properties":{"context":{"type":"string","description":"editor, designer, or a pane' +
       'l''s id (menu.contexts)"},"command":{"type":"string"}},"required":["context","command"]}'),
     (Id: 'menu.addItem'; Schema: '{"type":"object","properties":{"menu":{"type":"string","description":"file, edit, search, view, refa' +

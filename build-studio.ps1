@@ -319,6 +319,8 @@ if ($Studio) {
   }
   Copy-Item (Join-Path $Root 'tools\lumiicons\out\lumiIcons.exe') $Bin -Force
   Install-RuntimeData $Bin
+  # the help's pages (Help Documents). They need a connection the first time: without one the IDE is built all the same
+  try { & (Join-Path $Root 'build-help.ps1') } catch { "help: not made - $_" }
   "built: $StudioExe"
   if (-not $NoLaunch) {
     Start-Process -FilePath $StudioExe -WorkingDirectory $Bin

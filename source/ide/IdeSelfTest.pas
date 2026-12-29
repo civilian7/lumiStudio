@@ -3918,7 +3918,7 @@ begin
       var At := Shell.CodeTools.ClientToScreen(Point(Bounds.Left + Bounds.Width div 2,
         Bounds.Top + Bounds.Height div 2));
       if (Button.Hint = '') or (Application.HintAt(At) = '') then
-        MissingCodeTips := MissingCodeTips + Button.CommandName + ' ';
+        MissingCodeTips := MissingCodeTips + Button.Name + ' ';
     end;
     Check('code toolbar hover tooltips', MissingCodeTips = '', MissingCodeTips);
     Shell.Tabs.ActivePage := Design.Page;
@@ -10300,6 +10300,110 @@ begin
   end;
 end;
 
+{ a Markdown file's tool bar, on a file of its own }
+procedure TestMarkdownTools;
+begin
+  var FileName := TPath.Combine(Shell.FFolder, 'MarkTools.md');
+  TFile.WriteAllText(FileName, 'one two', TEncoding.UTF8);
+  var NotesEditor := Shell.OpenFile(FileName);
+  Check('markdown tool bar: a file open', Assigned(NotesEditor), '');
+  if NotesEditor = nil then
+    Exit;
+  { wide enough for the whole bar: what does not fit is in its overflow menu }
+  var WidthBefore := Shell.Width;
+  Shell.Width := 1800;
+  Shell.UpdateStatus(nil);
+  Pump;
+  var Preview := NotesEditor.Parent.FindComponent('MarkdownPreview');
+  { the buttons, clicked with the mouse's messages: a button whose command is not found is drawn and does nothing }
+  var ClickTool := procedure(const AName: string)
+    begin
+      { Undo is greyed until there is something to undo: the shell's tick }
+      Shell.RefreshCommandStates;
+      { a bar filled anew has its buttons' places once it is painted }
+      Shell.Update;
+      Pump;
+      for var I := 0 to Shell.CodeTools.Items.Count - 1 do
+        if Shell.CodeTools.Items[I].Name = AName then
+        begin
+          var Bounds := Shell.CodeTools.Items[I].Bounds;
+          var Middle := Point(Bounds.Left + Bounds.Width div 2, Bounds.Top + Bounds.Height div 2);
+          Middle := Shell.CodeTools.ClientToScreen(Middle);
+          Winapi.Windows.ScreenToClient(Shell.Handle, Middle);
+          SendMessage(Shell.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(Middle.X, Middle.Y));
+          SendMessage(Shell.Handle, WM_LBUTTONUP, 0, MakeLParam(Middle.X, Middle.Y));
+          Exit;
+        end;
+    end;
+  var MarkWrong := '';
+  { a name with + is pressed twice }
+  var MarkCheck := procedure(const AName: string; AFirst, ALast: Integer; const AWanted: string)
+    begin
+      NotesEditor.Text := 'one two' + #13#10 + 'three';
+      NotesEditor.TextPosition := GetPosition(ALast, 0);
+      NotesEditor.SelectionStartPosition := GetPosition(AFirst, 0);
+      NotesEditor.SelectionEndPosition := GetPosition(ALast, 0);
+      var Name := AName.Replace('+', '');
+      ClickTool('markdown.' + Name);
+      if Name <> AName then
+        ClickTool('markdown.' + Name);
+      var Got := NotesEditor.Text.TrimRight.Replace(#13#10, '/');
+      if Got <> AWanted then
+        MarkWrong := MarkWrong + AName + ': ' + Got + ' ';
+      if Name = AName then
+      begin
+        ClickTool('edit.undo');
+        if NotesEditor.Text.TrimRight.Replace(#13#10, '/') <> 'one two/three' then
+          MarkWrong := MarkWrong + AName + ' undone: ' + NotesEditor.Text.TrimRight.Replace(#13#10, '/') + ' ';
+      end;
+    end;
+  MarkCheck('bold', 5, 8, 'one **two**/three');
+  MarkCheck('bold+', 5, 8, 'one two/three');
+  MarkCheck('italic', 6, 6, 'one *two*/three');
+  MarkCheck('strikethrough', 5, 8, 'one ~~two~~/three');
+  MarkCheck('code', 5, 8, 'one `two`/three');
+  MarkCheck('heading2', 3, 3, '## one two/three');
+  MarkCheck('list', 5, 8, '- one two/three');
+  MarkCheck('list+', 5, 8, 'one two/three');
+  MarkCheck('numberedList', 1, 1, '1. one two/three');
+  MarkCheck('taskList', 1, 1, '- [ ] one two/three');
+  MarkCheck('quote', 5, 8, '> one two/three');
+  MarkCheck('link', 5, 8, 'one [two](url)/three');
+  MarkCheck('codeBlock', 1, 1, '```/one two/```/three');
+  MarkCheck('codeBlock+', 1, 1, 'one two/three');
+  MarkCheck('rule', 1, 1, 'one two//---//three');
+  Check('markdown tool bar: each button, twice, undone', MarkWrong = '', MarkWrong);
+  ClickTool('view.markdownPreview');
+  var ByButton := TMarkdownViewer(Preview).Visible and (Shell.CodeToolsMode = 6);
+  ClickTool('view.markdownPreview');
+  Check('markdown tool bar: preview and back', ByButton and NotesEditor.Visible and (Shell.CodeToolsMode = 5),
+    Format('shown %s, text %s, bar %d', [BoolToStr(ByButton, True), BoolToStr(NotesEditor.Visible, True), Shell.CodeToolsMode]));
+  { a file with LF line ends keeps them }
+  TFile.WriteAllBytes(FileName, TEncoding.UTF8.GetBytes('one'#10'two'#10));
+  NotesEditor.LoadFromFile(FileName);
+  NotesEditor.TextPosition := GetPosition(1, 0);
+  ClickTool('markdown.table');
+  Check('markdown tool bar: the file''s line ends', NotesEditor.Text.Contains('---') and not NotesEditor.Text.Contains(#13), NotesEditor.Text);
+  NotesEditor.Modified := False;
+  ExecuteCommand('file.close');
+  Shell.Width := WidthBefore;
+  System.SysUtils.DeleteFile(FileName);
+end;
+
+procedure TestIssue;
+begin
+  { the error window's report: the error and the environment, no user's folder in it, and a page's marks taken as text }
+  var Profile := ExcludeTrailingPathDelimiter(GetEnvironmentVariable('USERPROFILE'));
+  var Issue := Shell.HelpArea.IssueText('<b> & ' + Profile + '\a.pas');
+  var IssuePage := Shell.HelpArea.IssuePage('<b> & ' + Profile + '\a.pas');
+  { looked at in a browser by hand }
+  if GetEnvironmentVariable('LUMI_ISSUE_PAGE') <> '' then
+    TFile.WriteAllText(GetEnvironmentVariable('LUMI_ISSUE_PAGE'), IssuePage, TEncoding.UTF8);
+  Check('bug report: an error as an issue', Issue.Contains('<b> & %USERPROFILE%\a.pas') and Issue.Contains(IdeVersion) and
+    IssuePage.Contains('&lt;b&gt; &amp; %USERPROFILE%') and not IssuePage.Contains(Profile) and
+    Assigned(Vcl.Base.Forms.ErrorReportAction) and (Vcl.Base.Forms.ErrorReportCaption() <> ''), Issue);
+end;
+
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
 function RunEditorTest(const AName: string; AEditor: TCodeEditor): Boolean;
 begin
@@ -10334,7 +10438,10 @@ begin
   begin
     TestExceptionReport;
     TestErrorPlaces;
+    TestIssue;
   end
+  else if SameText(AName, 'markdown') then
+    TestMarkdownTools
   else if SameText(AName, 'terms') then
     TestTerms
   else if SameText(AName, 'docking') then
@@ -11121,6 +11228,7 @@ begin
       Shell.EditorChanged(KindEditor);
       Check('locals by kind', LocalsOk, '');
     end;
+    TestMarkdownTools;
     { a Markdown file: its preview beside it, following an edit }
     var NotesFile := TPath.Combine(Project, 'Notes.md');
     TFile.WriteAllText(NotesFile, '# Title' + sLineBreak + sLineBreak + 'text', TEncoding.UTF8);
@@ -11141,7 +11249,7 @@ begin
       { the bar over the editor is the file's kind's: a Markdown file's has no form / unit button }
       var BarNames := '';
       for var I := 0 to Shell.CodeTools.Items.Count - 1 do
-        BarNames := BarNames + Shell.CodeTools.Items[I].CommandName + ' ';
+        BarNames := BarNames + Shell.CodeTools.Items[I].Name + ' ';
       Check('markdown preview: its own tool bar', (Shell.CodeToolsMode = 6) and BarNames.Contains('view.markdownPreview') and
         not BarNames.Contains('view.toggleFormUnit'), BarNames);
       if GetEnvironmentVariable('LUMI_SHOT') = 'md' then
@@ -13092,6 +13200,7 @@ begin
     var ErrorsText := Shell.HelpArea.ErrorsReport(Entry('10:01', 'a|b') + Entry('10:02', 'other') + Entry('10:03', 'a|b'));
     Check('bug report: errors in a table', ErrorsText.Contains('| 1 | 10:03 | 2 | a\|b | Unit1.pas 12 (RUN) |') and
       ErrorsText.Contains('| 2 | 10:02 | 1 | other |') and (Shell.HelpArea.ErrorsReport('') = ''), ErrorsText);
+    TestIssue;
     { About: the version, the program, the packages it loaded }
     var About := Shell.HelpArea.AboutText;
     Check('about: version and packages', About.Contains(IdeVersion) and About.Contains(ParamStr(0)) and
