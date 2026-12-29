@@ -53,6 +53,7 @@ contains
   Vcl.FontStyleGroup,
   Vcl.FontTypes,
   Vcl.Forms,
+  Vcl.LayoutForm,
   Vcl.GlobalHotKeys,
   Vcl.AboutDialog,
   Vcl.InputDialog,
