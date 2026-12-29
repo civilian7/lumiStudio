@@ -61,7 +61,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -4365,6 +4365,74 @@ begin
   Result := AFile + '|' + IntToStr(Size) + '|' + IntToStr(Written);
 end;
 
+{ "versionInfo" as this build has it: its configuration's, else the project's; nil there is none }
+function VersionInfoIn(ARoot: TJsonObject): TJsonObject;
+begin
+  Result := nil;
+  if (BuiltConfig <> '') and (ARoot.Types['configurations'] = jdtObject) and
+    (ARoot.O['configurations'].Types[BuiltConfig] = jdtObject) and
+    (ARoot.O['configurations'].O[BuiltConfig].Types['versionInfo'] = jdtObject) then
+    Exit(ARoot.O['configurations'].O[BuiltConfig].O['versionInfo']);
+  if ARoot.Types['versionInfo'] = jdtObject then
+    Result := ARoot.O['versionInfo'];
+end;
+
+{ every build has a build number of its own ("versionInfo": "autoIncrement") }
+function CountsBuilds: Boolean;
+begin
+  Result := (Project.Types['versionInfo'] = jdtObject) and (Project.O['versionInfo'].Types['autoIncrement'] = jdtBool) and
+    Project.O['versionInfo'].B['autoIncrement'];
+end;
+
+{ the project file's version changed in its text, the rest of it as it is; False: that version is not in it (the
+  file was changed since it was read) }
+function WriteVersion(const AOld, ANew: string): Boolean;
+begin
+  Result := False;
+  var FileName := ProjectFileOf(ProjectDir);
+  var Text := TEncoding.UTF8.GetString(TFile.ReadAllBytes(FileName));
+  var Section := Pos('"versionInfo"', Text);
+  while Section > 0 do
+  begin
+    var Name := Pos('"version"', Text, Section);
+    if Name = 0 then
+      Exit;
+    var Start := Pos('"', Text, Name + Length('"version"'));
+    if (Start > 0) and (Copy(Text, Start + 1, Length(AOld) + 1) = AOld + '"') then
+    begin
+      var Changed := Copy(Text, 1, Start) + ANew + Copy(Text, Start + 1 + Length(AOld), MaxInt);
+      { the right one of several (a configuration may have its own): what a build reads is the new one }
+      var Root := autofree ParseJsonObject(Changed.TrimLeft([#$FEFF]));
+      if Assigned(Root) then
+      begin
+        var Info := VersionInfoIn(Root);
+        if Assigned(Info) and (JStr(Info, 'version') = ANew) then
+        begin
+          TAtomicFile.WriteAllBytes(FileName, TEncoding.UTF8.GetBytes(Changed));
+          Exit(True);
+        end;
+      end;
+    end;
+    Section := Pos('"versionInfo"', Text, Section + 1);
+  end;
+end;
+
+{ the version after AText: its fourth number one more; '' when that is the last a version resource holds }
+function NextBuildVersion(const AText: string): string;
+begin
+  var Numbers := VersionNumbers(AText);
+  if Numbers[3] >= 65535 then
+    Exit('');
+  Result := Format('%d.%d.%d.%d', [Numbers[0], Numbers[1], Numbers[2], Numbers[3] + 1]);
+end;
+
+{ a counted project's file in the inputs: without its version, which the build itself changes, and that in a line
+  of its own }
+function CountedVersionLine(const AVersion: string): string;
+begin
+  Result := 'countedVersion=' + AVersion + sLineBreak;
+end;
+
 { what a build reads, taken before it starts: a file saved while it runs makes the next one build }
 function InputsFingerprint(const AMain: string): string;
 begin
@@ -4385,6 +4453,24 @@ begin
     if Origin.Commit <> '' then
       Lines.Add('commit=' + Origin.Key);
 
+    var CountedFile := if CountsBuilds then ExpandFileName(ProjectFileOf(ProjectDir)) else '';
+    if CountedFile <> '' then
+    begin
+      var Root := autofree ParseJsonObject(TFile.ReadAllText(CountedFile, TEncoding.UTF8));
+      if Assigned(Root) then
+      begin
+        var Info := VersionInfoIn(Root);
+        var Version := '';
+        if Assigned(Info) then
+        begin
+          Version := JStr(Info, 'version');
+          Info.Remove('version');
+        end;
+        Lines.Add('project=' + Root.ToJSON);
+        Lines.Add(CountedVersionLine(Version).TrimRight);
+      end;
+    end;
+
     { packages.cfg is not one: lumi writes it, always the same }
     var Files := TStringList.Create;
     var Folders := TStringList.Create;
@@ -4401,7 +4487,8 @@ begin
         if FindFirst(IncludeTrailingPathDelimiter(Folder) + '*', faAnyFile, Found) = 0 then
         try
           repeat
-            if (Found.Attr and faDirectory) = 0 then
+            if ((Found.Attr and faDirectory) = 0) and ((CountedFile = '') or
+              not SameText(ExpandFileName(IncludeTrailingPathDelimiter(Folder) + Found.Name), CountedFile)) then
               Files.Add(FileStamp(IncludeTrailingPathDelimiter(Folder) + Found.Name));
           until FindNext(Found) <> 0;
         finally
@@ -8843,7 +8930,7 @@ begin
                   Break;
                 { the design host's classes for a form and a frame }
                 for var Name in Kept[Base] do
-                  for var Owner in ['TForm', 'TFormSurface', 'TFrameSurface'] do
+                  for var Owner in ['TForm', 'TFormSurface', 'TFrameSurface', 'TFramelessSurface'] do
                     Ours := Ours or (Pos(Owner + ' has no published property "' + Name, Fault.S['message']) > 0) or
                       (Pos(Owner + '.' + Name + ' ', Fault.S['message']) > 0);
                 Base := Classes.IndexOf(Ancestors[Base]);
@@ -10163,6 +10250,19 @@ begin
       { the symbol index: read again when a diagnostic asks (DeclaringUnits) - the project's files may have changed }
       FreeAndNil(Symbols);
 
+      { "autoIncrement": this build's number, one more than the last's; kept when it succeeds }
+      var OldVersion := '';
+      var NewVersion := '';
+      if CountsBuilds and ((Command = 'build') or (Command = 'run') or (Command = 'package')) then
+      begin
+        OldVersion := JStr(Project.O['versionInfo'], 'version');
+        NewVersion := NextBuildVersion(OldVersion);
+        if NewVersion = '' then
+          Say('  the build number stays: 65535 is the last one')
+        else
+          Project.O['versionInfo'].S['version'] := NewVersion;
+      end;
+
       { --fix: apply the reported uses fixes and build again, a few rounds }
       Round := 0;
       repeat
@@ -10177,6 +10277,27 @@ begin
       until not FixMode or (Round >= 3) or (ApplyFixes = 0);
       if not Ok then
         ExplainMissingPackages;
+
+      if (NewVersion <> '') and Ok and (ErrorCount = 0) then
+        try
+          if WriteVersion(OldVersion, NewVersion) then
+          begin
+            Say('  version ' + NewVersion);
+            Inputs := Inputs.Replace(CountedVersionLine(OldVersion), CountedVersionLine(NewVersion));
+            { the number written is a change since the commit: not one to build again for }
+            var Built := Origin;
+            FindOrigin(Command);
+            if Built.Commit <> '' then
+              Inputs := Inputs.Replace('commit=' + Built.Key + sLineBreak, 'commit=' + Origin.Key + sLineBreak);
+            Origin := Built;
+          end
+          else
+            Say('  the build number was not kept: "versionInfo" in the project file has another version, or none');
+        except
+          { the program is built: a project file that is read-only or held by another program does not undo that }
+          on E: Exception do
+            Say('  the build number was not kept: ' + E.Message);
+        end;
 
       if MaySkip and Ok and (ErrorCount = 0) then
         SaveUpToDate(Inputs);

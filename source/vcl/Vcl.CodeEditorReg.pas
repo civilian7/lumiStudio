@@ -19,7 +19,8 @@ uses
   Vcl.FormFile.Design,
   Vcl.TextEditor.CodeEditor,
   Vcl.TextEditor.StatusBar,
-  Vcl.TextEditor.HighlighterLibrary;
+  Vcl.TextEditor.HighlighterLibrary,
+  Vcl.TextEditor.Actions;
 {$ENDREGION}
 
 resourcestring
@@ -39,6 +40,13 @@ begin
 
   RegisterFormClassIcon(Vcl.TextEditor.CodeEditor.TCodeEditor, DecodeEmbedded(MemoIcon));
   RegisterFormClassIcon(Vcl.TextEditor.StatusBar.TEditorStatusBar, DecodeEmbedded(StatusBarIcon));
+
+  RegisterClasses([Vcl.TextEditor.Actions.TCodeEditorCutAction,
+    Vcl.TextEditor.Actions.TCodeEditorCopyAction,
+    Vcl.TextEditor.Actions.TCodeEditorPasteAction,
+    Vcl.TextEditor.Actions.TCodeEditorUndoAction,
+    Vcl.TextEditor.Actions.TCodeEditorRedoAction,
+    Vcl.TextEditor.Actions.TCodeEditorSelectAllAction]);
 
   RegisterComponentDescription(Vcl.TextEditor.CodeEditor.TCodeEditor, @SCodeEditorDescription);
   RegisterComponentDescription(Vcl.TextEditor.StatusBar.TEditorStatusBar, @SEditorStatusBarDescription);

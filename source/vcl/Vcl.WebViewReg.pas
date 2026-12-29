@@ -17,7 +17,8 @@ uses
   System.Lang,
   Vcl.FormFile,
   Vcl.FormFile.Design,
-  Vcl.Edge;
+  Vcl.Edge,
+  Vcl.MarkdownViewer;
 {$ENDREGION}
 
 resourcestring
@@ -29,6 +30,8 @@ var
 procedure Register;
 begin
   RegisterComponents('Internet', [Vcl.Edge.TWebView]);
+
+  RegisterClasses([Vcl.MarkdownViewer.TMarkdownViewer]);
 
   RegisterComponentDescription(Vcl.Edge.TWebView, @SWebViewDescription);
 end;

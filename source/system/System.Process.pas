@@ -166,6 +166,7 @@ type
     FErrLen: Integer;
     FErrRead: THandle;
     FErrTrimmed: Boolean;
+    FChildrenLeft: Boolean;
     FInJob: Boolean;
     FInWrite: THandle;
     FJob: THandle;
@@ -248,6 +249,12 @@ type
     ///   비우지 않아도 <c>MaxBufferBytes</c> 에서 앞쪽부터 잘려 나가므로 메모리는 터지지 않습니다.
     /// </remarks>
     procedure ClearStdErr;
+
+    /// <summary>
+    ///   자식이 띄운 프로세스(손자)를 놓아줍니다. 그 뒤로는 <c>Terminate</c>·소멸·우리 프로세스의 종료가 자식만 세웁니다.
+    /// </summary>
+    /// <remarks>주의: 손자가 자식의 표준출력을 물려받아 쥐고 있으면 소멸자가 그 손자가 끝날 때까지 기다립니다.</remarks>
+    procedure LeaveChildren;
 
     /// <summary>
     ///   리더 스레드가 모아 둔 다음 한 줄을 꺼냅니다. 줄이 없으면 제한 시간까지 기다립니다.
@@ -2753,6 +2760,19 @@ begin
   end;
 end;
 
+procedure TProcess.LeaveChildren;
+begin
+  FChildrenLeft := True;
+
+  if FInJob then
+  begin
+    // 프로세스는 Job 을 떠날 수 없으므로 「닫히면 죽인다」는 제한을 걷는다.
+    var LLimit: JOBOBJECT_EXTENDED_LIMIT_INFORMATION;
+    ZeroMemory(@LLimit, SizeOf(LLimit));
+    SetInformationJobObject(FJob, JobObjectExtendedLimitInformation, @LLimit, SizeOf(LLimit));
+  end;
+end;
+
 procedure TProcess.Terminate;
 begin
   if FProcess = 0 then
@@ -2760,7 +2780,11 @@ begin
     Exit;
   end;
 
-  if FInJob then
+  if FChildrenLeft then
+  begin
+    TerminateProcess(FProcess, 1);
+  end
+  else if FInJob then
   begin
     TerminateJobObject(FJob, 1);
   end

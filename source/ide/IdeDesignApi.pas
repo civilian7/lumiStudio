@@ -817,6 +817,18 @@ begin
         finally
           FormLines.Free;
         end;
+
+        { the answer where it is seen: the list with the findings, or the messages that say there is none }
+        if Length(Findings) > 0 then
+        begin
+          Shell.Log(SRes(@SFormCheckFound, [Design.Surface.Name, Length(Findings)]));
+          Shell.ShowBottomPanel('errors');
+        end
+        else
+        begin
+          Shell.Log(SRes(@SFormCheckNone, [Design.Surface.Name]));
+          Shell.ShowBottomPanel('output');
+        end;
       end;
 
       ACall.ResultDoc := JsonObjectOf(['form', Design.Surface.Name, 'count', Length(Findings), 'findings', Items]);
@@ -923,7 +935,7 @@ begin
       end;
 
       { a component the unit had no field for yet: its field now, under the new name }
-      Designer.SyncFormFields(Design);
+      Designer.SyncFormFields(Design, False);
       Shell.ManualArea.ComponentRenamed(Design.Designed.FormClassName, OldName, NewName);
 
       Changed(Design);
@@ -995,9 +1007,9 @@ begin
       var FormBefore := Design.SavedText;
       var UnitBefore := if UnitText <> '' then Shell.UnitText(UnitFile) else '';
       if UnitChanged then
-        Shell.SetUnitText(UnitFile, UnitText, True);
+        Shell.SetUnitText(UnitFile, UnitText, False);
       var Remade := Designer.RemakeDesign(Design, Text);
-      Designer.SyncFormFields(Remade);
+      Designer.SyncFormFields(Remade, False);
       var UnitAfter := if UnitBefore <> '' then Shell.UnitText(UnitFile) else '';
       if UnitAfter <> UnitBefore then
         Shell.AddUnitUndoStep(Remade, FormBefore, UnitBefore, UnitAfter)

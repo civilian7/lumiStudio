@@ -15,7 +15,7 @@ uses
 { AForm as a form file in the platform's syntax, written the one way: only the
   values that differ from the form its base forms make (a new instance with
   the ancestors' form files applied), Bounds as one bundle, no coordinates an
-  Align decides, TabOrder only where it differs from the declaration order,
+  Align decides, TabOrder only where the declaration order does not say it,
   properties in declaration order and events last. The same state gives the
   same text. AOriginal: the text the form was loaded from - its comments are
   kept, before (or at the end of) the line of the same component or
@@ -49,6 +49,9 @@ type
     { the form file now: only what differs from the base forms, deterministic,
       the original's comments kept }
     function Save: string;
+    { AComponent and what is in it as a new component's block, what the base forms gave it too (a copy of an inherited
+      one) }
+    function ComponentText(AComponent: TComponent): string;
     property Root: TComponent read FRoot;
     property FormClassName: string read FFormClassName;
     property BaseClassName: string read FBaseClassName;
@@ -174,6 +177,8 @@ type
     Root: TComponent;
     { a control's font is being written, with what it has in common with a new one's }
     WholeFont: Boolean;
+    { a component is written as a new one: its handlers are, the base forms' too }
+    AsNew: Boolean;
     function Pad(AIndent: Integer): string;
     function TextLiteral(const AText: string; AIndent: Integer): string;
     function ScalarText(AInstance: TObject; AInfo: PPropInfo; AIndent: Integer): string;
@@ -185,6 +190,10 @@ type
     function HeightFollows(AComponent: TComponent): Boolean;
     procedure WriteProps(AInstance, APrototype: TObject; AIndent: Integer; AExpectedTabOrder: Integer);
     procedure WriteChildren(AParent: TComponent; APrototypeRoot: TComponent; AIndent: Integer);
+    procedure WriteNew(AComponent, APrototypeRoot: TComponent; AIndent, AExpectedTabOrder: Integer);
+    { the components in AParent tab in the same order when a TabOrder equal to the place in it is not written (read
+      back it is 0, or the base form's) }
+    function PlacesSayTabOrder(AParent, APrototypeRoot: TComponent): Boolean;
   end;
 
 { a text as the syntax writes it: "..." on one line, a """ block when it has several }
@@ -469,8 +478,12 @@ begin
                 { a string list is its lines, as a text }
                 var Mine := TStrings(Value).Text;
                 var Theirs := if PrototypeValue is TStrings then TStrings(PrototypeValue).Text else '';
-                if Mine <> Theirs then
-                  WriteValueLines(Name, TextLiteral(Mine.TrimRight([#13, #10]), AIndent), AIndent);
+                { empty lines at its end are lines too: the text keeps its last line break then }
+                var Lines := TStrings(Value);
+                if (Lines.Count = 0) or (Lines[Lines.Count - 1] <> '') then
+                  Mine := Mine.TrimRight([#13, #10]);
+                if TStrings(Value).Text <> Theirs then
+                  WriteValueLines(Name, TextLiteral(Mine, AIndent), AIndent);
               end
               else if Value is TCollection then
               begin
@@ -500,9 +513,10 @@ begin
                   Output.Add(Pad(AIndent) + '}');
                 end;
               end
-              else if (Value = nil) and Assigned(PrototypeValue) and (PrototypeValue is TComponent) then
-                { a reference cleared: no syntax for nil yet - left as the prototype's }
-                ;
+              else if (Value = nil) and (((PrototypeValue is TComponent) and (TComponent(PrototypeValue).Name <> '')) or
+                (Assigned(APrototype) and (FormExternalRefs.Value(APrototype, Name) <> ''))) then
+                { the base form's reference cleared }
+                Output.Add(Pad(AIndent) + Name + ' = nil');
             end;
           tkMethod:
             if Assigned(GDesign) then
@@ -512,8 +526,12 @@ begin
               begin
                 var Key := DesignEventPath(AInstance) + '.' + Name;
                 var Mine := GDesign.FEvents.Values[Key];
-                if (Mine <> '') and (Mine <> GDesign.FBaseEvents.Values[Key]) then
-                  Events.Add(Pad(AIndent) + Name + ' = ' + Mine);
+                var Theirs := if AsNew then '' else GDesign.FBaseEvents.Values[Key];
+                if (Mine <> '') and (Mine <> Theirs) then
+                  Events.Add(Pad(AIndent) + Name + ' = ' + Mine)
+                else if (Mine = '') and (Theirs <> '') and (AInstance is TComponent) then
+                  { the base form's handler let go of }
+                  Events.Add(Pad(AIndent) + Name + ' = nil');
               end;
             end
             else if not SameValue(AInstance, APrototype, Info) and (ScalarText(AInstance, Info, AIndent) <> '') then
@@ -543,6 +561,7 @@ end;
 procedure TFormWriter.WriteChildren(AParent: TComponent; APrototypeRoot: TComponent; AIndent: Integer);
 begin
   var TabIndex := 0;
+  var IsByPlace := PlacesSayTabOrder(AParent, APrototypeRoot);
   for var Index := 0 to Root.ComponentCount - 1 do
   begin
     var Component := Root.Components[Index];
@@ -552,7 +571,8 @@ begin
     var Expected := -1;
     if Assigned(GetPropInfo(Component, 'TabOrder')) then
     begin
-      Expected := TabIndex;
+      if IsByPlace then
+        Expected := TabIndex;
       Inc(TabIndex);
     end;
     var Prototype: TComponent := nil;
@@ -573,20 +593,56 @@ begin
         Output.Add(Pad(AIndent) + '}');
       Continue;
     end;
-    Output.Add(Pad(AIndent) + Component.Name + ': ' + Component.ClassName + ' {');
-    var Fresh := TComponentClass(Component.ClassType).Create(nil);
-    try
-      WriteProps(Component, Fresh, AIndent + 1, Expected);
-    finally
-      Fresh.Free;
-    end;
-    { a non-visual component: where the designer shows it }
-    if (GetPropInfo(Component, 'Left') = nil) and (Component.DesignInfo <> 0) then
-      Output.Add(Format('%sDesignPosition = (%d, %d)', [Pad(AIndent + 1), Component.DesignInfo and $FFFF,
-        (Component.DesignInfo shr 16) and $FFFF]));
-    WriteChildren(Component, APrototypeRoot, AIndent + 1);
-    Output.Add(Pad(AIndent) + '}');
+    WriteNew(Component, APrototypeRoot, AIndent, Expected);
   end;
+end;
+
+function TFormWriter.PlacesSayTabOrder(AParent, APrototypeRoot: TComponent): Boolean;
+begin
+  var Now: TArray<Integer> := nil;
+  var ReadBack: TArray<Integer> := nil;
+  for var I := 0 to Root.ComponentCount - 1 do
+  begin
+    var Component := Root.Components[I];
+    var Parent := Component.GetParentComponent;
+    if (Parent <> AParent) and not ((AParent = Root) and (Parent = nil)) then
+      Continue;
+    if GetPropInfo(Component, 'TabOrder') = nil then
+      Continue;
+    var Value := Integer(GetOrdProp(Component, 'TabOrder'));
+    var Left := 0;
+    if Assigned(APrototypeRoot) and (Component.Name <> '') then
+    begin
+      var Prototype := APrototypeRoot.FindComponent(Component.Name);
+      if Assigned(Prototype) and Assigned(GetPropInfo(Prototype, 'TabOrder')) then
+        Left := Integer(GetOrdProp(Prototype, 'TabOrder'));
+    end;
+    ReadBack := ReadBack + [if Value = Length(Now) then Left else Value];
+    Now := Now + [Value];
+  end;
+  Result := True;
+  for var I := 0 to High(Now) do
+    for var J := I + 1 to High(Now) do
+      if (Now[I] <= Now[J]) <> (ReadBack[I] <= ReadBack[J]) then
+        Exit(False);
+end;
+
+{ a component with all that differs from a new one of its class }
+procedure TFormWriter.WriteNew(AComponent, APrototypeRoot: TComponent; AIndent, AExpectedTabOrder: Integer);
+begin
+  Output.Add(Pad(AIndent) + AComponent.Name + ': ' + AComponent.ClassName + ' {');
+  var Fresh := TComponentClass(AComponent.ClassType).Create(nil);
+  try
+    WriteProps(AComponent, Fresh, AIndent + 1, AExpectedTabOrder);
+  finally
+    Fresh.Free;
+  end;
+  { a non-visual component: where the designer shows it }
+  if (GetPropInfo(AComponent, 'Left') = nil) and (AComponent.DesignInfo <> 0) then
+    Output.Add(Format('%sDesignPosition = (%d, %d)', [Pad(AIndent + 1), AComponent.DesignInfo and $FFFF,
+      (AComponent.DesignInfo shr 16) and $FFFF]));
+  WriteChildren(AComponent, APrototypeRoot, AIndent + 1);
+  Output.Add(Pad(AIndent) + '}');
 end;
 
 { ---- comments kept on save ----
@@ -601,6 +657,7 @@ type
     Key: string;          // '' for a closing brace, a blank line or a comment
     Comment: string;      // a comment line ('' otherwise)
     Trailing: string;     // a comment at the line's end
+    CloseKey: string;     // a closing brace's block ('' another line)
   end;
 
 { where a // or /* comment starts outside "...", 0 when there is none }
@@ -668,6 +725,7 @@ begin
         Continue;
       if (Line[1] = '}') or (Line[1] = ']') then
       begin
+        Result[Index].CloseKey := string.Join('/', Stack.ToStringArray) + '/' + Line[1];
         if Stack.Count > 0 then
           Stack.Delete(Stack.Count - 1);
         Continue;
@@ -733,7 +791,9 @@ begin
           Pending.Clear;
           if OriginalKeys[Index].Trailing <> '' then
             After.Values[OriginalKeys[Index].Key] := OriginalKeys[Index].Trailing;
-        end;
+        end
+        else if (OriginalKeys[Index].CloseKey <> '') and (OriginalKeys[Index].Trailing <> '') then
+          After.Values[OriginalKeys[Index].CloseKey] := OriginalKeys[Index].Trailing;
       end;
       Orphans.AddStrings(Pending);
     finally
@@ -744,8 +804,8 @@ begin
     try
       WrittenSet.Sorted := True;
       for var Keyed in WrittenKeys do
-        if Keyed.Key <> '' then
-          WrittenSet.Add(Keyed.Key);
+        if Keyed.Key + Keyed.CloseKey <> '' then
+          WrittenSet.Add(Keyed.Key + Keyed.CloseKey);
       for var Index := 0 to Before.Count - 1 do
         if WrittenSet.IndexOf(Before.Names[Index]) < 0 then
           Orphans.Text := Orphans.Text + Before.ValueFromIndex[Index];
@@ -766,7 +826,7 @@ begin
       if (Index = LastBrace) and (Orphans.Count > 0) then
         for var Orphan in Orphans do
           Output.Add(Indent + '  ' + Orphan);
-      var Key := WrittenKeys[Index].Key;
+      var Key := WrittenKeys[Index].Key + WrittenKeys[Index].CloseKey;
       if Key <> '' then
       begin
         var BeforeIndex := Before.IndexOfName(Key);
@@ -853,7 +913,30 @@ begin
   end;
 end;
 
-function BaseFormComponentNames(AFormClass: TClass): TStringArray;begin
+function TDesignedForm.ComponentText(AComponent: TComponent): string;
+begin
+  var Writer := TFormWriter.Create;
+  Writer.Output := TStringList.Create;
+  GDesign := Self;
+  FormDesignActive := True;
+  FormFileSaving := True;
+  try
+    Writer.Root := FRoot;
+    Writer.AsNew := True;
+    Writer.WriteNew(AComponent, nil, 1, -1);
+    Writer.Output.LineBreak := #10;
+    Result := Writer.Output.Text;
+  finally
+    FormFileSaving := False;
+    GDesign := nil;
+    FormDesignActive := False;
+    Writer.Output.Free;
+    Writer.Free;
+  end;
+end;
+
+function BaseFormComponentNames(AFormClass: TClass): TStringArray;
+begin
   Result := nil;
   FormMakingPrototype := True;
   var Prototype: TComponent;

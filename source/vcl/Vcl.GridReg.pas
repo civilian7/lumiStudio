@@ -19,6 +19,7 @@ uses
   Vcl.FormFile.Design,
   Vcl.Designer,
   Vcl.Grid,
+  Vcl.GridActions,
   Vcl.Grid.Design;
 {$ENDREGION}
 
@@ -35,6 +36,11 @@ begin
   RegisterComponents('Additional', [Vcl.Grid.TGrid]);
 
   RegisterFormClassIcon(Vcl.Grid.TGrid, DecodeEmbedded(GridIcon));
+
+  RegisterClasses([Vcl.GridActions.TGridSelectAllAction,
+    Vcl.GridActions.TGridClearFiltersAction,
+    Vcl.GridActions.TGridPrintAction,
+    Vcl.GridActions.TGridAction]);
 
   RegisterComponentEditor(Vcl.Grid.TGrid, Vcl.Grid.Design.TGridEditor);
 

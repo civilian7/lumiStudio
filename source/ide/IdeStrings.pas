@@ -40,7 +40,7 @@ resourcestring
   SSplashPackage = '패키지 불러오는 중: %s';
   SSplashRegister = '컴포넌트 등록하는 중: %s';
   SSplashPalette = '도구 팔레트 채우는 중...';
-  SSplashDesktop = '데스크톱 불러오는 중...';
+  SSplashDesktop = '레이아웃 불러오는 중...';
   SSplashFile = '파일 여는 중: %s';
   SSplashPlugin = '플러그인 불러오는 중: %s';
   SSplashServices = '외부 연결 준비하는 중...';
@@ -161,7 +161,7 @@ resourcestring
   SFilterSourceFiles = '소스 파일';
   SFilterProjectFiles = '프로젝트 파일';
   SFilterAllFiles = '모든 파일';
-  SFileSetReplaceAsk = '탭 목록 %s 이(가) 이미 있습니다. 바꿀까요?';
+  SFileSetReplaceAsk = '워크스페이스 %s 이(가) 이미 있습니다. 바꿀까요?';
   SToolFolder = '작업 폴더';
   SToolMacros = '매크로(&M)';
   SToolProgramFilter = '프로그램 (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|모든 파일 (*.*)|*.*';
@@ -277,7 +277,8 @@ resourcestring
   SOptionsExceptionType = '예외 타입';
   SOptionsSectionAutosave = '자동 저장';
   SOptionsReopenLastProject = '시작할 때 마지막 프로젝트 다시 열기(&R)';
-  SOptionsSectionDesktop = '데스크톱';
+  SOptionsOpenMainForm = '프로젝트를 열 때 메인 폼도 열기(&M)';
+  SOptionsSectionDesktop = '레이아웃';
   SOptionsStartupDesktop = '시작(&S)';
   SOptionsDebugDesktop = '디버그(&D)';
   SOptionsWelcomeCloseOnNew = '새 프로젝트를 열면 시작 페이지 닫기(&C)';
@@ -302,7 +303,7 @@ resourcestring
   SOptionsInspectorBold = '기본값이 아닌 값 굵게(&O)';
   SOptionsDefaultFolders = '기본 폴더';
   SOptionsFileAssociationPage = '파일 연결';
-  SOptionsDesktopLayout = '데스크톱과 레이아웃';
+  SOptionsDesktopLayout = '창 레이아웃';
   SOptionsWelcomePage = '시작 페이지';
   SOptionsReopenMenu = '다시 열기 메뉴';
   SOptionsSelectLeft = '왼쪽에서 옵션을 선택하십시오.';
@@ -564,7 +565,7 @@ resourcestring
   SChangeParamsNoDefault = '새 매개변수 %s 에 기본값이 없어 호출을 고칠 수 없습니다';
   SPromptTargetUnit = '옮길 유닛';
   SMoveRoutineElsewhere = '%s 을(를) 쓰는 유닛(%s)의 uses 에 %s 을(를) 더하세요';
-  SPromptDesktopName = '데스크톱 이름';
+  SPromptDesktopName = '레이아웃 이름';
   SPaletteSortPalette = '팔레트 순서';
   SPaletteSortName = '이름순';
   SPaletteSortRecent = '최근 쓴 순';
@@ -816,7 +817,7 @@ resourcestring
   SProjectPageHints = '힌트와 경고';
   SProjectPageLinker = '링커';
   SProjectPageRun = '실행';
-  SOptionsProjectDesktop = '프로젝트 데스크톱 저장(창 배치 포함)(&P)';
+  SOptionsProjectDesktop = '프로젝트마다 창 레이아웃 기억(&P)';
   SOptionsDesignTabFirst = 'Design 탭을 Code 앞에(&F)';
   SHeapBusy = '멈춘 스레드가 메모리 관리자를 쥐고 있어 스냅샷을 찍지 못했습니다.';
   SHeapByLine = '할당한 줄별';
@@ -938,7 +939,11 @@ resourcestring
   SProjectLevelHighest = '가능한 최고 권한(highestAvailable)';
   SProjectLevelAdmin = '관리자 권한 필요(requireAdministrator)';
   SProjectIncludeVersion = '버전 정보 포함';
-  SProjectVersion = '버전';
+  SProjectVersion = '주 버전';
+  SProjectVersionMinor = '부 버전';
+  SProjectVersionRelease = '릴리스';
+  SProjectVersionBuild = '빌드 번호';
+  SProjectVersionAuto = '빌드할 때마다 빌드 번호 올리기';
   SProjectVersionLanguage = '언어';
   SProjectCompany = '회사';
   SProjectFileDescription = '파일 설명';
@@ -1064,12 +1069,56 @@ resourcestring
   SPromptWatchGroup = '그룹 이름';
   SOptionsDebugChildren = '자식 프로세스 디버그(&S)';
   SAboutLoadedPackages = '불러온 패키지';
+  SFileNotJson = '%s 파일이 JSON 형식에 맞지 않아 고치지 않았습니다. 파일을 먼저 바로잡으십시오.';
+  SSafeDeleteOverload = '%s 은(는) 오버로드되어 있어 지우지 않았습니다';
+  SChangeParamsNoCall = '%s(%d): %s 을(를) 호출하지 않고 참조하거나 인수를 알 수 없어 매개변수를 바꾸지 않았습니다';
+  SChangeParamsOverload = '%s 은(는) 오버로드되어 있거나 조상 클래스에도 있어 매개변수를 바꾸지 않았습니다';
+  SIntroduceNoPlace = '선택한 식의 줄 바로 위에 문장을 넣으면 뜻이 달라집니다. 조건, 반복 또는 이어진 줄 안의 식은 옮기지 않습니다';
+  SRenameUnitFailed = '%s 파일의 이름을 바꿀 수 없어 아무것도 고치지 않았습니다: %s';
+  SRemoveWithUnsure = 'with 를 없애지 않았습니다. with 와 do 사이에 이름 하나만 있고, 그 타입과 조상 클래스를 모두 알 수 있고, 안에 다른 with 가 없어야 합니다';
+  SFindBadRegex = '정규식을 읽을 수 없습니다: %s';
+  SPasteReferencesDropped = '붙여넣은 컴포넌트가 가리키던 것이 이 폼에 없어 연결하지 않았습니다: %s';
+  SDebugLost = '디버거가 예기치 않게 종료되었습니다';
+  SAskReplaceForm = '%s 폼 파일이 이미 있습니다. 덮어쓸까요?';
+  SLogSavedAsUtf8 = '%s 의 인코딩을 UTF-8로 바꾸었습니다.';
+  SAskSaveAsUtf8 = '%s 에 %s 인코딩으로 저장할 수 없는 글자가 있습니다. UTF-8로 저장할까요?';
+  SLogRecoverKept = '되살리지 못한 내용이 있습니다. %s 파일에 남겨 두었습니다.';
+  SBuildRunning = '빌드하는 중입니다. 빌드가 끝난 뒤 다시 하십시오.';
+  SNewProjectBadLocation = '프로젝트를 만들 수 없는 위치입니다: %s';
+  SInspectTestData = '매개변수와 맞지 않는 테스트 데이터';
+  SInspectTestNotRun = '실행되지 않는 테스트';
+  SOptionsDamaged = '옵션 파일이 손상되어 %s 파일로 따로 보관했습니다. 옵션을 확인하십시오.';
+  SHelpTitleDelphi = '델파이 컴포넌트와 lumi 컴포넌트';
+  SHelpTitlePlatform = '플랫폼 참고서';
+  SHelpSubjectOther = '기타';
+  SHelpSubjectDeploy = '패키지와 배포';
+  SHelpSubjectDevices = '장치와 시스템';
+  SHelpSubjectData = '데이터, 차트, 리포트';
+  SHelpSubjectScreens = '폼과 화면';
+  SHelpSubjectIde = 'IDE 사용';
+  SHelpSubjectStart = 'lumiStudio';
+  SHelpBack = '뒤로 (Alt+Left)';
+  SHelpSearch = '도움말 검색';
+  SBugReportTitle = '버그 보고서';
+  SBugReportEnvironment = '환경';
+  SBugReportItem = '항목';
+  SBugReportValue = '값';
+  SBugReportVersion = '버전';
+  SBugReportBuild = '빌드';
+  SBugReportProgram = '프로그램';
+  SBugReportPlugin = '플러그인';
+  SBugReportName = '이름';
+  SBugReportDescription = '설명';
+  SBugReportErrors = '오류 기록';
+  SBugReportLast = '마지막 시각';
+  SBugReportCount = '횟수';
+  SBugReportError = '오류';
+  SBugReportPlace = '위치';
   SAboutCopy = '복사(&C)';
-  SAboutAcknowledgements = '감사의 말(&A)...';
   SAboutVersionInfo = '버전 정보(&V)...';
   SAboutContributors = '후원·기여';
   SAboutOwner = '프로젝트 오너';
-  SAboutLicenses = '오픈소스 라이선스(&O)...';
+  SAboutLicenses = '오픈소스 라이선스(&O)';
   { the edition (10, 11), its version (26H2), the build and its update number }
   SAboutWindows = 'Windows %s (버전 %s, OS 빌드 %d.%d, 64비트)';
   SAboutMemory = 'Windows 가 쓸 수 있는 메모리: %s KB';
@@ -1084,6 +1133,8 @@ resourcestring
   SMessagesPrevious = '이전 메시지';
   SEditorAlignLines = '줄 맞추기';
   SFormCheck = '폼 검사';
+  SFormCheckFound = '폼 검사: %s - %d건을 찾았습니다. 오류 목록에서 두 번 누르면 그 자리로 갑니다';
+  SFormCheckNone = '폼 검사: %s - 고칠 것이 없습니다';
   SFormFix = '폼 검사 결과 고치기';
   SFormNamingRules = '컴포넌트 이름 규칙';
   SFormRenameComponent = '컴포넌트 이름 바꾸기';
@@ -1209,11 +1260,11 @@ resourcestring
   SProjectCleanFailed = '%s 을(를) 지우지 못했습니다: %s';
   SLogRunNoOutput = '빌드는 됐지만 실행할 파일이 없습니다';
   SLogNoExecutionSource = '실행 지점의 소스를 찾을 수 없습니다: %s';
-  SFileSetNoName = '탭 목록에는 이름이 필요합니다';
+  SFileSetNoName = '워크스페이스에는 이름이 필요합니다';
   SFileSetNoProject = '열린 프로젝트가 없습니다';
-  SFileSetUnknown = '그런 탭 목록이 없습니다: %s';
-  SLogFileSetNone = '저장한 탭 목록이 없습니다';
-  SLogFileSetSaved = '탭 목록 %s: 파일 %d개를 저장했습니다 (저장하지 않은 새 파일은 빼고)';
+  SFileSetUnknown = '그런 워크스페이스가 없습니다: %s';
+  SLogFileSetNone = '저장한 워크스페이스가 없습니다';
+  SLogFileSetSaved = '워크스페이스 %s: 파일 %d개를 저장했습니다 (저장하지 않은 새 파일은 빼고)';
   SStatusModified = '수정됨';
   SStatusInsert = '삽입';
   SStatusOverwrite = '덮어쓰기';
@@ -1264,9 +1315,9 @@ resourcestring
   SOptionsImport = '설정 가져오기...';
   SOptionsExported = '설정을 내보냈습니다: %s';
   SOptionsImported = '설정을 가져왔습니다: %s';
-  SFileSetSave = '열린 탭 목록 저장...';
-  SFileSetOpen = '저장한 탭 목록 열기...';
-  SPromptFileSetName = '묶음 이름:';
+  SFileSetSave = '워크스페이스 저장...';
+  SFileSetOpen = '워크스페이스 열기...';
+  SPromptFileSetName = '워크스페이스 이름:';
   SProjectConfigurationsNode = '빌드 구성';
   SProjectPlatformsNode = '대상 플랫폼';
   SProjectPlatformWin64 = 'Windows 64비트';
@@ -1323,7 +1374,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1286] of TResStringItem = (
+  IdeStringItems: array[0..1337] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1491,6 +1542,7 @@ const
     (Res: @SOptionsExceptionType; Name: 'SOptionsExceptionType'),
     (Res: @SOptionsSectionAutosave; Name: 'SOptionsSectionAutosave'),
     (Res: @SOptionsReopenLastProject; Name: 'SOptionsReopenLastProject'),
+    (Res: @SOptionsOpenMainForm; Name: 'SOptionsOpenMainForm'),
     (Res: @SOptionsSectionDesktop; Name: 'SOptionsSectionDesktop'),
     (Res: @SOptionsStartupDesktop; Name: 'SOptionsStartupDesktop'),
     (Res: @SOptionsDebugDesktop; Name: 'SOptionsDebugDesktop'),
@@ -2399,8 +2451,52 @@ const
     (Res: @SPromptWatchGroup; Name: 'SPromptWatchGroup'),
     (Res: @SOptionsDebugChildren; Name: 'SOptionsDebugChildren'),
     (Res: @SAboutLoadedPackages; Name: 'SAboutLoadedPackages'),
+    (Res: @SFileNotJson; Name: 'SFileNotJson'),
+    (Res: @SSafeDeleteOverload; Name: 'SSafeDeleteOverload'),
+    (Res: @SChangeParamsNoCall; Name: 'SChangeParamsNoCall'),
+    (Res: @SChangeParamsOverload; Name: 'SChangeParamsOverload'),
+    (Res: @SIntroduceNoPlace; Name: 'SIntroduceNoPlace'),
+    (Res: @SRenameUnitFailed; Name: 'SRenameUnitFailed'),
+    (Res: @SRemoveWithUnsure; Name: 'SRemoveWithUnsure'),
+    (Res: @SFindBadRegex; Name: 'SFindBadRegex'),
+    (Res: @SPasteReferencesDropped; Name: 'SPasteReferencesDropped'),
+    (Res: @SDebugLost; Name: 'SDebugLost'),
+    (Res: @SAskReplaceForm; Name: 'SAskReplaceForm'),
+    (Res: @SLogSavedAsUtf8; Name: 'SLogSavedAsUtf8'),
+    (Res: @SAskSaveAsUtf8; Name: 'SAskSaveAsUtf8'),
+    (Res: @SLogRecoverKept; Name: 'SLogRecoverKept'),
+    (Res: @SBuildRunning; Name: 'SBuildRunning'),
+    (Res: @SNewProjectBadLocation; Name: 'SNewProjectBadLocation'),
+    (Res: @SInspectTestData; Name: 'SInspectTestData'),
+    (Res: @SInspectTestNotRun; Name: 'SInspectTestNotRun'),
+    (Res: @SOptionsDamaged; Name: 'SOptionsDamaged'),
+    (Res: @SHelpTitleDelphi; Name: 'SHelpTitleDelphi'),
+    (Res: @SHelpTitlePlatform; Name: 'SHelpTitlePlatform'),
+    (Res: @SHelpSubjectOther; Name: 'SHelpSubjectOther'),
+    (Res: @SHelpSubjectDeploy; Name: 'SHelpSubjectDeploy'),
+    (Res: @SHelpSubjectDevices; Name: 'SHelpSubjectDevices'),
+    (Res: @SHelpSubjectData; Name: 'SHelpSubjectData'),
+    (Res: @SHelpSubjectScreens; Name: 'SHelpSubjectScreens'),
+    (Res: @SHelpSubjectIde; Name: 'SHelpSubjectIde'),
+    (Res: @SHelpSubjectStart; Name: 'SHelpSubjectStart'),
+    (Res: @SHelpBack; Name: 'SHelpBack'),
+    (Res: @SHelpSearch; Name: 'SHelpSearch'),
+    (Res: @SBugReportTitle; Name: 'SBugReportTitle'),
+    (Res: @SBugReportEnvironment; Name: 'SBugReportEnvironment'),
+    (Res: @SBugReportItem; Name: 'SBugReportItem'),
+    (Res: @SBugReportValue; Name: 'SBugReportValue'),
+    (Res: @SBugReportVersion; Name: 'SBugReportVersion'),
+    (Res: @SBugReportBuild; Name: 'SBugReportBuild'),
+    (Res: @SBugReportProgram; Name: 'SBugReportProgram'),
+    (Res: @SBugReportPlugin; Name: 'SBugReportPlugin'),
+    (Res: @SBugReportName; Name: 'SBugReportName'),
+    (Res: @SBugReportDescription; Name: 'SBugReportDescription'),
+    (Res: @SBugReportErrors; Name: 'SBugReportErrors'),
+    (Res: @SBugReportLast; Name: 'SBugReportLast'),
+    (Res: @SBugReportCount; Name: 'SBugReportCount'),
+    (Res: @SBugReportError; Name: 'SBugReportError'),
+    (Res: @SBugReportPlace; Name: 'SBugReportPlace'),
     (Res: @SAboutCopy; Name: 'SAboutCopy'),
-    (Res: @SAboutAcknowledgements; Name: 'SAboutAcknowledgements'),
     (Res: @SAboutVersionInfo; Name: 'SAboutVersionInfo'),
     (Res: @SAboutContributors; Name: 'SAboutContributors'),
     (Res: @SAboutOwner; Name: 'SAboutOwner'),
@@ -2610,7 +2706,13 @@ const
     (Res: @SFileTypePackage; Name: 'SFileTypePackage'),
     (Res: @SFileTypeUnit; Name: 'SFileTypeUnit'),
     (Res: @SFileTypeForm; Name: 'SFileTypeForm'),
-    (Res: @SLogFileAssociationFailed; Name: 'SLogFileAssociationFailed'));
+    (Res: @SLogFileAssociationFailed; Name: 'SLogFileAssociationFailed'),
+    (Res: @SFormCheckFound; Name: 'SFormCheckFound'),
+    (Res: @SFormCheckNone; Name: 'SFormCheckNone'),
+    (Res: @SProjectVersionMinor; Name: 'SProjectVersionMinor'),
+    (Res: @SProjectVersionRelease; Name: 'SProjectVersionRelease'),
+    (Res: @SProjectVersionBuild; Name: 'SProjectVersionBuild'),
+    (Res: @SProjectVersionAuto; Name: 'SProjectVersionAuto'));
 
 function IdeText(const AName: string): string;
 begin

@@ -108,7 +108,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Math, System.Lang, Vcl.Color, Vcl.Styles, Vcl.Themes, IdeThemeStrings;
+  System.IOUtils, System.AtomicFile, System.Math, System.Lang, Vcl.Color, Vcl.Styles, Vcl.Themes, IdeThemeStrings;
 {$ENDREGION}
 
 type
@@ -588,8 +588,7 @@ end;
 procedure TThemeStore.Save(ATheme: TIdeTheme);
 begin
   var FileName := FileOf(ATheme.Name);
-  ForceDirectories(Folder);
-  TFile.WriteAllText(FileName, ATheme.ToJson, TEncoding.UTF8);
+  TAtomicFile.WriteAllText(FileName, ATheme.ToJson, True);
 end;
 
 procedure TThemeStore.Delete(const AName: string);

@@ -8,7 +8,7 @@ interface
 uses
   System.SysUtils, System.Classes, Winapi.Windows, Vcl.Panel, Vcl.Edit, Vcl.Labels, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.Designer,
   Vcl.PageControl, Vcl.ListBox, Vcl.Bar, Vcl.Style, Vcl.Styles, Vcl.Themes, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
-  IdeDesignArea, IdeToolPalette, IdeQuickEdit, Insight.TermFix;
+  IdeDesignArea, IdeToolPalette, IdeQuickEdit, IdeFileSync, Insight.TermFix;
 {$ENDREGION}
 
 type
@@ -63,6 +63,12 @@ type
     property Padding;
   end;
 
+  { a TFramelessForm's }
+  TDesignFramelessSurface = class(TDesignSurface)
+  published
+    property CaptionBarHeight;
+  end;
+
   { a form file open in the designer: a window of its own (Delphi 7's floating designer) }
   TDesign = class
     FileName: string;
@@ -99,14 +105,20 @@ type
     FindStatus: Vcl.Labels.TLabel;
     { the match selected, of those the text finds }
     FindAt: Integer;
-    { the form file's time when it was read or written: a later one is a change made outside the designer }
-    FileTime: LongInt;
+    { the form file as it was read or written last (stamped before the reading): another one is a change made outside
+      the designer }
+    Stamp: TFileStamp;
     { it changed outside while the design had changes: asked about when saving }
     Conflict: Boolean;
     { the words of its texts the glossary says not to write, and the text they were found in ('': to be looked at again) }
     TermFixes: TArray<TTermFix>;
     TermText: string;
+    { the components the unit's fields were last brought in step with: a field of one of these names without a component
+      is of one renamed or deleted; any other is the user's }
+    FieldNames: TArray<string>;
     destructor Destroy; override;
+    { the names of the components now }
+    function ComponentNames: TArray<string>;
   end;
 
   { a design taken out of the designer (TakeOutDesign) to be made again (BringBackDesign) }
@@ -115,6 +127,10 @@ type
     Page: TPageTabSheet;
     UndoTexts, RedoTexts: TStringList;
     Modified, Showing: Boolean;
+    { the file as it was read, and changed outside since; Lock Controls }
+    Stamp: TFileStamp;
+    Conflict, Locked: Boolean;
+    FieldNames: TArray<string>;
   end;
 
   TIdeFormDesigner = class
@@ -159,8 +175,8 @@ type
     { the components of the data modules beside AEdited's form (an open one as its design is now): what its
       properties may name as DataModule1.DataSource1 }
     function ModuleMembers(AEdited: TComponent): TArray<TFormModuleMember>;
-    { a form file's design from its text (OpenDesign: the file's) }
-    function OpenDesignText(const AFileName, AText: string): TDesign;
+    { a form file's design from its text (OpenDesign: the file's); AStamp: the file's before the text was read }
+    function OpenDesignText(const AFileName, AText: string; const AStamp: TFileStamp): TDesign;
     { Alt+F12: the design as its form file text and back (Delphi's View as Text / View as Form) }
     procedure ToggleFormText;
     { the design made again from AText on its tab, its undo and redo kept; the new design }
@@ -247,6 +263,7 @@ type
     procedure DesignDefaultAction(Sender: TObject);
     procedure DesignCreateEvent(Sender: TObject; AComponent: TComponent; const AEventName: string);
     procedure DesignEditProperty(Sender: TObject; AComponent: TComponent; const APropertyName: string);
+    procedure DesignDroppedReferences(ASender: TObject; const AReferences: TArray<string>);
     function DesignOf(AComponent: TComponent): TDesign;
     { the palette: a class picked, the next click on the form places it (Delphi) }
     procedure PalettePick(ASender: TObject; AClass: TClass);
@@ -299,7 +316,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.StrUtils, System.UITypes, System.TypInfo, System.Async, Vcl.Base.ExtCtrls, Vcl.IdeServices, Vcl.Buttons, System.Lang,
-  Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, IdeShell, IdeStrings,
+  Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, System.AtomicFile, IdeShell, IdeStrings, IdeFiles,
   IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases, IdeTermFix;
 {$ENDREGION}
 
@@ -451,6 +468,14 @@ begin
   Result := TIdeShell(ShellForm);
 end;
 
+function TDesign.ComponentNames: TArray<string>;
+begin
+  Result := nil;
+  for var I := 0 to Surface.ComponentCount - 1 do
+    if Surface.Components[I].Name <> '' then
+      Result := Result + [Surface.Components[I].Name];
+end;
+
 destructor TDesign.Destroy;
 begin
   Designer.OnSelect := nil;
@@ -543,10 +568,7 @@ begin
   var Place := Shell.WindowPlaceText;
   if Place <> '' then
     Shell.Options.WindowPlace := Place;
-  Shell.Options.PaletteUsage := Shell.Palette.UsageText;
-  Shell.Options.PaletteRecent := Shell.Palette.RecentText;
-  Shell.Options.PaletteFavorites := Shell.Palette.FavoritesText;
-  Shell.Options.PaletteHidden := Shell.Palette.HiddenText;
+  Shell.Settings.PaletteToOptions;
   Shell.Settings.SaveOptions;
 end;
 
@@ -570,7 +592,9 @@ begin
       Shell.RefreshStructure;
       Exit(Open);
     end;
-  Result := OpenDesignText(AFileName, TFile.ReadAllText(AFileName, TEncoding.UTF8));
+  { before the text: a write between the two is seen as a change }
+  var Stamp := StampOf(AFileName);
+  Result := OpenDesignText(AFileName, TFile.ReadAllText(AFileName, TEncoding.UTF8), Stamp);
 end;
 
 procedure TIdeFormDesigner.ToggleFormText;
@@ -628,6 +652,10 @@ begin
   Result.Page := ADesign.Page;
   Result.Modified := ADesign.Modified;
   Result.Showing := ADesign.Showing;
+  Result.Stamp := ADesign.Stamp;
+  Result.Conflict := ADesign.Conflict;
+  Result.Locked := ADesign.Designer.Locked;
+  Result.FieldNames := ADesign.FieldNames + ADesign.ComponentNames;
   Result.UndoTexts := ADesign.UndoTexts;
   Result.RedoTexts := ADesign.RedoTexts;
   ADesign.UndoTexts := nil;
@@ -648,7 +676,7 @@ begin
   Shell.Tabs.ActivePage := ATaken.Page;
   RemakingDesign := True;
   try
-    Result := OpenDesignText(ATaken.FileName, ATaken.Text);
+    Result := OpenDesignText(ATaken.FileName, ATaken.Text, ATaken.Stamp);
   finally
     RemakingDesign := False;
   end;
@@ -661,6 +689,9 @@ begin
   if Result.RedoTexts = nil then
     Result.RedoTexts := TStringList.Create;
   Result.Modified := ATaken.Modified;
+  Result.Conflict := ATaken.Conflict;
+  Result.Designer.Locked := ATaken.Locked;
+  Result.FieldNames := ATaken.FieldNames;
   { the code was in front: it stays }
   if not ATaken.Showing then
   begin
@@ -1463,7 +1494,9 @@ begin
     Exit;
   var First := True;
   for var Index := 0 to ADesign.Surface.ChildCount - 1 do
-    if ADesign.Surface.Children[Index].Owner = ADesign.Surface then
+    { the non-visual components' tiles too, when they are shown }
+    if (ADesign.Surface.Children[Index].Owner = ADesign.Surface) or
+      ((ADesign.Surface.Children[Index] is TComponentTile) and ADesign.Surface.Children[Index].Visible) then
       if First then
       begin
         ADesign.Designer.Select(ADesign.Surface.Children[Index]);
@@ -1473,7 +1506,7 @@ begin
         ADesign.Designer.ToggleSelection(ADesign.Surface.Children[Index]);
 end;
 
-function TIdeFormDesigner.OpenDesignText(const AFileName, AText: string): TDesign;
+function TIdeFormDesigner.OpenDesignText(const AFileName, AText: string; const AStamp: TFileStamp): TDesign;
 begin
   var Text := AText;
   { the base forms (extends): in its folder, else in its project's or the open project's }
@@ -1485,6 +1518,8 @@ begin
   Result.SurfaceOwner := TComponent.Create(Shell);
   if NeedsFrameSurface(Text, Bases.Texts) then
     Result.Surface := TDesignFrameSurface.Create(Result.SurfaceOwner)
+  else if NeedsFramelessSurface(Text, Bases.Texts) then
+    Result.Surface := TDesignFramelessSurface.Create(Result.SurfaceOwner)
   else
     Result.Surface := TDesignSurface.Create(Result.SurfaceOwner);
   { designing, as in Delphi's designer: every component the surface owns is (the owner passes it on when it
@@ -1549,6 +1584,7 @@ begin
   Result.Designer.OnDefaultAction := DesignDefaultAction;
   Result.Designer.OnCreateEvent := DesignCreateEvent;
   Result.Designer.OnEditProperty := DesignEditProperty;
+  Result.Designer.OnDroppedReferences := DesignDroppedReferences;
   Result.Designer.OnQuickEdit := DesignQuickEdit;
   Result.Designer.OnItemAt := DesignItemAt;
   Result.Designer.OnItemRect := DesignItemRect;
@@ -1558,7 +1594,8 @@ begin
   Result.UndoTexts := TStringList.Create;
   Result.RedoTexts := TStringList.Create;
   Result.SavedText := Result.Designer.Save;
-  Result.FileTime := FileAge(AFileName);
+  Result.Stamp := AStamp;
+  Result.FieldNames := Result.ComponentNames;
   Result.Designer.OnWheel := Result.Backdrop.DesignerWheel;
   Result.Designer.OnContextMenu := DesignContextMenu;
   Result.Designer.Grid := Shell.Options.GridSize;
@@ -1887,7 +1924,7 @@ begin
   var IsControl := Component is Vcl.Base.Controls.TControl;
 
   { the same selection with the same verbs: the bar as it is }
-  var State := IntToStr(Designer.SelectionCount) + ';' + Shell.Options.HiddenTools + ';';
+  var State := IntToStr(Designer.SelectionCount) + ';' + Shell.Options.HiddenTools + ';' + BoolToStr(Designer.Locked, True) + ';';
   if Assigned(Component) then
   begin
     State := State + IntToStr(NativeUInt(Component)) + ';' + Component.Name;
@@ -1955,6 +1992,10 @@ begin
     AddCommandButton(ADesign, 'edit.creationOrder', 'sequence');
     AddCommandButton(ADesign, 'designer.viewAsText', 'code');
   end;
+  { Lock Controls: down while they are, whatever is selected }
+  ADesign.Actions.AddSeparator;
+  AddCommandButton(ADesign, 'edit.lockControls', 'lock');
+  ADesign.Actions.Items[ADesign.Actions.Items.Count - 1].Checked := Designer.Locked;
   var Hidden := ',' + LowerCase(Shell.Options.HiddenTools) + ',';
   if Assigned(Shell.EditorOnPage(ADesign.Page)) and (Pos(',bar:view,', Hidden) = 0) and
     (Pos(',view.toggleformunit,', Hidden) = 0) then
@@ -2356,35 +2397,36 @@ end;
 
 function TIdeFormDesigner.MaySaveDesign(ADesign: TDesign): Boolean;
 begin
-  var Age := FileAge(ADesign.FileName);
-  if (Age = -1) or not ADesign.Conflict and (Age = ADesign.FileTime) then
+  var Stamp := StampOf(ADesign.FileName);
+  if (Stamp.WriteTime = 0) or (not ADesign.Conflict and SameStamp(Stamp, ADesign.Stamp)) then
     Exit(True);
   Result := Shell.FileSync.AskOverwrite(ADesign.FileName);
   if Result then
   begin
     ADesign.Conflict := False;
-    ADesign.FileTime := Age;
+    ADesign.Stamp := Stamp;
   end;
 end;
 
 procedure TIdeFormDesigner.SaveDesign(ADesign: TDesign);
 begin
-  ADesign.Conflict := False;
   { View as Text: the text is the form (user: an edit there was lost on saving - the design under it was
     written); the design is made from it when Alt+F12 goes back }
   if Assigned(ADesign.TextEditor) then
   begin
-    TFile.WriteAllText(ADesign.FileName, ADesign.TextEditor.Text, TEncoding.UTF8);
+    WriteSourceText(ADesign.FileName, ADesign.TextEditor.Text);
     ADesign.Modified := False;
-    ADesign.FileTime := FileAge(ADesign.FileName);
+    ADesign.Conflict := False;
+    ADesign.Stamp := StampOf(ADesign.FileName);
     Shell.Log(SRes(@SLogSave, [ExtractFileName(ADesign.FileName)]));
     Exit;
   end;
 
   SyncFormFields(ADesign);
-  TFile.WriteAllText(ADesign.FileName, ADesign.Designer.Save, TEncoding.UTF8);
+  WriteSourceText(ADesign.FileName, ADesign.Designer.Save);
   ADesign.Modified := False;
-  ADesign.FileTime := FileAge(ADesign.FileName);
+  ADesign.Conflict := False;
+  ADesign.Stamp := StampOf(ADesign.FileName);
   Shell.Log(SRes(@SLogSave, [ExtractFileName(ADesign.FileName)]));
 end;
 
@@ -2399,13 +2441,13 @@ procedure TIdeFormDesigner.CheckFormFiles;
 begin
   for var Design in Copy(Designs) do
   begin
-    var Age := FileAge(Design.FileName);
-    if (Age = -1) or (Age = Design.FileTime) then
+    var Stamp := StampOf(Design.FileName);
+    if (Stamp.WriteTime = 0) or SameStamp(Stamp, Design.Stamp) then
       Continue;
-    Design.FileTime := Age;
 
     if Design.Modified then
     begin
+      Design.Stamp := Stamp;
       if not Design.Conflict then
         Shell.FileSync.LeftAlone := Shell.FileSync.LeftAlone + [Design.FileName];
       Design.Conflict := True;
@@ -2414,8 +2456,21 @@ begin
     end;
 
     var Name := ExtractFileName(Design.FileName);
+    var Text := '';
+    var WasRead := False;
+    try
+      Text := TFile.ReadAllText(Design.FileName, TEncoding.UTF8);
+      WasRead := True;
+    except
+      { another program is writing it: the next look reads it }
+      on E: EStreamError do
+        Text := '';
+    end;
+    if not WasRead then
+      Continue;
+    Design.Stamp := Stamp;
+    Design.Conflict := False;
     Shell.FileSync.Reloaded := Shell.FileSync.Reloaded + [Design.FileName];
-    var Text := TFile.ReadAllText(Design.FileName, TEncoding.UTF8);
     if Assigned(Design.TextEditor) then
     begin
       { shown as text: the text is the file's (the design is made from it on the way back) }
@@ -2538,6 +2593,15 @@ begin
 end;
 
 procedure TIdeFormDesigner.SyncFormFields(ADesign: TDesign; AToDisk: Boolean);
+
+  function HadComponent(const AFieldName: string): Boolean;
+  begin
+    Result := False;
+    for var Known in ADesign.FieldNames do
+      if SameText(Known, AFieldName) then
+        Exit(True);
+  end;
+
 begin
   var UnitFile := ChangeFileExt(ADesign.FileName, '.pas');
   if not FileExists(UnitFile) then
@@ -2585,7 +2649,8 @@ begin
     try
       { a component renamed (the inspector's Name, Delphi): its field, the one of its class no component has, is
         renamed through the unit - not a second field beside it, the old one left without a component (LUMI1012).
-        Only when it is that one: one component of the class without a field and one such field }
+        Only when it is that one: one component of the class without a field and one such field, and that one had a
+        component (FieldNames) - a field the user declared for a control made in code is left alone }
       var Missing := TStringList.Create;
       var Orphans := TStringList.Create;
       try
@@ -2597,7 +2662,7 @@ begin
             Missing.AddObject(LowerCase(Component.ClassName), Component);
         end;
         for var FieldName in DeclaredFields do
-          if ADesign.Surface.FindComponent(FieldName) = nil then
+          if (ADesign.Surface.FindComponent(FieldName) = nil) and HadComponent(FieldName) then
             Orphans.Add(FieldTypes.Values[FieldName] + '=' + FieldName);
         for var Index := 0 to Missing.Count - 1 do
         begin
@@ -2690,11 +2755,12 @@ begin
       Shell.SetUnitText(UnitFile, Lines.Text, AToDisk, True)
     { saving: the fields are in the unit's editor already (added as the form changed) - the file gets them with the
       form's, as before (the form and its unit saved together, Delphi) }
-    else if AToDisk and not SameCode(Lines.Text, TFile.ReadAllText(UnitFile, TEncoding.UTF8)) then
+    else if AToDisk and not SameCode(Lines.Text, ReadSourceText(UnitFile)) then
     begin
-      TFile.WriteAllText(UnitFile, Lines.Text, TEncoding.UTF8);
+      WriteSourceText(UnitFile, Lines.Text);
       Shell.FileSync.Written(UnitFile);
     end;
+    ADesign.FieldNames := ADesign.ComponentNames;
   finally
     Lines.Free;
   end;
@@ -2775,6 +2841,11 @@ begin
   EditDesignProperty(TFormDesigner(Sender), AComponent, APropertyName);
 end;
 
+procedure TIdeFormDesigner.DesignDroppedReferences(ASender: TObject; const AReferences: TArray<string>);
+begin
+  Shell.Log(SRes(@SPasteReferencesDropped, [string.Join(', ', AReferences)]), okWarning);
+end;
+
 procedure TIdeFormDesigner.DesignCreateEvent(Sender: TObject; AComponent: TComponent; const AEventName: string);
 begin
   for var Open in Designs do
@@ -2807,7 +2878,9 @@ begin
     if not FileExists(InfoFile) then
       Continue;
     try
-      var Info := TJsonObject.Parse(TFile.ReadAllText(InfoFile, TEncoding.UTF8)) as TJsonObject;
+      var Info := ParseJsonObject(TFile.ReadAllText(InfoFile, TEncoding.UTF8));
+      if Info = nil then
+        Continue;
       try
         Shell.Palette.SetTemplateInfo(Name, Info.S['page'], Info.S['icon']);
       finally
@@ -2842,12 +2915,12 @@ begin
       Kept := Kept + [Line];
   end;
   ForceDirectories(Shell.TemplatesFolder);
-  TFile.WriteAllText(TPath.Combine(Shell.TemplatesFolder, Trim(AName) + '.form'), string.Join(#10, Kept), TEncoding.UTF8);
+  TAtomicFile.WriteAllText(TPath.Combine(Shell.TemplatesFolder, Trim(AName) + '.form'), string.Join(#10, Kept), True);
   var Info := TJsonObject.Create;
   try
     Info.S['page'] := Trim(APage);
     Info.S['icon'] := Trim(AIconClass);
-    TFile.WriteAllText(TPath.Combine(Shell.TemplatesFolder, Trim(AName) + '.json'), Info.ToJSON(False), TEncoding.UTF8);
+    WriteJsonFile(TPath.Combine(Shell.TemplatesFolder, Trim(AName) + '.json'), Info);
   finally
     Info.Free;
   end;
@@ -2896,34 +2969,20 @@ begin
     Exit;
   Design.Designer.PlaceClass := nil;
   var At := Design.Surface.ScreenToPixels(AScreenPoint);
-  var X := At.X / Design.Surface.Scale / Design.Surface.Zoom;
-  var Y := At.Y / Design.Surface.Scale / Design.Surface.Zoom;
+  { Scale has the zoom in it }
+  var X := At.X / Design.Surface.Scale;
+  var Y := At.Y / Design.Surface.Scale;
   if (X < 0) or (Y < 0) or (X >= Design.Surface.Width) or (Y >= Design.Surface.Height) then
     Exit;
   if AClass.InheritsFrom(Vcl.Base.Controls.TControl) then
   begin
-    { the innermost control there that takes children (a panel, a group box), else the form }
-    var Into: Vcl.Base.Controls.TControl := nil;
-    var Under := Design.Surface.ControlAt(X, Y);
-    while Assigned(Under) and (Under <> Design.Surface) do
-    begin
-      if Under.AcceptsControls then
-      begin
-        Into := Under;
-        Break;
-      end;
-      Under := Under.Parent;
-    end;
-    var LeftAt := X;
-    var TopAt := Y;
-    var Walk := Into;
-    while Assigned(Walk) and (Walk <> Design.Surface) do
-    begin
-      LeftAt := LeftAt - Walk.Left;
-      TopAt := TopAt - Walk.Top;
-      Walk := Walk.Parent;
-    end;
-    Design.Designer.AddControl(Vcl.Base.Controls.TControlClass(AClass), Into, LeftAt, TopAt);
+    { the form's innermost control there that takes it (a panel, a group box), else the form }
+    var Into := Design.Designer.ContainerFor(X, Y, AClass);
+    var OriginX: Single := 0;
+    var OriginY: Single := 0;
+    if Assigned(Into) then
+      Into.FormOrigin(OriginX, OriginY);
+    Design.Designer.AddControl(Vcl.Base.Controls.TControlClass(AClass), Into, X - OriginX, Y - OriginY);
   end
   else
     Design.Designer.AddComponent(TComponentClass(AClass), X, Y);

@@ -50,7 +50,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
-    function  PaintsNothing: Boolean; override;
+    function  WantsDesignFrame: Boolean; override;
 
     /// <summary>
     ///   현재 그림을 클립보드로 복사합니다. <c>OnPaint</c> 가 없으면 배경만 복사됩니다.
@@ -148,7 +148,7 @@ begin
   Height := 105;
 end;
 
-function TPaintBox.PaintsNothing: Boolean;
+function TPaintBox.WantsDesignFrame: Boolean;
 begin
   Result := not Assigned(FOnPaint);
 end;

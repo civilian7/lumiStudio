@@ -35,10 +35,10 @@ resourcestring
   SCmdFileReopenEmpty = '(목록 없음)';
   SCmdFileOpenFavorite = '즐겨찾기 열기(&F)';
   SCmdFileOpenFavoriteProperties = '속성(&P)...';
-  SCmdFileTabLists = '탭 목록(&T)';
-  SCmdWindowSaveFileSet = '열린 탭 목록 저장(&S)...';
-  SCmdWindowOpenFileSet = '저장한 탭 목록 열기(&O)...';
-  SCmdWindowDeleteFileSet = '저장한 탭 목록 삭제(&D)...';
+  SCmdFileTabLists = '워크스페이스(&K)';
+  SCmdWindowSaveFileSet = '워크스페이스 저장(&S)...';
+  SCmdWindowOpenFileSet = '워크스페이스 열기(&O)...';
+  SCmdWindowDeleteFileSet = '워크스페이스 삭제(&D)...';
   SCmdFileSave = '저장(&S)';
   SCmdFileSaveAs = '다른 이름으로 저장(&A)...';
   SCmdFileSaveProjectAs = '프로젝트를 다른 이름으로 저장(&E)...';
@@ -164,18 +164,18 @@ resourcestring
   SCmdViewToolbarsStandard = '표준(&S)';
   SCmdViewToolbarsDebug = '디버그(&D)';
   SCmdViewToolbarsView = '보기(&V)';
-  SCmdViewToolbarsDesktop = '데스크톱(&K)';
+  SCmdViewToolbarsDesktop = '레이아웃(&L)';
   SCmdViewToolbarsCaptions = '캡션 보이기(&A)';
   SCmdViewToolbarsCustomize = '사용자 지정(&C)...';
   SCmdViewZenMode = 'Zen 모드(&Z)';
-  SCmdViewDesktops = '데스크톱(&K)';
+  SCmdViewDesktops = '레이아웃(&K)';
   SCmdViewDesktopsDefault = '기본 레이아웃(&D)';
   SCmdViewDesktopsDebug = '디버그 레이아웃(&B)';
   SCmdViewDesktopsInspector = '인스펙터 레이아웃(&I)';
-  SCmdViewDesktopsSave = '데스크톱 저장(&S)...';
-  SCmdViewDesktopsDelete = '데스크톱 삭제(&L)...';
-  SCmdViewDesktopsStartup = '시작 데스크톱 설정(&T)...';
-  SCmdViewDesktopsSetDebug = '디버그 데스크톱 설정(&G)...';
+  SCmdViewDesktopsSave = '레이아웃 저장(&S)...';
+  SCmdViewDesktopsDelete = '레이아웃 삭제(&L)...';
+  SCmdViewDesktopsStartup = '시작할 때 쓸 레이아웃(&T)...';
+  SCmdViewDesktopsSetDebug = '디버깅할 때 쓸 레이아웃(&G)...';
   SCmdViewWelcomePage = '시작 페이지(&W)';
   SCmdRefactor = '리팩터링(&O)';
   SCmdRefactorRename = '이름 바꾸기(&R)...';
@@ -329,8 +329,7 @@ resourcestring
   SCmdWindowList = '창 목록(&L)...';
   SCmdHelp = '도움말(&H)';
   SCmdHelpContents = '도움말(&H)';
-  SCmdHelpDocuments = '도움말 문서(&D)...';
-  SCmdHelpGettingStarted = '시작하기(&G)';
+  SCmdHelpDocuments = '도움말 문서(&D)';
   SCmdHelpWhatsNew = '새 기능(&W)';
   SCmdHelpBugReport = '버그 보고서 만들기(&B)';
   SCmdHelpCheckUpdates = '업데이트 확인(&U)...';
@@ -348,6 +347,13 @@ resourcestring
   SCmdViewStickyScroll = '고정 스크롤';
   SCmdViewCodeLens = '코드 렌즈';
   SCmdViewParameterNames = '매개변수 이름 힌트';
+  SCmdViewMarkdownPreview = 'Markdown 미리 보기';
+  SCmdMarkdownBold = '굵게';
+  SCmdMarkdownItalic = '기울임꼴';
+  SCmdMarkdownCode = '코드';
+  SCmdMarkdownQuote = '인용';
+  SCmdMarkdownList = '글머리 기호 목록';
+  SCmdMarkdownLink = '링크';
   SCmdRunParameters = '매개변수...';
 
 type
@@ -375,7 +381,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..398] of TMenuEntry = (
+  MenuEntries: array[0..404] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -755,7 +761,6 @@ const
     (Level: 1; Id: 'help.contents'; Title: @SCmdHelpContents; Shortcut: 'F1'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.documents'; Title: @SCmdHelpDocuments; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'help.gettingStarted'; Title: @SCmdHelpGettingStarted; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.whatsNew'; Title: @SCmdHelpWhatsNew; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.bugReport'; Title: @SCmdHelpBugReport; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -774,6 +779,13 @@ const
     (Level: 1; Id: 'view.stickyScroll'; Title: @SCmdViewStickyScroll; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'view.codeLens'; Title: @SCmdViewCodeLens; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'view.parameterNames'; Title: @SCmdViewParameterNames; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
+    (Level: 1; Id: 'view.markdownPreview'; Title: @SCmdViewMarkdownPreview; Shortcut: ''; IsMenu: False; When: 'markdown'; Hidden: True),
+    (Level: 1; Id: 'markdown.bold'; Title: @SCmdMarkdownBold; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.italic'; Title: @SCmdMarkdownItalic; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.code'; Title: @SCmdMarkdownCode; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.quote'; Title: @SCmdMarkdownQuote; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.list'; Title: @SCmdMarkdownList; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.link'; Title: @SCmdMarkdownLink; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
     (Level: 1; Id: 'run.parameters'; Title: @SCmdRunParameters; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: True));
 
   ToolEntries: array[0..39] of TToolEntry = (
@@ -1053,7 +1065,7 @@ const
     (Id: 'window.openFileSet'; Icon: 'folder-open'),
     (Id: 'window.deleteFileSet'; Icon: 'trash'),
     (Id: 'help.contents'; Icon: 'help'),
-    (Id: 'help.gettingStarted'; Icon: 'book'),
+    (Id: 'help.documents'; Icon: 'book'),
     (Id: 'help.whatsNew'; Icon: 'sparkles'),
     (Id: 'help.bugReport'; Icon: 'bug'),
     (Id: 'help.checkUpdates'; Icon: 'update'),
@@ -1270,7 +1282,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..334] of TResStringItem = (
+  IdeMenuItems: array[0..340] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1587,7 +1599,6 @@ const
     (Res: @SCmdHelp; Name: 'SCmdHelp'),
     (Res: @SCmdHelpContents; Name: 'SCmdHelpContents'),
     (Res: @SCmdHelpDocuments; Name: 'SCmdHelpDocuments'),
-    (Res: @SCmdHelpGettingStarted; Name: 'SCmdHelpGettingStarted'),
     (Res: @SCmdHelpWhatsNew; Name: 'SCmdHelpWhatsNew'),
     (Res: @SCmdHelpBugReport; Name: 'SCmdHelpBugReport'),
     (Res: @SCmdHelpCheckUpdates; Name: 'SCmdHelpCheckUpdates'),
@@ -1605,6 +1616,13 @@ const
     (Res: @SCmdViewStickyScroll; Name: 'SCmdViewStickyScroll'),
     (Res: @SCmdViewCodeLens; Name: 'SCmdViewCodeLens'),
     (Res: @SCmdViewParameterNames; Name: 'SCmdViewParameterNames'),
+    (Res: @SCmdViewMarkdownPreview; Name: 'SCmdViewMarkdownPreview'),
+    (Res: @SCmdMarkdownBold; Name: 'SCmdMarkdownBold'),
+    (Res: @SCmdMarkdownItalic; Name: 'SCmdMarkdownItalic'),
+    (Res: @SCmdMarkdownCode; Name: 'SCmdMarkdownCode'),
+    (Res: @SCmdMarkdownQuote; Name: 'SCmdMarkdownQuote'),
+    (Res: @SCmdMarkdownList; Name: 'SCmdMarkdownList'),
+    (Res: @SCmdMarkdownLink; Name: 'SCmdMarkdownLink'),
     (Res: @SCmdRunParameters; Name: 'SCmdRunParameters'));
 
 initialization

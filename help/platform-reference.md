@@ -1469,6 +1469,19 @@ makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
   "sign": { "certificate": "auto", "timestamp": "http://timestamp.digicert.com" } }
 ```
 
+## A build number that counts
+
+`"autoIncrement": true` in `versionInfo` gives every build a number of its own: `lumi build`,
+`run` and `package` make the fourth number of `version` one more and, when the build
+succeeds, write it into the project file (Project > Options > Version Info). A build that
+fails, or that is not run because nothing changed, leaves the number.
+
+```json
+{ "main": "Hello.fpr", "versionInfo": { "version": "1.2.0.7", "autoIncrement": true } }
+```
+
+The project file is changed by the build: under version control it is a change to commit.
+
 ## Which sources a program was built from
 
 `lumi build` puts the git commit of the project's sources into the program, whether they were all as in that commit, and

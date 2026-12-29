@@ -438,7 +438,9 @@ function SurfaceClassFor(const AText: string; const ABaseTexts: array of string)
 begin
   Result := TFormSurface;
   if NeedsFrameSurface(AText, ABaseTexts) then
-    Result := TFrameSurface;
+    Result := TFrameSurface
+  else if NeedsFramelessSurface(AText, ABaseTexts) then
+    Result := TFramelessSurface;
 end;
 
 function FormCheck: Boolean;

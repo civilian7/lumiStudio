@@ -39,7 +39,7 @@ type
   public
     function AutomationKind: TAutomationKind; override;
     function HintShown: Boolean; override;
-    function PaintsNothing: Boolean; override;
+    function WantsDesignFrame: Boolean; override;
   end;
 
 implementation
@@ -111,7 +111,7 @@ begin
   Result := akImage;
 end;
 
-function TImage.PaintsNothing: Boolean;
+function TImage.WantsDesignFrame: Boolean;
 begin
   Result := FPicture.Empty;
 end;

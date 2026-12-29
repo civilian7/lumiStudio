@@ -100,6 +100,8 @@ type
       strings (CompanyName=...) }
     VersionIncluded: Boolean;
     Version: string;
+    { lumi build makes the version's fourth number one more ("versionInfo": "autoIncrement") }
+    AutoIncrementBuild: Boolean;
     Language: Integer;
     VersionStrings: TArray<string>;
   end;

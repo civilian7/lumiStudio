@@ -536,8 +536,23 @@ EDITOR_ELSEWHERE = {'vclboards': ['Vcl.Std.Design']}
 DESIGN_UNITS = {'vcldb': ['Vcl.FieldDefs.Design']}
 
 # classes a form file names that are not on the palette (Delphi's RegisterClasses): made by another component's editor
-CLASSES = {'vclctrls': [('Vcl.PageControl', 'TPageTabSheet')],
-           'vclx': [('Vcl.Wizard', 'TWizardPage')],
+CLASSES = {'vclctrls': [('Vcl.PageControl', 'TPageTabSheet'), ('Vcl.ThumbView', 'TThumbView'),
+                        ('Vcl.StdActns', 'TScrollHomeAction'), ('Vcl.StdActns', 'TScrollEndAction'),
+                        ('Vcl.StdActns', 'TScrollPageUpAction'), ('Vcl.StdActns', 'TScrollPageDownAction'),
+                        ('Vcl.StdActns', 'TEditAction'), ('Vcl.StdActns', 'TViewAction'),
+                        ('Vcl.StdActns', 'TNavigateAction'), ('Vcl.StdActns', 'TFindAction'),
+                        ('Vcl.StdActns', 'TMediaAction'), ('Vcl.StdActns', 'TExportAction'),
+                        ('Vcl.StdActns', 'TContentAction'), ('Vcl.StdActns', 'TPrintAction')],
+           'vclgrid': [('Vcl.GridActions', 'TGridSelectAllAction'), ('Vcl.GridActions', 'TGridClearFiltersAction'),
+                       ('Vcl.GridActions', 'TGridPrintAction'), ('Vcl.GridActions', 'TGridAction')],
+           'vcleditorcode': [('Vcl.TextEditor.Actions', 'TCodeEditorCutAction'),
+                             ('Vcl.TextEditor.Actions', 'TCodeEditorCopyAction'),
+                             ('Vcl.TextEditor.Actions', 'TCodeEditorPasteAction'),
+                             ('Vcl.TextEditor.Actions', 'TCodeEditorUndoAction'),
+                             ('Vcl.TextEditor.Actions', 'TCodeEditorRedoAction'),
+                             ('Vcl.TextEditor.Actions', 'TCodeEditorSelectAllAction')],
+           'vclwebview': [('Vcl.MarkdownViewer', 'TMarkdownViewer')],
+           'vclx': [('Vcl.Wizard', 'TWizardPage'), ('Vcl.Breadcrumb', 'TBreadcrumb')],
            'vclapp': [('Vcl.Workbench', 'TWorkbenchPanel')]}
 
 order = []
@@ -569,6 +584,7 @@ for package, dpk, unit, pages in PACKAGES:
              '  package and calls Register through its REGPROCS table. }', '',
              'interface', '', 'procedure Register;', '', 'implementation', '',
              "{$REGION 'uses'}", 'uses', '  System.Classes,', '  System.Lang,', '  Vcl.FormFile,', '  Vcl.FormFile.Design,']
+    units = list(dict.fromkeys(units + [u for u, cls in CLASSES.get(package, [])]))
     editors = EDITORS.get(package, [])
     hidden = HIDDEN.get(package, [])
     property_editors = PROPERTY_EDITORS.get(package, [])
@@ -598,7 +614,7 @@ for package, dpk, unit, pages in PACKAGES:
                 if icon:
                     lines.append(f'  RegisterFormClassIcon({u}.{cls}, DecodeEmbedded({icon}Icon));')
     if CLASSES.get(package):
-        names = ', '.join(f'{u}.{cls}' for u, cls in CLASSES[package])
+        names = ',\n    '.join(f'{u}.{cls}' for u, cls in CLASSES[package])
         lines += ['', f'  RegisterClasses([{names}]);']
     if editors:
         lines.append('')

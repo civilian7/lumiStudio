@@ -41,7 +41,7 @@ if ((Test-Path $Added) -and (Get-Content $Added | Where-Object { $_.Trim() })) {
 # and what another repository puts into bin by itself: only the programs, the folders and the data this one makes (a new one is added here)
 $Programs = 'lumi.exe', 'lumiStudio.exe', 'lumidbg.exe', 'lumidesign.exe', 'lumilsp.exe', 'lumires.exe', 'lumiIcons.exe'
 $Folders = 'Highlighters', 'axpkg', 'data', 'licenses'
-$Data = 'acknowledgements.md', 'compiler-messages.json', 'contributors.json', 'ide.css', 'lang', 'migrate', 'projects', 'repository',
+$Data = 'compiler-messages.json', 'contributors.json', 'ide.css', 'lang', 'migrate', 'projects', 'repository',
   'tabler-icons.db', 'templates.json', 'terms', 'terms.ko.json', 'welcome.json', 'win32-docs.txt'
 $Foreign = @(Get-ChildItem (Join-Path $Root 'bin\*.exe') | Where-Object { $Programs -notcontains $_.Name }) +
   @(Get-ChildItem (Join-Path $Root 'bin') -Directory | Where-Object { $Folders -notcontains $_.Name }) +

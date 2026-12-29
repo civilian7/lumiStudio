@@ -28,6 +28,11 @@ type
     procedure Write(const AText: string); virtual; abstract;
     { the next event; False when the debugger is gone }
     function ReadLine(out ALine: string; ATimeoutMs: Cardinal = 0): Boolean; virtual; abstract;
+    { the debugger ended (a program it still debugs with it): ReadLine comes to its end, so whoever reads can be waited
+      for before the link is freed }
+    procedure Stop; virtual; abstract;
+    { the program was let go (Detach): it is not ended with the debugger or the IDE }
+    procedure LeaveProgram; virtual;
   end;
 
   { lumidbg as a child of the IDE: its standard input and output }
@@ -41,6 +46,8 @@ type
     function Running: Boolean; override;
     procedure Write(const AText: string); override;
     function ReadLine(out ALine: string; ATimeoutMs: Cardinal = 0): Boolean; override;
+    procedure Stop; override;
+    procedure LeaveProgram; override;
   end;
 
   { lumidbg started elevated (lumidbg --elevated <file> ...): UAC's start has no pipes and not the IDE's
@@ -64,6 +71,7 @@ type
     function Running: Boolean; override;
     procedure Write(const AText: string); override;
     function ReadLine(out ALine: string; ATimeoutMs: Cardinal = 0): Boolean; override;
+    procedure Stop; override;
   end;
 
   { Windows' answer for a program that needs elevation (ERROR_ELEVATION_REQUIRED) }
@@ -277,6 +285,12 @@ begin
   end;
 end;
 
+{ TDebuggerLink }
+
+procedure TDebuggerLink.LeaveProgram;
+begin
+end;
+
 { TProcessLink }
 
 constructor TProcessLink.Create(const AExe: string; const AArguments: TArray<string>; AOptions: TProcOptions);
@@ -311,6 +325,16 @@ begin
   Result := FProcess.ReadLine(ALine, ATimeoutMs);
 end;
 
+procedure TProcessLink.Stop;
+begin
+  FProcess.Terminate;
+end;
+
+procedure TProcessLink.LeaveProgram;
+begin
+  FProcess.LeaveChildren;
+end;
+
 { TElevatedLink }
 
 constructor TElevatedLink.Create(const AExe: string; const AArguments, AEnvironment: TArray<string>; const AFolder: string);
@@ -326,24 +350,28 @@ end;
 
 destructor TElevatedLink.Destroy;
 begin
+  Stop;
+  if FEvents <> INVALID_HANDLE_VALUE then
+    CloseHandle(FEvents);
+  if FProcess <> 0 then
+    CloseHandle(FProcess);
+  inherited;
+end;
+
+procedure TElevatedLink.Stop;
+begin
   { its commands end: lumidbg stops the program and ends, its events end, the reader with them }
   if FCommands <> INVALID_HANDLE_VALUE then
     CloseHandle(FCommands);
-  if FProcess <> 0 then
-  begin
-    if WaitForSingleObject(FProcess, 5000) <> WAIT_OBJECT_0 then
-      TerminateProcess(FProcess, 1);
-    CloseHandle(FProcess);
-  end;
+  FCommands := INVALID_HANDLE_VALUE;
+  if (FProcess <> 0) and (WaitForSingleObject(FProcess, 5000) <> WAIT_OBJECT_0) then
+    TerminateProcess(FProcess, 1);
   var Until_ := GetTickCount64 + 3000;
   while FReading and (GetTickCount64 < Until_) do
     Sleep(10);
+  { a read that still waits fails }
   if FEvents <> INVALID_HANDLE_VALUE then
-  begin
     DisconnectNamedPipe(FEvents);
-    CloseHandle(FEvents);
-  end;
-  inherited;
 end;
 
 procedure TElevatedLink.Start;

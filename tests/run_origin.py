@@ -111,5 +111,24 @@ git('commit', '-q', '-a', '-m', 'three')
 run = subprocess.run([str(LUMI), 'package', str(APP), '--dist', '--json'], capture_output=True, timeout=300)
 check(run.returncode == 0 and b'LUMI0043' not in run.stdout, 'packaged from a commit', run.stdout.decode('utf-8', 'replace')[-600:])
 
+# "autoIncrement": each build its own number, written into the project file, the rest of its text as it was
+def version():
+    return json.loads((APP / 'Origin.lumiproj').read_text('utf-8'))['versionInfo']['version']
+
+
+COUNTED = '{ "main": "Origin.fpr", "paths": ["../shared"],\n\t"versionInfo": { "autoIncrement": true, "version": "1.2.3" } }\n'
+write(APP / 'Origin.lumiproj', COUNTED)
+build()
+check((APP / 'Origin.lumiproj').read_bytes() == COUNTED.replace('1.2.3', '1.2.3.1').replace('\n', '\r\n').encode(),
+      'the build number is one more', version())
+said, skipped = build()
+check(skipped and version() == '1.2.3.1', 'nothing changed: not built, the number stays', (skipped, version()))
+write(APP / 'Origin.fpr', PROGRAM + '{ changed }\n')
+said, skipped = build()
+check(not skipped and version() == '1.2.3.2', 'a change: built, one more', (skipped, version()))
+write(APP / 'Origin.fpr', PROGRAM.replace('begin', 'begin nothing_there;', 1))
+subprocess.run([str(LUMI), 'build', str(APP)], capture_output=True, timeout=300)
+check(version() == '1.2.3.2', 'a build that fails leaves the number', version())
+
 print('ORIGIN OK' if not failures else f'ORIGIN FAILED: {failures}')
 sys.exit(1 if failures else 0)

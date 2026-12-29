@@ -40,10 +40,10 @@ file|파일(&F)|&File|
     file.reopen.empty|(목록 없음)|(empty)|
   file.openFavorite|즐겨찾기 열기(&F)|Open &Favorite|
     file.openFavorite.properties|속성(&P)...|&Properties...|
-  file.tabLists|탭 목록(&T)|&Tab Lists|
-    window.saveFileSet|열린 탭 목록 저장(&S)...|&Save the Open Tabs...||projectPages
-    window.openFileSet|저장한 탭 목록 열기(&O)...|&Open a Saved List...||fileSets
-    window.deleteFileSet|저장한 탭 목록 삭제(&D)...|&Delete Saved Lists...||fileSets
+  file.tabLists|워크스페이스(&K)|Wor&kspace|
+    window.saveFileSet|워크스페이스 저장(&S)...|&Save Workspace...||projectPages
+    window.openFileSet|워크스페이스 열기(&O)...|&Open Workspace...||fileSets
+    window.deleteFileSet|워크스페이스 삭제(&D)...|&Delete Workspaces...||fileSets
   -
   file.save|저장(&S)|&Save|Ctrl+S|modified
   file.saveAs|다른 이름으로 저장(&A)...|Save &As...||saveable
@@ -193,19 +193,19 @@ view|보기(&V)|&View|
     view.toolbars.standard|표준(&S)|&Standard|
     view.toolbars.debug|디버그(&D)|&Debug|
     view.toolbars.view|보기(&V)|&View|
-    view.toolbars.desktop|데스크톱(&K)|Des&ktop|
+    view.toolbars.desktop|레이아웃(&L)|&Layout|
     -
     view.toolbars.captions|캡션 보이기(&A)|Show C&aptions|
     view.toolbars.customize|사용자 지정(&C)...|&Customize...|
   view.zenMode|Zen 모드(&Z)|&Zen Mode|Shift+Alt+Z
-  view.desktops|데스크톱(&K)|Des&ktops|
+  view.desktops|레이아웃(&K)|La&youts|
     view.desktops.default|기본 레이아웃(&D)|&Default Layout|
     view.desktops.debug|디버그 레이아웃(&B)|De&bug Layout|
     view.desktops.inspector|인스펙터 레이아웃(&I)|&Inspector Layout|
-    view.desktops.save|데스크톱 저장(&S)...|&Save Desktop...|
-    view.desktops.delete|데스크톱 삭제(&L)...|De&lete Desktop...|
-    view.desktops.startup|시작 데스크톱 설정(&T)...|Set S&tartup Desktop...|
-    view.desktops.setDebug|디버그 데스크톱 설정(&G)...|Set Debu&g Desktop...|
+    view.desktops.save|레이아웃 저장(&S)...|&Save Layout...|
+    view.desktops.delete|레이아웃 삭제(&L)...|De&lete Layouts...|
+    view.desktops.startup|시작할 때 쓸 레이아웃(&T)...|Layout at S&tartup...|
+    view.desktops.setDebug|디버깅할 때 쓸 레이아웃(&G)...|Layout while Debu&gging...|
   -
   view.welcomePage|시작 페이지(&W)|&Welcome Page|
 refactor|리팩터링(&O)|Refact&or|
@@ -394,9 +394,8 @@ window|창(&W)|&Window|
   window.list|창 목록(&L)...|Window &List...|Alt+0|pages
 help|도움말(&H)|&Help|
   help.contents|도움말(&H)|lumiStudio &Help|F1
-  help.documents|도움말 문서(&D)...|Help &Documents...|
+  help.documents|도움말 문서(&D)|Help &Documents|
   -
-  help.gettingStarted|시작하기(&G)|&Getting Started|
   help.whatsNew|새 기능(&W)|&What's New|
   -
   help.bugReport|버그 보고서 만들기(&B)|Create &Bug Report|
@@ -421,6 +420,13 @@ view.minimapLarge|큰 미니맵|Large Minimap|
 view.stickyScroll|고정 스크롤|Sticky Scroll|
 view.codeLens|코드 렌즈|Code Lens|
 view.parameterNames|매개변수 이름 힌트|Parameter Name Hints|
+view.markdownPreview|Markdown 미리 보기|Markdown Preview||markdown
+markdown.bold|굵게|Bold||markdownSource
+markdown.italic|기울임꼴|Italic||markdownSource
+markdown.code|코드|Code||markdownSource
+markdown.quote|인용|Quote||markdownSource
+markdown.list|글머리 기호 목록|Bulleted List||markdownSource
+markdown.link|링크|Link||markdownSource
 run.parameters|매개변수...|Parameters...||project
 """
 # the contexts a command can need (the when column); the shell answers each (TIdeShell.ContextOf)
@@ -437,6 +443,8 @@ CONDITIONS = {
     'code': 'a code editor in front (not its form)',
     'writable': 'a code editor in front that can be changed',
     'pascal': 'a Pascal source in front that can be changed',
+    'markdown': 'a Markdown file in front',
+    'markdownSource': 'a Markdown file in front, its text shown and not its preview',
     'nonVisual': 'a form designer in front, components on it that do not show',
     'design': 'a form designer in front',
     'formShown': 'a form or its unit in front',
@@ -545,7 +553,7 @@ MENU_ICONS = {
     'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.apiClient.importFile': 'file-open', 'tools.apiClient.environments': 'settings', 'tools.apiClient.run': 'play', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.dictionary': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
     'view.newEditWindow': 'file-new', 'window.next': 'tab-next', 'window.list': 'list-bullet', 'window.saveFileSet': 'file-save',
     'window.openFileSet': 'folder-open', 'window.deleteFileSet': 'trash',
-    'help.contents': 'help', 'help.gettingStarted': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',
+    'help.contents': 'help', 'help.documents': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',
     'help.checkUpdates': 'update', 'help.about': 'about',
 }
 

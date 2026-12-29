@@ -358,7 +358,6 @@ Arguments: `name: type`, `?` when optional.
 | `help.checkUpdates` | Check for Updates |  |  |
 | `help.contents` | RAD Studio Help |  |  |
 | `help.documents` | Help Documents |  |  |
-| `help.gettingStarted` | Getting Started |  |  |
 | `help.lookup` | A word's help topic | keyword: string | found: boolean?, keyword: string?, text: string?, url: string? |
 | `help.removeAboutLine` | Remove a line from Help > About | text: string |  |
 | `help.removeTopic` | Remove a help topic | keyword: string |  |
@@ -427,6 +426,17 @@ Arguments: `name: type`, `?` when optional.
 | `manual.renameKey` | A target's new name in the texts of every language and in the lock (the designer's rename does this itself) | oldKey: string, newKey: string | count: integer? |
 | `manual.setTexts` | Write texts into docs\manual (an open file: in its editor). Each is answered: written, conflict (the text is no longer the one of base: read it again), unknown (no such target) or invalid (a heading in the text, ..) | language: string, texts: array | results: array? |
 | `manual.texts` | The manual's texts in a language | language: string, form: string? | texts: array? |
+
+## markdown
+
+| Method | Description | Arguments | Result |
+|---|---|---|---|
+| `markdown.bold` | Bold: the selection of the Markdown file in front between ** marks |  |  |
+| `markdown.code` | Code: the selection between ` marks |  |  |
+| `markdown.italic` | Italic: the selection between * marks |  |  |
+| `markdown.link` | Link: the selection as a link's text |  |  |
+| `markdown.list` | Bulleted List: the lines selected, or the caret's, as list items |  |  |
+| `markdown.quote` | Quote: the lines selected, or the caret's, as a quotation |  |  |
 
 ## menu
 
@@ -866,7 +876,7 @@ Arguments: `name: type`, `?` when optional.
 | `view.debug.watches` | Watches |  |  |
 | `view.desktops.debug` | Debug Layout |  |  |
 | `view.desktops.default` | Default Layout |  |  |
-| `view.desktops.delete` | Delete Desktop |  |  |
+| `view.desktops.delete` | Delete Layouts |  |  |
 | `view.desktops.inspector` | Inspector Layout: the tool palette a tab beside the object inspector, the right side's views hidden at the right edge (d7studio's default layout) |  |  |
 | `view.desktops.item.1` |  |  |  |
 | `view.desktops.item.10` |  |  |  |
@@ -888,9 +898,9 @@ Arguments: `name: type`, `?` when optional.
 | `view.desktops.item.7` |  |  |  |
 | `view.desktops.item.8` |  |  |  |
 | `view.desktops.item.9` |  |  |  |
-| `view.desktops.save` | Save Desktop |  |  |
-| `view.desktops.setDebug` | Set Debug Desktop |  |  |
-| `view.desktops.startup` | Set Startup Desktop |  |  |
+| `view.desktops.save` | Save Layout |  |  |
+| `view.desktops.setDebug` | Layout while Debugging |  |  |
+| `view.desktops.startup` | Layout at Startup |  |  |
 | `view.fileExplorer` | File Explorer |  |  |
 | `view.findResults` | Find Results |  |  |
 | `view.flowchart` | Flowchart |  |  |
@@ -898,6 +908,7 @@ Arguments: `name: type`, `?` when optional.
 | `view.forms` | Forms |  |  |
 | `view.gitHistory` | Git History |  |  |
 | `view.macroLibrary` | Macro Library |  |  |
+| `view.markdownPreview` | Markdown Preview: the preview of the Markdown file in front, or its text again |  |  |
 | `view.messages` | Messages |  |  |
 | `view.minimap` | Minimap |  |  |
 | `view.minimapLarge` | Large Minimap |  |  |
@@ -926,7 +937,7 @@ Arguments: `name: type`, `?` when optional.
 | `view.toolbars.captions` | Show Captions |  |  |
 | `view.toolbars.customize` | Customize |  |  |
 | `view.toolbars.debug` | Debug |  |  |
-| `view.toolbars.desktop` | Desktop |  |  |
+| `view.toolbars.desktop` | Layout |  |  |
 | `view.toolbars.standard` | Standard |  |  |
 | `view.toolbars.view` | View |  |  |
 | `view.unitDependencies` | Unit Dependencies |  |  |

@@ -94,12 +94,19 @@ type
   private
     FEntries: TObjectDictionary<string, TOutline>;
     FHashes: TDictionary<string, Cardinal>;
+    { files read from the disk: their time then, and that text's hash }
+    FFileTimes: TDictionary<string, TDateTime>;
+    FFileHashes: TDictionary<string, Cardinal>;
   public
     constructor Create;
     destructor Destroy; override;
     { AFileName's outline for AText: the kept one when the text is the same }
     function Outline(const AFileName, AText: string): TOutline;
     function Contains(const AFileName: string): Boolean;
+    { AText is what the file has on the disk, written at ATime: its outline, found by FileOutline until that changes }
+    function KeepFile(const AFileName, AText: string; ATime: TDateTime): TOutline;
+    { the kept outline when it is of the file as written at ATime (no need to read it), nil: read it }
+    function FileOutline(const AFileName: string; ATime: TDateTime): TOutline;
     procedure Forget(const AFileName: string);
     { how many times a text was parsed (tests: the incremental part) }
     var Parses: Integer;
@@ -1266,10 +1273,14 @@ begin
   inherited Create;
   FEntries := TObjectDictionary<string, TOutline>.Create([doOwnsValues]);
   FHashes := TDictionary<string, Cardinal>.Create;
+  FFileTimes := TDictionary<string, TDateTime>.Create;
+  FFileHashes := TDictionary<string, Cardinal>.Create;
 end;
 
 destructor TOutlineCache.Destroy;
 begin
+  FFileHashes.Free;
+  FFileTimes.Free;
   FHashes.Free;
   FEntries.Free;
   inherited Destroy;
@@ -1301,8 +1312,30 @@ begin
   Result := FEntries.ContainsKey(LowerCase(AFileName));
 end;
 
+function TOutlineCache.KeepFile(const AFileName, AText: string; ATime: TDateTime): TOutline;
+begin
+  Result := Outline(AFileName, AText);
+  var Key := LowerCase(AFileName);
+  FFileTimes.AddOrSetValue(Key, ATime);
+  FFileHashes.AddOrSetValue(Key, FHashes[Key]);
+end;
+
+function TOutlineCache.FileOutline(const AFileName: string; ATime: TDateTime): TOutline;
+begin
+  Result := nil;
+  var Key := LowerCase(AFileName);
+  var Time: TDateTime;
+  var FileHash, KeptHash: Cardinal;
+  { the one kept may be of an editor's text since }
+  if FFileTimes.TryGetValue(Key, Time) and (Time = ATime) and FFileHashes.TryGetValue(Key, FileHash) and
+    FHashes.TryGetValue(Key, KeptHash) and (KeptHash = FileHash) then
+    FEntries.TryGetValue(Key, Result);
+end;
+
 procedure TOutlineCache.Forget(const AFileName: string);
 begin
+  FFileTimes.Remove(LowerCase(AFileName));
+  FFileHashes.Remove(LowerCase(AFileName));
   FEntries.Remove(LowerCase(AFileName));
   FHashes.Remove(LowerCase(AFileName));
 end;

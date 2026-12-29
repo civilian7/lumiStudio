@@ -147,6 +147,7 @@ type
       OnBeforeMarkPlaced: TTextEditorMarkEvent;
       OnBeforeSaveToFile: TTextEditorSaveToFileEvent;
       OnCaretChanged: TTextEditorCaretChangedEvent;
+      OnMinimapClose: TNotifyEvent;
       OnChainLinesChanged: TNotifyEvent;
       OnChainLinesChanging: TNotifyEvent;
       OnChainLinesCleared: TNotifyEvent;
@@ -2003,6 +2004,8 @@ type
     property OnBeforeMarkPlaced: TTextEditorMarkEvent read FEvents.OnBeforeMarkPlaced write FEvents.OnBeforeMarkPlaced;
     property OnBeforeSaveToFile: TTextEditorSaveToFileEvent read FEvents.OnBeforeSaveToFile write FEvents.OnBeforeSaveToFile;
     property OnCaretChanged: TTextEditorCaretChangedEvent read FEvents.OnCaretChanged write FEvents.OnCaretChanged;
+    /// <summary>미니맵의 [×]를 눌러 닫은 뒤에 알린다. 코드로 숨길 때는 나지 않는다.</summary>
+    property OnMinimapClose: TNotifyEvent read FEvents.OnMinimapClose write FEvents.OnMinimapClose;
     property OnChange: TNotifyEvent read FEvents.OnChange write FEvents.OnChange;
     property OnChangeScale: TTexteditorChangeScaleEvent read FEvents.OnChangeScale write FEvents.OnChangeScale;
     property OnCommandProcessed: TTextEditorProcessCommandEvent read FEvents.OnCommandProcessed write FEvents.OnCommandProcessed;
@@ -18030,6 +18033,8 @@ begin
       FMinimap.Visible := False;
       FD2DMinimapCloseRect := TRect.Empty;
       Invalidate;
+      if Assigned(FEvents.OnMinimapClose) then
+        FEvents.OnMinimapClose(Self);
       Exit;
     end;
 

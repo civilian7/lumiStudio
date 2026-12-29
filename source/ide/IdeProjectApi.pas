@@ -28,7 +28,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Json, Winapi.Windows, Vcl.Commands, System.Lang, LumiPe, LumiDeploy, IdeTypes, IdeStrings, IdeShell, LumiProjectFile;
+  System.IOUtils, System.Json, Winapi.Windows, Vcl.Commands, System.Lang, LumiPe, LumiDeploy, IdeTypes, IdeStrings, IdeFiles, IdeShell, LumiProjectFile;
 {$ENDREGION}
 
 type
@@ -58,9 +58,7 @@ function ReadProject(const AFile: string): TJsonObject;
 begin
   if AFile = '' then
     raise Exception.Create('no project open');
-  Result := if FileExists(AFile) then ParseJsonObject(TFile.ReadAllText(AFile, TEncoding.UTF8)) else nil;
-  if Result = nil then
-    Result := TJsonObject.Create;
+  Result := ReadJsonFile(AFile);
 end;
 
 { ASource's ASourceName as ATarget's ATargetName, whatever kind of value it is (a copy) }
@@ -190,7 +188,7 @@ begin
           Target.Remove(Key);
         if not Clearing then
           CopyJsonValue(Given, 'v', Target, Key);
-        TFile.WriteAllText(Api.ProjectFile, Doc.ToJSON(False), TEncoding.UTF8);
+        WriteJsonFile(Api.ProjectFile, Doc);
       finally
         Doc.Free;
         Given.Free;
@@ -211,13 +209,18 @@ begin
   var RunState := function: TJsonObject
     begin
       var Running := Assigned(Shell.Runner.Running) and Shell.Runner.Running.Running;
-      Result := JsonObjectOf(['program', Shell.LastOutput, 'running', Running, 'pid',
+      { the last build may have been another project's }
+      var IsOwn := Running or SameText(Shell.ProjectArea.LastBuildFolder, ExcludeTrailingPathDelimiter(Shell.FFolder));
+      Result := JsonObjectOf(['program', if IsOwn then Shell.LastOutput else Shell.ProjectArea.ProjectOutput, 'running', Running, 'pid',
         if Running then Integer(Shell.Runner.Running.ProcessID) else 0, 'exitCode', Shell.Runner.LastRunExitCode,
         'parameters', Shell.Runner.RunParameters]);
     end;
   RegisterCommand('run.start', function: string begin Result := 'Run the program'; end,
     procedure(ACall: TCommandCall)
     begin
+      { a program that runs keeps its name: RunProgram says it is busy }
+      if not (Assigned(Shell.Runner.Running) and Shell.Runner.Running.Running) then
+        Shell.ProjectArea.TakeOwnOutput;
       if (Shell.LastOutput = '') or not FileExists(Shell.LastOutput) then
         raise Exception.Create('no program built: build first');
       Shell.Runner.RunProgram;

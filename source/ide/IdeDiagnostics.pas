@@ -26,7 +26,13 @@ type
     FPatternsFound: string;
     { the words to avoid of each file checked, and what they become }
     FTermFixes: TDictionary<string, TArray<TTermFix>>;
+    { the projects checked in this run: each has a copy of its own (its place here, a folder of InsightShadow) }
+    FInsightProjects: TArray<string>;
+    { a change came while a check ran: checked again after it }
+    FInsightAgain: Boolean;
     function TermDiagnostics(const AFileName, AText: string): TArray<TDiagnostic>;
+    function InsightCopyOf(const AFolder: string): string;
+    procedure CopyForInsight(const AFolder, ACopy: string);
   public
     { the IDE's main window (a TIdeShell: Shell, in this unit's implementation) }
     ShellForm: Vcl.WinForms.TWinForm;
@@ -864,6 +870,101 @@ begin
   Result := TPath.Combine(TPath.GetTempPath, 'lumi-insight-' + IntToStr(GetCurrentProcessId));
 end;
 
+function TIdeDiagnostics.InsightCopyOf(const AFolder: string): string;
+begin
+  var At := -1;
+  for var I := 0 to High(FInsightProjects) do
+    if SameText(FInsightProjects[I], AFolder) then
+      At := I;
+  if At < 0 then
+  begin
+    At := Length(FInsightProjects);
+    FInsightProjects := FInsightProjects + [AFolder];
+  end;
+  Result := TPath.Combine(InsightShadow, IntToStr(At + 1));
+end;
+
+{ the project's sources into its copy (not its compiler output): the files that changed, an open file's text as it is in
+  the editor; what is gone from the project goes from the copy. A file that can not be read or written now stays as it
+  is there }
+procedure TIdeDiagnostics.CopyForInsight(const AFolder, ACopy: string);
+
+  function IsOutput(const ARelative: string): Boolean;
+  begin
+    Result := ARelative.StartsWith('out\') or ARelative.StartsWith('lib\') or ARelative.StartsWith('.git\');
+  end;
+
+begin
+  ForceDirectories(ACopy);
+  { by the name under the folder, in lower case; Known has it as it is written }
+  var Texts := TDictionary<string, string>.Create;
+  var Known := TDictionary<string, string>.Create;
+  try
+    for var I := 0 to Shell.Tabs.PageCount - 1 do
+    begin
+      var Page := Shell.Tabs.Pages[I];
+      if (Page.ControlCount > 0) and (Page.Controls[0] is TCodeEditor) and
+        SameText(Copy(Page.Hint, 1, Length(AFolder)), AFolder) then
+      begin
+        var Relative := Copy(Page.Hint, Length(AFolder) + 1, MaxInt);
+        Texts.AddOrSetValue(LowerCase(Relative), TCodeEditor(Page.Controls[0]).Text);
+        Known.AddOrSetValue(LowerCase(Relative), Relative);
+      end;
+    end;
+
+    for var FileName in TDirectory.GetFiles(AFolder, '*', TSearchOption.soAllDirectories) do
+    begin
+      var Relative := LowerCase(Copy(FileName, Length(AFolder) + 1, MaxInt));
+      if IsOutput(Relative) then
+        Continue;
+      Known.AddOrSetValue(Relative, Copy(FileName, Length(AFolder) + 1, MaxInt));
+      if Texts.ContainsKey(Relative) then
+        Continue;
+      var Target := ACopy + Known[Relative];
+      try
+        { a copy has its file's time }
+        if FileExists(Target) and (TFile.GetSize(Target) = TFile.GetSize(FileName)) and
+          (TFile.GetLastWriteTime(Target) = TFile.GetLastWriteTime(FileName)) then
+          Continue;
+        ForceDirectories(ExtractFilePath(Target));
+        { a read-only file's copy is not read-only: it is written again, and deleted }
+        SetFileAttributesW(PWideChar(UnicodeString(Target)), FILE_ATTRIBUTE_NORMAL);
+        if CopyFileW(PWideChar(UnicodeString(FileName)), PWideChar(UnicodeString(Target)), False) then
+          SetFileAttributesW(PWideChar(UnicodeString(Target)), FILE_ATTRIBUTE_NORMAL);
+      except
+        on Exception do
+          Continue;
+      end;
+    end;
+
+    for var Relative in Texts.Keys do
+    begin
+      var Target := ACopy + Known[Relative];
+      try
+        if FileExists(Target) and (TFile.ReadAllText(Target, TEncoding.UTF8) = Texts[Relative]) then
+          Continue;
+        { a file gone from the disk (its folder too) is still an open text: its folder in the copy is made }
+        ForceDirectories(ExtractFilePath(Target));
+        SetFileAttributesW(PWideChar(UnicodeString(Target)), FILE_ATTRIBUTE_NORMAL);
+        TFile.WriteAllText(Target, Texts[Relative], TEncoding.UTF8);
+      except
+        on Exception do
+          Continue;
+      end;
+    end;
+
+    for var FileName in TDirectory.GetFiles(ACopy, '*', TSearchOption.soAllDirectories) do
+    begin
+      var Relative := LowerCase(Copy(FileName, Length(ACopy) + 1, MaxInt));
+      if not IsOutput(Relative) and not Known.ContainsKey(Relative) then
+        DeleteFileW(PWideChar(UnicodeString(FileName)));
+    end;
+  finally
+    Known.Free;
+    Texts.Free;
+  end;
+end;
+
 procedure TIdeDiagnostics.InsightTick(Sender: TObject);
 begin
   InsightTimer.Enabled := False;
@@ -871,34 +972,24 @@ begin
   var Active := Shell.ActiveEditor;
   if Assigned(Active) and Assigned(Shell.Tabs.ActivePage) then
     QuickCheck(Active, Shell.Tabs.ActivePage.Hint);
-  if InsightRunning or not Shell.ProjectArea.HasProject then
+  if not Shell.ProjectArea.HasProject then
     Exit;
-  InsightRunning := True;
+  if InsightRunning then
+  begin
+    FInsightAgain := True;
+    Exit;
+  end;
+  FInsightAgain := False;
   var Folder := IncludeTrailingPathDelimiter(Shell.FFolder);
-  var Shadow := IncludeTrailingPathDelimiter(InsightShadow);
-  { the project's sources into the copy (not its compiler output), the unsaved texts over them }
-  ForceDirectories(Shadow);
-  for var FileName in TDirectory.GetFiles(Folder, '*', TSearchOption.soAllDirectories) do
-  begin
-    var Relative := Copy(FileName, Length(Folder) + 1, MaxInt);
-    if Relative.StartsWith('out\') or Relative.StartsWith('lib\') or Relative.StartsWith('.git\') then
-      Continue;
-    ForceDirectories(ExtractFilePath(Shadow + Relative));
-    TFile.Copy(FileName, Shadow + Relative, True);
+  var Shadow := IncludeTrailingPathDelimiter(InsightCopyOf(Folder));
+  try
+    CopyForInsight(Folder, Shadow);
+  except
+    { the project's folder can not be read, the disk is full: the next change tries again }
+    on Exception do
+      Exit;
   end;
-  for var Index := 0 to Shell.Tabs.PageCount - 1 do
-  begin
-    var Page := Shell.Tabs.Pages[Index];
-    { every open text: what is in the editor is what is checked }
-    if (Page.ControlCount > 0) and (Page.Controls[0] is TCodeEditor) and
-      SameText(Copy(Page.Hint, 1, Length(Folder)), Folder) then
-    begin
-      { a file gone from the disk (its folder too) is still an open text: its folder in the copy is made }
-      var Target := Shadow + Copy(Page.Hint, Length(Folder) + 1, MaxInt);
-      ForceDirectories(ExtractFilePath(Target));
-      TFile.WriteAllText(Target, TCodeEditor(Page.Controls[0]).Text, TEncoding.UTF8);
-    end;
-  end;
+  InsightRunning := True;
   var Lumi := LumiExePath;
   var Checked := TThread.CreateAnonymousThread(
     procedure
@@ -913,6 +1004,11 @@ begin
         procedure
         begin
           InsightRunning := False;
+          if FInsightAgain then
+            InsightTimer.Enabled := True;
+          { another project is open now: not its mistakes }
+          if not SameText(Folder, IncludeTrailingPathDelimiter(Shell.FFolder)) then
+            Exit;
           var Found: TArray<TDiagnostic> := nil;
           var Start := Pos('{', Report);
           if Start > 0 then

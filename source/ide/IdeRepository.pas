@@ -49,7 +49,7 @@ implementation
 uses
   System.Classes, System.IOUtils, System.Json, System.Lang, System.Math, System.UITypes, Winapi.Windows, Vcl.Base.Controls,
   Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Labels, Vcl.Edit, Vcl.Buttons, Vcl.Panel, Vcl.ListView, IdeShell,
-  IdeStrings, IdeMenus, IdeNewProject, IdeComponentWizards;
+  IdeStrings, IdeFiles, IdeMenus, IdeNewProject, IdeComponentWizards;
 {$ENDREGION}
 
 const
@@ -89,7 +89,7 @@ end;
 procedure WriteRepositoryItem(const AItem: TRepositoryItem);
 begin
   var Info := autofree JsonObjectOf(['description', AItem.Description]);
-  TFile.WriteAllText(TPath.Combine(AItem.Folder, InfoName), Info.ToJSON(False), TEncoding.UTF8);
+  WriteJsonFile(TPath.Combine(AItem.Folder, InfoName), Info);
 end;
 
 function RepositoryItemText(const AFolder, AText: string): string;

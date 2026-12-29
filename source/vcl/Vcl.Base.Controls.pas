@@ -357,8 +357,8 @@ type
     { over a container's own background, under its children (a designer's grid); the canvas origin
       is the container's corner }
     procedure PaintBackground(AControl: TControl; ACanvas: TCanvas); virtual;
-    { over a control that has nothing to show yet (TControl.PaintsNothing); the canvas origin is its corner }
-    procedure PaintBlank(AControl: TControl; ACanvas: TCanvas); virtual;
+    { the frame of a control that does not show its edges (TControl.WantsDesignFrame); the canvas origin is its corner }
+    procedure PaintDesignFrame(AControl: TControl; ACanvas: TCanvas); virtual;
     { Something on the form changed outside the designer's own edits (a
       control's in-place editor); the host marks the form modified. }
     procedure Modified; virtual;
@@ -698,9 +698,9 @@ type
     { the control whose place this one's Left and Top are for its user: itself - or, for a form that lives in a
       frame inside another window (an MDI child), that frame }
     function PlaceControl: TControl; virtual;
-    { it paints nothing with the values it has (a transparent label without a caption, an image without a picture): a
-      form designer draws where it is, or it could only be found by clicking }
-    function PaintsNothing: Boolean; virtual;
+    { a form designer draws a dotted frame where it is: what it paints does not show its edges (a label), or it paints
+      nothing with the values it has (an image without a picture) and could only be found by clicking }
+    function WantsDesignFrame: Boolean; virtual;
     { Draw over (BringToFront) or under (SendToBack) the parent's other children. }
     procedure BringToFront;
     procedure SendToBack;
@@ -2042,7 +2042,7 @@ begin
   end;
 end;
 
-function TControl.PaintsNothing: Boolean;
+function TControl.WantsDesignFrame: Boolean;
 begin
   Result := False;
 end;
@@ -5462,7 +5462,7 @@ begin
   Result := False;
 end;
 
-procedure TDesigner.PaintBlank(AControl: TControl; ACanvas: TCanvas);
+procedure TDesigner.PaintDesignFrame(AControl: TControl; ACanvas: TCanvas);
 begin
 end;
 
@@ -5745,8 +5745,8 @@ procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
       C.Paint(FCanvas);
       if Assigned(ADesigner) and C.AcceptsControls then
         ADesigner.PaintBackground(C, FCanvas);
-      if Assigned(ADesigner) and C.PaintsNothing then
-        ADesigner.PaintBlank(C, FCanvas);
+      if Assigned(ADesigner) and C.WantsDesignFrame then
+        ADesigner.PaintDesignFrame(C, FCanvas);
       TellDrawn(C, X, Y);
       var Seen: TRectF;
       var Clipped := Assigned(C.FContentScroll) and C.FContentScroll.ClipsTo(C, Seen);

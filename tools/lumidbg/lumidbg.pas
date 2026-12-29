@@ -3031,6 +3031,11 @@ begin
   StartInfo.hStdInput := 0;
   StartInfo.hStdOutput := PipeWrite;
   StartInfo.hStdError := PipeWrite;
+  { the program inherits its own pipe, not the debugger's: let go of, it would hold them open and the IDE would wait
+    for the debugger's end }
+  SetHandleInformation(GetStdHandle(STD_INPUT_HANDLE), HANDLE_FLAG_INHERIT, 0);
+  SetHandleInformation(GetStdHandle(STD_OUTPUT_HANDLE), HANDLE_FLAG_INHERIT, 0);
+  SetHandleInformation(GetStdHandle(STD_ERROR_HANDLE), HANDLE_FLAG_INHERIT, 0);
   var ProcessInfo: TProcessInformation;
   var WideLine := UnicodeString(CommandLine);
   UniqueString(WideLine);

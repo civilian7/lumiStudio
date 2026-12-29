@@ -48,7 +48,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Math, System.StrUtils, Vcl.Commands, Vcl.Base.Dialogs, System.Json, System.Lang, Vcl.Bar, Vcl.InputDialog, Vcl.TextEditor.CodeEditor,
+  System.IOUtils, System.AtomicFile, System.Math, System.StrUtils, Vcl.Commands, Vcl.Base.Dialogs, System.Json, System.Lang, Vcl.Bar, Vcl.InputDialog, Vcl.TextEditor.CodeEditor,
   Vcl.TextEditor.Types, IdeShell, IdeStrings, IdeMenus;
 {$ENDREGION}
 
@@ -116,8 +116,7 @@ end;
 { the order kept as it is now }
 procedure SaveOrder(AMacros: TIdeMacros; const ANames: TArray<string>);
 begin
-  ForceDirectories(AMacros.Folder);
-  TFile.WriteAllLines(AMacros.Folder + 'order.txt', ANames, TEncoding.UTF8);
+  TAtomicFile.WriteAllText(AMacros.Folder + 'order.txt', string.Join(sLineBreak, ANames) + sLineBreak, True);
 end;
 
 procedure TIdeMacros.Refresh;

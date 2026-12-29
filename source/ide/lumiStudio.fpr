@@ -105,6 +105,9 @@ begin
     { nothing to put back (a first start): only a folder that is a project opens; any other folder stays closed and the
       Welcome Page is all there is }
     Shell.OpenFolder(GetCurrentDir);
+  { the project's own layout came with it: the desktop chosen for the start goes over it }
+  if Shell.Options.StartupDesktop <> '' then
+    Shell.Desktops.LoadDesktop(Shell.Options.StartupDesktop);
   { the edits a crash left (Autorecover): offered back }
   Shell.OfferRecovery;
   { Delphi opens with its Welcome Page in front (unless Tools > Options > IDE Environment says not) }

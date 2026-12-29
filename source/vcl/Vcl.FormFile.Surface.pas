@@ -24,6 +24,7 @@ type
     FAlphaBlendValue: Byte;
     FBorderIcons: TBorderIcons;
     FBorderWidth: Integer;
+    FCaptionBarHeight: Integer;
     FColor: System.UITypes.TColor;
     FColorSet: Boolean;
     FDefaultMonitor: TDefaultMonitor;
@@ -93,6 +94,8 @@ type
     { what the children have on the form that runs, they have here }
     function FontForChildren: TPersistent; override;
     function FormFontForChildren: TPersistent; override;
+    { a TFramelessForm's (TFramelessSurface) }
+    property CaptionBarHeight: Integer read FCaptionBarHeight write FCaptionBarHeight default 34;
   published
     { Delphi's form properties a form file may set: kept, the design surface does nothing with them }
     property BorderIcons: TBorderIcons read FBorderIcons write FBorderIcons default [biSystemMenu, biMinimize, biMaximize];
@@ -153,9 +156,15 @@ type
   published
     property Padding;
   end;
+  TFramelessSurface = class(TFormSurface)
+  published
+    property CaptionBarHeight;
+  end;
 
 { the file, or one of its base forms', sets Padding }
 function NeedsFrameSurface(const AText: string; const ABaseTexts: array of string): Boolean;
+{ the same for CaptionBarHeight: a TFramelessForm's file }
+function NeedsFramelessSurface(const AText: string; const ABaseTexts: array of string): Boolean;
 
 implementation
 
@@ -169,6 +178,7 @@ begin
   FPadding := TPadding.Create;
   FMdiBackground := TMdiBackground.Create;
   FAlphaBlendValue := 255;
+  FCaptionBarHeight := 34;
   FDefaultMonitor := dmActiveForm;
   FHorzScrollBar := TControlScrollBar.Create(nil, False);
   FVertScrollBar := TControlScrollBar.Create(nil, True);
@@ -399,6 +409,13 @@ begin
   Result := FormFileSetsRoot(AText, 'Padding');
   for var BaseText in ABaseTexts do
     Result := Result or FormFileSetsRoot(BaseText, 'Padding');
+end;
+
+function NeedsFramelessSurface(const AText: string; const ABaseTexts: array of string): Boolean;
+begin
+  Result := FormFileSetsRoot(AText, 'CaptionBarHeight');
+  for var BaseText in ABaseTexts do
+    Result := Result or FormFileSetsRoot(BaseText, 'CaptionBarHeight');
 end;
 
 end.

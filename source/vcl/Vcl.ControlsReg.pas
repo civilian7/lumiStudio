@@ -58,6 +58,8 @@ uses
   Vcl.PrintDialog,
   Vcl.TaskDialog,
   Vcl.Shell.ShellCtrls,
+  Vcl.ThumbView,
+  Vcl.StdActns,
   Vcl.Std.Design,
   Vcl.Designer.Editors,
   Vcl.GridPanel.Design,
@@ -232,7 +234,20 @@ begin
   RegisterFormClassIcon(Vcl.Shell.ShellCtrls.TShellListView, DecodeEmbedded(ListViewIcon));
   RegisterFormClassIcon(Vcl.Shell.ShellCtrls.TShellTreeComboBox, DecodeEmbedded(ComboBoxIcon));
 
-  RegisterClasses([Vcl.PageControl.TPageTabSheet]);
+  RegisterClasses([Vcl.PageControl.TPageTabSheet,
+    Vcl.ThumbView.TThumbView,
+    Vcl.StdActns.TScrollHomeAction,
+    Vcl.StdActns.TScrollEndAction,
+    Vcl.StdActns.TScrollPageUpAction,
+    Vcl.StdActns.TScrollPageDownAction,
+    Vcl.StdActns.TEditAction,
+    Vcl.StdActns.TViewAction,
+    Vcl.StdActns.TNavigateAction,
+    Vcl.StdActns.TFindAction,
+    Vcl.StdActns.TMediaAction,
+    Vcl.StdActns.TExportAction,
+    Vcl.StdActns.TContentAction,
+    Vcl.StdActns.TPrintAction]);
 
   RegisterComponentEditor(Vcl.PageControl.TPageControl, Vcl.Std.Design.TPageControlEditor);
   RegisterComponentEditor(Vcl.PageControl.TPageTabSheet, Vcl.Std.Design.TPageControlEditor);

@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..682] of TApiMethod = (
+  Methods: array[0..688] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -500,7 +500,6 @@ const
     (Id: 'help.checkUpdates'; Schema: ''),
     (Id: 'help.contents'; Schema: ''),
     (Id: 'help.documents'; Schema: ''),
-    (Id: 'help.gettingStarted'; Schema: ''),
     (Id: 'help.lookup'; Schema: '{"type":"object","properties":{"keyword":{"type":"string"}},"required":["keyword"]}'),
     (Id: 'help.removeAboutLine'; Schema: '{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}'),
     (Id: 'help.removeTopic'; Schema: '{"type":"object","properties":{"keyword":{"type":"string"}},"required":["keyword"]}'),
@@ -595,6 +594,12 @@ const
     (Id: 'manual.texts'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s folder under ' +
       'docs\\manual (ko, en)"},"form":{"type":"string","description":"a form''s class; none: all"}},"require' +
       'd":["language"]}'),
+    (Id: 'markdown.bold'; Schema: ''),
+    (Id: 'markdown.code'; Schema: ''),
+    (Id: 'markdown.italic'; Schema: ''),
+    (Id: 'markdown.link'; Schema: ''),
+    (Id: 'markdown.list'; Schema: ''),
+    (Id: 'markdown.quote'; Schema: ''),
     (Id: 'menu.addContextItem'; Schema: '{"type":"object","properties":{"context":{"type":"string","description":"editor, designer, or a pane' +
       'l''s id (menu.contexts)"},"command":{"type":"string"}},"required":["context","command"]}'),
     (Id: 'menu.addItem'; Schema: '{"type":"object","properties":{"menu":{"type":"string","description":"file, edit, search, view, refa' +
@@ -1016,6 +1021,7 @@ const
     (Id: 'view.forms'; Schema: ''),
     (Id: 'view.gitHistory'; Schema: ''),
     (Id: 'view.macroLibrary'; Schema: ''),
+    (Id: 'view.markdownPreview'; Schema: ''),
     (Id: 'view.messages'; Schema: ''),
     (Id: 'view.minimap'; Schema: ''),
     (Id: 'view.minimapLarge'; Schema: ''),

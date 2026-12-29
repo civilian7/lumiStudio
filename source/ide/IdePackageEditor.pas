@@ -57,7 +57,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.Math, Vcl.WinControls, Vcl.Base.Forms, Vcl.Commands, Vcl.Base.Dialogs, System.Json, System.Lang, Vcl.Panel, Vcl.Labels, Vcl.PageControl, Vcl.Buttons, Vcl.ListBox,
-  Vcl.TextEditor.CodeEditor, IdeShell, IdeStrings, IdeMenus, LumiProjectFile;
+  Vcl.TextEditor.CodeEditor, IdeShell, IdeStrings, IdeFiles, IdeMenus, LumiProjectFile;
 {$ENDREGION}
 
 type
@@ -318,7 +318,7 @@ begin
   var Open := Shell.EditorForFile(AFileName);
   if Assigned(Open) and (Open.Parent is TPageTabSheet) and TPageTabSheet(Open.Parent).Modified then
     Exit(Open.Text);
-  Result := TFile.ReadAllText(AFileName, TEncoding.UTF8);
+  Result := ReadSourceText(AFileName);
 end;
 
 procedure TIdePackageEditor.WritePackage(const AFileName, AText: string);
@@ -326,7 +326,7 @@ begin
   var Open := Shell.EditorForFile(AFileName);
   if Assigned(Open) then
     Open.Text := AText;
-  TFile.WriteAllText(AFileName, AText, TEncoding.UTF8);
+  WriteSourceText(AFileName, AText);
   if Assigned(Open) and (Open.Parent is TPageTabSheet) then
     TPageTabSheet(Open.Parent).Modified := False;
 end;

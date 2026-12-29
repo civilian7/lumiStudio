@@ -85,11 +85,11 @@ form OrderForm: TOrderForm extends TBaseEditForm {
 | 인코딩 | UTF-8. 한글 등 글자는 그대로 쓴다 |
 | 문자열 이스케이프 | `\"` `\\` `\n` `\t` `\u{AC00}` 만 |
 | 여러 줄 문자열 | `"""` 블록. 닫는 `"""` 의 들여쓰기만큼 각 줄 앞을 걷어낸다 |
-| 식별자 값의 뜻 | 프로퍼티 형이 정한다: 열거값(`alClient`), 컴포넌트 참조(`Orders`), 이벤트 처리기(`SaveClick`), 색·커서·글꼴 문자 집합의 이름(`clRed`·`clBtnFace`·`clWebOrange`, `crHourGlass`, `HANGEUL_CHARSET`). 색·커서·문자 집합은 숫자로도 적을 수 있고, 디자이너는 숫자로 저장한다 |
+| 식별자 값의 뜻 | 프로퍼티 형이 정한다: 열거값(`alClient`), 컴포넌트 참조(`Orders`), 이벤트 처리기(`SaveClick`), 없음(`nil`), 색·커서·글꼴 문자 집합의 이름(`clRed`·`clBtnFace`·`clWebOrange`, `crHourGlass`, `HANGEUL_CHARSET`). 색·커서·문자 집합은 숫자로도 적을 수 있고, 디자이너는 숫자로 저장한다 |
 | 이름 | 프로퍼티·형·열거값은 코드에 선언된 그대로(`alClient`, `TButton`) |
 | 묶음 | `Bounds`, `ClientSize` 같은 묶음 프로퍼티는 개별 프로퍼티(`Left`…)와 같이 쓰지 않는다 |
-| 상속 | `extends` 한 폼 파일은 기준 폼과 **다른 것만** 쓴다. 기준 폼의 컴포넌트는 `inherited 이름 { }` 으로 고친다. 지우거나 이름을 바꿀 수 없다(숨기려면 `Visible = false`) |
-| 순서 | 컴포넌트는 둔 순서(= 탭 순서). 프로퍼티 순서는 `lumi form fmt` 가 정한다(선언 순, 이벤트는 끝) |
+| 상속 | `extends` 한 폼 파일은 기준 폼과 **다른 것만** 쓴다. 기준 폼의 컴포넌트는 `inherited 이름 { }` 으로 고친다. 지우거나 이름을 바꿀 수 없다(숨기려면 `Visible = false`). 기준 폼이 정한 컴포넌트 참조와 이벤트 처리기를 비우려면 `DataSource = nil`, `OnClick = nil` 로 적는다 |
+| 순서 | 컴포넌트는 둔 순서(= 겹칠 때 그리는 순서, 뒤에 적은 것이 앞에 보인다). 탭 순서도 이 순서이고, 다르면 `TabOrder` 로 적는다. 프로퍼티 순서는 `lumi form fmt` 가 정한다(선언 순, 이벤트는 끝) |
 | 기본값 | 쓰지 않는다. `fmt` 가 지운다 |
 | 주석 | `fmt` 와 디자이너 저장이 보존한다(바로 아래 항목에 붙은 것으로 본다) |
 

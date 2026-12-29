@@ -142,6 +142,8 @@ type
     function Value(AInstance: TObject; const APropName: string): string;
     { ATarget '' removes it. ARoot: the form AInstance is on (what a collection item's entry goes with) }
     procedure Put(AInstance: TObject; ARoot: TComponent; const APropName, ATarget: string);
+    { what is on AFrom goes to ATo (pasted components) }
+    procedure MoveRoot(AFrom, ATo: TComponent);
   end;
 
 function FormExternalRefs: TFormExternalRefs;
@@ -196,6 +198,10 @@ threadvar
   { a designer's load or save (Vcl.FormFile.Design's TDesignedForm): no class check, events go to FormDesignEvents }
   FormDesignActive: Boolean;
   FormDesignEvents: TStringList;
+  { a designer's paste: the form pasted into. A name the text has no component for is one of that form's; when it has
+    none either (or one of another class) the reference is left out and named in FormDroppedRefs, no error }
+  FormPasteRoot: TComponent;
+  FormDroppedRefs: TArray<string>;
   { while a prototype is made: LoadRegisteredForm applies nothing (the writer applies the base forms itself) }
   FormMakingPrototype: Boolean;
   { while a form file is written (SaveFormFile): a form's Visible is what it was set to, not whether it is shown now }
@@ -369,6 +375,8 @@ type
     Instance: TObject;
     Prop: PPropInfo;
     Target: string;
+    { the component itself, when it is not on the form read (FormPasteRoot's) }
+    Outside: TComponent;
     Line, Col: Integer;
   end;
 
@@ -399,6 +407,8 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     procedure Wait(AInstance: TObject; ARoot: TComponent; AProp: PPropInfo; const AReference: string);
+    { the reference is cleared by a derived form: it waits no more }
+    procedure Forget(AInstance: TObject; AProp: PPropInfo);
     { ARoot's form file is applied: it can be referred to, and what waits is linked }
     procedure Loaded(ARoot: TComponent);
   end;
@@ -445,6 +455,16 @@ begin
   for var I := High(FItems) downto 0 do
     if (FItems[I].Instance = AComponent) or (FItems[I].Root = AComponent) then
       Remove(I);
+end;
+
+procedure TFormExternalRefs.MoveRoot(AFrom, ATo: TComponent);
+begin
+  for var I := 0 to High(FItems) do
+    if FItems[I].Root = AFrom then
+    begin
+      FItems[I].Root := ATo;
+      ATo.FreeNotification(Self);
+    end;
 end;
 
 function TFormExternalRefs.Value(AInstance: TObject; const APropName: string): string;
@@ -502,6 +522,13 @@ begin
   ARoot.FreeNotification(Self);
   if AInstance is TComponent then
     TComponent(AInstance).FreeNotification(Self);
+end;
+
+procedure TFormLinks.Forget(AInstance: TObject; AProp: PPropInfo);
+begin
+  for var I := High(FPending) downto 0 do
+    if (FPending[I].Instance = AInstance) and (FPending[I].Prop^.Name = AProp^.Name) then
+      RemovePending(I);
 end;
 
 procedure TFormLinks.Loaded(ARoot: TComponent);
@@ -1033,7 +1060,21 @@ begin
       else if Apply and Assigned(AInstance) then
         SetUnicodeStrProp(AInstance, Info, AProp.Value);
     tkMethod:
-      if FormDesignActive then
+      if (AProp.Kind = vkIdent) and SameText(AProp.Value, 'nil') then
+      begin
+        { no handler: the base form's is let go of }
+        if FormDesignActive then
+        begin
+          if Assigned(FormDesignEvents) and (DesignEventPath(AInstance) <> '') then
+            FormDesignEvents.Values[DesignEventPath(AInstance) + '.' + AName] := '';
+        end
+        else if Apply and Assigned(AInstance) then
+        begin
+          var NoMethod := Default(TMethod);
+          SetMethodProp(AInstance, Info, NoMethod);
+        end;
+      end
+      else if FormDesignActive then
       begin
         { design: the handler's name is kept, nothing runs }
         if AProp.Kind <> vkIdent then
@@ -1066,7 +1107,22 @@ begin
         var PropClass := GetTypeData(TypeData)^.ClassType;
         case AProp.Kind of
           vkIdent:
-            if Pos('.', AProp.Value) > 0 then
+            if SameText(AProp.Value, 'nil') then
+            begin
+              { no component: the base form's is let go of }
+              if not PropClass.InheritsFrom(TComponent) then
+                Error(AProp.Line, AProp.Col, 'LUMI1003', Format('%s.%s is not a component reference: it cannot be nil',
+                  [Owner, AName]))
+              else if Apply and Assigned(AInstance) then
+              begin
+                if FormDesignActive then
+                  FormExternalRefs.Put(AInstance, Root, string(Info^.Name), '')
+                else if Assigned(GLinks) then
+                  GLinks.Forget(AInstance, Info);
+                SetObjectProp(AInstance, Info, nil);
+              end;
+            end
+            else if Pos('.', AProp.Value) > 0 then
             begin
               { a component of another module (DataModule1.DataSource1) }
               if FormDesignActive then
@@ -1088,6 +1144,25 @@ begin
                 var Problem := ExternalReferenceProblem(AProp.Value, PropClass);
                 if Problem <> '' then
                   Error(AProp.Line, AProp.Col, 'LUMI1006', Format('%s.%s: %s', [Owner, AName, Problem]));
+              end;
+            end
+            else if (Names.IndexOf(AProp.Value) < 0) and Assigned(FormPasteRoot) then
+            begin
+              var Outside := FormPasteRoot.FindComponent(AProp.Value);
+              if (Outside = nil) or not Outside.InheritsFrom(PropClass) then
+                FormDroppedRefs := FormDroppedRefs + [AName + ' = ' + AProp.Value]
+              else if Apply and Assigned(AInstance) then
+              begin
+                var Fixup := Default(TFixup);
+                Fixup.Instance := AInstance;
+                Fixup.Prop := Info;
+                Fixup.Target := AProp.Value;
+                Fixup.Outside := Outside;
+                Fixup.Line := AProp.Line;
+                Fixup.Col := AProp.Col;
+                var Count := Length(Fixups);
+                SetLength(Fixups, Count + 1);
+                Fixups[Count] := Fixup;
               end;
             end
             else if Names.IndexOf(AProp.Value) < 0 then
@@ -1307,7 +1382,8 @@ procedure TWalker.ResolveFixups;
 begin
   for var Index := 0 to High(Fixups) do
   begin
-    var Target := Root.FindComponent(Fixups[Index].Target);
+    var Target := if Assigned(Fixups[Index].Outside) then Fixups[Index].Outside
+      else Root.FindComponent(Fixups[Index].Target);
     if Target = nil then
       Error(Fixups[Index].Line, Fixups[Index].Col, 'LUMI1006', 'no component named "' + Fixups[Index].Target + '"')
     else

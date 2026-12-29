@@ -1,0 +1,23 @@
+{
+  "service": "markdown",
+  "methods": {
+    "markdown.bold": {
+      "description": "Bold: the selection of the Markdown file in front between ** marks"
+    },
+    "markdown.italic": {
+      "description": "Italic: the selection between * marks"
+    },
+    "markdown.code": {
+      "description": "Code: the selection between ` marks"
+    },
+    "markdown.quote": {
+      "description": "Quote: the lines selected, or the caret's, as a quotation"
+    },
+    "markdown.list": {
+      "description": "Bulleted List: the lines selected, or the caret's, as list items"
+    },
+    "markdown.link": {
+      "description": "Link: the selection as a link's text"
+    }
+  }
+}

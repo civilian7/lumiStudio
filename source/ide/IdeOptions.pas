@@ -85,6 +85,8 @@ type
     WelcomeCloseOnNew: Boolean;
     { Delphi's Reopen last opened project when starting: the last session (its project, its files) opened again }
     ReopenLastProject: Boolean;
+    { a project opened with no file of it: its main form is opened too }
+    OpenMainForm: Boolean;
     { Help > Check for Updates by itself: at startup, at most once a day; when it last asked GitHub (yyyy-mm-dd hh:nn:ss) }
     AutoCheckUpdates: Boolean;
     LastUpdateCheck: string;
@@ -236,6 +238,7 @@ begin
   Result.InspectorSearch := True;
   Result.InspectorBold := True;
   Result.ReopenLastProject := True;
+  Result.OpenMainForm := True;
   Result.RecentFileCount := 15;
   Result.AutoRecover := True;
   Result.NotifyReloads := True;
@@ -302,7 +305,7 @@ begin
     EditorKeepTrailingBlanks, 'editorShowSpaces', EditorShowSpaces, 'editorMinimap', EditorMinimap, 'editorMinimapLarge',
     EditorMinimapLarge, 'editorWordWrap', EditorWordWrap, 'editorStickyScroll', EditorStickyScroll, 'editorParameterNames',
     EditorParameterNames, 'editorCodeLens', EditorCodeLens, 'welcomeAtStart', WelcomeAtStart, 'autoCheckUpdates', AutoCheckUpdates, 'lastUpdateCheck', LastUpdateCheck, 'projectsFolder', ProjectsFolder, 'newProjectCompany', NewProjectCompany, 'projectDesktop', ProjectDesktop, 'recentCount',
-    RecentCount, 'recentFileCount', RecentFileCount, 'welcomeCloseOnNew', WelcomeCloseOnNew, 'reopenLastProject', ReopenLastProject, 'newLineEnding', NewLineEnding, 'unifyLineEndings', UnifyLineEndings, 'languageTabs', LanguageTabs,
+    RecentCount, 'recentFileCount', RecentFileCount, 'welcomeCloseOnNew', WelcomeCloseOnNew, 'reopenLastProject', ReopenLastProject, 'openMainForm', OpenMainForm, 'newLineEnding', NewLineEnding, 'unifyLineEndings', UnifyLineEndings, 'languageTabs', LanguageTabs,
     'searchCase', SearchCase, 'searchWholeWords', SearchWholeWords, 'searchWrap', SearchWrap, 'searchHighlight',
     SearchHighlight, 'hiddenStatusParts', HiddenStatusParts, 'zenHideMenu', ZenHideMenu, 'zenHideTools', ZenHideTools,
     'zenHideStatus', ZenHideStatus, 'zenMaximize', ZenMaximize, 'hiddenInsight', HiddenInsight, 'insightRecentFirst',
@@ -490,6 +493,8 @@ begin
       Result.WelcomeCloseOnNew := Doc.B['welcomeCloseOnNew'];
     if Doc.Contains('reopenLastProject') then
       Result.ReopenLastProject := Doc.B['reopenLastProject'];
+    if Doc.Contains('openMainForm') then
+      Result.OpenMainForm := Doc.B['openMainForm'];
     if Doc.Contains('newLineEnding') then
       Result.NewLineEnding := if SameText(Doc.S['newLineEnding'], 'lf') then 'lf' else 'crlf';
     if Doc.Contains('unifyLineEndings') then

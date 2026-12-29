@@ -97,7 +97,7 @@ implementation
 uses
   System.Classes, System.IOUtils, System.Lang, System.UITypes, Winapi.Windows, Win32.UI.Shell,
   Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Labels, Vcl.Edit, Vcl.ButtonEdit, Vcl.ListBox, Vcl.CheckControls,
-  Vcl.InputDialog, System.Math, Insight.Format, IdeShell, IdeStrings, IdeMenus, LumiProjectFile;
+  Vcl.InputDialog, System.Math, Insight.Format, IdeShell, IdeStrings, IdeFiles, IdeMenus, LumiProjectFile;
 {$ENDREGION}
 
 type
@@ -277,6 +277,12 @@ begin
   Result := '';
   if not IsValidIdent(ADetails.Name) or IsReservedWord(ADetails.Name) then
     Exit(Format(SRes(@SNewProjectBadName), [ADetails.Name]));
+  { a full path on a drive that is there: another would be made below the IDE's current folder, or nowhere }
+  var Location := Trim(ADetails.Location).Replace('/', '\');
+  var Drive := ExtractFileDrive(Location);
+  if (Drive = '') or (Drive.EndsWith(':') and (Copy(Location, Length(Drive) + 1, 1) <> '\')) or
+    not DirectoryExists(Drive + '\') then
+    Exit(Format(SRes(@SNewProjectBadLocation), [Location]));
   var Folder := TPath.Combine(Trim(ADetails.Location), ADetails.Name);
   if DirectoryExists(Folder) or FileExists(Folder) then
     Exit(Format(SRes(@SNewProjectExists), [Folder]));
@@ -340,8 +346,16 @@ function TIdeNewProject.CreateProject(const ATemplate: TProjectTemplate; const A
 begin
   var Location := Trim(ADetails.Location);
   Result := TPath.Combine(Location, ADetails.Name);
-  ForceDirectories(Result);
+  if not ForceDirectories(Result) then
+    raise Exception.Create(Format(SRes(@SNewProjectBadLocation), [Location]));
   var Tested := Shell.FFolder;
+  { in the place of what is open: that closed first - kept open (its changes not given up), nothing is made }
+  var InGroup := ADetails.AddToGroup and (Shell.FFolder <> '');
+  if not InGroup and not Shell.CloseProjectAndGroup then
+  begin
+    System.SysUtils.RemoveDir(Result);
+    Exit('');
+  end;
 
   { the sources }
   var Main := '';
@@ -386,7 +400,7 @@ begin
     ForceDirectories(ExtractFileDir(Target));
     if IsTextFile(Source) then
     begin
-      var Text := TFile.ReadAllText(Source, TEncoding.UTF8);
+      var Text := ReadSourceText(Source);
       for var J := 0 to High(ATemplate.TextNames) do
         Text := Text.Replace('$(' + ATemplate.TextNames[J] + ')', ATemplate.TextValues[J]);
       TFile.WriteAllText(Target, Placeheld(Text, ADetails), TEncoding.UTF8);
@@ -409,10 +423,8 @@ begin
   WriteDetails(Result, ADetails);
 
   { opened: in the group, or in the place of what was open }
-  if ADetails.AddToGroup and (Shell.FFolder <> '') then
-    Shell.ProjectArea.AddProjectToGroup(Result)
-  else if not Shell.CloseProjectAndGroup then
-    Exit;
+  if InGroup then
+    Shell.ProjectArea.AddProjectToGroup(Result);
   Shell.OpenFolder(Result);
   if Shell.Options.WelcomeCloseOnNew then
     Shell.StartPage.CloseWelcome;
@@ -559,7 +571,18 @@ begin
       Shell.Options.NewProjectCompany := Details.Company;
       Shell.Settings.SaveOptions;
       Dialog.Hide;
-      CreateProject(Found[Chosen], Details);
+      try
+        CreateProject(Found[Chosen], Details);
+      except
+        on E: Exception do
+        begin
+          { its folder could not be made: asked again, with what was typed }
+          if DirectoryExists(TPath.Combine(Details.Location, Details.Name)) then
+            raise;
+          Vcl.Base.Dialogs.ShowMessageBox(E.Message, mkError);
+          Continue;
+        end;
+      end;
       Exit;
     end;
   finally
@@ -689,7 +712,7 @@ begin
       if SameText(Stem, Name) then
         Placed := TPath.Combine(ExtractFilePath(Relative), '$(Name)' + ExtractFileExt(Relative));
       if IsTextFile(Source) then
-        TFile.WriteAllText(Stored, ReplaceWord(TFile.ReadAllText(Source, TEncoding.UTF8), Name, '$(Name)'), TEncoding.UTF8)
+        TFile.WriteAllText(Stored, ReplaceWord(ReadSourceText(Source), Name, '$(Name)'), TEncoding.UTF8)
       else
         TFile.Copy(Source, Stored, True);
       Files.S[ExcludeTrailingPathDelimiter(Placed).Replace('\', '/')] := 'files/' + Relative.Replace('\', '/');

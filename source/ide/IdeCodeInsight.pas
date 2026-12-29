@@ -48,6 +48,8 @@ type
     function HighlightedCode(AEditor: TCodeEditor; const ACode: string): string;
     { an XML doc text (a summary, a parameter's) as the hint window draws it: <c> and the names it refers to as code }
     function XmlDocMarkup(AEditor: TCodeEditor; const AXml: string): string;
+    { the outline of a file on the disk, read again only when it changed; nil when it cannot be read }
+    function FileOutline(const AFileName: string): TOutline;
   public
     { the IDE's main window (a TIdeShell: Shell, in this unit's implementation) }
     ShellForm: Vcl.WinForms.TWinForm;
@@ -208,7 +210,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math, System.IOUtils, System.RegularExpressions, Vcl.Color, Vcl.Themes, Insight.Format, Vcl.Base.Dialogs, Insight.XmlDoc, Insight.Docs, Vcl.FormFile, Insight.Lexer, Insight.Scopes, Insight.Metrics, System.Lang, Vcl.Bar, IdeShell,
-  IdeStrings, IdeMenus, IdeInsightApi, LumiProjectFile, IdeToolPaths;
+  IdeStrings, IdeMenus, IdeInsightApi, IdeFiles, LumiProjectFile, IdeToolPaths;
 {$ENDREGION}
 
 type
@@ -1030,6 +1032,19 @@ begin
   end;
 end;
 
+function TIdeCodeInsight.FileOutline(const AFileName: string): TOutline;
+begin
+  try
+    var Time := TFile.GetLastWriteTime(AFileName);
+    Result := Outlines.FileOutline(AFileName, Time);
+    if Result = nil then
+      Result := Outlines.KeepFile(AFileName, ReadSourceText(AFileName), Time);
+  except
+    { gone or held by another program: as if it were not there }
+    Result := nil;
+  end;
+end;
+
 function TIdeCodeInsight.KnownOutlines(AEditor: TCodeEditor): TArray<TOutline>;
 begin
   Result := nil;
@@ -1083,7 +1098,11 @@ begin
     if Shell.FFolder <> '' then
       for var FileName in Shell.ProjectArea.ProjectUnits do
         if Seen.IndexOf(FileName) < 0 then
-          Result := Result + [Outlines.Outline(FileName, TFile.ReadAllText(FileName, TEncoding.UTF8))];
+        begin
+          var Outline := FileOutline(FileName);
+          if Assigned(Outline) then
+            Result := Result + [Outline];
+        end;
     { the units this one uses, open or not (the platform's own among them): the names the colours and tips know do
       not depend on which files happen to be open }
     for var UnitName in UsedNames do
@@ -1152,7 +1171,7 @@ begin
   if UnitOutlineTimes.TryGetValue(Key, Time) and (Time = Age) and UnitOutlines.TryGetValue(Key, Result) then
     Exit;
   try
-    Result := ParseOutline(TFile.ReadAllText(FileName, TEncoding.UTF8));
+    Result := ParseOutline(ReadSourceText(FileName));
   except
     Exit(nil);
   end;
@@ -1672,8 +1691,10 @@ end;
 procedure TCodeRows.DrawRow(ACanvas: TD2DCanvas; const ARect: TRect; const AText, AFontName: string; AFontSize: Integer);
 begin
   { what comes before the code }
+  { among the changes of several files, a file's name }
+  var IsHeading := (FKind = crChange) and (Copy(AText, 7, 2) <> '- ') and (Copy(AText, 7, 2) <> '+ ');
   var Before := case FKind of
-    crChange: 8;
+    crChange: if IsHeading then 0 else 8;
     crPlace: Max(Pos('): ', AText) + 2, 0);
     else 0;
   var Code := Copy(AText, Before + 1, MaxInt);
@@ -1685,7 +1706,7 @@ begin
   end;
 
   { a line that goes, one that comes }
-  if FKind = crChange then
+  if (FKind = crChange) and not IsHeading then
     ACanvas.FillRect(ARect, Theme(if Copy(AText, 7, 1) = '-' then 'status.danger' else 'status.success'), 0.12);
   ACanvas.PushClip(ARect);
   try
@@ -1835,7 +1856,7 @@ function TIdeCodeInsight.DeclarationAt(AEditor: TCodeEditor; const APosition: TT
         Exit(Shell.Tabs.Pages[Index].Hint);
     if Shell.FFolder <> '' then
       for var FileName in Shell.ProjectArea.ProjectUnits do
-        if Outlines.Contains(FileName) and (Outlines.Outline(FileName, TFile.ReadAllText(FileName, TEncoding.UTF8)) = AOutline) then
+        if Outlines.Contains(FileName) and (Shell.EditorForFile(FileName) = nil) and (FileOutline(FileName) = AOutline) then
           Exit(FileName);
     var SourceFile: string;
     var SourceOutline: TOutline;
@@ -2315,11 +2336,22 @@ begin
           if SameText(Known[Index].UnitName, UnitName) then
           begin
             KnowsIt := True;
+            { the names it hands on are another unit's }
+            Used := Used or (Known[Index].ExportedUnits <> nil);
             for var Node := 0 to Known[Index].Root.Count - 1 do
-              if not Used and not Known[Index].Root[Node].InImplementation and
-                (Known[Index].Root[Node].Kind in [okRoutine, okVar, okConst, okResourceString, okClass, okRecord, okInterface, okEnum, okTypeAlias, okRoutineType]) and
-                (Words.IndexOf(Known[Index].Root[Node].Name) >= 0) then
-                Used := True;
+            begin
+              var Declared := Known[Index].Root[Node];
+              if Used or Declared.InImplementation or
+                not (Declared.Kind in [okRoutine, okVar, okConst, okResourceString, okClass, okRecord, okInterface, okEnum, okTypeAlias, okRoutineType]) then
+                Continue;
+              { a generic one without its <T>; a helper's members are named, not the helper }
+              var Head := LowerCase(Declared.Detail);
+              Used := (Words.IndexOf(Declared.Name.Split(['<'])[0]) >= 0) or
+                ((Declared.Kind in [okClass, okRecord]) and (Head.StartsWith('class helper') or Head.StartsWith('record helper')));
+              if Declared.Kind = okEnum then
+                for var Value := 0 to Declared.Count - 1 do
+                  Used := Used or (Words.IndexOf(Declared[Value].Name) >= 0);
+            end;
           end;
         { a library unit: NAME<tab>Unit lines }
         if not KnowsIt and Assigned(LibrarySymbols) then
@@ -2360,6 +2392,21 @@ begin
   for var Index := 0 to Own.Root.Count - 1 do
     if SameText(Own.Root[Index].Name, AKeyword) then
       Exit;
+  for var TypeNode in Own.Types do
+    if TypeNode.Kind = okEnum then
+      for var Index := 0 to TypeNode.Count - 1 do
+        if SameText(TypeNode[Index].Name, AKeyword) then
+          Exit;
+  { the routine's own, and its class's }
+  if IsLocalName(AEditor, Caret.Line, AKeyword) then
+    Exit;
+  for var Index := 0 to Own.Root.Count - 1 do
+  begin
+    var Body := Own.Root[Index];
+    if (Body.Kind = okRoutine) and (Pos('.', Body.Name) > 0) and (Body.Line <= Caret.Line + 1) and (Body.EndLine >= Caret.Line + 1) and
+      Assigned(Shell.MemberOfIn(Shell.ContextOf(AEditor), Copy(Body.Name, 1, LastDelimiter('.', Body.Name) - 1), AKeyword)) then
+      Exit;
+  end;
   var Units := UnitsDeclaring(AEditor, AKeyword);
   { one unit only, and not used already (a name in several is the user's choice: Find Unit) }
   if Length(Units) <> 1 then
@@ -2413,16 +2460,21 @@ begin
     Exit(Added);
   end;
 
-  { in a class: its own members, then what its interfaces ask for }
-  var ClassName: string;
-  Result := CompleteClassMembers(AEditor, ClassName);
-  if ClassName = '' then
-    Exit;
-  var Implemented := ImplementInterfaces(AEditor.Text, ClassName, TypeFinder(AEditor), False, Added);
-  if Added > 0 then
-  begin
-    ReplaceEditorText(AEditor, Implemented);
-    Inc(Result, Added);
+  { in a class: its own members, then what its interfaces ask for - undone as one }
+  AEditor.BeginUndoBlock;
+  try
+    var ClassName: string;
+    Result := CompleteClassMembers(AEditor, ClassName);
+    if ClassName = '' then
+      Exit;
+    var Implemented := ImplementInterfaces(AEditor.Text, ClassName, TypeFinder(AEditor), False, Added);
+    if Added > 0 then
+    begin
+      ReplaceEditorText(AEditor, Implemented);
+      Inc(Result, Added);
+    end;
+  finally
+    AEditor.EndUndoBlock;
   end;
 end;
 
@@ -2466,17 +2518,37 @@ begin
             Exit(True);
       end;
     { properties' read / write names that are not there: F fields, Get/Set methods }
+    var Tokens := Tokenize(string.Join(#10, Lines));
     for var Member := 0 to ClassNode.Count - 1 do
     begin
       var Prop := ClassNode[Member];
       if Prop.Kind <> okProperty then
         Continue;
-      var Code := Trim(Lines[Prop.Line - 1]);
-      var Words := Code.Replace(';', ' ').Split([' '], TStringSplitOptions.ExcludeEmpty);
-      for var Word := 0 to High(Words) - 1 do
+      { its words, from its name to the ";" }
+      var Words: TArray<string> := nil;
+      var Depth := 0;
+      var HasIndex := False;
+      for var At := Max(0, TokenIndexAt(Tokens, Prop.Line, Prop.Column)) to High(Tokens) do
+      begin
+        if Tokens[At].IsWord('(') or Tokens[At].IsWord('[') then
+          Inc(Depth)
+        else if Tokens[At].IsWord(')') or Tokens[At].IsWord(']') then
+          Dec(Depth)
+        else if Tokens[At].IsWord(';') and (Depth = 0) then
+          Break;
+        HasIndex := HasIndex or ((Words <> nil) and Tokens[At].IsWord('index'));
+        Words := Words + [Tokens[At].Text];
+      end;
+      { an array's or indexed one's accessors take the index too; one without a type has its ancestor's: not guessed }
+      if HasIndex or (Prop.Detail = '') or (Length(Words) < 2) or (Words[1] = '[') then
+        Continue;
+      for var Word := 1 to High(Words) - 1 do
       begin
         var Accessor := Words[Word + 1];
         if not (SameText(Words[Word], 'read') or SameText(Words[Word], 'write')) or Has(Accessor) then
+          Continue;
+        { read FSize.X: a field's own field }
+        if (Word + 2 <= High(Words)) and (Words[Word + 2] = '.') then
           Continue;
         if Accessor.StartsWith('F') or Accessor.StartsWith('f') then
           NewFields := NewFields + [Accessor + ': ' + Prop.Detail + ';']
@@ -2507,9 +2579,13 @@ begin
           HasBody := True;
       if HasBody then
         Continue;
-      var Code := LowerCase(Trim(Lines[Method.Line - 1]));
-      if Code.Contains('abstract;') then
+      { its directives may be on the next line }
+      var IsAbstract := False;
+      for var Token in Tokenize(string.Join(#10, Copy(Lines, Method.Line - 1, Max(1, Method.EndLine - Method.Line + 1)))) do
+        IsAbstract := IsAbstract or Token.IsWord('abstract');
+      if IsAbstract then
         Continue;
+      var Code := LowerCase(Trim(Lines[Method.Line - 1]));
       var Kind := 'procedure';
       for var Word in ['class function', 'class procedure', 'constructor', 'destructor', 'function', 'procedure'] do
         if Code.StartsWith(Word + ' ') then

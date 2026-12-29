@@ -82,7 +82,7 @@
       "description": "Default Layout"
     },
     "view.desktops.delete": {
-      "description": "Delete Desktop"
+      "description": "Delete Layouts"
     },
     "view.desktops.item.1": {
       "description": ""
@@ -145,13 +145,13 @@
       "description": ""
     },
     "view.desktops.save": {
-      "description": "Save Desktop"
+      "description": "Save Layout"
     },
     "view.desktops.setDebug": {
-      "description": "Set Debug Desktop"
+      "description": "Layout while Debugging"
     },
     "view.desktops.startup": {
-      "description": "Set Startup Desktop"
+      "description": "Layout at Startup"
     },
     "view.fileExplorer": {
       "description": "File Explorer"
@@ -256,7 +256,7 @@
       "description": "Debug"
     },
     "view.toolbars.desktop": {
-      "description": "Desktop"
+      "description": "Layout"
     },
     "view.toolbars.standard": {
       "description": "Standard"
@@ -275,6 +275,9 @@
     },
     "view.welcomePage": {
       "description": "Welcome Page"
+    },
+    "view.markdownPreview": {
+      "description": "Markdown Preview: the preview of the Markdown file in front, or its text again"
     },
     "view.wordWrap": {
       "description": "Word Wrap"

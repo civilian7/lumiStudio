@@ -357,7 +357,7 @@ type
     /// <summary>측정에는 화면에 실제로 남는 글자만 쓴다('&amp;' 표식 제외).</summary>
     function  MeasureCaption: string; override;
   public
-    function  PaintsNothing: Boolean; override;
+    function  WantsDesignFrame: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. DoPaint 처럼 가운데에 놓인 첫 줄의 것.</summary>
     function TextBaseline: Single; override;
@@ -513,6 +513,7 @@ type
   /// </summary>
   TCustomLinkLabel = class(TCustomWindowedLabel, IAccessibleControl)
   public
+    function WantsDesignFrame: Boolean; override;
     /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
     function TakesEntry: Boolean; override;
   private
@@ -1893,9 +1894,15 @@ begin
   // 라벨은 ExpandCollapse 패턴 미지원 — 무동작.
 end;
 
-function TCustomLabel.PaintsNothing: Boolean;
+function TCustomLabel.WantsDesignFrame: Boolean;
 begin
-  Result := FTransparent and not FRequired and (Trim(GetLabelText) = '');
+  { 다른 컨트롤이 제 안에 만든 라벨은 이름이 없다 - 디자이너에서 고를 수 있는 것만 }
+  Result := Name <> '';
+end;
+
+function TCustomLinkLabel.WantsDesignFrame: Boolean;
+begin
+  Result := Name <> '';
 end;
 
 function TCustomLabel.GetLabelText: string;

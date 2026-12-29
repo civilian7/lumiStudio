@@ -228,11 +228,10 @@ function Install-RuntimeData([string]$Dir) {
   # the phrases by domain (lumi phrases, Tools > Phrase Dictionary)
   Copy-Changed (Join-Path $Root 'source\terms') (Join-Path $Dir 'data\terms')
   Copy-Item (Join-Path $Root 'source\ide\data\ide.css') (Join-Path $Dir 'data\ide.css') -Force
-  # About's Acknowledgements: kept in docs (a document to read), copied where the IDE reads it
-  Copy-Item (Join-Path $Root 'docs\acknowledgements.md') (Join-Path $Dir 'data\acknowledgements.md') -Force
-  Copy-Item (Join-Path $Root 'docs\acknowledgements.en.md') (Join-Path $langOut 'en\acknowledgements.md') -Force
-  # the open-source licenses (tools\licenses\gen_licenses.py) in the install folder's licenses\: the tables (About's
-  # Open Source Licenses reads them) and the texts, for anyone to read beside the program
+  # what an earlier build copied for About's Acknowledgements (gone from the IDE; the document stays in docs)
+  Remove-Item (Join-Path $Dir 'data\acknowledgements.md'), (Join-Path $langOut 'en\acknowledgements.md') -ErrorAction Ignore
+  # the open-source licenses (tools\licenses\gen_licenses.py) in the install folder's licenses\: the tables
+  # and the texts, for anyone to read beside the program
   $licensesOut = Join-Path $Dir 'licenses'
   New-Item -ItemType Directory -Force $licensesOut | Out-Null
   Copy-Item (Join-Path $Root 'docs\open-source-licenses*.md') $licensesOut -Force

@@ -28,6 +28,14 @@ type
     { the debugger (bin\lumidbg): its process, the events its reader thread hands over, the breakpoints
       ("file|line", the file in lower case), where it stopped }
     Debugger: TDebuggerLink;
+    { reads the debugger's events; ended before the debugger's link is freed }
+    DebugReader: TThread;
+    { a session runs: from the debugger's start until its end was told ("exited") or it is gone. Its number, whether
+      its program started, and the project it was started for (another of the group may be opened meanwhile) }
+    InSession: Boolean;
+    SessionNumber: Integer;
+    SessionStarted: Boolean;
+    SessionFolder: string;
     { the session's start (its arguments, its program) and whether it was elevated: Windows' "needs elevation" or
       "access denied" asks for it again elevated, once the failed one has ended }
     LastDebugArguments: TArray<string>;
@@ -85,6 +93,7 @@ type
     LeftFile: string;
     LeftLine: Integer;
     constructor Create(AShell: Vcl.WinForms.TWinForm);
+    destructor Destroy; override;
     { breakpoints ("file|line") removed: from the debugger too while a program runs }
     procedure DeleteBreakpoints(const AKeys: TArray<string>);
     function BreakpointEnabled(const AKey: string): Boolean;
@@ -116,11 +125,24 @@ type
     procedure LeaveDebugDesktop;
     procedure DebugAttach;
     procedure DebugStop;
+    { the session ended now, and waited for (its project is closed): the program with it; one attached to runs on }
+    procedure EndSession;
+    { a session is over: what shows a stopped program is cleared, the layout before it comes back }
+    procedure SessionOver(AEvent: TJsonObject);
+    { the debugger ended with its reader, and freed }
+    procedure FreeDebugger;
+    { the project the session is of; without one the open one }
+    function DebugFolder: string;
     procedure ToggleBreakpoint;
     { a source breakpoint at the file's line (1-based) set or taken away, a condition with it ('' none) }
     procedure SetBreakpoint(const AFile: string; ALine: Integer; AOn: Boolean; const ACondition: string = '');
     function HasBreakpoint(const AFile: string; ALine: Integer): Boolean;
     procedure DebugTick(Sender: TObject);
+    { an event line taken; what fails is logged }
+    procedure TakeEvent(const ALine: string);
+    { the answer with this id taken out of the waiting events, the others left in their order: DebugAnswer also waits
+      inside an event's handling, and what it holds (a watch's node) must stay. False: not there yet }
+    function TakeAnswer(const AId: string): Boolean;
     procedure DebugEvent(const ALine: string);
     { Options > Symbol Tables for lumidbg (it inherits the IDE's environment) }
     procedure ApplyDebuggerEnvironment;
@@ -232,6 +254,30 @@ constructor TIdeDebugger.Create(AShell: Vcl.WinForms.TWinForm);
 begin
   inherited Create;
   ShellForm := AShell;
+end;
+
+destructor TIdeDebugger.Destroy;
+begin
+  FreeDebugger;
+  inherited Destroy;
+end;
+
+procedure TIdeDebugger.FreeDebugger;
+begin
+  if Debugger = nil then
+    Exit;
+  Debugger.Stop;
+  if Assigned(DebugReader) then
+  begin
+    DebugReader.WaitFor;
+    FreeAndNil(DebugReader);
+  end;
+  FreeAndNil(Debugger);
+end;
+
+function TIdeDebugger.DebugFolder: string;
+begin
+  Result := if SessionFolder <> '' then SessionFolder else Shell.FFolder;
 end;
 
 procedure TIdeDebugger.FillCpu(AEvent: TJsonObject);
@@ -351,6 +397,7 @@ begin
     LetGo('{"cmd":"continue"}');
     Exit;
   end;
+  Shell.ProjectArea.CheckNotBuilding;
   { only this run's: one asked for before a build that failed is not this one's }
   PendingRunTo := '';
   Shell.BuildForDebugging := True;
@@ -391,6 +438,9 @@ end;
 
 procedure TIdeDebugger.StartDebugger(const AArguments: TArray<string>; const AProgram: string; AElevated: Boolean);
 begin
+  { the session before, and what it still had to tell }
+  FreeDebugger;
+  DebugTick(nil);
   LeftFile := '';
   LastDebugArguments := AArguments;
   LastDebugProgram := AProgram;
@@ -400,7 +450,6 @@ begin
     EventLog.Items.Clear;
   ApplyDebuggerEnvironment;
   var Lumi := LumiExePath;
-  FreeAndNil(Debugger);
   var Options := TProcOptions.Create;
   Options.TimeoutMs := 0;
   Options.Encoding := peUtf8;
@@ -437,26 +486,40 @@ begin
     Shell.Runner.StopLeakReport;
   end;
   { its events, line by line, to the timer }
+  InSession := True;
+  Inc(SessionNumber);
+  SessionStarted := False;
+  SessionFolder := Shell.FFolder;
   var Source := Debugger;
   var Events := DebugEvents;
-  TThread.CreateAnonymousThread(
+  var Number := SessionNumber;
+  DebugReader := TThread.CreateAnonymousThread(
     procedure
     begin
-      var Line := '';
-      while Source.ReadLine(Line, INFINITE) do
-      begin
-        { a heap string of its own (NewStr gives nil for an empty one) }
-        var Item: PString;
-        New(Item);
-        Item^ := Line;
-        var List := Events.LockList;
-        try
-          List.Add(Item);
-        finally
-          Events.UnlockList;
+      var Add := procedure(const ALine: string)
+        begin
+          { a heap string of its own (NewStr gives nil for an empty one) }
+          var Item: PString;
+          New(Item);
+          Item^ := ALine;
+          var List := Events.LockList;
+          try
+            List.Add(Item);
+          finally
+            Events.UnlockList;
+          end;
         end;
+      try
+        var Line := '';
+        while Source.ReadLine(Line, INFINITE) do
+          Add(Line);
+      finally
+        { the debugger is gone: a session whose end it did not tell (it could not start the program, it crashed) }
+        Add(Format('{"event":"closed","session":%d,"code":-1}', [Number]));
       end;
-    end).Start;
+    end);
+  DebugReader.FreeOnTerminate := False;
+  DebugReader.Start;
   Shell.Log(SRes(@SDebugStarted, [ExtractFileName(AProgram)]));
   EnterDebugDesktop;
 end;
@@ -545,6 +608,110 @@ begin
     DebugSend('{"cmd":"stop"}');
 end;
 
+procedure TIdeDebugger.EndSession;
+begin
+  if not InSession then
+    Exit;
+  var IsAttached := (Length(LastDebugArguments) > 0) and (LastDebugArguments[0] = 'attach');
+  try
+    if IsAttached then
+      DebugSend('{"cmd":"detach"}')
+    else
+      DebugStop;
+  except
+    { it ends just now }
+    on Exception do;
+  end;
+  var Until_ := GetTickCount64 + 5000;
+  while InSession and (GetTickCount64 < Until_) do
+  begin
+    Sleep(5);
+    { nothing is started again with other rights }
+    ElevationWanted := False;
+    DebugTick(nil);
+  end;
+  { it does not answer: ended by hand }
+  if InSession then
+  begin
+    FreeDebugger;
+    ElevationWanted := False;
+    DebugTick(nil);
+  end;
+  ElevationWanted := False;
+end;
+
+procedure TIdeDebugger.SessionOver(AEvent: TJsonObject);
+begin
+  InSession := False;
+  SessionFolder := '';
+  PublishEvent('debug.ended', AEvent.ToJSON(True));
+  Shell.Runner.ProgramEnded;
+  DebugPaused := False;
+  ExecutionFile := '';
+  CallStack.Items.Clear;
+  LocalVariables.RootNodes.Clear;
+  LocalVariables.Invalidate;
+  RefreshWatches;
+  for var I := 0 to Shell.Tabs.PageCount - 1 do
+    Shell.Tabs.Pages[I].Invalidate;
+  LeaveDebugDesktop;
+end;
+
+procedure TIdeDebugger.TakeEvent(const ALine: string);
+begin
+  try
+    RecentEvents := RecentEvents + [Copy(ALine, 1, 140)];
+    if Length(RecentEvents) > 14 then
+      Delete(RecentEvents, 0, Length(RecentEvents) - 14);
+    DebugEvent(ALine);
+  except
+    on E: Exception do
+    begin
+      LastDebugError := E.ClassName + ': ' + E.Message + ' (' + Copy(ALine, 1, 80) + ')';
+      Shell.Log(LastDebugError);
+    end;
+  end;
+end;
+
+function TIdeDebugger.TakeAnswer(const AId: string): Boolean;
+
+  function IsAnswer(const ALine: string): Boolean;
+  begin
+    Result := False;
+    if Pos(AId, ALine) = 0 then
+      Exit;
+    var Event := ParseJsonObject(ALine);
+    if Event = nil then
+      Exit;
+    try
+      var Kind := Event.S['event'];
+      Result := ((Kind = 'value') or (Kind = 'members') or (Kind = 'heap')) and (Event.S['id'] = AId);
+    finally
+      Event.Free;
+    end;
+  end;
+
+begin
+  Result := False;
+  var Line := '';
+  var List := DebugEvents.LockList;
+  try
+    for var I := 0 to List.Count - 1 do
+      if IsAnswer(PString(List[I])^) then
+      begin
+        Line := PString(List[I])^;
+        Dispose(PString(List[I]));
+        List.Delete(I);
+        Result := True;
+        Break;
+      end;
+  finally
+    DebugEvents.UnlockList;
+  end;
+  if Result then
+    TakeEvent(Line);
+end;
+
 procedure TIdeDebugger.DebugTick(Sender: TObject);
 begin
   var Lines: TArray<string> := nil;
@@ -560,18 +727,7 @@ begin
     DebugEvents.UnlockList;
   end;
   for var Line in Lines do
-    try
-      RecentEvents := RecentEvents + [Copy(Line, 1, 140)];
-      if Length(RecentEvents) > 14 then
-        Delete(RecentEvents, 0, Length(RecentEvents) - 14);
-      DebugEvent(Line);
-    except
-      on E: Exception do
-      begin
-        LastDebugError := E.ClassName + ': ' + E.Message + ' (' + Copy(Line, 1, 80) + ')';
-        Shell.Log(LastDebugError);
-      end;
-    end;
+    TakeEvent(Line);
   { the debugger could not start the program or attach without administrator rights: once it has ended, again
     elevated with the user's consent }
   if ElevationWanted and (Lines = nil) and not DebugRunning then
@@ -590,6 +746,19 @@ begin
     Exit;
   try
     var Kind := Event.S['event'];
+    { the reader's own: the debugger is gone }
+    if Kind = 'closed' then
+    begin
+      if InSession and (Event.I['session'] = SessionNumber) then
+      begin
+        if SessionStarted then
+          Shell.Log(SRes(@SDebugLost), okError);
+        SessionOver(Event);
+      end;
+      Exit;
+    end;
+    if Kind = 'started' then
+      SessionStarted := True;
     { the debugger's events as the IDE's (debug.paused and debug.ended where they are handled) }
     var Published := if Kind = 'started' then 'debug.started' else if Kind = 'output' then 'debug.output'
       else if Kind = 'module' then 'debug.moduleLoaded' else if Kind = 'thread' then 'debug.thread'
@@ -645,7 +814,7 @@ begin
       PendingRunTo := '';
     end
     else if (Kind = 'stopped') and (Event.S['reason'] = 'exception') and
-      not ExceptionStops(Shell.Options, LastExceptionClass, LastExceptionMessage, Shell.FFolder) then
+      not ExceptionStops(Shell.Options, LastExceptionClass, LastExceptionMessage, DebugFolder) then
     begin
       { an exception not to stop at (its class ignored, or language exceptions not notified): on to the program }
       Shell.Log(SRes(@SDebugExceptionIgnored, [LastExceptionClass]));
@@ -674,7 +843,7 @@ begin
       ExecutionFile := Event.S['file'];
       { the unit: the project's file of that name (the line table may hold another path) }
       var Found := ExecutionFile;
-      for var Candidate in Shell.SearchFiles('*.pas;*.fpr;*.dpr', Shell.FFolder) do
+      for var Candidate in Shell.SearchFiles('*.pas;*.fpr;*.dpr', DebugFolder) do
         if SameText(ExtractFileName(Candidate), ExtractFileName(ExecutionFile)) then
           Found := Candidate;
       ExecutionFile := Found;
@@ -707,7 +876,7 @@ begin
         Place.FileName := Frame.S['file'];
         Place.Line := Frame.I['line'];
         Place.Column := 1;
-        for var Candidate in Shell.SearchFiles('*.pas;*.fpr;*.dpr', Shell.FFolder) do
+        for var Candidate in Shell.SearchFiles('*.pas;*.fpr;*.dpr', DebugFolder) do
           if SameText(ExtractFileName(Candidate), ExtractFileName(Place.FileName)) then
             Place.FileName := Candidate;
         Place.FileName := PlatformFrameFile(Place.FileName);
@@ -729,7 +898,7 @@ begin
       { stopped where the project has no source (an exception in the RTL, a pause): its first frame in the project }
       if DebugPaused and not FileExists(ExecutionFile) then
         for var Place in CallStackPlaces do
-          if FileExists(Place.FileName) and SameText(Copy(Place.FileName, 1, Length(Shell.FFolder)), Shell.FFolder) and (Place.Line > 0) then
+          if FileExists(Place.FileName) and SameText(Copy(Place.FileName, 1, Length(DebugFolder)), DebugFolder) and (Place.Line > 0) then
           begin
             ExecutionFile := Place.FileName;
             ExecutionLine := Place.Line;
@@ -864,22 +1033,14 @@ begin
     end
     else if Kind = 'exited' then
     begin
-      PublishEvent('debug.ended', Event.ToJSON(True));
-      Shell.Runner.ProgramEnded;
-      DebugPaused := False;
-      ExecutionFile := '';
-      CallStack.Items.Clear;
-      LocalVariables.RootNodes.Clear;
-      LocalVariables.Invalidate;
-      RefreshWatches;
+      if Event.B['detached'] and Assigned(Debugger) then
+        Debugger.LeaveProgram;
+      SessionOver(Event);
       { let go of (Detach): it runs on, it has not ended }
       if Event.B['detached'] then
         Shell.Log(SRes(@SDebugDetached, [ExtractFileName(LastDebugProgram)]))
       else
         Shell.Log(SRes(@SLogRunEnded, [ExtractFileName(LastDebugProgram), Event.I['code']]));
-      for var Index := 0 to Shell.Tabs.PageCount - 1 do
-        Shell.Tabs.Pages[Index].Invalidate;
-      LeaveDebugDesktop;
       Shell.ShowLeaks;
     end;
   finally
@@ -921,8 +1082,10 @@ begin
   while (DebugValues.IndexOfName(Id) < 0) and DebugRunning and (GetTickCount64 < Until_) do
   begin
     Sleep(5);
-    DebugTick(nil);
+    TakeAnswer(Id);
   end;
+  if DebugValues.IndexOfName(Id) < 0 then
+    TakeAnswer(Id);
   var Answer := DebugValues.IndexOfName(Id);
   if Answer >= 0 then
   begin

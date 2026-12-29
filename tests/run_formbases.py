@@ -7,6 +7,7 @@ Prints FORM BASES OK, exit code 0, when every check passes."""
 
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -97,6 +98,23 @@ for name, *wanted in [('NoBase', 'TNowhere', 'shared', 'common'), ('UsesNeither'
 before = (app / 'NoBase.form').read_bytes()
 code, out, err = host('fmt', '--write', app / 'NoBase.form')
 check(code == 1 and (app / 'NoBase.form').read_bytes() == before, 'fmt: a form without its base is not rewritten', out + err)
+
+# classes a form file names that are not on the palette (tools\\dcl\\gen_dcl.py, CLASSES): every standard action, and the
+# actions the units declare are all in that table
+sources = {'Vcl.StdActns.pas': 'TControlAction', 'Vcl.GridActions.pas': 'TControlAction',
+           'TextEditor/Code/Vcl.TextEditor.Actions.pas': 'TControlAction'}
+actions = []
+for name, root in sources.items():
+    text = (ROOT / 'source' / 'vcl' / name).read_text(encoding='utf-8-sig')
+    bases = dict(re.findall(r'^  (T\w+Action) = class\((T\w+)\)', text, re.M))
+    # a class others here extend is a base, unless it is one to use itself
+    actions += [c for c in bases if c not in bases.values() and c != root]
+check(len(actions) > 20, 'the standard actions are read', actions)
+write(app / 'Actions.form', 'format 1\n\nform Host: THost {\n  List: TActionList {\n' + ''.join(
+    f'    A{i}: {c} {{\n    }}\n' for i, c in enumerate(actions)) + '  }\n' + ''.join(
+    f'  C{i}: {c} {{\n  }}\n' for i, c in enumerate(['TBreadcrumb', 'TMarkdownViewer', 'TThumbView'])) + '}\n')
+code, out, err = host('formcheck', app / 'Actions.form')
+check(code == 0 and 'LUMI1001' not in out + err, 'a form with every standard action opens', out + err)
 
 print('FORM BASES OK' if not failures else f'{len(failures)} failed')
 sys.exit(1 if failures else 0)

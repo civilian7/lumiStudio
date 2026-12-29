@@ -24,6 +24,7 @@ uses
   Vcl.SlideShow,
   Vcl.Touch.Keyboard,
   Vcl.OleControl,
+  Vcl.Breadcrumb,
   Vcl.Wizard.Design,
   Vcl.Designer.Editors,
   Vcl.OleControl.Design;
@@ -59,7 +60,8 @@ begin
   RegisterFormClassIcon(Vcl.Touch.Keyboard.TVirtualKeyboard, DecodeEmbedded(KeyboardIcon));
   RegisterFormClassIcon(Vcl.OleControl.TOleControl, DecodeEmbedded(PanelIcon));
 
-  RegisterClasses([Vcl.Wizard.TWizardPage]);
+  RegisterClasses([Vcl.Wizard.TWizardPage,
+    Vcl.Breadcrumb.TBreadcrumb]);
 
   RegisterComponentEditor(Vcl.Wizard.TWizard, Vcl.Wizard.Design.TWizardEditor);
   RegisterComponentEditor(Vcl.Wizard.TWizardPage, Vcl.Wizard.Design.TWizardEditor);
