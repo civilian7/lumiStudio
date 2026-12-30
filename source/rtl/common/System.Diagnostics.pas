@@ -67,8 +67,35 @@ implementation
 
 uses
 
+{$IFDEF MSWINDOWS}
   Winapi.Windows, { the platform's (Win32.*), not FPC's windows }
+{$ENDIF}
   SysUtils;
+
+{$IFNDEF MSWINDOWS}
+type
+  { struct timespec }
+  TMonotonicTime = record
+    Seconds, Nanoseconds: Int64;
+  end;
+
+function clock_gettime(clock: Integer; var time: TMonotonicTime): Integer; cdecl; external 'c';
+
+{ CLOCK_MONOTONIC (1) in nanoseconds }
+function QueryPerformanceCounter(out Count: Int64): Boolean;
+var
+  Time: TMonotonicTime;
+begin
+  Result := clock_gettime(1, Time) = 0;
+  Count := Time.Seconds * 1000000000 + Time.Nanoseconds;
+end;
+
+function QueryPerformanceFrequency(out Frequency: Int64): Boolean;
+begin
+  Frequency := 1000000000;
+  Result := True;
+end;
+{$ENDIF}
 
 
 

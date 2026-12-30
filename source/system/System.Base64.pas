@@ -250,7 +250,7 @@ type
   end;
 
 {$REGION 'CPUID - SSSE3 판별'}
-function HasSSSE3: Boolean;
+function HasSSSE3: Boolean; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$IFDEF CPUX64}
 asm
   push  rbx
@@ -275,7 +275,7 @@ end;
 {$ENDIF}
 
 // AVX2 + OSXSAVE + OS 의 YMM 상태 활성화까지 모두 확인 (xgetbv 는 db 바이트로 인코딩)
-function HasAVX2: Boolean;
+function HasAVX2: Boolean; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$IFDEF CPUX64}
 asm
   push  rbx
@@ -335,7 +335,7 @@ end;
 {$REGION 'SIMD 인코드 코어'}
 // 12바이트씩 소비하여 16문자씩 출력. 반환값 = 소비한 입력 바이트 수(12의 배수).
 // ALut: 16바이트 shift LUT(표준 또는 URL).
-function Base64EncodeSimd(ASrc: PByte; ASrcLen: NativeInt; ADst: PByte; ALut: PByte): NativeInt;
+function Base64EncodeSimd(ASrc: PByte; ASrcLen: NativeInt; ADst: PByte; ALut: PByte): NativeInt; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$IFDEF CPUX64}
 // RCX=ASrc, RDX=ASrcLen, R8=ADst, R9=ALut, 반환 RAX
 asm
@@ -431,7 +431,7 @@ end;
 // 16문자(4그룹)씩 소비하여 12바이트씩 출력. 표준 알파벳·공백 없는 블록만 처리.
 // 비표준/공백/패딩 등 이상 바이트가 한 블록에 하나라도 있으면 즉시 중단(스칼라 위임).
 // 반환값 = 소비한 입력 바이트 수(16의 배수). ADst 는 출력 끝에 16바이트 여유 필요.
-function Base64DecodeSimd(ASrc: PByte; ASrcLen: NativeInt; ADst: PByte): NativeInt;
+function Base64DecodeSimd(ASrc: PByte; ASrcLen: NativeInt; ADst: PByte): NativeInt; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$IFDEF CPUX64}
 // RCX=ASrc, RDX=ASrcLen, R8=ADst, 반환 RAX
 asm
@@ -536,7 +536,7 @@ end;
 // 24바이트씩 소비하여 32문자씩 출력(레인당 12->16). 반환값 = 소비한 입력 바이트 수(24의 배수).
 // ALut: 32바이트 shift LUT(16바이트 LUT 를 양 레인에 복제).
 // VEX 인코딩 메모리 피연산자는 정렬 불필요. 종료 전 vzeroupper 로 AVX-SSE 전이 페널티 방지.
-function Base64EncodeAvx2(ASrc: PByte; ASrcLen: NativeInt; ADst: PByte; ALut: PByte): NativeInt;
+function Base64EncodeAvx2(ASrc: PByte; ASrcLen: NativeInt; ADst: PByte; ALut: PByte): NativeInt; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$IFDEF CPUX64}
 // RCX=ASrc, RDX=ASrcLen, R8=ADst, R9=ALut, 반환 RAX
 asm
@@ -622,7 +622,7 @@ end;
 // 32문자씩 소비하여 24바이트씩 출력. 표준 알파벳·공백 없는 블록만 처리.
 // 이상 바이트가 있으면 즉시 중단(스칼라 위임). 반환 = 소비 문자 수(32의 배수).
 // ADst 는 출력 끝에 8바이트 이상 여유 필요(32 저장, 24 유효).
-function Base64DecodeAvx2(ASrc: PByte; ASrcLen: NativeInt; ADst: PByte): NativeInt;
+function Base64DecodeAvx2(ASrc: PByte; ASrcLen: NativeInt; ADst: PByte): NativeInt; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$IFDEF CPUX64}
 // RCX=ASrc, RDX=ASrcLen, R8=ADst, 반환 RAX
 asm
@@ -713,7 +713,7 @@ end;
 // 입력을 한 번만 읽어 base64 + CRLF 를 곧바로 출력에 쓴다(2-pass 의 추가 메모리 통과 제거).
 // 한 줄 안에서 AVX2(24B/iter) 로 처리하고 줄의 잔여 quanta 는 스칼라, 구분자는 인라인,
 // 마지막 부분 줄은 스칼라+패딩. vzeroupper 는 종료 시 1회. RTL 줄바꿈 규칙과 동일.
-procedure EncodeFusedAvx2(var AInfo: TFusedInfo);
+procedure EncodeFusedAvx2(var AInfo: TFusedInfo); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$IFDEF CPUX64}
 // RCX = @AInfo
 asm

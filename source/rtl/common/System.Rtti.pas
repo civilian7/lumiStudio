@@ -1092,7 +1092,9 @@ resourcestring
 
 implementation
 
+{$IFDEF MSWINDOWS}
     {$define USE_WINDOWS_UNIT}
+{$ENDIF}
 
 uses
   Variants,
@@ -1510,7 +1512,8 @@ begin
 {$IF DEFINED(USE_WINDOWS_UNIT)}
   Result := VirtualAlloc(Nil, aSize, MEM_RESERVE or MEM_COMMIT, PAGE_READWRITE);
 {$ELSE}
-  Result := Nil;
+  { code made at run time (TVirtualInterface, method implementations) is written for Windows' calls only }
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TVirtualInterface and method implementations']);
 {$ENDIF}
 end;
 
@@ -9003,7 +9006,9 @@ begin
 end;
 
 
-{$ifndef InLazIDE}
+{ The call manager below is written for Windows' x64 calls: elsewhere there is none yet,
+  and Invoke and CreateImplementation raise that they are not supported. }
+{$if not defined(InLazIDE) and defined(MSWINDOWS)}
 {
   This file is part of the Free Pascal run time library.
   Copyright (C) 2018 Sven Barth

@@ -490,7 +490,7 @@ end;
 {$REGION 'XXH3 기본 연산'}
 {$IF Defined(CPUX64)}
 // 64x64→128 곱의 위·아래를 xor 한다. MUL 한 번이면 된다(Pascal 로는 32비트 곱 넷).
-function Mul128Fold64(ALhs, ARhs: UInt64): UInt64;
+function Mul128Fold64(ALhs, ARhs: UInt64): UInt64; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   .noframe
   mov rax, rcx
@@ -498,7 +498,7 @@ asm
   xor rax, rdx
 end;
 {$ELSE}
-function Mul128Fold64(ALhs, ARhs: UInt64): UInt64;
+function Mul128Fold64(ALhs, ARhs: UInt64): UInt64; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 var
   LLoLo, LHiLo, LLoHi, LHiHi, LCross: UInt64;
 begin

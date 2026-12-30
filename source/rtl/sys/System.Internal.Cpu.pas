@@ -87,7 +87,7 @@ type
     var
       is_sse3_cpu : boolean = false;
 
-    function InterlockedCompareExchange128(var Target: Int128Rec; NewValue: Int128Rec; Comperand: Int128Rec): Int128Rec;
+    function InterlockedCompareExchange128(var Target: Int128Rec; NewValue: Int128Rec; Comperand: Int128Rec): Int128Rec; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 
   implementation
 
@@ -101,7 +101,7 @@ type
 
 {$ASMMODE ATT}
 
-    procedure CPUID(in_eax: uint32; in_ecx: uint32; out res: TCpuidResult); assembler; nostackframe;
+    procedure CPUID(in_eax: uint32; in_ecx: uint32; out res: TCpuidResult); assembler; nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
       // ^ I don't know how 16-byte result is handled in SysV, if it is returned in RDX:RAX as GCC does things become complex,
       // that's why this internal version with "out res" exists...
       // Win64: ecx = in_eax, edx = in_ecx, r8 = res.
@@ -154,7 +154,7 @@ type
       there, and the exception has to reach the caller with its rbx (doc/ASM_LAYOUT_RULES.md,
       "Unwinding hand-written frames").  No frame of the compiler: the one it built could not
       say where rbx went. }
-    function InterlockedCompareExchange128(var Target: Int128Rec; NewValue: Int128Rec; Comperand: Int128Rec): Int128Rec; assembler; nostackframe;
+    function InterlockedCompareExchange128(var Target: Int128Rec; NewValue: Int128Rec; Comperand: Int128Rec): Int128Rec; assembler; nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
      {
         win64:
           rcx ... pointer to result
@@ -195,7 +195,7 @@ type
       end;
 
 
-    function XGETBV(i : dword) : int64;assembler;
+    function XGETBV(i : dword) : int64;assembler; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
       asm
         // older FPCs don't know the xgetbv opcode
         .byte 0x0f,0x01,0xd0

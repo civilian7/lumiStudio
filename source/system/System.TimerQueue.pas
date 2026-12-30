@@ -166,11 +166,12 @@ implementation
 
 {$REGION 'uses'}
 uses
+{$IFDEF MSWINDOWS}
   System.Async,
-{$IFNDEF MSWINDOWS}
-  System.Threading,
-{$ENDIF}
   System.Utils;
+{$ELSE}
+  System.Threading;
+{$ENDIF}
 {$ENDREGION}
 
 {$IFDEF MSWINDOWS}
@@ -485,6 +486,14 @@ begin
 end;
 
 {$ELSE}
+
+{ System.Utils' ODS needs Windows units: its trace, in debug builds only as there, on stderr }
+procedure ODS(const AFmt: string; const AArgs: array of const);
+begin
+{$IFDEF DEBUG}
+  WriteLn(ErrOutput, Format(AFmt, AArgs));
+{$ENDIF}
+end;
 
 { the timer whose callback this thread is in: its Remove must not wait for itself }
 threadvar

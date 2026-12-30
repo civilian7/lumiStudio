@@ -75,7 +75,7 @@ const
 
 // 64바이트 블록 ABlocks 개로 4워드 상태(AState[0..3])를 갱신한다. 입력은 리틀엔디언 워드다.
 // CPUX64/CPUX86 은 완전 언롤 어셈블러(즉시 회전 + 상수 표 직접 참조)다.
-procedure MD5TransformBlocks(AState: PCardinal; ABlock: PByte; ABlocks: NativeInt);
+procedure MD5TransformBlocks(AState: PCardinal; ABlock: PByte; ABlocks: NativeInt); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$IF Defined(CPUX64)}
 asm
   // Win64: RCX=AState, RDX=ABlock, R8=ABlocks

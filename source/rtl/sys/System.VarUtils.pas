@@ -19,7 +19,9 @@
 {$smartlink on}
 {$endif}
 
+{$ifdef MSWINDOWS}
 {$define USE_WINDOWS_OLE_FUNCTIONS}
+{$endif}
 
 Unit System.VarUtils;
 
@@ -31,7 +33,7 @@ uses
 {$ifdef USE_WINDOWS_OLE_FUNCTIONS}
   Types;
 {$else}
-  variants;
+  System.Variants;
 {$endif}
 // Read definitions.
 
@@ -1697,7 +1699,7 @@ function VarDateFromStr(const strIn: POleStr; alcid: DWORD; dwFlags: Longint; ou
 {$else}
 // Code common to other platforms.
 
-{$i varutils.inc}
+{$i System.VarUtils.Linux.inc}
 {$endif}
 
 end.
