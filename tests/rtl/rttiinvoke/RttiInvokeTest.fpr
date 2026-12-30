@@ -1,12 +1,13 @@
 program RttiInvokeTest;
 
-{ TRttiMethod.Invoke with a Variant as a parameter and as the result }
+{ TRttiMethod.Invoke with a Variant as a parameter and as the result; every kind of argument and result, both ways }
 
 {$APPTYPE CONSOLE}
 
 uses
   LumiTests,
-  RttiInvokeTests;
+  RttiInvokeTests,
+  RttiCallTests;
 
 begin
   RunTests;
