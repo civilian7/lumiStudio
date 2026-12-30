@@ -81,6 +81,7 @@ The API client on the Tools menu has tabs, environment variables, checks on the 
 - Locked controls show a padlock on their handles, and labels and empty images have a dotted border in the designer.
 - Help opens as pages you can search. F1 is help on the word at the cursor.
 - **Report Bug** in an error window lets you read and edit the report in the browser before you post it on GitHub. Nothing is sent before you click it.
+- The installer is new. An update that fails or is cut off puts the version you had back, and files the new version no longer has are removed. Files in the samples folder are not removed.
 
 ## Main fixes
 

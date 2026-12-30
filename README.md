@@ -166,7 +166,7 @@ lumiStudio is for building the screens and services of a business system: data e
 - Every control is a UI Automation element, so screen readers, RPA tools and tests can drive an application from outside. Self-tests run without taking your keyboard.
 
 **Ship it**
-- One executable that links everything, or a small executable plus run-time packages. An installer for the IDE itself, built with Inno Setup, and an update check against GitHub Releases.
+- One executable that links everything, or a small executable plus run-time packages. The IDE installs with a Setup of its own (made from parts of Inno Setup's source) and checks GitHub Releases for updates.
 - `TApplication` services: per-user settings by RTTI with secrets in the Windows Credential Manager, GNU-style command lines, window state, single-instance limits, elevated tasks.
 
 ## Delphi, and how this differs
