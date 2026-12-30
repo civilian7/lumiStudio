@@ -2094,6 +2094,9 @@ begin
   FScroll := TScrollController.Create(Self);
   FScroll.ScrollBarVisible := sbvBoth;
   FScroll.OnScroll := DoScrollChanged;
+
+  { ThemeChanged 만으로는 부족하다 — 처음부터 어두운 테마면 바뀔 일이 없어 clBtnFace 로 남는다 }
+  GiveColor(Theme('bg'));
 end;
 
 destructor TPageTabSheet.Destroy;

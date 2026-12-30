@@ -34,6 +34,8 @@ uses
   Vcl.RadioGroup,
   Vcl.RangeControls,
   Vcl.PageControl,
+  Vcl.GridPanel,
+  Vcl.FlowPanel,
   Vcl.FormFile.Design,
   Vcl.StatusBar,
   Vcl.DateTimePicker,
@@ -92,6 +94,9 @@ type
     procedure Sheet_ColorIsTheItems;
     procedure Sheet_TakesThePageControls;
     procedure Sheet_WithTheThemesColorFollows;
+    { made while the theme is dark already: nothing changes later that would color it (lumiKVM, 2026-12-30) }
+    procedure Sheet_MadeInTheDark;
+    procedure Containers_MadeInTheDark;
   end;
 
 implementation
@@ -707,6 +712,33 @@ begin
   TControlAccess(TCustomControl(Sheet)).Color := Theme('bg');
   Scheme(csDark);
   SameColor(Dark, Shown, 'dark');
+end;
+
+procedure TControlColorTests.Sheet_MadeInTheDark;
+begin
+  Scheme(csDark);
+  NewControl(TPageControl);
+  FControl.Height := 200;
+  { as a form file does }
+  var Sheet := TPageTabSheet.Create(FForm);
+  Sheet.PageControl := TPageControl(FControl);
+  Sheet.TabVisible := False;
+  TPageControl(FControl).ActivePage := Sheet;
+  SameColor(Theme('bg'), Shown, 'the theme''s');
+  TControlAccess(TCustomControl(Sheet)).Color := clRed;
+  SameColor(clRed, Shown, 'the one set');
+end;
+
+procedure TControlColorTests.Containers_MadeInTheDark;
+begin
+  Scheme(csDark);
+  for var I := 0 to 1 do
+  begin
+    NewControl(if I = 0 then TCustomControlClass(TGridPanel) else TCustomControlClass(TFlowPanel));
+    SameColor(Theme('panel.bg'), Shown, FControl.ClassName);
+    TControlAccess(FControl).Color := clRed;
+    SameColor(clRed, Shown, FControl.ClassName + ' set');
+  end;
 end;
 
 initialization
