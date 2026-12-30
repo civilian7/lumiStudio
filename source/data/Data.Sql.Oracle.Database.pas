@@ -168,6 +168,8 @@ type
     ///   제한 시간(ms). 0 이하는 제한 없음
     /// </param>
     procedure SetCommandTimeout(ATimeoutMs: Integer);
+    /// <summary>세션을 쓰는 사람의 이름(<c>V$SESSION.CLIENT_IDENTIFIER</c>, 64바이트까지)을 정합니다. 빈 글이면 지웁니다.</summary>
+    procedure SetClientName(const AName: string);
     /// <summary>
     ///   답이 없어 버린 연결인지. True 면 닫는 것 말고는 쓸 수 없습니다(이후의 호출은 서버에 가지 않고 바로 실패).
     /// </summary>
@@ -289,7 +291,7 @@ begin
   LHandle := nil;
   LMeta := nil;
 
-  LRC := LumiOracle_Open(PWideChar(AURI), LHandle);
+  LRC := LumiOracle_Open(PWideChar(UriWithDefaultClientName(AURI)), LHandle);
   if LRC <> LumiOracle_OK then
   begin
     LMsg := '';
@@ -327,7 +329,7 @@ begin
   { Meta handle for metadata queries — failure is non-fatal }
   { 주의: 메타 연결은 URI 에 meta=1 일 때만 연다(DbUriWantsMeta) — 기본은 연결 하나다.
     없으면 메타데이터 조회가 주 연결로 간다(GetMetaHandle 폴백). }
-  if DbUriWantsMeta(AURI) and (LumiOracle_Open(PWideChar(AURI), LMeta) <> LumiOracle_OK) then
+  if DbUriWantsMeta(AURI) and (LumiOracle_Open(PWideChar(UriWithDefaultClientName(AURI)), LMeta) <> LumiOracle_OK) then
   begin
     if LMeta <> nil then
     begin
@@ -732,6 +734,14 @@ begin
   var LMeta := FMetaHandle;
   if (LMeta <> nil) and (LMeta <> LHandle) then
     LumiOracle_SetCommandTimeout(LMeta, FCommandTimeoutMs);
+end;
+
+procedure TOracleDatabase.SetClientName(const AName: string);
+begin
+  if FHandle = nil then
+    raise EOracleError.Create(LumiOracle_ERROR, 'The connection is not open');
+  if LumiOracle_SetClientName(FHandle, PWideChar(AName)) <> LumiOracle_OK then
+    raise EOracleError.Create(LumiOracle_ERROR, 'The client name could not be set: ' + string(LumiOracle_GetErrorMessage(FHandle)));
 end;
 
 procedure TOracleDatabase.SetCommandTimeout(ATimeoutMs: Integer);

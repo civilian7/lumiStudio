@@ -77,6 +77,21 @@ type
   end;
 
   /// <summary>
+  ///   열린 연결에 쓰는 사람의 이름을 달 수 있는 연결의 옵션 인터페이스(PostgreSQL, Oracle). 풀에 돌려주면 이름은 지워진다.
+  /// </summary>
+  /// <remarks>
+  ///   SQL Server 와 MySQL 은 접속할 때만 정할 수 있어 구현하지 않는다: 접속 주소의 <c>application_name</c> 을 쓴다.
+  /// </remarks>
+  IDbClientName = interface
+    ['{3B7E51D8-0C64-4F2A-A1D9-57E2C8B06F14}']
+    /// <summary>
+    ///   서버의 화면과 로그에 보일 이름을 정한다. 빈 글이면 접속했을 때의 이름으로 되돌린다.
+    ///   트랜잭션 안에서 부르지 말 것: PostgreSQL 은 롤백하면 이름도 되돌린다.
+    /// </summary>
+    procedure SetClientName(const AValue: string);
+  end;
+
+  /// <summary>
   ///   명령 하나의 답을 기다리는 최대 시간을 정할 수 있는 연결의 옵션 인터페이스.
   ///     베이스 connection 이 구현한다(SQLite 처럼 서버가 없는 엔진은 값만 기억하고 아무것도 하지 않는다).
   /// </summary>

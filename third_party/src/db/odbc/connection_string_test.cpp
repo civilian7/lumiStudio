@@ -89,6 +89,9 @@ int main()
     CheckString("?driver=Microsoft+Access+Driver+(*.mdb,+*.accdb)", L"");
     CheckString("?driver=Devart+ODBC+Driver+for+SQL+Server", L"");
     CheckString("?driver=FreeTDS", L"");
+    CheckString("?driver=FreeTDS&application_name=erp", L"");
+    CheckString("?driver=SQL+Server&encrypt=no&application_name=erp%2F1.2%40PC", L"Encrypt=no;APP=erp/1.2@PC;");
+    CheckString("?driver=SQL+Server&encrypt=no&application_name=a%3BUID%3Dsa%7D", L"Encrypt=no;APP={a;UID=sa}}};");
 
     /* what to do about a failure */
     const std::string LModern = "?driver=ODBC+Driver+18+for+SQL+Server";

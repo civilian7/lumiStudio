@@ -11,6 +11,19 @@
 #include <cwchar>
 
 /* ---- Helper: create OCI handles for one connection ---- */
+/* A name Oracle keeps in so many bytes, cut between two characters. A longer one is an error (ORA-24960). */
+static std::wstring CutName(std::string AName, size_t AMaxBytes)
+{
+    if (AName.size() > AMaxBytes)
+    {
+        size_t LEnd = AMaxBytes;
+        while (LEnd > 0 && (static_cast<unsigned char>(AName[LEnd]) & 0xC0) == 0x80)
+            LEnd--;
+        AName.resize(LEnd);
+    }
+    return Utf8ToWide(AName.c_str());
+}
+
 static bool ConnectOne(OracleDB* ADB, const wchar_t* AConnStr,
     const wchar_t* AUser, const wchar_t* APass, int AFlags,
     OCIError** AOutErr, OCIServer** AOutSrv,
@@ -72,6 +85,11 @@ static bool ConnectOne(OracleDB* ADB, const wchar_t* AConnStr,
     ub4 LPassLen = (ub4)(wcslen(APass) * sizeof(wchar_t));
     OCIAttrSet(*AOutSes, OCI_HTYPE_SESSION, (void*)APass, LPassLen,
         OCI_ATTR_PASSWORD, *AOutErr);
+
+    /* who this is, for the server's monitor (V$SESSION.MODULE) */
+    if (!ADB->moduleName.empty())
+        OCIAttrSet(*AOutSes, OCI_HTYPE_SESSION, (void*)ADB->moduleName.c_str(),
+            (ub4)(ADB->moduleName.size() * sizeof(wchar_t)), OCI_ATTR_MODULE, *AOutErr);
 
     /* Begin session */
     ub4 LCredt = OCI_CRED_RDBMS;
@@ -231,6 +249,7 @@ int __stdcall LumiOracle_Open(const wchar_t* AURI, HOracleDB* AOutDB)
     auto* LDB = new OracleDB();
     LDB->connectString = LConnW;
     LDB->user = LUserW;
+    LDB->moduleName = CutName(LP.options["application_name"], 48);
     LDB->database = Utf8ToWide(LP.database.c_str());
 
     /* Create OCI environment with UTF-16 */
@@ -392,6 +411,34 @@ int __stdcall LumiOracle_SetCommandTimeout(HOracleDB ADB, int ATimeoutMs)
     }
 
     LDB->commandTimeoutMs = static_cast<int>(LTimeout);
+    return LumiOracle_OK;
+}
+
+/* 세션을 쓰는 사람의 이름(V$SESSION.CLIENT_IDENTIFIER). 빈 글이면 지운다. 서버에 따로 가지 않고 다음 호출에 실려 간다. */
+int __stdcall LumiOracle_SetClientName(HOracleDB ADB, const wchar_t* AName)
+{
+    if (!ADB) return LumiOracle_MISUSE;
+    auto* LDB = static_cast<OracleDB*>(ADB);
+    std::wstring LName = CutName(WideToUtf8(AName ? AName : L""), 64);
+
+    sword LRC = OCIAttrSet(LDB->sesPrimary, OCI_HTYPE_SESSION, (void*)LName.c_str(),
+        (ub4)(LName.size() * sizeof(wchar_t)), OCI_ATTR_CLIENT_IDENTIFIER, LDB->errPrimary);
+    if (LRC != OCI_SUCCESS)
+    {
+        SetErrorFromOCI(LDB, LDB->errPrimary);
+        return LumiOracle_ERROR;
+    }
+
+    if (LDB->sesWorker != LDB->sesPrimary)
+    {
+        LRC = OCIAttrSet(LDB->sesWorker, OCI_HTYPE_SESSION, (void*)LName.c_str(),
+            (ub4)(LName.size() * sizeof(wchar_t)), OCI_ATTR_CLIENT_IDENTIFIER, LDB->errWorker);
+        if (LRC != OCI_SUCCESS)
+        {
+            SetErrorFromOCI(LDB, LDB->errWorker);
+            return LumiOracle_ERROR;
+        }
+    }
     return LumiOracle_OK;
 }
 

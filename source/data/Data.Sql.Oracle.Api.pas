@@ -56,6 +56,8 @@ function LumiOracle_Ping(ADB: HOracleDB): Integer; stdcall; external OracleDll d
 /// <summary>명령 하나의 답을 기다리는 최대 시간(ms)을 정한다. 0 은 제한 없음.</summary>
 /// <remarks>그 시간 동안 서버가 답하지 않으면 그 호출은 오류로 끝나고 연결은 망가진 것으로 표시된다(<c>LumiOracle_IsBroken</c>).</remarks>
 function LumiOracle_SetCommandTimeout(ADB: HOracleDB; ATimeoutMs: Integer): Integer; stdcall; external OracleDll delayed;
+/// <summary>세션을 쓰는 사람의 이름(<c>V$SESSION.CLIENT_IDENTIFIER</c>, 64바이트까지)을 정한다. 빈 글이면 지운다. 다음 호출에 실려 간다.</summary>
+function LumiOracle_SetClientName(ADB: HOracleDB; AName: PWideChar): Integer; stdcall; external OracleDll delayed;
 /// <summary>답이 없어 버린 연결이면 1 을 돌려준다. 그런 연결은 닫는 것 말고는 쓸 수 없다.</summary>
 function LumiOracle_IsBroken(ADB: HOracleDB): Integer; stdcall; external OracleDll delayed;
 /// <summary>연결을 열 때 읽어 둔 Oracle 서버 버전 문자열을 반환한다.</summary>

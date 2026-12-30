@@ -433,6 +433,19 @@ begin
   Result := '';
 end;
 
+function OsComputerName: UnicodeString;
+var
+  Names: UtsName;
+  Dot: SizeInt;
+begin
+  if fpUname(Names) <> 0 then
+    Exit('');
+  Result := UTF8Decode(PAnsiChar(@Names.nodename[0]));
+  Dot := Pos('.', Result);
+  if Dot > 0 then
+    SetLength(Result, Dot - 1);
+end;
+
 function OsFileVersion(const APath: UnicodeString; out AMajor, AMinor, ARelease, ABuild: Word): Boolean;
 begin
   AMajor := 0;

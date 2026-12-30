@@ -12,6 +12,7 @@ uses
   System.DateUtils,
   System.Diagnostics,
   System.Generics.Collections,
+  Data.Sql.Connection.Pool,
   Data.Sql.Provider,
   Data.Sql.QueryResult,
   Data.Sql.Connection.Base,
@@ -39,9 +40,10 @@ type
   /// <summary>
   ///   Oracle IDatabaseConnection 구현
   /// </summary>
-  TOracleConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable)
+  TOracleConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbClientName)
   private
     FDatabase: TOracleDatabase;
+    FClientNamed: Boolean;
     FOwnsDatabase: Boolean;
     FInternalQueryDepth: Integer;  { ReadBlobChunk/GetBlobSize 내부 SELECT 동안 BLOB lazy 주입 차단(재진입 카운터) }
     { ReadBlobChunk 의 조회 동안: BLOB 칸에서 이 조각만 읽는다. FPartSize 가 음수면 끝까지. }
@@ -131,6 +133,9 @@ type
     function InTransaction: Boolean; override;
   public
     constructor Create(ADatabase: TOracleDatabase; AOwnsDatabase: Boolean = False);
+    { IDbClientName }
+    procedure SetClientName(const AValue: string);
+    procedure ResetForReuse; override;
     destructor Destroy; override;
     /// <summary>프로바이더가 데이터베이스를 해제하기 직전 — 커서를 닫고 데이터베이스 참조를 끊는다.</summary>
     procedure DetachDatabase;
@@ -240,6 +245,20 @@ procedure TOracleConnection.DoDatabaseClose;
 begin
   if FDatabase <> nil then
     FDatabase.Close;
+end;
+
+procedure TOracleConnection.SetClientName(const AValue: string);
+begin
+  if (AValue = '') and not FClientNamed then
+    Exit;
+  FDatabase.SetClientName(AValue);
+  FClientNamed := AValue <> '';
+end;
+
+procedure TOracleConnection.ResetForReuse;
+begin
+  inherited;
+  SetClientName('');
 end;
 
 procedure TOracleConnection.DoSetCommandTimeout(ATimeoutMs: Integer);

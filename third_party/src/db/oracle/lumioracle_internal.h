@@ -57,6 +57,7 @@ struct OracleDB {
     /* Connection info */
     std::wstring connectString;  /* host:port/service_name */
     std::wstring user;
+    std::wstring moduleName;    /* application_name of the address */
     std::wstring database;       /* service_name */
 
     /* Shared-state lock: serializes access to lastError/lastErrorCode/

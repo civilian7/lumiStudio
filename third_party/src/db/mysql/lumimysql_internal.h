@@ -24,6 +24,7 @@ struct MySQLDB {
     std::string  connDb;
     int          connTlsMode = 0;     /* LumiMysql_TLS_* (ResolveTlsMode) */
     std::string  connSslCa;            /* sslca=<PEM>: 서버 인증서를 이 CA 로 검증(verify-full) */
+    std::string  connName;      /* application_name of the address */
 
     std::wstring host;
     int          port;

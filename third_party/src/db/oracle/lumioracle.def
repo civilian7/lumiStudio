@@ -7,6 +7,7 @@ EXPORTS
     LumiOracle_GetErrorCode
     LumiOracle_Ping
     LumiOracle_SetCommandTimeout
+    LumiOracle_SetClientName
     LumiOracle_IsBroken
     LumiOracle_ServerVersion
 

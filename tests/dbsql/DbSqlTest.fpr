@@ -2689,6 +2689,20 @@ begin
   end;
 end;
 
+{ who a program is to a server: TDatabase.ClientName, application_name of the address }
+procedure CheckClientName;
+begin
+  Check(DefaultClientName.StartsWith('DbSqlTest'), 'client name: the program, ' + DefaultClientName);
+  Check(DefaultClientName.Contains('@') and not DefaultClientName.EndsWith('@'), 'client name: the computer, ' + DefaultClientName);
+  Check(UriWithClientName('mssql://u@h:1/db', 'a;b=c&d') = 'mssql://u@h:1/db?application_name=a%3Bb%3Dc%26d', 'client name: encoded');
+  Check(UriWithClientName('mysql://h/db?x=1', 'n') = 'mysql://h/db?x=1&application_name=n', 'client name: after other options');
+  Check(UriWithClientName('mysql://h', 'n') = 'mysql://h/?application_name=n', 'client name: an address without a database');
+  Check(UriWithClientName('mysql://h/db', 'a'#13#10'b').EndsWith('=a%20%20b'), 'client name: no line break');
+  Check(UriWithDefaultClientName('pg://h/db?Application_Name=n') = 'pg://h/db?Application_Name=n', 'client name: the one of the address stays');
+  Check(PgClientName('a'#$D64D) = 'a\xed\x99\x8d', 'client name: PostgreSQL, ' + PgClientName('a'#$D64D));
+  Check(Length(PgClientName(StringOfChar(#$D64D, 90))) = 60, 'client name: PostgreSQL, cut between two bytes');
+end;
+
 { An SQLite file with a password (TDatabase.Password): encrypted from its first byte, its journal mode left alone,
   and never taken for encrypted when it is not. }
 procedure CheckEncryptedFiles(const AFolder: string);
@@ -3474,6 +3488,7 @@ begin
     if TFile.Exists(LGenFile) then
       TFile.Delete(LGenFile);
     CheckMapperGen(LGenFile);
+    CheckClientName;
     CheckEncryptedFiles(TPath.GetDirectoryName(ParamStr(0)));
     CheckEncryptedCopies(TPath.GetDirectoryName(ParamStr(0)));
     var TextFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqltexts.db');
