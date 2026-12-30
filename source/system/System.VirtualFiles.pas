@@ -398,6 +398,7 @@ implementation
 uses
   System.Character,
   System.Generics.Defaults,
+  System.SafePaths,
   System.Lang;
 {$ENDREGION}
 
@@ -425,27 +426,6 @@ begin
 end;
 
 {$REGION 'TVirtualPath'}
-{ CON, NUL, COM1 ...: also with an extension, and with the superscript digits Windows takes for 1, 2 and 3 }
-function IsDeviceName(const AName: string): Boolean;
-begin
-  var LName := AName;
-  var LDot := Pos('.', LName);
-  if LDot > 0 then
-  begin
-    SetLength(LName, LDot - 1);
-  end;
-
-  LName := UpperCase(TrimRight(LName));
-  if (LName = 'CON') or (LName = 'PRN') or (LName = 'AUX') or (LName = 'NUL') or (LName = 'CONIN$') or
-    (LName = 'CONOUT$') then
-  begin
-    Exit(True);
-  end;
-
-  Result := (Length(LName) = 4) and ((Copy(LName, 1, 3) = 'COM') or (Copy(LName, 1, 3) = 'LPT')) and
-    (((LName[4] >= '0') and (LName[4] <= '9')) or (LName[4] = #$00B9) or (LName[4] = #$00B2) or (LName[4] = #$00B3));
-end;
-
 class function TVirtualPath.NameProblem(const AName: string): string;
 begin
   Result := '';
@@ -459,9 +439,15 @@ begin
     Exit(SRes(@SVfsNameLength));
   end;
 
-  for var I := 1 to Length(AName) do
+  { which names are good is said by System.SafePaths; from here on it is only about the reason }
+  if SafeFileName(AName) = AName then
   begin
-    case AName[I] of
+    Exit;
+  end;
+
+  for var LLetter in AName do
+  begin
+    case LLetter of
       #0..#31, '<', '>', ':', '"', '/', '\', '|', '?', '*':
         Exit(SRes(@SVfsNameCharacter));
     end;
@@ -473,10 +459,7 @@ begin
     Exit(SRes(@SVfsNameEnd));
   end;
 
-  if IsDeviceName(AName) then
-  begin
-    Exit(SRes(@SVfsNameReserved));
-  end;
+  Result := SRes(@SVfsNameReserved);
 end;
 
 class function TVirtualPath.TryNormalize(const APath: string; out AResult, AReason: string): Boolean;

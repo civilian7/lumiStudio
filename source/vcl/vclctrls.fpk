@@ -158,6 +158,8 @@ contains
   Vcl.ContentPanel,
   Vcl.Shell.ShellCtrls,
   Vcl.Shell.DragFiles,
+  Vcl.Shell.VirtualFiles,
+  Vcl.TaskbarProgress,
   Vcl.WicImageView;
 
 end.

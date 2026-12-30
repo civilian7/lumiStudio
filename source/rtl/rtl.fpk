@@ -84,6 +84,7 @@ contains
   System.Value,
   System.Yaml,
   System.Zip,
+  System.SafePaths,
   System.VirtualFiles,
   System.VirtualFiles.Folder,
   System.VirtualFiles.Zip,

@@ -2024,7 +2024,7 @@ begin
     var Newest: Int64 := 0;
     TreeMark(PlatformDir + 'source\rtl', True, Count, Newest);
     TreeMark(PlatformDir + 'source\testing', True, Count, Newest);
-    for var Package in ['rtl', 'rtlwinx', 'dbrtl'] do
+    for var Package in ['rtl', 'rtlwinx', 'dbrtl', 'compress'] do
       for var UnitName in PackageUnits(PlatformDir + 'source\rtl\' + Package + '.fpk') do
         for var Folder in ['net', 'system'] do
           if FileExists(PlatformDir + 'source\' + Folder + '\' + UnitName + '.pas') then
@@ -2032,8 +2032,7 @@ begin
             Inc(Count);
             Newest := Max(Newest, FileTime(PlatformDir + 'source\' + Folder + '\' + UnitName + '.pas'));
           end;
-    for var Single in ['System.Compress.pas', 'System.VirtualFiles.Archive.pas', 'System.RipGrep.pas'] do
-      Newest := Max(Newest, FileTime(PlatformDir + 'source\system\' + Single));
+    Newest := Max(Newest, FileTime(PlatformDir + 'source\system\System.RipGrep.pas'));
     Lines.Add(Format('rtl %d %d', [Count, Newest]));
     { what is not Pascal: forms, resources, include files, language files - the compiler does not see all of them }
     Count := 0;
@@ -2252,18 +2251,12 @@ begin
   if Result then
     Result := BuildPackage(PlatformDir + 'source\report\report.fpk', PackageBase('report'), ['@' + NetDir + '\net.cfg'],
       [LibDir, PlatformDir + 'source\report']);
-  { compression and archives (System.Compress over lumicompress.dll): its units, then its package }
+  { compression and archives (System.Compress and what is under it, over lumicompress.dll) }
   if not LibIncremental then
   begin
   if Result then
-    Result := Compile(PlatformDir + 'source\system\System.Compress.pas', [], LibDir, LibDir,
-      [LibDir, PlatformDir + 'source\system', RtlDir], False);
-  if Result then
-    Result := Compile(PlatformDir + 'source\system\System.VirtualFiles.Archive.pas', [], LibDir, LibDir,
-      [LibDir, PlatformDir + 'source\system', RtlDir], False);
-  if Result then
-    Result := Compile(RtlDir + '\compress.fpk', ['-WB' + PackageBase('compress'), '-Xg'], LibDir, LibDir,
-      [LibDir, PlatformDir + 'source\system', RtlDir], False);
+    Result := BuildPackage(RtlDir + '\compress.fpk', PackageBase('compress'), [],
+      [LibDir, PlatformDir + 'source\system', RtlDir]);
   { searching many files (System.RipGrep over lumiripgrep.dll): its unit, then its package }
   if Result then
     Result := Compile(PlatformDir + 'source\system\System.RipGrep.pas', [], LibDir, LibDir,

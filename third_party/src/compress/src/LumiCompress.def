@@ -8,6 +8,30 @@ EXPORTS
     LumiCompressHasAlgo
     LumiCompressVersion
 
+    ; ---- Codecs in steps (LumiStream.cpp) ----
+    LumiInflateInit
+    LumiInflate
+    LumiInflateReset
+    LumiInflateEnd
+    LumiDeflateInit
+    LumiDeflateReset
+    LumiDeflateDictionary
+    LumiDeflateBound
+    LumiDeflate
+    LumiDeflateEnd
+    LumiCrc32
+    LumiZstdOpen
+    LumiZstdClose
+    LumiZstdBound
+    LumiZstdCompress
+    LumiZstdDecompress
+    LumiZstdStep
+    LumiLzma2Open
+    LumiLzma2Close
+    LumiLzma2Memory
+    LumiLzma2Start
+    LumiLzma2Step
+
     ; ---- Archive API (libarchive: tar/zip/7z/cpio/ar 등) ----
     LumiArc_Version
     LumiArc_CreateFile
