@@ -4121,8 +4121,9 @@ begin
 
   var LIndex := ItemAtPoint(AX, AY);
 
-  { 체크 상자가 선택보다 우선한다 — 상자를 눌렀으면 <b>체크만</b> 바뀌고 선택은 그대로다.
-    여러 개를 고르는 도중 선택이 따라다니면 방해가 된다. }
+  { 체크 상자가 선택보다 우선한다. 여러 개를 고르는 목록은 상자를 누르면 <b>체크만</b> 바뀌고 선택은 그대로다 — 고르는
+    도중 선택이 따라다니면 방해가 된다. 하나를 고르는 목록은 델파이처럼 그 줄도 고른다: 처리기가 ItemIndex 로 줄을
+    찾고, 이어서 누른 Space 가 다른 줄을 바꾸지 않는다. }
   var LOnCheck: Boolean;
   if FCheckStyle = lcsSwitch then
   begin
@@ -4137,13 +4138,31 @@ begin
      ItemAt(LIndex).Enabled and not ItemAt(LIndex).IsGroupHeader and
      not ItemAt(LIndex).IsSeparator then
   begin
+    var LPicks := not FMultiSelect and (LIndex <> CurrentRow);
+    if LPicks then
+    begin
+      CurrentRow := LIndex;
+    end;
+
     SetItemChecked(LIndex, not ItemAt(LIndex).Checked);
     Invalidate;
 
     ClickCheck;
+    if FreedInEvent then
+    begin
+      Exit;
+    end;
+
     if Assigned(FOnCheckClick) then
     begin
       FOnCheckClick(Self, LIndex);
+    end;
+
+    { 처리기가 줄을 지웠거나 다른 줄로 옮겼으면 알릴 것이 없다 }
+    if LPicks and not FreedInEvent and (CurrentRow = LIndex) and (LIndex < ItemCount) then
+    begin
+      ItemAt(LIndex).DoSelect;
+      DoSelect(LIndex);
     end;
 
     Exit;

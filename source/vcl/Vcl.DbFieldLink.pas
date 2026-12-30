@@ -33,6 +33,7 @@ type
     FOnDataChange: TNotifyEvent;
     FControl: TComponent;
     FWriter: TObject;   // 컨트롤의 ValueWriter 를 받는 것(TValueWriter)
+    FLimitSet: Integer; // TextLimit 이 정한 길이(0 이면 정한 적이 없다)
     function  GetBinding: IFieldBinding;
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -58,6 +59,12 @@ type
     ///   레코드를 저장(<c>Post</c>)하지는 않는다. 필드가 받지 않으면 예외가 그대로 나간다.
     /// </summary>
     procedure FinishEdit;
+    /// <summary>입력 칸의 <c>MaxLength</c> 로 쓸 길이 — 글자 필드면 그 필드의 크기다.</summary>
+    /// <param name="ANow">칸의 지금 <c>MaxLength</c>. 0 이 아니면 폼이나 코드가 정한 것이므로 그대로 돌려준다.</param>
+    /// <remarks>필드보다 긴 글은 저장할 때 소리 없이 잘린다. 그래서 칠 때 멈춘다.</remarks>
+    function  TextLimit(ANow: Integer): Integer;
+    /// <summary>필드가 받을 수 있는 글자인가. 숫자 필드에 친 글자는 False.</summary>
+    function  TakesChar(AChar: Char): Boolean;
 
     /// <summary>바인딩할 필드명.</summary>
     property DataField: string read GetDataField write SetDataField;
@@ -180,6 +187,7 @@ begin
   ADest.FOnDataChange := nil;
   ADest.FControl := nil;
   ADest.FWriter := nil;
+  ADest.FLimitSet := 0;
 end;
 
 class operator TDBFieldLink.Finalize(var ADest: TDBFieldLink);
@@ -269,6 +277,29 @@ begin
   if FDataLink <> nil then
   begin
     FDataLink.ReadOnly := AValue;
+  end;
+end;
+
+function TDBFieldLink.TextLimit(ANow: Integer): Integer;
+begin
+  Result := ANow;
+  if (ANow <> FLimitSet) or (FExternal <> nil) or not Assigned(FControl) or (csDesigning in FControl.ComponentState) then
+  begin
+    Exit;
+  end;
+
+  var LField := Field;
+  Result := if Assigned(LField) and (LField.DataType in [ftString, ftWideString, ftFixedChar, ftFixedWideChar]) then
+    LField.Size else 0;
+  FLimitSet := Result;
+end;
+
+function TDBFieldLink.TakesChar(AChar: Char): Boolean;
+begin
+  Result := True;
+  if (AChar >= #32) and (FExternal = nil) and (Field is TNumericField) then
+  begin
+    Result := (AChar < #128) and Field.IsValidChar(AnsiChar(AChar));
   end;
 end;
 

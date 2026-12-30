@@ -431,6 +431,7 @@ type
     FValueRestorer: TValueRestoreEvent;
     FRefusalAsker: TRefusalEvent;
     FTypedTextKeeper: TTypedTextEvent;
+    FLeftKeyTaker: TKeyEvent;
     FOnMouseDown, FOnMouseUp: TPointEvent;
     FOnMouseMove: TPointMoveEvent;
     FOnMouseWheel: TWheelEvent;
@@ -796,6 +797,8 @@ type
     { DropTyped, of this control and all inside it }
     procedure DropAllTyped;
     property TypedTextKeeper: TTypedTextEvent read FTypedTextKeeper write FTypedTextKeeper;
+    { A key this control had and did not use goes to it (an up-down takes the arrows of the field beside it). 0: taken }
+    property LeftKeyTaker: TKeyEvent read FLeftKeyTaker write FLeftKeyTaker;
     { A step of a drag at X, Y (this control's units). AOther: what is dragged, to the control under the pointer
       (dsStart may put another object there); where it was dropped, to the one it began on (nil: nowhere). True
       from dsEnter and dsMove: it can be dropped here. }
@@ -806,6 +809,8 @@ type
     { CanFocus, whether its window is on the screen or not yet (again): a focus given before the window is shown is the
       control it opens on }
     function CanFocusOnceShown: Boolean;
+    { it and all around it are enabled }
+    function KeysReach: Boolean;
     { a mouse press gives it the keyboard focus (when it can take it); a menu bar and a tool bar keep the focus where
       it was, as Windows' do - their keys (F10, Alt, Tab) still reach them (user 2026-12-09: Edit > XML Documentation
       Comment from the menu, the editor did not get what was typed next) }
@@ -2233,6 +2238,17 @@ begin
   begin
     Result := C.FVisible and C.FEnabled;
     C := C.FParent;
+  end;
+end;
+
+function TControl.KeysReach: Boolean;
+begin
+  Result := True;
+  var Around := Self;
+  while Result and Assigned(Around) do
+  begin
+    Result := Around.FEnabled;
+    Around := Around.FParent;
   end;
 end;
 
@@ -4949,13 +4965,16 @@ function TWinControl.KeyReceiver: TControl;
 begin
   Result := FFocused;
   var Scope := TabScope;
+  { disabled with the focus in it, it takes no more keys: they go to the form, until it is enabled again }
+  if Assigned(Result) and not Result.KeysReach then
+    Result := nil;
   if Assigned(Result) and (Result <> Self) and ((Scope = Self) or Scope.HoldsControl(Result)) then
     Exit;
   if Scope <> Self then
     Exit(FormIn(Scope));
   Result := KeyForm;
   if Assigned(Result) and not Result.IsKeyForm then
-    Result := FFocused;
+    Result := if Assigned(FFocused) and FFocused.KeysReach then FFocused else nil;
 end;
 
 function TWinControl.KeyForm: TControl;
@@ -5002,7 +5021,7 @@ begin
   var Pressed := AKey;
   var Receiver := KeyReceiver;
   var FocusBefore := FFocused;
-  var Wants := if Assigned(FFocused) then FFocused.WantKeys else [];
+  var Wants := if Assigned(FFocused) and FFocused.KeysReach then FFocused.WantKeys else [];
   var WantedEscape := (AKey = VK_ESCAPE) and (wkEscape in Wants);
 
   if (AKey = VK_TAB) and not (wkTab in Wants) then
@@ -5059,6 +5078,8 @@ begin
       if (AKey <> 0) and (FFocused = FocusBefore) then
         Receiver.KeyDown(AKey, ShiftState);
     end;
+    if (AKey <> 0) and (FFocused = FocusBefore) and Assigned(Receiver.FLeftKeyTaker) then
+      Receiver.FLeftKeyTaker(Receiver, AKey, ShiftState);
     if (AKey <> 0) and (FFocused = FocusBefore) then
     begin
       var GivenBack := (AKey = VK_RETURN) or (AKey = VK_ESCAPE);
@@ -5122,7 +5143,12 @@ begin
     Exit;
   var Form := Receiver;
   while Assigned(Form) and not Form.IsKeyForm do
+  begin
+    { a data control changed: its field's value comes back first (Delphi's) }
+    if Assigned(Form.FValueRestorer) and Form.TakeBackEdit then
+      Exit;
     Form := Form.FParent;
+  end;
   if Assigned(Form) then
     Form.UnusedEscape;
 end;
@@ -6999,6 +7025,9 @@ begin
         else Windows' composition window at the window's corner. Not WM_IME_CHAR: a control that composes
         takes the result itself (no WM_IME_CHAR follows); one sent alone (an on-screen keyboard) becomes
         WM_CHAR by the window's default }
+      if Assigned(FFocused) and not FFocused.KeysReach then
+        Result := 0
+      else
       AHandled := Assigned(FFocused) and (FFocused <> Self) and FFocused.ImeMessage(AMsg, AWParam, ALParam, Result);
     WM_TIMER:
       if AWParam = DeferredPaintTimer then

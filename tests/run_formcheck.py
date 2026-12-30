@@ -173,6 +173,17 @@ for name, first in (('style', '  Application.CreateForm(TMainForm, MainForm);\n'
     check([step.split(' ')[0] for step in steps if step != 'constructor'] == ['initialization', 'program'],
           name + ': nothing after the first form or message', steps)
 
+# a server beside a tool's unit that writes a form program out: the name in a string or a comment registers nothing
+for name, body, forms in (('template', "// RegisterAppStyle\n{ RegisterFormStyle }\nconst\n  T = 'RegisterAppStyle(it''s)';\n  M = '''\n    it's RegisterFormText\n    ''';\n", False),
+                          ('call', "procedure Go;\nbegin\n  RegisterAppStyle('');\nend;\n", True)):
+    folder = WORK / name
+    write(folder / 'Server.fpr', "program Server;\n\n{$APPTYPE CONSOLE}\n\nuses\n  System.SysUtils;\n\nbegin\n  Writeln('up');\nend.\n")
+    write(folder / 'Server.lumiproj', '{ "main": "Server.fpr" }')
+    write(folder / 'Tool.pas', 'unit Tool;\n\ninterface\n\nimplementation\n\n' + body + '\nend.\n')
+    run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'build', str(folder)], capture_output=True, timeout=300, creationflags=FLAGS)
+    made = list((folder / 'out').rglob('LumiForms_*.pas'))
+    check(run.returncode == 0 and bool(made) == forms, name + ': the forms\' unit', (run.returncode, made, run.stdout[-300:]))
+
 shutil.rmtree(WORK, ignore_errors=True)
 print('FORM CHECK ' + ('FAILED: ' + ', '.join(failures) if failures else 'OK'))
 sys.exit(1 if failures else 0)

@@ -181,14 +181,19 @@ begin
   var What := DragWhat;
   var Ran := DragRuns;
   var Dropped := ADrop and Ran and DragAccepted and Assigned(Target);
-  { a drop that is none: the target hears that it is over }
-  if Assigned(Target) and not Dropped then
+  { the target hears that it is over, before a drop too (Delphi's): what it showed for the drag is put away there }
+  if Assigned(Target) then
   begin
-    DragTarget := nil;
     TellTarget(Target, dsLeave);
     if DragControl <> Source then
       Exit;
-    Target := nil;
+    { the handler may have freed it }
+    Target := DragTarget;
+    DragTarget := nil;
+    if not Assigned(Target) then
+      Dropped := False;
+    if not Dropped then
+      Target := nil;
   end;
   { nothing is dragged while the handlers run: they may show a dialog, or begin another drag }
   ForgetDrag;

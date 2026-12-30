@@ -839,7 +839,7 @@ begin
   var Amount := Bound(TDBEdit, 0, 'Amount') as TDBEdit;
   Bound(TDBEdit, 1, 'Name');
   Start(Amount);
-  Say('no');
+  Say('-');
   Press(VK_RETURN);
   Chk.IsTrue(Amount.Focused, 'with what is wrong');
   Chk.AreEqual('1', Value('Amount'));
