@@ -27,6 +27,7 @@ uses
   System.Classes,
   System.SysUtils,
   System.Rtti,
+  System.Json,
   Vcl.WinControls,
   Vcl.ControlEvents,
   Vcl.Forms;
@@ -62,13 +63,47 @@ type
     /// <summary>타입을 적어 넣는다: <c>SetProperty&lt;TAlign&gt;('Align', alTop)</c>.</summary>
     function SetProperty<V>(const AName: string; const AValue: V): TComponent; overload;
     /// <summary>이름과 값을 번갈아 적어 한꺼번에 넣는다: <c>SetProperties(['Caption', '확인', 'Width', 96])</c>.</summary>
-    function SetProperties(const APairs: array of const): TComponent;
+    function SetProperties(const APairs: array of const): TComponent; overload;
+    /// <summary>JSON 객체로 한꺼번에 넣는다. 하나라도 틀리면 아무것도 바꾸지 않는다.</summary>
+    /// <param name="AJson">
+    ///   이름과 값의 JSON 객체. 안쪽 객체는 객체로 적거나 이름을 점으로 잇는다. 집합과 목록은 배열, 컬렉션(<c>Columns</c>)은
+    ///   객체의 배열 — 있던 항목을 지우고 새로 채운다.
+    /// </param>
+    /// <returns>자기 자신 — 이어서 부른다.</returns>
+    /// <exception cref="EPropertyError">이름이 없거나, 값이 맞지 않거나, 읽기 전용일 때.</exception>
+    /// <exception cref="EArgumentException">JSON 객체가 아닐 때.</exception>
+    /// <remarks>주의: 컬렉션 항목의 안쪽은 넣으면서 확인한다. 거기서 틀리면 앞의 것은 이미 바뀌어 있다. 이벤트는 넣을 수 없다.</remarks>
+    /// <example>
+    ///   <code>
+    ///   Edit1.SetProperties('{"Text": "서울", "Align": "alTop", "Font": {"Size": 12, "Style": ["fsBold"]}}');
+    ///   </code>
+    /// </example>
+    function SetProperties(const AJson: string): TComponent; overload;
+    /// <summary>읽어 둔 JSON 객체로 한꺼번에 넣는다. 객체는 부른 쪽이 해제한다.</summary>
+    function SetProperties(AJson: TJsonObject): TComponent; overload;
     /// <summary>프로퍼티의 값.</summary>
     /// <exception cref="EPropertyError">그런 이름이 없을 때.</exception>
     function GetProperty(const AName: string): TValue; overload;
     /// <summary>타입을 적어 읽는다: <c>GetProperty&lt;Integer&gt;('Width')</c>.</summary>
     /// <exception cref="EPropertyError">그런 이름이 없거나 타입이 맞지 않을 때.</exception>
     function GetProperty<V>(const AName: string): V; overload;
+    /// <summary>published 프로퍼티를 모두 JSON 으로 읽는다. 결과를 <c>SetProperties</c> 에 주면 같은 상태가 된다.</summary>
+    /// <returns>
+    ///   이름과 값의 JSON 객체. 글꼴 같은 안쪽 객체는 객체로, 집합과 목록은 배열로, 컬렉션은 객체의 배열로. <c>Name</c>, 이벤트,
+    ///   다른 컴포넌트를 가리키는 것, 읽기 전용, 레코드는 빠진다. 부모나 스타일에서 물려받은 값(<c>ParentShowHint</c> 가 켜진
+    ///   컨트롤의 <c>ShowHint</c>)도 폼 파일처럼 빠진다 — 이름을 적으면 읽힌다.
+    /// </returns>
+    /// <example>
+    ///   <code>
+    ///   Button2.SetProperties(Button1.GetProperties);
+    ///   </code>
+    /// </example>
+    function GetProperties: string; overload;
+    /// <summary>적은 것만 읽는다: <c>GetProperties(['Text', 'Font.Size'])</c>. 읽기 전용도 된다.</summary>
+    /// <exception cref="EPropertyError">그런 이름이 없거나 JSON 으로 적을 수 없는 값(이벤트, 컴포넌트)일 때.</exception>
+    function GetProperties(const ANames: array of string): string; overload;
+    /// <summary>published 프로퍼티를 모두 <c>AInto</c> 에 더한다. 객체는 부른 쪽의 것이다.</summary>
+    function GetProperties(AInto: TJsonObject): TComponent; overload;
     /// <summary>그런 이름의 프로퍼티가 있는지.</summary>
     function HasProperty(const AName: string): Boolean;
     /// <summary>이름으로 이벤트에 람다를 건다. 지역 변수를 붙잡아도 되고, 람다는 이 컴포넌트와 함께 풀린다.</summary>
@@ -161,7 +196,9 @@ type
     /// <summary>타입을 적어 넣는다 — 열거형·집합·레코드 값: <c>Prop&lt;TAlign&gt;('Align', alTop)</c>.</summary>
     function Prop<V>(const AName: string; const AValue: V): TFluent<T>; overload;
     /// <summary>이름과 값을 번갈아 적어 한꺼번에: <c>Props(['Caption', '확인', 'Width', 96])</c>.</summary>
-    function Props(const APairs: array of const): TFluent<T>;
+    function Props(const APairs: array of const): TFluent<T>; overload;
+    /// <summary>JSON 객체로 한꺼번에: <c>Props('{"Width": 96}')</c>. <see cref="TComponentAccess.SetProperties"/> 참조.</summary>
+    function Props(const AJson: string): TFluent<T>; overload;
     /// <summary>이름으로 이벤트에 람다를 건다. <see cref="TComponentAccess.SetEvent"/> 참조.</summary>
     function &On(const AName: string; const AProc: TNotifyProc): TFluent<T>; overload;
     function &On(const AName: string; const AProc: TKeyEventProc): TFluent<T>; overload;
@@ -207,7 +244,9 @@ type
     /// <summary>타입을 적어 넣는다 — 열거형·집합·레코드 값: <c>Prop&lt;TAlign&gt;('Align', alTop)</c>.</summary>
     function Prop<V>(const AName: string; const AValue: V): TFluentPart<T>; overload;
     /// <summary>이름과 값을 번갈아 적어 한꺼번에: <c>Props(['Caption', '확인', 'Width', 96])</c>.</summary>
-    function Props(const APairs: array of const): TFluentPart<T>;
+    function Props(const APairs: array of const): TFluentPart<T>; overload;
+    /// <summary>JSON 객체로 한꺼번에: <c>Props('{"Width": 96}')</c>. <see cref="TComponentAccess.SetProperties"/> 참조.</summary>
+    function Props(const AJson: string): TFluentPart<T>; overload;
     /// <summary>이름으로 이벤트에 람다를 건다. <see cref="TComponentAccess.SetEvent"/> 참조.</summary>
     function &On(const AName: string; const AProc: TNotifyProc): TFluentPart<T>; overload;
     function &On(const AName: string; const AProc: TKeyEventProc): TFluentPart<T>; overload;
@@ -403,6 +442,13 @@ begin
         end;
       tkInt64, tkQWord, tkFloat:
         Exit(False);
+      tkChar, tkWChar:
+        begin
+          Result := Length(LText) = 1;
+          if Result then
+            AFit := TValue.FromOrdinal(AType, Ord(LText[1]));
+          Exit;
+        end;
     end;
   end;
   { a number that is no whole one, or too large, does not become an Integer }
@@ -419,7 +465,8 @@ begin
   Result := (AType^.Kind <> tkInteger) and (AType^.Kind <> tkEnumeration) and AValue.TryCast(AType, AFit);
 end;
 
-procedure PutProperty(AObject: TObject; const AName: string; const AValue: TValue);
+{ ACheckOnly: refuses what does not fit and changes nothing }
+procedure PutProperty(AObject: TObject; const AName: string; const AValue: TValue; ACheckOnly: Boolean = False);
 begin
   var LHolder: TObject;
   var LProp := FindProperty(AObject, AName, True, LHolder);
@@ -428,6 +475,8 @@ begin
     var LList := LProp.GetValue(LHolder).AsObject;
     if LList is TStrings then
     begin
+      if ACheckOnly then
+        Exit;
       TStrings(LList).Text := AValue.AsString;
       Exit;
     end;
@@ -436,6 +485,8 @@ begin
     begin
       var LTexts := autofree TStringList.Create;
       LTexts.Text := AValue.AsString;
+      if ACheckOnly then
+        Exit;
       try
         TCollection(LList).Assign(LTexts);
         Exit;
@@ -451,7 +502,95 @@ begin
   if not Fitting(AValue, LProp.PropertyType.Handle, LFit) then
     Refuse(SLangDef('fluent.wrongvalue', '값이 프로퍼티의 타입에 맞지 않습니다: %s'), LHolder.ClassName + '.' + LProp.Name + ' (' +
       LProp.PropertyType.Name + ') = ' + AValue.ToString);
-  LProp.SetValue(LHolder, LFit);
+  if not ACheckOnly then
+    LProp.SetValue(LHolder, LFit);
+end;
+
+procedure PutJson(AObject: TObject; AJson: TJsonObject; ACheckOnly: Boolean); forward;
+
+procedure NoJson;
+begin
+  raise EArgumentException.Create(SLangDef('fluent.nojson', 'JSON 객체여야 합니다'));
+end;
+
+{ a set (["akLeft", "akTop"]), a list of texts, the items of a collection }
+procedure PutArray(AObject: TObject; const AName: string; AJson: TJsonArray; ACheckOnly: Boolean);
+begin
+  var LHolder: TObject;
+  var LProp := FindProperty(AObject, AName, True, LHolder);
+  var LAreTexts := True;
+  var LAreObjects := AJson.Count > 0;
+  for var I := 0 to AJson.Count - 1 do
+  begin
+    LAreTexts := LAreTexts and (AJson.Types[I] = jdtString);
+    LAreObjects := LAreObjects and (AJson.Types[I] = jdtObject);
+  end;
+  var LList: TObject := nil;
+  if LProp.IsReadable and (LProp.PropertyType.TypeKind = tkClass) then
+    LList := LProp.GetValue(LHolder).AsObject;
+
+  if (LList is TCollection) and (LAreObjects or (AJson.Count = 0)) then
+  begin
+    if ACheckOnly then
+      Exit;
+    var LItems := TCollection(LList);
+    LItems.BeginUpdate;
+    try
+      LItems.Clear;
+      for var I := 0 to AJson.Count - 1 do
+        PutJson(LItems.Add, AJson.O[I], False);
+    finally
+      LItems.EndUpdate;
+    end;
+    Exit;
+  end;
+
+  if LAreTexts and ((LProp.PropertyType.TypeKind = tkSet) or (LList is TStrings) or (LList is TCollection)) then
+  begin
+    var LText := '';
+    for var I := 0 to AJson.Count - 1 do
+      if LProp.PropertyType.TypeKind = tkSet then
+        LText := LText + (if I = 0 then '' else ',') + AJson.S[I]
+      else
+        LText := LText + AJson.S[I] + sLineBreak;
+    if LProp.PropertyType.TypeKind = tkSet then
+      LText := '[' + LText + ']';
+    PutProperty(AObject, AName, LText, ACheckOnly);
+    Exit;
+  end;
+  Refuse(SLangDef('fluent.wrongvalue', '값이 프로퍼티의 타입에 맞지 않습니다: %s'), LHolder.ClassName + '.' + LProp.Name + ' (' +
+    LProp.PropertyType.Name + ') = ' + AJson.ToJSON(True));
+end;
+
+procedure PutJson(AObject: TObject; AJson: TJsonObject; ACheckOnly: Boolean);
+begin
+  for var I := 0 to AJson.Count - 1 do
+  begin
+    var LName := AJson.Names[I];
+    var LItem := AJson.Items[I];
+    case LItem^.Typ of
+      jdtObject:
+        begin
+          var LHolder: TObject;
+          var LProp := FindProperty(AObject, LName, True, LHolder);
+          var LInner: TObject := nil;
+          if LProp.IsReadable and (LProp.PropertyType.TypeKind = tkClass) then
+            LInner := LProp.GetValue(LHolder).AsObject;
+          if LInner = nil then
+            Refuse(SLangDef('fluent.noobject', '안에 객체가 없는 프로퍼티입니다: %s'), LHolder.ClassName + '.' + LProp.Name);
+          PutJson(LInner, LItem^.ObjectValue, ACheckOnly);
+        end;
+      jdtArray: PutArray(AObject, LName, LItem^.ArrayValue, ACheckOnly);
+      jdtString: PutProperty(AObject, LName, LItem^.Value, ACheckOnly);
+      jdtInt: PutProperty(AObject, LName, LItem^.IntValue, ACheckOnly);
+      jdtLong: PutProperty(AObject, LName, LItem^.LongValue, ACheckOnly);
+      jdtULong: PutProperty(AObject, LName, LItem^.ULongValue, ACheckOnly);
+      jdtFloat: PutProperty(AObject, LName, LItem^.FloatValue, ACheckOnly);
+      jdtBool: PutProperty(AObject, LName, LItem^.BoolValue, ACheckOnly);
+    else
+      Refuse(SLangDef('fluent.wrongvalue', '값이 프로퍼티의 타입에 맞지 않습니다: %s'), AObject.ClassName + '.' + LName + ' = null');
+    end;
+  end;
 end;
 
 function TakeProperty(AObject: TObject; const AName: string): TValue;
@@ -472,6 +611,95 @@ begin
   begin
     PutProperty(AObject, TValue.FromVarRec(APairs[I]).AsString, TValue.FromVarRec(APairs[I + 1]));
     Inc(I, 2);
+  end;
+end;
+
+{ ---- to JSON: what PutJson takes back ---- }
+
+procedure TakeJson(AObject: TObject; AInto: TJsonObject; const ASkip: string); forward;
+
+{ False: JSON has no way to write it, or PutJson none to take it back }
+function TakeInto(AHolder: TObject; AProp: TRttiProperty; const AKey: string; AInto: TJsonObject): Boolean;
+begin
+  Result := True;
+  var LType := AProp.PropertyType.Handle;
+  var LValue := AProp.GetValue(AHolder);
+  case LType^.Kind of
+    tkUString, tkLString, tkAString, tkSString, tkWString, tkChar, tkWChar:
+      AInto.S[AKey] := LValue.ToString;
+    tkBool:
+      AInto.B[AKey] := LValue.AsOrdinal <> 0;
+    tkEnumeration:
+      if LType = TypeInfo(Boolean) then
+        AInto.B[AKey] := LValue.AsBoolean
+      else
+        AInto.S[AKey] := GetEnumName(LType, LValue.AsOrdinal);
+    tkInteger:
+      begin
+        var LText: string;
+        var LNumber := LValue.AsOrdinal;
+        var LFind := FindIntToIdent(LType);
+        if (LType = TypeInfo(TColor)) and ColorToIdent(LNumber, LText) then
+          AInto.S[AKey] := LText
+        else if (LType <> TypeInfo(TColor)) and Assigned(LFind) and LFind(LNumber, LText) then
+          AInto.S[AKey] := LText
+        else
+          AInto.L[AKey] := LNumber;
+      end;
+    tkInt64:
+      AInto.L[AKey] := LValue.AsInt64;
+    tkQWord:
+      AInto.U[AKey] := LValue.AsUInt64;
+    tkFloat:
+      AInto.F[AKey] := LValue.AsExtended;
+    tkSet:
+      begin
+        var LList := AInto.A[AKey];
+        var LText := SetToString(LType, LValue.GetReferenceToRawData, False);
+        if LText <> '' then
+          for var LOne in LText.Split([',']) do
+            LList.Add(LOne);
+      end;
+    tkClass:
+      begin
+        var LInner := LValue.AsObject;
+        if LInner is TStrings then
+        begin
+          var LList := AInto.A[AKey];
+          for var I := 0 to TStrings(LInner).Count - 1 do
+            LList.Add(TStrings(LInner)[I]);
+        end
+        else if LInner is TCollection then
+        begin
+          var LList := AInto.A[AKey];
+          for var I := 0 to TCollection(LInner).Count - 1 do
+            TakeJson(TCollection(LInner).Items[I], LList.AddObject, '');
+        end
+        else if (LInner is TPersistent) and not (LInner is TComponent) then
+          TakeJson(LInner, AInto.O[AKey], '')
+        else
+          Result := False;
+      end;
+  else
+    Result := False;
+  end;
+end;
+
+procedure TakeJson(AObject: TObject; AInto: TJsonObject; const ASkip: string);
+begin
+  var LContext := TRttiContext.Create;
+  for var LProp in LContext.GetType(AObject.ClassType).GetProperties do
+  begin
+    if (LProp.Visibility <> mvPublished) or not LProp.IsReadable or AInto.Contains(LProp.Name) or SameText(LProp.Name, ASkip) then
+      Continue;
+    { ShowHint while ParentShowHint is on, a colour from the style: what a form file leaves out too. Setting it would
+      make it the control's own }
+    var LInfo := GetPropInfo(AObject, LProp.Name);
+    if (LInfo <> nil) and not IsStoredProp(AObject, LInfo) then
+      Continue;
+    { a read-only one is of use only for what is inside it }
+    if LProp.IsWritable or (LProp.PropertyType.TypeKind = tkClass) then
+      TakeInto(AObject, LProp, LProp.Name, AInto);
   end;
 end;
 
@@ -564,6 +792,33 @@ begin
   Result := Self;
 end;
 
+function TComponentAccess.SetProperties(AJson: TJsonObject): TComponent;
+begin
+  if AJson = nil then
+    NoJson;
+  PutJson(Self, AJson, True);
+  PutJson(Self, AJson, False);
+  Result := Self;
+end;
+
+function TComponentAccess.SetProperties(const AJson: string): TComponent;
+begin
+  var LParsed: TJsonBaseObject := nil;
+  try
+    try
+      LParsed := TJsonBaseObject.Parse(AJson);
+    except
+      on EJsonParserException do
+        NoJson;
+    end;
+    if not (LParsed is TJsonObject) then
+      NoJson;
+    Result := SetProperties(TJsonObject(LParsed));
+  finally
+    LParsed.Free;
+  end;
+end;
+
 function TComponentAccess.GetProperty(const AName: string): TValue;
 begin
   Result := TakeProperty(Self, AName);
@@ -573,6 +828,34 @@ function TComponentAccess.GetProperty<V>(const AName: string): V;
 begin
   if not GetProperty(AName).TryAsType<V>(Result) then
     TFluentCore.WrongType(Self, AName);
+end;
+
+function TComponentAccess.GetProperties(AInto: TJsonObject): TComponent;
+begin
+  TakeJson(Self, AInto, 'Name');
+  Result := Self;
+end;
+
+function TComponentAccess.GetProperties: string;
+begin
+  var LJson := autofree TJsonObject.Create;
+  GetProperties(LJson);
+  Result := LJson.ToJSON(True);
+end;
+
+function TComponentAccess.GetProperties(const ANames: array of string): string;
+begin
+  var LJson := autofree TJsonObject.Create;
+  for var I := 0 to High(ANames) do
+  begin
+    var LHolder: TObject;
+    var LProp := FindProperty(Self, ANames[I], True, LHolder);
+    if not LProp.IsReadable then
+      Refuse(SLangDef('fluent.writeonly', '읽을 수 없는 프로퍼티입니다: %s'), LHolder.ClassName + '.' + LProp.Name);
+    if not TakeInto(LHolder, LProp, ANames[I], LJson) then
+      Refuse(SLangDef('fluent.notjson', 'JSON 으로 적을 수 없는 프로퍼티입니다: %s'), LHolder.ClassName + '.' + LProp.Name);
+  end;
+  Result := LJson.ToJSON(True);
 end;
 
 function TComponentAccess.HasProperty(const AName: string): Boolean;
@@ -891,6 +1174,12 @@ begin
   Result := Self;
 end;
 
+function TFluent<T>.Props(const AJson: string): TFluent<T>;
+begin
+  FControl.SetProperties(AJson);
+  Result := Self;
+end;
+
 function TFluent<T>.Keep(out AVariable: T): TFluent<T>;
 begin
   AVariable := FControl;
@@ -1052,6 +1341,12 @@ end;
 function TFluentPart<T>.Props(const APairs: array of const): TFluentPart<T>;
 begin
   FPart.SetProperties(APairs);
+  Result := Self;
+end;
+
+function TFluentPart<T>.Props(const AJson: string): TFluentPart<T>;
+begin
+  FPart.SetProperties(AJson);
   Result := Self;
 end;
 

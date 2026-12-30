@@ -1,6 +1,6 @@
 # Known issues
 
-Problems in lumiStudio 0.5.0 that are not fixed yet, and how to avoid them. Those that can lose a value or store a wrong one come first.
+Problems in lumiStudio 0.6.0 that are not fixed yet, and how to avoid them. Those that can lose a value or store a wrong one come first.
 
 What was deliberately made different from Delphi is not listed. If you run into a problem that is not here, please report it on [GitHub](https://github.com/civilian7/lumiStudio/issues).
 

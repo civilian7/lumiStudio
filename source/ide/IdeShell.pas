@@ -156,7 +156,7 @@ type
 const
   { the IDE's version (SemVer, from 0.1.0 - the user's decision 2026-12-02): About shows it, Check for Updates
     compares it with the latest GitHub release's tag (vX.Y.Z) }
-  IdeVersion = '0.5.0';
+  IdeVersion = '0.6.0';
   { the project's home (About links it) }
   IdeHomeUrl = 'https://lumistudio.dev';
   { where its releases are }

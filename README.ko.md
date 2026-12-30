@@ -4,7 +4,7 @@
 
 lumiStudio는 델파이 호환 Object Pascal로 윈도우 프로그램을 만드는 무료 오픈소스 개발 환경입니다. 폼 디자이너에서 화면을 구성하고 파스칼로 동작을 작성합니다. 폼과 프로젝트를 텍스트로 저장하므로 AI와 함께 편집할 수 있고, 명령줄 도구 **lumi**로 폼 검사와 빌드, 테스트를 자동화할 수 있습니다.
 
-[lumistudio.dev](https://lumistudio.dev) · 버전 0.5.0 · Windows 10 이상, x64 · [MIT 라이선스](LICENSE)
+[lumistudio.dev](https://lumistudio.dev) · 버전 0.6.0 · Windows 10 이상, x64 · [MIT 라이선스](LICENSE)
 
 [설치](#설치) · [시작하기](#시작하기) · [문서](#문서) · [개발 이야기](#lumistudio를-만든-이야기)
 
@@ -214,7 +214,7 @@ python -I tests\run_tests.py      회귀 테스트 실행
 ## 문서
 
 - [플랫폼 참조](help/platform-reference.md)(영어)
-- [0.5.0에서 바뀐 것](help/release-notes.md)
+- [0.6.0에서 바뀐 것](help/release-notes.md)
 - [알려진 문제](help/known-issues.md)
 - [오픈소스 라이선스](docs/open-source-licenses.md)
 - [감사의 말](docs/acknowledgements.md)

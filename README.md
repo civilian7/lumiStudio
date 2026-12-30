@@ -4,7 +4,7 @@
 
 lumiStudio is a free, open-source IDE for building Windows applications in Delphi-compatible Object Pascal. Lay out your interface in the form designer and write the event handlers in Pascal. Forms and projects are plain text, so you can edit them with an AI assistant and automate form validation, builds, and tests with the **lumi** CLI.
 
-[lumistudio.dev](https://lumistudio.dev) · Version 0.5.0 · Windows 10 or later, x64 · [MIT license](LICENSE)
+[lumistudio.dev](https://lumistudio.dev) · Version 0.6.0 · Windows 10 or later, x64 · [MIT license](LICENSE)
 
 [Install](#install) · [Getting started](#getting-started) · [Documentation](#documentation) · [The story behind lumiStudio](#the-story-behind-lumistudio)
 
@@ -210,7 +210,7 @@ Run `lumi` without arguments for the list of commands. The reference for the com
 ## Documentation
 
 - [Platform reference](help/platform-reference.md)
-- [What changed in 0.5.0](help/en/release-notes.md)
+- [What changed in 0.6.0](help/en/release-notes.md)
 - [Known issues](help/en/known-issues.md)
 - [Open source licenses](docs/open-source-licenses.en.md)
 - [Acknowledgements](docs/acknowledgements.en.md)

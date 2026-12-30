@@ -25,6 +25,18 @@ uses
   Vcl.Edit,
   Vcl.Panel,
   Vcl.ListBox,
+  Vcl.Grid,
+  Vcl.ComboBox,
+  Vcl.CheckControls,
+  Vcl.Labels,
+  Vcl.Memo,
+  Vcl.ListView,
+  Vcl.TreeView,
+  Vcl.PageControl,
+  Vcl.Bar,
+  Vcl.StatusBar,
+  Vcl.NumberEdit,
+  Vcl.Timers,
   Vcl.Forms,
   Vcl.Fluent;
 {$ENDREGION}
@@ -45,6 +57,11 @@ type
     procedure Property_IsSetAndRead;
     procedure Property_TakesNames;
     procedure Property_Pairs;
+    procedure Json_SetsAll;
+    procedure Json_FillsLists;
+    procedure Json_Wrong_ChangesNothing;
+    procedure Json_ReadsNamed;
+    procedure Json_GoesThereAndBack;
     procedure Property_Wrong_IsRefused;
     procedure Event_TakesALambdaDirectly;
     procedure Event_KeepsLocals;
@@ -183,6 +200,127 @@ begin
       Failed := True;
   end;
   Chk.IsTrue(Failed);
+end;
+
+procedure TFluentTests.Json_SetsAll;
+begin
+  var Edit := TEdit.Create(FForm);
+  Edit.SetProperties('{"Text": "서울", "Width": 120, "Enabled": false, "Align": "alTop", "Anchors": ["akLeft", "akBottom"],' +
+    ' "Color": "clRed", "Font": {"Size": 12, "Style": ["fsBold"]}, "Font.Name": "Arial"}').SetProperty('Tag', 3);
+  Chk.AreEqual('서울', Edit.Text);
+  Chk.IsFalse(Edit.Enabled);
+  Chk.IsTrue(Edit.Align = alTop);
+  Chk.IsTrue(Edit.Color = clRed);
+  Chk.AreEqual(12, Edit.Font.Size);
+  Chk.IsTrue(Edit.Font.Style = [fsBold]);
+  Chk.AreEqual('Arial', Edit.Font.Name);
+  Chk.AreEqual(3, Integer(Edit.Tag));
+  Edit.SetProperties('{"Font": {"Style": []}}');
+  Chk.IsTrue(Edit.Font.Style = []);
+
+  var Button: TButton := TUI.Add<TButton>(FForm).Props('{"Caption": "확인", "Width": 96}');
+  Chk.AreEqual('확인', Button.Caption);
+  Chk.AreEqual(96, Button.Width);
+end;
+
+procedure TFluentTests.Json_FillsLists;
+begin
+  var List := TListBox.Create(FForm);
+  List.Parent := FForm;
+  List.SetProperties('{"Items": ["a", "b", "c"]}');
+  Chk.AreEqual(3, List.Items.Count);
+  Chk.AreEqual('b', List.Items[1].Caption);
+
+  var Grid := TGrid.Create(FForm);
+  Grid.Parent := FForm;
+  Grid.SetProperties('{"Columns": [{"Title": "이름", "Width": 90}, {"Title": "금액", "Alignment": "taRightJustify"}]}');
+  Chk.AreEqual(2, Grid.Columns.Count);
+  Chk.AreEqual('이름', Grid.Columns[0].Title);
+  Chk.AreEqual(90, Grid.Columns[0].Width);
+  Chk.IsTrue(Grid.Columns[1].Alignment = taRightJustify);
+  Grid.SetProperties('{"Columns": []}');
+  Chk.AreEqual(0, Grid.Columns.Count);
+end;
+
+procedure TFluentTests.Json_Wrong_ChangesNothing;
+begin
+  var Edit := TEdit.Create(FForm);
+  Edit.Width := 50;
+  for var Wrong in ['{"Width": 90, "Nothing": 1}', '{"Width": 90, "Font": {"Size": "big"}}', '{"Width": 90, "Text": null}',
+    '{"Width": 90, "Anchors": ["akNowhere"]}', '{"Width": 90, "Text": ["a"]}', '{"Width": 90, "Text": {"a": 1}}',
+    '{"Width": 90, "OnClick": "Click"}', '{"Width": 90.5}'] do
+  begin
+    var Failed := False;
+    try
+      Edit.SetProperties(Wrong);
+    except
+      on EPropertyError do
+        Failed := True;
+    end;
+    Chk.IsTrue(Failed, Wrong);
+    Chk.AreEqual(50, Edit.Width, Wrong);
+  end;
+  for var Broken in ['', '[1]', '{"Width": ', 'x'] do
+  begin
+    var Failed := False;
+    try
+      Edit.SetProperties(Broken);
+    except
+      on EArgumentException do
+        Failed := True;
+    end;
+    Chk.IsTrue(Failed, 'no object: ' + Broken);
+  end;
+end;
+
+procedure TFluentTests.Json_ReadsNamed;
+begin
+  var Edit := TEdit.Create(FForm);
+  Edit.SetProperties('{"Text": "서울", "Width": 77, "Color": "clRed", "Anchors": ["akLeft", "akTop"], "Font.Style": ["fsBold"]}');
+  Chk.AreEqual('{"Text":"서울","Width":77,"Color":"clRed","Anchors":["akTop","akLeft"],"Font.Style":["fsBold"],"Enabled":true}',
+    Edit.GetProperties(['Text', 'Width', 'Color', 'Anchors', 'Font.Style', 'Enabled']));
+  Refused(procedure begin Edit.GetProperties(['Nothing']); end, 'no such name');
+  Refused(procedure begin Edit.GetProperties(['OnClick']); end, 'an event');
+end;
+
+procedure TFluentTests.Json_GoesThereAndBack;
+begin
+  for var Kind in [TComponentClass(TEdit), TButton, TPanel, TMemo, TListBox, TComboBox, TCheckBox, TLabel, TGrid, TListView,
+    TTreeView, TPageControl, TToolBar, TStatusBar, TNumberEdit, TTimer] do
+  begin
+    var First := Kind.Create(FForm);
+    var Second := Kind.Create(FForm);
+    if First is TControl then
+    begin
+      TControl(First).Parent := FForm;
+      TControl(Second).Parent := FForm;
+      TControl(First).SetBounds(5, 6, 107, 48);
+      TControl(First).Hint := '힌트';
+    end;
+    if First.HasProperty('Font') then
+      First.SetProperty('Font.Size', 15);
+    First.Tag := 9;
+    First.Name := 'First';
+    var Text := First.GetProperties;
+    Chk.IsFalse(Text.Contains('"Name":"First"'), Kind.ClassName);
+    { a docked one would take the other's place }
+    First.Free;
+    Second.SetProperties(Text);
+    Chk.AreEqual(Text, Second.GetProperties, Kind.ClassName);
+    Chk.AreEqual(9, Integer(Second.Tag), Kind.ClassName);
+    Second.Free;
+  end;
+
+  var Grid := TGrid.Create(FForm);
+  Grid.Parent := FForm;
+  Grid.Columns.AddColumn('이름', 90);
+  Grid.Columns.AddColumn('금액', 70).Alignment := taRightJustify;
+  var Copied := TGrid.Create(FForm);
+  Copied.Parent := FForm;
+  Copied.SetProperties(Grid.GetProperties);
+  Chk.AreEqual(2, Copied.Columns.Count);
+  Chk.AreEqual('금액', Copied.Columns[1].Title);
+  Chk.IsTrue(Copied.Columns[1].Alignment = taRightJustify);
 end;
 
 procedure TFluentTests.Property_Wrong_IsRefused;
