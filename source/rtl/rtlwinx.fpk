@@ -7,7 +7,7 @@ package rtlwinx;
   services, scheduled tasks, connections, event log and performance counters and the monitors (System.Monitoring), the voices (System.Speech), System.Crypt (CNG, DPAPI; its
   algorithms in Pascal - Argon2, Ed25519, SecretBox - stay in rtl). rtlwin, below rtl, holds only what needs
   no rtl unit; rtl stays the same source on every system (lumi lib checks it: LUMI0022), so these cannot be in
-  either. Another system has no package of this kind. Run-only. }
+  either. On Linux rtllinuxx (linux\rtllinuxx.fpk) has those of its units that are ported, and stands for it. Run-only. }
 {$RUNONLY}
 {$I package.inc}
 
