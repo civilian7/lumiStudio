@@ -61,7 +61,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiApi, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiApi, LumiMcpTools, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -9723,6 +9723,29 @@ begin
   end;
 end;
 
+{ lumi agents [folder] [--force]: AGENTS.md for a project that is there already }
+procedure AgentsCommand;
+begin
+  var Dir := '';
+  var Force := False;
+  for var I := 2 to ParamCount do
+    if ParamStr(I) = '--force' then
+      Force := True
+    else if not ParamStr(I).StartsWith('--') then
+      Dir := ParamStr(I);
+  try
+    Dir := ExpandFileName(if Dir = '' then GetCurrentDir else Dir);
+    WriteLn(AddAgentsFile(Dir, Force));
+    Halt(0);
+  except
+    on E: Exception do
+    begin
+      WriteLn('agents: ', E.Message);
+      Halt(1);
+    end;
+  end;
+end;
+
 { lumi api <Name> [--examples=n]: a type, a member or a routine, as JSON; the current folder's project is searched too }
 procedure ApiCommand;
 begin
@@ -9772,8 +9795,8 @@ end;
 
 { lumi mcp [--pid N] [--kind K]: an MCP server on standard input and output (one JSON-RPC message a line) for an
   agent such as the claude CLI (claude mcp add lumi -- lumi mcp). Each request goes to the running IDE's pipe,
-  which answers MCP itself (Vcl.CommandServer); a notification goes nowhere. No IDE running: initialize and ping
-  are answered here, the tools are none, a tool call an error. }
+  which answers MCP itself (Vcl.CommandServer); a notification goes nowhere. The lumi_ tools (LumiMcpTools) are
+  run here, with or without an IDE, and listed beside the IDE's. }
 procedure McpCommand;
 var
   Kind, Pipe: string;
@@ -9815,10 +9838,29 @@ begin
         Continue;
       var Id := JText(Message, 'id');
       var Method := JStr(Message, 'method');
-      if InstancePipe(Kind, Pipe, Pid) and PipeRequest(Pipe, Line + #10, Answer) then
+      var Params: TJsonObject := if Message.Types['params'] = jdtObject then Message.O['params'] else nil;
+      { another kind of program (--kind) offers its own tools alone }
+      var Own := Kind = 'ide';
+      if Own and (Method = 'tools/call') and IsCliTool(JStr(Params, 'name')) then
+      begin
+        var Args: TJsonObject := if Params.Types['arguments'] = jdtObject then Params.O['arguments'] else nil;
+        var Outcome := autofree CallCliTool(JStr(Params, 'name'), Args, ParamStr(0));
+        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":' + UTF8Encode(Outcome.ToJSON) + '}' + #10);
+      end
+      else if InstancePipe(Kind, Pipe, Pid) and PipeRequest(Pipe, Line + #10, Answer) then
       begin
         SetCodePage(Answer, CP_UTF8, False);
-        Write(Output, TrimRight(Answer) + #10);
+        var Listed: TJsonObject := nil;
+        if Own and (Method = 'tools/list') then
+          Listed := ParseJsonObject(UTF8Decode(Answer));
+        var Holder := autofree Listed;
+        if (Holder <> nil) and (Holder.Types['result'] = jdtObject) and (Holder.O['result'].Types['tools'] = jdtArray) then
+        begin
+          AddCliTools(Holder.O['result'].A['tools']);
+          Write(Output, UTF8Encode(Holder.ToJSON) + #10);
+        end
+        else
+          Write(Output, TrimRight(Answer) + #10);
       end
       else if Method = 'initialize' then
         Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},' +
@@ -9826,7 +9868,12 @@ begin
       else if Method = 'ping' then
         Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{}}' + #10)
       else if Method = 'tools/list' then
-        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"tools":[]}}' + #10)
+      begin
+        var List := autofree TJsonArray.Create;
+        if Own then
+          AddCliTools(List);
+        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"tools":' + UTF8Encode(List.ToJSON) + '}}' + #10);
+      end
       else if Method = 'tools/call' then
         Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"content":[{"type":"text","text":"no running ' + Kind +
           '"}],"isError":true}}' + #10)
@@ -10084,6 +10131,8 @@ begin
     NewCommand;
   if Command = 'api' then
     ApiCommand;
+  if Command = 'agents' then
+    AgentsCommand;
   if Command = 'imports' then
     ImportsCommand;
   if Command = 'setup' then

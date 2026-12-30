@@ -82,7 +82,7 @@ const
       Usage: '[project dir] [the options of build]'),
     (Command: 'check'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
       Usage: '[project dir] [--json]'),
-    (Command: 'run'; Action: ''; Options: BuildOptions + 'shot shot= shot-delay= --'; Least: 0; Most: 1;
+    (Command: 'run'; Action: ''; Options: BuildOptions + 'shot? shot-delay= --'; Least: 0; Most: 1;
       Usage: '[project dir] [--shot[=folder]] [--shot-delay=ms] [the options of build] [-- the program''s own arguments]'),
     (Command: 'test'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
       Usage: '[project dir] [--json]'),
@@ -156,6 +156,8 @@ const
       Usage: '<TType | TType.Member | Routine> [--examples=n]'),
     (Command: 'new'; Action: ''; Options: 'kind='; Least: 1; Most: 2;
       Usage: '<Name> [folder] [--kind=app|console|test]'),
+    (Command: 'agents'; Action: ''; Options: 'force'; Least: 0; Most: 1;
+      Usage: '[folder] [--force]'),
     (Command: 'import'; Action: ''; Options: ReportOptions + 'force'; Least: 1; Most: 1;
       Usage: '<project>.dproj [--force] [--json]'),
     (Command: 'migrate'; Action: ''; Options: ReportOptions + 'out= check adapters codepage= list'; Least: 0; Most: 1;

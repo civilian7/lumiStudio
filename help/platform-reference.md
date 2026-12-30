@@ -29,6 +29,9 @@ bin\lumi uses <project|folder> [--why=Unit] [--check] [--dot [--out=file]] [--js
                                    what the units use of each other, and which do so in a circle (Unit dependencies below)
 bin\lumi format <project|folder|file> [--check] [--json]   the sources' white space put in order
                                    (--check: nothing written, exit 1 when a source is not formatted)
+bin\lumi agents [folder] [--force] AGENTS.md (how an agent works on the project) for a project that has none
+bin\lumi mcp                      an MCP server: build, lint, form and picture tools (lumi_*), and the
+                                   running IDE's tools when it is open
 bin\lumi run   <project> [-- args]  build and start the application;
                                    what is behind -- goes to the application as it is
                                    --shot[=folder] [--shot-delay=ms]: the program runs off the screen, each form
