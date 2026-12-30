@@ -1165,12 +1165,12 @@ end;
 
 function ClickOf(const AId: string): TMenuClickEvent;
 begin
-  Result := procedure(ASender: TObject) begin ExecuteCommand(AId); end;
+  Result := procedure(ASender: TObject) begin RunCommandFromScreen(AId); end;
 end;
 
 function ButtonClickOf(const AId: string): TProc;
 begin
-  Result := procedure begin ExecuteCommand(AId); end;
+  Result := procedure begin RunCommandFromScreen(AId); end;
 end;
 
 procedure RegisterIdeCommands(const AActionFor: TActionFor; const ANotYet: TNotYet; AOwner: Pointer);

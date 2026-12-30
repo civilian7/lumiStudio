@@ -64,6 +64,7 @@ type
     procedure CheckBackdrop(AOverAPanel: Boolean);
   published
     procedure Footer_CaptionWidenedKeepsTheMarginAndOneWidth;
+    procedure Footer_CloseEndsAWindowShown;
     procedure InlineDialog_MadeInCodeStartsHiddenWithoutItsName;
     procedure InlineDialog_BackdropIsTheDimmedHost;
     procedure InlineDialog_LeavesTheCaptionBar;
@@ -138,6 +139,28 @@ begin
     Chk.AreEqual(MulDiv(16, Footer.CurrentPPI, 96), Footer.ClientWidth - Footer.BtnClose.BoundsRect.Right, 'the right margin');
     Chk.AreEqual(Footer.BtnClose.Width, Footer.BtnOK.Width, 'one width');
     Chk.IsTrue(Footer.BtnOK.BoundsRect.Right < Footer.BtnClose.Left, 'side by side');
+  finally
+    Host.Free;
+  end;
+end;
+
+{ a dialog opened by Show (find and replace): its Close button and Esc did nothing }
+procedure TControlDefectsTests.Footer_CloseEndsAWindowShown;
+begin
+  var Host := TDialog.CreateNew(nil);
+  try
+    Host.SetBounds(-4000, 100, 540, 200);
+    var Footer := TDialogFooter.Create(Host, [dbClose]);
+    Host.Show;
+    Pump;
+    Footer.BtnClose.Click;
+    Pump;
+    Chk.IsFalse(Host.Visible, 'the button');
+    Host.Show;
+    Pump;
+    Host.DialogKey(VK_ESCAPE);
+    Pump;
+    Chk.IsFalse(Host.Visible, 'Esc');
   finally
     Host.Free;
   end;

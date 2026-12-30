@@ -621,6 +621,9 @@ type
       after it, the controls inside it first (Delphi's CM_SHOWINGCHANGED). A handler may add, move or free controls.
       Nothing is told while it is destroyed. }
     procedure ShownChanged; virtual;
+    { it was hidden with the focus in it: that goes to the control around it that is a tab stop, else to none (Delphi's
+      RemoveFocus) - a hidden control took what was typed }
+    procedure FocusLeavesHidden;
     { a window: shown }
     function WindowShown: Boolean; virtual;
     { After something it depends on changed: it and what is inside it are told. ASilent: only noted }
@@ -2098,6 +2101,25 @@ begin
   TellShowingChanged;
   Changed;
   UpdateShown;
+  if not AValue then
+    FocusLeavesHidden;
+end;
+
+procedure TControl.FocusLeavesHidden;
+begin
+  { a window hidden keeps its focused control for the next time }
+  if FVisible or not Assigned(FParent) or (csDestroying in ComponentState) then
+    Exit;
+  var Window := WindowControl;
+  if not Assigned(Window) or (Window = Self) or not HoldsControl(Window.FFocused) then
+    Exit;
+  var Around := FParent;
+  while Assigned(Around) and not (Around is TWinControl) and not (Around.FTabStop and Around.CanFocus) do
+    Around := Around.FParent;
+  if Assigned(Around) and not (Around is TWinControl) then
+    Around.SetFocus
+  else
+    Window.ClearFocus;
 end;
 
 function TControl.GetEnabled: Boolean;

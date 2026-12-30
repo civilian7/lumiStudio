@@ -444,6 +444,11 @@ function CommandForShortcut(const AShortcut: string): TCommand;
 function KeyShortcutText(AKey: Word; AShift, ACtrl, AAlt: Boolean): string;
 { Run the command whose shortcut the key is: True when there is one. }
 function RunKeyShortcut(AKey: Word; AShift, ACtrl, AAlt: Boolean): Boolean;
+{ a menu item's, a button's: the command run when it can run now, else nothing. What shows it is drawn a moment
+  later than what it stands for: held down, Ctrl+Z came once more than there was to undo }
+procedure RunCommandFromScreen(const AId: string);
+{ the command that runs came from outside the application (its API), not from the screen }
+function InOutsideCommand: Boolean;
 
 (* every command as JSON: [{"id", "title", "category", "shortcut", "icon",
   "enabled", "schema"}], by id *)
@@ -942,6 +947,11 @@ end;
 
 function RunCommand(const AId, AArgsJson: string; AFromOutside: Boolean): string; forward;
 
+function InOutsideCommand: Boolean;
+begin
+  Result := GInOutsideCommand;
+end;
+
 function LastCommandError: string;
 begin
   Result := GLastCommandError;
@@ -1060,9 +1070,18 @@ end;
 function RunKeyShortcut(AKey: Word; AShift, ACtrl, AAlt: Boolean): Boolean;
 begin
   var Command := CommandForShortcut(KeyShortcutText(AKey, AShift, ACtrl, AAlt));
-  Result := Assigned(Command) and Command.IsEnabled;
+  { as RunCommand asks of the screen's calls: only enabled, a key with nothing to do (Ctrl+Z on a form not changed)
+    raised an error }
+  Result := Assigned(Command) and Command.IsAvailable;
   if Result then
     ExecuteCommand(Command.Name);
+end;
+
+procedure RunCommandFromScreen(const AId: string);
+begin
+  var Command := FindCommand(AId);
+  if not Assigned(Command) or Command.IsAvailable then
+    ExecuteCommand(AId);
 end;
 
 function CommandsJson: string;

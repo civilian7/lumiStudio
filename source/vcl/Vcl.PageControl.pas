@@ -5224,6 +5224,11 @@ begin
   if FActiveTabIndex = AValue then
     Exit;
 
+  { 델파이와 같다: 포커스가 앞 페이지 안에 있었으면 새 페이지의 첫 컨트롤로 간다 }
+  var LWindow := WindowControl;
+  var LFocusInPage := Assigned(LWindow) and (FActiveTabIndex >= 0) and (FActiveTabIndex < FTabs.Count) and
+    FTabs[FActiveTabIndex].HoldsControl(LWindow.FocusedControl);
+
   FActiveTabIndex := AValue;
 
   { 탭 전환 중 N개 탭 Visible 토글 + Reparent 콜백을 단일 commit 으로 묶음 —
@@ -5247,6 +5252,12 @@ begin
       if Assigned(LSheet.FOnShow) then
       begin
         LSheet.FOnShow(LSheet);
+      end;
+
+      { 처리기가 포커스를 이미 옮겼으면 그대로 둔다 }
+      if LFocusInPage and ((LWindow.FocusedControl = nil) or (LWindow.FocusedControl = Self)) then
+      begin
+        LSheet.SelectFirst;
       end;
     end;
 

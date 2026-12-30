@@ -395,6 +395,8 @@ type
     ///   친 글자는 그대로 남는다. <see cref="Vcl.Base.Controls.TControl.FinishEdit"/> 참조.
     /// </summary>
     function  FinishEdit: Boolean; override;
+    /// <summary>값을 치던 중이고, 친 글이 지금 값과 다르다(아직 넣지 않았다).</summary>
+    function  EditChanged: Boolean;
 
     /// <summary>
     ///   캡션에 AText 가 포함된 항목만 남기고 나머지를 숨깁니다(대소문자 무시). 매치된 항목의
@@ -1300,6 +1302,22 @@ begin
   end;
 
   AfterValueChanged(LItem);
+end;
+
+function TCustomObjectInspector.EditChanged: Boolean;
+begin
+  Result := False;
+  if not Assigned(FEditingItem) or FSettingUpEditor or FSubjectsStale then
+  begin
+    Exit;
+  end;
+
+  var LEditor := EditorFor(FEditingItem);
+  if Assigned(LEditor) then
+  begin
+    var LText := if LEditor.GetEditKind = iekText then FEdit.TextWithComposition else FCombo.Text;
+    Result := LText <> LEditor.GetValueText;
+  end;
 end;
 
 function TCustomObjectInspector.FinishEdit: Boolean;

@@ -479,6 +479,8 @@ type
     InstanceNames: TArray<string>;
     FillingInstances: Boolean;
     ClosingTab: Boolean;
+    { FinishInspectorEdit at work: what the value sets off may run commands }
+    FFinishingEdit: Boolean;
     { the tabs close after ConfirmSaveTabs: none is asked about again }
     SavesAsked: Boolean;
     { how many objects the inspector shows (several: their common properties) }
@@ -722,6 +724,8 @@ type
     { every tab that would close, asked about before any of them does: a cancelled close changes nothing }
     function ConfirmSaveTabs: Boolean;
     procedure ShellCloseQuery(ASender: TObject; var ACanClose: Boolean);
+    { the value being typed in the inspector becomes the property's }
+    procedure FinishInspectorEdit;
     function CloseActive: Boolean;
     procedure CloseAll;
     { AIsAsked: ConfirmSaveTabs has been }
@@ -1284,6 +1288,7 @@ type
     { the page's file is AFileName from now on (Save As, Rename Unit) }
     procedure SetPageFile(APage: TPageTabSheet; const AFileName: string);
     function OpenFile(const AFileName: string): TCodeEditor;
+    procedure OpenToType(const AFileName: string);
     function ActiveEditor: TCodeEditor;
     procedure SaveActive;
     { a code editor's text to its file; a file this user may not write (Program Files) with administrator rights,
@@ -1941,6 +1946,9 @@ begin
   SetCommandRunObserver(
     procedure(AId: string)
     begin
+      { a value typed in the inspector and not left yet: put in before the command - Ctrl+S saved without it, F12 lost it }
+      if not InOutsideCommand and IsActionCommand(AId) then
+        FinishInspectorEdit;
       if IsActionCommand(AId) then
         EmitEvent('action.executed', ['command', AId]);
     end);
@@ -2609,7 +2617,7 @@ end;
 
 function MenuClickOf(const AId: string): TMenuClickEvent;
 begin
-  Result := procedure(ASender: TObject) begin ExecuteCommand(AId); end;
+  Result := procedure(ASender: TObject) begin RunCommandFromScreen(AId); end;
 end;
 
 procedure TIdeShell.LoadPlugins;
@@ -3908,7 +3916,7 @@ begin
     var PageDesign := FormDesigner.DesignOnPage(Tabs.ActivePage);
     var PageCode := ActiveEditor;
     Result := (Assigned(PageDesign) and PageDesign.Modified) or (Assigned(PageCode) and PageCode.Modified) or
-      (ApiClient.Owns(Tabs.ActivePage) and ApiClient.Modified);
+      (ApiClient.Owns(Tabs.ActivePage) and ApiClient.Modified) or (Assigned(PageDesign) and Inspector.EditChanged);
   end
   else if AWhen = 'code' then
     Result := Assigned(Code)
@@ -3953,7 +3961,7 @@ begin
     Result := GContextShot.Built;
   end
   else if AWhen = 'anyModified' then
-    Result := AnyModified
+    Result := AnyModified or Inspector.EditChanged
   else if AWhen = 'activatable' then
     Result := CanActivateNode(Tree.SelectedNode)
   else if AWhen = 'removable' then
@@ -5944,7 +5952,7 @@ begin
     Item.AddItem(PathCaption(FileName), ClickWith(FileName, procedure(AFileName: string)
       begin
         if FileExists(AFileName) then
-          OpenFile(AFileName);
+          OpenToType(AFileName);
       end));
 end;
 
@@ -5962,7 +5970,7 @@ begin
     Exit;
   for var FileName in AFiles do
     if FileExists(FileName) and not IsProjectFileName(FileName) and not SameText(ExtractFileExt(FileName), '.lumigroup') then
-      OpenFile(FileName);
+      OpenToType(FileName);
 end;
 
 function TIdeShell.OpenCommandLine(const AArgs: TArray<string>): string;
@@ -6798,7 +6806,7 @@ begin
   else
   begin
     TFile.WriteAllText(Target, '');
-    OpenFile(Target);
+    OpenToType(Target);
   end;
   RefreshFileExplorer;
 end;
@@ -7062,6 +7070,14 @@ begin
   end;
 end;
 
+{ a file opened from a list or a tree: the keyboard goes to its text (what was typed next went to the tree) }
+procedure TIdeShell.OpenToType(const AFileName: string);
+begin
+  var Editor := OpenFile(AFileName);
+  if Assigned(Editor) and Editor.CanFocus then
+    Editor.SetFocus;
+end;
+
 procedure TIdeShell.FileTreeDblClick(ANode: TTreeNode);
 begin
   if (ANode = nil) or (ANode.Hint = '') or not FileExists(ANode.Hint) then
@@ -7070,7 +7086,7 @@ begin
   var Extension := LowerCase(ExtractFileExt(ANode.Hint));
   if (Extension = '.pas') or (Extension = '.fpr') or (Extension = '.dpr') or (Extension = '.fpk') or (Extension = '.dpk') or (Extension = '.inc') or (Extension = '.form') or
     (Extension = '.json') or (Extension = '.css') or (Extension = '.md') or (Extension = '.txt') or (Extension = '.diff') then
-    OpenFile(ANode.Hint)
+    OpenToType(ANode.Hint)
   else
     ShellExecuteW(0, 'open', PWideChar(UnicodeString(ANode.Hint)), nil, nil, SW_SHOWNORMAL);
 end;
@@ -12279,7 +12295,7 @@ begin
         begin
           if (Git.GitList.SelectedIndex >= 0) and (Git.GitList.SelectedIndex <= High(Git.GitPaths)) and
             FileExists(Git.GitPaths[Git.GitList.SelectedIndex]) then
-            OpenFile(Git.GitPaths[Git.GitList.SelectedIndex]);
+            OpenToType(Git.GitPaths[Git.GitList.SelectedIndex]);
         end).Enabled := Known and FileExists(Git.GitPaths[At]);
       APopup.AddItem(SRes(@SMenuCopyPath), procedure(ASender: TObject)
         begin
@@ -13381,7 +13397,9 @@ begin
   { the file shown here is the one meant, not the tab in front }
   if SameText(Command.Name, 'file.save') or SameText(Command.Name, 'view.newEditWindow') then
     (Page.PageControl as TPageControl).ActivePage := Page;
-  ExecuteCommand(Command.Name);
+  { Ctrl+S with nothing to save is no error }
+  if Command.IsAvailable then
+    ExecuteCommand(Command.Name);
 end;
 
 function TIdeShell.NewEditWindow(AEditor: TCodeEditor): TEditWindow;
@@ -13473,7 +13491,7 @@ begin
   TFile.WriteAllText(Folder + NewUnitName + '.form', FormText, TEncoding.UTF8);
   AddToProgram(NewUnitName);
   OpenFolder(FFolder);
-  OpenFile(Folder + NewUnitName + '.pas');
+  OpenToType(Folder + NewUnitName + '.pas');
   Result := FormDesigner.OpenDesign(Folder + NewUnitName + '.form');
 end;
 
@@ -14615,11 +14633,26 @@ begin
   Result := True;
 end;
 
+procedure TIdeShell.FinishInspectorEdit;
+begin
+  if FFinishingEdit or not Assigned(Inspector) or not Inspector.EditChanged then
+    Exit;
+  FFinishingEdit := True;
+  try
+    { a value it cannot take: it says why, what was typed stays, the command does not run }
+    if not Inspector.FinishEdit then
+      Abort;
+  finally
+    FFinishingEdit := False;
+  end;
+end;
+
 function TIdeShell.ConfirmSavePage(APage: TPageTabSheet): Boolean;
 begin
   Result := True;
   if SavesAsked then
     Exit;
+  FinishInspectorEdit;
   if ApiClient.Owns(APage) then
     Exit(ApiClient.ConfirmSave);
   if Vcl.Base.Forms.Application.Unattended then
@@ -18590,7 +18623,7 @@ begin
         ExecuteCommand(AEntry.Value);
     ikRecent: OpenProject(AEntry.Value);
     ikCommand: ExecuteCommand(AEntry.Value);
-    ikFile: OpenFile(AEntry.Value);
+    ikFile: OpenToType(AEntry.Value);
     ikComponent:
       for var ComponentClass in RegisteredFormClasses do
         if SameText(ComponentClass.ClassName, AEntry.Value) then
@@ -19270,7 +19303,7 @@ begin
   var Units := ProjectArea.ProjectUnits;
   var Index := ChooseFrom(PlainCaption(SRes(@SCmdViewUnits)), Units);
   if (Index >= 0) and (Index < Length(Units)) then
-    OpenFile(Units[Index]);
+    OpenToType(Units[Index]);
 end;
 
 procedure TIdeShell.ViewForms;
@@ -19544,7 +19577,7 @@ begin
     Exit;
   end;
   if Assigned(ANode) and (ANode.Hint <> '') and FileExists(ANode.Hint) then
-    OpenFile(ANode.Hint);
+    OpenToType(ANode.Hint);
 end;
 
 { a folder and all in it, hidden and read-only ones too }

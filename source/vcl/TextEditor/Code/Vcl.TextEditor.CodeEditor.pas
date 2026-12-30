@@ -4688,6 +4688,19 @@ end;
 
 procedure TCodeEditor.ExecuteFind(ACommand: TFindCommand);
 begin
+  { 찾기 창을 닫으면 강조와 함께 찾던 말도 비워진다 — F3 은 그 말을 이어서 찾고, 강조는 다시 남기지 않는다 }
+  if (ACommand in [fdFindNext, fdFindPrev]) and (SearchString = '') and Assigned(FFindController) and
+    (FFindController.FindText <> '') then
+  begin
+    if ACommand = fdFindNext then
+      FFindController.FindNext
+    else
+      FFindController.FindPrevious;
+    if not (Assigned(FFindDialog) and FFindDialog.Visible) then
+      FFindController.ClearHighlight;
+    Exit;
+  end;
+
   case ACommand of
     fdFind:
       ShowFindDialog(sfmFind);

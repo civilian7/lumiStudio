@@ -1800,7 +1800,7 @@ end;
 
 function CommandRun(const AId: string): TProc;
 begin
-  Result := procedure begin ExecuteCommand(AId); end;
+  Result := procedure begin RunCommandFromScreen(AId); end;
 end;
 
 function VerbRun(ADesigner: TFormDesigner; AComponent: TComponent; AIndex: Integer; const APath: TArray<Integer>): TProc;
@@ -2139,6 +2139,15 @@ begin
     Open.Backdrop.BringToFront;
     Open.Backdrop.Visible := True;
     Open.Backdrop.PlaceSurface;
+  end;
+  { the code under a form in front is hidden, not only covered: covered, it kept the focus and took what was typed }
+  for var I := 0 to Shell.Tabs.PageCount - 1 do
+  begin
+    var Editor := Shell.EditorOnPage(Shell.Tabs.Pages[I]);
+    if (Editor = nil) or Assigned(Shell.MarkdownPreviewOf(Shell.Tabs.Pages[I])) then
+      Continue;
+    var OnPage := DesignOnPage(Shell.Tabs.Pages[I]);
+    Editor.Visible := not (Assigned(OnPage) and OnPage.Showing);
   end;
   { a file's Model tab stays over its editor and design }
   if Assigned(Shell.ModelViewer) then

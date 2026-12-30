@@ -208,6 +208,8 @@ begin
   var LFooter := TDialogFooter.Create(Self, [dbClose]);
 
   FBtnNext := LFooter.AddLeftButton(SRes(@STextEditorFindDialogBtnNext), NextClick);
+  { 찾을 말을 적고 치는 Enter }
+  FBtnNext.Default := True;
   FBtnPrevious := LFooter.AddLeftButton(SRes(@STextEditorFindDialogBtnPrevious), PreviousClick);
   FBtnCount := LFooter.AddLeftButton(SRes(@STextEditorFindDialogBtnCount), CountClick);
 

@@ -1242,6 +1242,16 @@ begin
   begin
     FOnClick(TDialogButton(TButton(Sender).Tag));
   end;
+
+  { Show 로 띄운 창은 ModalResult 로 닫히지 않아 「취소」·「닫기」가 아무 일도 하지 않았다. 처리기가 mrNone 으로 되돌렸거나
+    이미 닫았으면 그대로 둔다. }
+  var LForm := GetParentForm(Self, False);
+  if Assigned(LForm) and LForm.Visible and not (fsModal in LForm.FormState) and (LForm.ModalResult = mrCancel) and
+    (TDialogButton(TButton(Sender).Tag) in [dbCancel, dbClose]) then
+  begin
+    LForm.ModalResult := mrNone;
+    LForm.Close;
+  end;
 end;
 
 {$ENDREGION}
