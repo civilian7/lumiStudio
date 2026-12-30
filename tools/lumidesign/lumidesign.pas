@@ -402,6 +402,8 @@ function Schema: Boolean;
 begin
   var Loaded := InstallAll;
   try
+    { what a form file's "form Name: TName" comes from: its own properties are asked for too }
+    SchemaExtraClasses := FormRootClasses;
     var Whole := FormSchemaJson;
     var Wanted := FileArguments;
     if Length(Wanted) = 0 then

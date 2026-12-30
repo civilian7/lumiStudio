@@ -27,6 +27,8 @@ type
 
 { the client area of a shown form as a PNG file. Raises when nothing is on it, unless AAllowEmpty }
 procedure SavePicture(ASurface: Vcl.Base.Forms.TForm; const AOutFile: string; AAllowEmpty: Boolean = False);
+{ the classes a form file's form may be: lumi form schema describes them too }
+function FormRootClasses: TArray<TClass>;
 { the class a form of this base class (TForm, TDialog, ...) is shown with }
 function SurfaceClassOf(const AName: string): TSurfaceClass;
 { the forms of ARequest from the one numbered AFirst (0 the first); the design packages are installed. True: all drawn }
@@ -169,6 +171,11 @@ begin
   LookAtReferences(Root);
   ANotes := ANotes + Notes;
   Result := TextLines.Text;
+end;
+
+function FormRootClasses: TArray<TClass>;
+begin
+  Result := [Vcl.Forms.TForm, Vcl.Forms.TDialog, Vcl.Forms.TFramelessForm, Vcl.Frame.TFrame];
 end;
 
 function SurfaceClassOf(const AName: string): TSurfaceClass;

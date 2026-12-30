@@ -37,6 +37,10 @@ var
   file can name or reach, with its published properties (kind, enumeration and set members, the class of an
   object). }
 function FormSchemaJson: string;
+
+var
+  { classes the schema has besides the registered forms' own: the design host adds the form classes themselves }
+  SchemaExtraClasses: TArray<TClass>;
 { the class of that name in the schema; nil when it has none }
 function FormSchemaClass(const AName: string): TClass;
 
@@ -714,6 +718,8 @@ begin
     Classes.CaseSensitive := False;
     for var FormClass in RegisteredFormClasses do
       AddSchemaClass(FormClass, Classes);
+    for var Extra in SchemaExtraClasses do
+      AddSchemaClass(Extra, Classes);
     var Defs := RegisteredFormDefs;
     Output.Add('{"format":1,"forms":[');
     for var Index := 0 to High(Defs) do

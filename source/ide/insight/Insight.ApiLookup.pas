@@ -276,6 +276,26 @@ end;
 
 { places that use the type (its member): the project's, the samples', the platform's own code. The files that name the type
   only: a member's name alone may be any other type's }
+{ the names AText declares with the type AType, or makes one of it for (Button := TButton.Create) }
+function NamesOfType(const AText, AType: string): TArray<string>;
+begin
+  Result := nil;
+  var Name := TRegEx.Escape(AType);
+  for var Match in TRegEx.Matches(AText, '\b(\w+(?:\s*,\s*\w+)*)\s*:\s*' + Name + '\b\s*(?=[;)=]|$)', [roIgnoreCase, roMultiLine]) do
+    for var Each in Match.Groups[1].Value.Split([',']) do
+      Result := Result + [Trim(Each)];
+  for var Match in TRegEx.Matches(AText, '\b(\w+)\s*:=\s*' + Name + '\.Create', [roIgnoreCase]) do
+    Result := Result + [Match.Groups[1].Value];
+end;
+
+function UsesMember(const ALine: string; const ANames: TArray<string>; const AMember: string): Boolean;
+begin
+  for var Name in ANames do
+    if TRegEx.IsMatch(ALine, '(?<![\w.])(?:Self\.)?' + Name + '\.' + AMember + '\b', [roIgnoreCase]) then
+      Exit(True);
+  Result := False;
+end;
+
 function TApiLookup.Examples(const AType, AMember: string; ACount: Integer): TJsonArray;
 begin
   Result := TJsonArray.Create;
@@ -302,8 +322,12 @@ begin
       if not Text.Contains(Wanted) or not Text.Contains(AType) or Text.Contains('  ' + AType + ' = class') then
         Continue;
       var Lines := Text.Replace(#13#10, #10).Split([#10]);
+      { a member: of an object of this type, not another's of the same name }
+      var Receivers := if AMember <> '' then NamesOfType(Text, AType) else nil;
       for var I := 0 to High(Lines) do
       begin
+        if (AMember <> '') and not UsesMember(Lines[I], Receivers, AMember) then
+          Continue;
         var At := Pos(Wanted, Lines[I]);
         if (At = 0) or not IsWordAt(Lines[I], Wanted, At) or Trim(Lines[I]).StartsWith('//') or Trim(Lines[I]).StartsWith('{') then
           Continue;
