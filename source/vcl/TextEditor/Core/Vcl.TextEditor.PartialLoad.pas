@@ -6,6 +6,7 @@ uses
   System.Classes, System.UITypes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: loading only a range of rows of a large file.</summary>
   TTextEditorPartialLoad = class(TPersistent)
   strict private
     FEnabled: Boolean;

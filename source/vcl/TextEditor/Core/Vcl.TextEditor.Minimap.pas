@@ -6,6 +6,7 @@ uses
   System.Classes, System.UITypes, Vcl.TextEditor.Minimap.Indicator, Vcl.TextEditor.Minimap.Shadow, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the small overview of the whole text at the side.</summary>
   TTextEditorMinimap = class(TPersistent)
   public const
     /// <summary>Default value of <c>Options</c>: all displays except bookmarks and special characters.</summary>

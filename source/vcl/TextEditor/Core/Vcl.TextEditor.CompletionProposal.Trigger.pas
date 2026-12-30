@@ -9,6 +9,7 @@ const
   DEFAULT_INTERVAL = 300;
 
 type
+  /// <summary>Editor setting: which typed characters open the completion list by themselves, and after what delay.</summary>
   TTextEditorCompletionProposalTrigger = class(TPersistent)
   strict private
     FActive: Boolean;

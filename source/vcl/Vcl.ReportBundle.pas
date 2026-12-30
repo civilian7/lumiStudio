@@ -44,6 +44,7 @@ type
     property Enabled: Boolean read FEnabled write FEnabled default True;
   end;
 
+  /// <summary>The reports of a bundle, printed or previewed in this order.</summary>
   TReportBundleItems = class(TOwnedCollection)
   private
     function GetItem(AItem: Integer): TReportBundleItem;

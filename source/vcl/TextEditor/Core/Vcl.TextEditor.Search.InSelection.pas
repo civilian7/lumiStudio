@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: searching only inside the selected text.</summary>
   TTextEditorSearchInSelection = class(TPersistent)
   strict private
     FActive: Boolean;

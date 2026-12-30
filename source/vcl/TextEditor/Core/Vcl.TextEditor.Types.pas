@@ -455,6 +455,7 @@ type
   TTextEditorCodeFoldingGuideLineOption = (cfgHideAtFirstColumn, cfgHideOverText, cgfHideInActiveRow, cfgHighlightIndentGuides);
   TTextEditorCodeFoldingGuideLineOptions = set of TTextEditorCodeFoldingGuideLineOption;
 
+  /// <summary>Editor setting: the space around the fold hint mark.</summary>
   TTextEditorCodeFoldingHintIndicatorPadding = class(TPadding)
   protected
     class procedure InitDefaults(Margins: TMargins); override;

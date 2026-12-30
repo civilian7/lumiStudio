@@ -6,6 +6,7 @@ uses
   System.Classes;
 
 type
+  /// <summary>Editor setting: folding plain text by its indentation.</summary>
   TTextEditorTextFolding = class(TPersistent)
   strict private
     FActive: Boolean;

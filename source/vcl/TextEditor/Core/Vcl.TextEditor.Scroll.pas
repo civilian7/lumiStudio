@@ -16,6 +16,7 @@ const
     soWheelClickMove];
 
 type
+  /// <summary>Editor setting: scrolling: which scroll bars show and how far past the text it goes.</summary>
   TTextEditorScroll = class(TPersistent)
   strict private
     FBars: System.UITypes.TScrollStyle;

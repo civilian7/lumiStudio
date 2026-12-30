@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: how the visible part is marked on the minimap.</summary>
   TTextEditorMinimapIndicator = class(TPersistent)
   strict private
     FAlphaBlending: Byte;

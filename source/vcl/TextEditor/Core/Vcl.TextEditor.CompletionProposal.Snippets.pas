@@ -67,6 +67,7 @@ type
     property Snippet: TStrings read FSnippet write SetSnippet;
   end;
 
+  /// <summary>Editor setting: the code snippets offered for completion.</summary>
   TTextEditorCompletionProposalSnippetItems = class(TOwnedCollection)
   protected
     function GetItem(const AIndex: Integer): TTextEditorCompletionProposalSnippetItem;
@@ -78,6 +79,7 @@ type
     property Items[const AIndex: Integer]: TTextEditorCompletionProposalSnippetItem read GetItem write SetItem;
   end;
 
+  /// <summary>Editor setting: whether snippets are offered in completion, and the list of them.</summary>
   TTextEditorCompletionProposalSnippets = class(TPersistent)
   strict private
     FActive: Boolean;

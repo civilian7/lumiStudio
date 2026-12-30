@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Glyph, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: editing all occurrences of a word in the selection at once.</summary>
   TTextEditorSyncEdit = class(TPersistent)
   private
     FActivator: TTextEditorGlyph;

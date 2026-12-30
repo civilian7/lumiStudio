@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: how undo groups and keeps changes.</summary>
   TTextEditorUndo = class(TPersistent)
   strict private
     FOptions: TTextEditorUndoOptions;

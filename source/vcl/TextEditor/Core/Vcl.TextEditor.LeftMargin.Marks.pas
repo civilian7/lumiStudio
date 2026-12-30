@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.ImgList;
 
 type
+  /// <summary>Editor setting: icons set on lines in the left margin, such as breakpoints.</summary>
   TTextEditorLeftMarginMarks = class(TPersistent)
   strict private
     FDefaultImageIndex: Integer;

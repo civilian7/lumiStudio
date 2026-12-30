@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Glyph;
 
 type
+  /// <summary>Editor setting: the line of the caret: whether it is highlighted and marked.</summary>
   TTextEditorActiveLine = class(TPersistent)
   strict private
     FIndicator: TTextEditorGlyph;

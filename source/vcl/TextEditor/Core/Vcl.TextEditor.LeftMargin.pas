@@ -11,6 +11,7 @@ type
   TLeftMarginPaintEvent = procedure(ASender: TObject; ALine: Integer; X, Y: Integer) of object;
   TLeftMarginClickEvent = procedure(ASender: TObject; AButton: TMouseButton; X, Y, ALine: Integer; AMark: TTextEditorMark) of object;
 
+  /// <summary>Editor setting: the left margin: line numbers, bookmarks, marks and changed lines.</summary>
   TTextEditorLeftMargin = class(TPersistent)
   strict private
     FAutosize: Boolean;

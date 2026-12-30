@@ -7,6 +7,7 @@ uses
   Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the text caret: shape, visibility, blinking and multiple carets.</summary>
   TTextEditorCaret = class(TPersistent)
   strict private
     FMultiEdit: TTextEditorCaretMultiEdit;

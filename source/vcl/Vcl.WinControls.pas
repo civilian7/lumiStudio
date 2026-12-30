@@ -427,6 +427,7 @@ type
   { the common controls of Win32's whose messages ported code sends to the controls here (TCustomWinControl.StandsFor) }
   TCommonControlKind = (cckNone, cckListView, cckTreeView, cckTab);
 
+  /// <summary>Base of controls that can take the keyboard focus and hold child controls.</summary>
   TCustomWinControl = class(Vcl.Base.Controls.TSurfaceControl)
   private
     { a message Perform sent reached DefaultHandler: no handler of the control's took it (ImeMessage) }

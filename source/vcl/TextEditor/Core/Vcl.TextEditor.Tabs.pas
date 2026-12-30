@@ -9,6 +9,7 @@ const
   TEXTEDITOR_DEFAULT_TAB_OPTIONS = [toColumns, toSelectedBlockIndent];
 
 type
+  /// <summary>Editor setting: tab width, and whether Tab types in the editor or moves the focus.</summary>
   TTextEditorTabs = class(TPersistent)
   strict private
     FOnChange: TNotifyEvent;

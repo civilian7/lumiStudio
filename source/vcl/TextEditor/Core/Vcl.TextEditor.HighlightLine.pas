@@ -50,6 +50,7 @@ type
     property Pattern: string read FPattern write SetPattern;
   end;
 
+  /// <summary>Editor setting: the rules that color a whole line matching a pattern.</summary>
   TTextEditorHighlightLineItems = class(TOwnedCollection)
   protected
     function GetItem(const AIndex: Integer): TTextEditorHighlightLineItem;
@@ -60,6 +61,7 @@ type
     property Items[const AIndex: Integer]: TTextEditorHighlightLineItem read GetItem write SetItem;
   end;
 
+  /// <summary>Editor setting: coloring whole lines that match a pattern.</summary>
   TTextEditorHighlightLine = class(TPersistent)
   strict private
     FActive: Boolean;

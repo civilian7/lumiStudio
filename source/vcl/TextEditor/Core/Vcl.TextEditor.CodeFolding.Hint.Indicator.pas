@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.WinControls, Vcl.TextEditor.Glyph, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the mark shown after a folded line, which shows the hidden text on hover.</summary>
   TTextEditorCodeFoldingHintIndicator = class(TPersistent)
   strict private
     FGlyph: TTextEditorGlyph;

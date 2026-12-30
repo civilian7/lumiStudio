@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the vertical lines that join the start and end of a block.</summary>
   TTextEditorCodeFoldingGuideLines = class(TPersistent)
   strict private
     FHighlightStyle: TTextEditorCodeFoldingGuideLineStyle;

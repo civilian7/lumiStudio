@@ -1550,6 +1550,7 @@ type
   /// </summary>
   TGridColumnClass = class of TGridColumn;
 
+  /// <summary>The columns of a grid, in display order.</summary>
   TGridColumns = class(TControlOwnedCollection)
   private
     function GetItem(AIndex: Integer): TGridColumn;

@@ -24,6 +24,7 @@ uses
 {$ENDREGION}
 
 type
+  /// <summary>Editor setting: a small mark the editor draws: whether it shows and how far in.</summary>
   TTextEditorGlyph = class(TPersistent)
   strict private
     FLeft: Integer;

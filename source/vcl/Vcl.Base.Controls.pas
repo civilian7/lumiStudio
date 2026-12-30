@@ -255,6 +255,7 @@ type
     property Bottom: Integer index 3 read FBottom write SetValue default 3;
   end;
 
+  /// <summary>Space kept inside a control's edges, around its children or content: <c>Left</c>, <c>Top</c>, <c>Right</c>, <c>Bottom</c>.</summary>
   TPadding = class(TMargins)
   protected
     class function DefaultValue: Integer; override;
@@ -421,6 +422,7 @@ type
   TTypedTextStep = (tyAsk, tyKeepBack, tyLetGo, tyDrop);
   TTypedTextEvent = function(AStep: TTypedTextStep): Boolean of object;
 
+  /// <summary>Base of every visual control: place and size, visibility, enabling, hint and mouse events.</summary>
   TControl = class(TComponent)
   private
     FParent: TControl;

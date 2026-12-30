@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the line between the left margin and the text.</summary>
   TTextEditorLeftMarginBorder = class(TPersistent)
   strict private
     FOnChange: TNotifyEvent;

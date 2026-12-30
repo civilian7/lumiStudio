@@ -6,6 +6,7 @@ uses
   System.Classes, System.UITypes, Vcl.WinForms, Vcl.ToolWin, Vcl.TextEditor.Consts, Vcl.TextEditor.Glyph;
 
 type
+  /// <summary>Editor setting: the editor's frame: color, width, style and which edges.</summary>
   TTextEditorBorder = class(TPersistent)
   strict private
     FColor: TColor;

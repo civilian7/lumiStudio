@@ -6,6 +6,7 @@ uses
   System.Classes, System.UITypes, Vcl.TextEditor.CodeFolding.Hint.Indicator;
 
 type
+  /// <summary>Editor setting: the popup that shows the text of a folded block.</summary>
   TTextEditorCodeFoldingHint = class(TPersistent)
   strict private
     FCursor: TCursor;

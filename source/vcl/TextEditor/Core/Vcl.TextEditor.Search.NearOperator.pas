@@ -6,6 +6,7 @@ uses
   System.Classes;
 
 type
+  /// <summary>Editor setting: finding two words within a distance of each other.</summary>
   TTextEditorSearchNearOperator = class(TPersistent)
   strict private
     FEnabled: Boolean;

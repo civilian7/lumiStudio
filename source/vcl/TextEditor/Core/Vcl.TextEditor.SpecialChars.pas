@@ -6,6 +6,7 @@ uses
   System.Classes, System.UITypes, Vcl.TextEditor.SpecialChars.LineBreak, Vcl.TextEditor.SpecialChars.Selection, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: drawing spaces, tabs and line ends as visible marks.</summary>
   TTextEditorSpecialChars = class(TPersistent)
   strict private
     FColor: TColor;

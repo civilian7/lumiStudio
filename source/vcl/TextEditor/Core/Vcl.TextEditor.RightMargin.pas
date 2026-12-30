@@ -6,6 +6,7 @@ uses
   System.Classes, System.UITypes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the line that shows the right limit of a line of code.</summary>
   TTextEditorRightMargin = class(TPersistent)
   strict private
     FCursor: TCursor;

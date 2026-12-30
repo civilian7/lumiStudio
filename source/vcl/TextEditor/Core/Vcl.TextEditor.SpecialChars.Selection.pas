@@ -6,6 +6,7 @@ uses
   System.Classes, System.UITypes;
 
 type
+  /// <summary>Editor setting: how special characters look inside the selection.</summary>
   TTextEditorSpecialCharsSelection = class(TPersistent)
   strict private
     FColor: TColor;

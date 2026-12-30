@@ -6,6 +6,7 @@ uses
   System.Classes;
 
 type
+  /// <summary>Editor setting: bookmarks in the left margin: whether they show and their shortcuts.</summary>
   TTextEditorLeftMarginBookmarks = class(TPersistent)
   strict private
     FLeftMargin: Integer;

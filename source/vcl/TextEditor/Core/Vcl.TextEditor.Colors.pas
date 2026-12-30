@@ -6,6 +6,7 @@ uses
   System.Classes, System.UITypes, Vcl.TextEditor.Consts;
 
 type
+  /// <summary>Editor setting: every color of the editor: background, syntax elements, selection, margins and marks.</summary>
   TTextEditorColors = class(TPersistent)
   strict private
     FActiveLineBackground: TColor;

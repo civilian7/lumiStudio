@@ -355,6 +355,7 @@ type
     property OnHide: TNotifyEvent read FOnHide write FOnHide;
     { the window became the active one (OnDeactivate: another window did) }
     property OnActivate: TNotifyEvent read FOnActivate write FOnActivate;
+    { another window became the active one }
     property OnDeactivate: TNotifyEvent read FOnDeactivate write FOnDeactivate;
     { files dropped on it (from Explorer): with a handler the window takes drops, without one it does not }
     property OnDropFiles: TDropFilesEvent read FOnDropFiles write SetOnDropFiles;

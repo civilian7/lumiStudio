@@ -191,6 +191,7 @@ type
 
   ETextEditorKeyCommandException = class(Exception);
 
+  /// <summary>Editor setting: which keys run which editor command.</summary>
   TTextEditorKeyCommands = class(TCollection)
   strict private
     FOwner: TPersistent;

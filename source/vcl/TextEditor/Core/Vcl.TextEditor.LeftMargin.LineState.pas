@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the strip that marks changed lines.</summary>
   TTextEditorLeftMarginLineState = class(TPersistent)
   strict private
     FAlign: TTextEditorLeftMarginLineStateAlign;

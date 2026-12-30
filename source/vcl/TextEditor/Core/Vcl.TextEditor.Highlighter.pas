@@ -9,6 +9,7 @@ uses
   Vcl.TextEditor.Lines, Vcl.TextEditor.SkipRegions, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the syntax highlighter: which language definition colors the text.</summary>
   TTextEditorHighlighter = class(TPersistent)
   strict private
     FAllDelimiters: TTextEditorCharSet;
@@ -182,6 +183,7 @@ type
     property Load: TFileName read GetLoad write SetLoad stored False;
   end;
 
+  /// <summary>Editor setting: the color theme: loading and saving it.</summary>
   TTextEditorTheme = class(TPersistent)
   strict private
     FHighlighter: TTextEditorHighlighter;

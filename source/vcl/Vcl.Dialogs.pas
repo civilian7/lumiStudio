@@ -111,6 +111,7 @@ type
     property FileMask: string read FFileMask write FFileMask;
   end;
 
+  /// <summary>The file types offered in a file dialog: a display name and a mask such as <c>*.txt</c>.</summary>
   TFileTypeItems = class(TCollection)
   private
     function GetItem(AIndex: Integer): TFileTypeItem;

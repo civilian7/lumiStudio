@@ -105,6 +105,7 @@ type
     property TableName: string read FTableName write FTableName;
   end;
 
+  /// <summary>The datasets a report reads, each under the name the report knows it by.</summary>
   TReportDataSets = class(TOwnedCollection)
   private
     function GetItem(AItem: Integer): TReportDataSetItem;

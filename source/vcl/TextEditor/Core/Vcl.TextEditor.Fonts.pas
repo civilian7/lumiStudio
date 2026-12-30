@@ -8,6 +8,7 @@ uses
   System.Classes, Vcl.Graphics;
 
 type
+  /// <summary>Editor setting: the fonts of the text, line numbers, minimap, ruler and popups.</summary>
   TTextEditorFonts = class(TPersistent)
   strict private
     FCodeFoldingHint: TFont;
@@ -46,6 +47,7 @@ type
     property Text: TFont read FText write SetText stored IsTextFontStored;
   end;
 
+  /// <summary>Editor setting: bold, italic and so on for each kind of syntax element.</summary>
   TTextEditorFontStyles = class(TPersistent)
   strict private
     FAssemblerComment: TFontStyles;

@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Glyph, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: wrapping long lines to the width of the editor.</summary>
   TTextEditorWordWrap = class(TPersistent)
   strict private
     FActive: Boolean;

@@ -6,6 +6,7 @@ uses
   System.Classes, System.UITypes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the mark drawn for line ends.</summary>
   TTextEditorSpecialCharsLineBreak = class(TPersistent)
   strict private
     FColor: TColor;

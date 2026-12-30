@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.CompletionProposal.Snippets, Vcl.TextEditor.CompletionProposal.Trigger, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the completion list: whether it is on, its shortcut, size and keyword case.</summary>
   TTextEditorCompletionProposal = class(TPersistent)
   strict private
     FActive: Boolean;
