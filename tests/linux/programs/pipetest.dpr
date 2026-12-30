@@ -67,6 +67,16 @@ begin
     var S := TIpcPipeServer.Create('pipetest.b'); S.Start; fpKill(fpGetPid, SIGKILL);
   end;
 end;
+{ the folder of the sockets is for other accounts too, whatever the mask of the program that makes it }
+procedure FolderRights;
+begin
+  var Folder := '/tmp/pipetest-' + fpGetPid.ToString;
+  var Mask := fpUmask(&077);
+  Check(MakeFolders(Folder + '/in', &755), 'folders made');
+  fpUmask(Mask);
+  Check((ModeOfFile(Folder) and &777 = &755) and (ModeOfFile(Folder + '/in') and &777 = &755), 'their rights as asked for');
+  RemoveDir(Folder + '/in'); RemoveDir(Folder);
+end;
 procedure Talk;
 begin
   var S := TIpcPipeServer.Create('pipetest.a');
@@ -92,6 +102,8 @@ begin
   Check(Ask(C, IpcTextToBytes('still'), A) and (IpcBytesToText(A) = 'still'), 'too long: connection lives');
   Check(S.ConnectionCount = 1, 'one connection');
   S.DisconnectClient(1); for var I := 1 to 100 do if C.Connected then Sleep(10);
+  { the server counts it out in a thread of its own }
+  for var I := 1 to 100 do if (S.ConnectionCount <> 0) or (Left <> 1) then Sleep(10);
   Check(not C.Connected and (S.ConnectionCount = 0) and (Left = 1), 'disconnected by the server');
   Check(C.Connect(1000), 'connects again');
   { leaves at once after writing }
@@ -193,6 +205,6 @@ begin
 end;
 begin
   if ParamCount > 0 then begin Role(ParamStr(1)); Halt(98); end;
-  Talk; Rights; Folders;
+  FolderRights; Talk; Rights; Folders;
   WriteLn('failures ', Failures); if Failures > 0 then Halt(1);
 end.

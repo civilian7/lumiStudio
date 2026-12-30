@@ -290,15 +290,24 @@ begin
     Result := '/tmp/lumi-' + fpGetEUid.ToString + '/';
 end;
 
+{ the folder is there now. The mask of the process takes rights from a new one, also those others need: given again }
+function MakeFolder(const AFolder: string; AMode: TMode): Boolean;
+begin
+  var Path := LinuxPath(AFolder);
+  if fpMkDir(PAnsiChar(Path), AMode) = 0 then
+    Result := fpChmod(PAnsiChar(Path), AMode) = 0
+  else
+    Result := fpgeterrno = ESysEEXIST;
+end;
+
 function MakeFolders(const AFolder: string; AMode: TMode): Boolean;
 begin
   var Folder := ExcludeTrailingPathDelimiter(AFolder);
-  if (Folder = '') or (fpMkDir(PAnsiChar(LinuxPath(Folder)), AMode) = 0) or (fpgeterrno = ESysEEXIST) then
+  if (Folder = '') or MakeFolder(Folder, AMode) then
     Exit(True);
   if fpgeterrno <> ESysENOENT then
     Exit(False);
-  Result := MakeFolders(ExtractFileDir(Folder), AMode) and
-    ((fpMkDir(PAnsiChar(LinuxPath(Folder)), AMode) = 0) or (fpgeterrno = ESysEEXIST));
+  Result := MakeFolders(ExtractFileDir(Folder), AMode) and MakeFolder(Folder, AMode);
 end;
 
 const

@@ -24,7 +24,7 @@ MSYS_NO_PATHCONV=1 wsl -d <distribution> -u root -- bash /mnt/<drive>/<checkout>
 | `sync` | after an edit: the changed sources, and what depends on them |
 | `program NAME` | `programs/NAME.dpr` against what is compiled |
 | `project FOLDER...` | a test project of `tests/`, as on Windows: `project net/conformance dbsql` |
-| `packages` | the packages as shared libraries: loading, unloading, resources (`packages/`), and the platform's own up to `netserver` and `dbsql`. `--server` adds lumiServer's `server.fpk`, which does not link yet: units of it still use Winapi (`undef` lists them) |
+| `packages` | the packages as shared libraries: loading, unloading, resources (`packages/`), and the platform's own up to `netserver` and `dbsql`. `--server` adds lumiServer's `server.fpk`; the server's own tests are in its repository (`tests/linux`) |
 | `mcp` | `tests/net/mcp` |
 | `postgres` | what needs a real PostgreSQL server, with one of its own |
 | `codepages` | `systest` with the converters for the Korean code pages |
