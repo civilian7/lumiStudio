@@ -41,6 +41,15 @@ function OsFlushHandle(AHandle: THandle): Boolean;
 /// The two paths name one file on the disk, whatever they look like: a short (8.3) name, a hard link, a junction.
 /// False when either cannot be opened.
 function OsIsSameFile(const AFirst, ASecond: UnicodeString): Boolean;
+/// APath is a link to another place (a symbolic link, a junction, a mounted folder): opening it leaves the folder it is
+/// in. A file that is only stored in its own way (OneDrive's, a compressed one) is no link.
+function OsIsLink(const APath: UnicodeString): Boolean;
+/// Opens APath for reading; meanwhile others may read it, replace it and delete it, but not write into it.
+/// Close with FileClose. THandle(-1) when it cannot be opened, with the system's error in AError.
+function OsOpenShared(const APath: UnicodeString; out AError: Cardinal): THandle;
+/// Reads at a place of the file without a shared position: several threads may do it on one handle. The number of
+/// bytes read, 0 at the end, -1 on an error.
+function OsReadAt(AHandle: THandle; APosition: Int64; ABuffer: Pointer; ACount: Cardinal): Integer;
 
 { ---- threads ---- }
 
@@ -206,6 +215,48 @@ begin
     CloseHandle(SecondHandle);
   end;
   CloseHandle(FirstHandle);
+end;
+
+function OsIsLink(const APath: UnicodeString): Boolean;
+var
+  Data: WIN32_FIND_DATAW;
+begin
+  Result := False;
+  var Handle := FindFirstFileW(PWideChar(APath), Data);
+  if Handle = INVALID_HANDLE_VALUE then
+    Exit;
+  Winapi.Windows.FindClose(Handle);
+  { the "name surrogate" bit of the tag: the reparse point stands for another name }
+  Result := ((Data.dwFileAttributes and FILE_ATTRIBUTE_REPARSE_POINT) <> 0) and
+    ((Data.dwReserved0 and $20000000) <> 0);
+end;
+
+function OsOpenShared(const APath: UnicodeString; out AError: Cardinal): THandle;
+begin
+  AError := 0;
+  Result := CreateFileW(PWideChar(APath), GENERIC_READ, FILE_SHARE_READ or FILE_SHARE_DELETE, nil, OPEN_EXISTING,
+    FILE_ATTRIBUTE_NORMAL, 0);
+  if Result = INVALID_HANDLE_VALUE then
+  begin
+    AError := GetLastError;
+    Result := THandle(-1);
+  end;
+end;
+
+function OsReadAt(AHandle: THandle; APosition: Int64; ABuffer: Pointer; ACount: Cardinal): Integer;
+var
+  Place: OVERLAPPED;
+  Got: Cardinal;
+begin
+  FillChar(Place, SizeOf(Place), 0);
+  Place.Offset := Cardinal(APosition);
+  Place.OffsetHigh := Cardinal(APosition shr 32);
+  Got := 0;
+  if ReadFile(AHandle, ABuffer, ACount, @Got, @Place) then
+    Exit(Integer(Got));
+  if GetLastError = ERROR_HANDLE_EOF then
+    Exit(0);
+  Result := -1;
 end;
 
 { ---- threads ---- }
