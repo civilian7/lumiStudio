@@ -251,6 +251,9 @@ initialization
   RegisterFormStyle(TCustomerForm, CustomerFormCss, 'CustomerForm.css');
 ```
 
+It can be the program's main form like any other: `Application.CreateForm(TCustomerForm, CustomerForm);` and
+`Application.Run;`. Closing it ends the program.
+
 Rules:
 
 - `:root` is the form, `#Name` a control of it. A name in `grid-template-areas` is a component's `Name`; `.` is an
