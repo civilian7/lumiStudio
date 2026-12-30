@@ -21,6 +21,8 @@ static void ApplyFormatWrite(struct archive* a, int format, int filter, int leve
         case LUMI_FMT_ZIP:
             archive_write_set_format_zip(a);
             archive_write_set_options(a, "zip:compression=deflate");
+            /* without it a name goes through the C locale: one that has no letters there (Korean) is null, and libarchive reads it */
+            archive_write_set_options(a, "zip:hdrcharset=UTF-8");
             break;
         case LUMI_FMT_TAR:
             archive_write_set_format_pax_restricted(a);

@@ -52,6 +52,8 @@ type
     procedure EachIndexOnce;
     procedure FirstExceptionComesOut;
     procedure LongPaths;
+    { a Korean name in a ZIP was an access violation (2026-12-30) }
+    procedure ArchiveKeepsNames;
   end;
 
 implementation
@@ -523,6 +525,34 @@ begin
     Files.Free;
   end;
   System.SysUtils.DeleteFile(LongPath(Path));
+end;
+
+procedure TCompressBlocksTests.ArchiveKeepsNames;
+begin
+  var Path := TPath.Combine(TPath.GetTempPath, 'lumi-names-' + TPath.GetGUIDFileName(False) + '.bin');
+  try
+    for var Format in [safSevenZip, safZip, safTarGz] do
+      for var Name in ['plain.txt', '한글 이름.txt', 'é.txt', '폴더/漢字.txt'] do
+      begin
+        var Writer := TArchiveWriter.Create(Path, Format);
+        try
+          Writer.AddBuffer(Name, [1, 2, 3]);
+          Writer.Finish;
+        finally
+          Writer.Free;
+        end;
+        var Reader := TArchiveReader.CreateFromFile(Path);
+        try
+          var Entry: TArchiveEntry;
+          CheckTrue(Reader.Next(Entry), Name);
+          CheckEquals(Name, Entry.Name, IntToStr(Ord(Format)));
+        finally
+          Reader.Free;
+        end;
+      end;
+  finally
+    TFile.Delete(Path);
+  end;
 end;
 
 initialization
