@@ -14,6 +14,7 @@ requires
   rtlwinx;
 
 contains
-  System.Compress;
+  System.Compress,
+  System.VirtualFiles.Archive;
 
 end.

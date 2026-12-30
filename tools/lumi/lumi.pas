@@ -2032,7 +2032,7 @@ begin
             Inc(Count);
             Newest := Max(Newest, FileTime(PlatformDir + 'source\' + Folder + '\' + UnitName + '.pas'));
           end;
-    for var Single in ['System.Compress.pas', 'System.RipGrep.pas'] do
+    for var Single in ['System.Compress.pas', 'System.VirtualFiles.Archive.pas', 'System.RipGrep.pas'] do
       Newest := Max(Newest, FileTime(PlatformDir + 'source\system\' + Single));
     Lines.Add(Format('rtl %d %d', [Count, Newest]));
     { what is not Pascal: forms, resources, include files, language files - the compiler does not see all of them }
@@ -2252,11 +2252,14 @@ begin
   if Result then
     Result := BuildPackage(PlatformDir + 'source\report\report.fpk', PackageBase('report'), ['@' + NetDir + '\net.cfg'],
       [LibDir, PlatformDir + 'source\report']);
-  { compression and archives (System.Compress over lumicompress.dll): its unit, then its package }
+  { compression and archives (System.Compress over lumicompress.dll): its units, then its package }
   if not LibIncremental then
   begin
   if Result then
     Result := Compile(PlatformDir + 'source\system\System.Compress.pas', [], LibDir, LibDir,
+      [LibDir, PlatformDir + 'source\system', RtlDir], False);
+  if Result then
+    Result := Compile(PlatformDir + 'source\system\System.VirtualFiles.Archive.pas', [], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
   if Result then
     Result := Compile(RtlDir + '\compress.fpk', ['-WB' + PackageBase('compress'), '-Xg'], LibDir, LibDir,
