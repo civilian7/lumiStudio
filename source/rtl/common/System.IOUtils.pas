@@ -3398,74 +3398,116 @@ end;
 
 class procedure TDirectory.Move(const SourceDirName, DestDirName: string);
 
-{$IFDEF MSWINDOWS}
-Var
-  lSource,lDest : String;
+  type
+    TEntries = array of TSearchRec;
 
-  function DoCreateDestDir(const aPath: string; const aInfo: TSearchRec): Boolean;
+  { what is in ADir, read before any of it is moved }
+  function EntriesOf(const ADir: string): TEntries;
   var
-    lPath: string;
+    Rec: TSearchRec;
   begin
-    Result:=True;
-    if (Not aInfo.IsDirectory) or aInfo.IsCurrentOrParentDir then
-      exit;
-    lPath:=lDest;
-    if SameFileName(aPath,SourceDirName) then
-      lPath:=IncludeTrailingPathDelimiter(lPath+ExtractRelativePath(lSource,aPath));
-    lPath:=lPath+aInfo.Name;
-    CreateDir(lPath);
+    Result:=nil;
+    if CheckedFindFirst(IncludeTrailingPathDelimiter(ADir)+AllFilesMask,SysUtils.faAnyFile or SysUtils.faSymLink,Rec)<>0 then
+      Exit;
+    try
+      repeat
+        if not Rec.IsCurrentOrParentDir then
+          Result:=Result+[Rec];
+      until CheckedFindNext(Rec,ADir)<>0;
+    finally
+      SysUtils.FindClose(Rec);
+    end;
   end;
 
-  function DoMoveSrcToDest(const aPath: string; const aInfo: TSearchRec): Boolean;
-  var
-    lSrc,lDestF: string;
+  { a link to a folder moves as the link it is }
+  function IsFolder(const ARec: TSearchRec): Boolean;
   begin
-    Result:=True;
-    if aInfo.IsCurrentOrParentDir then
-      exit;
-    if aInfo.IsDirectory then
+    Result:=ARec.IsDirectory and ((ARec.Attr and SysUtils.faSymLink)=0);
+  end;
+
+  { nothing is moved when a file would meet one of its name }
+  procedure CheckFree(const ASource,ADest: string);
+  var
+    Rec: TSearchRec;
+    Target: string;
+  begin
+    for Rec in EntriesOf(ASource) do
       begin
-        lSrc:=TPath.Combine(aPath,aInfo.Name);
-        FileSetAttr(lSrc,SysUtils.faNormal);
-        RemoveDir(lSrc);
-      end
-    else
-      begin
-        lSrc:=TPath.Combine(aPath, aInfo.Name);
-        lDestF:=lDest;
-        if SameFileName(aPath,SourceDirName) then
-          lDestF:=IncludeTrailingPathDelimiter(lDestF+ExtractRelativePath(lSource,aPath));
-        lDestF:=lDest+aInfo.Name;
-        FileSetAttr(lSrc,SysUtils.faNormal);
-        RenameFile(lSrc,lDestF);
-        FileSetAttr(lDestf,aInfo.Attr);
+      Target:=TPath.Combine(ADest,Rec.Name);
+      if IsFolder(Rec) and DirectoryExists(Target) then
+        CheckFree(TPath.Combine(ASource,Rec.Name),Target)
+      else if FileExists(Target) or DirectoryExists(Target) then
+        raise EInOutError.CreateFmt(SErrFileExists,[Target]);
       end;
   end;
 
-
-begin
-  lSource:=IncludeTrailingPathDelimiter(SourceDirName);
-  lDest:=IncludeTrailingPathDelimiter(DestDirName);
-  ForceDirectories(DestDirName);
-  ForAllEntries(lSource,allFilesMask,@DoCreateDestDir,@DoMoveSrcToDest,True);
-  RemoveDir(SourceDirName);
-end;
+{$IFDEF MSWINDOWS}
+  procedure MoveTree(const ASource,ADest: string);
+  var
+    Rec: TSearchRec;
+    Origin,Target: string;
+    Attributes: LongInt;
+  begin
+    if not DirectoryExists(ADest) then
+      begin
+      if RenameFile(ASource,ADest) then
+        Exit;
+      { another drive }
+      CreateDirectory(ADest);
+      end;
+    for Rec in EntriesOf(ASource) do
+      begin
+      Origin:=TPath.Combine(ASource,Rec.Name);
+      Target:=TPath.Combine(ADest,Rec.Name);
+      if IsFolder(Rec) then
+        MoveTree(Origin,Target)
+      else if not RenameFile(Origin,Target) then
+        RaisePathError(Origin,GetLastOSError);
+      end;
+    Attributes:=FileGetAttr(ASource);
+    if (Attributes<>-1) and ((Attributes and SysUtils.faReadOnly)<>0) then
+      FileSetAttr(ASource,Attributes and not SysUtils.faReadOnly);
+    if not RemoveDir(ASource) then
+      RaisePathError(ASource,GetLastOSError);
+  end;
 {$ELSE}
-begin
-  RequireDirectory(SourceDirName);
-  if not DirectoryExists(DestDirName) then
-    begin
-    ForceDirectories(ExtractFileDir(ExcludeTrailingPathDelimiter(ExpandFileName(DestDirName))));
-    if RenameFile(ExcludeTrailingPathDelimiter(SourceDirName),ExcludeTrailingPathDelimiter(DestDirName)) then
-      Exit;
-    if GetLastOSError<>ESysEXDEV then
-      RaisePathError(SourceDirName,GetLastOSError);
-    end;
-  { into a directory that is there, or on another file system. Nothing is deleted unless all is copied }
-  Copy(SourceDirName,DestDirName);
-  Delete(SourceDirName,True);
-end;
+  procedure MoveTree(const ASource,ADest: string);
+  begin
+    if not DirectoryExists(ADest) then
+      begin
+      if RenameFile(ASource,ADest) then
+        Exit;
+      if GetLastOSError<>ESysEXDEV then
+        RaisePathError(ASource,GetLastOSError);
+      end;
+    { into a directory that is there, or on another file system. Nothing is deleted unless all is copied }
+    Copy(ASource,ADest);
+    Delete(ASource,True);
+  end;
 {$ENDIF}
+
+var
+  Origin,Target: string;
+begin
+  Origin:=ExcludeTrailingPathDelimiter(TPath.GetFullPath(SourceDirName));
+  Target:=ExcludeTrailingPathDelimiter(TPath.GetFullPath(DestDirName));
+  if not DirectoryExists(Origin) then
+    raise EDirectoryNotFoundException.CreateFmt('Directory not found: %s',[SourceDirName]);
+  { the same folder: a name changed in its case only }
+  if SameFileName(Origin,Target) then
+    begin
+    if (Origin<>Target) and not RenameFile(Origin,Target) then
+      RaisePathError(Origin,GetLastOSError);
+    Exit;
+    end;
+  if SameFileName(System.Copy(Target,1,Length(Origin)+1),IncludeTrailingPathDelimiter(Origin)) then
+    raise EArgumentException.Create('Cannot move a directory into itself');
+  if DirectoryExists(Target) then
+    CheckFree(Origin,Target)
+  else
+    ForceDirectories(ExtractFileDir(Target));
+  MoveTree(Origin,Target);
+end;
 
 end.
 

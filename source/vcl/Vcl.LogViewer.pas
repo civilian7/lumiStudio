@@ -173,6 +173,19 @@ type
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TLogViewer = class(TCustomControl, IAccessibleControl, IEditTarget, IContentTarget, ICommandProvider)
+  private type
+    { 줄을 바꿔 앉힌 메시지 하나(WordWrap). 글자의 자리는 모두 0 부터다. }
+    TWrapBlock = class
+      Text: string;                                { 메시지(끝의 빈 줄은 뺀다) }
+      Segments: TArray<TLogSegment>;
+      Starts: TArray<Integer>;                     { 조각마다 첫 글자의 자리 }
+      LaidAt: TArray<Integer>;                     { 메시지의 글자 → 앉힌 글의 글자(nil = 같다) }
+      LineCount: Integer;
+      Layouts: array[Boolean] of TD2DTextLayout;   { [True] = 조각의 색을 뺀 것(선택된 줄, 찾은 줄) }
+      destructor Destroy; override;
+      function LaidPos(APos: Integer): Integer;
+      function TextPos(ALaid: Integer): Integer;
+    end;
   private
     FAlive: IAliveToken;
     FAutoScroll: Boolean;
@@ -266,6 +279,28 @@ type
     FUpdateCount: Integer;
     FVisibleCount: Integer;
 
+    { WordWrap: 줄마다 높이가 다르다. 자리는 맨 위 줄(FTopIndex)과 그 줄에서 위로 가려진 높이(FTopOffset)로 적는다.
+      높이는 보이는 줄만 잰다 — 전체 높이는 아무도 모른다. }
+    FWordWrap: Boolean;
+    FTopOffset: Integer;
+    { 자리가 바뀌었지만 아직 다듬지 않았다(SettleTop). 워커는 표시만 하고 재는 것은 메인 스레드다. FLock 으로 보호 }
+    FTopDirty: Boolean;
+    FEndPending: Boolean;
+    { 지금 자리가 끝인지(마지막 줄의 아래가 화면 아래) }
+    FAtEnd: Boolean;
+    { 끝에서 화면에 들어가는 줄 수(스크롤 막대의 길이). 0 = 모른다 }
+    FEndRows: Double;
+    FViewHeight: Integer;
+    FWrapWidth: Integer;
+    FWrapPitch: Integer;
+    FWrapBaseline: Single;
+    FWrapShift: Single;
+    FWrapFontKey: string;
+    { 줄(MapIndex 의 번호)의 높이. FLock 으로 보호 }
+    FRowHeights: TDictionary<Integer, Integer>;
+    { 메시지 글 → 앉힌 것. 메인 스레드에서만(FSegCache 와 같다) }
+    FWrapBlocks: TObjectDictionary<string, TWrapBlock>;
+
     FFilter: TLogFilter;
     FVisibility: TLogVisibility;
 
@@ -313,7 +348,8 @@ type
     ///   폰트·확대율이 바뀔 때 그림과 히트 영역이 어긋난다(클릭 판정은 드물게 일어나므로
     ///   재측정 비용이 문제되지 않는다).
     /// </remarks>
-    function LinkAt(AIndex, AX: Integer; out AText, AData: string): Boolean;
+    /// <param name="AY">클라이언트 Y 좌표(<c>WordWrap</c> 에서 줄 안의 몇째 줄인지).</param>
+    function LinkAt(AIndex, AX, AY: Integer; out AText, AData: string): Boolean;
     function JumpToEntryIndex(AEntryIndex: Integer): Boolean;
     function MapIndex(AVisualIdx: Integer): Integer;
     procedure ExcludedTagsChanged(ASender: TObject);
@@ -328,7 +364,9 @@ type
     procedure SetSearchText(const AValue: string);
     procedure PaintBookmarkBadgeD2D(AD2D: TD2DCanvas; AX, AY, ANumber: Integer);
     procedure PaintD2D;
-    procedure PaintLineD2D(AD2D: TD2DCanvas; AFilteredIdx, AY: Integer);
+    { 돌려주는 값은 그 줄의 높이 }
+    function PaintLineD2D(AD2D: TD2DCanvas; AFilteredIdx, AY: Integer): Integer;
+    procedure PaintWrappedMessage(AD2D: TD2DCanvas; ABlock: TWrapBlock; AX, AY: Integer; AColor: TColor; AIsPlain: Boolean);
     procedure PaintScrollBarD2D(AD2D: TD2DCanvas);
 
     procedure PruneEntries;
@@ -373,6 +411,28 @@ type
     procedure SetHotIndex(AValue: Integer);
     procedure SetScrollTrackLevels(AValue: TLogLevels);
     procedure SetTopIndex(AValue: Integer);
+    function  GetTopIndex: Integer;
+    procedure SetWordWrap(AValue: Boolean);
+    procedure UpdateWrapMetrics(AD2D: TD2DCanvas; AClientHeight: Integer);
+    procedure ClearRowHeights;
+    function  WrapBlock(const AText: string): TWrapBlock;
+    function  WrapLayout(ABlock: TWrapBlock; AIsPlain: Boolean): TD2DTextLayout;
+    function  MessageTop(AD2D: TD2DCanvas; ARowTop: Integer): Single;
+    function  RowHeight(AIndex: Integer): Integer;
+    function  RowTop(AIndex: Integer): Integer;
+    function  RowAtY(AY: Integer): Integer;
+    function  LastShownRow(AFirst: Integer): Integer;
+    procedure TellRange(AFirst, ALast: Integer);
+    procedure FindEnd(out AIndex, AOffset: Integer);
+    procedure SettleTop;
+    procedure SetTopAt(AIndex, AOffset: Integer);
+    procedure ScrollByPixels(ADelta: Integer);
+    procedure ClampTop;
+    procedure CenterRow(AIndex: Integer);
+    procedure ShowRow(AIndex: Integer);
+    function  AtEnd: Boolean;
+    procedure ScrollMetrics(out AContent, AView, AOffset: Integer);
+    procedure SetScrollPos(APos: Integer);
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
     /// <summary>
@@ -410,6 +470,7 @@ type
     function  UsesStyleFont: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
+    function DrawsLiteralText: Boolean; override;
     procedure ThemeChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -653,7 +714,7 @@ type
     /// <summary>선택 구간의 끝 행(필터 적용 후 기준). 선택이 없으면 -1.</summary>
     property SelectedEnd: Integer read FSelEnd;
     /// <summary>화면 맨 위에 보이는 행(필터 적용 후 기준). 대입하면 그 행으로 스크롤합니다.</summary>
-    property TopIndex: Integer read FTopIndex write SetTopIndex;
+    property TopIndex: Integer read GetTopIndex write SetTopIndex;
     /// <summary>구문 강조 규칙 엔진. SyntaxHighlight=True 일 때 메시지 본문에 적용됩니다.</summary>
     property Highlighter: TLogHighlighter read FHighlighter;
   published
@@ -697,6 +758,14 @@ type
     property SyntaxHighlight: Boolean read FSyntaxHighlight write SetSyntaxHighlight default False;
     property TabOrder;
     property TabStop default True;
+    /// <summary>
+    ///   메시지를 메시지 열의 너비에서 줄을 바꿔 모두 보일지(기본 False = 한 줄로 보이고 오른쪽이 잘림).
+    /// </summary>
+    /// <remarks>
+    ///   켜면 줄의 높이가 메시지에 맞춰 늘고, 메시지 안의 줄 바꿈도 줄로 보입니다. 다른 열은 첫 줄에 있습니다.
+    ///   화면보다 긴 항목은 휠과 방향키, Page Up/Down 으로 그 안을 훑습니다.
+    /// </remarks>
+    property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
     /// <summary>
     ///   포커스를 잃으면 선택 행 표시를 <b>감춥니다</b>(기본 False = 항상 표시).
     /// </summary>
@@ -763,6 +832,7 @@ uses
   System.Json,
   Vcl.Dialogs,
   Vcl.StdCtrls,
+  Vcl.Canvas,
   Vcl.Style,
   System.Utils;
 {$ENDREGION}
@@ -851,6 +921,7 @@ begin
   { 렌더(Paint)와 동일한 D2D(DirectWrite) 엔진으로 측정한다. GDI 측정은 라인 높이가
     작고 폭을 좁게 재어, 2줄(타임스탬프+메시지) 힌트의 하단이 잘리거나 우측이 잘렸다. }
   var LD2D := TD2DCanvas.Create;
+  LD2D.LiteralText := True;
   LD2D.PPI := CurrentPPI;   { 주의: 재는 배율과 그리는 배율을 맞춘다 — 갈리면 상자가 글자보다 작게 잡힌다 }
   try
     LD2D.SetFont(SLang('system.font'), 9, True);
@@ -882,6 +953,7 @@ var
 begin
   LRect := ClientRect;
   LD2D := TD2DCanvas.Create;
+  LD2D.LiteralText := True;
   LD2D.PPI := CurrentPPI;   { 주의: 재는 배율과 그리는 배율을 맞춘다 — 갈리면 상자가 글자보다 작게 잡힌다 }
   try
     if not LD2D.BeginDraw(Canvas, LRect) then
@@ -929,6 +1001,11 @@ const
   ColTextPad          = 6;
   MinColumnWidth      = 24;   { 끌어 줄일 수 있는 가장 좁은 열 }
   SegCacheLimit       = 2048; { 강조 조각 캐시에 두는 줄 수의 한도 }
+  WrapBlockLimit      = 256;  { 줄을 바꿔 앉힌 메시지를 두는 한도 }
+  RowHeightLimit      = 8192; { 재어 둔 줄 높이의 한도 }
+  MinWrapWidth        = 60;   { 메시지 열이 이보다 좁으면 이 너비에서 줄을 바꾼다 }
+  ScrollScale         = 1000; { WordWrap 의 스크롤 막대: 한 줄을 나눈 눈금 }
+  ScrollScaleRows     = 1000000; { 이보다 많으면 줄 단위 }
   ColumnEdgeGrip      = 3;    { 머리글 경계 양쪽으로 끌 수 있는 자리 }
   LevelBadgePadH      = 4;
   LevelBadgePadV      = 1;
@@ -1259,6 +1336,8 @@ begin
   FPendingEntries := TList<TLogEntry>.Create;
 
   FSegCache := TDictionary<string, TArray<TLogSegment>>.Create;
+  FRowHeights := TDictionary<Integer, Integer>.Create;
+  FWrapBlocks := TObjectDictionary<string, TWrapBlock>.Create([doOwnsValues]);
   FHighlighter := TLogHighlighter.Create(Self);
   FHighlighter.AddDefaultRules(IsDarkTheme);
   FHighlighter.OnChange := HighlighterChanged;
@@ -1311,6 +1390,8 @@ begin
   FExcludedSources.Free;
   FreeAndNil(FPendingEntries);
   FSegCache.Free;
+  FWrapBlocks.Free;
+  FRowHeights.Free;
   FLock.Free;
 
   inherited;
@@ -1340,6 +1421,9 @@ begin
     for I := 0 to 9 do
       FBookmarks[I] := -1;
     FTopIndex := 0;
+    FTopOffset := 0;
+    FEndPending := False;
+    ClearRowHeights;
     FSelStart := -1;
     FSelEnd := -1;
     FSearchIndex := -1;
@@ -1535,7 +1619,7 @@ begin
     FSelEnd := AIndex;
     if AIndex >= 0 then
     begin
-      SetTopIndex(AIndex - FVisibleCount div 2);
+      CenterRow(AIndex);
     end;
   finally
     FLock.Leave;
@@ -1593,7 +1677,7 @@ begin
           FSearchIndex := LVisual;
           FSelStart := LVisual;
           FSelEnd := LVisual;
-          SetTopIndex(LVisual - FVisibleCount div 2);
+          CenterRow(LVisual);
           Result := True;
           Break;
         end;
@@ -2052,6 +2136,7 @@ begin
     컬럼 폭·행 높이를 측정한다. GDI 측정은 한글 폭을 좁게, 라인 높이를 작게 재어
     컬럼 경계에서 텍스트가 넘치거나 잘리는 문제가 있었다. }
   var LD2D := TD2DCanvas.Create;
+  LD2D.LiteralText := True;
   LD2D.PPI := CurrentPPI;   { 주의: 재는 배율과 그리는 배율을 맞춘다 — 갈리면 상자가 글자보다 작게 잡힌다 }
   try
     LD2D.SetFont(Font.Name, Font.Size);
@@ -2194,6 +2279,8 @@ begin
 
     FTextLeft := FBookmarkWidth + FIndicatorWidth + Sc(BarGap) + FDateWidth + FTimestampWidth + FLevelWidth + FSourceWidth +
       FTagWidth;
+
+    UpdateWrapMetrics(LD2D, LClientH);
   finally
     LD2D.Free;
   end;
@@ -2210,6 +2297,15 @@ end;
 procedure TLogViewer.ClearSegCache;
 begin
   FSegCache.Clear;
+
+  { 굵은 조각은 폭이 달라 줄이 바뀌는 자리도 달라진다 }
+  FWrapBlocks.Clear;
+  FLock.Enter;
+  try
+    ClearRowHeights;
+  finally
+    FLock.Leave;
+  end;
 end;
 
 function TLogViewer.GetHighlightRules: TLogHighlightRules;
@@ -2326,6 +2422,12 @@ begin
 
   if ssShift in AShift then
   begin
+    { 줄을 바꾸면 옆으로 넘치는 것이 없다 }
+    if FWordWrap then
+    begin
+      Exit;
+    end;
+
     if AWheelDelta > 0 then
       Dec(FLeftOffset, FCharWidth * 3)
     else
@@ -2341,10 +2443,17 @@ begin
   LDelta := 3;
   if AWheelDelta > 0 then
   begin
-    SetTopIndex(FTopIndex - LDelta);
+    if FWordWrap then
+    begin
+      ScrollByPixels(-LDelta * FLineHeight);
+      SettleTop;
+    end
+    else
+      SetTopIndex(FTopIndex - LDelta);
+
     if FNewestFirst then
     begin
-      if FTopIndex = 0 then
+      if (FTopIndex = 0) and (FTopOffset = 0) then
         FAutoScroll := True;
     end
     else
@@ -2352,14 +2461,18 @@ begin
   end
   else
   begin
-    SetTopIndex(FTopIndex + LDelta);
+    if FWordWrap then
+      ScrollByPixels(LDelta * FLineHeight)
+    else
+      SetTopIndex(FTopIndex + LDelta);
+
     if FNewestFirst then
       FAutoScroll := False
     else
     begin
       FLock.Enter;
       try
-        if FTopIndex >= RowCount - FVisibleCount then
+        if AtEnd then
           FAutoScroll := True;
       finally
         FLock.Leave;
@@ -2393,19 +2506,33 @@ begin
   try
     if LDir < 0 then
     begin
-      SetTopIndex(FTopIndex - 1);
+      if FWordWrap then
+      begin
+        ScrollByPixels(-FLineHeight);
+        SettleTop;
+      end
+      else
+        SetTopIndex(FTopIndex - 1);
+
       FSelEnd := FTopIndex;
       FAutoScroll := False;
     end
     else
     if LDir > 0 then
     begin
-      SetTopIndex(FTopIndex + 1);
-      FSelEnd := FTopIndex + FVisibleCount;
+      if FWordWrap then
+      begin
+        ScrollByPixels(FLineHeight);
+        SettleTop;
+      end
+      else
+        SetTopIndex(FTopIndex + 1);
+
+      FSelEnd := LastShownRow(FTopIndex);
       if FSelEnd >= RowCount then
         FSelEnd := RowCount - 1;
 
-      if FTopIndex >= RowCount - FVisibleCount then
+      if AtEnd then
         FAutoScroll := True;
     end;
   finally
@@ -2564,6 +2691,8 @@ begin
         FFilteredIndices.Add(FEntries.Count - 1);
       end;
 
+      FTopDirty := True;
+
       if FUpdateCount = 0 then
       begin
         if FAutoScroll then
@@ -2688,7 +2817,7 @@ begin
       Exit(lhNone);
     end;
 
-    var LRow := FTopIndex + (AY - FHeaderHeight) div FLineHeight;
+    var LRow := RowAtY(AY);
 
     if (LRow < 0) or (LRow >= RowCount) then
     begin
@@ -2709,7 +2838,7 @@ begin
     if FLineHeight <= 0 then
       Exit(-1);   // 나눗셈 예외 방지
 
-    Result := FTopIndex + (AY - FHeaderHeight) div FLineHeight;
+    Result := RowAtY(AY);
     if Result >= RowCount then
       Result := RowCount - 1;
 
@@ -2720,7 +2849,7 @@ begin
   end;
 end;
 
-function TLogViewer.LinkAt(AIndex, AX: Integer; out AText, AData: string): Boolean;
+function TLogViewer.LinkAt(AIndex, AX, AY: Integer; out AText, AData: string): Boolean;
 begin
   Result := False;
   AText := '';
@@ -2739,8 +2868,34 @@ begin
 
   var LEntry := RowEntry(MapIndex(AIndex));
   var LD2D := TD2DCanvas.Create;
+  LD2D.LiteralText := True;
   LD2D.PPI := CurrentPPI;   { 주의: 재는 배율과 그리는 배율을 맞춘다 — 갈리면 상자가 글자보다 작게 잡힌다 }
   try
+    if FWordWrap then
+    begin
+      LD2D.SetFont(Font.Name, Font.Size);
+      var LBlock := WrapBlock(LEntry.Text);
+      var LInside, LTrailing: Boolean;
+      var LAt := WrapLayout(LBlock, False).HitTestPoint(AX - FTextLeft - Sc(ColTextPad),
+        AY - MessageTop(LD2D, RowTop(AIndex)), LInside, LTrailing);
+      if LInside then
+      begin
+        LAt := LBlock.TextPos(LAt);
+        for var I := 0 to High(LBlock.Segments) do
+        begin
+          if LBlock.Segments[I].IsLink and (LAt >= LBlock.Starts[I]) and
+             (LAt < LBlock.Starts[I] + Length(LBlock.Segments[I].Text)) then
+          begin
+            AText := LBlock.Segments[I].Text;
+            AData := LBlock.Segments[I].LinkData;
+            Exit(True);
+          end;
+        end;
+      end;
+
+      Exit;
+    end;
+
     { 페인트와 <b>같은 폰트 설정</b>으로 재야 폭이 일치한다(본문은 0.9배). }
     var LMsgSize := Font.Size * 0.9;
     var LSegX := FTextLeft + Sc(ColTextPad);
@@ -2779,7 +2934,7 @@ begin
     var LRow := MapIndex(AEntryIndex);
     FSelStart := LRow;
     FSelEnd := LRow;
-    SetTopIndex(LRow - FVisibleCount div 2);
+    CenterRow(LRow);
     Invalidate;
     Exit(True);
   end;
@@ -2791,7 +2946,7 @@ begin
       var LVis := MapIndex(I);   // 필터-위치 → 시각 인덱스(NewestFirst 시 역순 보정)
       FSelStart := LVis;
       FSelEnd := LVis;
-      SetTopIndex(LVis - FVisibleCount div 2);
+      CenterRow(LVis);
       Invalidate;
       Exit(True);
     end;
@@ -2882,10 +3037,13 @@ begin
   if FSearchIndex >= FVirtualCount then
     FSearchIndex := -1;
 
+  if LAdded < 0 then
+    ClearRowHeights;
+
   if FAutoScroll and (LAdded > 0) then
     ScrollToBottom
   else
-    SetTopIndex(FTopIndex);
+    ClampTop;
 
   if FShowIndicator then
     CalcMetrics;
@@ -2906,6 +3064,9 @@ begin
   for var I := 0 to 9 do
     FBookmarks[I] := -1;
   FTopIndex := 0;
+  FTopOffset := 0;
+  FEndPending := False;
+  ClearRowHeights;
   if FAutoScroll then
     ScrollToBottom;
   ClearSegCache;
@@ -2951,8 +3112,12 @@ begin
     end;
 
     FSearchIndex := if FSearchIndex >= ACount then FSearchIndex - ACount else -1;
+    if FTopIndex < ACount then
+      FTopOffset := 0;
     FTopIndex := Max(0, FTopIndex - ACount);
   end;
+
+  ClearRowHeights;
 
   if FSelStart >= FVirtualCount then
     FSelStart := FVirtualCount - 1;
@@ -2961,7 +3126,7 @@ begin
   if FSearchIndex >= FVirtualCount then
     FSearchIndex := -1;
 
-  SetTopIndex(FTopIndex);
+  ClampTop;
   Invalidate;
 end;
 
@@ -3095,10 +3260,19 @@ begin
     begin
       FLock.Enter;
       try
+        { 화면보다 긴 줄은 먼저 그 안을 거슬러 오른다 }
+        SettleTop;
+        if FWordWrap and (FSelStart >= 0) and (FSelStart = FTopIndex) and (FTopOffset > 0) and
+           (RowHeight(FSelStart) > FViewHeight) then
+          ScrollByPixels(-FLineHeight)
+        else
         if FSelStart > 0 then
         begin
           Dec(FSelStart);
           FSelEnd := FSelStart;
+          if FWordWrap then
+            ShowRow(FSelStart)
+          else
           if FSelStart < FTopIndex then
             SetTopIndex(FSelStart);
         end;
@@ -3113,14 +3287,30 @@ begin
     begin
       FLock.Enter;
       try
+        { 화면보다 긴 줄은 끝까지 훑고 나서 다음 줄로 간다 }
+        SettleTop;
+        var LTall := False;
+        if FWordWrap and (FSelStart >= FTopIndex) and (FSelStart < RowCount) and (RowHeight(FSelStart) > FViewHeight) then
+        begin
+          var LSelTop := RowTop(FSelStart);
+          LTall := (LSelTop < FHeaderHeight + FViewHeight) and
+            (LSelTop + RowHeight(FSelStart) > FHeaderHeight + FViewHeight);
+        end;
+
+        if LTall then
+          ScrollByPixels(FLineHeight)
+        else
         if FSelStart < RowCount - 1 then
         begin
           Inc(FSelStart);
           FSelEnd := FSelStart;
+          if FWordWrap then
+            ShowRow(FSelStart)
+          else
           if FSelStart >= FTopIndex + FVisibleCount then
             SetTopIndex(FSelStart - FVisibleCount + 1);
         end;
-        if FSelStart >= RowCount - 1 then
+        if (FSelStart >= RowCount - 1) and (not FWordWrap or AtEnd) then
           FAutoScroll := True;
       finally
         FLock.Leave;
@@ -3130,16 +3320,23 @@ begin
     end;
   VK_PRIOR:
     begin
-      SetTopIndex(FTopIndex - FVisibleCount);
+      { 줄을 바꿀 때는 한 줄을 겹쳐, 잘려 보이던 줄을 다음 화면에서 읽는다 }
+      if FWordWrap then
+        ScrollByPixels(-Max(FLineHeight, FViewHeight - FWrapPitch))
+      else
+        SetTopIndex(FTopIndex - FVisibleCount);
       FAutoScroll := False;
       AKey := 0;
     end;
   VK_NEXT:
     begin
-      SetTopIndex(FTopIndex + FVisibleCount);
+      if FWordWrap then
+        ScrollByPixels(Max(FLineHeight, FViewHeight - FWrapPitch))
+      else
+        SetTopIndex(FTopIndex + FVisibleCount);
       FLock.Enter;
       try
-        if FTopIndex >= RowCount - FVisibleCount then
+        if AtEnd then
           FAutoScroll := True;
       finally
         FLock.Leave;
@@ -3155,7 +3352,7 @@ procedure TLogViewer.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, A
 var
   LIdx: Integer;
   LThumbRect: TRect;
-  LNewTop, LMaxIdx, LCount: Integer;
+  LNewTop, LMaxIdx, LCount, LView, LPos: Integer;
 begin
   inherited;
 
@@ -3246,13 +3443,13 @@ begin
     // 트랙 빈 영역 클릭 → 해당 위치로 이동 후 드래그 모드
     FLock.Enter;
     try
-      LCount := RowCount;
-      LMaxIdx := LCount - FVisibleCount;
+      ScrollMetrics(LCount, LView, LPos);
+      LMaxIdx := LCount - LView;
       if LMaxIdx > 0 then
       begin
         LNewTop := MulDiv(AY, LMaxIdx, ClientHeight);
-        SetTopIndex(LNewTop);
-        FAutoScroll := (FTopIndex >= LMaxIdx);
+        SetScrollPos(LNewTop);
+        FAutoScroll := AtEnd;
       end;
     finally
       FLock.Leave;
@@ -3283,7 +3480,7 @@ begin
   begin
     var LLinkText: string;
     var LLinkData: string;
-    if LinkAt(LIdx, AX, LLinkText, LLinkData) then
+    if LinkAt(LIdx, AX, AY, LLinkText, LLinkData) then
     begin
       FOnLinkClick(Self, LIdx, LLinkText, LLinkData);
 
@@ -3329,7 +3526,7 @@ end;
 procedure TLogViewer.MouseMove(AShift: TShiftState; AX, AY: Integer);
 var
   LIdx: Integer;
-  LNewTop, LMaxIdx, LCount: Integer;
+  LNewTop, LMaxIdx, LCount, LView, LPos: Integer;
 begin
   inherited;
 
@@ -3364,18 +3561,19 @@ begin
   begin
     FLock.Enter;
     try
-      LCount := RowCount;
-      LMaxIdx := LCount - FVisibleCount;
+      ScrollMetrics(LCount, LView, LPos);
+      LMaxIdx := LCount - LView;
       if LMaxIdx > 0 then
       begin
-        LNewTop := MulDiv(AY - FScrollDragOffset, LMaxIdx,
-          ClientHeight - MulDiv(ScrollThumbMinH, CurrentPPI, 96));
+        { 엄지의 실제 길이로 나눠야 끝까지 간다 }
+        var LTravel := Max(1, ClientHeight - ScrollBarThumbRect.Height);
+        LNewTop := MulDiv(AY - FScrollDragOffset, LMaxIdx, LTravel);
         if LNewTop < 0 then
           LNewTop := 0;
         if LNewTop > LMaxIdx then
           LNewTop := LMaxIdx;
-        SetTopIndex(LNewTop);
-        FAutoScroll := (FTopIndex >= LMaxIdx);
+        SetScrollPos(LNewTop);
+        FAutoScroll := AtEnd;
       end;
 
       ScrollHintShow(FTopIndex);
@@ -3569,7 +3767,15 @@ begin
       Exit;
     end;
 
-    if FVirtualMode and Assigned(FOnPrepareRange) then
+    { 가상 모드의 항목은 앱이 알리지 않고 바꿀 수 있다 — 그릴 때마다 다시 잰다 }
+    if FWordWrap and FVirtualMode then
+    begin
+      ClearRowHeights;
+    end;
+
+    SettleTop;
+
+    if (not FWordWrap) and FVirtualMode and Assigned(FOnPrepareRange) then
     begin
       var LFirstRow := MapIndex(FTopIndex);
       var LLastRow := MapIndex(Min(RowCount - 1, FTopIndex + FVisibleCount));
@@ -3577,6 +3783,25 @@ begin
     end;
 
     { 행 렌더링 }
+    var LRowEnds: TArray<Integer> := nil;
+    if FWordWrap then
+    begin
+      { 맨 위 줄은 앞이 가려져 있을 수 있다 — 머리글을 덮지 않게 자른다 }
+      LD.PushClip(TRectF.Create(0, FHeaderHeight, ClientWidth, ClientHeight));
+      try
+        LY := FHeaderHeight - FTopOffset;
+        LFilteredIdx := FTopIndex;
+        while (LFilteredIdx < RowCount) and (LY < ClientHeight) do
+        begin
+          Inc(LY, PaintLineD2D(LD, LFilteredIdx, LY));
+          LRowEnds := LRowEnds + [LY];
+          Inc(LFilteredIdx);
+        end;
+      finally
+        LD.PopClip;
+      end;
+    end
+    else
     for I := 0 to FVisibleCount do
     begin
       LFilteredIdx := FTopIndex + I;
@@ -3599,6 +3824,14 @@ begin
 
       var LSbLeft := ScrollBarLeft;
 
+      if FShowGridHLines and FWordWrap then
+      begin
+        for var LRowEnd in LRowEnds do
+        begin
+          LD.DrawHLine(0, LSbLeft, LRowEnd - 1, LGridLineColor, 0.5);
+        end;
+      end
+      else
       if FShowGridHLines then
       begin
         for I := 0 to FVisibleCount do
@@ -3643,7 +3876,7 @@ begin
   end;
 end;
 
-procedure TLogViewer.PaintLineD2D(AD2D: TD2DCanvas; AFilteredIdx, AY: Integer);
+function TLogViewer.PaintLineD2D(AD2D: TD2DCanvas; AFilteredIdx, AY: Integer): Integer;
 var
   LEntryIdx: Integer;
   LEntry: TLogEntry;
@@ -3660,6 +3893,15 @@ begin
   LEntry := EntryAt(LEntryIdx);
   LLevelColor := LogLevelColor(LEntry.Level);
 
+  Result := FLineHeight;
+  var LBlock: TWrapBlock := nil;
+  if FWordWrap then
+  begin
+    LBlock := WrapBlock(LEntry.Text);
+    Result := FLineHeight + (LBlock.LineCount - 1) * FWrapPitch;
+    FRowHeights.AddOrSetValue(LDataIdx, Result);
+  end;
+
   if FSelStart <= FSelEnd then begin LSelMin := FSelStart; LSelMax := FSelEnd; end
   else begin LSelMin := FSelEnd; LSelMax := FSelStart; end;
   LIsSelected := (AFilteredIdx >= LSelMin) and (AFilteredIdx <= LSelMax)
@@ -3672,7 +3914,7 @@ begin
   var LAccessoryFg: TColor;
   ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LAccessoryFg);
 
-  LRect := Rect(0, AY, ScrollBarLeft, AY + FLineHeight);
+  LRect := Rect(0, AY, ScrollBarLeft, AY + Result);
 
   { HideSelection 이면 포커스가 없을 때 선택 밴드를 그리지 않는다 —
     그 행은 아래 검색 히트/교대 배경 규칙을 그대로 탄다. }
@@ -3793,6 +4035,18 @@ begin
     end;
 
     Inc(LX, FTagWidth);
+  end;
+
+  if Assigned(LBlock) then
+  begin
+    var LColor := Font.Color;
+    if LIsSelected then
+    begin
+      ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Fg, Theme('text'), LColor);
+    end;
+
+    PaintWrappedMessage(AD2D, LBlock, LX + Sc(ColTextPad), AY, LColor, LIsSelected or LIsSearchHit);
+    Exit;
   end;
 
   { 메시지 — 멀티라인은 첫 줄 + [...] 표시 }
@@ -3993,14 +4247,16 @@ begin
 
   { 스크롤바 — 공용 렌더러에 위임해 다른 컨트롤과 같은 모양을 낸다.
     레벨/북마크 마커는 위에서 트랙에 이미 그렸으므로 그 위에 얹힌다. }
-  if LCount > FVisibleCount then
+  var LContent, LView, LPos: Integer;
+  ScrollMetrics(LContent, LView, LPos);
+  if LContent > LView then
   begin
     var LState := Default(TScrollBarState);
     LState.Orientation := sboVertical;
     LState.Bounds      := Rect(LSbLeft, 0, ClientWidth, LTrackH);
-    LState.ContentSize := LCount;
-    LState.ViewSize    := FVisibleCount;
-    LState.Offset      := FTopIndex;
+    LState.ContentSize := LContent;
+    LState.ViewSize    := LView;
+    LState.Offset      := LPos;
     LState.PPI         := CurrentPPI;
     LState.Expanded    := FScrollHover or FScrollDragging;
     LState.ThumbHot    := FScrollHover;
@@ -4149,6 +4405,7 @@ begin
     if FTopIndex < 0 then
     begin
       FTopIndex := 0;
+      FTopOffset := 0;
     end;
   end;
 end;
@@ -4158,6 +4415,7 @@ var
   I: Integer;
 begin
   // 호출자가 이미 Lock을 잡고 있음
+  ClearRowHeights;
   { 가상 모드: 거르는 것은 앱이다(OnFilterChanged 에서 VirtualReset) }
   if FVirtualMode then
   begin
@@ -4190,7 +4448,15 @@ procedure TLogViewer.ScrollToBottom;
 begin
   // 호출자가 Lock을 관리함
   if FNewestFirst then
-    FTopIndex := 0
+  begin
+    FTopIndex := 0;
+    FTopOffset := 0;
+    FEndPending := False;
+    FTopDirty := True;
+  end
+  else
+  if FWordWrap then
+    FEndPending := True   { 워커에서 불릴 수 있다: 재는 것은 메인 스레드에서(SettleTop) }
   else
   begin
     FTopIndex := RowCount - FVisibleCount;
@@ -4203,6 +4469,8 @@ procedure TLogViewer.SetAutoScroll(AValue: Boolean);
 begin
   if FAutoScroll <> AValue then
   begin
+    { 미뤄 둔 "끝으로" 는 지금의 끝이다 — 끈 뒤에 들어온 줄을 따라가지 않는다 }
+    SettleTop;
     FAutoScroll := AValue;
     if FAutoScroll then
     begin
@@ -4689,13 +4957,9 @@ begin
     FNewestFirst := AValue;
     FLock.Enter;
     try
+      FTopDirty := True;
       if FAutoScroll then
-      begin
-        if FNewestFirst then
-          FTopIndex := 0
-        else
-          ScrollToBottom;
-      end;
+        ScrollToBottom;
     finally
       FLock.Leave;
     end;
@@ -4775,7 +5039,7 @@ begin
 
   // 현재 뷰포트 범위 내에서 특이 레벨 항목 검색
   LFrom := AFilteredIdx;
-  LTo := AFilteredIdx + FVisibleCount;
+  LTo := LastShownRow(AFilteredIdx);
   if LTo >= RowCount then
     LTo := RowCount - 1;
 
@@ -4872,6 +5136,12 @@ procedure TLogViewer.SetTopIndex(AValue: Integer);
 var
   LMax: Integer;
 begin
+  if FWordWrap then
+  begin
+    SetTopAt(AValue, 0);
+    Exit;
+  end;
+
   LMax := RowCount - FVisibleCount;
   if LMax < 0 then
     LMax := 0;
@@ -4907,28 +5177,774 @@ end;
 
 function TLogViewer.ScrollBarThumbRect: TRect;
 var
-  LTrackH, LThumbH, LThumbY, LCount, LMaxIdx: Integer;
+  LTrackH, LThumbH, LThumbY, LCount, LMaxIdx, LView, LPos: Integer;
 begin
-  LCount := RowCount;
+  ScrollMetrics(LCount, LView, LPos);
   LTrackH := ClientHeight;
 
-  if (LCount <= FVisibleCount) or (LTrackH < MulDiv(ScrollThumbMinH, CurrentPPI, 96)) then
+  if (LCount <= LView) or (LTrackH < MulDiv(ScrollThumbMinH, CurrentPPI, 96)) then
   begin
     Result := Rect(0, 0, 0, 0);
     Exit;
   end;
 
-  LThumbH := MulDiv(FVisibleCount, LTrackH, LCount);
+  LThumbH := MulDiv(LView, LTrackH, LCount);
   if LThumbH < MulDiv(ScrollThumbMinH, CurrentPPI, 96) then
     LThumbH := MulDiv(ScrollThumbMinH, CurrentPPI, 96);
 
-  LMaxIdx := LCount - FVisibleCount;
+  LMaxIdx := LCount - LView;
   if LMaxIdx > 0 then
-    LThumbY := MulDiv(FTopIndex, LTrackH - LThumbH, LMaxIdx)
+    LThumbY := MulDiv(LPos, LTrackH - LThumbH, LMaxIdx)
   else
     LThumbY := 0;
 
   Result := Rect(ScrollBarLeft, LThumbY, ClientWidth, LThumbY + LThumbH);
+end;
+
+{ 메시지는 데이터다: & 도 글자다 }
+function TLogViewer.DrawsLiteralText: Boolean;
+begin
+  Result := True;
+end;
+
+{ ---- 자동 줄 바꿈(WordWrap) ---- }
+
+destructor TLogViewer.TWrapBlock.Destroy;
+begin
+  Layouts[False].Free;
+  Layouts[True].Free;
+  inherited;
+end;
+
+function TLogViewer.TWrapBlock.LaidPos(APos: Integer): Integer;
+begin
+  Result := if LaidAt = nil then APos else LaidAt[APos];
+end;
+
+function TLogViewer.TWrapBlock.TextPos(ALaid: Integer): Integer;
+begin
+  if LaidAt = nil then
+  begin
+    Exit(ALaid);
+  end;
+
+  { ALaid 이하인 마지막 글자 }
+  var LLow := 0;
+  var LHigh := High(LaidAt);
+  while LLow < LHigh do
+  begin
+    var LMid := (LLow + LHigh + 1) div 2;
+    if LaidAt[LMid] <= ALaid then
+      LLow := LMid
+    else
+      LHigh := LMid - 1;
+  end;
+
+  Result := LLow;
+end;
+
+{ 한글 낱말이 음절 사이에서 갈리지 않게 붙임표(U+2060, 폭 없음)를 끼운다 — 이 플랫폼의 다른 글(TD2DCanvas.DrawTextRect)과
+  같은 규칙이다. 폭보다 긴 낱말은 그래도 글자에서 갈린다. AAt 는 글자마다 옮겨 간 자리(끝 포함), 끼운 것이 없으면 nil. }
+function JoinHangulWords(const AText: string; out AAt: TArray<Integer>): string;
+
+  function IsJoined(AIndex: Integer): Boolean;
+  begin
+    Result := (AText[AIndex - 1] >= #$AC00) and (AText[AIndex - 1] <= #$D7A3)
+      and (AText[AIndex] >= #$AC00) and (AText[AIndex] <= #$D7A3);
+  end;
+
+begin
+  AAt := nil;
+  var LCount := 0;
+  for var I := 2 to Length(AText) do
+  begin
+    if IsJoined(I) then
+    begin
+      Inc(LCount);
+    end;
+  end;
+
+  if LCount = 0 then
+  begin
+    Exit(AText);
+  end;
+
+  SetLength(Result, Length(AText) + LCount);
+  SetLength(AAt, Length(AText) + 1);
+  var LLength := 0;
+  for var I := 1 to Length(AText) do
+  begin
+    if (I > 1) and IsJoined(I) then
+    begin
+      Inc(LLength);
+      Result[LLength] := #$2060;
+    end;
+
+    AAt[I - 1] := LLength;
+    Inc(LLength);
+    Result[LLength] := AText[I];
+  end;
+
+  AAt[Length(AText)] := LLength;
+end;
+
+{ 줄 높이는 내용·글꼴·배율·메시지 열의 너비를 따른다 — 바뀌면 다시 잰다 }
+procedure TLogViewer.UpdateWrapMetrics(AD2D: TD2DCanvas; AClientHeight: Integer);
+begin
+  var LViewHeight := Max(1, AClientHeight - FHeaderHeight);
+  var LViewChanged := LViewHeight <> FViewHeight;
+  FViewHeight := LViewHeight;
+  if not FWordWrap then
+  begin
+    Exit;
+  end;
+
+  var LClientW := if HandleAllocated then ClientWidth else Width;
+  var LWidth := Max(Sc(MinWrapWidth),
+    LClientW - TScrollBarRenderer.BarThickness(CurrentPPI) - FTextLeft - Sc(ColTextPad) * 2);
+  var LKey := Format('%s|%d|%d|%d', [Font.Name, Font.Size, CurrentPPI, FLineHeight]);
+  if (LWidth = FWrapWidth) and (LKey = FWrapFontKey) and not LViewChanged then
+  begin
+    Exit;
+  end;
+
+  FLock.Enter;
+  try
+    if (LWidth <> FWrapWidth) or (LKey <> FWrapFontKey) then
+    begin
+      if LKey <> FWrapFontKey then
+      begin
+        { 한글은 대체 글꼴이라 줄이 더 높다. 모든 줄을 같은 간격으로 앉히고, 첫 줄은 다른 열과 밑줄(baseline)을 맞춘다 }
+        var LHeight, LBaseline: Single;
+        AD2D.SetFont(Font.Name, Font.Size * 0.9);
+        AD2D.MeasureTextLine(LHeight, LBaseline, 'Wg');
+        var LTallHeight, LTallBaseline: Single;
+        AD2D.MeasureTextLine(LTallHeight, LTallBaseline, 'Wg가');
+        FWrapPitch := Max(1, Ceil(Max(LHeight, LTallHeight)));
+        FWrapBaseline := Max(LBaseline, LTallBaseline);
+        FWrapShift := LBaseline - FWrapBaseline;
+      end;
+
+      { 맨 위 줄의 가운데를 읽고 있었으면 그 비율의 자리를 지킨다 }
+      var LOldHeight := 0;
+      if (FTopOffset > 0) and (FTopIndex < RowCount) then
+      begin
+        FRowHeights.TryGetValue(MapIndex(FTopIndex), LOldHeight);
+      end;
+
+      FWrapWidth := LWidth;
+      FWrapFontKey := LKey;
+      FWrapBlocks.Clear;
+      ClearRowHeights;
+      if LOldHeight > 0 then
+      begin
+        FTopOffset := MulDiv(FTopOffset, RowHeight(FTopIndex), LOldHeight);
+      end;
+    end;
+
+    FEndRows := 0;
+    FTopDirty := True;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+{ 호출자가 Lock 을 잡고 있음 }
+procedure TLogViewer.ClearRowHeights;
+begin
+  FRowHeights.Clear;
+  FTopDirty := True;
+end;
+
+function TLogViewer.WrapBlock(const AText: string): TWrapBlock;
+begin
+  if FWrapBlocks.TryGetValue(AText, Result) then
+  begin
+    Exit;
+  end;
+
+  if FWrapBlocks.Count >= WrapBlockLimit then
+  begin
+    FWrapBlocks.Clear;
+  end;
+
+  Result := TWrapBlock.Create;
+  FWrapBlocks.Add(AText, Result);
+  Result.Text := AText.TrimRight([#13, #10]);
+
+  { 강조 규칙은 한 줄씩 건다 — 줄을 바꾸지 않을 때 첫 줄만 보고 거는 것과 같은 결과다 }
+  var LAt := 1;
+  while LAt <= Length(Result.Text) do
+  begin
+    var LEnd := LAt;
+    while (LEnd <= Length(Result.Text)) and (Result.Text[LEnd] <> #13) and (Result.Text[LEnd] <> #10) do
+    begin
+      Inc(LEnd);
+    end;
+
+    if (LEnd > LAt) and FSyntaxHighlight then
+    begin
+      var LStart := LAt - 1;
+      for var LSegment in GetSegments(Copy(Result.Text, LAt, LEnd - LAt)) do
+      begin
+        Result.Segments := Result.Segments + [LSegment];
+        Result.Starts := Result.Starts + [LStart];
+        Inc(LStart, Length(LSegment.Text));
+      end;
+    end;
+
+    LAt := LEnd + 1;
+  end;
+
+  Result.LineCount := Max(1, Length(WrapLayout(Result, False).LineMetrics));
+end;
+
+function TLogViewer.WrapLayout(ABlock: TWrapBlock; AIsPlain: Boolean): TD2DTextLayout;
+begin
+  Result := ABlock.Layouts[AIsPlain];
+  if Assigned(Result) then
+  begin
+    Exit;
+  end;
+
+  Result := TD2DTextLayout.Create(JoinHangulWords(ABlock.Text, ABlock.LaidAt), Font.Name,
+    Font.Size * 0.9 * CurrentPPI / 96);
+  ABlock.Layouts[AIsPlain] := Result;
+  Result.SetMaxSize(FWrapWidth, 1000000);
+  Result.SetWordWrap(True);
+  Result.SetLineSpacing(FWrapPitch, FWrapBaseline);
+
+  { 굵기·기울임은 색을 뺀 것에도 둔다 — 빼면 폭이 달라져, 줄을 선택할 때마다 높이가 바뀐다 }
+  for var I := 0 to High(ABlock.Segments) do
+  begin
+    var LStart := ABlock.LaidPos(ABlock.Starts[I]);
+    var LLength := ABlock.LaidPos(ABlock.Starts[I] + Length(ABlock.Segments[I].Text)) - LStart;
+    if ABlock.Segments[I].Bold or ABlock.Segments[I].Italic then
+    begin
+      Result.SetRunFont(LStart, LLength, Font.Name, 0, if ABlock.Segments[I].Bold then 600 else 400,
+        ABlock.Segments[I].Italic);
+    end;
+
+    if not AIsPlain then
+    begin
+      if ABlock.Segments[I].Color <> clLogDefault then
+      begin
+        Result.SetRunColor(LStart, LLength, ToArgb(ABlock.Segments[I].Color));
+      end;
+
+      if ABlock.Segments[I].IsLink then
+      begin
+        Result.SetRunUnderline(LStart, LLength, True);
+      end;
+    end;
+  end;
+end;
+
+{ 메시지 글의 위: AD2D 의 글꼴은 컨트롤의 글꼴이어야 한다 }
+function TLogViewer.MessageTop(AD2D: TD2DCanvas; ARowTop: Integer): Single;
+begin
+  Result := ARowTop + (FLineHeight - Round(AD2D.TextHeight('Wg') * 0.9)) div 2 + FWrapShift;
+end;
+
+procedure TLogViewer.PaintWrappedMessage(AD2D: TD2DCanvas; ABlock: TWrapBlock; AX, AY: Integer; AColor: TColor;
+  AIsPlain: Boolean);
+begin
+  var LLayout := WrapLayout(ABlock, AIsPlain);
+  var LTop := MessageTop(AD2D, AY);
+
+  { 글자 범위를 칠한다: 줄마다 한 띠(글꼴이 갈리면 DirectWrite 가 한 줄을 여럿으로 나눠 준다) }
+  var FillRange := procedure(AStart, ALength: Integer; ABack: TColor; AAlpha: Single)
+    begin
+      var LFrom := ABlock.LaidPos(AStart);
+      var LLine := -1;
+      var LLeft: Single := 0;
+      var LRight: Single := 0;
+      var Flush := procedure
+        begin
+          if (LLine >= 0) and (LRight > LLeft) then
+          begin
+            AD2D.FillRect(Rect(AX + Round(LLeft), Round(LTop) + LLine * FWrapPitch,
+              AX + Round(LRight), Round(LTop) + (LLine + 1) * FWrapPitch), ABack, AAlpha);
+          end;
+        end;
+
+      for var LRect in LLayout.RangeRects(LFrom, ABlock.LaidPos(AStart + ALength) - LFrom) do
+      begin
+        var LAtLine := Floor((LRect.Top + LRect.Bottom) / 2 / FWrapPitch);
+        if LAtLine <> LLine then
+        begin
+          Flush();
+          LLine := LAtLine;
+          LLeft := LRect.Left;
+          LRight := LRect.Right;
+        end
+        else
+        begin
+          LLeft := Min(LLeft, LRect.Left);
+          LRight := Max(LRight, LRect.Right);
+        end;
+      end;
+
+      Flush();
+    end;
+
+  if not AIsPlain then
+  begin
+    for var I := 0 to High(ABlock.Segments) do
+    begin
+      if ABlock.Segments[I].BgColor <> clLogDefault then
+      begin
+        FillRange(ABlock.Starts[I], Length(ABlock.Segments[I].Text), ABlock.Segments[I].BgColor, 1.0);
+      end;
+    end;
+  end;
+
+  if (Length(FSearchTerms) > 0) and (lsfText in FSearchFields) then
+  begin
+    var LMatchBg: TColor;
+    ResolveStyleColor(ResolvedPartStyle('match', ssNormal).Bg, Theme('accent'), LMatchBg);
+    var LLowerText := LowerCase(ABlock.Text);
+    for var LTerm in FSearchTerms do
+    begin
+      var LLowerFind := LowerCase(LTerm);
+      var LAt := Pos(LLowerFind, LLowerText);
+      while LAt > 0 do
+      begin
+        FillRange(LAt - 1, Length(LLowerFind), LMatchBg, 0.45);
+        LAt := Pos(LLowerFind, LLowerText, LAt + Length(LLowerFind));
+      end;
+    end;
+  end;
+
+  LLayout.DrawTo(AD2D, AX, LTop, ToArgb(AColor));
+end;
+
+{ 메인 스레드에서만(글을 앉힌다). 높이의 캐시는 워커도 비우므로 여기서 잠근다 }
+function TLogViewer.RowHeight(AIndex: Integer): Integer;
+begin
+  if not FWordWrap then
+  begin
+    Exit(FLineHeight);
+  end;
+
+  FLock.Enter;
+  try
+    var LDataIdx := MapIndex(AIndex);
+    if not FRowHeights.TryGetValue(LDataIdx, Result) then
+    begin
+      Result := FLineHeight + (WrapBlock(RowEntry(LDataIdx).Text).LineCount - 1) * FWrapPitch;
+      if FRowHeights.Count >= RowHeightLimit then
+      begin
+        FRowHeights.Clear;
+      end;
+
+      FRowHeights.AddOrSetValue(LDataIdx, Result);
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+{ 줄의 위(클라이언트 Y). 화면 위의 줄은 -MaxInt, 화면 아래의 줄은 MaxInt }
+function TLogViewer.RowTop(AIndex: Integer): Integer;
+begin
+  if AIndex < FTopIndex then
+  begin
+    Exit(-MaxInt);
+  end;
+
+  Result := FHeaderHeight - FTopOffset;
+  for var I := FTopIndex to AIndex - 1 do
+  begin
+    Inc(Result, RowHeight(I));
+    if Result >= FHeaderHeight + FViewHeight then
+    begin
+      Exit(MaxInt);
+    end;
+  end;
+end;
+
+{ 그 높이의 줄. 마지막 줄 아래는 RowCount 이상이다 }
+function TLogViewer.RowAtY(AY: Integer): Integer;
+begin
+  if not FWordWrap then
+  begin
+    Exit(FTopIndex + (AY - FHeaderHeight) div FLineHeight);
+  end;
+
+  SettleTop;
+
+  { 화면 밖은 재지 않는다: 끌어서 벗어난 자리는 맨 위·맨 아래 줄이고, 거기서부터는 타이머가 넘긴다 }
+  var LRest := EnsureRange(AY - FHeaderHeight, 0, FViewHeight - 1) + FTopOffset;
+  Result := FTopIndex;
+  while Result < RowCount do
+  begin
+    Dec(LRest, RowHeight(Result));
+    if LRest < 0 then
+    begin
+      Break;
+    end;
+
+    Inc(Result);
+  end;
+end;
+
+{ AFirst 를 맨 위에 둘 때 화면에 걸리는 마지막 줄 }
+function TLogViewer.LastShownRow(AFirst: Integer): Integer;
+begin
+  if not FWordWrap then
+  begin
+    Exit(AFirst + FVisibleCount);
+  end;
+
+  Result := AFirst;
+  if AFirst >= RowCount then
+  begin
+    Exit;
+  end;
+
+  var LRest := FViewHeight - RowHeight(AFirst);
+  if AFirst = FTopIndex then
+  begin
+    Inc(LRest, FTopOffset);
+  end;
+
+  while (LRest > 0) and (Result < RowCount - 1) do
+  begin
+    Inc(Result);
+    Dec(LRest, RowHeight(Result));
+  end;
+end;
+
+{ 가상 모드: 곧 물을 줄(화면 번호)의 범위를 앱에 알린다 }
+procedure TLogViewer.TellRange(AFirst, ALast: Integer);
+begin
+  if FVirtualMode and Assigned(FOnPrepareRange) then
+  begin
+    var LFirst := MapIndex(EnsureRange(AFirst, 0, RowCount - 1));
+    var LLast := MapIndex(EnsureRange(ALast, 0, RowCount - 1));
+    FOnPrepareRange(Self, Min(LFirst, LLast), Max(LFirst, LLast));
+  end;
+end;
+
+{ 마지막 줄의 아래가 화면 아래에 오는 자리. 마지막 줄부터 거슬러 화면만큼만 잰다 }
+procedure TLogViewer.FindEnd(out AIndex, AOffset: Integer);
+begin
+  AIndex := 0;
+  AOffset := 0;
+  var LRest := FViewHeight;
+  for var I := RowCount - 1 downto 0 do
+  begin
+    var LHeight := RowHeight(I);
+    if LHeight >= LRest then
+    begin
+      AIndex := I;
+      AOffset := LHeight - LRest;
+      Break;
+    end;
+
+    Dec(LRest, LHeight);
+  end;
+
+  FEndRows := RowCount;
+  if RowCount > 0 then
+  begin
+    FEndRows := RowCount - AIndex - AOffset / RowHeight(AIndex);
+  end;
+end;
+
+{ 적어 둔 자리를 보이는 줄의 높이로 다듬는다: 위로 넘친 만큼 앞 줄로, 끝을 지나면 끝으로 }
+procedure TLogViewer.SettleTop;
+begin
+  if (not FWordWrap) or (GetCurrentThreadId <> MainThreadID) then
+  begin
+    Exit;
+  end;
+
+  FLock.Enter;
+  try
+    if not (FTopDirty or FEndPending) then
+    begin
+      Exit;
+    end;
+
+    { 주의: 표시를 먼저 내린다 — 아래에서 부르는 앱의 이벤트가 TopIndex 를 물으면 다시 들어온다 }
+    var LToEnd := FEndPending or (FAtEnd and FAutoScroll and not FNewestFirst);
+    FEndPending := False;
+    FTopDirty := False;
+    FAtEnd := False;
+    if RowCount = 0 then
+    begin
+      FTopIndex := 0;
+      FTopOffset := 0;
+      Exit;
+    end;
+
+    if not LToEnd then
+    begin
+      FTopIndex := EnsureRange(FTopIndex, 0, RowCount - 1);
+      TellRange(FTopIndex, FTopIndex + FVisibleCount + 1);
+
+      while (FTopOffset < 0) and (FTopIndex > 0) do
+      begin
+        Dec(FTopIndex);
+        Inc(FTopOffset, RowHeight(FTopIndex));
+      end;
+
+      FTopOffset := Max(0, FTopOffset);
+      while (FTopIndex < RowCount - 1) and (FTopOffset >= RowHeight(FTopIndex)) do
+      begin
+        Dec(FTopOffset, RowHeight(FTopIndex));
+        Inc(FTopIndex);
+      end;
+
+      var LRest := FViewHeight + FTopOffset;
+      var LRow := FTopIndex;
+      while (LRow < RowCount) and (LRest > 0) do
+      begin
+        Dec(LRest, RowHeight(LRow));
+        Inc(LRow);
+      end;
+
+      LToEnd := (LRow >= RowCount) and (LRest >= 0);
+    end;
+
+    if LToEnd then
+    begin
+      TellRange(RowCount - 1 - FVisibleCount, RowCount - 1);
+      FindEnd(FTopIndex, FTopOffset);
+      FAtEnd := True;
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TLogViewer.GetTopIndex: Integer;
+begin
+  SettleTop;
+  Result := FTopIndex;
+end;
+
+{ AOffset 은 줄의 위에서 아래로 px. 음수면 그만큼 앞 줄이 보인다 }
+procedure TLogViewer.SetTopAt(AIndex, AOffset: Integer);
+begin
+  FLock.Enter;
+  try
+    FTopIndex := Max(0, Min(AIndex, RowCount - 1));
+    FTopOffset := AOffset;
+    FAtEnd := False;
+    FEndPending := False;
+    FTopDirty := True;
+  finally
+    FLock.Leave;
+  end;
+
+  Invalidate;
+end;
+
+procedure TLogViewer.ScrollByPixels(ADelta: Integer);
+begin
+  SettleTop;
+  SetTopAt(FTopIndex, FTopOffset + ADelta);
+end;
+
+{ 줄 수가 바뀐 뒤: 보던 자리를 지키되 끝을 넘지 않는다 }
+procedure TLogViewer.ClampTop;
+begin
+  if FWordWrap then
+    FTopDirty := True
+  else
+    SetTopIndex(FTopIndex);
+end;
+
+procedure TLogViewer.CenterRow(AIndex: Integer);
+begin
+  if not FWordWrap then
+  begin
+    SetTopIndex(AIndex - FVisibleCount div 2);
+    Exit;
+  end;
+
+  if (AIndex < 0) or (AIndex >= RowCount) then
+  begin
+    Exit;
+  end;
+
+  var LHeight := RowHeight(AIndex);
+  if LHeight <= FViewHeight then
+  begin
+    SetTopAt(AIndex, -((FViewHeight - LHeight) div 2));
+    Exit;
+  end;
+
+  { 화면보다 긴 줄: 찾는 말이 있으면 그 자리가 보이게, 아니면 처음부터 }
+  var LOffset := 0;
+  if (AIndex = FSearchIndex) and (FSearchText <> '') and (lsfText in FSearchFields) then
+  begin
+    var LBlock := WrapBlock(RowEntry(MapIndex(AIndex)).Text);
+    var LAt := Pos(LowerCase(FSearchText), LowerCase(LBlock.Text));
+    if LAt > 0 then
+    begin
+      var LPoint: TPointF;
+      WrapLayout(LBlock, False).HitTestPosition(LBlock.LaidPos(LAt - 1), False, LPoint);
+      LOffset := Max(0, Round(LPoint.Y) - FViewHeight div 3);
+    end;
+  end;
+
+  SetTopAt(AIndex, LOffset);
+end;
+
+{ 줄이 다 보이게 가장 조금 움직인다. 화면보다 긴 줄은 첫 줄부터 }
+procedure TLogViewer.ShowRow(AIndex: Integer);
+begin
+  if not FWordWrap then
+  begin
+    if AIndex < FTopIndex then
+      SetTopIndex(AIndex)
+    else
+    if AIndex >= FTopIndex + FVisibleCount then
+      SetTopIndex(AIndex - FVisibleCount + 1);
+    Exit;
+  end;
+
+  SettleTop;
+  var LHeight := RowHeight(AIndex);
+  var LTop := RowTop(AIndex);
+  if (LTop < FHeaderHeight) or (LHeight >= FViewHeight) then
+    SetTopAt(AIndex, 0)
+  else
+  if (LTop = MaxInt) or (LTop + LHeight > FHeaderHeight + FViewHeight) then
+    SetTopAt(AIndex, LHeight - FViewHeight);
+end;
+
+function TLogViewer.AtEnd: Boolean;
+begin
+  if not FWordWrap then
+  begin
+    Exit(FTopIndex >= RowCount - FVisibleCount);
+  end;
+
+  SettleTop;
+  Result := FAtEnd;
+end;
+
+{ 스크롤 막대의 눈금: 줄 번호다. WordWrap 에서는 한 줄을 ScrollScale 로 나눠 긴 줄 안의 자리도 나타낸다(전체 높이는
+  모른다 — 모든 줄을 재야 한다) }
+procedure TLogViewer.ScrollMetrics(out AContent, AView, AOffset: Integer);
+begin
+  if not FWordWrap then
+  begin
+    AContent := RowCount;
+    AView := FVisibleCount;
+    AOffset := FTopIndex;
+    Exit;
+  end;
+
+  FLock.Enter;
+  try
+    SettleTop;
+    AContent := 0;
+    AView := 1;
+    AOffset := 0;
+    if RowCount = 0 then
+    begin
+      Exit;
+    end;
+
+    { 가상 모드에서는 보이지 않는 끝의 줄을 묻지 않고, 끝에 가 보기 전에는 지금 보이는 줄 수로 어림한다 }
+    var LRows := FEndRows;
+    var LLast := LastShownRow(FTopIndex);
+    if (not FVirtualMode) or (LLast = RowCount - 1) then
+    begin
+      var LIndex, LOffset: Integer;
+      FindEnd(LIndex, LOffset);
+      LRows := FEndRows;
+    end
+    else
+    begin
+      if LRows <= 0 then
+      begin
+        LRows := LLast - FTopIndex + 1;
+        FEndRows := LRows;
+      end;
+
+      LRows := Min(LRows, RowCount * 0.9);
+    end;
+
+    var LScale := if RowCount <= ScrollScaleRows then ScrollScale else 1;
+    AContent := RowCount * LScale;
+    AView := EnsureRange(Round(LRows * LScale), 1, AContent);
+    AOffset := AContent - AView;
+    if not FAtEnd then
+    begin
+      AOffset := Min(AOffset, Round((FTopIndex + FTopOffset / RowHeight(FTopIndex)) * LScale));
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+{ ScrollMetrics 의 눈금으로 옮긴다 }
+procedure TLogViewer.SetScrollPos(APos: Integer);
+begin
+  if not FWordWrap then
+  begin
+    SetTopIndex(APos);
+    Exit;
+  end;
+
+  var LContent, LView, LOffset: Integer;
+  ScrollMetrics(LContent, LView, LOffset);
+  if APos >= LContent - LView then
+  begin
+    FEndPending := True;
+    Invalidate;
+    Exit;
+  end;
+
+  var LScale := Max(1, LContent div Max(1, RowCount));
+  var LRow := APos div LScale;
+  SetTopAt(LRow, MulDiv(APos mod LScale, RowHeight(LRow), LScale));
+end;
+
+procedure TLogViewer.SetWordWrap(AValue: Boolean);
+begin
+  if FWordWrap = AValue then
+  begin
+    Exit;
+  end;
+
+  FLock.Enter;
+  try
+    { 끝을 따라가고 있었으면 끝에 남고, 고른 줄이 보였으면 바꾼 뒤에도 보이게 한다 }
+    var LFollows := FAutoScroll and (not FNewestFirst) and AtEnd;
+    var LShown := -1;
+    if (FSelEnd >= TopIndex) and (FSelEnd < RowCount) and (FSelEnd <= LastShownRow(FTopIndex)) then
+    begin
+      LShown := FSelEnd;
+    end;
+
+    FWordWrap := AValue;
+    FLeftOffset := 0;
+    FTopOffset := 0;
+    FEndPending := False;
+    FWrapBlocks.Clear;
+    ClearRowHeights;
+    CalcMetrics;
+    if LFollows then
+      ScrollToBottom
+    else
+      ClampTop;
+    if LShown >= 0 then
+    begin
+      ShowRow(LShown);
+    end;
+  finally
+    FLock.Leave;
+  end;
+
+  Invalidate;
 end;
 
 procedure TLogViewer.WMGetDlgCode(var AMsg: TWMGetDlgCode);
@@ -4967,8 +5983,8 @@ begin
     Exit;
   end;
 
-  var LFirst := Max(0, FTopIndex);
-  var LLast := Min(RowCount - 1, FTopIndex + FVisibleCount);
+  var LFirst := Max(0, TopIndex);
+  var LLast := Min(RowCount - 1, LastShownRow(LFirst));
 
   var LSB := TStringBuilder.Create;
   try
@@ -5198,6 +6214,15 @@ begin
       Result := RowCount > 0;
     end, nil, [cpMenu]);
   AList.Line;
+  AList.Add('WordWrap', SLangDef('action.log.wordwrap', '자동 줄 바꿈'), 'wrap',
+    procedure
+    begin
+      WordWrap := not WordWrap;
+    end, nil,
+    function: Boolean
+    begin
+      Result := WordWrap;
+    end);
   AList.OpenFolder('Levels', SLangDef('action.log.levels', '로그 레벨'), 'filter');
   Level(llTrace, 'LevelTrace', 'Trace');
   Level(llDebug, 'LevelDebug', 'Debug');

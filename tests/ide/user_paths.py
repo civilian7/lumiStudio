@@ -1,0 +1,595 @@
+r"""What a user does with the keyboard in the IDE, judged by what comes of it: the files on the disk, the text, the form.
+
+The self test calls the IDE's own methods; a key also has to find its command, the command has to be enabled in that state,
+and the focus has to be where it is. A bug between those is seen here only (Ctrl+S did nothing after the form had been
+changed and its code was in front: every method behind it was right).
+
+Each path is a function below: it starts with fresh files, presses keys, and returns nothing or what is wrong. A new bug a
+user reports gets a path here first, seen failing, then the fix.
+
+The keys are posted to the IDE's window with the keyboard state of its thread, so nothing is typed on the user's screen. Run
+it on a desktop of its own (no path uses the clipboard: the desktops share it).
+  python -I user_paths.py <bin folder> [path name ...]"""
+import ctypes, json, os, re, shutil, subprocess, sys, time, urllib.request
+from ctypes import wintypes as w
+
+user32, kernel32 = ctypes.WinDLL('user32'), ctypes.WinDLL('kernel32')
+bindir = os.path.abspath(sys.argv[1])
+work = os.path.join(os.path.dirname(bindir), 'out', 'userpaths', str(os.getpid()))   # more than one may run at once
+project = UNIT = FORM = OTHER = ''   # a folder of its own for each path (write_files)
+FILES = {
+    'Project1.lumiproj': '{ "main": "Project1.fpr", "paths": ["."] }\n',
+    'Project1.fpr': '''program Project1;
+
+{$APPTYPE GUI}
+
+uses
+  Vcl.Forms, Other, Form1;
+
+begin
+  Application.Initialize;
+  Application.CreateForm(TForm1, Form1Instance);
+  Application.Run;
+end.
+''',
+    'Form1.pas': '''unit Form1;
+
+interface
+
+uses
+  Classes, Vcl.Forms, Vcl.Panel;
+
+type
+  TForm1 = class(TForm)
+    Panel1: TPanel;
+  end;
+
+var
+  Form1Instance: TForm1;
+
+implementation
+
+{$R *.form}
+
+end.
+''',
+    'Form1.form': '''format 1
+
+form Form1: TForm1 {
+  Height = 480
+  Caption = "Form1"
+  Panel1: TPanel {
+    Bounds = (40, 60, 560, 316)
+    Caption = "Panel1"
+  }
+}
+''',
+    'Other.pas': 'unit Other;\n\ninterface\n\nimplementation\n\nend.\n'}
+SHIFT, CTRL, ALT = 0x10, 0x11, 0x12
+KEYS = {'F2': 0x71, 'F3': 0x72, 'F4': 0x73, 'F9': 0x78, 'F12': 0x7B, 'Del': 0x2E, 'Enter': 13, 'Esc': 27, 'Home': 0x24,
+        'End': 0x23, 'Down': 0x28,
+        'Back': 8, 'F5': 0x74, 'F7': 0x76, 'F8': 0x77}
+
+
+def write_files(name):
+    global project, UNIT, FORM, OTHER
+    project = os.path.join(work, name)
+    UNIT, FORM, OTHER = (os.path.join(project, n) for n in ('Form1.pas', 'Form1.form', 'Other.pas'))
+    os.makedirs(project)
+    for name, text in FILES.items():
+        with open(os.path.join(project, name), 'w', encoding='utf-8', newline='\r\n') as f:
+            f.write(text)
+
+
+def disk(path):
+    with open(path, encoding='utf-8-sig') as f:
+        return f.read()
+
+
+def until(condition, seconds=4.0):
+    """the condition's value once it is true, or its last one: no path waits longer than it has to"""
+    end = time.time() + seconds
+    while True:
+        value = condition()
+        if value or time.time() > end:
+            return value
+        time.sleep(0.05)
+
+
+class GUITHREADINFO(ctypes.Structure):
+    _fields_ = [('cbSize', w.DWORD), ('flags', w.DWORD), ('hwndActive', w.HWND), ('hwndFocus', w.HWND), ('hwndCapture', w.HWND),
+                ('hwndMenuOwner', w.HWND), ('hwndMoveSize', w.HWND), ('hwndCaret', w.HWND), ('rcCaret', w.RECT)]
+
+
+user32.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [w.POINT], w.HWND
+user32.GetAncestor.argtypes, user32.GetAncestor.restype = [w.HWND, w.UINT], w.HWND
+
+
+class Ide:
+    def __init__(self):
+        self.eyes = None
+        env = dict(os.environ)
+        env['PATH'] = bindir + ';' + env['PATH']
+        env['LOCALAPPDATA'] = os.path.join(work, 'appdata')
+        env['LUMI_INPUT_TRACE'] = os.path.join(work, 'input.log')
+        self.process = subprocess.Popen([os.path.join(bindir, 'lumiStudio.exe'), project], cwd=work, env=env)
+        self.info = os.path.join(env['LOCALAPPDATA'], 'Lumi', 'ide', '%d.json' % self.process.pid)
+        self.window = until(lambda: os.path.exists(self.info) and self.main_window(), 40)
+        if not self.window:
+            sys.exit('the IDE did not start')
+        until(lambda: 'error' not in self.rpc('ide.state', {}), 20)
+        time.sleep(1)
+
+    def windows(self, titled=True):
+        found = []
+
+        @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+        def each(handle, _):
+            pid = w.DWORD()
+            user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+            text = ctypes.create_unicode_buffer(200)
+            user32.GetWindowTextW(handle, text, 200)
+            if pid.value == self.process.pid and user32.IsWindowVisible(handle) and (text.value or not titled):
+                found.append((handle, text.value))
+            return True
+        user32.EnumWindows(each, 0)
+        return found
+
+    def main_window(self):
+        return next((h for h, text in self.windows() if 'lumiStudio' in text), None)
+
+    def rpc(self, command, args):
+        with open(self.info, encoding='utf-8') as f:
+            info = json.load(f)
+        body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'ide/call', 'params': {'command': command, 'args': args}})
+        request = urllib.request.Request('http://127.0.0.1:%d/rpc' % info['http'], body.encode('utf-8'),
+                                         {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + info['token']})
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            return json.loads(answer.read().decode('utf-8'))
+
+    def call(self, command, **args):
+        answer = self.rpc(command, args)
+        if 'error' in answer:
+            raise RuntimeError('%s: %s' % (command, answer['error'].get('message')))
+        value = answer.get('result')
+        return value.get('result', value) if isinstance(value, dict) else value
+
+    def text(self):
+        return self.call('editor.text')['text'].replace('\r\n', '\n')
+
+    def press(self, keys, window=None):
+        """'Ctrl+S', 'Shift+Ctrl+S', 'F12'"""
+        *held, key = keys.split('+')
+        self.stroke(KEYS.get(key) or ord(key), {SHIFT: 'Shift' in held, CTRL: 'Ctrl' in held, ALT: 'Alt' in held}, window)
+
+    def type(self, text, window=None):
+        """each letter by its key, down and up: Windows makes the letter of it, as when a person types"""
+        for letter in text:
+            code = user32.VkKeyScanW(ord(letter))
+            self.stroke(code & 0xFF, {SHIFT: code >> 8 & 1, CTRL: False, ALT: False}, window)
+
+    def stroke(self, code, held, window):
+        window = window or self.keys_go_to()
+        state = (ctypes.c_ubyte * 256)()
+        for key, down in held.items():
+            state[key] = 0x80 if down else 0
+        scan = user32.MapVirtualKeyW(code, 0) << 16 | (0x1000000 if 0x21 <= code <= 0x2E else 0)
+        system, alt = (4, 0x20000000) if held[ALT] and not held[CTRL] else (0, 0)
+        thread, own = user32.GetWindowThreadProcessId(window, None), kernel32.GetCurrentThreadId()
+        user32.AttachThreadInput(own, thread, True)
+        user32.SetKeyboardState(state)
+        user32.PostMessageW(window, 0x100 + system, code, scan | alt | 1)
+        user32.PostMessageW(window, 0x101 + system, code, ctypes.c_int32(scan | alt | 0xC0000001).value)
+        self.handled(window)
+        user32.SetKeyboardState((ctypes.c_ubyte * 256)())
+        user32.AttachThreadInput(own, thread, False)
+
+    def handled(self, window):
+        """until the window's thread waits for input again: what was posted, and the letter made of it, is done"""
+        process = self.process._handle
+        time.sleep(0.03)
+        user32.SendMessageTimeoutW(window, 0, 0, 0, 2, 5000, None)
+        user32.WaitForInputIdle(int(process), 2000)
+        time.sleep(0.03)
+
+    def look(self, only=None):
+        """what every window of the IDE shows, the one in front first (or that of a program it runs)"""
+        if not self.eyes:
+            self.eyes = subprocess.Popen(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                                          os.path.join(os.path.dirname(os.path.abspath(__file__)), 'eyes.ps1')],
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8')
+        rows = []
+        for window in [(only, '')] if only else self.windows(titled=False):
+            self.eyes.stdin.write('%d\n' % window[0])
+            self.eyes.stdin.flush()
+            for row in json.loads(self.eyes.stdout.readline()):
+                row['window'] = window[0]
+                rows.append(row)
+        self.last = rows
+        return rows
+
+    def find(self, name, type=None, inside=None):
+        """the element with that name (a menu item's accelerator and shortcut left out), or None"""
+        plain = lambda text: re.sub(r'\s*\(.*\)$', '', text).rstrip('.').strip()
+        for row in self.look():
+            if plain(row['name']) == plain(name) and type in (None, row['type']) and row['enabled'] and \
+                    (inside is None or row['window'] == inside) and self.reachable(row):
+                return row
+        return None
+
+    def reachable(self, row):
+        """its middle is on the screen and not under another window"""
+        point = w.POINT(row['x'] + row['width'] // 2, row['y'] + row['height'] // 2)
+        return user32.GetAncestor(user32.WindowFromPoint(point), 2) == row['window']
+
+    def see(self, name, type=None, seconds=5):
+        row = until(lambda: self.find(name, type), seconds)
+        if not row:
+            raise RuntimeError('"%s" is not to be seen' % name)
+        return row
+
+    def click(self, what, type=None, double=False, at=None, right=False):
+        """a press and release where the element is, given to the window that is there (a person's click)"""
+        row = self.see(what, type) if isinstance(what, str) else what
+        x, y = at or (row['width'] // 2, row['height'] // 2)
+        point = w.POINT(row['x'] + x, row['y'] + y)
+        window = user32.WindowFromPoint(point)
+        user32.ScreenToClient(window, ctypes.byref(point))
+        where = point.y << 16 | (point.x & 0xFFFF)
+        down, up, twice, held = (0x204, 0x205, 0x206, 2) if right else (0x201, 0x202, 0x203, 1)
+        user32.PostMessageW(window, 0x200, 0, where)
+        for message in (down, twice) if double else (down,):
+            user32.PostMessageW(window, message, held, where)
+            user32.PostMessageW(window, up, 0, where)
+        time.sleep(0.2)
+
+    def menu(self, *names):
+        self.click(names[0], 'MenuItem')
+        for name in names[1:]:
+            self.click(name, 'MenuItem')
+
+    def keys_go_to(self):
+        """the window of the IDE that has the keyboard: a dialog in front, else the main one"""
+        info = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
+        user32.GetGUIThreadInfo(user32.GetWindowThreadProcessId(self.window, None), ctypes.byref(info))
+        return info.hwndFocus or info.hwndActive or self.window
+
+    def fresh(self, name):
+        """a new project, the unit's code in front and the focus in it"""
+        write_files(name)
+        self.call('ide.openFolder', path=project)
+        self.call('ide.openFile', path=UNIT)
+        until(lambda: self.text() == FILES['Form1.pas'])
+        self.show('code')
+        self.click(self.editor(), at=(160, 200))
+        self.press('Ctrl+Home')
+
+    def front(self):
+        """what of the tab is to be seen: its form or its code"""
+        return 'code' if any(i.get('command') == 'search.find' and i['enabled']
+                             for i in self.call('menu.items', menu='search')['items'] if isinstance(i, dict)) else 'form'
+
+    def show(self, side):
+        if self.front() != side:
+            self.press('F12')
+            if not until(lambda: self.front() == side):
+                raise RuntimeError('F12 does not show the ' + side)
+
+    def editor(self):
+        """the middle of the window: the code or the form in front"""
+        page = [row for row in self.look() if row['cls'] == 'TPageTabSheet']
+        return max(page, key=lambda row: row['width'] * row['height'])
+
+    def question(self):
+        """a dialog that came over the IDE: its texts, or None"""
+        window = next((h for h, _ in self.windows() if h != self.window and user32.GetWindow(h, 4)), None)
+        return window and ' '.join(row['name'] for row in self.look() if row['window'] == window).strip()
+
+    def place(self, component, x, y):
+        """from the palette, as one finds it there: searched, pressed, put on the form"""
+        box = next(row for row in self.look() if row['type'] == 'Edit' and
+                   any(p['cls'] == 'TPageTabSheet' and p['x'] <= row['x'] <= p['x'] + p['width'] and
+                       p['y'] <= row['y'] <= p['y'] + 40 and p['x'] > 800 for p in self.last))
+        self.click(box)
+        self.press('Ctrl+A')
+        self.type(component)
+        self.click(dict(box, y=box['y'] + box['height'] + 2, height=24))
+        form = self.editor()
+        self.click(form, at=(x, y))
+
+    def move_panel(self):
+        self.call('form.setBounds', path=FORM, name='Panel1', left=8, top=8, width=200, height=100)
+
+
+def moved():
+    return '560' not in disk(FORM)
+
+
+def wrong(ok, what):
+    return None if ok else what
+
+
+def save_typed_code(ide):
+    ide.type('//a')
+    ide.press('Ctrl+S')
+    return wrong(until(lambda: disk(UNIT).startswith('//aunit')), 'the unit is not written')
+
+
+def save_after_undo(ide):
+    ide.type('//a')
+    ide.press('Ctrl+S')
+    until(lambda: disk(UNIT).startswith('//a'))
+    for _ in range(4):
+        ide.press('Ctrl+Z')
+    if ide.text() != FILES['Form1.pas']:
+        return 'Ctrl+Z did not take back what was typed'
+    ide.press('Ctrl+S')
+    return wrong(until(lambda: disk(UNIT).startswith('unit')), 'the text taken back is not written')
+
+
+def save_form_from_its_code(ide):
+    ide.move_panel()
+    ide.show('code')
+    ide.press('Ctrl+S')
+    return wrong(until(moved), 'the form behind the code is not written')
+
+
+def save_code_from_its_form(ide):
+    ide.type('//')
+    ide.show('form')
+    ide.press('Ctrl+S')
+    return wrong(until(lambda: disk(UNIT).startswith('//')), 'the code behind the form is not written')
+
+
+def save_all_files(ide):
+    ide.type('//a')
+    ide.click('Other.pas', 'TreeItem', double=True)
+    until(lambda: ide.text().startswith('unit Other'))
+    ide.type('//b')
+    ide.press('Shift+Ctrl+S')
+    return wrong(until(lambda: disk(UNIT).startswith('//a') and '//b' in disk(OTHER)), 'not both files are written')
+
+
+def save_leaves_other_files(ide):
+    ide.type('//a')
+    ide.click('Other.pas', 'TreeItem', double=True)
+    until(lambda: ide.text().startswith('unit Other'))
+    ide.type('//b')
+    ide.press('Ctrl+S')
+    if not until(lambda: '//b' in disk(OTHER)):
+        return 'the file in front is not written'
+    return wrong(disk(UNIT).startswith('unit'), 'a file that is not in front was written too')
+
+
+def save_in_second_window(ide):
+    ide.call('view.newEditWindow')
+    second = until(lambda: next((h for h, text in ide.windows() if text.endswith(':2')), None))
+    if not second:
+        return 'no second window'
+    ide.type('//w', second)
+    ide.press('Ctrl+S', second)
+    written = until(lambda: '//w' in disk(UNIT))
+    user32.PostMessageW(second, 0x10, 0, 0)
+    return wrong(written, 'the unit is not written from its second window')
+
+
+def typing_on_the_form(ide):
+    ide.show('form')
+    ide.type('zz')
+    return wrong(ide.text() == FILES['Form1.pas'], 'what is typed with the form in front goes into the code behind it')
+
+
+def typing_after_a_tab_change(ide):
+    ide.click('Other.pas', 'TreeItem', double=True)
+    until(lambda: ide.text().startswith('unit Other'))
+    ide.type('//')
+    return wrong(ide.text().startswith('//unit Other'), 'typing goes to the file that was in front before')
+
+
+def type_a_caption(ide):
+    """the inspector's Caption of the panel, being typed: not left yet"""
+    ide.show('form')
+    ide.call('designer.select', name='Panel1')
+    ide.click(ide.call('inspector.valueRect', name='Caption', page='properties'))
+    ide.type('Kept')
+
+
+def save_while_typing_a_property(ide):
+    type_a_caption(ide)
+    ide.press('Ctrl+S')
+    return wrong(until(lambda: 'Kept' in disk(FORM)), 'the property being typed is not in the saved form')
+
+
+def delete_key_while_typing_a_property(ide):
+    type_a_caption(ide)
+    ide.press('Home')
+    ide.press('Del')
+    return wrong('Panel1' in [c['name'] for c in ide.call('designer.state')['components']],
+                 'Del in the property deleted the component')
+
+
+def save_from_the_project_tree(ide):
+    ide.type('//a')
+    ide.click('Other.pas', 'TreeItem')
+    ide.press('Ctrl+S')
+    return wrong(until(lambda: disk(UNIT).startswith('//a')), 'Ctrl+S with the focus in the project tree saves nothing')
+
+
+def leave_a_property_with_f12(ide):
+    type_a_caption(ide)
+    ide.press('F12')
+    ide.press('Ctrl+S')
+    return wrong(until(lambda: 'Kept' in disk(FORM)), 'the property being typed is lost with F12')
+
+
+def keys_with_nothing_to_do(ide):
+    """no error for a key pressed once too often"""
+    for side in ('form', 'code'):
+        ide.show(side)
+        ide.click(ide.editor(), at=(140, 240))
+        for key in ('Ctrl+Z', 'Shift+Ctrl+Z', 'Ctrl+S', 'Shift+Ctrl+S', 'Del', 'Ctrl+F', 'Esc', 'F3', 'Ctrl+R', 'Esc', 'Ctrl+E', 'Esc',
+                    'Shift+F8', 'Alt+F5', 'Ctrl+F2', 'Alt+F8', 'Alt+F7', 'Shift+Ctrl+E', 'Esc', 'Ctrl+B', 'Ctrl+I'):
+            ide.press(key)
+            said = ide.question()
+            if said and ('cannot run' in said or 'Error' in said or '오류' in said):
+                return '%s on the %s: %s' % (key, side, said[:160])
+            while ide.question():
+                ide.press('Esc')
+    return None
+
+
+def first_program(ide):
+    """from File > New to the running program, with the mouse and the keyboard only"""
+    ide.menu('파일', '새로 만들기', 'VCL 폼 애플리케이션')
+    if not until(ide.question):
+        return 'no dialog for the new project'
+    ide.press('Ctrl+A')
+    ide.type('Hello')
+    place = next(row for row in ide.look() if row['cls'] == 'TButtonEdit')
+    ide.click(place, at=(20, 12))
+    ide.press('Ctrl+A')
+    ide.type(work + '\\made')
+    ide.press('Enter')
+    folder = os.path.join(work, 'made', 'Hello')
+    unit = os.path.join(folder, 'Unit1.pas')
+    if not until(lambda: os.path.exists(unit) and not ide.question()):
+        return 'the project is not made: %s' % ide.question()
+    until(lambda: ide.find('Unit1.pas', 'TreeItem') and ide.front() == 'form')
+    ide.place('TEdit', 130, 130)
+    ide.place('TButton', 130, 190)
+    ide.click(ide.editor(), at=(150, 200), double=True)
+    if not until(lambda: 'Button1Click' in ide.text() and ide.front() == 'code'):
+        return 'a double click on the button makes no handler'
+    ide.type('Caption := Edit1.Text;')
+    ide.press('F9')
+
+    def program():
+        found = []
+
+        @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+        def each(handle, _):
+            pid = w.DWORD()
+            user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+            text = ctypes.create_unicode_buffer(100)
+            user32.GetWindowTextW(handle, text, 100)
+            if text.value in ('Form1', 'World') and pid.value != ide.process.pid and user32.IsWindowVisible(handle):
+                found.append(handle)
+            return True
+        user32.EnumWindows(each, 0)
+        return found and found[0]
+    window = until(program, 60)
+    if not window:
+        return 'F9 does not run it: %s' % (ide.question() or json.dumps(ide.call('messages.list'), ensure_ascii=False)[:400])
+    if 'Edit1.Text' not in disk(unit):
+        return 'it runs, but the unit is not saved'
+    time.sleep(0.5)
+    seen = [row for row in ide.look(window)]
+    ide.click(next(row for row in seen if row['type'] == 'Edit'))
+    for _ in range(12):
+        ide.press('Del', window)
+        ide.press('Back', window)
+    ide.type('World', window)
+    ide.click(next(row for row in seen if row['cls'] == 'TButton'))
+    title = ctypes.create_unicode_buffer(100)
+    if not until(lambda: user32.GetWindowTextW(window, title, 100) and title.value == 'World'):
+        return 'its button does not set the caption: %s' % title.value
+    user32.PostMessageW(window, 0x10, 0, 0)
+    closed = until(lambda: not user32.IsWindow(window), 10)
+    return wrong(closed and not ide.question(), 'closing the program leaves the IDE with: %s' % ide.question())
+
+
+def find_and_find_again(ide):
+    caret = lambda: ide.call('editor.caret')['line']
+    ide.press('Ctrl+F')
+    until(lambda: ide.call('ide.state')['focused'].startswith('TEdit'), 2)
+    ide.type('TForm1')
+    ide.press('Enter')
+    first = caret()
+    ide.press('Esc')
+    ide.press('F3')
+    second = caret()
+    return wrong(first > 1 and second > first, 'Ctrl+F stops at line %s, F3 at %s' % (first, second))
+
+
+def closing_asks_about_what_is_not_saved(ide):
+    ide.type('//a')
+    windows = len(ide.windows())
+    user32.PostMessageW(ide.window, 0x10, 0, 0)
+    asked = until(lambda: ide.process.poll() is not None or len(ide.windows()) > windows)
+    if ide.process.poll() is not None:
+        return 'the IDE closed without asking'
+    dialog = next((h for h, _ in ide.windows() if h != ide.window), None)
+    if not asked or not dialog:
+        return 'no question'
+    ide.press('Esc', dialog)
+    until(lambda: len(ide.windows()) == windows)
+    return wrong(ide.process.poll() is None and ide.text().startswith('//a') and disk(UNIT).startswith('unit'),
+                 'Esc does not leave everything as it was')
+
+
+def undo_and_redo_on_the_form(ide):
+    ide.move_panel()
+    ide.show('form')
+    left = lambda: ide.call('form.getProperty', path=FORM, component='Panel1', property='Width')
+    after = str(left())
+    ide.press('Ctrl+Z')
+    if not until(lambda: str(left()) != after):
+        return 'Ctrl+Z does not move the panel back'
+    ide.press('Shift+Ctrl+Z')
+    return wrong(until(lambda: str(left()) == after), 'Shift+Ctrl+Z does not move it again')
+
+
+def delete_component(ide):
+    ide.show('form')
+    ide.call('designer.select', name='Panel1')
+    ide.press('Del')
+    if not until(lambda: 'Panel1' not in [c['name'] for c in ide.call('designer.state')['components']]):
+        return 'Del does not delete the selected panel'
+    ide.press('Ctrl+S')
+    return wrong(until(lambda: 'Panel1' not in disk(FORM) and 'Panel1' not in disk(UNIT)),
+                 'the panel is still in the saved form or unit')
+
+
+def compile_what_is_typed(ide):
+    ide.type('x')
+    ide.press('Ctrl+F9')
+    errors = until(lambda: ide.call('messages.list'), 25)
+    return wrong('Form1.pas' in json.dumps(errors), 'compiling says no error for the text on the screen')
+
+
+PATHS = [first_program, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
+         save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
+         save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,
+         undo_and_redo_on_the_form, delete_component,
+         compile_what_is_typed, closing_asks_about_what_is_not_saved]
+
+
+def main():
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(os.path.join(work, 'appdata'))
+    write_files('start')
+    ide, failed = Ide(), 0
+    try:
+        for path in [p for p in PATHS if len(sys.argv) < 3 or p.__name__ in sys.argv[2:]]:
+            start = time.time()
+            try:
+                ide.fresh(path.__name__)
+                fault = path(ide)
+            except Exception as error:
+                fault = '%s: %s' % (type(error).__name__, error)
+            fault = fault or (ide.question() and 'a dialog is left: ' + ide.question()[:200])
+            failed += bool(fault)
+            print('%s %s (%.1f s)%s' % ('FAIL' if fault else 'ok  ', path.__name__, time.time() - start,
+                                        ': ' + fault if fault else ''), flush=True)
+            # nothing left to ask about when the next project is opened
+            ide.rpc('file.saveAll', {})
+    finally:
+        ide.process.kill()
+        if ide.eyes:
+            ide.eyes.kill()
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

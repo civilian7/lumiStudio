@@ -45,6 +45,7 @@ implementation
 procedure TSqliteNumberTests.SetUp;
 begin
   FDatabase := TDatabase.Create(nil);
+  FDatabase.RaiseOnDecimalLoss := False;
   FDatabase.Driver := dbSQLite;
   FDatabase.DatabaseName := ':memory:';
   FDatabase.Pooling.Enabled := False;

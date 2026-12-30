@@ -17,6 +17,7 @@ uses
   Vcl.Base.Controls,
   Vcl.Controls,
   Vcl.Edit,
+  Vcl.PageControl,
   Vcl.Panel,
   Vcl.Forms;
 {$ENDREGION}
@@ -67,6 +68,9 @@ type
     procedure Freed_WithTheFocus;
     procedure Cleared_LeavesAll;
     procedure NoTabStop_TakesTheFocus;
+    procedure Hidden_HasNoFocus;
+    procedure HiddenForm_KeepsItsFocus;
+    procedure PageChange_FocusGoesAlong;
     procedure NoTabStop_IsLeftByTabAndClick;
     procedure MouseDown_MaySetFocus;
     procedure Label_TakesNone;
@@ -503,6 +507,46 @@ begin
   Chk.IsFalse(FFirst.CanFocus, 'disabled');
   FOuter.Visible := False;
   Chk.IsFalse(FSecond.CanFocus, 'in a hidden one');
+end;
+
+procedure TFocusEnterTests.Hidden_HasNoFocus;
+begin
+  FFirst.SetFocus;
+  FFirst.Visible := False;
+  Chk.IsTrue(FForm.ActiveControl = nil, 'itself hidden');
+  FDeep.SetFocus;
+  Heard;
+  FOuter.Visible := False;
+  Chk.IsTrue(FForm.ActiveControl = nil, 'what it is in hidden');
+  Chk.AreEqual('-E3 -B -A', Heard);
+  FFar.SetFocus;
+  FOuter.Visible := True;
+  FOuter.Visible := False;
+  Chk.IsTrue(FFar.Focused, 'another one hidden');
+end;
+
+procedure TFocusEnterTests.HiddenForm_KeepsItsFocus;
+begin
+  FDeep.SetFocus;
+  FForm.Hide;
+  FForm.Show;
+  Chk.IsTrue(FDeep.Focused);
+end;
+
+procedure TFocusEnterTests.PageChange_FocusGoesAlong;
+begin
+  var Pages := TPageControl.Create(FForm);
+  Pages.Parent := FForm;
+  Pages.SetBounds(0, 0, 200, 150);
+  var One := NewEdit(Pages.AddTab('One'), 'One');
+  var Two := NewEdit(Pages.AddTab('Two'), 'Two');
+  Pages.ActiveTabIndex := 0;
+  One.SetFocus;
+  Pages.ActiveTabIndex := 1;
+  Chk.IsTrue(Two.Focused, 'to the page that came');
+  FFar.SetFocus;
+  Pages.ActiveTabIndex := 0;
+  Chk.IsTrue(FFar.Focused, 'the focus was not in the pages');
 end;
 
 procedure TFocusEnterTests.NoTabStop_IsLeftByTabAndClick;

@@ -39,7 +39,8 @@ uses
   StrAllocTests,
   OuterExceptionTests,
   RttiCharTests,
-  OutsideInputTests;
+  OutsideInputTests,
+  DirectoryMoveTests;
 {$ENDREGION}
 
 begin

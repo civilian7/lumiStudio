@@ -354,6 +354,7 @@ action.log.filter=로그 파일
 action.log.levels=로그 레벨
 action.log.newestfirst=최신 항목을 위에
 action.log.save=파일로 저장...
+action.log.wordwrap=자동 줄 바꿈
 action.media.pause=일시 정지
 action.media.play=재생
 action.media.playpause=재생/일시 정지

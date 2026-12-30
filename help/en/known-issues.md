@@ -8,8 +8,8 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 ### The database rounds decimals without telling
 
-- **When**: a value has more decimals than its column. In MySQL and Oracle, a fraction put into an integer column gives no error either. For integer columns in PostgreSQL and SQL Server, lumi refuses the value, except for `abs(:value)` and `+:value` in PostgreSQL.
-- **What to do**: turn on `TDatabase.RaiseOnDecimalLoss` to get an exception. It is on for a `TDatabase` newly placed in the designer; turn it on yourself for one made in code or on an older form. Round values that you pass directly to SQL statements first.
+- **When**: a value passed directly to an SQL statement, such as a parameter of `ExecSQL`, has more decimals than its column. In MySQL and Oracle, a fraction put into an integer column gives no error either. For integer columns in PostgreSQL and SQL Server, lumi refuses the value, except for `abs(:value)` and `+:value` in PostgreSQL.
+- **What to do**: round the values before they go into the statement. A value written to a field of a data set raises an `EDecimalLoss`.
 
 ### Saving a spreadsheet removes what it does not support
 
@@ -18,8 +18,8 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 ### The last digit of a floating-point constant can be off
 
-- **When**: a constant in the source has many significant digits, or you convert with `Val` or `Str`. In rare cases the last digit is wrong.
-- **What to do**: use `StrToFloat` and `Value.ToString` at run time. For amounts, use `TDecimal` or `Currency` instead of floating-point types.
+- **When**: an untyped floating-point constant goes into a `Single` variable, or `Read` reads a `Single` from a text file. In rare cases the last digit is wrong.
+- **What to do**: give the constant a type (`const Rate: Single = 0.1;`) or use `Double`. For amounts, use `TDecimal` or `Currency` instead of floating-point types.
 
 ## Databases
 
@@ -52,8 +52,6 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 | Symptom | When | What to do |
 |---|---|---|
-| An internal error, rarely | Generic types nested several levels deep that take each other as parameters | Move the inner types out |
-| An error that `]` is expected | The result of a generic method is indexed right away inside an array expression: `[Obj.Get<Integer>(3)[0]]` | Put the result into a variable first |
 | Korean names are refused | Korean letters in the names of variables, types or methods | Use English names. Strings and comments can be in Korean |
 
 ## Not tested

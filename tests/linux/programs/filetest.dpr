@@ -165,6 +165,14 @@ begin
   TDirectory.Move(P('tree3'), P('into'));
   Check('moved into one that is there', not TDirectory.Exists(P('tree3')) and TFile.Exists(P('into/a/b/f1.txt')) and
     OsIsLink(P('into/link')));
+  TDirectory.CreateDirectory(P('from/a'));
+  TDirectory.CreateDirectory(P('meets/a'));
+  TFile.WriteAllText(P('from/first'), 'new');
+  TFile.WriteAllText(P('from/a/same'), 'new');
+  TFile.WriteAllText(P('meets/a/same'), 'old');
+  Check('a name that is taken', Raises(procedure begin TDirectory.Move(P('from'), P('meets')) end, EInOutError));
+  Check('and nothing moved', TFile.Exists(P('from/first')) and TFile.Exists(P('from/a/same')) and
+    not TFile.Exists(P('meets/first')) and (TFile.ReadAllText(P('meets/a/same')) = 'old'));
   Check('delete a full one', Raises(procedure begin TDirectory.Delete(P('into')) end, EInOutError));
   TDirectory.CreateDirectory(P('kept'));
   TFile.WriteAllText(P('kept/x'), 'x');

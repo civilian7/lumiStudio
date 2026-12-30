@@ -525,13 +525,12 @@ They do not round alike either. A database takes a 5 away from 0, Pascal's `Roun
 
 ### An exception instead of a loss
 
-With `TDatabase.RaiseOnDecimalLoss` on, a value with more decimals than its column raises an `EDecimalLoss` as it is written to
-the field, with the name of the field, the value and the decimals. It is off at first, so that programs that exist do not
-change. A `TDatabase` newly put on a form in the designer starts with it on, written to the form file as
-`RaiseOnDecimalLoss = true`. Turn it on yourself for one made in code.
+A value with more decimals than its column raises an `EDecimalLoss` as it is written to the field, with the name of the field,
+the value and the decimals. Turn `TDatabase.RaiseOnDecimalLoss` off to leave the rounding to the server. Up to 0.6.0 it was off
+at first. Set to `True` by you, it also raises on reading a number that does not fit into its field; a `TDatabase` newly put on a
+form in the designer starts that way.
 
 ```pascal
-Database.RaiseOnDecimalLoss := True;
 ...
 Query.Edit;
 Query.FieldByName('tax').AsDecimal := Amount * Rate;              // 12.345: raises for a numeric(12,2) column

@@ -2548,6 +2548,7 @@ procedure CheckMoney(const AFile: string);
 begin
   var Database := autofree TDatabase.Create(nil);
   Database.Driver := dbSQLite;
+  Database.RaiseOnDecimalLoss := False;    { some of the amounts do not fit a Double }
   Database.DatabaseName := AFile;
   Database.Connected := True;
 

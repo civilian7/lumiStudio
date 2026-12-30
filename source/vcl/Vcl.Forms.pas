@@ -6004,6 +6004,9 @@ begin
       LAround := LOuter;
     end;
 
+    { 거절되며 셀 편집기가 이미 닫혔으면 되돌릴 글이 없다. 그래도 거절 다음의 첫 Esc 는 화면을 버리지 않는다 }
+    Result := Result or LRefused;
+
     Exit;
   end;
 
@@ -6073,6 +6076,19 @@ begin
   inherited;
 end;
 
+function HasCancelButton(AControl: Vcl.Base.Controls.TControl): Boolean;
+begin
+  Result := False;
+  for var I := 0 to AControl.ChildCount - 1 do
+  begin
+    var LChild := AControl.Children[I];
+    if ((LChild is TCustomButton) and TCustomButton(LChild).Cancel and LChild.CanFocus) or HasCancelButton(LChild) then
+    begin
+      Exit(True);
+    end;
+  end;
+end;
+
 procedure TDialog.CMDialogKey(var AMsg: TCMDialogKey);
 begin
   if EntryKey(AMsg.CharCode) then
@@ -6081,7 +6097,8 @@ begin
   end
   else
   { KeyPreview 면 폼의 OnKeyDown·OnKeyPress 가 먼저 본다 — 아무도 쓰지 않으면 그때 닫힌다(UnusedEscape) }
-  if (AMsg.CharCode = VK_ESCAPE) and not LooksAtEscape then
+  { Show 로 띄운 대화상자는 ModalResult 로 끝나지 않는다 — 취소·닫기 단추가 받는다(inherited) }
+  if (AMsg.CharCode = VK_ESCAPE) and (fsModal in FormState) and not LooksAtEscape then
   begin
     ModalResult := mrCancel;
     AMsg.Result := 1;
@@ -6090,6 +6107,13 @@ begin
   if AMsg.CharCode = VK_TAB then
   begin
     NavigateFocus(GetKeyState(VK_SHIFT) >= 0);
+    AMsg.Result := 1;
+  end
+  else
+  { Show 로 띄웠고 취소 단추도 없다: 띄운 쪽이 결과를 본다 }
+  if (AMsg.CharCode = VK_ESCAPE) and not LooksAtEscape and not HasCancelButton(Self) then
+  begin
+    ModalResult := mrCancel;
     AMsg.Result := 1;
   end
   else

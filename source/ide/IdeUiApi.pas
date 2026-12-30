@@ -68,12 +68,12 @@ type
 { a tool button's click (made apart: a closure made in a loop shares its variables) }
 function ClickOf(const AId: string): TProc;
 begin
-  Result := procedure begin ExecuteCommand(AId); end;
+  Result := procedure begin RunCommandFromScreen(AId); end;
 end;
 
 function MenuClickOf(const AId: string): TMenuClickEvent;
 begin
-  Result := procedure(ASender: TObject) begin ExecuteCommand(AId); end;
+  Result := procedure(ASender: TObject) begin RunCommandFromScreen(AId); end;
 end;
 
 function TIdeUiApiShell.Shell: TIdeShell;

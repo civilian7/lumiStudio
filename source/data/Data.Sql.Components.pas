@@ -292,6 +292,7 @@ type
     FPool: TDBPool;
     FPooling: TPoolingOptions;
     FRaiseOnDecimalLoss: Boolean;
+    FIsDecimalLossSet: Boolean;    { 프로그램이나 폼 파일이 정했다 — True 면 읽을 때도 본다 }
     FEnableBCD: Boolean;
     // DFM 스트리밍 중 지연된 Active 값 — 모든 프로퍼티 로드 후 Loaded 에서 실제 활성화.
     FStreamedActive: Boolean;
@@ -305,6 +306,7 @@ type
     FTxCommitFailed: Boolean;
     // 여러 행을 함께 저장하는 쿼리가 트랜잭션을 붙잡고 있다. 이벤트 처리기가 Commit 하면 앞의 행만 남는다.
     FTxHeld: Boolean;
+    procedure SetRaiseOnDecimalLoss(AValue: Boolean);
     procedure RollbackOnServer;
 
     procedure ApplyCommandTimeout;
@@ -328,6 +330,8 @@ type
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
+    /// <summary>필드에 다 들어가지 않는 숫자를 읽을 때도 예외를 내는지 — <c>RaiseOnDecimalLoss</c> 를 직접 켰을 때만.</summary>
+    function RaisesOnReadLoss: Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -459,7 +463,7 @@ type
     /// </remarks>
     property EnableBCD: Boolean read FEnableBCD write FEnableBCD default False;
     /// <summary>
-    ///   열의 소수 자리를 넘는 값을 저장하려 할 때 예외(<c>EDecimalLoss</c>)를 낼지. 끄면 서버가 알리지 않고 반올림합니다.
+    ///   열의 소수 자리를 넘는 값을 저장하려 할 때 예외(<c>EDecimalLoss</c>)를 낼지. 기본 True. 끄면 서버가 알리지 않고 반올림합니다.
     /// </summary>
     /// <remarks>
     ///   서버는 12.345 를 <c>numeric(12,2)</c> 열에 오류 없이 12.35 로 저장합니다. 그 값을 다시 읽어 셈하면 합계가 1원씩
@@ -467,14 +471,15 @@ type
     ///   필드 이름과 값, 자릿수를 알리는 예외가 납니다. 반올림은 프로그램이 정한 방식으로 먼저 합니다: <c>Value.Round(2)</c>.
     ///   <para>12.500 처럼 끝이 0 인 자리는 세지 않습니다. <c>Double</c> 은 유효 숫자 15자리로 봅니다: 0.1 + 0.2 는 0.3 입니다.
     ///   소수 자리를 모르는 열(실수, 자릿수 없는 NUMERIC, 식의 결과)과 계산 필드는 보지 않습니다.</para>
-    ///   <para>읽을 때도 봅니다: DECIMAL·NUMERIC 값의 숫자가 필드에 다 들어가지 않으면 필드 이름과 값을 알리는 예외가 납니다.
+    ///   <para><c>True</c> 로 직접 정하면(디자이너에서 새로 놓은 것도 그렇다) 읽을 때도 봅니다. 정하지 않은 기본값은 저장할 때만
+    ///   봅니다 — 열리던 조회가 열리지 않게 되지 않도록. 읽을 때: DECIMAL·NUMERIC 값의 숫자가 필드에 다 들어가지 않으면 필드 이름과 값을 알리는 예외가 납니다.
     ///   자릿수를 모르는 열과 식은 나눗셈의 끝없는 소수가 많아, 소수 넷째 자리까지가 달라질 때만 알립니다.
     ///   <see cref="EnableBCD"/> 를 켜면 숫자를 잃지 않습니다.</para>
     ///   <para><c>ExecSQL</c> 의 파라미터는 어느 열에 들어가는지 알 수 없어, <c>TParam.Precision</c> 이나
     ///   <c>NumericScale</c> 을 정한 것만 <c>NumericScale</c> 과 견줍니다. SQLite 에서는 Double 로 담지 못하는 십진수도 알립니다.
     ///   주의: <c>update t set tax = amount * 0.033</c> 처럼 서버가 셈한 값은 잡지 못한다. SQL 에 <c>round(..., 0)</c> 을 적는다.</para>
     /// </remarks>
-    property RaiseOnDecimalLoss: Boolean read FRaiseOnDecimalLoss write FRaiseOnDecimalLoss default False;
+    property RaiseOnDecimalLoss: Boolean read FRaiseOnDecimalLoss write SetRaiseOnDecimalLoss stored FIsDecimalLossSet nodefault;
     /// <summary>서버 호스트 이름이나 주소. SQLite 는 쓰지 않는다.</summary>
     property Server: string read FServer write FServer;
     /// <summary>
@@ -2183,9 +2188,21 @@ constructor TDatabase.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
 
+  FRaiseOnDecimalLoss := True;
   FPooling := TPoolingOptions.Create;
   FPooling.OnChange := PoolingChanged;
   FParams := TStringList.Create;
+end;
+
+function TDatabase.RaisesOnReadLoss: Boolean;
+begin
+  Result := FRaiseOnDecimalLoss and FIsDecimalLossSet;
+end;
+
+procedure TDatabase.SetRaiseOnDecimalLoss(AValue: Boolean);
+begin
+  FRaiseOnDecimalLoss := AValue;
+  FIsDecimalLossSet := True;
 end;
 
 destructor TDatabase.Destroy;
@@ -4017,7 +4034,7 @@ begin
     end;
   var LChecks: TArray<TCellCheck> := nil;
   SetLength(LChecks, Length(AQR.Columns));
-  if ChecksDecimalLoss then
+  if inherited ChecksDecimalLoss or (Assigned(FConnection) and FConnection.RaisesOnReadLoss) then
   begin
     for var I := 0 to High(LChecks) do
       LChecks[I] := CellCheckOf(AQR.Columns[I]);
