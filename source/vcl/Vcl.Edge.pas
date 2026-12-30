@@ -212,7 +212,7 @@ type
   /// <param name="AText">Input value of prompt. On entry, the default the page gave.</param>
   /// <param name="AAccept">True for OK. False on entry.</param>
   /// <param name="AHandled">
-  ///   Set True to use this handler's answer. Left False, an SC dialog appears (on) or it is silently cancelled (off)
+  ///   Set True to use this handler's answer. Left False, a platform dialog appears (on) or it is silently cancelled (off)
   ///   according to <see cref="TWebView.BuiltInScriptDialogs"/>.
   /// </param>
   /// <remarks>
@@ -273,13 +273,13 @@ type
   /// </remarks>
   TWebViewSetting = (
     /// <summary>WebView2 (Chromium) default right-click menu. Native default off.</summary>
-    /// <remarks>Warning: when on, this appears instead of the SC menu of <see cref="TWebView.BuiltInContextMenu"/>
+    /// <remarks>Warning: when on, this appears instead of the platform menu of <see cref="TWebView.BuiltInContextMenu"/>
     ///   (a browser menu including back, reload, print and inspect).</remarks>
     wvsContextMenus,
     /// <summary>F12 developer tools. Native default off.</summary>
     wvsDevTools,
     /// <summary>WebView2 (Chromium) default JS dialogs. Native default off.</summary>
-    /// <remarks>Warning: when on, neither <see cref="TWebView.OnScriptDialog"/> nor SC dialogs come —
+    /// <remarks>Warning: when on, neither <see cref="TWebView.OnScriptDialog"/> nor platform dialogs come —
     ///   WebView2 raises that event only when the default dialogs are off.</remarks>
     wvsScriptDialogs,
     /// <summary>User zooms with Ctrl+wheel and Ctrl+±. WebView2 default on.</summary>
@@ -730,7 +730,7 @@ type
     /// <summary>Web view ready event dispatcher.</summary>
     procedure DoReady; virtual;
     /// <summary>JS dialog dispatcher — True if the handler handled it.</summary>
-    /// <remarks>Warning: returning False makes an SC dialog appear according to <see cref="BuiltInScriptDialogs"/>.</remarks>
+    /// <remarks>Warning: returning False makes a platform dialog appear according to <see cref="BuiltInScriptDialogs"/>.</remarks>
     function  DoScriptDialog(AKind: TWebViewScriptDialogKind; const AUri, AMessage: string;
       var AText: string; var AAccept: Boolean): Boolean; virtual;
     /// <summary>Source URL change event dispatcher.</summary>
@@ -1121,7 +1121,7 @@ type
     ///   (1.0.1293.44 or later is needed) - then the page receives the drop.</para>
     /// </remarks>
     property AllowExternalDrop: Boolean read FAllowExternalDrop write SetAllowExternalDrop default True;
-    /// <summary>Whether right click shows the SC edit menu (undo, cut, copy, paste, select all ...). Default True.</summary>
+    /// <summary>Whether right click shows the platform edit menu (undo, cut, copy, paste, select all ...). Default True.</summary>
     /// <remarks>
     ///   Warning: WebView2's default menu is kept off, so turning this off means right click shows nothing and
     ///   there is no way to copy with the mouse.
@@ -1133,7 +1133,7 @@ type
     ///   menu, that one shows regardless of this value.</para>
     /// </remarks>
     property BuiltInContextMenu: Boolean read FBuiltInContextMenu write FBuiltInContextMenu default True;
-    /// <summary>Whether the page's <c>alert</c>, <c>confirm</c> and <c>prompt</c> are shown as SC dialogs. Default True.</summary>
+    /// <summary>Whether the page's <c>alert</c>, <c>confirm</c> and <c>prompt</c> are shown as platform dialogs. Default True.</summary>
     /// <remarks>
     ///   Warning: the default dialogs are kept off, so turning this off makes them silently disappear -
     ///   <c>alert</c> just passes and <c>confirm</c> is always False.
@@ -1156,7 +1156,7 @@ type
     ///   (<c>prefers-color-scheme</c>, scrollbars, form controls).</para>
     ///   <para>Warning: <c>color-scheme</c> follows the app theme by default - see <see cref="PageColorScheme"/>.
     ///   Set pages that paint a white background themselves without setting a text color to <c>pcsLight</c>.</para>
-    ///   <para>(4) SC scrollbars (<c>::-webkit-scrollbar</c>) - in the base layer, so the page can override them.</para>
+    ///   <para>(4) platform scrollbars (<c>::-webkit-scrollbar</c>) - in the base layer, so the page can override them.</para>
     ///   <para>Warning: printing is light - under <c>@media print</c> it is <c>color-scheme:light</c>.</para>
     ///   <para>Warning: turn this off for web views that show external sites - there is no reason to inject our
     ///   variables into someone else's page, and <c>color-scheme</c> changes that site's default look.</para>
@@ -1237,7 +1237,7 @@ type
     ///   to handle it on both sides, one of them is dead code.
     ///   Warning: also, the shortcuts of <c>TMenuBar</c> and <c>TMenuItem</c> are not on this path - they derive
     ///   from <c>TCollectionItem</c>, so they match neither the VCL <c>Menu</c> (<c>TMainMenu</c>) that
-    ///   <c>TCustomWinForm.IsShortCut</c> looks at nor <c>TCustomActionList</c>. Apps built with SC menus give the
+    ///   <c>TCustomWinForm.IsShortCut</c> looks at nor <c>TCustomActionList</c>. Apps built with platform menus give the
     ///   item an <c>Action</c> so it is received through the ActionList, or use (4).
     ///   </para>
     ///   <para>Warning: <c>Tab</c> and <c>Shift+Tab</c> do not need to be taken with this hook - focus moving out of

@@ -2,7 +2,7 @@
 
 // "Panel places" of the common app shell — three dock hosts (left, right, bottom) and the central document area.
 //
-// Panels are added by code (AddPanel) or by .dfm — a panel placed as a child of the workbench in a .dfm is picked
+// Panels are added by code (AddPanel) or by .dfm — a panel placed as a child of the workbench in a form file is picked
 // up by Loaded with AdoptPanel. In the designer the dock manager is not run; only a static preview that lines the
 // panels up as tabs per area is shown (so as not to touch the dock tree, commands and settings inside the IDE).
 // Dimensions are 96 dpi logical values. The workbench itself holds no pixel fields — widths are held by the hosts'
@@ -84,7 +84,7 @@ type
   ///   One panel of the workbench. It is born inside a dock panel, and the app puts its own screen on this control.
   /// </summary>
   /// <remarks>
-  ///   Create it with <see cref="TWorkbench.AddPanel"/>, or place it in a <c>.dfm</c> as a child of the workbench
+  ///   Create it with <see cref="TWorkbench.AddPanel"/>, or place it in a form file as a child of the workbench
   ///   (<see cref="TWorkbench.Loaded"/> picks it up with <see cref="TWorkbench.AdoptPanel"/>).
   ///   This object stays the same even if the panel is moved to another area or floated — the reference the app
   ///   holds stays valid to the end.
@@ -93,7 +93,7 @@ type
   ///   raises <c>EWorkbenchError</c> — saved layouts and command names are bound to the ID, so silently ignoring it
   ///   would send the layout to the wrong panel.
   ///   Warning: position and size (<c>Left</c>, <c>Top</c>, <c>Width</c>, <c>Height</c>) are not stored in the
-  ///   <c>.dfm</c> — the dock decides them.
+  ///   form file — the dock decides them.
   /// </remarks>
   TWorkbenchPanel = class(TCustomControl)
   private
@@ -134,7 +134,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
     /// <summary>Creates a panel. All three areas are allowed; dragging and closing are on.</summary>
-    /// <param name="AOwner">Lifetime owner. In a <c>.dfm</c> it is the form.</param>
+    /// <param name="AOwner">Lifetime owner. In a form file it is the form.</param>
     constructor Create(AOwner: TComponent); override;
     /// <summary>Streaming parent — the workbench, not the dock panel, once registered.</summary>
     /// <returns>Workbench. <c>Parent</c> if not registered yet.</returns>
@@ -166,11 +166,11 @@ type
 /// to this area.</summary>
     /// <remarks>Warning: cannot be changed after registration (see the class description).</remarks>
     property DefaultArea: TWorkbenchArea read FDefaultArea write SetDefaultArea default waLeft;
-    /// <summary>Height — decided by the dock, so not stored in the <c>.dfm</c>.</summary>
+    /// <summary>Height — decided by the dock, so not stored in the form file.</summary>
     property Height stored False;
     /// <summary>SVG registry name of the icon representing the panel. Not used for menu check items.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>Left — decided by the dock, so not stored in the <c>.dfm</c>.</summary>
+    /// <summary>Left — decided by the dock, so not stored in the form file.</summary>
     property Left stored False;
     /// <summary>
     ///   If False, blocks tearing off by drag, floating, pinning and moving to another area. Closing and resizing
@@ -191,11 +191,11 @@ type
     /// </remarks>
     property Stacked: Boolean read FStacked write FStacked default False;
     /// <summary>Tab order — there is only one panel per dock panel, so it has no meaning and is not stored in the
-/// <c>.dfm</c>.</summary>
+/// form file.</summary>
     property TabOrder stored False;
-    /// <summary>Top — decided by the dock, so not stored in the <c>.dfm</c>.</summary>
+    /// <summary>Top — decided by the dock, so not stored in the form file.</summary>
     property Top stored False;
-    /// <summary>Width — decided by the dock, so not stored in the <c>.dfm</c>.</summary>
+    /// <summary>Width — decided by the dock, so not stored in the form file.</summary>
     property Width stored False;
     /// <summary>When the panel actually starts showing on screen or gets covered (including tab switching, hiding the
 /// area and closing).</summary>
@@ -209,7 +209,7 @@ type
   ///   Panel places of the common app shell — left, right and bottom dock hosts and the central document area.
   /// </summary>
   /// <remarks>
-  ///   Panels are added with <see cref="AddPanel"/> or placed as children in a <c>.dfm</c>
+  ///   Panels are added with <see cref="AddPanel"/> or placed as children in a form file
   ///   (<see cref="AdoptPanel"/>), and the layout is decided by <see cref="LoadLayout"/> (saved one → default if
   ///   none) or <see cref="ResetLayout"/>. Panel toggle, hide all, lock and restore are registered as commands too
   ///   (<c>view.panel.*</c>, <c>view.layout.*</c>),
@@ -323,7 +323,7 @@ type
     /// <summary>Called once when there is no saved layout. Calls <see cref="OnLegacyLayout"/>.</summary>
     procedure DoLegacyLayout; virtual;
     /// <summary>
-    ///   Picks up the panels read as children from the <c>.dfm</c> — at run time, the default layout after
+    ///   Picks up the panels read as children from the form file — at run time, the default layout after
     ///   <see cref="AdoptPanel"/> (without notification); in the designer, only puts them on the list and places
     ///   the preview.
     /// </summary>
@@ -358,7 +358,7 @@ type
     function  AddPanel(const AId, ACaption, AIcon: string; AArea: TWorkbenchArea): TWorkbenchPanel;
     /// <summary>
     ///   Registers an already created panel — takes the same path as <see cref="AddPanel"/> (dock panel, manager,
-    ///   <c>view.panel.&lt;ID&gt;</c> command). Panels read from a <c>.dfm</c> are picked up by <see cref="Loaded"/>
+    ///   <c>view.panel.&lt;ID&gt;</c> command). Panels read from a form file are picked up by <see cref="Loaded"/>
     ///   with this.
     /// </summary>
     /// <remarks>

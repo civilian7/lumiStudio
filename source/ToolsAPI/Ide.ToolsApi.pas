@@ -364,7 +364,7 @@ type
     procedure Load(const AName: WideString); safecall;
     { desktop.delete: Delete a saved desktop }
     procedure Delete(const AName: WideString); safecall;
-    { ide.desktop: The docks' layout (SC layout JSON), or set it }
+    { ide.desktop: The docks' layout (the platform's layout JSON), or set it }
     procedure IdeDesktop(const ALayout: WideString); safecall;
   end;
 

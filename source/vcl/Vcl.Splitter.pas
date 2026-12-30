@@ -268,7 +268,7 @@ type
 
     property Align;
     /// <summary>Background color. If it is the color decided by the theme (<c>bg</c>), it is not written to
-/// <c>.dfm</c>.</summary>
+/// form file.</summary>
     property Color stored IsColorStored;
     /// <summary>A bar for resizing by dragging, so the horizontal resize cursor is the default.</summary>
     property Cursor default crSizeWE;

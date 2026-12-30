@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Shape control. SC D2D version corresponding to TShape.
+///   Shape control. Platform D2D version corresponding to TShape.
 /// </summary>
 unit Vcl.Shape;
 

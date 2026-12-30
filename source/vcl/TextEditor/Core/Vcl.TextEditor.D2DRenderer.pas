@@ -39,7 +39,7 @@ type
     Length: Integer;
     Color: TColor;
     Style: TFontStyles;
-    /// <summary>[SC] Of the styles given by the preceding run, those to remove in this run (removing the quote
+    /// <summary>Of the styles given by the preceding run, those to remove in this run (removing the quote
     ///   italics of the live preview). Applied before <c>Style</c>.</summary>
     RemoveStyle: TFontStyles;
     class function Make(const AStart, ALength: Integer; const AColor: TColor;
@@ -77,7 +77,7 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>Injects an external render target (SC canvas DCRT). When the RT changes, the RT-dependent brush cache
+    /// <summary>Injects an external render target (platform canvas DCRT). When the RT changes, the RT-dependent brush cache
 /// is invalidated.</summary>
     procedure SetTarget(const ART: ID2D1RenderTarget);
     /// <summary>Sets the font (size in DIP = 96dpi pixels). Keeps the cache if the same, invalidates only on

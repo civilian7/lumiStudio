@@ -206,7 +206,7 @@ type
     /// <remarks>
     ///   The font itself (name, size, weight, italic) uses the inherited <c>Font</c>. The color, however,
     ///   ignores <c>Font.Color</c>: if set, <see cref="TextColor"/> takes precedence, and if not (<c>clNone</c>) it
-    ///   falls back not to <c>Font.Color</c> but to the theme 'text' token (the same idiom as other SC controls in
+    ///   falls back not to <c>Font.Color</c> but to the theme 'text' token (the same idiom as other platform controls in
     ///   this repository, e.g. TVirtualKeyboard.KeyTextColor).
     /// </remarks>
     property TextColor: TColor read FTextColor write SetTextColor default clNone;

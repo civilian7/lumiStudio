@@ -67,7 +67,7 @@ type
   published
     /// <summary>Header title.</summary>
     property Title: string read FTitle write SetTitle;
-    /// <summary>Header icon (SC icon name).</summary>
+    /// <summary>Header icon (platform icon name).</summary>
     property IconName: string read FIconName write SetIconName;
     /// <summary>Whether it starts expanded.</summary>
     property Expanded: Boolean read FExpanded write SetExpanded default False;

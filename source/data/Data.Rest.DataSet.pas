@@ -2,7 +2,7 @@
 ///   A data set over a REST backend: it is opened by calling an endpoint (a method and a path), and its changes go back
 ///   by the endpoints of insert, update and delete, a row at a time. It is a TJsonDataSet, so the fields, sort and
 ///   filter are that one's.
-///   Service mode (Mode rmService) keeps the call shape of the SC service contract: every call is a POST of
+///   Service mode (Mode rmService) keeps the call shape of the platform service contract: every call is a POST of
 ///   {serviceId, params} to the connection's ServiceCallPath, a save sent as one call or by kind.
 /// </summary>
 /// <remarks>

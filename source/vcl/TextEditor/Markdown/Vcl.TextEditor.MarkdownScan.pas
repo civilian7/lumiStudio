@@ -50,7 +50,7 @@ type
 
   TMdFoldRanges = TArray<TMdFoldRange>;
 
-  /// <summary>[SC] The role of a line within a fenced code block.</summary>
+  /// <summary>The role of a line within a fenced code block.</summary>
   TMdFenceRole = (
     /// <summary>Outside a code block.</summary>
     mfrNone,
@@ -141,7 +141,7 @@ function MdScanFoldRanges(const AText: string): TMdFoldRanges;
 /// </remarks>
 function MdScanSetextLines(const AText: string): TArray<Byte>;
 
-/// <summary>[SC] Number of lines occupied by the YAML front matter at the head of the document (<c>---</c> …
+/// <summary>Number of lines occupied by the YAML front matter at the head of the document (<c>---</c> …
 ///   <c>---</c> or <c>...</c>).</summary>
 /// <param name="AText">Document source (Markdown).</param>
 /// <returns>0 if there is no front matter. Otherwise the line count including the closing line, that is, the 0-based
@@ -177,7 +177,7 @@ function MdIsFenceLine(const ALine: string): Boolean;
 /// </remarks>
 function MdScanFenceLines(const AText: string): TArray<Boolean>;
 
-/// <summary>[SC] Marks, for each line occupied by a fenced code block, opening line, content or closing
+/// <summary>Marks, for each line occupied by a fenced code block, opening line, content or closing
 ///   line.</summary>
 /// <param name="AText">Document source (Markdown).</param>
 /// <returns>An array as long as the line count. Lines that <see cref="MdScanFenceLines"/> gives True are not

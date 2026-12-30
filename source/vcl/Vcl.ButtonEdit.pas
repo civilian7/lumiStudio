@@ -118,7 +118,7 @@ type
     function GetButtonEdit: TButtonEdit;
 
     /// <summary>
-    ///   True for a button made by the constructor (drop-down, browse, eye …): not written to the <c>.dfm</c>.
+    ///   True for a button made by the constructor (drop-down, browse, eye …): not written to the form file.
     /// </summary>
     /// <remarks>
     ///   Warning: built-in buttons are made again by the constructor, so they are not saved. So changing or deleting
@@ -210,7 +210,7 @@ type
     FHotIndex: Integer;
     FPressedIndex: Integer;
 
-    /// <summary>User buttons read from the <c>.dfm</c>: attached at the end of <c>ReadState</c>.</summary>
+    /// <summary>User buttons read from the form file: attached at the end of <c>ReadState</c>.</summary>
     FPendingUser: TButtonEditItems;
 
     function  HitButton(AX, AY: Integer): Integer;
@@ -230,17 +230,17 @@ type
     /// </summary>
     /// <remarks>
     ///   Warning: why <c>Buttons</c> is not written whole: the click handlers of built-in buttons are methods of this
-    ///   control and cannot be put in the <c>.dfm</c>. Writing and reading it whole makes the VCL clear and rebuild
+    ///   control and cannot be put in the form file. Writing and reading it whole makes the VCL clear and rebuild
     ///   the collection, so the drop-down and browse buttons lose their handlers. So built-in buttons are left to the
     ///   constructor, and only user buttons are stored separately, read, and appended after the built-in ones.
     /// </remarks>
     procedure DefineProperties(AFiler: TFiler); override;
     /// <summary>
-    ///   Reads the <c>.dfm</c>. If reading replaced the buttons made by the constructor, those buttons are restored,
+    ///   Reads the form file. If reading replaced the buttons made by the constructor, those buttons are restored,
     ///   and the buttons read as <c>UserButtons</c> are appended after them.
     /// </summary>
     /// <remarks>
-    ///   Warning: old <c>.dfm</c> files still hold <c>Buttons</c> as an empty <c>item end</c>. Reading it makes the
+    ///   Warning: old form files still hold <c>Buttons</c> as an empty <c>item end</c>. Reading it makes the
     ///   VCL clear the collection and create a new empty item, leaving the drop-down and browse buttons with neither
     ///   icon nor click handler, so the buttons made by the constructor are restored.
     ///   <para>Warning: user buttons are not appended as soon as they are read but at the end here: if the restoring
@@ -331,9 +331,9 @@ type
     ///   the designer's collection editor or by code (<c>Buttons.Add</c>).
     /// </summary>
     /// <remarks>
-    ///   Warning: it is not written to the <c>.dfm</c> under this name (<c>stored False</c>): only added buttons are
+    ///   Warning: it is not written to the form file under this name (<c>stored False</c>): only added buttons are
     ///   written separately as <c>UserButtons</c> (<see cref="DefineProperties"/>). It is published so that it shows
-    ///   in the collection editor, and to read the empty <c>Buttons = &lt;item end&gt;</c> of old <c>.dfm</c> files
+    ///   in the collection editor, and to read the empty <c>Buttons = &lt;item end&gt;</c> of old form files
     ///   (<see cref="ReadState"/>).
     /// </remarks>
     property Buttons: TButtonEditItems read FButtons write SetButtons stored False;
@@ -541,7 +541,7 @@ type
     /// <summary>
     ///   File type filter, in the same format as VCL <c>TOpenDialog.Filter</c>
     ///   (<c>'Text files|*.txt|All files|*.*'</c>). The default is all files; left so, it is not written to the
-    ///   <c>.dfm</c>.
+    ///   form file.
     /// </summary>
     property Filter: string read FFilter write FFilter stored IsFilterStored;
     /// <summary>When True a save dialog is shown; when False (default) an open dialog.</summary>
@@ -602,7 +602,7 @@ type
     /// <summary>-1: the button that reveals the password is not pressed by a mistyped key.</summary>
     function  KeyButton: Integer; override;
     /// <summary>Always False: the screen buffer holds masking characters (●), so it is not a value to write to the
-/// <c>.dfm</c>.</summary>
+/// form file.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
     procedure PaintButton(AIndex: Integer; const ARect: TRect; AD2D: TD2DCanvas); override;
@@ -629,7 +629,7 @@ type
     procedure UIASetValue(const AValue: string); override;
 
   published
-    { Warning: Text (the password) is not published: a .dfm is a plain-text file, so a value typed in the designer would
+    { Warning: Text (the password) is not published: a form file is a plain-text file, so a value typed in the designer would
       stay in source control. Only Masked is exposed. }
     /// <summary>
     ///   When True, typed characters are masked. The eye-shaped button toggles this value.
@@ -640,7 +640,7 @@ type
     ///   The plain-text password. Reads and writes the original regardless of masking.
     /// </summary>
     /// <remarks>
-    ///   Warning: deliberately not published: a <c>.dfm</c> is a plain-text file, so a value entered in the designer
+    ///   Warning: deliberately not published: a form file is a plain-text file, so a value entered in the designer
     ///   would stay in source control. Handle it in code only.
     /// </remarks>
     property Text: string read GetPassword write SetPassword;

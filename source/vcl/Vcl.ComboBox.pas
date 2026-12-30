@@ -461,16 +461,16 @@ type
     function  PaintsText: Boolean; override;
     /// <summary>Icon of the chosen item. nil if none.</summary>
     function  SelectedIcon: TSvgIcon;
-    /// <summary>Whether to write <see cref="Items"/> to the <c>.dfm</c>. True by default (the VCL skips it when
+    /// <summary>Whether to write <see cref="Items"/> to the form file. True by default (the VCL skips it when
 /// empty).</summary>
     /// <returns>True if it is to be written.</returns>
     /// <remarks>
     ///   Warning: descendants whose constructor fills the list (font, line style and pattern combos) override it:
-    ///   the list differs per computer and language, so fixed in the <c>.dfm</c> it would show the wrong list
+    ///   the list differs per computer and language, so fixed in the form file it would show the wrong list
     ///   elsewhere.
     /// </remarks>
     function  IsItemsStored: Boolean; virtual;
-    /// <summary>Whether to write <see cref="ItemIndex"/> to the <c>.dfm</c>. True by default.</summary>
+    /// <summary>Whether to write <see cref="ItemIndex"/> to the form file. True by default.</summary>
     /// <returns>True if it is to be written.</returns>
     /// <remarks>Descendants whose chosen value is saved in another property (<c>BrushStyle</c>, <c>Kind</c>,
     ///   <c>LineWidth</c>) override it to False.</remarks>
@@ -738,11 +738,11 @@ type
     /// <summary>Index of the selected item. -1 if a value not in the list is in.</summary>
     /// <remarks>
     ///   Assigning makes the item's name the Text. -1 empties the Text.
-    ///   Warning: it must be declared after <c>Items</c>. A <c>.dfm</c> writes in published declaration order and
+    ///   Warning: it must be declared after <c>Items</c>. A form file writes in published declaration order and
     ///   reads in that order, so placed before, the index goes in before the list is filled and silently returns to
     ///   -1.
     ///   Warning: it must be <c>published</c>: if <c>public</c>, not only is the value chosen in the designer not
-    ///   saved, but writing it in the <c>.dfm</c> by hand dies the moment the form is shown with
+    ///   saved, but writing it in the form file by hand dies the moment the form is shown with
     ///   <c>EReadError: Property ItemIndex does not exist</c>.
     /// </remarks>
     property ItemIndex: Integer read GetItemIndex write SetItemIndex stored IsItemIndexStored default -1;

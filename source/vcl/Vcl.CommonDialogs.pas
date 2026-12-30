@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Shows the OS file dialog matched to the brightness of the current SC theme.
+///   Shows the OS file dialog matched to the brightness of the current platform theme.
 /// </summary>
 /// <remarks>
 ///   <para>Warning: calls go through <c>TDialogService</c> (Vcl.DialogService): the classes here are one of its
@@ -46,7 +46,7 @@ function RunThemedFileDialog(ADialog: TOpenDialog; ASave: Boolean): Boolean;
 procedure InitDarkMode;
 
 /// <summary>
-///   Matches the brightness of OS common dialogs to the current SC theme.
+///   Matches the brightness of OS common dialogs to the current platform theme.
 /// </summary>
 /// <remarks>
 ///   <para>Call just before opening a dialog. Instead of <c>pamAllowDark</c>, which follows the system setting, it

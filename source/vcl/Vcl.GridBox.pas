@@ -52,12 +52,12 @@ type
   private
     FGrid: TGridPanel;
   protected
-    /// <summary>Container that holds children read from <c>.dfm</c> - the grid.</summary>
+    /// <summary>Container that holds children read from the form file - the grid.</summary>
     function  GetChildParent: TComponent; override;
     /// <summary>Right before writing, sets the grid's Explicit size to the current size.</summary>
     /// <remarks>
     ///   Warning: the grid is always <c>alClient</c>, so the Explicit values are not used, but its size changes only by
-    ///   alignment, so the 0 from creation remains. Left as is, <c>Grid.ExplicitWidth = 0</c> goes into <c>.dfm</c>,
+    ///   alignment, so the 0 from creation remains. Left as is, <c>Grid.ExplicitWidth = 0</c> goes into the form file,
     ///   vanishes on reading, and the form looks changed on every save.
     /// </remarks>
     /// <param name="Writer">The writer.</param>
@@ -66,7 +66,7 @@ type
     { Warning: public in the ancestor (TContentPanel), so narrowing to protected here gives H2269 - and even narrowed,
       referring through the ancestor type still shows it, so it does not get narrowed. }
     /// <summary>In addition to the children the ancestor passes, passes those placed in the grid that are owned by
-/// <c>Root</c> - so they are recorded in <c>.dfm</c>.</summary>
+/// <c>Root</c> - so they are recorded in the form file.</summary>
     /// <remarks>
     ///   Warning: a pair with <see cref="GetChildParent"/> - take them out on write and return them to the same place
     ///   on read for the round trip to hold. The same reason as the ancestor (<c>TContentPanel</c>) doing the same for

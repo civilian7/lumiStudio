@@ -263,10 +263,10 @@ type
     /// <remarks>
     ///   Warning: density decides the size at the moment of placing: when a control attaches to its parent,
     ///   <c>UpdateDensity(True)</c> reads the global <c>ControlDensity</c> to set the height, and the designer saves
-    ///   that height as is into <c>.dfm</c>. So setting the global value on the IDE side in advance makes newly
+    ///   that height as is into the form file. So setting the global value on the IDE side in advance makes newly
     ///   placed controls appear in that density from the start.
     ///
-    ///   Controls already placed do not change: the height written in <c>.dfm</c> takes precedence (no regression
+    ///   Controls already placed do not change: the height written in the form file takes precedence (no regression
     ///   rule). The setting path is the same as the theme's: this value → <c>LUMI_DESIGN_DENSITY</c> → registry
     ///   <c>DesignDensity</c>.
     /// </remarks>
@@ -404,7 +404,7 @@ const
 function StyleValueReads(const AName, AValue: string): Boolean;
 
 /// <summary>
-///   CSS text of the utility class sheet (Tailwind names and palette, only properties SC draws).
+///   CSS text of the utility class sheet (Tailwind names and palette, only properties the platform draws).
 ///   It is in every app: StyleClass := 'bg-blue-600 text-white rounded-lg'.
 ///   The IDE's StyleClass list reads class names from here.
 /// </summary>

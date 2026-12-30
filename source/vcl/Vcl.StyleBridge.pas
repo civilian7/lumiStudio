@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   The application's CSS (Vcl.Styles: its sheets, its forms' sheets, a control's own Style) over the style the SC
-///   controls draw with (Vcl.Style's TResolvedStyle): what the application declares for a control wins over the SC
+///   The application's CSS (Vcl.Styles: its sheets, its forms' sheets, a control's own Style) over the style the platform
+///   controls draw with (Vcl.Style's TResolvedStyle): what the application declares for a control wins over the platform
 ///   theme, as it does for the platform's own controls.
 /// </summary>
 /// <remarks>
 ///   Only what the application says of the control itself goes over: the default sheet's values are the platform's
-///   look, and the SC theme already follows it (Vcl.Themes ApplyPlatformTheme gives it the variables).
+///   look, and the platform theme already follows it (Vcl.Themes ApplyPlatformTheme gives it the variables).
 /// </remarks>
 unit Vcl.StyleBridge;
 
@@ -18,7 +18,7 @@ uses
 {$ENDREGION}
 
 /// <summary>
-///   AStyle (SC's, for AControl or its part APart in the state AState) with the properties the application's CSS
+///   AStyle (the platform's, for AControl or its part APart in the state AState) with the properties the application's CSS
 ///   declares for it put over.
 /// </summary>
 procedure OverlayAuthoredStyle(AControl: Vcl.Base.Controls.TControl; const APart: string; AState: TControlStyleState;

@@ -4,7 +4,7 @@
 ///   does not refer to the inspector control (Vcl.Inspector.pas) or the editors (to avoid cycles).
 ///   The collection dialog uses a nested inspector (TObjectInspector), but keeps that reference only in
 ///   implementation (in interface it would make the cycle Editors → Dialogs → Vcl.Inspector → Editors).
-///   All forms create controls in code without a .dfm (TDialog + CreateNew).
+///   All forms create controls in code without a form file (TDialog + CreateNew).
 /// </summary>
 unit Vcl.Inspector.Dialogs;
 

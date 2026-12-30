@@ -190,7 +190,7 @@ type
   TMonthCalendar = class(TCustomControl, IAccessibleControl, INavigateTarget)
   private
     FDate: TDate;
-    { Whether someone assigned the date: otherwise it is the "today" the constructor put in, not written to the .dfm. }
+    { Whether someone assigned the date: otherwise it is the "today" the constructor put in, not written to the form file. }
     FDateAssigned: Boolean;
     FNoDate: Boolean;   // No day selected: no highlight is drawn
     /// <summary>Selected dates (normalized date values, kept sorted). Empty in single mode.</summary>
@@ -433,7 +433,7 @@ type
   published
     /// <summary>Current date (the day last touched). If several are selected see <see cref="SelectedDates"/>.</summary>
     /// <remarks>
-    ///   The default is today at creation: if not assigned, not written to the <c>.dfm</c>. Writing it would fix the
+    ///   The default is today at creation: if not assigned, not written to the form file. Writing it would fix the
     ///   design day into it, and every run would show that day.
     /// </remarks>
     property Date: TDate read FDate write SetDate stored IsDateStored;
@@ -533,7 +533,7 @@ type
     /// </summary>
     /// <remarks>
     ///   Warning: a <c>TProperty</c> sub-group property. The setter does <c>Assign</c>, so it is written in the
-    ///   <c>.dfm</c> in nested notation like <c>WeekOptions.FirstDay = dowMonday</c>.
+    ///   form file in nested notation like <c>WeekOptions.FirstDay = dowMonday</c>.
     /// </remarks>
     property WeekOptions: TCalendarWeekOptions read FWeekOptions write SetWeekOptions;
     /// <summary>Calendar colors: Delphi's name. With <c>clNone</c> (default), theme colors.</summary>

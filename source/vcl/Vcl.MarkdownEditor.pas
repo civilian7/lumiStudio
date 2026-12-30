@@ -1119,7 +1119,7 @@ type
     ///   breaks: the <c>changed</c> body the page returns is always LF (round-trip normalization). Even if you assigned
     ///   CRLF, it stays that value until edited.</para>
     ///   <para>Warning: it is <c>published</c> but <c>stored False</c>: it is run-time document content, so it was
-    ///   kept from going wholesale into the <c>.dfm</c> when the form is saved. So <c>what you type in the object
+    ///   kept from going wholesale into the form file when the form is saved. So <c>what you type in the object
     ///   inspector disappears when the form is reopened</c> (editing works, it just is not saved): it is a value the
     ///   app fills at run time, not a design-time value.</para>
     ///   <para>Warning: <c>assigning the same value again is not "doing nothing".</c> There is <c>no</c> same-value
@@ -1136,14 +1136,14 @@ type
     property Markdown: string read FMarkdown write SetMarkdown stored False;
     /// <summary>True after the user edits. The app sets it to False when it saves.</summary>
     /// <remarks>Run-time state, so <c>stored False</c>: for the same reason as <see cref="Markdown"/>, a value set in
-    ///   the designer is not left in the <c>.dfm</c>.</remarks>
+    ///   the designer is not left in the form file.</remarks>
     property Modified: Boolean read FModified write SetModified stored False;
     /// <summary>If True, editing is blocked.</summary>
     /// <remarks>
     ///   Sends just one <c>setReadOnly</c> message to the page: the document is not sent again, so the content being
     ///   typed, the cursor and the undo history are not touched.
     ///   <para>This value makes sense as a static form setting (e.g. placed as a read-only viewer), so unlike
-    ///   <see cref="Markdown"/> and <see cref="Modified"/> it is saved to the <c>.dfm</c> with an ordinary
+    ///   <see cref="Markdown"/> and <see cref="Modified"/> it is saved to the form file with an ordinary
     ///   <c>default False</c>.</para>
     /// </remarks>
     property ReadOnly: Boolean read FReadOnly write SetReadOnly default False;

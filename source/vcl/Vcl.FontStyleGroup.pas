@@ -30,7 +30,7 @@ type
     /// <summary>The constructor makes the six format buttons.</summary>
     /// <returns>Always True.</returns>
     function  HasDefaultItems: Boolean; override;
-    /// <summary>Not written to <c>.dfm</c> if it is still the six default buttons (including pressed states).</summary>
+    /// <summary>Not written to the form file if it is still the six default buttons (including pressed states).</summary>
     /// <returns>True if any one differs.</returns>
     function  IsItemsStored: Boolean; override;
   public

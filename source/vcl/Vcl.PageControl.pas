@@ -115,7 +115,7 @@ type
     /// <summary>Shown only on the tab under the mouse (even the active tab hides it before hover).</summary>
     /// <remarks>
     ///   Warning: <c>put it at the very end</c>: inserting it in the middle shifts existing ordinals, and integer values
-    ///   in saved settings and <c>.dfm</c> are <c>silently read as another style</c>.
+    ///   in saved settings and the form file are <c>silently read as another style</c>.
     /// </remarks>
     tcsHover
   );
@@ -366,7 +366,7 @@ type
     /// <summary>Background color reported by a control filling the page (alClient). clNone if none.</summary>
     function FilledColor: TColor;
   published
-    { Warning: this class had <c>no published section at all</c>: so the .dfm could not even carry Caption, and the
+    { Warning: this class had <c>no published section at all</c>: so the form file could not even carry Caption, and the
       title of tabs placed on a form was wholly empty.
       Runtime state (FilePath, Modified, PageControl) stays in public below:
       these are not values to write in the form file. }
@@ -1052,7 +1052,7 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     /// <summary>
-    ///   Registers tab sheets carried by the <c>.dfm</c> into the tab list.
+    ///   Registers tab sheets carried by the form file into the tab list.
     /// </summary>
     /// <remarks>
     ///   Warning: streaming only sets the children's <c>Parent</c>: this control holds tabs separately in <c>FTabs</c>,
@@ -1076,12 +1076,12 @@ type
     /// <param name="AChild">Descendant control of this page control.</param>
     procedure RevealChild(AChild: TControl);
     /// <summary>
-    ///   Enumerates tab sheets as children <c>when writing</c> to the <c>.dfm</c>.
+    ///   Enumerates tab sheets as children <c>when writing</c> to the form file.
     /// </summary>
     /// <remarks>
     ///   Warning: <c>it is the pair of <c>Loaded</c> (reading).</c> The default <c>TWinControl.GetChildren</c> writes
     ///   <c>only children whose owner is the form</c>, and tabs made in code (<c>AddTab</c>) are owned by this control,
-    ///   so <c>not a single line is carried</c>: extracting a running form to <c>.dfm</c> gives only the page control
+    ///   so <c>not a single line is carried</c>: extracting a running form to the form file gives only the page control
     ///   shell and <c>the tabs and the controls in them disappear wholly</c>.
     ///   Warning: same as VCL <c>TPageControl.GetChildren</c> scanning <c>FPages</c> as is: the order must also go out
     ///   <c>in tab order</c> so it stands the same when read back.
@@ -1724,7 +1724,7 @@ type
 
     property Align;
     property AlignWithMargins;
-    /// <summary>Body background color. If it is just the theme's color, not written to the <c>.dfm</c>.</summary>
+    /// <summary>Body background color. If it is just the theme's color, not written to the form file.</summary>
     property Color stored IsColorStored;
     property Height;
     property Margins;

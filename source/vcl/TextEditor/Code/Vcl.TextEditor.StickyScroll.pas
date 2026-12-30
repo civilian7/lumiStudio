@@ -89,7 +89,7 @@ type
 
     /// <summary>Recomputes the current set of sticky headers and updates only on change.</summary>
     procedure Refresh; reintroduce;
-    // SC: word wrap. Lets the pinned line decision be queried apart from the screen.
+    // Word wrap. Lets the pinned line decision be queried apart from the screen.
     /// <summary>Computes and returns the header lines that should be pinned now (1-based line numbers, ascending,
     /// at most <c>MaxLines</c>). The screen is not changed.</summary>
     /// <returns>An empty array if there is no editor or no line to pin.</returns>

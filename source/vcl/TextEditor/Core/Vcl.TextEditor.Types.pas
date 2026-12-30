@@ -121,23 +121,23 @@ type
     SortByKeyword: Boolean;
     Triggered: Boolean;
     Manual: Boolean;  // Explicit user invocation such as Ctrl+Space. True bypasses the minimum character count gate.
-    // [SC] Whether to narrow the list by the characters typed in this invocation. It holds cpoFiltered on entry,
+    // Whether to narrow the list by the characters typed in this invocation. It holds cpoFiltered on entry,
     //   and the host can turn it off in OnCompletionProposalExecute.
     //   Warning: filtering goes by the leading characters of the item Keyword: if it is left on while the
     //     host offers items "shaped differently from what was typed" (emoji: typing '웃' offers '😀'), the whole
     //     list becomes empty. In such a place the host has already filtered by itself, so there is no reason to
     //     filter again here.
     Filtered: Boolean;
-    // [SC] Whether to draw one item as two lines: the glyph large and the name and description stacked.
+    // Whether to draw one item as two lines: the glyph large and the name and description stacked.
     //   Warning: used for lists where the character itself is a picture, like emoji: drawn small one cannot
      //   tell what it is, and joining name and search words on one line makes it long, so the eye runs sideways.
     TwoLine: Boolean;
-    // [SC] Takes a space as a filtering character: Space does not insert the selection. Turn it on when picking
+    // Takes a space as a filtering character: Space does not insert the selection. Turn it on when picking
     //   candidates whose names contain spaces (a document name "회의 기록"). When off (default) Space confirms.
     SpaceInWord: Boolean;
-    // [SC] Filters by containment instead of the leading characters: to find "회의 기록" by typing "기록".
+    // Filters by containment instead of the leading characters: to find "회의 기록" by typing "기록".
     MatchAnywhere: Boolean;
-    // [SC] In addition to the leading characters, also accepts the start of word parts: after "_" and at capital
+    // In addition to the leading characters, also accepts the start of word parts: after "_" and at capital
     //   boundaries (id of customer_id, Date of OrderDate).
     //   Warning: differs from MatchAnywhere: accepting any position made total_orders appear for the single letter
     //     's'. Only starts of parts are accepted, and matches by leading characters are listed first.
@@ -158,14 +158,14 @@ type
     cikTable,
     cikColumn,
     cikSnippet,
-    // [SC] Emoji and symbols: lumping them as "keyword" does not tell what will be inserted.
+    // Emoji and symbols: lumping them as "keyword" does not tell what will be inserted.
     cikEmoji
   );
 
   TTextEditorCompletionProposalItem = record
     Keyword: string;
     Description: string;
-    // [SC] Third column that follows the description behind (search words, type name and so on). If empty the
+    // Third column that follows the description behind (search words, type name and so on). If empty the
     //   column counts as absent.
     //   Warning: why a separate column instead of appending to the description: joined on one line, the
     //     start of the latter text is ragged depending on the length of the former, and there is no baseline
@@ -173,7 +173,7 @@ type
     Detail: string;
     SnippetIndex: Integer;
     Kind: TTextEditorCompletionItemKind;
-    // [SC] Text to insert instead when picked. If empty, Keyword is inserted.
+    // Text to insert instead when picked. If empty, Keyword is inserted.
     //   Warning: filtering and display use Keyword: if a name that needs quotes ("Order Details") were put into
     //     Keyword with them, typing "Ord" without quotes would not filter it. That is why the shown name and the
     //     inserted text are separate.
@@ -227,7 +227,7 @@ type
 
   /// <summary>D2D view zone (virtual line): inserts virtual height plus text or actions above the given line (basis of
 ///   codelens, inlay, sticky).</summary>
-  // SC: pixel scrolling. The height is not stored in px but kept as a line count + 96DPI logical px. Computed when
+  // Pixel scrolling. The height is not stored in px but kept as a line count + 96DPI logical px. Computed when
   //   used, so it follows zoom and DPI changes.
   TTextEditorViewZone = record
     Line: Integer;                       // 0-based text line. Above this line. Line = line count means below the last line
@@ -239,13 +239,13 @@ type
   end;
   TTextEditorViewZones = TArray<TTextEditorViewZone>;
 
-  /// <summary>[SC] Converts a clicked position on the picture of a hidden line range into a source position.</summary>
+  /// <summary>Converts a clicked position on the picture of a hidden line range into a source position.</summary>
   /// <remarks>The returned <c>X</c> is a 1-based character, <c>Y</c> the line difference from the first line of the
   ///   range (0 = first line). <c>ARect</c> is the rectangle of the picture area (same as the drawing callback
   ///   receives).</remarks>
   TTextEditorHiddenRangeHitFunc = reference to function(const ARect: TRect; const APoint: TPoint): TPoint;
 
-  /// <summary>[SC] A range that hides lines independently of folding and puts one picture area in their place: tables
+  /// <summary>A range that hides lines independently of folding and puts one picture area in their place: tables
 ///   of the live preview.</summary>
   /// <remarks>Warning: when the caret or selection reaches the range, the editor expands it by itself, and hides it
   ///   again when they leave. Inserting and deleting lines moves it along, like bookmarks.</remarks>
@@ -502,7 +502,7 @@ type
   /// </remarks>
   TOnCompletionProposalInserted = procedure(const ASender: TObject; const AKeyword: string) of object;
 
-  // [SC] Fired when a snippet is accepted in the completion popup. If the host handles it itself as a multi tab stop
+  // Fired when a snippet is accepted in the completion popup. If the host handles it itself as a multi tab stop
   //   session, it sets AHandled := True → the popup's native single insert (body/Position/Selection) is skipped.
   TTextEditorSnippetExecuteEvent = procedure(const ASender: TObject; const ASnippetBody: string;
     const AKeyword: string; var AHandled: Boolean) of object;
@@ -529,7 +529,7 @@ type
   ///   so they would drift).
   /// </remarks>
   TTextEditorConcealEvent = procedure(const ASender: TObject; const ALine: Integer; const ALineText: string; var AHidden: TArray<TPoint>) of object;
-  /// <summary>[SC] A picture object placed instead of characters at a conceal range: inline formulas of the
+  /// <summary>A picture object placed instead of characters at a conceal range: inline formulas of the
 ///   live preview.</summary>
   /// <remarks>Warning: why it is an interface: it starts as nil even in existing code that fills the range
   ///   record field by field (an integer field would hold garbage).
@@ -543,7 +543,7 @@ type
     procedure Paint(ACanvas: TD2DCanvas; const ARect: TRect);
   end;
 
-  { [SC] conceal extension: in addition to hiding, draws replacement characters (list marker → •, to-do
+  { conceal extension: in addition to hiding, draws replacement characters (list marker → •, to-do
     box → ☐).
     Warning: the width is that of the replacement text. The source is unchanged, so saving, search and copy get the
     source. }
@@ -571,7 +571,7 @@ type
   /// </remarks>
   TTextEditorConcealExEvent = procedure(const ASender: TObject; const ALine: Integer; const ALineText: string;
     var ASpans: TTextEditorConcealSpans) of object;
-  /// <summary>[SC] Lines to keep expanded as source without conceal.</summary>
+  /// <summary>Lines to keep expanded as source without conceal.</summary>
   TTextEditorConcealReveal = (
     /// <summary>Only the line with the caret (default). Same as Vim's concealcursor.</summary>
     crCaretLine,
@@ -585,7 +585,7 @@ type
     ///   and they are redrawn when the caret or selection moves.</remarks>
     crHost
   );
-  /// <summary>[SC] Color, style and background of one range unrelated to highlighter tokens.</summary>
+  /// <summary>Color, style and background of one range unrelated to highlighter tokens.</summary>
   TTextEditorLineSpan = record
     /// <summary>1-based start position (counted like conceal).</summary>
     Start: Integer;
@@ -605,13 +605,13 @@ type
     Background: TColor;
   end;
   TTextEditorLineSpans = TArray<TTextEditorLineSpan>;
-  /// <summary>[SC] Asks for range styles right before drawing a line. Not asked for folded header lines (summary
+  /// <summary>Asks for range styles right before drawing a line. Not asked for folded header lines (summary
   ///   text).</summary>
   /// <remarks>Warning: asked for the caret line (expanded line) too: bold text looks bold on an expanded line as
   ///   well. It is called on every paint, so answer lightly.</remarks>
   TTextEditorLineSpansEvent = procedure(const ASender: TObject; const ALine: Integer; const ALineText: string;
     var ASpans: TTextEditorLineSpans) of object;
-  /// <summary>[SC] Asks for the character scale of a line (heading sizes of the live preview). <c>AScale</c> comes in
+  /// <summary>Asks for the character scale of a line (heading sizes of the live preview). <c>AScale</c> comes in
   ///   as 1.</summary>
   /// <remarks>
   ///   Warning: the row height, character size and character width of that line all follow this scale. Wrapped rows
@@ -626,7 +626,7 @@ type
   /// </remarks>
   TTextEditorLineScaleEvent = procedure(const ASender: TObject; const ALine: Integer; const ALineText: string;
     var AScale: Single) of object;
-  /// <summary>[SC] Layers of extra drawing on body lines.</summary>
+  /// <summary>Layers of extra drawing on body lines.</summary>
   TTextEditorLinePaintLayer = (
     /// <summary>Line underlay: right after the line background color (<c>OnCustomLineColors</c>), before the
     ///   selection. Draws backgrounds that the selection must show on top of, such as code block boxes.</summary>
@@ -636,7 +636,7 @@ type
     /// <summary>After all text is drawn (on top of the text).</summary>
     lplAboveText
   );
-  /// <summary>[SC] Draws extra on one body row: pictures that are not text, such as quote bars and horizontal
+  /// <summary>Draws extra on one body row: pictures that are not text, such as quote bars and horizontal
   ///   rules.</summary>
   /// <remarks>
   ///   Warning: <c>ARowRect.Left</c> is the line origin (also for continuation rows of word wrap, before the
@@ -649,7 +649,7 @@ type
   TTextEditorLineOverlayEvent = procedure(const ASender: TObject; const ACanvas: TD2DCanvas; const ALine: Integer;
     const ALayer: TTextEditorLinePaintLayer; const ARowRect: TRect; const AOffsets: TArray<Integer>;
     const AConcealed: Boolean; const AIsFirstRow: Boolean; const AIsLastRow: Boolean) of object;
-  /// <summary>[SC] Asks for the width (pixels) by which to indent one line's text to the right: the inner padding of
+  /// <summary>Asks for the width (pixels) by which to indent one line's text to the right: the inner padding of
   ///   code block boxes.</summary>
   /// <remarks>
   ///   Warning: the text is unchanged: drawing, caret, mouse hit test and selection all shift together by this

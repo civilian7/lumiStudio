@@ -21,7 +21,7 @@ type
 
   /// <summary>The line storage of the editor.</summary>
   /// <remarks>
-  ///   It is a <c>TPersistent</c>, so it is stored in forms: the text is written to and read from the .dfm in the
+  ///   It is a <c>TPersistent</c>, so it is stored in forms: the text is written to and read from the form file in the
   ///   same form as <c>TMemo.Lines</c> (<c>Lines.Strings = (...)</c>). Not written when empty.
   /// </remarks>
   TTextEditorLines = class(TPersistent)

@@ -2,7 +2,7 @@
   "service": "ide",
   "methods": {
     "ide.desktop": {
-      "description": "The docks' layout (SC layout JSON), or set it",
+      "description": "The docks' layout (the platform's layout JSON), or set it",
       "args": {
         "type": "object",
         "properties": {

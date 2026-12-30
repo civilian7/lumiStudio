@@ -304,7 +304,7 @@ type
     ///   (activation by <c>ShowModal</c>) fails, only <c>ActiveControl</c> stays on that field and <c>GetFocus</c> is
     ///   0. From then on clicking the field does nothing because <c>FocusControl</c> says "already active" (Win32
     ///   focus is re-matched only for MDI children - <c>Vcl.WinForms</c>). A standard edit hides it because its window
-    ///   class takes focus by itself on click, but an SC control without that path becomes a field you cannot type
+    ///   class takes focus by itself on click, but a platform control without that path becomes a field you cannot type
     ///   into.
     ///   Warning: it is done only when the window is active - focusing an inactive window would activate it.
     ///   Warning: if focus is on a child of the target it is left alone (controls that pass it to an inner editor).
@@ -488,7 +488,7 @@ type
     ///   size.
     ///   <para>Warning: the global rule "set <c>Parent</c> first" (to get the window handle) is still right.
     ///   Do not solve it by reversing the order; wrap the values with this function.</para>
-    ///   <para>Warning: forms read from <c>.dfm</c> are not affected - during <c>csLoading</c> <c>SetParent</c> skips
+    ///   <para>Warning: forms read from the form file are not affected - during <c>csLoading</c> <c>SetParent</c> skips
     ///   scaling and the form later scales the children all at once.</para>
     /// </remarks>
     /// <param name="AValue">96 DPI logical value.</param>
@@ -600,7 +600,7 @@ type
     /// </summary>
     /// <remarks>
     ///   Uses VCL <c>ScaleBy</c> to propagate <c>ChangeScale</c> across the whole form.
-    ///   Warning: SC controls already recompute internal pixel fields with <c>MulDiv(F, M, D)</c> in
+    ///   Warning: Platform controls already recompute internal pixel fields with <c>MulDiv(F, M, D)</c> in
     ///   <c>ChangeScale(M, D, isDpiChange)</c> for High DPI and do not look at <c>isDpiChange</c> - so both DPI
     ///   changes and zoom scale correctly through the same path. That means controls need no separate fix for app
     ///   zoom.
@@ -819,7 +819,7 @@ type
     /// <param name="AItem">Clicked button item. Does nothing if nil.</param>
     procedure DispatchCaptionButton(AItem: TCaptionButtonItem);
 
-    /// <summary>The SC control that should receive keyboard focus. May be set before the window appears.</summary>
+    /// <summary>The platform control that should receive keyboard focus. May be set before the window appears.</summary>
     /// <remarks>
     ///   Warning: use this instead of <c>ActiveControl</c>. <c>ActiveControl</c> only changes the VCL's record, and if
     ///   the window is not up yet a failed <c>SetFocus</c> leaves no trace - then the field is "active" but no text
@@ -827,7 +827,7 @@ type
     ///   This property actually sets Win32 focus too: immediately if the window is up, otherwise right after it is
     ///   shown (<c>WM_STARTUP</c>).
     ///   <para>Warning: just assign it in <c>CreateControls</c>. Reading returns the target not yet focused, or once
-    ///   focused the currently active SC control (otherwise <c>nil</c>).</para>
+    ///   focused the currently active platform control (otherwise <c>nil</c>).</para>
     ///   <code>
     ///   FEdtName := AddControl&lt;TEdit&gt;('edtName', '', 8, 8, 200, 24);
     ///   ActiveSCControl := FEdtName;

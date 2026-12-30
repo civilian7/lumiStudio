@@ -115,7 +115,7 @@ type
     procedure SetBorderStyle(const AValue: TBorderStyle);
     procedure SetEmptyText(const AValue: string);
     procedure SetRejectedKeys(AValue: TRejectedKeys);
-    { A value from the constructor is not written to the .dfm: the text is screen text, the list is the Tab, Shift+Tab default. }
+    { A value from the constructor is not written to the form file: the text is screen text, the list is the Tab, Shift+Tab default. }
     function  IsEmptyTextStored: Boolean;
     function  IsRejectedKeysStored: Boolean;
     function  IsStatusTextStored(AIndex: Integer): Boolean;
@@ -172,9 +172,9 @@ type
   published
     /// <summary>Raised when the shortcut is changed by user input.</summary>
     /// <remarks>
-    ///   Warning: it connects in the designer only as <c>published</c>. In <c>public</c> the <c>.dfm</c> cannot
+    ///   Warning: it connects in the designer only as <c>published</c>. In <c>public</c> the form file cannot
     ///   carry <c>OnChange = …</c>, so a form using this control would have to move only the layout to the
-    ///   <c>.dfm</c> and leave the event in code.
+    ///   form file and leave the event in code.
     /// </remarks>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     /// <summary>

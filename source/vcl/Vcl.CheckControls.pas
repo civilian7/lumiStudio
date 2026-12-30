@@ -339,7 +339,7 @@ type
     ///   Exclusive selection group number. Within the same <c>Parent</c>, only one of the same number is on.
     /// </summary>
     /// <remarks>
-    ///   Warning: a <c>.dfm</c> is read in declaration order, so this property must be declared before
+    ///   Warning: a form file is read in declaration order, so this property must be declared before
     ///   <see cref="Checked"/>: if Checked flows before the group is decided, the wrong sibling is turned off.
     /// </remarks>
     property GroupIndex: Integer read FGroupIndex write FGroupIndex default 0;
@@ -515,7 +515,7 @@ type
     property HeaderColor: TColor read FHeaderColor write SetHeaderColor default clNone;
     /// <summary>
     ///   Title font. If the name is empty, the control's <c>Font</c> is used as it is. Untouched values are not
-    ///   written to the <c>.dfm</c>.
+    ///   written to the form file.
     /// </summary>
     property HeaderFont: TFont read FHeaderFont write SetHeaderFont stored IsHeaderFontStored;
   public
@@ -546,7 +546,7 @@ type
     /// <summary>
     ///   Border descriptor: visibility, shape (rectangular/rounded), corner radius, thickness, color, line kind
     ///   (solid/dashed/dotted/double/groove/shadow …). The same <see cref="TBorder"/> as the <c>Border</c> of other
-    ///   SC controls.
+    ///   Platform controls.
     ///   <c>TitleStyle = gtsNone</c> + <c>Border.Style = blsDashed</c> + <c>Border.Shape = bscRounded</c> gives a
     ///   rounded dashed box with no title. With <c>gtsEmbedded</c> the place where the caption breaks the top line is
     ///   kept, and with <c>gtsDivider</c> no border is drawn (regardless of <c>Visible</c>).
@@ -625,7 +625,7 @@ type
       Items is a TItems (TOwnedCollection), so it needs a setter to be streamed. }
     /// <summary>Choice items. Edited in the form designer's collection editor.</summary>
     /// <remarks>
-    ///   Warning: a <c>.dfm</c> is read in declaration order, so this property must be declared before
+    ///   Warning: a form file is read in declaration order, so this property must be declared before
     ///   <see cref="ItemIndex"/>: if the index flows before the items are filled, it is cut off.
     /// </remarks>
     property Items: TItems read FItems write SetItems stored IsItemsStored;

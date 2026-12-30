@@ -191,7 +191,7 @@ type
   ///   One timeline entry built at design time — the fields of <see cref="TTimelineItem"/> moved to published.
   /// </summary>
   /// <remarks>
-  ///   Warning: there is no <c>UserData</c> — an object reference cannot be stored in a <c>.dfm</c>. Fill it in
+  ///   Warning: there is no <c>UserData</c> — an object reference cannot be stored in a form file. Fill it in
   ///   code through <see cref="TTimeLine.Items"/>.
   /// </remarks>
   TTimeLineEntry = class(TCollectionItem)
@@ -471,7 +471,7 @@ type
     /// <summary>Number of virtual items. 0 (default) means collection mode, &gt;0 virtual mode (OnGetItem
 /// required).</summary>
     property VirtualCount: Integer read FVirtualCount write SetVirtualCount default 0;
-    /// <summary>The constructor turns hints on — with that value it is not written to the <c>.dfm</c>.</summary>
+    /// <summary>The constructor turns hints on — with that value it is not written to the form file.</summary>
     property ParentShowHint default False;
     /// <summary>Whether to show item hints. Default True.</summary>
     property ShowHint default True;

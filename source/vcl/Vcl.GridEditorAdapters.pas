@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Collection of adapters that let existing SC edit controls be used as grid cell editors.
+///   Collection of adapters that let existing platform edit controls be used as grid cell editors.
 /// </summary>
 /// <remarks>
 ///   Warning: just putting this unit in <c>uses</c> registers the names below in <see cref="TGridEditors"/>

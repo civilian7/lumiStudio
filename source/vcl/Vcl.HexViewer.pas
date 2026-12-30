@@ -68,13 +68,13 @@ type
     procedure ReadDataBytes(AStream: TStream);
     procedure WriteDataBytes(AStream: TStream);
   protected
-    /// <summary>Stores <see cref="Data"/> in the <c>.dfm</c> as a binary block (<c>Data</c>).</summary>
+    /// <summary>Stores <see cref="Data"/> in the form file as a binary block (<c>Data</c>).</summary>
     /// <remarks>
     ///   Warning: <c>TBytes</c> cannot be published, so like <c>TImageBox.Data</c> it is read and written directly
     ///   with <c>DefineBinaryProperty</c>. Not written if empty.
     /// </remarks>
     procedure DefineProperties(AFiler: TFiler); override;
-    /// <summary>Whether to write <see cref="Data"/> to the <c>.dfm</c>. By default, when there are bytes.</summary>
+    /// <summary>Whether to write <see cref="Data"/> to the form file. By default, when there are bytes.</summary>
     /// <returns>True if it should be written.</returns>
     function  IsDataStored: Boolean; virtual;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;

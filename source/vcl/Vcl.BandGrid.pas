@@ -8,7 +8,7 @@
 ///   duplicated here.
 ///
 ///   <para>Warning: band information is kept separately by this class instead of in <c>TGridColumn</c> so that
-///   properties meaningless to users of a flat grid are not exposed in the Object Inspector and <c>.dfm</c>.</para>
+///   properties meaningless to users of a flat grid are not exposed in the Object Inspector and the form file.</para>
 ///
 ///   <para>It can also stack columns in several lines: each band has <c>LineCount</c> and <c>ColumnLine</c>
 ///   decides which line a column goes on. The row height is decided by the maximum of all bands' <c>LineCount</c> and

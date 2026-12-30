@@ -204,7 +204,7 @@ type
     property Units default ruMm;
     /// <summary>Reading margin sections without sign too is the default.</summary>
     property LabelsAbsolute default True;
-    /// <summary>Recomputed every time from paper and margins (<c>SyncZeroPosition</c>), so it is not written to the <c>.dfm</c>.</summary>
+    /// <summary>Recomputed every time from paper and margins (<c>SyncZeroPosition</c>), so it is not written to the form file.</summary>
     property ZeroPosition stored False;
 
     /// <summary>Raised when a value changes by dragging an indent marker.</summary>

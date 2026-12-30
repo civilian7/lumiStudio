@@ -4,7 +4,7 @@
 //   Places rounded boxes, one per digit, horizontally as on phone two-step verification screens,
 //   and takes one digit at a time. The number of digits (Digits) can be 2..12, such as 4/6.
 //   D2D direct rendering (theme and DPI aware) + keyboard/paste + masking (PasswordChar) +
-//   OnComplete on completion (for auto submit). Based on the SC common TCustomControl.
+//   OnComplete on completion (for auto submit). Based on the platform common TCustomControl.
 
 interface
 
@@ -218,7 +218,7 @@ type
     ///   Warning: this property <c>hides</c> <c>TControl.Text</c>: the reason and cost are the same as
     ///   <see cref="Vcl.Edit.TCustomEdit.Text"/> (the edit path changes one digit at a time with <c>Delete</c>/
     ///   in-place assignment, so going back to window text would overwrite the state during input).
-    ///   These two are the only ones hiding <c>Text</c>/<c>Caption</c> among SC controls.
+    ///   These two are the only ones hiding <c>Text</c>/<c>Caption</c> among platform controls.
     /// </remarks>
     property Text: string read FText write SetText stored IsTextStored;
 

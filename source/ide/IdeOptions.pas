@@ -174,7 +174,7 @@ type
     { Delphi's Debug spawned processes: the processes the program starts are debugged too (LUMIDBG_CHILDREN) }
     DebugChildren: Boolean;
     IgnoredExceptions: string;
-    { the IDE's colours (Tools > Options > Theme, Delphi's Theme Manager): 'light', 'dark' (SC's themes) or
+    { the IDE's colours (Tools > Options > Theme, Delphi's Theme Manager): 'light', 'dark' (the platform's themes) or
       a user's theme by name (IdeThemes); LightTheme, DarkTheme: the last one used in each scheme }
     Theme, LightTheme, DarkTheme: string;
     { the IDE's language (Tools > Language, the caption bar's button): 'ko', 'en'; '' the system's }

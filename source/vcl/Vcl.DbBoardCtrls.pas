@@ -527,11 +527,11 @@ type
     procedure SetStartField(const AValue: string);
   protected
     /// <summary>
-    ///   If there is a data source, appointments are not written to the <c>.dfm</c> — they are rebuilt from records.
+    ///   If there is a data source, appointments are not written to the form file — they are rebuilt from records.
     /// </summary>
     /// <remarks>
     ///   Warning: if the dataset is open in the designer, <c>Events</c> is filled from records. Writing that would
-    ///   bring the same appointment in once from the .dfm and once from the dataset every time the form opens.
+    ///   bring the same appointment in once from the form file and once from the dataset every time the form opens.
     /// </remarks>
     /// <returns>True if it should be written.</returns>
     function  IsEventsStored: Boolean; override;

@@ -344,7 +344,7 @@ type
     procedure SetDataField(const AValue: string);
     procedure SetDataSource(AValue: TDataSource);
   protected
-    /// <summary>When linked to a data source, the lines are not written to the <c>.dfm</c> — the content comes from the field.</summary>
+    /// <summary>When linked to a data source, the lines are not written to the form file — the content comes from the field.</summary>
     /// <returns>True if it should be written.</returns>
     function  IsLinesStored: Boolean; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -409,7 +409,7 @@ type
     procedure SetDataField(const AValue: string);
     procedure SetDataSource(AValue: TDataSource);
   protected
-    /// <summary>When linked to a data source, the bytes are not written to the <c>.dfm</c> — the content comes from the field.</summary>
+    /// <summary>When linked to a data source, the bytes are not written to the form file — the content comes from the field.</summary>
     /// <returns>True if it should be written.</returns>
     function  IsDataStored: Boolean; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;

@@ -14,7 +14,7 @@
 ///   <c>TStrokeStyle</c> of <c>Vcl.Canvas</c>, which is a separate matter.</para>
 ///
 ///   <para>Only aliases are put here. Values and behavior are the originals, and no new type is made, so
-///   <c>.dfm</c> streaming and the Object Inspector keep working.</para>
+///   form file streaming and the Object Inspector keep working.</para>
 /// </remarks>
 unit Vcl.UITypes;
 

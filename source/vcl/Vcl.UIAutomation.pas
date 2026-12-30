@@ -1,4 +1,4 @@
-﻿/// <summary>COM declarations of the UI Automation server side provider — only the surface the SC library uses.
+﻿/// <summary>COM declarations of the UI Automation server side provider — only the surface the platform library uses.
 ///   The RTL's <c>Winapi.UIAutomation</c> was introduced in Delphi 13 and 12 Athens does not have it. Depending on
 ///   that unit would stop the library compiling on 12, so only the needed declarations are kept here.</summary>
 /// <remarks>

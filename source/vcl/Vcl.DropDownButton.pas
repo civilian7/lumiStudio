@@ -404,7 +404,7 @@ type
     /// <summary>
     ///   Cell texts in column order. If shorter than the column count, the remaining cells are drawn blank.
     /// </summary>
-    /// <remarks>Warning: it is a dynamic array, so it is not stored in the <c>.dfm</c> — fill it by code.</remarks>
+    /// <remarks>Warning: it is a dynamic array, so it is not stored in the form file — fill it by code.</remarks>
     property Cells: TArray<string> read FCells write FCells;
     /// <summary>User data the caller uses freely. The component does not interpret it.</summary>
     property Tag: NativeInt read FTag write FTag;

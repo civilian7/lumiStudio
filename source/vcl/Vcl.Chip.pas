@@ -50,7 +50,7 @@ type
   public
     /// <summary>
     ///   While designing, automatic width (<see cref="AutoSize"/>) is applied when the bounds change too: the width
-    ///   the designer shows must equal the width when the <c>.dfm</c> is read again.
+    ///   the designer shows must equal the width when the form file is read again.
     /// </summary>
     /// <remarks>Warning: not done at runtime: the width the code set is respected until the next text change.
     /// </remarks>

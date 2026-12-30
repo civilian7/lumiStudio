@@ -4483,7 +4483,7 @@ type
     property DefaultRowHeight: Integer read FDefaultRowHeight write SetDefaultRowHeight default 24;
     /// <summary>Footer line height (96 DPI logical px, default 24).</summary>
     property FooterHeight: Integer read FFooterHeight write SetFooterHeight default 28;
-    /// <summary>Header line height (96 DPI logical px). The default is the SC common standard height.</summary>
+    /// <summary>Header line height (96 DPI logical px). The default is the platform common standard height.</summary>
     property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default HEADER_HEIGHT;
     /// <summary>Set of edges to draw individually (default empty set = not used).</summary>
     /// <remarks>
@@ -4522,7 +4522,7 @@ type
     /// <remarks>
     ///   Warning: sort (<c>goSorting</c>) and filter (<c>goFiltering</c>) are off by default. Both are actions by
     ///   which the user changes the table, so whoever builds the screen must turn them on intentionally.
-    ///   <para>Warning: a form that does not write <c>Options</c> in <c>.dfm</c> has sort and filter off. Turn them on
+    ///   <para>Warning: a form that does not write <c>Options</c> in the form file has sort and filter off. Turn them on
     ///   explicitly in the form if needed.</para>
     ///   <para>The left indicator column (<c>goIndicator</c>) is on by default instead - the current row mark and row
     ///   selection happen there. Remove it from <c>Options</c> on screens that do not need it.</para>
@@ -4660,13 +4660,13 @@ type
     /// <remarks>
     ///   Warning: if set differently from the global theme, the colors of in-place editors do not follow.
     ///   The editors (text, combo, spin, calendar, memo) take colors from the global theme and style cascade like other
-    ///   SC controls, so they do not know this property which exists only on the grid.
+    ///   Platform controls, so they do not know this property which exists only on the grid.
     ///   It goes wrong in ways like a dark cell and a bright input box when editing starts.
     ///
     ///   Using one theme for the whole app, this problem does not occur. If screens need different light or dark,
     ///   change the global theme instead of this property.
     ///   <para>Warning: the constructor and theme changes set the value from the global theme, so if equal to it, it
-    ///   is not written to <c>.dfm</c>.</para>
+    ///   is not written to the form file.</para>
     /// </remarks>
     property Theme: TGridTheme read FTheme write SetTheme stored IsThemeStored nodefault;
 
@@ -5062,7 +5062,7 @@ type
     property ConditionalFormats;
     /// <summary>Detail columns. Built in the designer's collection editor.</summary>
     property DetailColumns;
-    /// <summary>The constructor turns cell hints on - if that value, it is not written to <c>.dfm</c>.</summary>
+    /// <summary>The constructor turns cell hints on - if that value, it is not written to the form file.</summary>
     property ParentShowHint default False;
     /// <summary>Whether to show truncated cell text as a hint. Default True.</summary>
     property ShowHint default True;

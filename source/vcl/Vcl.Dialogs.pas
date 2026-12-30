@@ -1,6 +1,6 @@
 unit Vcl.Dialogs;
 
-{ Delphi's Vcl.Dialogs names SC uses, for MoonCompiler (FPC), on the
+{ Delphi's Vcl.Dialogs names the platform uses, for MoonCompiler (FPC), on the
   platform's dialogs (Vcl.Base.Dialogs):
   - MessageDlg / ShowMessage (the result is the button's mrXxx = IDXXX);
   - TOpenDialog / TSaveDialog with the old of* options;
@@ -89,7 +89,7 @@ type
     function DoExecute(Func: Pointer): Bool; overload;
   public
     constructor Create(AOwner: TComponent); override;
-    { Delphi's (SC overrides it): Winapi.Windows' HWND is the platform's }
+    { Delphi's (the platform overrides it): Winapi.Windows' HWND is the platform's }
     function Execute(ParentWnd: HWND): Boolean; overload; override;
   published
     property Options: TOpenOptions read FOpenOptions write SetOpenOptions default [ofHideReadOnly, ofEnableSizing];

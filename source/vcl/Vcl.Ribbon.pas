@@ -1143,7 +1143,7 @@ type
     FRibbon: TRibbon;
   public
     /// <summary>
-    ///   Creates the form without a <c>.dfm</c>, doing the initialization needed for the ribbon and caption merge.
+    ///   Creates the form without a form file, doing the initialization needed for the ribbon and caption merge.
     /// </summary>
     constructor CreateNew(AOwner: TComponent; ADummy: Integer = 0); override;
 

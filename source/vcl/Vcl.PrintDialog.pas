@@ -153,7 +153,7 @@ type
     /// <param name="AInkLevel">Initial density (%).</param>
     /// <returns>The values the user chose. On cancel, <c>Confirmed = False</c>.</returns>
     /// <remarks>
-    ///   Warning: <c>AFromCursor</c> has no default. The third value used to be the density and in SC for Delphi
+    ///   Warning: <c>AFromCursor</c> has no default. The third value used to be the density and in the platform for Delphi
     ///   it is the current page, so if a call passing only up to an integer third value compiled, its meaning
     ///   would silently change on one side. It is now a compile error.
     /// </remarks>

@@ -995,7 +995,7 @@ type
     // AggregatesActive setter: on switching to True, RecalcAggregates at once (finds field/GroupingLevel errors early);
     //   on switching to False, empties all item caches so Value becomes Null.
     procedure SetAggregatesActive(AValue: Boolean);
-    // Aggregates collection setter: required for .dfm streaming (TWriter.WriteProperty).
+    // Aggregates collection setter: required for the form file streaming (TWriter.WriteProperty).
     //   TWriter uses the presence of a setter as the gate for streaming tkClass published properties
     //   (skipped without a setter): same pattern as Schema.
     procedure SetAggregates(const AValue: TAggregates);
@@ -1449,7 +1449,7 @@ type
 
     /// <summary>
     ///   Initializes the start bound (compatibility placeholder). Instead of the TDataSet standard's sequential per-field
-    ///   editing (assigning values to each index field in Insert mode), the SC implementation recommends specifying arrays
+    ///   editing (assigning values to each index field in Insert mode), the platform implementation recommends specifying arrays
     ///   with <see cref="SetRange"/>, and this method only empties the start bound array (to give values, use
     ///   <see cref="EditRangeStart"/>).
     /// </summary>
@@ -2264,13 +2264,13 @@ type
     ///   Warning: kept in the DFM as text, so that git diff shows it row by row (no compression or binary).
     /// </summary>
     FDesignRows: TStringList;
-    // TWriter/TReader write a tkClass property into the .dfm only if the property has a setter (SetProc)
+    // TWriter/TReader write a tkClass property into the form file only if the property has a setter (SetProc)
     // (a read-only property is skipped as a whole: see the GetProc/SetProc gate of
     //   System.Classes.TWriter.WriteProperty). Assign delegates to TCollection.Assign (clear, then recreate per item).
     procedure SetSchemaCollection(const AValue: TSchemaCollection);
     function  SchemaOfDefs: TArray<TMemoryFieldDef>;
   protected
-    // Right after .dfm streaming completes (standard TComponent hook): must run before the inherited (TDataSet.Loaded)
+    // Right after the form file streaming completes (standard TComponent hook): must run before the inherited (TDataSet.Loaded)
     //   that actually opens Active (if Active=True was saved, TDataSet.Loaded performs the Open deferred in
     //   FStreamedActive right after this point, so the schema must be materialized before it to prevent InternalOpen
     //   from opening with an empty schema). At design time (csDesigning) it is not materialized automatically
@@ -2374,7 +2374,7 @@ type
     property FieldLabels;
     /// <summary>Conditions a record must satisfy. Checked at Post.</summary>
     property Constraints;
-    // TDataSet.Active is public (not published) by default, so it is not saved in the .dfm as is
+    // TDataSet.Active is public (not published) by default, so it is not saved in the form file as is
     //   (same precedent as TQuery redeclaring it for the same reason: see SCDb.Components.pas). The automatic open
     //   (Loaded) with the combination of the Schema collection (.dfm persistent) and Active=True relies on this published
     //   redeclaration.
@@ -2384,7 +2384,7 @@ type
 
     /// <summary>
     ///   Design-time (.dfm) schema definition collection (kbmMemTable <c>FieldDefs</c> convention): configuring fields
-    ///   in the Object Inspector's collection editor persists them in the .dfm. Editing the collection does not take
+    ///   in the Object Inspector's collection editor persists them in the form file. Editing the collection does not take
     ///   effect at once on an already open dataset: materialization happens only at <see cref="CreateTable"/> (explicit
     ///   call) or <see cref="Loaded"/> (right after streaming, automatically only for an empty schema).
     /// </summary>

@@ -69,7 +69,7 @@ type
   /// </summary>
   /// <remarks>
   ///   Warning: values can be put in through <c>two paths</c>, <see cref="Values"/> (code) and
-  ///   <see cref="ValuesText"/> (designer), with one storage. Dynamic arrays are not streamed to the <c>.dfm</c>, so a
+  ///   <see cref="ValuesText"/> (designer), with one storage. Dynamic arrays are not streamed to the form file, so a
   ///   string property is needed to save values set in the designer.
   /// </remarks>
   TMiniSeries = class(TCollectionItem)
@@ -137,7 +137,7 @@ type
     property Smooth: Boolean read FSmooth write SetSmooth default False;
     /// <summary>
     ///   The values as a comma-separated string (e.g. <c>'12, 30, 22, 41'</c>).
-    ///   Uses the same storage as <see cref="Values"/>; it is the designer and <c>.dfm</c> path.
+    ///   Uses the same storage as <see cref="Values"/>; it is the designer and the form file path.
     /// </summary>
     property ValuesText: string read GetValuesText write SetValuesText;
   end;
@@ -356,10 +356,10 @@ type
     function  WantKeyDlgCode: Word; override;
     /// <summary>On losing focus, clears the cursor <c>picked with the keyboard</c>.</summary>
     procedure DoExit; override;
-    /// <summary>Sets the tab stop once after <c>.dfm</c> loading finishes.</summary>
+    /// <summary>Sets the tab stop once after the form file loading finishes.</summary>
     /// <remarks>
     ///   Warning: <c>setting it in the setter would make the value depend on streaming order.</c> <c>TabStop</c> is
-    ///   declared on the ancestor (<c>TCustomControl</c>) and <c>OnPointClick</c> here, so the <c>.dfm</c> usually
+    ///   declared on the ancestor (<c>TCustomControl</c>) and <c>OnPointClick</c> here, so the form file usually
     ///   writes <c>TabStop</c> <c>first</c>: the following <c>SetOnPointClick</c> would silently overwrite the value
     ///   set in the designer. Deferring the computation during loading and doing it once here gives the same result
     ///   whatever order properties and events arrive in.

@@ -17,7 +17,7 @@
 ///   raises that modal to the "stay on top" layer. When it is no longer modal, it is restored. Windows the user set
 ///   to "stay on top" are not touched. In addition, if a modal is on no monitor (a detached monitor), it is moved
 ///   to the center of the owner window's monitor.
-///   <c>Vcl.Forms</c> uses it, so apps that use SC forms get it without turning it on. To turn it off,
+///   <c>Vcl.Forms</c> uses it, so apps that use platform forms get it without turning it on. To turn it off,
 ///   <c>TTopMostGuard.Enabled := False</c>.
 /// </remarks>
 unit Vcl.TopMostGuard;

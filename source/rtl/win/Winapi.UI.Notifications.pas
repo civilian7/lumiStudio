@@ -3,7 +3,7 @@ unit Winapi.UI.Notifications;
 { the platform's mode, written here: the RTL's units (in their own modes) are built with these units }
 {$mode unleashed}
 
-{ The part of Delphi's Winapi.UI.Notifications that SC uses,: toast notifications, each interface declared up to the last method SC
+{ The part of Delphi's Winapi.UI.Notifications that the platform uses: toast notifications, each interface declared up to the last method the platform
   calls (the vtable order is that of Windows). }
 
 interface

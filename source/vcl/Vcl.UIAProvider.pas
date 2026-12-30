@@ -1,7 +1,7 @@
 ﻿// Vcl.UIAProvider.pas
 //
-// Unit underlying the UI Automation (UIA) providers for SC controls.
-// Exposes SC custom controls to the Windows UI Automation tree through a COM bridge
+// Unit underlying the UI Automation (UIA) providers for platform controls.
+// Exposes platform custom controls to the Windows UI Automation tree through a COM bridge
 // (IRawElementProviderSimple/Fragment/FragmentRoot).
 //
 // - IAccessibleControl: opt-in interface a control implements to provide its own UIA semantics (role, name,
@@ -27,7 +27,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>UIA control role. Specifies which UIA ControlType an SC control exposes itself as.</summary>
+  /// <summary>UIA control role. Specifies which UIA ControlType a platform control exposes itself as.</summary>
   TUIARole = (
     urPane,
     urGroup,
@@ -73,7 +73,7 @@ type
     urSeparator
   );
 
-  /// <summary>Kinds of UIA patterns an SC control supports.</summary>
+  /// <summary>Kinds of UIA patterns a platform control supports.</summary>
   TUIAPattern = (
     upInvoke,
     upValue,
@@ -103,7 +103,7 @@ type
     utIndeterminate
   );
 
-  /// <summary>Scroll increment of the Scroll pattern (SC enumeration corresponding to UIA ScrollAmount).</summary>
+  /// <summary>Scroll increment of the Scroll pattern (platform enumeration corresponding to UIA ScrollAmount).</summary>
   TUIAScrollAmount = (
     saNoAmount,
     saSmallDecrement,
@@ -243,7 +243,7 @@ type
   end;
 
   /// <summary>
-  /// Opt-in interface SC controls implement to provide UIA semantics.
+  /// Opt-in interface platform controls implement to provide UIA semantics.
   /// If a control implements it, TUIAProvider queries role, name, value and patterns through it; if not, the basic
   /// fallback (Hint/Name, urPane) is used.
   /// </summary>
@@ -483,7 +483,7 @@ type
   TUIARootProviderClass = class of TUIARootProvider;
 
   /// <summary>
-  /// Root UIA provider of an SC control, returned for WM_GETOBJECT.
+  /// Root UIA provider of a platform control, returned for WM_GETOBJECT.
   /// It implements the three IRawElementProviderSimple/Fragment/FragmentRoot; a single element control acts as a
   /// root without children, and a composite control (IAccessibleControl.UIAElements not empty) as a grid
   /// FragmentRoot (IGridProvider) + on-demand cell fragment tree.
@@ -719,7 +719,7 @@ type
     function get_ExpandCollapseState(out pRetVal: ExpandCollapseState): HRESULT; stdcall;
     // IScrollProvider — the pattern is attached only when the control advertises upScroll and implements
 // IAccessibleScroll.
-    /// <summary>Converts the UIA scroll increment to the SC increment and delegates to the control.</summary>
+    /// <summary>Converts the UIA scroll increment to the platform increment and delegates to the control.</summary>
     function Scroll(horizontalAmount: ScrollAmount; verticalAmount: ScrollAmount): HRESULT; stdcall;
     /// <summary>Scrolls to the given percent (0 to 100) position.</summary>
     function SetScrollPercent(horizontalPercent: Double; verticalPercent: Double): HRESULT; stdcall;
@@ -1026,7 +1026,7 @@ const
   UIA_FULL_EMIT_LIMIT = 1000;
 
 /// <summary>Maps a TUIARole to a UIA ControlType Id.</summary>
-/// <param name="ARole">SC UIA role.</param>
+/// <param name="ARole">platform UIA role.</param>
 /// <returns>The matching UIA_*ControlTypeId constant (Pane for unassigned roles).</returns>
 function UIARoleToControlTypeId(ARole: TUIARole): Integer;
 
@@ -1132,7 +1132,7 @@ function UIALabelNameOf(AControl: TControl): string;
 ///   the <c>&amp;</c> in an address (<c>?a=1&amp;b=2</c>), a hint or a data item (list or grid cell) is a
 ///   character, not notation. Only that control knows whether its caption follows the notation.</para>
 ///   <para>Warning: the Win32 proxy removes only the <c>&amp;</c> of <c>(&amp;C)</c> and gives "취소(C)". Removing
-///   the whole tail here matches the names of VCL <c>StripHotkey</c> (East Asian locales) and SC menu items —
+///   the whole tail here matches the names of VCL <c>StripHotkey</c> (East Asian locales) and platform menu items —
 ///   the letter in parentheses is only a mark attached because there is no Latin letter to underline, and the key
 ///   is told separately by <c>AccessKey</c>.</para>
 /// </remarks>

@@ -1,4 +1,4 @@
-﻿/// <summary>Utility deriving the SC 49-token color map from the core palette (16 slots).</summary>
+﻿/// <summary>Utility deriving the 49-token color map from the core palette (16 slots).</summary>
 unit Vcl.Palette;
 
 interface
@@ -24,7 +24,7 @@ type
 function AdjustLightness(AColor: TColor; ADelta: Double): TColor;
 
 /// <summary>
-///   Derives the SC 49-token (41 UI + 8 syntax) color map from the core color map (16 slots).
+///   Derives the 49-token (41 UI + 8 syntax) color map from the core color map (16 slots).
 ///   The resulting TDictionary is owned and freed by the caller.
 /// </summary>
 function DeriveFromCore(const ACore: TDictionary<string, TColor>; AIsDark: Boolean): TDictionary<string, TColor>;

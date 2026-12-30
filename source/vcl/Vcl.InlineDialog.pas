@@ -18,7 +18,7 @@
 ///   <c>ShowModal</c> waits until there is a result (messages keep running). To not wait, use <c>Open(callback)</c>.
 ///   Warning: rejection after validation is done with the dialog's <c>ModalResult</c> — in the handler
 ///     <c>dlgX.ModalResult := mrNone</c> (not the form's <c>ModalResult</c>). Blocking with <c>OnCloseQuery</c> also works.
-///   Warning: VCL <c>TButton</c> does not know this contract — it sets the form's <c>ModalResult</c>. Use SC buttons inside.
+///   Warning: VCL <c>TButton</c> does not know this contract — it sets the form's <c>ModalResult</c>. Use platform buttons inside.
 ///   Warning: controls outside the parent (other panels of the same form) are not blocked — the blocked range is
 ///     where it was placed.
 /// </remarks>

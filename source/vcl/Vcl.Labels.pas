@@ -1,4 +1,4 @@
-﻿{ SC text labels: TLabel (graphic control), TLinkLabel (windowed control) and the required mark position enumeration. }
+﻿{ The platform's text labels: TLabel (graphic control), TLinkLabel (windowed control) and the required mark position enumeration. }
 unit Vcl.Labels;
 
 interface
@@ -105,7 +105,7 @@ type
   public
     /// <summary>
     ///   During design, <see cref="AutoSize"/> is applied when changing bounds too — the size the designer shows must
-    ///   equal the size when the <c>.dfm</c> is read again (<c>Loaded</c>).
+    ///   equal the size when the form file is read again (<c>Loaded</c>).
     /// </summary>
     /// <remarks>
     ///   Warning: not done at run time — the existing behavior of respecting a width set by code with <c>SetBounds</c>
@@ -115,12 +115,12 @@ type
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
   protected
     /// <summary>
-    ///   Whether to write <c>Caption</c> to the <c>.dfm</c>. A caption filled by <see cref="LangKey"/> is not written.
+    ///   Whether to write <c>Caption</c> to the form file. A caption filled by <see cref="LangKey"/> is not written.
     /// </summary>
     /// <returns>True if it is to be written.</returns>
     /// <remarks>
     ///   Warning: writing a caption filled by the language key would bake the saved language's text into the
-    ///   <c>.dfm</c>. On reading, the key fills it again, so discarding it loses nothing.
+    ///   form file. On reading, the key fills it again, so discarding it loses nothing.
     /// </remarks>
     function  IsLabelCaptionStored: Boolean; virtual;
     /// <summary>
@@ -190,7 +190,7 @@ type
   public
     /// <summary>
     ///   During design, <see cref="AutoSize"/> is applied when changing bounds too — the size the designer shows must
-    ///   equal the size when the <c>.dfm</c> is read again (<c>Loaded</c>).
+    ///   equal the size when the form file is read again (<c>Loaded</c>).
     /// </summary>
     /// <remarks>
     ///   Warning: not done at run time — the existing behavior of respecting a width set by code with <c>SetBounds</c>
@@ -200,12 +200,12 @@ type
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
   protected
     /// <summary>
-    ///   Whether to write <c>Caption</c> to the <c>.dfm</c>. A caption filled by <see cref="LangKey"/> is not written.
+    ///   Whether to write <c>Caption</c> to the form file. A caption filled by <see cref="LangKey"/> is not written.
     /// </summary>
     /// <returns>True if it is to be written.</returns>
     /// <remarks>
     ///   Warning: writing a caption filled by the language key would bake the saved language's text into the
-    ///   <c>.dfm</c>. On reading, the key fills it again, so discarding it loses nothing.
+    ///   form file. On reading, the key fills it again, so discarding it loses nothing.
     /// </remarks>
     function  IsLabelCaptionStored: Boolean; virtual;
     /// <summary>Same as <see cref="TCustomWindowedLabel.MeasureCaption"/>.</summary>
@@ -241,7 +241,7 @@ type
   ///   D2D text label. A graphic control without HWND, so it keeps true transparency with the parent background
   ///   showing as is (with a window it could only imitate the parent's solid color and would break over gradient or
   ///   image backgrounds). Instead the OS does not discover it by itself, so it is exposed to UIA as a fragment
-  ///   of the parent SC control (<c>TUIAProvider.AppendGraphicChildren</c>) — the same way as grid cells.
+  ///   of the parent platform control (<c>TUIAProvider.AppendGraphicChildren</c>) — the same way as grid cells.
   /// </summary>
   TCustomLabel = class(TCustomGraphicLabel, IAccessibleControl, IBlinkable, IUIALabelFor)
   private

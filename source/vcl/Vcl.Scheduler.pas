@@ -30,7 +30,7 @@ uses
 type
   /// <summary>The period the scheduler shows at once.</summary>
   /// <remarks>
-  ///   Warning: <c>svDay</c> must be added at the very end so the existing <c>.dfm</c> value <c>View = svWeek</c>
+  ///   Warning: <c>svDay</c> must be added at the very end so the existing form file value <c>View = svWeek</c>
   ///   does not shift (enum order = streamed value).
   /// </remarks>
   TSchedulerView = (
@@ -153,7 +153,7 @@ type
   TScheduler = class;
 
   /// <summary>
-  ///   One event. A <c>TCollectionItem</c>, so it streams into <c>.dfm</c> as is.
+  ///   One event. A <c>TCollectionItem</c>, so it streams into the form file as is.
   /// </summary>
   TSchedulerEvent = class(TCollectionItem)
   private
@@ -372,7 +372,7 @@ type
     FResources: TSchedulerResources;
     FView: TSchedulerView;
     FViewDate: TDate;
-    { Who assigned the reference date: otherwise it is the 'today' the constructor put in and is not written to .dfm. }
+    { Who assigned the reference date: otherwise it is the 'today' the constructor put in and is not written to the form file. }
     FViewDateAssigned: Boolean;
 
     { Rectangles of the events drawn on screen: filled by the render and read by hit testing.
@@ -472,10 +472,10 @@ type
     procedure SetSelectedEvent(AValue: TSchedulerEvent);
   protected
     procedure DoViewDateChanged; virtual;
-    /// <summary>Whether to write <c>Events</c> to <c>.dfm</c>: not written if empty.</summary>
+    /// <summary>Whether to write <c>Events</c> to the form file: not written if empty.</summary>
     /// <returns>True if it should be written.</returns>
     function  IsEventsStored: Boolean; virtual;
-    /// <summary>Whether to write <c>Resources</c> to <c>.dfm</c>: not written if empty.</summary>
+    /// <summary>Whether to write <c>Resources</c> to the form file: not written if empty.</summary>
     /// <returns>True if it should be written.</returns>
     function  IsResourcesStored: Boolean;
     procedure EventsChanged(ASender: TObject);
@@ -626,7 +626,7 @@ type
     ///   day.
     /// </summary>
     /// <remarks>
-    ///   The default is today of the creation day: if not assigned it is not written to <c>.dfm</c>. Writing it
+    ///   The default is today of the creation day: if not assigned it is not written to the form file. Writing it
     ///   would nail down the design day and show that month on every run.
     /// </remarks>
     property ViewDate: TDate read FViewDate write SetViewDate stored IsViewDateStored;

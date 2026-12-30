@@ -32,7 +32,7 @@ type
   /// <remarks>
   ///   Warning: <c>TPenStyle</c> is not enough — GDI pens have no double line, which is common in drawing and
   ///   report borders. So it has its own enumeration.
-  ///   Warning: do not reorder or insert in the middle — ordinals are stored in <c>.dfm</c> and documents.
+  ///   Warning: do not reorder or insert in the middle — ordinals are stored in the form file and documents.
   ///   Append new values only at the end.
   /// </remarks>
   TLineStyleKind = (
@@ -66,7 +66,7 @@ type
     procedure DrawComboItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect;
       ASelected, AHover: Boolean; var AHandled: Boolean); override;
     /// <summary>Always False: the list is a fixed list filled by the constructor (it is screen text, so it is not kept
-/// in the <c>.dfm</c>).</summary>
+/// in the form file).</summary>
     /// <returns>False.</returns>
     function  IsItemsStored: Boolean; override;
     /// <summary>Always False: the chosen value is stored as <c>Kind</c>.</summary>
@@ -105,7 +105,7 @@ type
     procedure DrawComboItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect;
       ASelected, AHover: Boolean; var AHandled: Boolean); override;
     /// <summary>Always False: the list is a fixed list filled by the constructor (it is screen text, so it is not kept
-/// in the <c>.dfm</c>).</summary>
+/// in the form file).</summary>
     /// <returns>False.</returns>
     function  IsItemsStored: Boolean; override;
     /// <summary>Always False: the chosen value is stored as <c>LineWidth</c>.</summary>

@@ -1,6 +1,6 @@
 ﻿/// <summary>
 ///   Ruler control. Renders ticks, number labels, a current position marker and guide lines in D2D, horizontally or
-///   vertically. The designer's (SCReport) ruler promoted to a shared SC control, it shows coordinates following
+///   vertically. The designer's (SCReport) ruler promoted to a shared platform control, it shows coordinates following
 ///   the workspace's zoom (<see cref="Scale"/>) and scroll (<see cref="Offset"/>/<see cref="Origin"/>).
 /// </summary>
 unit Vcl.Ruler;
@@ -110,7 +110,7 @@ type
     function  IsMidEveryStored: Boolean;
     function  IsMinorStepStored: Boolean;
   private
-    { Default tick system set by the owner: while the values are unchanged they are not written to .dfm (SetBaseline). }
+    { Default tick system set by the owner: while the values are unchanged they are not written to the form file (SetBaseline). }
     FBaseMajorEvery: Integer;
     FBaseMidEvery: Integer;
     FBaseMinorStep: Double;
@@ -118,7 +118,7 @@ type
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     /// <summary>
     ///   Sets the owner control's default tick system: assigns the values and uses them as the basis for deciding
-    ///   what to save in <c>.dfm</c>.
+    ///   what to save in the form file.
     /// </summary>
     /// <param name="AMinorStep">Minor tick interval (unit value). If 0, the unit's default.</param>
     /// <param name="AMidEvery">Middle tick period.</param>
@@ -170,8 +170,8 @@ type
   ///   The coordinate system is logical pixels (96 DPI), and screen placement follows
   ///   <c>screen = Offset - Origin + logical * Scale</c>.
   ///
-  ///   It is a graphic control without an HWND, so UIA exposes it as a fragment of the parent SC control
-  ///   (<c>TUIAProvider.AppendGraphicChildren</c>); it appears only when the parent is an SC control.
+  ///   It is a graphic control without an HWND, so UIA exposes it as a fragment of the parent platform control
+  ///   (<c>TUIAProvider.AppendGraphicChildren</c>); it appears only when the parent is a platform control.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TRuler = class(TGraphicControl, IAccessibleControl)
@@ -346,7 +346,7 @@ type
     property ShowMarker: Boolean read FShowMarker write SetShowMarker default True;
     /// <summary>Whether to show guide lines. If True, double-click adds a guide and right-click removes it.</summary>
     property ShowGuides: Boolean read FShowGuides write SetShowGuides default False;
-    /// <summary>Tick number font. Not written to <c>.dfm</c> while it is the small font the constructor sets
+    /// <summary>Tick number font. Not written to the form file while it is the small font the constructor sets
 /// (Segoe UI 7pt).</summary>
     property Font stored IsFontStored;
     /// <summary>

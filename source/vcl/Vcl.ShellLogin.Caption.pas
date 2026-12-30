@@ -12,7 +12,7 @@
 ///   <see cref="TLoginCaption.AddPopupAction"/>.</para>
 ///   <para>Warning: the popup is rebuilt every time it opens, so old text does not remain after a name
 ///   change.</para>
-///   <para>Warning: it can be placed on any SC form (<c>TCustomForm</c>); <c>TMainForm</c> only creates it through
+///   <para>Warning: it can be placed on any platform form (<c>TCustomForm</c>); <c>TMainForm</c> only creates it through
 ///   the builder's <c>Caption.Login</c>.</para>
 /// </remarks>
 unit Vcl.ShellLogin.Caption;

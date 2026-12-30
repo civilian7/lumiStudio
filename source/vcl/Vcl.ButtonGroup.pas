@@ -150,7 +150,7 @@ type
     procedure ToggleItem(AIndex: Integer);
   protected
     /// <summary>
-    ///   In a descendant whose constructor creates default items, marks in the <c>.dfm</c> (<c>NoItems</c>) that all
+    ///   In a descendant whose constructor creates default items, marks in the form file (<c>NoItems</c>) that all
     ///   items were removed.
     /// </summary>
     /// <remarks>
@@ -161,7 +161,7 @@ type
     /// <summary>Whether the constructor creates default items. The default is False.</summary>
     /// <returns>True if it creates them.</returns>
     function  HasDefaultItems: Boolean; virtual;
-    /// <summary>Whether to write <see cref="Items"/> to the <c>.dfm</c>. By default, when there are items.</summary>
+    /// <summary>Whether to write <see cref="Items"/> to the form file. By default, when there are items.</summary>
     /// <returns>True if it is to be written.</returns>
     function  IsItemsStored: Boolean; virtual;
     /// <summary>The button at that point while designing.</summary>

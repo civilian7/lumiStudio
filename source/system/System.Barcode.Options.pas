@@ -476,7 +476,7 @@ type
     /// <summary>The record value as is.</summary>
     property Value: TBarcodeDataMatrixOptions read FValue write FValue;
   published
-    /// <summary>Symbol size. Warning: the ordinal is stored in the .dfm, so the enum order must not change.</summary>
+    /// <summary>Symbol size. Warning: the ordinal is stored in the form file, so the enum order must not change.</summary>
     property Size: TBarcodeDataMatrixSize read GetSize write SetSize default dmsAuto;
     /// <summary>Which sizes are candidates when automatic.</summary>
     property Shape: TBarcodeDataMatrixShape read GetShape write SetShape default dmshAny;

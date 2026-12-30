@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Collection of TActions dedicated to SC controls (the multilingual LangKey is in the base action
+///   Collection of TActions dedicated to platform controls (the multilingual LangKey is in the base action
 ///   Vcl.ActionList.TAction).
 ///   Just place an action on a form and connect it to a menu or button, and frequently used control features work
 ///   without writing code.
@@ -41,7 +41,7 @@ uses
 
 type
   /// <summary>
-  ///   Common base of actions targeting SC controls. A descendant sets the target class with
+  ///   Common base of actions targeting platform controls. A descendant sets the target class with
   ///   <see cref="TargetClass"/> and only implements <see cref="ExecuteTarget"/>.
   /// </summary>
   TControlAction = class(TCustomAction)
@@ -488,7 +488,7 @@ procedure ApplyDefaultCaption(AAction: TCustomAction; const AOldDefault, ANewDef
 
 /// <summary>Whether to change the icon (<c>ImageName</c>, SVG registry name) to the command's default: changed only
 /// when empty or the previous command's default.</summary>
-/// <remarks>SC toolbar and menu items draw the action's <c>ImageName</c> if they have no icon of their own.</remarks>
+/// <remarks>Platform toolbar and menu items draw the action's <c>ImageName</c> if they have no icon of their own.</remarks>
 /// <param name="AAction">Action.</param>
 /// <param name="AOldDefault">Default icon of the previous command.</param>
 /// <param name="ANewDefault">Default icon of the new command.</param>

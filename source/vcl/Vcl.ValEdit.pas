@@ -65,7 +65,7 @@ type
   ///   One row of the value list. Can be created and edited in the collection editor of the form designer.
   /// </summary>
   /// <remarks>
-  ///   Warning: do not change it to a <c>record</c> — value types are not stored in a <c>.dfm</c>, so there would be
+  ///   Warning: do not change it to a <c>record</c> — value types are not stored in a form file, so there would be
   ///   no way to make rows at design time. It is streamed because it is a <c>TCollectionItem</c>.
   /// </remarks>
   TValueItem = class(TCollectionItem)

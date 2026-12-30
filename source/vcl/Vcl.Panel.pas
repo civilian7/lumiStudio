@@ -154,7 +154,7 @@ type
     /// <summary>Draws directly on the panel (behind the background, before children). Can be set in the designer.</summary>
     /// <remarks>
     ///   Warning: while public it was <c>out of line with the documentation</c>: it did not appear in the designer nor
-    ///   flow to the <c>.dfm</c>. It compiles and works when hung in code, so it shows as "not saved" only when you come
+    ///   flow to the form file. It compiles and works when hung in code, so it shows as "not saved" only when you come
     ///   to set it on a form.
     /// </remarks>
     property OnPaint: TPanelPaintEvent read FOnPaint write FOnPaint;
@@ -199,14 +199,14 @@ type
     /// <summary>Inner margin between border and children (px). Used together with <c>Padding</c>.</summary>
     property BorderWidth;
     /// <summary>Background color. If <see cref="UseThemeColor"/> is on, the theme decides it, so it is not written to the
-/// <c>.dfm</c>.</summary>
+/// form file.</summary>
     /// <remarks>Setting a color turns <see cref="UseThemeColor"/> off: if left on, the next theme change would cover
     /// that color.</remarks>
     property Color: TColor read GetPanelColor write SetPanelColor stored IsColorStored;
     property Constraints;
     property DockSite;
     /// <summary>
-    ///   Double buffering. Default False (D2D buffers itself): written to the <c>.dfm</c> only when turned on.
+    ///   Double buffering. Default False (D2D buffers itself): written to the form file only when turned on.
     /// </summary>
     property DoubleBuffered stored IsDoubleBufferedStored;
     property DragCursor;

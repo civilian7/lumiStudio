@@ -133,7 +133,7 @@ type
     /// <summary>
     ///   User object attached by the caller. The node frees it if <see cref="OwnsData"/> is True.
     /// </summary>
-    /// <remarks>Warning: it is a <c>TObject</c> reference, so it is not stored in the <c>.dfm</c> — handle it only
+    /// <remarks>Warning: it is a <c>TObject</c> reference, so it is not stored in the form file — handle it only
     ///   in code.</remarks>
     property Data: TObject read FData write FData;
     /// <summary>
@@ -155,7 +155,7 @@ type
     ///   Warning: when <c>MultiSelect</c> is False this value is not used — the selection then is only
     ///   <see cref="TCustomTreeView.SelectedIndex"/>. There must be one source of truth per mode so that the two do
     ///   not diverge.
-    ///   <para>Selection is screen state, so it is not saved in the <c>.dfm</c> (not published).</para>
+    ///   <para>Selection is screen state, so it is not saved in the form file (not published).</para>
     /// </remarks>
     property Selected: Boolean read FSelected write FSelected;
     /// <summary>User data the caller uses freely. The component does not interpret it.</summary>

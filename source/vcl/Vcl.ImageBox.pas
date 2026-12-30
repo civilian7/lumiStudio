@@ -166,14 +166,14 @@ type
     procedure SetImageData(const ABytes: TBytes); virtual;
 
     /// <summary>
-    ///   Defines the pseudo property <c>Data</c> to carry image bytes in the <c>.dfm</c>.
+    ///   Defines the pseudo property <c>Data</c> to carry image bytes in the form file.
     /// </summary>
     /// <remarks>
     ///   <para>Warning: <c>TBytes</c> is not streamed by RTTI — as VCL <c>TPicture</c> does, it is read and written
     ///   directly with <c>DefineProperties</c>.</para>
     ///   <para>Warning: do not use it in new code — the proper paths are the SVG registry for icons and
     ///   file, URL or DB for photos. This is a place for moving old forms as they are, which have
-    ///   <c>Picture.Data</c> in the <c>.dfm</c>.</para>
+    ///   <c>Picture.Data</c> in the form file.</para>
     ///   <para>Warning: the format differs from VCL's <c>Picture.Data</c> — that was
     ///   <c>#7'TBitmap'</c> + length + BMP, while here it is the encoded bytes as they are
     ///   (BMP, PNG, JPEG, whatever; <c>DetectFileType</c> recognizes them).</para>

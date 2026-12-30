@@ -93,10 +93,10 @@ type
 /// comment).</summary>
     procedure UpdateTabStop;
   protected
-    /// <summary>Sets the tab stop once after <c>.dfm</c> loading ends.</summary>
+    /// <summary>Sets the tab stop once after the form file loading ends.</summary>
     /// <remarks>
     ///   Warning: setting it in the setter makes the value depend on the streaming order. <c>TabStop</c> is declared
-    ///   in the ancestor (<c>TCustomControl</c>) and <c>Associate</c> here, so in a <c>.dfm</c> <c>TabStop</c> is
+    ///   in the ancestor (<c>TCustomControl</c>) and <c>Associate</c> here, so in a form file <c>TabStop</c> is
     ///   usually written first — the <c>SetAssociate</c> that runs afterwards silently overwrites the value set in
     ///   the designer. Postponing the computation during loading and doing it once here gives the same result
     ///   whatever order the properties come in.
@@ -157,7 +157,7 @@ type
     /// </summary>
     /// <remarks>
     ///   Warning: VCL takes a <c>TWinControl</c> here and reads and writes the text internally.
-    ///   It is kept the same here so that <c>Associate = edXxx</c> in a <c>.dfm</c> reads as is.
+    ///   It is kept the same here so that <c>Associate = edXxx</c> in a form file reads as is.
     /// </remarks>
     property Associate: TWinControl read FAssociate write SetAssociate;
     /// <summary>Amount added or subtracted at once (default 1).</summary>

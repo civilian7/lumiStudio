@@ -677,7 +677,7 @@ type
     /// <remarks>
     ///   Warning: the edit family (<c>TCustomEdit</c>) exposes the same thing as <c>TextHint</c>, the VCL standard
     ///   name: siblings with different names trip up every code port. However, forms already saved <c>Placeholder</c>
-    ///   in the <c>.dfm</c>, so <c>only that one is published</c> and this alias is code-only (public). If both were
+    ///   in the form file, so <c>only that one is published</c> and this alias is code-only (public). If both were
     ///   published, the same value would be stored twice in the form file.
     /// </remarks>
     property TextHint: string read FPlaceholder write SetPlaceholder;
@@ -817,7 +817,7 @@ type
     /// </summary>
     /// <remarks>
     ///   Warning: drawing moved to D2D, but drag and drop uses VCL's message path as is: publishing it makes it work
-    ///   just like a standard control. Without publishing, the <c>OnDragDrop</c> wiring of the <c>.dfm</c>
+    ///   just like a standard control. Without publishing, the <c>OnDragDrop</c> wiring of the form file
     ///   <c>silently disappears</c>.
     /// </remarks>
     property OnDragDrop;

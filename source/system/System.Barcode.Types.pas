@@ -18,7 +18,7 @@ uses
 type
   /// <summary>Barcode symbology.</summary>
   /// <remarks>
-  ///   Warning: ordinals are append-only. The enum ordinal of a published property is stored in the <c>.dfm</c>,
+  ///   Warning: ordinals are append-only. The enum ordinal of a published property is stored in the form file,
   ///   so inserting in the middle or sorting silently changes the barcode kind of existing forms.
   ///   A new symbology must be added at the end, even if that disagrees with the zint id order.
   ///   <para>zint constants are not exposed for the same reason: even if numbers change in a zint upgrade, our ordinals

@@ -24,7 +24,7 @@ type
     property OnChange: TNotifyEvent read FOnChange write SetOnChange;
   published
     property Active: Boolean read FActive write SetActive default False;
-    // SC: word wrap
+    // Word wrap
     /// <summary>Glyph settings of the word wrap mark (arrow at the end of a continued row). Kept for compatibility,
     /// but D2D drawing does not draw the mark: changing the values does not change the screen.</summary>
     property Indicator: TTextEditorGlyph read FIndicator write SetIndicator;

@@ -29,7 +29,7 @@ uses
 type
   /// <summary>Knob body shape.</summary>
   TKnobStyle = (
-    /// <summary>Flat disc + thin border (default). Same tone as other SC controls.</summary>
+    /// <summary>Flat disc + thin border (default). Same tone as other platform controls.</summary>
     kstFlat,
     /// <summary>Handle with a sense of depth from a top→bottom gradient and a shaded border.</summary>
     kstMetallic,
@@ -195,7 +195,7 @@ type
     procedure DblClick; override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
-    /// <summary>Adjusts Min/Max/Position at once after .dfm loading finishes.</summary>
+    /// <summary>Adjusts Min/Max/Position at once after the form file loading finishes.</summary>
     /// <remarks>
     ///   Warning: they do not clamp each other during loading. If setters clamped right away, values would
     ///   depend on streaming order — the constructor default is 0..100, so whether <c>Max=300</c> comes before or
@@ -247,7 +247,7 @@ type
   published
     { ---- Value ---- }
 
-    { Warning: declaration order = .dfm streaming order. The side widening the range (Max) goes first. }
+    { Warning: declaration order = form file streaming order. The side widening the range (Max) goes first. }
     /// <summary>Value to regard as the end of rotation (right end).</summary>
     property Max: Integer read FMax write SetMax default 100;
     /// <summary>Value to regard as the start of rotation (left end).</summary>
@@ -361,7 +361,7 @@ type
     /// </summary>
     /// <remarks>
     ///   Warning: leaving the default empty is not taste but a streaming constraint. A string property is not
-    ///   saved in the <c>.dfm</c> when empty — if the constructor put <c>'MAX'</c>, clearing it in the designer would
+    ///   saved in the form file when empty — if the constructor put <c>'MAX'</c>, clearing it in the designer would
     ///   not be recorded, and the text would come back when the form is reopened.
     /// </remarks>
     property MaxCaption: string read FMaxCaption write SetMaxCaption;

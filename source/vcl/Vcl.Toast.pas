@@ -171,7 +171,7 @@ type
     /// <summary>Converts a 96 DPI logical value to the scale of the monitor this toast is on.</summary>
     /// <remarks>
     ///   Warning: this window derives from <c>TWinForm</c>, so it does not inherit <c>TCustomForm.Sc</c>.
-    ///   Only the name follows the SC convention; the calculation is left to the global <see cref="ScaleToPPI"/>.
+    ///   Only the name follows the platform convention; the calculation is left to the global <see cref="ScaleToPPI"/>.
     ///   Warning: <c>FPPI</c> is the DPI of the monitor this toast appeared on — not the form's CurrentPPI.
     /// </remarks>
     function  Sc(AValue: Integer): Integer;

@@ -5,7 +5,7 @@
 //   (virtual methods - descendants specialize them with override as needed).
 // TEdit - the concrete descendant of TCustomEdit (no extra behavior).
 // Supports caret/selection/clipboard/inline Korean IME composition/horizontal scrolling/MaxLength/ReadOnly/
-// PasswordChar/Placeholder. Based on the SC common TCustomControl + TD2DCanvas + Theme.
+// PasswordChar/Placeholder. Based on the platform common TCustomControl + TD2DCanvas + Theme.
 
 interface
 
@@ -169,7 +169,7 @@ type
       returns and it opens again - it would open endlessly. }
     FKeyboardShowing: Boolean;
     FPlaceholder: string;
-    { Placeholder after the constructor chain ends (AfterConstruction) - with this value it is not written to .dfm. }
+    { Placeholder after the constructor chain ends (AfterConstruction) - with this value it is not written to the form file. }
     FDefaultPlaceholder: string;
     FRestoring: Boolean;
     FRuleError: string;       // what SetRuleError wrote into ErrorText
@@ -552,7 +552,7 @@ type
     /// </remarks>
     function  ShowsSelectionBg: Boolean; virtual;
     /// <summary>
-    ///   Whether to write <see cref="Text"/> to <c>.dfm</c>. By default only when not empty.
+    ///   Whether to write <see cref="Text"/> to the form file. By default only when not empty.
     /// </summary>
     /// <returns>True if it is to be written.</returns>
     /// <remarks>
@@ -561,13 +561,13 @@ type
     /// </remarks>
     function  IsTextStored: Boolean; virtual;
     /// <summary>
-    ///   Whether to write <see cref="Placeholder"/> to <c>.dfm</c> - not written if it is the text set by the
+    ///   Whether to write <see cref="Placeholder"/> to the form file - not written if it is the text set by the
     ///   constructor or filled by <see cref="LangKey"/>.
     /// </summary>
     /// <returns>True if it is to be written.</returns>
     /// <remarks>
     ///   Warning: placeholders are screen text. Saving what the constructor put in would bake the text of the
-    ///   language at save time into <c>.dfm</c>, and it would stay even after changing the language.
+    ///   language at save time into the form file, and it would stay even after changing the language.
     /// </remarks>
     function  IsPlaceholderStored: Boolean;
     procedure ApplyDensity(ADensity: TDensity); override;
@@ -786,7 +786,7 @@ type
     /// <summary>Placeholder text (alias of Placeholder, Win32 TEdit compatibility). Since it shares the same field as
     ///   Placeholder, it stays public to avoid streaming it twice.</summary>
     /// <remarks>
-    ///   Warning: this name cannot be used in <c>.dfm</c> - use <c>Placeholder</c>.
+    ///   Warning: this name cannot be used in the form file - use <c>Placeholder</c>.
     ///   It is not published, so streaming does not find it, and the symptom is not "Property does not exist" but an
     ///   Access violation while creating the form, so which property caused it does not show (it is hard to narrow
     ///   down without removing properties one by one).
@@ -801,7 +801,7 @@ type
     /// <remarks>
     ///   Warning: during IME composition it holds only the committed part. If you need exactly what is visible, see
     ///   <see cref="TextWithComposition"/>.
-    ///   <para>Warning: this property hides <c>TControl.Text</c> - rare among SC controls (other controls use
+    ///   <para>Warning: this property hides <c>TControl.Text</c> - rare among platform controls (other controls use
     ///   <c>CMTextChanged</c>). The reason for hiding here is that this is an editor: there are twenty-odd places
     ///   where caret, selection and undo modify <c>FText</c> in place with <c>Delete</c>/<c>Insert</c>, and turning
     ///   those into window text (<c>WM_SETTEXT</c>) would bring <c>CM_TEXTCHANGED</c> back on every typed

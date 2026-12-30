@@ -1,6 +1,6 @@
 ﻿unit Vcl.Graphics;
 
-{ The graphic types SC is written around, for MoonCompiler (FPC). Not a VCL:
+{ The graphic types the platform is written around, for MoonCompiler (FPC). Not a VCL:
   SC's controls draw with Direct2D; these are the data and raster types its
   code passes around.
 

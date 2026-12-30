@@ -353,7 +353,7 @@ type
   /// <remarks>
   ///   Warning: this is what keeps <c>Vcl.StdCtrls</c> from being dragged in. If <c>TLabel.Layout</c> published
   ///   the RTL's <c>TTextLayout</c>, that type exists only in <c>Vcl.StdCtrls</c>, so every app that wants to give
-  ///   a value would have to use the standard VCL control unit too, and in a screen built with SC controls
+  ///   a value would have to use the standard VCL control unit too, and in a screen built with platform controls
   ///   <c>TButton</c> and <c>TLabel</c> would become reachable by name.
   ///   Warning: why the name is not <c>TD2DTextLayout</c>: <c>Vcl.Direct2D</c> already uses that name for the
   ///   DirectWrite layout object. Many places use both units, so it would collide. So a name that pairs with the
@@ -895,7 +895,7 @@ type
 
     /// <summary>Specifies the font for later <c>DrawText</c>/<c>MeasureText</c>. <c>ASize</c> is in pt.</summary>
     /// <remarks><c>AItalic</c> is a parameter that the original <c>ICPCanvas</c> did not have: <c>SetFont</c> of the
-    ///   existing concrete SC canvas already takes 4 parameters, so keeping the base at 3 would make the two
+    ///   existing concrete platform canvas already takes 4 parameters, so keeping the base at 3 would make the two
     ///   signatures ambiguous because of default values (<c>SetFont(F, 10, True)</c> matches both). The cost of the
     ///   backend implementation is practically 0, so absorbing it into the base is better.</remarks>
     procedure SetFont(const AFamily: string; ASize: Single; ABold: Boolean = False;

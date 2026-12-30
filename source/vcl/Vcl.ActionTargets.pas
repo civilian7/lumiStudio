@@ -6,7 +6,7 @@
 ///   <para>Each contract has two methods: "can it be done now" and "do it". Commands come as one enumeration, so a
 ///   control answers <c>True</c> only for commands it knows and leaves the rest <c>False</c>. Then that command's
 ///   action greys out by itself.</para>
-///   <para>Warning: the enumeration value names are stored in <c>.dfm</c> as they are: do not rename or insert
+///   <para>Warning: the enumeration value names are stored in the form file as they are: do not rename or insert
 ///   between them, append at the end.</para>
 /// </remarks>
 unit Vcl.ActionTargets;

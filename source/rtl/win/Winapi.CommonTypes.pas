@@ -3,7 +3,7 @@ unit Winapi.CommonTypes;
 { the platform's mode, written here: the RTL's units (in their own modes) are built with these units }
 {$mode unleashed}
 
-{ The part of Delphi's Winapi.CommonTypes that SC uses,. }
+{ The part of Delphi's Winapi.CommonTypes that the platform uses. }
 
 interface
 

@@ -1,4 +1,4 @@
-﻿/// <summary>Windowless scroll helper. Content-type SC controls hold one each and delegate scroll state, computation,
+﻿/// <summary>Windowless scroll helper. Content-type platform controls hold one each and delegate scroll state, computation,
 ///   input and overlay rendering to it. Overlay display policy: shown when (focused) or (hovering over the scroll bar
 ///   track area) and there is overflow (if AutoHide=False, overflow alone always shows it).</summary>
 unit Vcl.ScrollController;

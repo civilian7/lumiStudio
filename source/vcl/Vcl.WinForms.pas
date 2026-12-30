@@ -173,7 +173,7 @@ type
     procedure ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer); override;
     function CanResize(var NewWidth, NewHeight: Integer): Boolean; override;
 
-    { ---- VCL's virtual methods SC's forms override ---- }
+    { ---- VCL's virtual methods the platform's forms override ---- }
     procedure InitializeNewForm; virtual;
     procedure SetAutoScroll(AValue: Boolean); virtual;
     { what both constructors do after the platform's own }

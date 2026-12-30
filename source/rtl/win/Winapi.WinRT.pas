@@ -3,7 +3,7 @@ unit Winapi.WinRT;
 { the platform's mode, written here: the RTL's units (in their own modes) are built with these units }
 {$mode unleashed}
 
-{ The part of Delphi's Winapi.WinRT that SC uses,:
+{ The part of Delphi's Winapi.WinRT that the platform uses:
   HSTRING, IInspectable and the activation and string functions of combase. }
 
 interface

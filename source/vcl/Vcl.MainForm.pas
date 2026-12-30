@@ -1,6 +1,6 @@
 ﻿unit Vcl.MainForm;
 
-/// <summary>Main form shell of a new SC app: assembles a frameless caption bar (provided automatically by
+/// <summary>Main form shell of a new platform app: assembles a frameless caption bar (provided automatically by
 /// inheriting TFramelessForm) + a menu bar built into the caption bar + a toolbar + a status bar + a left sidebar
 /// (with a resize grip). The central content reuses the ContentPanel that the base creates automatically.
 /// It contains no DataChat domain elements (DB/commit panels and the like).</summary>
@@ -286,7 +286,7 @@ type
     /// <returns>If <c>True</c>, <see cref="BuildFrame"/> calls <see cref="CreateWorkbench"/> after
     /// <see cref="ConfigureShell"/>.</returns>
     /// <remarks>
-    ///   Overridden by shells that always use the workbench (shells that put panels in the <c>.dfm</c> or add them at
+    ///   Overridden by shells that always use the workbench (shells that put panels in the form file or add them at
     ///   run time). Such a shell does not take the old sidebar path (<see cref="BuildSidebar"/> etc.) even with no
     ///   panels.
     /// </remarks>

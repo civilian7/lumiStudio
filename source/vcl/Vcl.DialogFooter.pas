@@ -121,7 +121,7 @@ type
     procedure DoRelayoutForDensity;
   protected
     /// <summary>
-    ///   Lays out once more after the .dfm is fully read.
+    ///   Lays out once more after the form file is fully read.
     /// </summary>
     /// <remarks>
     ///   Warning: buttons dragged on in the designer are streamed after the footer is created — laying out only at
@@ -145,7 +145,7 @@ type
     ///    footer realigns with its parent while children are attached one by one, each button gets a different anchor
     ///    base width — then on widening the push differs and the gap shrinks (a 10px gap becomes 0px).
     ///   Warning: moreover <c>RelayoutForDensity</c> runs once, before the buttons are made, when <c>Density</c> is
-    ///    given in the constructor (<c>Loaded</c> comes only when streamed from a <c>.dfm</c>). If not re-laid out
+    ///    given in the constructor (<c>Loaded</c> comes only when streamed from a form file). If not re-laid out
     ///    here, the code that makes widths uniform never runs.
     ///   Warning: it does not recurse, because assigning the same height again does not raise <c>Resize</c> again.
     /// </remarks>

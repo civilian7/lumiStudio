@@ -540,7 +540,7 @@ type
     function  _AddRef: Integer; stdcall;
     function  _Release: Integer; stdcall;
   strict private
-    { The sub-setting groups right after creation (borders, folding, completion …) captured in .dfm form, in the order of
+    { The sub-setting groups right after creation (borders, folding, completion …) captured in the form file form, in the order of
   PartOf.
       Warning: values a descendant (TSQLEditor and so on) changed in its constructor are also defaults. The ancestor's
         default specifiers do not know that, so a group equal to this is not written at all: writing it would leave the
@@ -559,7 +559,7 @@ type
     function  IsTabsStored: Boolean;
     function  GetEditorLines: TTextEditorLines;
     procedure SetEditorLines(const AValue: TTextEditorLines);
-    { Paints the theme colors and takes those colors as the default: theme colors are not written to the .dfm. }
+    { Paints the theme colors and takes those colors as the default: theme colors are not written to the form file. }
     procedure ApplyThemeColors;
   protected
     /// <summary>400ms after typing stops: lint is queued here.</summary>
@@ -598,7 +598,7 @@ type
     procedure Loaded; override;
     /// <summary>Changes the name: the text is not touched even at design time.</summary>
     /// <remarks>Warning: the ancestor changes the text to the new name at design time if the text equals the name. The
-    ///   text is carried in the .dfm by <see cref="Lines"/>, so leaving it would keep one "SCCodeEditor1" line in every
+    ///   text is carried in the form file by <see cref="Lines"/>, so leaving it would keep one "SCCodeEditor1" line in every
     ///   newly placed editor.</remarks>
     procedure SetName(const AValue: TComponentName); override;
     /// <summary>The text changed: records the <b>edited place</b> (<see cref="GoToLastEditPosition"/>).</summary>
@@ -688,7 +688,7 @@ type
 /// constructor has also finished.</summary>
     procedure AfterConstruction; override;
 
-    /// <summary>[SC] Brings over the appearance and helpers: besides the core ones, lint (provider and enabled),
+    /// <summary>Brings over the appearance and helpers: besides the core ones, lint (provider and enabled),
     ///   completion provider, hover provider, comment decoration, issue display style, find dialog class and built-in
     ///   right-click menu settings.</summary>
     /// <param name="ASource">Editor to model on. If not <c>TCodeEditor</c>, only the core ones are moved.</param>
@@ -865,7 +865,7 @@ type
     procedure ThemeChanged; override;
 
     // ---- IAccessibleControl (UI Automation) ----
-    // An interface 66 other SC controls already implement, but only the editor lacked it, so automation tools were
+    // An interface 66 other platform controls already implement, but only the editor lacked it, so automation tools were
     // not shown the document contents or read-only state. The role is urDocument (code document).
     /// <summary>UIA role: <c>urDocument</c>, since it is a code document.</summary>
     function  UIARole: TUIARole;
@@ -1209,7 +1209,7 @@ type
 
     /// <summary>
     ///   Whether to use the built-in themed context menu. When True and no external VCL PopupMenu is assigned, the
-    ///   default edit menu (undo, redo, cut, copy, paste, delete, select all) is shown with the SC theme on right click
+    ///   default edit menu (undo, redo, cut, copy, paste, delete, select all) is shown with the platform theme on right click
     ///   or the menu key. Enabled and disabled state of items updates automatically with the editor state.
     ///   Default False (no regression: existing consumers keep using VCL PopupMenu).
     /// </summary>
@@ -1229,9 +1229,9 @@ type
     /// </summary>
     property OnContextMenu: TEditorContextMenuEvent read FOnContextMenu write FOnContextMenu;
   published
-    /// <summary>Text of the editor: text put in the form designer is carried in the .dfm.</summary>
+    /// <summary>Text of the editor: text put in the form designer is carried in the form file.</summary>
     /// <remarks>
-    ///   Written in the .dfm in the same form as <c>TMemo.Lines</c> (<c>Lines.Strings = (...)</c>). Not written if
+    ///   Written in the form file in the same form as <c>TMemo.Lines</c> (<c>Lines.Strings = (...)</c>). Not written if
     ///   empty.
     ///   Warning: assigning moves only the text (the same as <see cref="TCustomTextEditor.Text"/>): line states and
     ///   folding are not moved.

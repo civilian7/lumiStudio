@@ -264,7 +264,7 @@ type
     procedure Resize; override;
     function  UsesStyleFont: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>Stores a maximum of 0 separately - 0 in a floating property is not written to .dfm and returns to the
+    /// <summary>Stores a maximum of 0 separately - 0 in a floating property is not written to the form file and returns to the
 /// constructor's 100.</summary>
     procedure DefineProperties(AFiler: TFiler); override;
   public

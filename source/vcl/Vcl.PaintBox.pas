@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   User D2D paint surface. SC D2D version of VCL TPaintBox.
+///   User D2D paint surface. Platform D2D version of VCL TPaintBox.
 /// </summary>
 unit Vcl.PaintBox;
 
@@ -120,7 +120,7 @@ type
     property OnResize;
     /// <summary>
     ///   D2D rendering event. Draw directly with the <c>AD2D</c> canvas.
-    ///   Can be attached in the designer and is saved to the <c>.dfm</c>.
+    ///   Can be attached in the designer and is saved to the form file.
     /// </summary>
     property OnPaint: TPaintBoxPaintEvent read FOnPaint write FOnPaint;
   end;

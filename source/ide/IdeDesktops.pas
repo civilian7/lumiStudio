@@ -15,7 +15,7 @@ type
   public
     { the IDE's main window (a TIdeShell: Shell, in this unit's implementation) }
     ShellForm: Vcl.WinForms.TWinForm;
-    { Delphi's desktops: the docks' layout (SC's layout JSON) - the one the IDE starts with, saved ones by
+    { Delphi's desktops: the docks' layout (the platform's layout JSON) - the one the IDE starts with, saved ones by
       name in %LOCALAPPDATA%\Lumi\lumiStudio\desktops, the last one put back at the next start }
     DefaultDesktop: string;
     { on while View > Zen Mode is: the chrome kept, to show again }

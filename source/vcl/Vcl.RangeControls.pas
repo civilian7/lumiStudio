@@ -907,7 +907,7 @@ type
     ///   Position markers shown on the track, given in the same coordinate system as <c>Min</c> to <c>Max</c>.
     /// </summary>
     /// <remarks>
-    ///   Warning: a dynamic array, so not stored in <c>.dfm</c>; fill it from code.
+    ///   Warning: a dynamic array, so not stored in the form file; fill it from code.
     ///   Used to show search results or error line positions on the scroll bar.
     /// </remarks>
     property Marks: TScrollMarks read FMarks write SetMarks;

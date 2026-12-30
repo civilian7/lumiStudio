@@ -158,9 +158,9 @@ type
   public
     /// <summary>Control name (UIA AutomationId). Raises an exception if it duplicates under the same owner.</summary>
     function Name(const AValue: string): TFluent<T>;
-    /// <summary>Displayed text. For SC controls the control decides the proper place (<c>Caption</c> or <c>Text</c>);
+    /// <summary>Displayed text. For platform controls the control decides the proper place (<c>Caption</c> or <c>Text</c>);
 /// for VCL controls it is <c>Text</c>.</summary>
-    /// <remarks>Warning: raises an exception for an SC control that takes no text - so it is not silently
+    /// <remarks>Warning: raises an exception for a platform control that takes no text - so it is not silently
     /// empty.</remarks>
     function Text(const AValue: string): TFluent<T>;
     /// <summary>Balloon hint. Also turns on <c>ShowHint</c>.</summary>
@@ -185,7 +185,7 @@ type
     function Visible(AValue: Boolean): TFluent<T>;
 
     /// <summary>Click lambda - the adapter's owner is this control, so it is released with the control.</summary>
-    /// <remarks>Warning: occupies the slot. Hooking twice keeps only the later one, and a <c>.dfm</c> handler is
+    /// <remarks>Warning: occupies the slot. Hooking twice keeps only the later one, and a form file handler is
     /// displaced too.</remarks>
     function OnClick(const AProc: TNotifyProc): TFluent<T>; overload;
     /// <summary>Click handler (method).</summary>

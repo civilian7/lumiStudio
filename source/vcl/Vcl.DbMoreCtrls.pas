@@ -637,7 +637,7 @@ type
     procedure UserChanged;
     procedure InternalMove(ASender: TObject; AToSelected: Boolean);
   protected
-    /// <summary>When linked to a data source, the chosen list is not written to the <c>.dfm</c> — it comes from the field value.</summary>
+    /// <summary>When linked to a data source, the chosen list is not written to the form file — it comes from the field value.</summary>
     /// <returns>True if it should be written.</returns>
     function  IsSelectedItemsStored: Boolean; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;

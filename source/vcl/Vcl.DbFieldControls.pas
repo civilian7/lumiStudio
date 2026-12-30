@@ -1,10 +1,10 @@
 ﻿/// <summary>
 ///   Field → input control rules. The screen generation wizard, drag and drop from the field list window and drag and
-///   drop of the standard Fields Editor use the same rules — whichever way you create, the same field gets the same SC
+///   drop of the standard Fields Editor use the same rules — whichever way you create, the same field gets the same platform
 ///   control.
 /// </summary>
 /// <remarks>
-///   <para>Warning: the controls created are limited to SC controls (no standard VCL data-aware controls).</para>
+///   <para>Warning: the controls created are limited to platform controls (no standard VCL data-aware controls).</para>
 ///   <para>Labels use the field's <c>DisplayLabel</c> (Korean name). A check box has its own caption as label, so
 ///   none is added.</para>
 /// </remarks>
@@ -32,7 +32,7 @@ type
     CaptionIsLabel: Boolean;
   end;
 
-/// <summary>Chooses SC input control information suited to a field.</summary>
+/// <summary>Chooses platform input control information suited to a field.</summary>
 /// <remarks>
 ///   String → <c>TDBEdit</c>, integer, float, currency → <c>TDBNumberEdit</c>, date and time →
 ///   <c>TDBDateTimePicker</c>, boolean → <c>TDBCheckBox</c>, memo → <c>TDBMemo</c>, graphic → <c>TDBImage</c>.

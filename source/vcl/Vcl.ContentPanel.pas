@@ -423,7 +423,7 @@ type
     /// <remarks>
     ///   Warning: without this, controls placed in the designer silently disappear on saving.
     ///   The body section (<see cref="Content"/>) is owned by the panel, so its Owner is not the form, and then it is
-    ///   not written to the <c>.dfm</c>; children of an unwritten parent are left out too. Neither the build nor the
+    ///   not written to the form file; children of an unwritten parent are left out too. Neither the build nor the
     ///   gates catch it, and it shows only when the form is opened again.
     ///   <para>It pairs with <see cref="GetChildParent"/>: they must be taken out when writing and put back in the
     ///   same place when reading for the round trip to work. Fixing only one side brings children up over the header.
@@ -440,7 +440,7 @@ type
     /// </remarks>
     function  PaintedBgColorAt(const ARect: TRect): TColor; override;
     /// <summary>
-    ///   Container that will hold the children read from the <c>.dfm</c>: the body section.
+    ///   Container that will hold the children read from the form file: the body section.
     /// </summary>
     function  GetChildParent: TComponent; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
@@ -459,11 +459,11 @@ type
     /// <summary>Receives the arrow keys itself without losing them to the form (<c>DLGC_WANTALLKEYS</c> would swallow
 /// Tab too).</summary>
     function  WantKeyDlgCode: Word; override;
-    /// <summary>Sets the tab stop once after <c>.dfm</c> loading finishes.</summary>
+    /// <summary>Sets the tab stop once after the form file loading finishes.</summary>
     /// <remarks>
     ///   Warning: decided in the setters, the value would depend on streaming order. <c>TabStop</c> is declared in the
     ///   ancestor (<c>TCustomControl</c>), and <c>Collapsible</c>, <c>Description</c> and <c>ShowCloseButton</c> here,
-    ///   so in a <c>.dfm</c> <c>TabStop</c> is usually written first: the setters running afterwards go through
+    ///   so in a form file <c>TabStop</c> is usually written first: the setters running afterwards go through
     ///   <c>UpdateHeaderLayout</c> and silently overwrite the value set in the designer. Postponing the calculation
     ///   during loading and doing it once here gives the same result in whatever order properties come in.
     /// </remarks>
@@ -627,14 +627,14 @@ type
     property OnClose: TNotifyEvent read FOnClose write FOnClose;
 
     property Align;
-    /// <summary>Background color. Not written to the <c>.dfm</c> if it is just the color the theme
+    /// <summary>Background color. Not written to the form file if it is just the color the theme
 /// (<c>content.bg</c>) decides.</summary>
     property Color stored IsColorStored;
     property Font;
     property Height;
     /// <summary>
     ///   A value determined by the number of operable buttons (<see cref="UpdateTabStop"/>), so it is not written to
-    ///   the <c>.dfm</c>.
+    ///   the form file.
     /// </summary>
     property TabStop stored False;
     property Visible;

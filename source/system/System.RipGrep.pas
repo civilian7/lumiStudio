@@ -1,6 +1,6 @@
 unit System.RipGrep;
 
-// Many files searched at once: lumiripgrep.dll (SC's lumi_ripgrep: the crates ripgrep is made of - grep-searcher,
+// Many files searched at once: lumiripgrep.dll (the platform's lumi_ripgrep: the crates ripgrep is made of - grep-searcher,
 // grep-regex, ignore). The folders are walked in parallel, .gitignore is followed, binary files are left out, and
 // files with no BOM that are not UTF-8 are read in the system's ANSI code page (old Delphi sources: CP949).
 //

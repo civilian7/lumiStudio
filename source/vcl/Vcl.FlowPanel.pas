@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Automatic flow layout container. SC D2D version of VCL TFlowPanel.
+///   Automatic flow layout container. Platform D2D version of VCL TFlowPanel.
 /// </summary>
 unit Vcl.FlowPanel;
 

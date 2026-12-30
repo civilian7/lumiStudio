@@ -146,7 +146,7 @@ type
     ///   <para>Warning: the control does not own this object — freeing it is the app's job. To clean up when a
     ///   card is removed, do it in <see cref="TKanban.OnCardRemoved"/> (at that point the card is still alive and this
     ///   value can be read).</para>
-    ///   <para>Warning: an object cannot be stored in a <c>.dfm</c>, so it is not published — set only in code.</para>
+    ///   <para>Warning: an object cannot be stored in a form file, so it is not published — set only in code.</para>
     /// </remarks>
     property Data: TObject read FData write FData;
 
@@ -251,7 +251,7 @@ type
     ///   <para>Warning: the control does not own this object — freeing it is the app's job. To clean up when a
     ///   card is removed, do it in <see cref="TKanban.OnCardRemoved"/> (at that point the card is still alive and this
     ///   value can be read).</para>
-    ///   <para>Warning: an object cannot be stored in a <c>.dfm</c>, so it is not published — set only in code.</para>
+    ///   <para>Warning: an object cannot be stored in a form file, so it is not published — set only in code.</para>
     /// </remarks>
     property Data: TObject read FData write FData;
 
@@ -339,7 +339,7 @@ type
     ///   <para>Warning: the control does not own this object — freeing it is the app's job. To clean up when a
     ///   card is removed, do it in <see cref="TKanban.OnCardRemoved"/> (at that point the card is still alive and this
     ///   value can be read).</para>
-    ///   <para>Warning: an object cannot be stored in a <c>.dfm</c>, so it is not published — set only in code.</para>
+    ///   <para>Warning: an object cannot be stored in a form file, so it is not published — set only in code.</para>
     /// </remarks>
     property Data: TObject read FData write FData;
   published

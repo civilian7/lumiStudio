@@ -66,7 +66,7 @@ type
     procedure SetTopLine(const AValue: Integer);
     procedure UpdateScrollBar;
     /// <summary>Scroll bar track width (px, DPI scaled). Shape values come from TScrollBarMetrics shared with
-    ///   SC.</summary>
+    ///   the platform.</summary>
     function  ScrollBarWidth: Integer;
     /// <summary>Scroll bar thumb rectangle. Paint and hit test must use the same geometry or clicks miss, so it
     ///   is computed in one place only. An empty rectangle if no scrolling is needed.</summary>
@@ -87,10 +87,10 @@ type
     procedure MouseWheel(AShift: TShiftState; AWheelDelta: Integer);
     property CodeInsight: Boolean read FCodeInsight write FCodeInsight;
     property CurrentString: string read FCurrentString write SetCurrentString;
-    // [SC] Filtering of this invocation: cpoFiltered by default, and the host can flip it in an event.
+    // Filtering of this invocation: cpoFiltered by default, and the host can flip it in an event.
     //   Warning: it must be set before Execute: filtering runs once the moment CurrentString is put in.
     property Filtered: Boolean read FFiltered write FFiltered;
-    // [SC] Two-line layout. Set before Execute: the row height and window size are decided by this value.
+    // Two-line layout. Set before Execute: the row height and window size are decided by this value.
     property TwoLine: Boolean read FTwoLine write FTwoLine;
     /// <summary>Takes a space as a filtering character (Space does not confirm):
 /// TCompletionProposalOptions.SpaceInWord.</summary>

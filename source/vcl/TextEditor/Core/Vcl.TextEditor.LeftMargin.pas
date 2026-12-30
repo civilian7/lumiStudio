@@ -54,7 +54,7 @@ type
     property Visible: Boolean read FVisible write SetVisible default True;
     /// <summary>Margin width (pixels).</summary>
     /// <remarks>Warning: when <see cref="Autosize"/> is on it is measured again from the line count and font, so it
-    ///   is not written to the .dfm.</remarks>
+    ///   is not written to the form file.</remarks>
     property Width: Integer read FWidth write SetWidth stored IsWidthStored default 50;
   end;
 

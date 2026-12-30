@@ -140,7 +140,7 @@ type
     /// <summary>Creates it with the target color left at the declared default (clNone).</summary>
     /// <param name="AOwner">Owner.</param>
     /// <remarks>
-    ///   Warning: the default is declared as clNone, so that value is not written to .dfm: unless the constructor sets
+    ///   Warning: the default is declared as clNone, so that value is not written to the form file: unless the constructor sets
     ///   it, a value set to clNone comes back as 0 (black) when read.
     /// </remarks>
     constructor Create(AOwner: TComponent); override;

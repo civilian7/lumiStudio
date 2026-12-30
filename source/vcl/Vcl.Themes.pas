@@ -4,7 +4,7 @@
 unit Vcl.Themes;
 
 { merged (tools\vclport\merge_units.py): SCTheme, SCPlatformTheme }
-{ SC's theme follows the platform's style sheets.
+{ the platform's theme follows the platform's style sheets.
 
   On the platform the application's CSS is where colors are decided (Vcl.Styles):
   light or dark (prefers-color-scheme, light-dark()), Windows' accent color
@@ -1187,7 +1187,7 @@ function StyleServices(AControl: TControl = nil): TCustomStyleServices;
 var
   FollowPlatformTheme: Boolean = True;
 
-{ Apply the platform's styles to the SC theme now (done at start and on every
+{ Apply the platform's styles to the platform theme now (done at start and on every
   style change). }
 procedure ApplyPlatformTheme;
 

@@ -53,7 +53,7 @@ type
     procedure DoConfirm; override;
     procedure InitDropItem(AItem: TListItem; AIndex: Integer); override;
     /// <summary>Always False - the list is the fonts installed on this computer, so it is not a value to write to
-/// <c>.dfm</c>.</summary>
+/// form file.</summary>
     /// <returns>False.</returns>
     function  IsItemsStored: Boolean; override;
     /// <summary>Always False - the index differs per computer. The chosen font is saved as <c>Text</c> (font
@@ -63,7 +63,7 @@ type
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     /// <summary>Refills the list with this computer's fonts.</summary>
     /// <remarks>
-    ///   Warning: old <c>.dfm</c> files contain the font list (<c>Items.Strings</c>) of the computer that saved them -
+    ///   Warning: old form files contain the font list (<c>Items.Strings</c>) of the computer that saved them -
     ///   left as is, that list covers this computer's fonts. The chosen font (<c>Text</c>) is kept.
     /// </remarks>
     procedure Loaded; override;
@@ -134,7 +134,7 @@ type
   protected
     procedure DoConfirm; override;
     procedure InitDropItem(AItem: TListItem; AIndex: Integer); override;
-    /// <summary>Written to <c>.dfm</c> only when the list differs from the default size list.</summary>
+    /// <summary>Written to the form file only when the list differs from the default size list.</summary>
     /// <returns>True if it is to be written.</returns>
     function  IsItemsStored: Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;

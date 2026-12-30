@@ -172,7 +172,7 @@ type
 
     /// <summary>User JSON data. <c>Cloned when set, so the item owns it independently</c>, and freed with the item. Do not
     ///   <c>Free</c> the reference read back: ownership is always with this item.</summary>
-    /// <remarks>Warning: a JSON object cannot be put in the <c>.dfm</c>, so it is not published.</remarks>
+    /// <remarks>Warning: a JSON object cannot be put in the form file, so it is not published.</remarks>
     property UserData: TJsonObject read FUserData write SetUserData;
   published
     /// <summary>Count/status text (e.g. notification count). An empty string shows no badge.</summary>

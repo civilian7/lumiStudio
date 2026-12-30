@@ -47,7 +47,7 @@ type
     procedure DrawComboItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect;
       ASelected, AHover: Boolean; var AHandled: Boolean); override;
     /// <summary>Always False: the list is a fixed list filled by the constructor (it is screen text, so it is not kept
-/// in the <c>.dfm</c>).</summary>
+/// in the form file).</summary>
     /// <returns>False.</returns>
     function  IsItemsStored: Boolean; override;
     /// <summary>Always False: the chosen value is stored as <c>BrushStyle</c>.</summary>

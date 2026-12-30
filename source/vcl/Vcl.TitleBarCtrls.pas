@@ -114,7 +114,7 @@ type
     /// <summary>VCL action to connect (for caCustom buttons). Caption, enabled, visible, hint and icon follow the
 /// action, and clicking runs it.</summary>
     /// <remarks>Warning: why the name is not <c>Action</c> — that name is already used by the button kind
-    /// (<c>TCaptionButtonAction</c>) and is stored in .dfm files, so it cannot be changed.</remarks>
+    /// (<c>TCaptionButtonAction</c>) and is stored in the form file files, so it cannot be changed.</remarks>
     property LinkedAction: TBasicAction read GetLinkedAction write SetLinkedAction;
     /// <summary>
     ///   Accessibility name (UIA Name) that is not drawn on screen. It must be plain text.
@@ -451,7 +451,7 @@ type
     property Align;
     property AlignWithMargins;
     /// <summary>Background color. If it is the color set by the theme (<c>caption.bg</c>), it is not written to the
-/// <c>.dfm</c>.</summary>
+/// form file.</summary>
     property Color stored IsColorStored;
     property Height;
     property Margins;

@@ -1,4 +1,4 @@
-﻿// Virtual keyboard component (ported from the SC infrastructure)
+﻿// Virtual keyboard component (ported from the platform infrastructure)
 // Composes Korean itself with the two-set composition automaton of System.Hangul, without relying on the OS IME.
 // Rendering is D2D (TD2DCanvas), colors are theme tokens, the modal host is TFramelessForm.
 // The keyboard is defined as a unit grid key table (TVKeyDef), and the renderer derives the key unit pixels from

@@ -679,7 +679,7 @@ type
 ///   There are two ways of writing hints in the repository, and both are "a short one + a long one":
 ///   <list type="bullet">
 ///     <item>VCL convention: <c>'short hint|long hint'</c></item>
-///     <item>SC card hint: <c>'&lt;html&gt;title&lt;hr&gt;description'</c> (used by toolbars and palettes)</item>
+///     <item>Platform card hint: <c>'&lt;html&gt;title&lt;hr&gt;description'</c> (used by toolbars and palettes)</item>
 ///   </list>
 ///   Warning: in both, the latter part is the long description, so they are handled together here. That way
 ///   card hints already written show up on the status bar without changing their content.
@@ -698,7 +698,7 @@ function LongHintText(const AHint: string): string;
 /// <remarks>
 ///   Warning: fields are not listed by hand. A list silently goes stale as properties are added, and one that is
 ///   left out shows up as "copied, but just that value differs", which is hard to track down. The published set
-///   is the same as the set the <c>.dfm</c> stores, so everything that is saved is copied.
+///   is the same as the set the form file stores, so everything that is saved is copied.
 ///   Warning: what exists only in <c>public</c> (anonymous method handlers such as <c>OnExecute</c>) is not
 ///   included; a class that needs it moves it in its own <c>Assign</c>.
 /// </remarks>

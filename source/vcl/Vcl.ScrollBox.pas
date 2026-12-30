@@ -188,7 +188,7 @@ type
     /// <remarks>
     ///   Warning: children cover it with their own windows, so use it to decorate around children.
     ///   Warning: while it was public it disagreed with the documentation: it neither appeared in the designer
-    ///   nor streamed to <c>.dfm</c>.
+    ///   nor streamed to the form file.
     /// </remarks>
     property OnPaintContent: TScrollBoxPaintEvent read FOnPaintContent write FOnPaintContent;
     /// <summary>

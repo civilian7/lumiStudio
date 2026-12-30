@@ -81,7 +81,7 @@ type
     procedure SyncViewport;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
-    /// <summary>Whether to write <see cref="Lines"/> to the <c>.dfm</c>. By default when there are lines.</summary>
+    /// <summary>Whether to write <see cref="Lines"/> to the form file. By default when there are lines.</summary>
     /// <returns>True if it should be written.</returns>
     function  IsLinesStored: Boolean; virtual;
     function DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
@@ -175,13 +175,13 @@ type
     property Lines: TStringList read FLines write SetLines stored IsLinesStored;
     /// <summary>Reads and writes the whole content as one string. Writing replaces the existing content.</summary>
     /// <remarks>
-    ///   Warning: only <see cref="Lines"/> is stored in the <c>.dfm</c> — writing both would load the same text
+    ///   Warning: only <see cref="Lines"/> is stored in the form file — writing both would load the same text
     ///   twice.
     /// </remarks>
     property Text: string read GetText write SetText stored False;
     /// <summary>
     ///   Font. The constructor sets a fixed-width font (the language's <c>system.font.mono</c>, 10pt), and if
-    ///   unchanged it is not written to the <c>.dfm</c>.
+    ///   unchanged it is not written to the form file.
     /// </summary>
     /// <remarks>Warning: the color is decided by the theme, so it is excluded from the storage check.</remarks>
     property Font stored IsFontStored;

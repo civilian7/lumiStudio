@@ -1,7 +1,7 @@
 unit Vcl.Shell.ShellCtrls;
 
 { merged (tools\vclport\merge_units.py): Vcl.Shell.ShellCtrls, SCShellCore, SCShellListView, SCShellTreeView, SCShellTreeComboBox }
-{ Delphi's Vcl.Shell.ShellCtrls names SC uses, for MoonCompiler (FPC):
+{ Delphi's Vcl.Shell.ShellCtrls names the platform uses, for MoonCompiler (FPC):
   TShellFolder, one item of the shell namespace as Delphi models it - its
   item ID relative to the parent and absolute, and the IShellFolder it was
   created with (the parent's: display name and attributes are asked of it).
@@ -329,7 +329,7 @@ type
     { Whether the current root has a parent to go up to (a file system folder that is not a drive root). }
     function  HasParentFolder: Boolean;
     /// <summary>If the four columns made by the constructor (name, size, type, modified) are unchanged, they are not
-/// written to <c>.dfm</c>.</summary>
+/// written to the form file.</summary>
     /// <remarks>Warning: column titles come from language keys, so writing them would store screen text that does
     /// not follow a language change.</remarks>
     function  IsColumnsStored: Boolean;

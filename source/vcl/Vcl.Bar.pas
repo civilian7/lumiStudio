@@ -359,7 +359,7 @@ type
     procedure SetCommand(AValue: TCommand);
     /// <summary>SubItems setter for DFM streaming. Copies the collection with Assign.</summary>
     procedure SetSubItems(const AValue: TToolSubItems);
-    /// <summary>Writes <c>SubItems</c> to <c>.dfm</c> only when there are sub-items.</summary>
+    /// <summary>Writes <c>SubItems</c> to the form file only when there are sub-items.</summary>
     function IsSubItemsStored: Boolean;
   protected
     function  ActionIconName: string; override;
@@ -472,7 +472,7 @@ type
     ///   <c>TCustomWinForm.UpdateActions</c> does not reach it. So the toolbar calls <c>Action.Update</c> itself at
     ///   idle time (<see cref="TToolBar.UpdateActions"/>).</para>
     ///   <para>Do not use it together with <see cref="Command"/>: the command takes precedence.</para>
-    ///   <para>Warning: published so it can be put in <c>.dfm</c>: a VCL toolbar that attached actions in the
+    ///   <para>Warning: published so it can be put in the form file: a VCL toolbar that attached actions in the
     ///   designer must be movable as is.</para>
     /// </remarks>
     property Action: TBasicAction read FAction write SetAction;
@@ -591,7 +591,7 @@ type
     /// <remarks>
     ///   Warning: toolbar items are collection items, not components, so they are not caught as form fields.
     ///   When moving code that used VCL <c>TToolButton</c>, put fields of the same name on the form and bind them once
-    ///   with this after reading the <c>.dfm</c>.
+    ///   with this after reading the form file.
     /// </remarks>
     function FindItem(const AName: string): TToolItem;
 
@@ -983,7 +983,7 @@ type
     ///   section are not put into the menu.</para>
     /// </remarks>
   published
-    { Warning: the six below decide the visible look: they must be settable in the designer and storable in .dfm.
+    { Warning: the six below decide the visible look: they must be settable in the designer and storable in the form file.
       It is also where a VCL toolbar's Indent and BorderWidth are carried over. }
     /// <summary>
     ///   Whether to gather items that cannot all be drawn for lack of width under an overflow button (»)
@@ -1217,7 +1217,7 @@ type
     function IsBitmapStored: Boolean;
     procedure BitmapChanged(ASender: TObject);
     procedure SetItems(AValue: TMenuItems);
-    /// <summary>Writes <c>Items</c> to <c>.dfm</c> only when there are sub-items.</summary>
+    /// <summary>Writes <c>Items</c> to the form file only when there are sub-items.</summary>
     function IsItemsStored: Boolean;
   protected
     function  GetDisplayName: string; override;
@@ -1385,7 +1385,7 @@ type
       ASelected: Boolean);
     /// <summary>Linked command. Setting it updates <see cref="CommandName"/> too.</summary>
     /// <remarks>
-    ///   Warning: <c>TCommand</c> is not a component, so a reference cannot be put in <c>.dfm</c>: in the designer
+    ///   Warning: <c>TCommand</c> is not a component, so a reference cannot be put in the form file: in the designer
     ///   write the name in <see cref="CommandName"/> (the same rule as the toolbar).
     /// </remarks>
     property Command: TCommand read GetCommand write SetCommand;
@@ -1475,7 +1475,7 @@ type
     /// <remarks>
     ///   <para>Warning: VCL does not update this item. <c>TCustomWinForm.UpdateActions</c> only walks the
     ///   form, main menu and <c>csActionClient</c> controls, but this item is not a control but a collection
-    ///   item. So when this property is used, SC calls <c>Action.Update</c> itself: menus right before
+    ///   item. So when this property is used, the platform calls <c>Action.Update</c> itself: menus right before
     ///   expanding (<see cref="DoPopup"/>), toolbars at idle time.</para>
     ///   <para>Do not use it together with <see cref="Command"/>: the command takes precedence.</para>
     /// </remarks>
@@ -1563,7 +1563,7 @@ type
     ///   User data the caller uses freely. The component does not interpret it.
     /// </summary>
     /// <remarks>
-    ///   Warning: <c>published</c> so it can be put in <c>.dfm</c>: forms that used VCL <c>TMenuItem.Tag</c> to carry
+    ///   Warning: <c>published</c> so it can be put in the form file: forms that used VCL <c>TMenuItem.Tag</c> to carry
     ///   command numbers must be movable as is.
     /// </remarks>
     property Tag: NativeInt read FTag write FTag default 0;
@@ -1696,7 +1696,7 @@ type
     /// <remarks>
     ///   Warning: menu items are collection items, not components, so they are not caught as form fields. When
     ///   moving code that used VCL <c>TMenuItem</c>, put fields of the same name on the form and bind them once with
-    ///   this after reading the <c>.dfm</c>.
+    ///   this after reading the form file.
     /// </remarks>
     function  FindByName(const AName: string): TMenuItem;
     /// <summary>
@@ -1759,9 +1759,9 @@ type
     procedure SetPopupComponent(AValue: TComponent);
     procedure SetItems(AValue: TMenuItems);
     procedure SetToolbarItems(AValue: TMenuItems);
-    /// <summary>Writes <c>Items</c> to <c>.dfm</c> only when there are items.</summary>
+    /// <summary>Writes <c>Items</c> to the form file only when there are items.</summary>
     function IsItemsStored: Boolean;
-    /// <summary>Writes <c>ToolbarItems</c> to <c>.dfm</c> only when there are items.</summary>
+    /// <summary>Writes <c>ToolbarItems</c> to the form file only when there are items.</summary>
     function IsToolbarItemsStored: Boolean;
   protected
     /// <summary>Raises the callback right before the popup is shown (event → anonymous order).</summary>
@@ -1832,7 +1832,7 @@ type
     procedure Popup(AX, AY: Integer);
     /// <summary>
     ///   Shows it as the control's context menu (<see cref="IControlContextMenu"/>: called by the <c>PopupMenu</c> of
-    ///   SC controls).
+    ///   Platform controls).
     /// </summary>
     /// <returns>False if <see cref="AutoPopup"/> is off: it is not shown.</returns>
     function PopupContext(AControl: TControl; const AScreenPt: TPoint): Boolean;
@@ -1854,7 +1854,7 @@ type
   published
     /// <summary>
     ///   Menu items. Can be edited level by level in the form designer's collection editor and are saved to and
-    ///   restored from <c>.dfm</c>.
+    ///   restored from the form file.
     /// </summary>
     property Items: TMenuItems read FItems write SetItems stored IsItemsStored;
 
@@ -2094,7 +2094,7 @@ type
   published
     /// <summary>
     ///   Top-level items of the menu bar. Can be edited level by level in the form designer's collection editor and
-    ///   are saved to and restored from <c>.dfm</c>.
+    ///   are saved to and restored from the form file.
     /// </summary>
     property Items: TMenuItems read FItems write SetMenuItems stored IsItemsStored;
 
@@ -2152,7 +2152,7 @@ type
   end;
 
   /// <summary>
-  ///   Connects the keyboard to SC menus on a form: opens <see cref="TMenuBar"/> by Alt or F10 and runs the menu item
+  ///   Connects the keyboard to platform menus on a form: opens <see cref="TMenuBar"/> by Alt or F10 and runs the menu item
   ///   <c>Shortcut</c> as actual shortcuts.
   /// </summary>
   /// <remarks>
@@ -2164,7 +2164,7 @@ type
   ///   the <c>PopupMenu</c> of the focus control or its ancestors.</para>
   ///   <para>Warning: opening menus or running items is not done inside the hook but deferred (menu bars by message,
   ///   items by <c>TThread.ForceQueue</c>): both may show a modal loop or dialog.</para>
-  ///   <para>Warning: while an SC popup is open it does nothing: the keys are received by the popup loop.</para>
+  ///   <para>Warning: while a platform popup is open it does nothing: the keys are received by the popup loop.</para>
   /// </remarks>
   TMenuKeys = class abstract
   public

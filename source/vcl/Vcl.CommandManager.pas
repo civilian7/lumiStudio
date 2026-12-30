@@ -208,7 +208,7 @@ type
     /// <remarks>
     ///   Warning: the per-form managers and the global one are completely separate. If <c>Create</c> overwrote it with
     ///   <c>FInstance := Self</c>, it would become the manager of the most recently created form: the toolbar of an
-    ///   earlier form would look up the later form's command dictionary, and when the last SC form closed the
+    ///   earlier form would look up the later form's command dictionary, and when the last platform form closed the
     ///   remaining toolbars would silently lose captions, icons and enabled state.
     /// </remarks>
     class function Instance: TCommandManager; static;
@@ -384,7 +384,7 @@ function NewCommand(const AName: string): TCommandBuilder; overload;
 function NewCommand(AManager: TCommandManager; const AName: string): TCommandBuilder; overload;
 
 /// <summary>
-///   Links one link command to an SC command. Requests from remote or script go through the same command as a UI
+///   Links one link command to a platform command. Requests from remote or script go through the same command as a UI
 ///   button.
 /// </summary>
 /// <remarks>
@@ -399,7 +399,7 @@ function NewCommand(AManager: TCommandManager; const AName: string): TCommandBui
 /// </remarks>
 /// <param name="ADispatcher">Target dispatcher (usually a form's <c>Dispatcher</c>).</param>
 /// <param name="ALinkCommand">Command name coming from the link.</param>
-/// <param name="ACommandName">SC command name to run. If empty, the same name as <c>ALinkCommand</c> is used.</param>
+/// <param name="ACommandName">platform command name to run. If empty, the same name as <c>ALinkCommand</c> is used.</param>
 /// <param name="AScope">Scope to look for the command in. Global if nil.</param>
 procedure MapLinkToCommand(ADispatcher: TLinkDispatcher;
   const ALinkCommand: string; const ACommandName: string = '';

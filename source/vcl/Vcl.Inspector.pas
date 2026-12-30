@@ -562,7 +562,7 @@ type
     /// <summary>Title of the header name column. If empty (default), the language's default text.</summary>
     /// <remarks>
     ///   Warning: the default text is decided when read — if the constructor filled it, the designer would put that
-    ///   screen text into the <c>.dfm</c>.
+    ///   screen text into the form file.
     /// </remarks>
     property HeaderPropText: string read GetHeaderPropText write FHeaderPropText stored IsHeaderPropTextStored;
     /// <summary>Title of the header value column. If empty (default), the language's default text.</summary>

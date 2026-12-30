@@ -221,10 +221,10 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
-    /// <summary>Marks in the <c>.dfm</c> (<c>NoPanels</c>) the state where all panels were removed.</summary>
+    /// <summary>Marks in the form file (<c>NoPanels</c>) the state where all panels were removed.</summary>
     /// <remarks>
     ///   Warning: the constructor creates the default panels, and if unchanged they are not written to the
-    ///   <c>.dfm</c>. An empty collection removes nothing when read, so unless the cleared state is noted
+    ///   form file. An empty collection removes nothing when read, so unless the cleared state is noted
     ///   separately, the default panels come back on reopening.
     /// </remarks>
     procedure DefineProperties(AFiler: TFiler); override;

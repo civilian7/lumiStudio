@@ -173,7 +173,7 @@ type
     /// </summary>
     /// <param name="AIndex">Item index.</param>
     /// <remarks>
-    ///   Warning: replaces VCL <c>TRadioGroup.Buttons[i].Enabled</c> — SC groups draw directly without child controls,
+    ///   Warning: replaces VCL <c>TRadioGroup.Buttons[i].Enabled</c> — platform groups draw directly without child controls,
     ///   so there is no <c>Buttons</c> array.
     ///   Warning: changing <c>Items</c> returns all to enabled (so no state with shifted indexes remains).
     ///   After refilling the list, turn off the needed ones again.

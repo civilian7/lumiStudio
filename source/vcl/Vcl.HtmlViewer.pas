@@ -253,7 +253,7 @@ type
     property Visible;
     property TabOrder;
     property TabStop default True;
-    /// <summary>Body font. The constructor sets the screen font at 11pt, and if unchanged it is not written to the <c>.dfm</c>.</summary>
+    /// <summary>Body font. The constructor sets the screen font at 11pt, and if unchanged it is not written to the form file.</summary>
     property Font stored IsFontStored;
     property PopupMenu;
     property OnClick;

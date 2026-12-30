@@ -147,7 +147,7 @@ type
 /// bottom).</summary>
     procedure ShowHistory;
     procedure UpdateSuggest;
-    { If there is a key, the guide text is read from the key again, so it is not written to the .dfm — the screen text
+    { If there is a key, the guide text is read from the key again, so it is not written to the form file — the screen text
   would be stored and not follow the language. }
     function  IsPlaceholderKeyStored: Boolean;
     function  IsPlaceholderStored: Boolean;

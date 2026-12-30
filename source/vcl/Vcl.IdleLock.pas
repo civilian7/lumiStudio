@@ -243,7 +243,7 @@ type
     property Locked: Boolean read FLocked;
 
     /// <summary>Argon2id hash of the password. The app saves it in settings and puts it back.</summary>
-    /// <remarks>Warning: not <c>published</c> — a value that must not remain in the <c>.dfm</c>.</remarks>
+    /// <remarks>Warning: not <c>published</c> — a value that must not remain in the form file.</remarks>
     property PasswordHash: string read FPasswordHash write FPasswordHash;
 
     /// <summary>Argon2id hash of the PIN. The app saves it in settings and puts it back.</summary>

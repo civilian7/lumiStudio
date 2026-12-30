@@ -95,7 +95,7 @@ type
     FLeavingCalendar: Boolean;
     FCalPopup:    TPopupControl;   // Calendar drop-down popup (valid only while the ShowAt block runs)
     FDateTime:    TDateTime;
-    { Whether someone assigned the value — otherwise it is the "now" the constructor put in, and is not written to the .dfm. }
+    { Whether someone assigned the value — otherwise it is the "now" the constructor put in, and is not written to the form file. }
     FDateTimeAssigned: Boolean;
     FIsEmpty:     Boolean;   // There is no value — Checked is the opposite of this and is not kept separately
     { Emptied by turning Checked off, so with a check box the last date shows dimmed. Otherwise the field shows dashes. }
@@ -231,10 +231,10 @@ type
     procedure DropTyped;
     /// <summary>Right before one digit is accepted. A data-bound field starts editing the record.</summary>
     procedure TypingDigit; virtual;
-    /// <summary>Whether to write <see cref="DateTime"/> to the <c>.dfm</c> — only when someone assigned the value.</summary>
+    /// <summary>Whether to write <see cref="DateTime"/> to the form file — only when someone assigned the value.</summary>
     /// <returns>True if it should be written.</returns>
     function  IsDateTimeStored: Boolean; virtual;
-    /// <summary>Whether to write <see cref="Checked"/> to the <c>.dfm</c>.</summary>
+    /// <summary>Whether to write <see cref="Checked"/> to the form file.</summary>
     /// <returns>True if it should be written.</returns>
     function  IsCheckedStored: Boolean; virtual;
     /// <summary>Empties the value and sets the date to start from when picking again (no OnChange).</summary>
@@ -358,7 +358,7 @@ type
     /// <summary>Background color. If not set, it is the theme's and is not written to the form file. <c>clDefault</c> resets it.</summary>
     /// <remarks>The order relative to <c>Style</c> and CSS is in <see cref="TCustomControl.ChosenBackground"/>.</remarks>
     property Color;
-    /// <summary>Current date/time value. The default is the now of creation — if not assigned, not written to the <c>.dfm</c>.</summary>
+    /// <summary>Current date/time value. The default is the now of creation — if not assigned, not written to the form file.</summary>
     /// <remarks>
     ///   Warning: writing the constructor's "now" would bake in the time the form was designed, and every run would
     ///   show that day. If not written, it is again the "now" of the moment of reading.
@@ -385,10 +385,10 @@ type
     /// </remarks>
     property Required: Boolean read FRequired write SetRequired default False;
     /// <summary>Date part. The time keeps its existing value.</summary>
-    /// <remarks>Not written to the <c>.dfm</c> — <see cref="DateTime"/> holds the same value.</remarks>
+    /// <remarks>Not written to the form file — <see cref="DateTime"/> holds the same value.</remarks>
     property Date: TDate read GetDate write SetDate stored False;
     /// <summary>Time part. The date keeps its existing value.</summary>
-    /// <remarks>Not written to the <c>.dfm</c> — <see cref="DateTime"/> holds the same value.</remarks>
+    /// <remarks>Not written to the form file — <see cref="DateTime"/> holds the same value.</remarks>
     property Time: TTime read GetTime write SetTime stored False;
     /// <summary>Puts a check box before the date — off means "no value". Default False.</summary>
     /// <remarks>

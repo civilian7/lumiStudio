@@ -419,7 +419,7 @@ type
     ///   <para>Warning: if <c>PopupMenu</c> is set, it wins — code that used an already made menu works as
     ///   before.</para>
     ///   <para>Warning: in code, attach with <c>Menu.AddItem('설정…', proc)</c>.
-    ///   Anonymous methods are not stored in the <c>.dfm</c>, so make such items in code.</para>
+    ///   Anonymous methods are not stored in the form file, so make such items in code.</para>
     /// </remarks>
     property Menu: TPopupMenu read OwnMenu;
     /// <summary>Menu to show on right click. If set, this is shown instead of <see cref="MenuItems"/>.</summary>

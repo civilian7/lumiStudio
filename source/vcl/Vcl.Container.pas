@@ -44,7 +44,7 @@ type
   TBorderEdges = Vcl.WinControls.TBorderEdges;
 
   /// <summary>
-  ///   Common base class of all SC container controls.
+  ///   Common base class of all platform container controls.
   ///   Standardizes rounded corners, optional border and DPI scaling.
   /// </summary>
   TCustomContainer = class(TBorderedControl, IAccessibleControl)
@@ -117,7 +117,7 @@ type
     /// <summary>
     ///   Four-sided padding applied when placing child controls.
     ///   Warning: it exposes what the VCL already has: <c>TWinControl.AdjustClientRect</c> subtracts Padding, and all
-    ///   the overrides of SC containers call <c>inherited</c>.
+    ///   the overrides of platform containers call <c>inherited</c>.
     ///   It accumulates with the border inset (<see cref="TBorderedControl.Border"/>), and the VCL scales it
     ///   automatically on DPI change.
     /// </summary>

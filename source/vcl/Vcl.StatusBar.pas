@@ -249,7 +249,7 @@ type
     /// </summary>
     /// <remarks>
     ///   Warning: a message panel dropped in the designer has no text: putting idle text in <c>Text</c> would put
-    ///   screen text into the <c>.dfm</c>. So it is shown in its place only when drawing.
+    ///   screen text into the form file. So it is shown in its place only when drawing.
     /// </remarks>
     /// <returns>Text to draw.</returns>
     function  DisplayText: string;
@@ -492,7 +492,7 @@ type
     function  GetIdleText: string;
     function  IsFontStored: Boolean;
     function  IsIdleTextStored: Boolean;
-    /// <summary>Hooks or unhooks the two long hint paths (VCL and SC bars).</summary>
+    /// <summary>Hooks or unhooks the two long hint paths (VCL and platform bars).</summary>
     procedure HookHints(AHook: Boolean);
     /// <summary>Applies the long hint string to the message panel. If empty, returns to IdleText.</summary>
     procedure ApplyLongHint(const AText: string);
@@ -644,7 +644,7 @@ type
     /// </summary>
     /// <remarks>
     ///   Warning: both paths are caught: <c>Application.OnHint</c> (VCL controls, <c>TAction</c>) and
-    ///   <c>BarLongHintNotify</c> (SC menu bar, toolbar, popups). Both chain the previous handler and restore
+    ///   <c>BarLongHintNotify</c> (platform menu bar, toolbar, popups). Both chain the previous handler and restore
     ///   it in the destructor.
     ///   Warning: turn it off if the app already handles hints its own way: left on, two places write to the
     ///   same panel and overwrite each other.
@@ -663,7 +663,7 @@ type
     /// </summary>
     /// <remarks>
     ///   Warning: the default text is taken from the language when read: filling it in the constructor would make the
-    ///   designer put that screen text into the <c>.dfm</c>, and the old text left in the form would win even after
+    ///   designer put that screen text into the form file, and the old text left in the form would win even after
     ///   changing the language.
     /// </remarks>
     property IdleText: string read GetIdleText write SetIdleText stored IsIdleTextStored;

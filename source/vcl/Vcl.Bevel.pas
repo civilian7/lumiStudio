@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Sunken/raised separator line control. SC D2D version matching VCL TBevel.
+///   Sunken/raised separator line control. Platform D2D version matching VCL TBevel.
 /// </summary>
 unit Vcl.Bevel;
 

@@ -1,6 +1,6 @@
 ﻿{******************************************************************************}
 {                                                                              }
-{       SC core library                                                        }
+{       Platform core library                                                        }
 {                                                                              }
 {       Automatic JSON mapping (RTTI ↔ System.Json): record/class ↔ TJsonObject            }
 {                                                                              }

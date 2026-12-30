@@ -33,7 +33,7 @@ type
   EControlError = class(Exception);
 
   /// <summary>
-  ///   Common base of item collections owned by SC controls.
+  ///   Common base of item collections owned by platform controls.
   /// </summary>
   /// <remarks>
   ///   Warning: when items come and go, the owner control is told of the structure change. UIA clients cache the
@@ -41,7 +41,7 @@ type
   ///   agents try to operate elements that are gone.
   ///   <para>Warning: it is obtained just by inheriting this instead of <c>TOwnedCollection</c>: there are over 40
   ///   kinds of collections, and adding a notice at every changing place would surely miss some.</para>
-  ///   <para>If the owner is not an SC control (non-visual components such as menus and image lists) it does
+  ///   <para>If the owner is not a platform control (non-visual components such as menus and image lists) it does
   ///   nothing.</para>
   /// </remarks>
   TControlOwnedCollection = class(TOwnedCollection)
@@ -77,7 +77,7 @@ type
     AState: TUIANotifyState);
 
 var
-  /// <summary>UIA notification instrumentation hook. If set, the notifications of all SC controls pass through here
+  /// <summary>UIA notification instrumentation hook. If set, the notifications of all platform controls pass through here
 /// first.</summary>
   /// <remarks>
   ///   Warning: for development and verification only. Do not leave it on in product code: every notification adds a
@@ -91,7 +91,7 @@ var
 
 type
   /// <summary>
-  ///   Multi-language support interface. All SC components implement it.
+  ///   Multi-language support interface. All platform components implement it.
   /// </summary>
   ILanguage = interface
     ['{A3F7B2C1-8D4E-4F6A-9E2B-1C5D7F8A0E3B}']
@@ -102,7 +102,7 @@ type
   end;
 
   /// <summary>
-  ///   Theme support interface. All SC components implement it.
+  ///   Theme support interface. All platform components implement it.
   /// </summary>
   IThemeable = interface
     ['{B4F8C3D2-9E5F-4A7B-AE3C-2D6E8F9B1F4C}']
@@ -328,7 +328,7 @@ type
   end;
 
   /// <summary>
-  ///   A menu that can be attached to the <c>PopupMenu</c> of an SC control. <c>TPopupMenu</c> implements it.
+  ///   A menu that can be attached to the <c>PopupMenu</c> of a platform control. <c>TPopupMenu</c> implements it.
   /// </summary>
   /// <remarks>
   ///   Only this small contract is kept so that <c>Vcl.Controls</c> does not pull in the menu unit.
@@ -345,7 +345,7 @@ type
   TEnterAction = (eaForm, eaNext, eaButton);
 
   /// <summary>
-  ///   Base class of all SC custom controls
+  ///   Base class of all platform custom controls
   /// </summary>
   TCustomControl = class(TCustomWinControl, ILanguage, IThemeable, IThemeObserver,
     IUIAAutomationId, IDensityScope)
@@ -410,7 +410,7 @@ type
     FUseTheme: Boolean;
     FDensityApplied: Boolean;
     FDensityExplicit: Boolean;
-    { Value right after the constructor ends (AfterConstruction): this value is not written to the .dfm. }
+    { Value right after the constructor ends (AfterConstruction): this value is not written to the form file. }
     FDefaultFontSize: Integer;
     FDefaultParentShowHint: Boolean;
     FDefaultShowHint: Boolean;
@@ -484,7 +484,7 @@ type
     ///   Warning: it does not wait for someone else to deliver it. Routing through a form or <c>Application</c> hook
     ///     is possible, but then it is fixed only while that form is used, and dies again the moment it is put on a
     ///     standard <c>TWinForm</c>. The wheel is input this control should take, so it takes it here.
-    ///   Warning: why it is in the ancestor: scrolling SC controls are not only <c>TScrollControl</c> descendants:
+    ///   Warning: why it is in the ancestor: scrolling platform controls are not only <c>TScrollControl</c> descendants:
     ///     grid, text viewer, log viewer, chart and map handle their own scroll (zoom). Put once in the ancestor,
     ///     every control that implements <c>DoMouseWheel</c> comes alive.
     ///   Warning: controls that do not use it are unaffected: <c>DoMouseWheel</c> is <c>False</c> by default, so it
@@ -505,7 +505,7 @@ type
 /// it.</summary>
     procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
     /// <summary>
-    ///   Writes the font to the <c>.dfm</c> only when it differs from the SC screen font the constructor set. The size
+    ///   Writes the font to the form file only when it differs from the platform screen font the constructor set. The size
     ///   is compared with the size at the end of the constructor chain (<see cref="AfterConstruction"/>).
     /// </summary>
     /// <remarks>
@@ -529,7 +529,7 @@ type
     /// </summary>
     /// <remarks>
     ///   Warning: a font changed by the global default when placed in the designer is not reproduced when read again
-    ///   from the <c>.dfm</c>, because the global default is not applied to streamed controls
+    ///   from the form file, because the global default is not applied to streamed controls
     ///   (<see cref="UpdateDensity"/>).
     ///   So an <c>ApplyDensity</c> that changes the font leaves the font at the constructor value while designing when
     ///   this value is False.
@@ -656,7 +656,7 @@ type
     function  Sc(AValue: Single): Single; overload;
     /// <summary>Repaints when focus is gained.</summary>
     /// <remarks>
-    ///   Warning: almost every SC control shows the focus state by drawing (border, accent ring).
+    ///   Warning: almost every platform control shows the focus state by drawing (border, accent ring).
     ///   The VCL does not repaint when focus moves, so each control had to do it, and if omitted the old look remains
     ///   until something next repaints: it looks as if it changes late, when the mouse moves or a value changes. The
     ///   policy is kept in this one place.
@@ -1193,7 +1193,7 @@ type
     /// <remarks>
     ///   Warning: descendant constructors change these values (an edit does <c>TabStop := True</c>), so they cannot be
     ///   known in the ancestor constructor.
-    ///   Values equal to these are not written to the <c>.dfm</c>: the same constructor sets the same value on
+    ///   Values equal to these are not written to the form file: the same constructor sets the same value on
     ///   reading, so the meaning is the same.
     /// </remarks>
     procedure AfterConstruction; override;
@@ -1316,7 +1316,7 @@ type
     /// </summary>
     /// <remarks>
     ///   Repainting on every change, such as adding many items to a collection, flickers.
-    ///   Being in <c>TCustomControl</c>, every SC control gets it without its own implementation.
+    ///   Being in <c>TCustomControl</c>, every platform control gets it without its own implementation.
     ///   Nested calls are possible, and it actually repaints only when the count reaches 0.
     ///   <code>
     ///   LList.BeginUpdate;
@@ -1345,7 +1345,7 @@ type
     ///   render, giving full owner-draw.
     /// </summary>
     /// <remarks>
-    ///   All SC controls call <c>BeginD2DPaint</c> on the first line of Paint, so hooking that point gives owner-draw
+    ///   All platform controls call <c>BeginD2DPaint</c> on the first line of Paint, so hooking that point gives owner-draw
     ///   to every control without modifying the controls.
     /// </remarks>
     property OnBeforePaint: TPaintEvent read FOnBeforePaint write FOnBeforePaint;
@@ -1450,7 +1450,7 @@ type
     ///   Warning: only <c>SetParent</c> passes <c>True</c>. Whether the global <c>ControlDensity</c> default may be
     ///   applied to the size: allowed only for runtime-created controls (with no <c>.dfm</c> height). The
     ///   <c>Loaded</c>, <c>SetDensity</c> and <see cref="PropagateDensity"/> paths call without this argument
-    ///   (default <c>False</c>), so that the <c>.dfm</c> height of controls placed in the designer is not overwritten
+    ///   (default <c>False</c>), so that the form file height of controls placed in the designer is not overwritten
     ///   by the global value.
     /// </param>
     /// <remarks>Warning: it is <c>public</c>, not <c>protected</c>: <c>TCustomForm</c> in another unit calls it when
@@ -1556,7 +1556,7 @@ type
     ///   <c>ParentBgColor</c>.</para>
     ///   <para>Warning: it is published, not public — for property animation that looks it up through RTTI
     ///   (<c>TAnimate.Byte_(Ctrl, 'Opacity', ...)</c>) and for designer exposure.
-    ///   The default is 255, so it is not written to the .dfm unless changed.</para>
+    ///   The default is 255, so it is not written to the form file unless changed.</para>
     /// </remarks>
     property Opacity: Byte read FOpacity write SetOpacity default 255;
 
@@ -1601,7 +1601,7 @@ type
     /// </remarks>
     property UseTheme: Boolean read FUseTheme write SetUseTheme default True;
 
-    // IDE form designer exposure — common VCL properties/events (inherited by descendant SC controls).
+    // IDE form designer exposure — common VCL properties/events (inherited by descendant platform controls).
 
     property Align;
     { As in Delphi, every control can write these to the form file (margins default to 3, used only when AlignWithMargins is on) }
@@ -1612,8 +1612,8 @@ type
     property Constraints;
     property Enabled;
     /// <summary>
-    ///   Font. The default is the SC screen font (the language's <c>system.font</c>) and the size the control's
-    ///   constructor set — left as is, it is not written to the <c>.dfm</c>.
+    ///   Font. The default is the platform screen font (the language's <c>system.font</c>) and the size the control's
+    ///   constructor set — left as is, it is not written to the form file.
     /// </summary>
     /// <remarks>
     ///   Warning: since it is not written, running in another language follows that language's screen font.
@@ -1621,7 +1621,7 @@ type
     /// </remarks>
     property Font stored IsSCFontStored;
     property Hint;
-    /// <summary>Whether to follow the parent font. Default False — SC controls are born with the SC screen font (so False is not saved).</summary>
+    /// <summary>Whether to follow the parent font. Default False — platform controls are born with the platform screen font (so False is not saved).</summary>
     property ParentFont default False;
     /// <summary>Whether to follow the parent's <c>ShowHint</c>. Not written to the form file if it is the value the constructor set.</summary>
     property ParentShowHint stored IsSCParentShowHintStored nodefault;
@@ -1664,7 +1664,7 @@ type
   end;
 
   /// <summary>
-  ///   SC graphic control base (no HWND, lightweight). Labels, images, separators and so on.
+  ///   Platform graphic control base (no HWND, lightweight). Labels, images, separators and so on.
   ///   Renders with D2D into the HDC of the parent Canvas.
   /// </summary>
   TGraphicControl = class(TCustomWinControl, ILanguage, IThemeable, IThemeObserver,
@@ -1701,7 +1701,7 @@ type
     /// <summary>Right click, Shift+F10, application key: shows <c>PopupMenu</c> if <c>OnContextPopup</c> did not handle
 /// it.</summary>
     procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
-    /// <summary>Written to the <c>.dfm</c> only when the font differs from the SC screen font the constructor set.</summary>
+    /// <summary>Written to the form file only when the font differs from the platform screen font the constructor set.</summary>
     function IsSCFontStored: Boolean;
     /// <summary>Effective PPI passed when turning a token (96 DPI px) into actual pixels: DPI × app zoom.</summary>
     /// <remarks>
@@ -1881,8 +1881,8 @@ type
     ///   <c>Name</c> is used automatically (same rule as windowed controls —
     ///   <see cref="TCustomControl.AutomationId"/>).
     ///   However, a graphic control has no HWND, so the OS cannot discover it by itself — it appears in the UIA
-    ///   tree as a fragment only when the parent is an SC control (which has a provider). A label placed directly
-    ///   on a form is not exposed, so if it is an automation target put it inside a container such as an SC panel
+    ///   tree as a fragment only when the parent is a platform control (which has a provider). A label placed directly
+    ///   on a form is not exposed, so if it is an automation target put it inside a container such as a platform panel
     ///   or card.
     /// </summary>
     property AutomationId: string read FAutomationId write FAutomationId;
@@ -1910,8 +1910,8 @@ type
     property Constraints;
     property Enabled;
     /// <summary>
-    ///   Font. The default is the SC screen font (the language's <c>system.font</c>, 9pt) — left as is, it is not
-    ///   written to the <c>.dfm</c>.
+    ///   Font. The default is the platform screen font (the language's <c>system.font</c>, 9pt) — left as is, it is not
+    ///   written to the form file.
     /// </summary>
     /// <remarks>
     ///   Warning: since it is not written, running in another language follows that language's screen font.
@@ -1919,7 +1919,7 @@ type
     /// </remarks>
     property Font stored IsSCFontStored;
     property Hint;
-    /// <summary>Whether to follow the parent font. Default False — SC controls are born with the SC screen font (so False is not saved).</summary>
+    /// <summary>Whether to follow the parent font. Default False — platform controls are born with the platform screen font (so False is not saved).</summary>
     property ParentFont default False;
     property ParentShowHint;
     /// <summary>
@@ -1946,9 +1946,9 @@ type
   end;
 
   /// <summary>
-  ///   SC windowed control base with a border. TBorder (tied to theme and stylesheet) + DrawBorder + child inset.
+  ///   Platform windowed control base with a border. TBorder (tied to theme and stylesheet) + DrawBorder + child inset.
   ///   Controls that need a border (containers, cards, buttons) inherit it. Each control calls DrawBorder inside
-  ///   the BeginDraw context in its Paint (not rendered automatically — SC controls fully override Paint).
+  ///   the BeginDraw context in its Paint (not rendered automatically — platform controls fully override Paint).
   /// </summary>
   TBorderedControl = class(TCustomControl)
   strict private
@@ -2068,7 +2068,7 @@ type
   end;
 
   /// <summary>
-  ///   SC graphic control base with a border (no HWND). TBorder + DrawBorder.
+  ///   Platform graphic control base with a border (no HWND). TBorder + DrawBorder.
   ///   It holds no children, so there is no ClientRect inset. Parent show-through via Transparent (TGraphicControl).
   /// </summary>
   TBorderedGraphicControl = class(TGraphicControl)
@@ -2208,7 +2208,7 @@ procedure ApplyLanguageTo(AParent: TWinControl);
 ///   <c>EInvalidOperation('Cannot focus a disabled or invisible window')</c> when hidden, disabled, without a
 ///   parent form and so on. Focus is a convenience, so failure is no reason for an exception — if it cannot be
 ///   given, don't.
-///   <para>SC controls' <c>SetFocus</c> is already silent, so they do not need this function. Use it for standard
+///   <para>Platform controls' <c>SetFocus</c> is already silent, so they do not need this function. Use it for standard
 ///   VCL controls or <c>TWinControl</c> references of unknown type.</para>
 ///   <code>
 ///   if not FocusIfPossible(FEdit) then
@@ -2268,7 +2268,7 @@ function RealCodeAddress(ACode: Pointer): Pointer;
 /// <summary>Scales a 96 DPI logical value up to the given scale (PPI).</summary>
 /// <remarks>
 ///   Warning: this is for places without an ancestor to help. Code that inherits <see cref="TCustomControl.Sc"/> or
-///   <c>TCustomForm.Sc</c> uses those — they know the scale themselves. Windows that do not derive from an SC base,
+///   <c>TCustomForm.Sc</c> uses those — they know the scale themselves. Windows that do not derive from a platform base,
 ///   such as <c>TWinForm</c> descendants, or utility functions that receive PPI as an argument use this.
 ///   <para>Warning: it exists to stop the same expression from being copied around — do not recreate it per unit
 ///   under names like <c>Px</c>.</para>
@@ -2295,7 +2295,7 @@ var
   AnimateStateChangesDefault: Boolean = True;
 
   /// <summary>
-  ///   Whether SC controls draw to a window render target (HWND). Default <c>True</c> (False in
+  ///   Whether platform controls draw to a window render target (HWND). Default <c>True</c> (False in
   ///   <c>USE_COMPOSITED</c> builds).
   /// </summary>
   /// <remarks>
@@ -2446,7 +2446,7 @@ const
 /// <param name="AMousePos">Control client coordinates. (-1,-1) if it came from the keyboard (Shift+F10, app key) — then it is shown at the center of the control.</param>
 function PopupContextMenu(AControl: TControl; AMenu: TComponent; const AMousePos: TPoint): Boolean;
 
-/// <summary>Whether the font differs from the screen font the SC control constructor sets (the language's <c>system.font</c>, <paramref name="ABaseSize"/>pt) — the test for saving to the <c>.dfm</c>.</summary>
+/// <summary>Whether the font differs from the screen font the platform control constructor sets (the language's <c>system.font</c>, <paramref name="ABaseSize"/>pt) — the test for saving to the form file.</summary>
 /// <param name="ABaseSize">Size (pt) the constructor sets. Default 9 — <c>TCustomControl</c> passes the size at the end of the constructor chain.</param>
 function FontNeedsStoring(AFont: TFont; AParentFont: Boolean; ABaseSize: Integer = 9): Boolean;
 
@@ -2482,8 +2482,8 @@ type
   /// <remarks>
   ///   Where this unit (Vcl.Controls) is in uses, <c>Edit1.SetFocus</c> goes here — no need to check <c>CanFocus</c>
   ///   every time.
-  ///   SC controls' own <c>SetFocus</c> is already silent (<c>TrySetFocus</c>).
-  ///   Warning: for classes whose static type redeclares <c>SetFocus</c> (<c>TCustomWinForm</c>, SC controls), that
+  ///   Platform controls' own <c>SetFocus</c> is already silent (<c>TrySetFocus</c>).
+  ///   Warning: for classes whose static type redeclares <c>SetFocus</c> (<c>TCustomWinForm</c>, platform controls), that
   ///     declaration wins — the form's own <c>SetFocus</c> stays as it is.
   ///   Warning: Delphi uses only one helper per type — a separate <c>TWinControl</c> helper would hide this one.
   /// </remarks>

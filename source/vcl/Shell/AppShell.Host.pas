@@ -1,9 +1,9 @@
 ﻿/// <summary>
 ///   Standard app shell form: connects menu bar, toolbar bands, workbench (sidebar), status bar and command list as the
-///   real components of the <c>.dfm</c>, and implements and registers the shell services (<c>AppShell.Api*</c>).
+///   real components of the form file, and implements and registers the shell services (<c>AppShell.Api*</c>).
 /// </summary>
 /// <remarks>
-///   <para>The app's main form inherits <c>TShellForm</c>, places the parts in the <c>.dfm</c> and points to them with
+///   <para>The app's main form inherits <c>TShellForm</c>, places the parts in the form file and points to them with
 ///   the published links (<see cref="TShellForm.MenuBar"/>, <see cref="TShellForm.ToolBars"/>,
 ///   <see cref="TShellForm.Workbench"/>, <see cref="TShellForm.StatusBar"/>, <see cref="TShellForm.Commands"/>). Empty
 ///   links are built by code as in <c>TMainForm</c>.</para>
@@ -93,7 +93,7 @@ type
     sptStatusBar
   );
 
-  /// <summary>Shell options. Set in the <c>.dfm</c>.</summary>
+  /// <summary>Shell options. Set in the form file.</summary>
   TShellOptions = class(TPersistent)
   private
     FActivityRail: Boolean;
@@ -233,7 +233,7 @@ type
   ///   and before withdrawal.
   /// </summary>
   /// <remarks>
-  ///   <para>Only components owned by the form (placed in the <c>.dfm</c>) are called. Components made by code after
+  ///   <para>Only components owned by the form (placed in the form file) are called. Components made by code after
   ///   building connect themselves.</para>
   ///   <para>Warning: <c>ShellClosing</c> is <b>before</b> the workspace closes screens, while shell services are still
   ///   alive: remove here what was put into the service table.</para>

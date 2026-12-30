@@ -96,10 +96,10 @@ type
     function  PendingText: string;
     /// <summary>Discards the text that is not yet a tag.</summary>
     procedure DropPending;
-    /// <summary>Sets the tab stop once after <c>.dfm</c> loading finishes.</summary>
+    /// <summary>Sets the tab stop once after the form file loading finishes.</summary>
     /// <remarks>
     ///   Warning: setting it in the setter makes the value depend on the streaming order. <c>TabStop</c> is declared
-    ///   in the ancestor (<c>TCustomControl</c>) and <c>ReadOnly</c> here, so a <c>.dfm</c> usually writes
+    ///   in the ancestor (<c>TCustomControl</c>) and <c>ReadOnly</c> here, so a form file usually writes
     ///   <c>TabStop</c> first — the <c>SetReadOnly</c> that runs afterwards silently overwrites the value set in the
     ///   designer. Deferring the calculation during loading and doing it once here gives the same result whatever
     ///   order the properties arrive in.
@@ -210,7 +210,7 @@ type
     property ReadOnly: Boolean read FReadOnly write SetReadOnly default False;
 
     /// <summary>
-    ///   Current tag list. Initial tags can be specified in the <c>.dfm</c>.
+    ///   Current tag list. Initial tags can be specified in the form file.
     /// </summary>
     property Tags: TStringList read FTags write SetTags;
 

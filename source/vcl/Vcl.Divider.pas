@@ -51,7 +51,7 @@ type
   /// <remarks>
   ///   <para>Warning: <c>Alpha</c> and <c>Width</c> are <c>Single</c>, so <c>default</c> cannot be used — Delphi's
   ///   <c>default</c> directive attaches only to ordinal types. With nothing on a float property the RTL regards 0 as
-  ///   the default, so the defaults <c>0.6</c> and <c>1.0</c>, which are not 0, would be written to the <c>.dfm</c>
+  ///   the default, so the defaults <c>0.6</c> and <c>1.0</c>, which are not 0, would be written to the form file
   ///   every time even in untouched forms. Hence <c>stored</c> test functions.</para>
   /// </remarks>
   TDividerLine = class(TProperty)
@@ -85,8 +85,8 @@ type
   ///   Line color, width, shape and opacity are controlled by the <see cref="TDivider.Line"/> group.
   ///
   ///   A graphic control without an HWND, so the OS cannot discover it by itself — exposed to UIA as a fragment of the
-  ///   parent SC control (<c>TUIAProvider.AppendGraphicChildren</c>).
-  ///   So it appears in the accessibility tree only when the parent is an SC control.
+  ///   parent platform control (<c>TUIAProvider.AppendGraphicChildren</c>).
+  ///   So it appears in the accessibility tree only when the parent is a platform control.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDivider = class(TGraphicControl, IAccessibleControl)

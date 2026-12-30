@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Row/column grid layout container. A simple SC D2D counterpart of the VCL TGridPanel.
+///   Row/column grid layout container. A simple platform D2D counterpart of the VCL TGridPanel.
 /// </summary>
 unit Vcl.GridPanel;
 
@@ -147,11 +147,11 @@ type
   );
 
   /// <summary>
-  ///   Cell placement of one child: the item edited in the form designer and stored in the <c>.dfm</c>.
+  ///   Cell placement of one child: the item edited in the form designer and stored in the form file.
   /// </summary>
   /// <remarks>
   ///   Warning: it holds the control by <u>name</u>. A collection item cannot stream a pointer to another
-  ///   component — what a <c>.dfm</c> can carry is only values and names. So what is stored is
+  ///   component — what a form file can carry is only values and names. So what is stored is
   ///   <see cref="ControlName"/>, and in <c>Loaded</c> that name is resolved back to the control of the same form.
   ///   A child created by code at run time (without a name) can be assigned directly to <see cref="Control"/> — it is
   ///   not stored, so it needs no name.
@@ -528,7 +528,7 @@ type
     /// <remarks>
     ///   Warning: <c>Realign</c> called from <c>Loaded</c> does nothing. That is because VCL's
     ///   <c>TWinControl.AlignControl</c> just returns if <c>not HandleAllocated</c>. This panel has its size fixed in
-    ///   the <c>.dfm</c> and it does not change afterwards, so the layout would never run even once — the
+    ///   the form file and it does not change afterwards, so the layout would never run even once — the
     ///   children would stay at their design-time coordinates.
     /// </remarks>
     procedure CreateWnd; override;
@@ -709,7 +709,7 @@ type
     /// <summary>Row definition collection. Row heights are decided by a mix of gssPercent/gssAbsolute/gssAuto.</summary>
     property RowCollection: TGridBands read FRowCollection write SetRowCollection;
     /// <summary>
-    ///   Which cell each child goes in: edited in the form designer and stored in the <c>.dfm</c>.
+    ///   Which cell each child goes in: edited in the form designer and stored in the form file.
     /// </summary>
     /// <remarks>
     ///   Warning: placing a child in the designer creates an item automatically. With an item's <c>Col</c>/<c>Row</c>
@@ -740,7 +740,7 @@ type
     ///   Warning: a control border inside the cell border looks like a double line. Turns off <c>Border.Visible</c> of
     ///   <see cref="Vcl.Controls.TBorderedControl"/> descendants in cells.
     ///   <para>Warning: not touched at design time — changing a child's property would store that value in the
-    ///   <c>.dfm</c>, and the border would not come back even if this option were turned off later.</para>
+    ///   form file, and the border would not come back even if this option were turned off later.</para>
     /// </remarks>
     property FlatCellControls: Boolean read FFlatCellControls write SetFlatCellControls default True;
     /// <summary>

@@ -125,7 +125,7 @@ type
     procedure UIARangeSetValue(const AValue: Double);
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
-    /// <summary>Whether to write <see cref="SelectedItems"/> to the <c>.dfm</c>. By default when there are items.</summary>
+    /// <summary>Whether to write <see cref="SelectedItems"/> to the form file. By default when there are items.</summary>
     /// <returns>True if it is to be written.</returns>
     function  IsSelectedItemsStored: Boolean; virtual;
   public

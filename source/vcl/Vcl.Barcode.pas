@@ -358,7 +358,7 @@ type
     /// </remarks>
     property Angle: TBarcodeAngle read FAngle write SetAngle default ba0;
 
-    /// <summary>Barcode specification. Warning: the ordinal is stored in the .dfm, so the order of the enumeration
+    /// <summary>Barcode specification. Warning: the ordinal is stored in the form file, so the order of the enumeration
 /// must not be changed.</summary>
     property Symbology: TBarcodeSymbology read FSymbology write SetSymbology
       default bcsCode128;

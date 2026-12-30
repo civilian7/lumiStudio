@@ -88,7 +88,7 @@ type
     FLoadedWidth: Integer;   // Size at which the currently held animation was read
     FLoadedHeight: Integer;
     FSourceBytes: TBytes;   // Cache of the Lottie JSON extracted from Source: avoids rereading the disk or unzipping again on a Resize reload
-    { When true, FSourceBytes is the content stored in the .dfm: no file is read, and it is written back as SourceData. }
+    { When true, FSourceBytes is the content stored in the form file: no file is read, and it is written back as SourceData. }
     FEmbedded: Boolean;
     FSpeed: Double;
     FTimerOn: Boolean;
@@ -138,7 +138,7 @@ type
   published
     { Anim/Frame/Playing are read-only runtime state and not subject to streaming: kept public. }
     /// <summary>File path or resource name of the Lottie JSON to play.</summary>
-    /// <remarks>Warning: giving an absolute path on the design surface stores the file's <c>content</c> in the .dfm
+    /// <remarks>Warning: giving an absolute path on the design surface stores the file's <c>content</c> in the form file
     ///   (<c>SourceData</c>) and leaves only the file name in this value, because the developer PC path does not exist
     ///   where the app is deployed. A path given at run time is read as is.</remarks>
     property Source: string read FSource write SetSource;

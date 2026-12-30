@@ -112,7 +112,7 @@ type
     procedure CMShowingChanged(var AMsg: TMessage); message CM_SHOWINGCHANGED;
     procedure CreateWnd; override;
     procedure DestroyWnd; override;
-    /// <summary>Sets Min/Max/Position all at once after .dfm loading ends.</summary>
+    /// <summary>Sets Min/Max/Position all at once after the form file loading ends.</summary>
     /// <remarks>
     ///   Warning: they do not clamp each other during loading. If a setter clamps at once, the value depends on the
     ///   streaming order — the constructor default is 0..100, so depending on whether <c>Max=300</c> comes before (or
@@ -166,7 +166,7 @@ type
   published
     { ---- Value ---- }
 
-    { Warning: declaration order = .dfm streaming order. Max is put first so that the side that widens the range comes
+    { Warning: declaration order = form file streaming order. Max is put first so that the side that widens the range comes
       first — the clamp during loading is off (see Loaded), but matching the order too means fewer surprises on
       paths that are not loading (consecutive assignment in code). }
     /// <summary>Value regarded as progress complete.</summary>

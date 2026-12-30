@@ -152,7 +152,7 @@ type
   TCalcEdit = class(TDropdownEdit)
   private
     FCalculator: TCalculator;
-    { Drop-down size the constructor set from the calculator size: not written to the .dfm when it is this value. }
+    { Drop-down size the constructor set from the calculator size: not written to the form file when it is this value. }
     FDefaultDropdownHeight: Integer;
     FDefaultDropdownWidth: Integer;
     FDecimalPlaces: Integer;
@@ -224,10 +224,10 @@ type
     /// </remarks>
     property ValueKind: TCalcValueKind read FValueKind write SetValueKind default cvkFloat;
     /// <summary>Drop-down height. By default the height the calculator wants; left so, it is not written to the
-/// <c>.dfm</c>.</summary>
+/// form file.</summary>
     property DropdownHeight stored IsDropdownHeightStored nodefault;
     /// <summary>Drop-down width. By default the calculator width; left so, it is not written to the
-/// <c>.dfm</c>.</summary>
+/// form file.</summary>
     property DropdownWidth stored IsDropdownWidthStored nodefault;
   end deprecated 'TNumberEdit 를 쓰십시오';
 

@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   SC frame base class. Based on VCL TWinFrame - can be designed visually in the IDE designer and follows the theme
+///   Platform frame base class. Based on VCL TWinFrame - can be designed visually in the IDE designer and follows the theme
 ///   and language automatically.
 /// </summary>
 /// <remarks>
-///   The "SC Frame" wizard in File > New > Other creates frames that inherit this class.
-///   SC controls placed on the frame follow the global theme automatically, and the frame's own background and font are
+///   The platform's frame wizard in File > New > Other creates frames that inherit this class.
+///   Platform controls placed on the frame follow the global theme automatically, and the frame's own background and font are
 ///   updated on theme changes too.
 /// </remarks>
 unit Vcl.Frame;
@@ -27,7 +27,7 @@ uses
 
 type
   /// <summary>
-  ///   Base class of all SC frames. Based on TWinFrame (a designable module with a .dfm pair).
+  ///   Base class of all platform frames. Based on TWinFrame (a designable module with a form file).
   /// </summary>
   TFrame = class(TWinFrame, ILanguage, IThemeObserver)
   private

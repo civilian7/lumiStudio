@@ -245,7 +245,7 @@ type
     /// <summary>Occurs when the button is pressed (mouse, Space and Enter all take the same path).</summary>
     /// <remarks>
     ///   Warning: it must be <c>published</c>. If <c>public</c>, it cannot be wired in the designer and is not put in
-    ///   the <c>.dfm</c>, so a form using this button would have to keep its events only in code.
+    ///   the form file, so a form using this button would have to keep its events only in code.
     /// </remarks>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
   end;
@@ -360,7 +360,7 @@ type
     function  FinishFormEdit: Boolean;
     /// <summary>Readjusts width and picture when the caption changes.</summary>
     /// <remarks>
-    ///   Warning: whoever changes the caption (code, <c>.dfm</c>, action, <c>AddControl</c>) it all ends up here. So
+    ///   Warning: whoever changes the caption (code, form file, action, <c>AddControl</c>) it all ends up here. So
     ///   "what to do when the caption changed" is written only in this one place.
     /// </remarks>
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
@@ -487,7 +487,7 @@ type
     ///   from the action, and clicking runs the action.
     /// </summary>
     /// <remarks>
-    ///   Warning: until now SC controls did not publish <c>Action</c>: there was no way in the designer to bind a VCL
+    ///   Warning: until now platform controls did not publish <c>Action</c>: there was no way in the designer to bind a VCL
     ///   action, a dedicated action of <c>Vcl.StdActns</c> or a <c>TCommandAction</c> to a button.
     /// </remarks>
     property Action;
@@ -500,7 +500,7 @@ type
     /// </summary>
     /// <remarks>
     ///   Warning: a button made in code does not get its caption width adjusted automatically; ask with
-    ///   <c>PreferredWidth</c> and call <c>SetBounds</c>. For a button loaded from a <c>.dfm</c>,
+    ///   <c>PreferredWidth</c> and call <c>SetBounds</c>. For a button loaded from a form file,
     ///   <c>ButtonAutoFitCaption</c> corrects truncation in <c>Loaded</c>.
     /// </remarks>
     property Caption;
@@ -699,7 +699,7 @@ type
     /// </summary>
     /// <remarks>
     ///   <para>Warning: do not use it in new code: <see cref="IconName"/> (SVG registry) is the proper path that
-    ///   follows DPI and theme. This exists to move old forms that carry <c>Glyph.Data</c> in the <c>.dfm</c> as
+    ///   follows DPI and theme. This exists to move old forms that carry <c>Glyph.Data</c> in the form file as
     ///   they are.</para>
     ///   <para>Warning: if there is <c>IconName</c> or <c>Images</c>, those win. A bitmap shows jagged edges when
     ///   enlarged and cannot follow theme colors.</para>
@@ -715,7 +715,7 @@ type
     ///   If the width of <c>Glyph</c> is not divisible by this number, it is not split and is drawn whole.
     /// </remarks>
     property NumGlyphs: TNumGlyphs read FNumGlyphs write SetNumGlyphs default 1;
-    // Domain properties turned published: exposed so that gallery case frames stream them to the .dfm.
+    // Domain properties turned published: exposed so that gallery case frames stream them to the form file.
     // The default matches the constructor (FIconSize:=16) one to one.
     /// <summary>
     ///   Action to link. Caption, hint, enabled and visibility are taken from the action, and clicking runs the
@@ -929,7 +929,7 @@ type
   published
     /// <summary>Standard action to link. It runs when pressed and <c>Checked</c> follows the action.</summary>
     property Action;
-    // Domain properties turned published: exposed so that gallery case frames stream them to the .dfm.
+    // Domain properties turned published: exposed so that gallery case frames stream them to the form file.
     // The default of Checked matches the constructor (FChecked:=False) one to one.
     /// <summary>
     ///   Toggle state
@@ -1045,7 +1045,7 @@ type
     /// </summary>
     property LangKey: string read FLangKey write FLangKey;
   published
-    // Domain properties turned published: exposed so that gallery case frames stream them to the .dfm.
+    // Domain properties turned published: exposed so that gallery case frames stream them to the form file.
     // The default matches the constructor (FIconSize:=24) one to one.
     /// <summary>
     ///   Action to link. Caption, hint, enabled and visibility are taken from the action, and clicking runs the
@@ -1369,7 +1369,7 @@ var
   ///   text is silently cut to '…' (a defect repeated in this repository). Every time the caption is set, it is
   ///   measured with <c>PreferredWidth</c> and widened only when short; it is never narrowed, so screens that
   ///   already display well are unchanged.
-  ///   <para>It is not touched while reading from a .dfm (<c>csLoading</c>): the width set by the designer comes
+  ///   <para>It is not touched while reading from a form file (<c>csLoading</c>): the width set by the designer comes
   ///   first. After reading (<c>Loaded</c>) it is measured once more and widened only when a longer translation
   ///   gets cut off.</para>
   ///   <para>Set this to False on screens where the width must be fixed exactly.</para>

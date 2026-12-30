@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Radio button group control. The SC D2D version corresponding to VCL TRadioGroup.
+///   Radio button group control. The platform D2D version corresponding to VCL TRadioGroup.
 ///   Renders directly with D2D without child controls.
 /// </summary>
 /// <remarks>

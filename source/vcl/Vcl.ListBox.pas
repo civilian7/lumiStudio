@@ -103,7 +103,7 @@ type
   /// </summary>
   /// <remarks>
   ///   Warning: it is a <c>TCollectionItem</c> — so that items can be created and edited in the form designer and
-  ///   saved in the <c>.dfm</c>. A generic container (<c>TObjectList&lt;TListItem&gt;</c>) is not streamable and only
+  ///   saved in the form file. A generic container (<c>TObjectList&lt;TListItem&gt;</c>) is not streamable and only
   ///   allows filling in code at run time.
   ///   <see cref="Vcl.ListView.TListColumns"/> in the same unit already has this structure.
   /// </remarks>
@@ -326,7 +326,7 @@ type
   /// <remarks>
   ///   <para>Warning: not a copy — it reads and writes the collection directly. Changes from either side are
   ///   visible to the other.</para>
-  ///   <para>Strings correspond to the item's <c>Caption</c>, <c>Objects[]</c> to the item's <c>Data</c>. SC-specific
+  ///   <para>Strings correspond to the item's <c>Caption</c>, <c>Objects[]</c> to the item's <c>Data</c>. platform-specific
   ///   item properties such as <c>Value</c> and <c>IconName</c> are not visible through this window, so new code is
   ///   better off using <see cref="TListBox.Items"/> directly.</para>
   ///   <para>Warning: the place for moving forms that used VCL <c>TListBox.Items</c> as they are.</para>

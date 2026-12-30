@@ -109,15 +109,15 @@ type
     ///   it does not take away editor behavior such as word movement.
     /// </remarks>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    /// <summary>[SC] Swallows the double-click that follows a click on a to-do box: word selection would happen at the old
+    /// <summary>Swallows the double-click that follows a click on a to-do box: word selection would happen at the old
 ///   caret position.</summary>
     procedure DblClick; override;
-    /// <summary>[SC] Asks for hiding again when the caret enters or leaves a fence block.</summary>
+    /// <summary>Asks for hiding again when the caret enters or leaves a fence block.</summary>
     /// <remarks>Warning: the live preview expands the fence lines wherever in the block the caret is: the core's
     ///   revealing knows only the caret line and selection lines, so it does not repaint fence lines outside
     ///   them.</remarks>
     procedure DoCaretMoved; override;
-    /// <summary>[SC] Clicking the box glyph of a to-do line that is not expanded toggles the box without moving the
+    /// <summary>Clicking the box glyph of a to-do line that is not expanded toggles the box without moving the
 ///   caret.</summary>
     /// <remarks>Warning: intercepted before caret movement: once the caret enters, the line expands into source
     ///   and the clicked box disappears.</remarks>
@@ -125,7 +125,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>[SC] Carries the look over: in addition to the ancestor's, the heading level colors and syntax color
+    /// <summary>Carries the look over: in addition to the ancestor's, the heading level colors and syntax color
 ///   on.</summary>
     /// <param name="ASource">Editor to copy from.</param>
     /// <remarks>Block structure (fences, front matter, underline headings) comes from the text and is not carried over:
@@ -162,7 +162,7 @@ type
     function  CanAlignBoxTable: Boolean;
     /// <summary>Whether there is at least one section to fold and folding is on.</summary>
     function  CanFold: Boolean;
-    /// <summary>[SC] Range of the fenced code block containing the line (including the opening and closing fence
+    /// <summary>Range of the fenced code block containing the line (including the opening and closing fence
     /// lines).</summary>
     /// <param name="ALine">0-based line.</param>
     /// <param name="AOpen">Opening fence line.</param>
@@ -176,7 +176,7 @@ type
     /// <param name="ALast">Last line (inclusive).</param>
     /// <returns>True if inside a block and the inside is three lines or more.</returns>
     function  FenceBlockRange(out AFirst, ALast: Integer): Boolean;
-    /// <summary>[SC] The role of a line within a fence block.</summary>
+    /// <summary>The role of a line within a fence block.</summary>
     /// <param name="ALine">0-based line.</param>
     /// <returns>Opening line, content or closing line. <c>mfrNone</c> if outside a block or out of range.</returns>
     function  FenceRole(ALine: Integer): TMdFenceRole;
@@ -229,7 +229,7 @@ type
     /// <summary>Turns line drawing mode on or off.</summary>
     /// <returns>The state after toggling.</returns>
     function  ToggleBoxDrawing: Boolean;
-    /// <summary>[SC] Toggles the box of a to-do line (<c>- [ ]</c>, <c>- [x]</c>): changes one character of the
+    /// <summary>Toggles the box of a to-do line (<c>- [ ]</c>, <c>- [x]</c>): changes one character of the
 ///   source.</summary>
     /// <param name="ALine">0-based line.</param>
     /// <returns>True if it was a to-do line and was changed. False if read-only, out of range or not a to-do.</returns>
@@ -321,7 +321,7 @@ type
     ///   too.</remarks>
     property SyntaxHighlight: Boolean read FSyntaxHighlight write SetSyntaxHighlight default True;
 
-    /// <summary>[SC] <see cref="RebuildFenceLines"/> saw the source had changed and rescanned the block
+    /// <summary><see cref="RebuildFenceLines"/> saw the source had changed and rescanned the block
 ///   structure.</summary>
     /// <remarks>Comes once after typing pauses: the place to re-place what hangs on lines (picture preview
     ///   slots).</remarks>

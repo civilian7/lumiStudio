@@ -1,7 +1,7 @@
 ﻿/// <summary>Chart editor dialog: edits all chart settings at once in tabs, TeeChart style.
 /// Chart (background, axes, legend, margins), axis (type, range), series (name, color, line, marker, fill,
 /// direction), 3D (camera, aspect ratio, depth).
-/// The layout is designed in the .dfm, and Korean captions are assigned at run time. Values edited while moving between
+/// The layout is designed in the form file, and Korean captions are assigned at run time. Values edited while moving between
 /// axes and series are held by the form and applied to the figure only on Apply, then the chart is redrawn; closing
 /// discards them.</summary>
 unit Vcl.Chart.Editor;

@@ -161,7 +161,7 @@ type
     ///   Connection password.
     /// </summary>
     /// <remarks>
-    ///   Warning: it is published, but a <c>.dfm</c> is a plain text file — entered in the designer it stays in
+    ///   Warning: it is published, but a form file is a plain text file — entered in the designer it stays in
     ///   source control as is, so fill it from code or a settings file.
     /// </remarks>
     property Password: string read FPassword write FPassword;
@@ -417,7 +417,7 @@ type
     /// </summary>
     function  ConnectionURI: string;
 
-    /// <summary>Same as <c>Connected</c> (SC's name).</summary>
+    /// <summary>Same as <c>Connected</c> (the platform's name).</summary>
     property Active: Boolean read FActive write SetActive;
   published
     /// <summary>
@@ -490,7 +490,7 @@ type
     ///   <c>PRAGMA rekey</c>, which changes the password, applies only to that connection: turn pooling off, run it
     ///   on a connection opened alone, then change this value.
     ///
-    ///   Warning: a <c>.dfm</c> is a plain text file — entered in the designer it stays in source control as is, so
+    ///   Warning: a form file is a plain text file — entered in the designer it stays in source control as is, so
     ///   fill it from code or a settings file.
     /// </remarks>
     property Password: string read FPassword write FPassword;

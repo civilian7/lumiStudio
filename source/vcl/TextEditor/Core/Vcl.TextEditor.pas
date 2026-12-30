@@ -49,7 +49,7 @@ uses
 {$ENDIF};
 
 const
-  // SC: word wrap. A window message of the editor itself that defers OnWrapChanged to the message loop (not sent to
+  // Word wrap. A window message of the editor itself that defers OnWrapChanged to the message loop (not sent to
 //   other windows).
   WM_SC_TEXTEDITOR_WRAPCHANGED = WM_APP + $2D1;
 
@@ -75,7 +75,7 @@ type
     ZoomPercentage = 100;
   end;
 
-  /// <summary>[SC] Split box of the scroll bar: which way the handle for splitting is shown.</summary>
+  /// <summary>Split box of the scroll bar: which way the handle for splitting is shown.</summary>
   /// <remarks>"Horizontal/vertical split" is not used because it is unclear whether it means the line or the panes:
   ///   they are named after how the panes are laid out.</remarks>
   TEditorSplitMode = (
@@ -85,13 +85,13 @@ type
     esmBoth
   );
 
-  /// <summary>[SC] Split direction: top/bottom (horizontal split line), left/right (vertical split line).</summary>
+  /// <summary>Split direction: top/bottom (horizontal split line), left/right (vertical split line).</summary>
   TEditorSplitDirection = (
     esdTopBottom,
     esdLeftRight
   );
 
-  /// <summary>[SC] The split box was dragged and dropped.</summary>
+  /// <summary>The split box was dragged and dropped.</summary>
   /// <param name="ASender">The editor.</param>
   /// <param name="ADirection">Direction to split.</param>
   /// <param name="APosition">Where to put the split line, in editor client coordinates (Y for top/bottom, X for
@@ -473,7 +473,7 @@ type
     FMatchingPairs: TTextEditorMatchingPairs;
     FLinkWord: TTextEditorLinkWord;
     FCtrlClickLinks: Boolean;
-    { [SC] Positions of the same names: Top = line (from 0), Left and Right = column (from 1, Right not included) }
+    { Positions of the same names: Top = line (from 0), Left and Right = column (from 1, Right not included) }
     FNameSpots: TArray<TRect>;
     FMaxLength: Integer;
     FMinimap: TTextEditorMinimap;
@@ -497,41 +497,41 @@ type
     FReplace: TTextEditorReplace;
     FRightMargin: TTextEditorRightMargin;
     FRightMarginMovePosition: Integer;
-    // SC: pixel scrolling: row layout cache and vertical scroll state (px). FScrollY changes only through SetScrollY.
+    // Pixel scrolling: row layout cache and vertical scroll state (px). FScrollY changes only through SetScrollY.
     FRowLayout: TRowLayout;
-    // SC: pixel scrolling: horizontal bar reservation when the layout was built. The margin past the end of the document
+    // Pixel scrolling: horizontal bar reservation when the layout was built. The margin past the end of the document
 // looks at it, so rebuild when it changes.
     FRowLayoutHorizontalReserved: Boolean;
     FRowLayoutValid: Boolean;
-    // [SC] character scale per line (answers of OnLineScale, 0-based text lines). If empty, every line is 1: the uniform
+    // character scale per line (answers of OnLineScale, 0-based text lines). If empty, every line is 1: the uniform
     //   row path.
     //   Warning: if the length differs from FLines.Count it is stale and not used (asked again when the line number
     //   cache is rebuilt).
     FLineScales: TArray<Single>;
-    // [SC] row height when the system caret was created: moving to a row of another height recreates the caret.
+    // row height when the system caret was created: moving to a row of another height recreates the caret.
     FCaretRowHeight: Integer;
-    // SC: compare view: whether to reserve the horizontal bar space regardless of overflow / whether it actually
+    // Compare view: whether to reserve the horizontal bar space regardless of overflow / whether it actually
 // overflowed at the last bar update (regardless of reservation)
     FReserveHorizontalScrollBar: Boolean;
     FHorizontalOverflow: Boolean;
-    // SC: pixel scrolling: text line anchor of the top row. When rebuilding the layout, return to this text line, not to
+    // Pixel scrolling: text line anchor of the top row. When rebuilding the layout, return to this text line, not to
 // the view row.
     FScrollAnchor: TScrollAnchor;
-    // SC: pixel scrolling: from the text top of the anchor row to FScrollY (negative if inside a zone). Not the value
+    // Pixel scrolling: from the text top of the anchor row to FScrollY (negative if inside a zone). Not the value
     //   clipped by the layout but that of the position last scrolled to, so that deleting and re-inserting view zones
     //   returns to the same place.
     FScrollAnchorOffset: Integer;
-    // [SC] shared buffer: someone else changed lines with a batched (Updating) edit. The editing side rebuilds in its
+    // shared buffer: someone else changed lines with a batched (Updating) edit. The editing side rebuilds in its
     //   own EndUpdate, but this side does not take that path, so it rebuilds the line number cache, layout and folds
     //   in the LinesChanged at the end of the batch.
     FChainRebuildPending: Boolean;
-    // SC: pixel scrolling: a layout rebuild (anchor restore) moved FScrollY but it has not been reported yet
+    // Pixel scrolling: a layout rebuild (anchor restore) moved FScrollY but it has not been reported yet
     FScrollYChangedByLayout: Boolean;
-    // SC: pixel scrolling: whether inside PaintD2D (OnScroll is not called during painting)
+    // Pixel scrolling: whether inside PaintD2D (OnScroll is not called during painting)
     FPaintingD2D: Integer;
-    // SC: pixel scrolling: nesting count of BeginViewZoneUpdate
+    // Pixel scrolling: nesting count of BeginViewZoneUpdate
     FViewZoneUpdateCount: Integer;
-    // SC: pixel scrolling: a view zone change deferred the bar update to the next paint
+    // Pixel scrolling: a view zone change deferred the bar update to the next paint
     FScrollBarsPending: Boolean;
     FRuler: TTextEditorRuler;
     FRulerMovePosition: Integer;
@@ -543,7 +543,7 @@ type
     { Line of the tooltip now shown on a bookmark tick of the scroll bar. -1 = none. }
     FScrollHintLine: Integer;
     FScrollY: Integer; // SC: pixel scrolling: the only source of the vertical position (px)
-    // [SC] split box: the handle to show, and the direction and position being dragged (editor client coordinates).
+    // split box: the handle to show, and the direction and position being dragged (editor client coordinates).
     FSplitBoxMode: TEditorSplitMode;
     FSplitDragActive: Boolean;
     FSplitDragDirection: TEditorSplitDirection;
@@ -634,34 +634,34 @@ type
     FVerticalMoveRow: Integer;      // 0 = nothing to carry over (rows are 1-based)
     FVerticalMoveColumn: Integer;
     FWordWrap: TTextEditorWordWrap;
-    // SC: word wrap: FLineNumbers.Cache and FWordWrapLine.* are derived caches filled from this table (filled only in
+    // Word wrap: FLineNumbers.Cache and FWordWrapLine.* are derived caches filled from this table (filled only in
 // FillWrapRowCaches).
     FWordWrapLine: TTextEditorWordWrapLine;
-    // SC: word wrap: row range table (rows and lines 0-based). Empty when word wrap is off.
+    // Word wrap: row range table (rows and lines 0-based). Empty when word wrap is off.
     FWrapRows: TWrapRows;
-    // SC: word wrap: whether the caret stands at the end of the preceding row on a row boundary (end of the preceding
+    // Word wrap: whether the caret stands at the end of the preceding row on a row boundary (end of the preceding
 // row = start of the next). Decided by SetViewPosition.
     FCaretAtRowEnd: Boolean;
-    // SC: word wrap: whether it was toggled in a hidden (or parentless) editor so the caret must be set again from
+    // Word wrap: whether it was toggled in a hidden (or parentless) editor so the caret must be set again from
 // FPosition.Text after the next rebuild.
     FWrapCaretResyncPending: Boolean;
-    // SC: word wrap: whether the row counts per line changed and OnWrapChanged must be called / whether that message has
+    // Word wrap: whether the row counts per line changed and OnWrapChanged must be called / whether that message has
 // already been posted (coalescing mark).
     FWrapChangedPending: Boolean;
     FWrapChangedPosted: Boolean;
-    // SC: word wrap: whether the table was built with one row per line while widths could not be measured (hidden, width
+    // Word wrap: whether the table was built with one row per line while widths could not be measured (hidden, width
 // 0). Rebuilt when measuring becomes possible.
     FWrapRowsUnmeasured: Boolean;
-    // SC: word wrap: line text → split result. Reused only when the measurement conditions (FWrapMeasureKey: width, font,
+    // Word wrap: line text → split result. Reused only when the measurement conditions (FWrapMeasureKey: width, font,
 // tabs) are the same.
     FWrapMeasureCache: TDictionary<string, TWrapLineMeasure>;
     FWrapMeasureKey: string;
     FWrapConcealed: Boolean; // [SC] word wrap splits by the width after concealing (WrapConcealed)
     FWrapConcealQuery: Integer; // [SC] WrapConcealed: calling the conceal hook while measuring lines (nesting depth)
-    // SC: word wrap: per-line results of the last rebuild (in line order). Unchanged lines at the start and end are
+    // Word wrap: per-line results of the last rebuild (in line order). Unchanged lines at the start and end are
     //   reused without going through FWrapMeasureCache.
     FWrapSlots: TArray<TWrapLineSlot>;
-    // SC: word wrap: body font when the table was last built by measuring. SizeOrFontChanged checks whether the font
+    // Word wrap: body font when the table was last built by measuring. SizeOrFontChanged checks whether the font
 // changed.
     FWrapFontKey: string;
     FOnWrapChanged: TNotifyEvent;
@@ -819,21 +819,21 @@ type
 
     procedure CreateCollapsedBackup;
     procedure CreateLineNumbersCache(const AReset: Boolean = False);
-    // SC: word wrap: builds the row range table (RebuildWrapRows) and fills the derived caches from it
+    // Word wrap: builds the row range table (RebuildWrapRows) and fills the derived caches from it
 // (FillWrapRowCaches).
     procedure FillWrapRowCaches(const AViewLengths: TArray<Integer>; const AWidths: TArray<Integer>);
     procedure FillWrapRowCachesFromSlots(const AHidden: TArray<Boolean>);
     procedure RebuildWrapRows(const ACollapsed: array of Boolean);
-    // SC: word wrap: edits re-split only the changed lines (RewrapLines). Separated per line so it uses the same
+    // Word wrap: edits re-split only the changed lines (RewrapLines). Separated per line so it uses the same
 // measuring and splitting as a full rebuild.
     function  PrepareWrapMeasure(out AMaxWidth: Integer): Boolean;
     procedure RewrapLines(const AFromLine, AToLine: Integer);
-    // SC: word wrap: caret and hit test read the row range table directly (they do not add up preceding row lengths).
+    // Word wrap: caret and hit test read the row range table directly (they do not add up preceding row lengths).
     function  IsWrapRowEndView(const AViewPosition: TTextEditorViewPosition): Boolean;
     function  IsWrapTextPosition(const ATextPosition: TTextEditorTextPosition): Boolean;
     function  PrepareWrapRows: Boolean;
     function  UnwrappedViewToTextPosition(const AViewPosition: TTextEditorViewPosition): TTextEditorTextPosition;
-    // SC: word wrap: if the row counts per line changed, calls OnWrapChanged once at a safe point (outside painting).
+    // Word wrap: if the row counts per line changed, calls OnWrapChanged once at a safe point (outside painting).
     procedure NotifyWrapChanged;
     procedure PaintD2DMinimapWrappedRows(const AStartRow, ALeft, ALineHeight: Integer);
     function  WrapColumnToChar(const ARow: TWrapRow; const AText: string; const AColumn: Integer): Integer;
@@ -843,7 +843,7 @@ type
     procedure ResyncWrapCaret;
     procedure WrapLine(const ALine: Integer; const ACanBreak: Boolean; const AMaxWidth: Integer;
       out ABreaks: TArray<Integer>; out AIndent: Integer; const AViewLengths, AWidths: TList<Integer>);
-    // SC: word wrap: the body that measures and splits one line (MeasureWrapLine) is reused by the rebuild, cached by
+    // Word wrap: the body that measures and splits one line (MeasureWrapLine) is reused by the rebuild, cached by
     //   line text. When hidden then shown (CMVisibleChanged), a table built without measuring is rebuilt.
     function  IsWrapCollapsedHeader(const ALine: Integer): Boolean;
     function  IsSameWrapSlot(const ASlot: TWrapLineSlot; const ALine: Integer): Boolean;
@@ -909,7 +909,7 @@ type
     procedure LinesPutted(ASender: TObject; const AIndex: Integer; const ACount: Integer);
     procedure MinimapChanged(ASender: TObject);
     procedure MouseScrollTimerHandler(ASender: TObject);
-    // SC: word wrap: AAtRowEnd: on a boundary, place it at the end of the preceding row (End, up/down).
+    // Word wrap: AAtRowEnd: on a boundary, place it at the end of the preceding row (End, up/down).
     procedure MoveCaretAndSelection(const ABeforeTextPosition, AAfterTextPosition: TTextEditorTextPosition; const ASelectionCommand: Boolean;
       const AAtRowEnd: Boolean = False);
     procedure MoveCaretHorizontally(const X: Integer; const ASelectionCommand: Boolean);
@@ -1046,7 +1046,7 @@ type
     procedure HoverTimerTick(ASender: TObject);
     procedure HideHoverHint;
     procedure PaintD2DScrollBars;      // Renders track+thumb at the end of the D2D paint pass (one frame atomic with the text)
-    // [SC] split box
+    // split box
     procedure FinishSplitDrag(const AAccept: Boolean);
     procedure PaintD2DSplitBoxes;
     procedure ReleaseHighlighterBorrowers;
@@ -1057,7 +1057,7 @@ type
     procedure UpdateScrollBarBookmarkHint(const APoint: TPoint; const AOverBar: Boolean);
     procedure ShowVerticalScrollHint;  // target line hint while dragging the vertical thumb (parity with the old WMVScroll SB_THUMBTRACK)
   protected
-    // SC: compare view: moved from strict private to protected so that a test can check through a descendant class that
+    // Compare view: moved from strict private to protected so that a test can check through a descendant class that
     //   the text areas of the two editors subtract the bar space equally (behavior unchanged).
     /// <summary>The right edge up to which text may be drawn: excludes the vertical bar, minimap and search
     /// map that reserved space.</summary>
@@ -1133,7 +1133,7 @@ type
     procedure DoCopyToClipboard(const AText: string);
     procedure DoGetGestureOptions(var Gestures: TInteractiveGestures; var Options: TInteractiveGestureOptions); override;
     procedure DoKeyPressW(var AMessage: TWMKey);
-    { [SC] The turn for asking for completion candidates: by default fires <c>OnCompletionProposalExecute</c>.
+    { The turn for asking for completion candidates: by default fires <c>OnCompletionProposalExecute</c>.
 
       Warning: the event slot is <u>one</u> and cannot be shared. If an app uses it and the library adds a
         provider layer, one of the two gets pushed out: with a virtual method in between, a descendant keeps the
@@ -1145,7 +1145,7 @@ type
     procedure DoOnLeftMarginClick(AButton: TMouseButton; AShift: TShiftState; X, Y: Integer);
     procedure DoOnMinimapClick(const Y: Integer);
     procedure DoOnPaint;
-    { [SC] Draws one line's share in the mark column (MarksPanel) of the gutter. Does nothing by default.
+    { Draws one line's share in the mark column (MarksPanel) of the gutter. Does nothing by default.
 
       Warning: this cannot be done with an overlay (<c>OnPaint</c>). An overlay receives only screen
         coordinates after the body frame is closed, so "which line is this y" must be solved again: that
@@ -1160,7 +1160,7 @@ type
     /// <param name="ALine">Line to draw: counted from 1 (like markers and lint).</param>
     /// <param name="ARect">Rectangle this line occupies in the mark column. Do not go outside it.</param>
     procedure DoPaintLineGutter(const ALine: Integer; const ARect: TRect); virtual;
-    { [SC] Draws extra on one gutter row (including wrapped continuation rows). Does nothing by default.
+    { Draws extra on one gutter row (including wrapped continuation rows). Does nothing by default.
       Warning: difference from <c>DoPaintLineGutter</c>: that is called only for the first row of a line, inside
         the mark column. This one is called per row, after everything up to the fold column is drawn, and gives
         the whole gutter width (including the empty band before the body), so that a mark covering one line
@@ -1171,7 +1171,7 @@ type
     /// <param name="AIsFirstRow">Whether it is the first row of the line.</param>
     /// <param name="AIsLastRow">Whether it is the last row of the line.</param>
     procedure DoPaintGutterRow(const ALine: Integer; const ARowRect: TRect; const AIsFirstRow, AIsLastRow: Boolean); virtual;
-    { [SC] Reports where the line end text (<c>DoGetLineEndText</c>) was drawn: a descendant must know the place to
+    { Reports where the line end text (<c>DoGetLineEndText</c>) was drawn: a descendant must know the place to
       make that text clickable. Does nothing by default. }
     /// <param name="ALine">Line drawn: counted from 1.</param>
     /// <param name="ARect">Rectangle the text occupies (client coordinates).</param>
@@ -1180,7 +1180,7 @@ type
       tied to lines move their positions.
       Warning: also called inside a batched update: do not paint. }
     procedure DoLinesShifted(const AIndex, ACount: Integer); virtual;
-    { [SC] Draws extra on one body row. By default calls <c>OnPaintLineOverlay</c>.
+    { Draws extra on one body row. By default calls <c>OnPaintLineOverlay</c>.
       Warning: for the same reason as <c>DoPaintLineGutter</c>, it is drawn inside the row loop in the same
         frame: drawing it separately as an overlay would require solving "which line is this y" again, and some day
         they would disagree. }
@@ -1205,7 +1205,7 @@ type
     /// </remarks>
     function DoGetLineEndText(const ALine: Integer; var AColor: TColor;
       var ABackColor: TColor): string; virtual;
-    { [SC] Draws extra on the overview band of the vertical scroll bar. Does nothing by default.
+    { Draws extra on the overview band of the vertical scroll bar. Does nothing by default.
 
       Warning: gutter marks exist only for <u>lines now visible</u>. If there is an error on line five hundred
         of a thousand-line document, one has to scroll past it to know: that is why VS Code has an overview ruler.
@@ -1255,7 +1255,7 @@ type
     ///   guaranteed only here.
     /// </remarks>
     function ScrollBarOverviewLane(const ABarRect: TRect): TRect;
-    // [SC] position of the snippet placeholder input indicator: the host (app) subclass provides it by override.
+    // position of the snippet placeholder input indicator: the host (app) subclass provides it by override.
     //   PaintD2D draws a D2D box for each mark to show a "type here" guide (bypasses the OS caret). Empty array by
     //   default.
     function GetSnippetMarks: TTextEditorSnippetMarks; virtual;
@@ -1283,7 +1283,7 @@ type
     function DoGetPrettyCommentColor(const ALineText: string; const ATokenPos: Integer;
       const ADefault: TColor; var AStyles: TFontStyles; out AApplied: Boolean): TColor; virtual;
     function D2DCharOffsets(const ALine: string): TArray<Integer>;
-    /// <summary>[SC] Character offsets of one text line: <c>D2DCharOffsets</c> multiplied by the line's scale
+    /// <summary>Character offsets of one text line: <c>D2DCharOffsets</c> multiplied by the line's scale
 ///   (<see cref="LineScale"/>).</summary>
     /// <param name="ALine">0-based text line: decides the scale.</param>
     /// <param name="AText">Text to measure (usually the line's text, the summary for a folded header line). The
@@ -1294,7 +1294,7 @@ type
     function D2DLineOffsets(const ALine: Integer; const AText: string): TArray<Integer>;
     function D2DCollapsedFoldText(const AFoldRange: TTextEditorCodeFoldingRange): string;
     function D2DDiffKindForLine(const ATextLine: Integer): TTextEditorDiffKind;
-    // SC: pixel scrolling: row layout layer. protected so that descendants and tests ask line ↔ pixel from the same
+    // Pixel scrolling: row layout layer. protected so that descendants and tests ask line ↔ pixel from the same
     //   source.
     /// <summary>Returns the row layout. If invalidated, rebuilds it together with the line number cache.</summary>
     function  RowLayout: TRowLayout;
@@ -1304,22 +1304,22 @@ type
 ///   px.</summary>
     /// <param name="AIndex">Index into the view zone array.</param>
     function  ViewZonePixelHeight(const AIndex: Integer): Integer;
-    /// <summary>[SC] Picture area height of one line hiding range (px): computed like a view zone.</summary>
+    /// <summary>Picture area height of one line hiding range (px): computed like a view zone.</summary>
     function  HiddenRangePixelHeight(const AIndex: Integer): Integer;
-    /// <summary>[SC] Decides again the line range to expand (caret line + lines the selection covers).</summary>
+    /// <summary>Decides again the line range to expand (caret line + lines the selection covers).</summary>
     /// <param name="ACaretLine">Line where the caret will stand (0-based).</param>
     /// <returns>True if the ranges to hide changed: the line number cache was then rebuilt at once (row numbers
     ///   changed).</returns>
     function  UpdateHiddenReveal(const ACaretLine: Integer): Boolean;
-    /// <summary>[SC] Whether one range should be hidden now (it does not touch the expanded line range and its lines are
+    /// <summary>Whether one range should be hidden now (it does not touch the expanded line range and its lines are
 ///   inside the document).</summary>
     function  HiddenRangeWanted(const AIndex: Integer): Boolean;
-    /// <summary>[SC] Whether moving the caret one row would skip a hiding range.</summary>
+    /// <summary>Whether moving the caret one row would skip a hiding range.</summary>
     /// <param name="ACurrent">Current view position of the caret.</param>
     /// <param name="AY">+1 (down), -1 (up). Anything else always returns -1 (page movement skips).</param>
     /// <returns>The line to enter (the first line of the range going down, the last going up). -1 if none.</returns>
     function  HiddenRangeCrossed(const ACurrent: TTextEditorViewPosition; const AY: Integer): Integer;
-    /// <summary>[SC] Moves the hiding ranges by as many lines as were inserted or deleted (counted like
+    /// <summary>Moves the hiding ranges by as many lines as were inserted or deleted (counted like
 ///   bookmarks).</summary>
     /// <param name="AIndex">First line inserted or deleted (0-based).</param>
     /// <param name="ACount">Positive if inserted, negative if deleted.</param>
@@ -1328,13 +1328,13 @@ type
     procedure ShiftChainedPositions(const AIndex, ACount: Integer); // [SC] shared buffer
     procedure UnchainDependents; // [SC] shared buffer
     function  FindChainSuccessor: TCustomTextEditor; // [SC] shared buffer
-    // SC: word wrap: protected so that descendants and tests ask row ranges from the same source.
+    // Word wrap: protected so that descendants and tests ask row ranges from the same source.
     /// <summary>The range of one screen row (from which character of which line, how many characters, indent px of
     /// continuation rows).</summary>
     /// <param name="ARow">Screen row (0-based). Meaningful only when word wrap is on.</param>
     /// <returns>That row of the row range table. An empty record (Line = -1) if out of range.</returns>
     function  WrapRowAt(const ARow: Integer): TWrapRow;
-    // SC: word wrap: which section of a line painting draws where, per row. Tests look at this instead of painting.
+    // Word wrap: which section of a line painting draws where, per row. Tests look at this instead of painting.
     /// <summary>Gets the line section and horizontal shift that one screen row draws. When word wrap is off or the
     ///   line is one row, the section is the whole line and the shift is 0.</summary>
     /// <param name="ARow">Screen row (0-based).</param>
@@ -1362,7 +1362,7 @@ type
     /// <param name="AIsLast">Whether it is the last row of the line.</param>
     procedure RowPaintSegment(const ARow, ALine: Integer; const AOffsets: TArray<Integer>;
       out AStart, ALength, AXShift: Integer; out AIsFirst, AIsLast: Boolean); overload;
-    // SC: word wrap: separated from painting and protected so that tests ask directly.
+    // Word wrap: separated from painting and protected so that tests ask directly.
     /// <summary>Position of the minimap viewport (the part now visible). With word wrap on it is in screen
     /// rows.</summary>
     /// <param name="ATopRow">Number of rows from the first minimap row to the top of the viewport.</param>
@@ -1377,21 +1377,21 @@ type
     ///   system as <c>RulerCaretX</c>: with word wrap on, the X on the row where the selection start character is
     ///   drawn.</summary>
     function  RulerSelectionStartX: Integer;
-    // SC: pixel scrolling: vertical scroll limit and notification
+    // Pixel scrolling: vertical scroll limit and notification
     /// <summary>Height (px) of the vertical area where text is placed: minus the top margin, ruler and reserved
     /// horizontal bar.</summary>
     function  GetTextAreaHeight: Integer;
     /// <summary>Maximum of <c>ScrollY</c> (px). 0 if the content is shorter than the text area.</summary>
     function  GetMaxScrollY: Integer;
-    // SC: pixel scrolling: protected so that tests can ask the bar state (px) directly.
-    /// <summary>Builds the state passed to the SC scroll bar renderer (the renderer decides geometry and
+    // Pixel scrolling: protected so that tests can ask the bar state (px) directly.
+    /// <summary>Builds the state passed to the platform scroll bar renderer (the renderer decides geometry and
     /// stages).</summary>
     function  ScrollBarState(const AVertical: Boolean): TScrollBarState;
-    // SC: pixel scrolling: protected so that descendants and tests ask the pixel→row conversion from the same source
+    // Pixel scrolling: protected so that descendants and tests ask the pixel→row conversion from the same source
     //   (RowLayout).
     /// <summary>View row (1-based, clamped to the document) that the client Y coordinate falls on.</summary>
     function  GetSelectedRow(const AY: Integer): Integer;
-    // SC: pixel scrolling: keeps MouseDown's "outside/inside text" decision in one place so that tests ask the same
+    // Pixel scrolling: keeps MouseDown's "outside/inside text" decision in one place so that tests ask the same
     //   function.
     /// <summary>Whether client Y is below the bottom of the last view row (the empty area past the end of the
     /// document).</summary>
@@ -1409,10 +1409,10 @@ type
     /// <summary>Calls <c>OnScroll</c>. Called only from setters where the scroll position actually changed.</summary>
     /// <param name="AScrollBar">Direction that changed.</param>
     procedure DoScroll(const AScrollBar: TScrollBarKind); overload; virtual;
-    // SC: synchronized folding of the left and right sides of the compare view
+    // Synchronized folding of the left and right sides of the compare view
     /// <summary>Calls <c>OnFoldChanged</c>. Called after a fold or unfold operation finishes.</summary>
     procedure DoFoldChanged; virtual;
-    // SC: pixel scrolling: the row Y used by the paint loop. A test checks it is the same calculation as the caret
+    // Pixel scrolling: the row Y used by the paint loop. A test checks it is the same calculation as the caret
 //   (ViewPositionToPixels).
     /// <summary>Client Y where the text area starts: the top margin and (if shown) the ruler height.</summary>
     /// <returns>px.</returns>
@@ -1472,7 +1472,7 @@ type
     class property EditorCount: Integer read GetEditorCount;
     class property Editors[const AIndex: Integer]: TCustomTextEditor read GetEditor;
 
-    /// <summary>[SC] Carries the look and helpers over from another editor: for making a second pane that views the same
+    /// <summary>Carries the look and helpers over from another editor: for making a second pane that views the same
 ///   document the same as the source.</summary>
     /// <param name="ASource">Editor to copy from. If nil or itself, nothing happens.</param>
     /// <remarks>
@@ -1488,26 +1488,26 @@ type
     ///   <para>A descendant <c>override</c>s it to add its own fields and calls <c>inherited</c> first.</para>
     /// </remarks>
     procedure AssignEditorSettings(const ASource: TCustomTextEditor); virtual;
-    /// <summary>[SC] If a split box is being dragged, stops (removes the preview line). Does nothing if not
+    /// <summary>If a split box is being dragged, stops (removes the preview line). Does nothing if not
 ///   dragging.</summary>
     procedure CancelSplitDrag;
-    /// <summary>[SC] Whether the split box of that direction is visible (whether <see cref="SplitBoxMode"/> contains
+    /// <summary>Whether the split box of that direction is visible (whether <see cref="SplitBoxMode"/> contains
 ///   it).</summary>
     /// <param name="ADirection">Direction asked about.</param>
     /// <returns>True if visible.</returns>
     function  HasSplitBox(const ADirection: TEditorSplitDirection): Boolean;
-    /// <summary>[SC] Whether the split line may be put at that position: false if too close to an edge (dropping there
+    /// <summary>Whether the split line may be put at that position: false if too close to an edge (dropping there
 ///   does not split).</summary>
     /// <param name="ADirection">Direction to split.</param>
     /// <param name="APosition">Position in editor client coordinates (Y for top/bottom, X for left/right).</param>
     /// <returns>True if both panes keep at least 40px at 96DPI.</returns>
     function  IsSplitPositionValid(const ADirection: TEditorSplitDirection; const APosition: Integer): Boolean;
-    /// <summary>[SC] Whether the point is over a split box.</summary>
+    /// <summary>Whether the point is over a split box.</summary>
     /// <param name="APoint">Editor client coordinates.</param>
     /// <param name="ADirection">If over one, the direction of that box.</param>
     /// <returns>True if over a visible split box.</returns>
     function  SplitBoxAt(const APoint: TPoint; out ADirection: TEditorSplitDirection): Boolean;
-    /// <summary>[SC] Position of the split box (editor client coordinates). An empty rectangle if that direction is
+    /// <summary>Position of the split box (editor client coordinates). An empty rectangle if that direction is
 ///   off.</summary>
     /// <param name="ADirection">Direction of the box.</param>
     /// <returns>The top/bottom box is at the top right corner (top of the vertical bar); the left/right box is at the
@@ -1517,15 +1517,15 @@ type
     ///   like a hidden bar, could not be found.</remarks>
     function  SplitBoxRect(const ADirection: TEditorSplitDirection): TRect;
 
-    /// <summary>[SC] Split box to show on the scroll bar. Default <c>esmNone</c> (no box: the scroll bar looks and works
+    /// <summary>Split box to show on the scroll bar. Default <c>esmNone</c> (no box: the scroll bar looks and works
 ///   as before).</summary>
     /// <remarks>Dragging and dropping the box only raises <see cref="OnSplitBoxDrop"/>: the receiver
     ///   (<c>TSplitEditorHost</c>) does the actual splitting. In already split panes the receiver sets it back to
     ///   <c>esmNone</c>.</remarks>
     property SplitBoxMode: TEditorSplitMode read FSplitBoxMode write SetSplitBoxMode;
-    /// <summary>[SC] Whether a split box is being dragged.</summary>
+    /// <summary>Whether a split box is being dragged.</summary>
     property SplitDragging: Boolean read FSplitDragActive;
-    /// <summary>[SC] Comes once when the position the split box was dropped at is acceptable
+    /// <summary>Comes once when the position the split box was dropped at is acceptable
     ///   (<see cref="IsSplitPositionValid"/>). Double-clicking the box gives the middle position.</summary>
     property OnSplitBoxDrop: TEditorSplitBoxDropEvent read FOnSplitBoxDrop write FOnSplitBoxDrop;
 
@@ -1594,7 +1594,7 @@ type
     ///   (comment, string, number, reserved word, symbol, past the end of the line).
     /// </summary>
     procedure UpdateCtrlLink(const AShift: TShiftState; const X, Y: Integer);
-    /// <summary>[SC] Faintly paints the positions of the same name (the name at the caret): Top = line (from 0), Left and
+    /// <summary>Faintly paints the positions of the same name (the name at the caret): Top = line (from 0), Left and
 ///   Right = column (from 1, Right excluded). An empty array removes them.</summary>
     procedure SetNameSpots(const ASpots: TArray<TRect>);
     function NameSpots: TArray<TRect>;
@@ -1604,7 +1604,7 @@ type
     function IsTextPositionInSelection(const ATextPosition: TTextEditorTextPosition): Boolean;
     function IsWordBreakChar(const AChar: Char): Boolean; inline;
     function IsWordSelected: Boolean;
-    // SC: word wrap. Number of screen rows per line, used by the compare view to align the rows of two editors.
+    // Word wrap. Number of screen rows per line, used by the compare view to align the rows of two editors.
     /// <summary>Returns the number of rows one line takes on screen. With word wrap on, the number of split rows;
     /// off, 1 for a visible line. A folded hidden line is 0. A deferred re-split is finished first.</summary>
     /// <remarks>If the editor is not visible (<c>Visible = False</c>) or has no width yet, the break width cannot be
@@ -1618,7 +1618,7 @@ type
     ///   call.</returns>
     function LineRowCounts: TArray<Integer>;
     function PixelsToTextPosition(const X, Y: Integer): TTextEditorTextPosition; overload;
-    // SC: word wrap
+    // Word wrap
     /// <summary>Converts a pixel position into a text position, and also tells whether it is past the end of a row
     /// (the preceding-row side of a boundary).</summary>
     /// <param name="X">Client X (px).</param>
@@ -1627,7 +1627,7 @@ type
     ///   continuation row. Pass it to <c>SetCaretTextPosition</c> when placing the caret there.</param>
     /// <returns>Text position (line 0-based, character 1-based).</returns>
     function PixelsToTextPosition(const X, Y: Integer; out AAtRowEnd: Boolean): TTextEditorTextPosition; overload;
-    /// <summary>[SC] Finds the replacement characters (<c>Replacement</c> of <c>OnConcealEx</c>) drawn under a
+    /// <summary>Finds the replacement characters (<c>Replacement</c> of <c>OnConcealEx</c>) drawn under a
 ///   client point.</summary>
     /// <param name="X">Client X (px).</param>
     /// <param name="Y">Client Y (px).</param>
@@ -1639,7 +1639,7 @@ type
     ///   Use it to intercept a click before the caret moves (checkbox toggle): once the caret enters, the line
     ///   expands and the glyph disappears.</remarks>
     function ConcealReplacementAt(const X, Y: Integer; out ALine: Integer; out ASpan: TTextEditorConcealSpan): Boolean;
-    // SC: word wrap: raised from protected so that outsiders (compare view and so on) can place the caret with the
+    // Word wrap: raised from protected so that outsiders (compare view and so on) can place the caret with the
 //   row-end result of PixelsToTextPosition.
     /// <summary>Moves the caret to a text position. If it is a row boundary (end of the preceding row = start of the
     /// next), chooses which row to stand on. Assigning <c>TextPosition</c> is the same as calling this with
@@ -1668,7 +1668,7 @@ type
     function SearchStatus: string;
     function TextToHTML(const AClipboardFormat: Boolean = False): string;
     function TextToViewPosition(const ATextPosition: TTextEditorTextPosition): TTextEditorViewPosition; overload;
-    // SC: word wrap
+    // Word wrap
     /// <summary>Converts a text position into a view position (screen row, column in the row). Chooses which row a
     /// row boundary counts as.</summary>
     /// <param name="ATextPosition">Text position (line 0-based, character 1-based).</param>
@@ -1681,12 +1681,12 @@ type
     function TranslateKeyCode(const ACode: Word; const AShift: TShiftState): TTextEditorCommand;
     function ViewPositionToPixels(const AViewPosition: TTextEditorViewPosition; const ALineText: string = ''): TPoint;
     function ViewToTextPosition(const AViewPosition: TTextEditorViewPosition): TTextEditorTextPosition;
-    /// <summary>[SC] The text line (0-based) that a point on the minimap (client coordinates) points to. -1 outside the
+    /// <summary>The text line (0-based) that a point on the minimap (client coordinates) points to. -1 outside the
 ///   minimap.</summary>
     /// <remarks>Opened for minimap previews (a window showing the code under the mouse).</remarks>
     function MinimapTextLineAt(const X, Y: Integer): Integer;
     function WordAtCursor: string;
-    /// <summary>[SC] Shows the hover information at the caret: the same window and content as mouse hover (for keyboard
+    /// <summary>Shows the hover information at the caret: the same window and content as mouse hover (for keyboard
 ///   users).</summary>
     /// <remarks>If there is no information, nothing is shown. Closes on the next key press or mouse movement.</remarks>
     procedure ShowHoverInfoAtCaret;
@@ -1727,7 +1727,7 @@ type
     procedure AfterConstruction; override;
     procedure Assign(ASource: TPersistent); override;
     procedure BeginUndoBlock;
-    // SC: pixel scrolling: batched view zone update
+    // Pixel scrolling: batched view zone update
     /// <summary>Starts a batched view zone update. Until the matching <see cref="EndViewZoneUpdate"/>, adding or
     /// removing view zones only invalidates the layout and requests repaint, and the scroll bars are updated once at
     /// the end.</summary>
@@ -1746,13 +1746,13 @@ type
     procedure AddD2DDiffLine(const ALine: Integer; const AKind: TTextEditorDiffKind);
     procedure AddD2DInlineHint(const ALine: Integer; const AText: string);
     procedure AddD2DViewZone(const ALine, AHeight: Integer; const AText: string);
-    // SC: pixel scrolling: a view zone whose height is given as a line count
+    // Pixel scrolling: a view zone whose height is given as a line count
     /// <summary>Attaches a caller-drawn view zone above a text line.</summary>
     /// <param name="ALine">0-based text line. If equal to the line count, it is attached below the last line.</param>
     /// <param name="ALineCount">Height (line count). Follows the line height on zoom and DPI changes.</param>
     /// <param name="APaint">Callback that draws the area. nil leaves it blank.</param>
     procedure AddD2DViewZonePainter(const ALine, ALineCount: Integer; const APaint: TTextEditorViewZonePaintProc); overload;
-    /// <summary>[SC] Attaches a caller-drawn view zone with a height of a multiple of the line height plus logical
+    /// <summary>Attaches a caller-drawn view zone with a height of a multiple of the line height plus logical
 ///   px.</summary>
     /// <param name="ALine">0-based text line. If equal to the line count, it is attached below the last line.</param>
     /// <param name="ALineCount">Multiple of the line height (0 or more).</param>
@@ -1763,7 +1763,7 @@ type
     ///   as a line count, a picture area would grow and shrink with font size changes.</remarks>
     procedure AddD2DViewZonePainter(const ALine, ALineCount, AHeightPx96: Integer;
       const APaint: TTextEditorViewZonePaintProc); overload;
-    // SC: compare view: asks line positions in pixels from outside (change navigation, center connector band)
+    // Compare view: asks line positions in pixels from outside (change navigation, center connector band)
     /// <summary>Returns the top of the first view row of a text line in content px, including the view zones above
     /// that line.</summary>
     /// <param name="ATextLine">0-based text line. At or beyond the line count, the end of the document (top of the
@@ -1773,7 +1773,7 @@ type
     /// <remarks>For a folded hidden line, gives the top of the fold header row that hides it. Rebuilds the layout if
     ///   needed.</remarks>
     function  LineTopY(const ATextLine: Integer): Integer;
-    /// <summary>[SC] Replaces all line hiding ranges: hides lines independently of folding and puts a picture area in
+    /// <summary>Replaces all line hiding ranges: hides lines independently of folding and puts a picture area in
 ///   their place.</summary>
     /// <param name="ARanges">The ranges. A range with lines outside the document or <c>FromLine &gt; ToLine</c> is
     ///   not hidden. Give ranges that do not overlap.</param>
@@ -1787,12 +1787,12 @@ type
     ///   change.
     /// </remarks>
     procedure SetHiddenRanges(const ARanges: TTextEditorHiddenRanges);
-    /// <summary>[SC] Removes all line hiding ranges (<c>SetHiddenRanges(nil)</c>).</summary>
+    /// <summary>Removes all line hiding ranges (<c>SetHiddenRanges(nil)</c>).</summary>
     procedure ClearHiddenRanges;
-    /// <summary>[SC] Whether a line is covered by a hiding range now (lines hidden by folding do not count).</summary>
+    /// <summary>Whether a line is covered by a hiding range now (lines hidden by folding do not count).</summary>
     /// <param name="ALine">0-based text line.</param>
     function  IsLineInHiddenRange(const ALine: Integer): Boolean;
-    /// <summary>[SC] Finds the hiding range picture area under a client point.</summary>
+    /// <summary>Finds the hiding range picture area under a client point.</summary>
     /// <param name="X">Client X (px).</param>
     /// <param name="Y">Client Y (px).</param>
     /// <param name="AIndex">If found, the range index, otherwise -1.</param>
@@ -1800,7 +1800,7 @@ type
     ///   callback receives).</param>
     /// <returns>True if the point is on a picture area.</returns>
     function  HiddenRangeAtPixel(const X, Y: Integer; out AIndex: Integer; out ARect: TRect): Boolean;
-    /// <summary>[SC] The line hiding ranges now set (values moved by inserted and deleted lines).</summary>
+    /// <summary>The line hiding ranges now set (values moved by inserted and deleted lines).</summary>
     property HiddenRanges: TTextEditorHiddenRanges read FHiddenRanges;
     function GetD2DCodeLensText(const ALine: Integer): string;
     procedure SetD2DActiveLineRange(const AFromLine, AToLine: Integer; const AColor: TColor);
@@ -1862,20 +1862,20 @@ type
     procedure CollapseAll(const AFromLineNumber: Integer = -1; const AToLineNumber: Integer = -1);
     procedure CollapseAllByLevel(const AFromLevel: Integer; const AToLevel: Integer);
     procedure CommandProcessor(const ACommand: TTextEditorCommand; const AChar: Char; const AData: Pointer);
-    /// <summary>[SC] Discards the conceal cache and repaints.</summary>
+    /// <summary>Discards the conceal cache and repaints.</summary>
     /// <remarks>Warning: call it when the hiding decision changes while the line text does not (a fence block opening
     ///   or closing, a setting change): the core's cache key is only line number and line text, so it cannot know
     ///   of that change.</remarks>
     procedure ConcealChanged;
-    /// <summary>[SC] Character indent width of one line (answer of <c>OnLineInset</c>).</summary>
+    /// <summary>Character indent width of one line (answer of <c>OnLineInset</c>).</summary>
     /// <param name="ALine">0-based text line.</param>
     /// <returns>Pixels. 0 if there is no <c>OnLineInset</c> or it is out of range.</returns>
     function  LineInsetPx(const ALine: Integer): Integer;
-    /// <summary>[SC] Character scale of one line (the last answer of <c>OnLineScale</c>).</summary>
+    /// <summary>Character scale of one line (the last answer of <c>OnLineScale</c>).</summary>
     /// <param name="ALine">0-based text line.</param>
     /// <returns>The scale. 1 if there is no <c>OnLineScale</c> or it is out of range.</returns>
     function  LineScale(const ALine: Integer): Single;
-    /// <summary>[SC] Asks the scale of all lines again and, if changed, rebuilds row layout and word wrap and
+    /// <summary>Asks the scale of all lines again and, if changed, rebuilds row layout and word wrap and
 ///   repaints.</summary>
     /// <remarks>Warning: call it when the scale decision changes while the line text does not (fence blocks or
     ///   underline headings rescanned, a setting change): the editor asks again by itself only for edited lines.
@@ -1930,7 +1930,7 @@ type
     procedure InsertBlock(const ABlockBeginPosition, ABlockEndPosition: TTextEditorTextPosition; const AChangeStr: PChar; const AAddToUndoList: Boolean);
     procedure InsertLine(const ALineNumber: Integer; const AValue: string); overload;
     procedure InsertSnippet(const AItem: TTextEditorCompletionProposalSnippetItem; const ATextPosition: TTextEditorTextPosition);
-    // [SC] Called by the completion popup when a snippet is accepted: fires OnSnippetExecute. If the host handles it,
+    // Called by the completion popup when a snippet is accepted: fires OnSnippetExecute. If the host handles it,
     //   AHandled := True and the popup skips the native single insert (delegating multiple tab stops).
     procedure DoSnippetExecute(const ASnippetBody, AKeyword: string; var AHandled: Boolean);
     procedure InsertText(const AText: string);
@@ -2043,10 +2043,10 @@ type
     /// </remarks>
     property GutterGap: Integer read FGutterGap write SetGutterGap default 0;
     property CompletionProposal: TTextEditorCompletionProposal read FCompletionProposal write FCompletionProposal;
-    /// <summary>[SC] Lines to keep expanded as source without conceal. Default <c>crCaretLine</c>.</summary>
+    /// <summary>Lines to keep expanded as source without conceal. Default <c>crCaretLine</c>.</summary>
     /// <remarks>Changing it discards the conceal cache and repaints.</remarks>
     property ConcealReveal: TTextEditorConcealReveal read FConcealReveal write SetConcealReveal default crCaretLine;
-    /// <summary>[SC] Decides word wrap break positions by the width after concealing (default off: source
+    /// <summary>Decides word wrap break positions by the width after concealing (default off: source
 ///   width).</summary>
     /// <remarks>When on, it wraps by the width of the text seen on screen: in the live preview it does not break
     ///   earlier than in a web preview because of hidden text such as link addresses.
@@ -2055,17 +2055,17 @@ type
     ///   When the conceal answer changes (<see cref="ConcealChanged"/>) it re-splits at the next paint: the conceal
     ///   hook is called once more per line.</remarks>
     property WrapConcealed: Boolean read FWrapConcealed write SetWrapConcealed default False;
-    /// <summary>[SC] Whether to expand as source the line hiding ranges (<see cref="SetHiddenRanges"/>) that the caret or
+    /// <summary>Whether to expand as source the line hiding ranges (<see cref="SetHiddenRanges"/>) that the caret or
 ///   selection touches. Default True.</summary>
     /// <remarks>If False, ranges always stay as picture areas: up/down arrows skip them and clicking does not expand.
     ///   Use it on read-only screens (live preview of a read-only document). Changing it folds or expands at
     ///   once.</remarks>
     property HiddenRangeReveal: Boolean read FHiddenRangeReveal write SetHiddenRangeReveal default True;
-    // SC: pixel scrolling
+    // Pixel scrolling
     /// <summary>Vertical content height (px): rows, view zones and the margin past the end of the document
     /// together.</summary>
     property ContentHeight: Integer read GetContentHeight;
-    // SC: pixel scrolling
+    // Pixel scrolling
     /// <summary>Vertical scroll position (px from the top of the content). Writing clamps it to 0..maximum and
     /// repaints.</summary>
     /// <remarks><c>OnScroll</c> is called once only when the value actually changes: when matching two editors to each
@@ -2085,14 +2085,14 @@ type
     property HighlightLine: TTextEditorHighlightLine read FHighlightLine write SetHighlightLine;
     property Highlighter: TTextEditorHighlighter read FHighlighter write FHighlighter;
     property HorizontalScrollPosition: Integer read FScrollHelper.HorizontalPosition write SetHorizontalScrollPosition;
-    // SC: compare view: the horizontal position setter discards values over the limit, so whoever matches needs to know
+    // Compare view: the horizontal position setter discards values over the limit, so whoever matches needs to know
 //   the limit to clamp
     /// <summary>The boundary above the largest value (px) that <c>HorizontalScrollPosition</c> accepts: the width of
     /// the longest line.</summary>
     /// <remarks>No side effects. The setter accepts only values less than this, so when matching clamp to
     ///   <c>Max(value - 1, 0)</c>.</remarks>
     property HorizontalScrollMax: Integer read GetHorizontalScrollMax;
-    // SC: compare view: if bar reservation differs by overflow, the text area heights of two editors differ and 1:1
+    // Compare view: if bar reservation differs by overflow, the text area heights of two editors differ and 1:1
 //   scrolling drifts at the bottom
     /// <summary>Whether the text overflowed horizontally at the last bar update (whether the horizontal bar has a
     /// distance to scroll).</summary>
@@ -2152,14 +2152,14 @@ type
     /// <summary>Asks for the character ranges to hide in a line (Vim's conceal). Not asked for the line with the
 ///   caret.</summary>
     property OnConceal: TTextEditorConcealEvent read FEvents.OnConceal write FEvents.OnConceal;
-    /// <summary>[SC] conceal that gives replacement characters in addition to hiding: see
+    /// <summary>conceal that gives replacement characters in addition to hiding: see
 ///   <see cref="TTextEditorConcealExEvent"/>.</summary>
     property OnConcealEx: TTextEditorConcealExEvent read FEvents.OnConcealEx write FEvents.OnConcealEx;
     property OnCreateHighlighterStream: TTextEditorCreateHighlighterStreamEvent read FEvents.OnCreateHighlighterStream write FEvents.OnCreateHighlighterStream;
     property OnCustomLineColors: TTextEditorCustomLineColorsEvent read FEvents.OnCustomLineColors write FEvents.OnCustomLineColors;
     property OnCustomTokenAttribute: TTextEditorCustomTokenAttributeEvent read FEvents.OnCustomTokenAttribute write FEvents.OnCustomTokenAttribute;
     property OnDropFiles: TTextEditorDropFilesEvent read FEvents.OnDropFiles write FEvents.OnDropFiles;
-    // SC: synchronized folding of the left and right sides of the compare view
+    // Synchronized folding of the left and right sides of the compare view
     /// <summary>Called after a fold section is folded or unfolded (gutter click, key, <c>CollapseAll</c>/
     /// <c>ExpandAll</c> and so on).</summary>
     /// <remarks>Among operations that fold several sections at once, some (<c>CollapseD2DFoldsByLevel</c>) call it
@@ -2172,12 +2172,12 @@ type
     property OnLinesDeleted: TStringListChangeEvent read FEvents.OnLinesDeleted write FEvents.OnLinesDeleted;
     property OnLinesInserted: TStringListChangeEvent read FEvents.OnLinesInserted write FEvents.OnLinesInserted;
     property OnLinesPutted: TStringListChangeEvent read FEvents.OnLinesPutted write FEvents.OnLinesPutted;
-    /// <summary>[SC] Per-line character scale: the row height, character size and width of the line follow it (see
+    /// <summary>Per-line character scale: the row height, character size and width of the line follow it (see
     ///   <see cref="TTextEditorLineScaleEvent"/>). Assigning or removing it asks all lines again at once.</summary>
     property OnLineScale: TTextEditorLineScaleEvent read FEvents.OnLineScale write SetOnLineScale;
-    /// <summary>[SC] Per-line character indent width: see <see cref="TTextEditorLineInsetEvent"/>.</summary>
+    /// <summary>Per-line character indent width: see <see cref="TTextEditorLineInsetEvent"/>.</summary>
     property OnLineInset: TTextEditorLineInsetEvent read FEvents.OnLineInset write FEvents.OnLineInset;
-    /// <summary>[SC] Puts color, style and chip background on ranges unrelated to highlighter tokens: see
+    /// <summary>Puts color, style and chip background on ranges unrelated to highlighter tokens: see
 ///   <see cref="TTextEditorLineSpansEvent"/>.</summary>
     property OnLineSpans: TTextEditorLineSpansEvent read FEvents.OnLineSpans write FEvents.OnLineSpans;
     property OnLinkClick: TTextEditorLinkClickEvent read FEvents.OnLinkClick write FEvents.OnLinkClick;
@@ -2185,7 +2185,7 @@ type
     property OnModified: TNotifyEvent read FEvents.OnModified write FEvents.OnModified;
     property OnMultiCaretChanged: TNotifyEvent read FEvents.OnMultiCaretChanged write FEvents.OnMultiCaretChanged;
     property OnPaint: TTextEditorPaintEvent read FEvents.OnPaint write FEvents.OnPaint;
-    /// <summary>[SC] Draws extra on one body row in two layers, behind and over the text: see
+    /// <summary>Draws extra on one body row in two layers, behind and over the text: see
 ///   <see cref="TTextEditorLineOverlayEvent"/>.</summary>
     property OnPaintLineOverlay: TTextEditorLineOverlayEvent read FEvents.OnPaintLineOverlay write FEvents.OnPaintLineOverlay;
     property OnProcessCommand: TTextEditorProcessCommandEvent read FEvents.OnProcessCommand write FEvents.OnProcessCommand;
@@ -2200,7 +2200,7 @@ type
     property OnSelectionChanged: TNotifyEvent read FEvents.OnSelectionChanged write FEvents.OnSelectionChanged;
     property OnShowProgressDialog: TNotifyEvent read FEvents.OnShowProgressDialog write FEvents.OnShowProgressDialog;
     property OnSnippetExecute: TTextEditorSnippetExecuteEvent read FEvents.OnSnippetExecute write FEvents.OnSnippetExecute;
-    // SC: word wrap
+    // Word wrap
     /// <summary>Called once when the per-line row counts of word wrap (<c>LineRowCounts</c>) have changed: when the
     /// result of re-splitting after a width or font change, an edit, or folding and unfolding differs from before.
     /// Not called if re-splitting gave the same result.</summary>

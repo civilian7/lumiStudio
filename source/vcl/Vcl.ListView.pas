@@ -110,7 +110,7 @@ type
   public
     constructor Create(ACollection: TCollection); override;
   published
-    { Warning: must be published for the designer collection editor and .dfm streaming to carry the values —
+    { Warning: must be published for the designer collection editor and the form file streaming to carry the values —
       in public, captions and widths of created columns silently disappear. }
 
     /// <summary>Horizontal cell text alignment (Report mode). Default taLeftJustify. taRightJustify for size columns etc.</summary>

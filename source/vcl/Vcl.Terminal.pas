@@ -579,7 +579,7 @@ type
     property TabStop default True;
     property Visible;
     /// <summary>Font. If it is still the fixed-width font set by the constructor (Consolas 10, gray), it is not
-/// written to the <c>.dfm</c>.</summary>
+/// written to the form file.</summary>
     property Font stored IsTerminalFontStored;
     property PopupMenu;
 

@@ -268,7 +268,7 @@ type
     Boxed: Boolean;
   end;
 
-  { the inspector's rows and in-place editing (protected in SC): the open API's inspector.valueRect, the self-test }
+  { the inspector's rows and in-place editing (protected in the platform): the open API's inspector.valueRect, the self-test }
   TInspectorAccess = class(TObjectInspector);
   TTreeAccess = class(TTreeView);
 
@@ -571,7 +571,7 @@ type
     { Project > Format Project Sources: every source in AFolder formatted (an open one in its editor, the others on
       disk - AAsk: asked first); [changed, unchanged, skipped - the code would have changed] }
     function FormatSources(const AFolder: string; AAsk: Boolean): TArray<Integer>;
-    { the theme (Options.Theme) as the platform's colour scheme: the SC controls follow it (Vcl.Themes), the
+    { the theme (Options.Theme) as the platform's colour scheme: the platform controls follow it (Vcl.Themes), the
       platform's (the caption bar) too - set on SC alone, the next style change took it back }
     procedure ApplyColorScheme;
     procedure Notify(const AText: string);
@@ -815,7 +815,7 @@ type
     { the tool bar's buttons and the menus' items greyed as their commands are available now (the status timer's
       tick: the bar greys a menu whose items all are, before it opens) }
     procedure RefreshCommandStates;
-    { a development tool's tabs: flat and low (SC's default is a business application's) }
+    { a development tool's tabs: flat and low (the platform's default is a business application's) }
     procedure ApplyTabLook(AParent: TWinControl);
     { the IDE's open API: commands with arguments, for other programs (Vcl.CommandServer) }
     procedure RegisterApiCommands;

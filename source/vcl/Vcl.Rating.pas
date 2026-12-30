@@ -113,8 +113,8 @@ type
     ///   Warning: the actual storage is an integer in halves. <see cref="Value"/> is the number of fully
     ///   filled stars (rounded down), so at 2.5 <c>Value</c> is 2; counting a half-filled star as "filled" would
     ///   make sorting by rating in a list disagree with the screen.
-    ///   <see cref="Value"/> is published and streamed to .dfm; this property is runtime only (if both were
-    ///   published they would overwrite each other in the .dfm).
+    ///   <see cref="Value"/> is published and streamed to the form file; this property is runtime only (if both were
+    ///   published they would overwrite each other in the form file).
     /// </remarks>
     property ValueF: Single read GetValueF write SetValueF;
   published

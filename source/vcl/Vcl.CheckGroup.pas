@@ -29,7 +29,7 @@ uses
 type
   /// <summary>The three states of a check item.</summary>
   /// <remarks>Warning: the VCL <c>TCheckBoxState</c> is not used: that type is in <c>Vcl.StdCtrls</c>, so using it
-  ///   would drag the whole standard control unit into the dependencies of the SC core. The value order is the same,
+  ///   would drag the whole standard control unit into the dependencies of the platform core. The value order is the same,
   ///   so you can go back and forth with <c>Ord</c> if needed.</remarks>
   TCheckState = (
     scsUnchecked,

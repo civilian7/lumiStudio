@@ -134,7 +134,7 @@ type
     FSyncEditWordBorder: TColor;
     FWordWrapIndicatorArrow: TColor;
     FWordWrapIndicatorLines: TColor;
-    /// <summary>The value taken as "default": a color equal to it is not written to the .dfm
+    /// <summary>The value taken as "default": a color equal to it is not written to the form file
     ///   (<see cref="MarkDefaults"/>).</summary>
     FBaseline: TTextEditorColors;
     function IsActiveLineBackgroundStored: Boolean;
@@ -392,10 +392,10 @@ type
     destructor Destroy; override;
     procedure Assign(ASource: TPersistent); override;
     procedure SetDefaults;
-    /// <summary>Takes the current value as "default": a color equal to it is not written to the .dfm.</summary>
+    /// <summary>Takes the current value as "default": a color equal to it is not written to the form file.</summary>
     /// <remarks>
     ///   Warning: called after the editor has painted the colors from the theme. If the theme's colors are not
-    ///   taken as default, a newly placed editor writes some 120 color lines to the .dfm, and opening that form
+    ///   taken as default, a newly placed editor writes some 120 color lines to the form file, and opening that form
     ///   under another theme overwrites with the theme colors of design time.
     ///   If not called, the values of <see cref="SetDefaults"/> are the default.
     /// </remarks>

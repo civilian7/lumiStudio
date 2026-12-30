@@ -437,10 +437,10 @@ type
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
     /// <summary>
-    ///   Marks in the <c>.dfm</c> (<c>NoHighlightRules</c>) the state of having removed all rules.
+    ///   Marks in the form file (<c>NoHighlightRules</c>) the state of having removed all rules.
     /// </summary>
     /// <remarks>
-    ///   Warning: the constructor creates the default rules and if left as is they are not written to the <c>.dfm</c>.
+    ///   Warning: the constructor creates the default rules and if left as is they are not written to the form file.
     ///   But an empty collection deletes nothing when read (<c>TReader.ReadCollection</c>), so without recording the
     ///   removed state separately, the default rules come back on reopening.
     /// </remarks>
@@ -743,7 +743,7 @@ type
     /// <summary>Log filter (level/tag/text) group.</summary>
     property Filter: TLogFilter read FFilter;
     /// <summary>Font. The constructor sets a fixed-pitch font (10pt), and while unchanged it is not written to
-/// <c>.dfm</c>. The theme decides the color.</summary>
+/// form file. The theme decides the color.</summary>
     property Font stored IsFontStored;
     /// <summary>
     ///   Maximum number of entries to keep (default 1000). Beyond it, the <c>oldest ones</c> are discarded first.
