@@ -305,7 +305,11 @@ type
 implementation
 
 uses
+{$IFDEF MSWINDOWS}
     Winapi.Windows, System.Internal.WinDirs, { the platform's (Win32.*), not FPC's windows }
+{$ELSE}
+    BaseUnix, UnixType, Unix, SysConst, System.Internal.LinuxFiles,
+{$ENDIF}
    DateUtils
   ;
 
@@ -373,6 +377,10 @@ begin
   Result:=TStringArrayEnumerator.Create(FItems);
 end;
 
+{$IFNDEF MSWINDOWS}
+{$I System.IOUtils.Linux.inc}
+{$ENDIF}
+
 Const
   WinAttrs : Array[TFileAttribute] of Integer =
      (FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM,
@@ -410,7 +418,9 @@ begin
   Result:=SysUtils.UniversalTimeToLocal(UTCDateTime,GetLocalTimeOffset);
  end;
 
+{$IFDEF MSWINDOWS}
 function MakeWinApiPath(const Path: string): string; forward;
+{$ENDIF}
 procedure RaisePathError(const Path: string; Code: Integer);
 var
   Error: EInOutError;
@@ -420,10 +430,12 @@ begin
   raise Error;
 end;
 
+{$IFDEF MSWINDOWS}
 function MissingPathError(Code: Integer): Boolean;
 begin
   Result:=(Code=ERROR_FILE_NOT_FOUND) or (Code=ERROR_PATH_NOT_FOUND);
 end;
+{$ENDIF}
 
 procedure RequireDirectory(const Path: string);
 var
@@ -445,7 +457,11 @@ begin
   Result:=FindFirst(Pattern,Attr,Rec);
   if Result=0 then
     Exit;
+{$IFDEF MSWINDOWS}
   if (Result<>ERROR_FILE_NOT_FOUND) and (Result<>ERROR_NO_MORE_FILES) then
+{$ELSE}
+  if Result<>ESysENOENT then
+{$ENDIF}
     RaisePathError(Pattern,Result);
 end;
 
@@ -454,10 +470,15 @@ begin
   Result:=FindNext(Rec);
   if Result=0 then
     Exit;
+{$IFDEF MSWINDOWS}
   if Result<>ERROR_NO_MORE_FILES then
+{$ELSE}
+  if Result<>ESysENOENT then
+{$ENDIF}
     RaisePathError(Path,Result);
 end;
 
+{$IFDEF MSWINDOWS}
 function SameFileIdentity(const A,B: string): Boolean;
 var
   HA,HB: THandle;
@@ -583,6 +604,7 @@ begin
   if not Result and (GetLastError=ERROR_INVALID_PARAMETER) then
     Result:=IOCreateSymbolicLinkW(PWideChar(LinkPath),PWideChar(TargetPath),Flags);
 end;
+{$ENDIF}
 
 { TPath }
 
@@ -615,16 +637,24 @@ class function TPath.IsValidPathChar(const AChar: Char): Boolean;
 
 
 begin
+{$IFDEF MSWINDOWS}
   Result:=(Ord(aChar)<32);
   Result:=Result or CharInSet(aChar,[ '"', '<', '>', '|']);
   Result:=Not Result;
+{$ELSE}
+  Result:=aChar<>#0;
+{$ENDIF}
 end;
 
 class function TPath.IsValidFileNameChar(const AChar: Char): Boolean;
 begin
+{$IFDEF MSWINDOWS}
   Result:=(Ord(aChar)<32);
   Result:=Result or CharInSet(aChar,[ '"', '*', '/', ':', '<', '>', '?', '\', '|']);
   Result:=Not Result;
+{$ELSE}
+  Result:=(aChar<>#0) and (aChar<>'/');
+{$ENDIF}
 end;
 
 class function TPath.SkipExtendedPrefix(const aPath: String): SizeInt;
@@ -657,6 +687,7 @@ begin
 end;
 
 class function TPath.SkipRoot(const aPath: string): SizeInt;
+{$IFDEF MSWINDOWS}
 var
   P, Start: PChar;
   Skip: SizeInt;
@@ -685,6 +716,11 @@ begin
   else
     Result := 0;
 end;
+{$ELSE}
+begin
+  Result := Ord(aPath.StartsWith(PathDelim));
+end;
+{$ENDIF}
 
 class function TPath.HasValidPathChars(const aPath: string;
   const UseWildcards: Boolean): Boolean;
@@ -706,7 +742,8 @@ begin
   if Len=0 then
     Exit(True);
   Result:=False;
-  CheckWC:=not UseWildcards;
+  { on Linux they are characters as any other in a name }
+  CheckWC:={$IFDEF MSWINDOWS}not UseWildcards{$ELSE}False{$ENDIF};
   P:=PChar(aPath);
   S:=SkipExtendedPrefix(aPath);
   Inc(P,S-1);
@@ -743,7 +780,8 @@ begin
   if Len=0 then
     Exit(True);
   Result:=False;
-  CheckWC:=not UseWildcards;
+  { on Linux they are characters as any other in a name }
+  CheckWC:={$IFDEF MSWINDOWS}not UseWildcards{$ELSE}False{$ENDIF};
   P:=PChar(FileName);
   S:=SkipExtendedPrefix(FileName);
   Inc(P,S-1);
@@ -761,6 +799,7 @@ begin
 end;
 
 class function TPath.GetExtendedPrefix(const aPath: string): TPathPrefixType;
+{$IFDEF MSWINDOWS}
 begin
   Result:=TPathPrefixType.pptNoPrefix;
   if aPath.ToUpper.StartsWith(PathDelim + PathDelim + '?' + PathDelim + 'UNC' + PathDelim) then
@@ -768,19 +807,36 @@ begin
   else if aPath.StartsWith(PathDelim + PathDelim + '?' + PathDelim) then
     Result:=TPathPrefixType.pptExtended
 end;
+{$ELSE}
+begin
+  Result:=TPathPrefixType.pptNoPrefix;
+end;
+{$ENDIF}
 
 class function TPath.IsDriveRooted(const aPath: string): Boolean;
+{$IFDEF MSWINDOWS}
 begin
     Result:=(Length(aPath) > 1) and
               (aPath[1] in ['a'..'z', 'A'..'Z']) and
               (aPath[2] = ':');
 end;
+{$ELSE}
+begin
+  Result:=False;
+end;
+{$ENDIF}
 
 class function TPath.IsExtendedPrefixed(const aPath: string): Boolean;
+{$IFDEF MSWINDOWS}
 begin
   Result:=aPath.StartsWith(PathDelim + PathDelim + '?' + PathDelim);
 
 end;
+{$ELSE}
+begin
+  Result:=False;
+end;
+{$ENDIF}
 
 class function TPath.IsRelativePath(const aPath: string): Boolean;
 begin
@@ -795,6 +851,7 @@ begin
 end;
 
 class function TPath.IsUNCRooted(const aPath: string): Boolean;
+{$IFDEF MSWINDOWS}
 begin
   Result:=False;
   if (Length(aPath)>=3) and ((Copy(aPath,1,2)=PathDelim+PathDelim) or (Copy(aPath,1,2)='//')) then
@@ -803,6 +860,11 @@ begin
     else
       Result:=IsValidPathChar(aPath[3]);
 end;
+{$ELSE}
+begin
+  Result:=False;
+end;
+{$ENDIF}
 
 class function TPath.GetGUIDFileName(const UseSeparator: Boolean): string;
 var
@@ -816,6 +878,7 @@ begin
 end;
 
 class function TPath.DriveExists(const aPath: string): Boolean;
+{$IFDEF MSWINDOWS}
 begin
   Result:=False;
     try
@@ -830,6 +893,11 @@ begin
       { no exception }
     end;
 end;
+{$ELSE}
+begin
+  Result:=False;
+end;
+{$ENDIF}
 
 { assumes that pattern and name have the same code page }
 class function TPath.FNMatch(const Pattern, Name: string): Boolean;
@@ -1071,7 +1139,7 @@ function AppendPathDelim(const Path: string): string;
 begin
   if (Path = '') or (Path[Length(Path)] in AllowDirectorySeparators)
     //don't add a PathDelim to e.g. 'C:'
-    or ((Length(Path) = 2) and (Path[2] = ':') and (UpCase(Path[1]) in ['A'..'Z']))
+    {$IFDEF MSWINDOWS}or ((Length(Path) = 2) and (Path[2] = ':') and (UpCase(Path[1]) in ['A'..'Z'])){$ENDIF}
   then
     Result:=Path
   else
@@ -1125,8 +1193,15 @@ end;
 class function TPath.GetInvalidFileNameChars: TCharArray;
 
 Const
+{$IFDEF MSWINDOWS}
+   ControlChars = 32;
    ExtraChars : Array of Char
      = ('"', '*', '/', ':', '<', '>', '?', '\', '|');
+{$ELSE}
+   { #0 alone }
+   ControlChars = 1;
+   ExtraChars : Array of Char = ('/');
+{$ENDIF}
 
 Var
   I : Integer;
@@ -1134,11 +1209,11 @@ Var
 begin
   if Length(FInvalidFileNameChars)=0 then
     begin
-    SetLength(FInvalidFileNameChars,32+Length(ExtraChars));
-    For I:=0 to 31 do
+    SetLength(FInvalidFileNameChars,ControlChars+Length(ExtraChars));
+    For I:=0 to ControlChars-1 do
       FInvalidFileNameChars[i]:=Char(I);
     For I:=0 to Length(ExtraCHars)-1 do
-      FInvalidFileNameChars[32+I]:=ExtraChars[i];
+      FInvalidFileNameChars[ControlChars+I]:=ExtraChars[i];
     end;
   Result:=FInvalidFilenameChars;
 end;
@@ -1146,6 +1221,7 @@ end;
 class function TPath.GetInvalidPathChars: TCharArray;
 
 Const
+   ControlChars = {$IFDEF MSWINDOWS}32{$ELSE}1{$ENDIF};
    ExtraChars : Array of Char = ();
 Var
   I : Integer;
@@ -1153,11 +1229,11 @@ Var
 begin
   if Length(FInvalidPathChars)=0 then
     begin
-    SetLength(FInvalidPathChars,32+Length(ExtraChars));
-    For I:=0 to 31 do
+    SetLength(FInvalidPathChars,ControlChars+Length(ExtraChars));
+    For I:=0 to ControlChars-1 do
       FInvalidPathChars[i]:=Char(I);
     For I:=0 to Length(ExtraCHars)-1 do
-      FInvalidPathChars[32+I]:=ExtraChars[i];
+      FInvalidPathChars[ControlChars+I]:=ExtraChars[i];
     end;
   Result:=FInvalidPathChars;
 
@@ -1175,6 +1251,7 @@ end;
 
 class function TPath.IntGetPathRoot(const aPath: string): string;
 
+{$IFDEF MSWINDOWS}
 var
   lPath: string;
   NeedSeparator: Boolean;
@@ -1217,6 +1294,11 @@ begin
   if NeedSeparator then
     Result:=Result+PathDelim;
 end;
+{$ELSE}
+begin
+  Result:=Copy(aPath,1,SkipRoot(aPath));
+end;
+{$ENDIF}
 
 
 class function TPath.GetRandomFileName: string;
@@ -1263,7 +1345,11 @@ begin
       on E: EInOutError do
         begin
         ErrorCode:=E.ErrorCode;
+{$IFDEF MSWINDOWS}
         if (ErrorCode<>ERROR_FILE_EXISTS) and (ErrorCode<>ERROR_ALREADY_EXISTS) then
+{$ELSE}
+        if ErrorCode<>ESysEEXIST then
+{$ENDIF}
           raise;
         end;
     end;
@@ -1279,26 +1365,42 @@ class function TPath.GetHomePath: string;
 begin
   { Delphi's on Windows: the user's roaming application data (%APPDATA%) - it was the profile folder (GetUserDir)
     before 2026-12-21, so a folder made under it landed in C:\Users\<name> itself }
+{$IFDEF MSWINDOWS}
   Result:=GetWindowsSpecialDir(CSIDL_APPDATA, False);
+{$ELSE}
+    Result:=HomeFolder;
+{$ENDIF}
 end;
 
 
 class function TPath.GetDocumentsPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_PERSONAL, False);
+{$ELSE}
+    Result:=UserFolder('DOCUMENTS');
+{$ENDIF}
 end;
 
 class function TPath.GetDesktopPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_DESKTOPDIRECTORY, False);
+{$ELSE}
+    Result:=UserFolder('DESKTOP');
+{$ENDIF}
 end;
 
 class function TPath.GetSharedDocumentsPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_COMMON_DOCUMENTS, False);
+{$ELSE}
+    Result:=UserFolder('PUBLICSHARE');
+{$ENDIF}
 end;
 
 class function TPath.GetLibraryPath: string;
@@ -1313,103 +1415,172 @@ end;
 
 class function TPath.GetCachePath: string;
 begin
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_LOCAL_APPDATA, False);
+{$ELSE}
+    Result:=BaseFolder('XDG_CACHE_HOME','.cache');
+{$ENDIF}
 end;
 
 class function TPath.GetPublicPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_COMMON_APPDATA, False);
+{$ELSE}
+    { the machine's data, for every user }
+    Result:='/var/lib/';
+{$ENDIF}
 end;
 
 class function TPath.GetPicturesPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_MYPICTURES, False);
+{$ELSE}
+    Result:=UserFolder('PICTURES');
+{$ENDIF}
 end;
 
 class function TPath.GetSharedPicturesPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_COMMON_PICTURES, False);
+{$ELSE}
+    Result:=UserFolder('PUBLICSHARE');
+{$ENDIF}
 end;
 
 class function TPath.GetCameraPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_MYPICTURES, False);
+{$ELSE}
+    Result:=UserFolder('PICTURES');
+{$ENDIF}
 end;
 
 class function TPath.GetSharedCameraPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_COMMON_PICTURES, False);
+{$ELSE}
+    Result:=UserFolder('PUBLICSHARE');
+{$ENDIF}
 end;
 
 class function TPath.GetMusicPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_MYMUSIC, False);
+{$ELSE}
+    Result:=UserFolder('MUSIC');
+{$ENDIF}
 end;
 
 class function TPath.GetSharedMusicPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_COMMON_MUSIC, False);
+{$ELSE}
+    Result:=UserFolder('PUBLICSHARE');
+{$ENDIF}
 end;
 
 class function TPath.GetMoviesPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_MYVIDEO, False);
+{$ELSE}
+    Result:=UserFolder('VIDEOS');
+{$ENDIF}
 end;
 
 class function TPath.GetSharedMoviesPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_COMMON_VIDEO, False);
+{$ELSE}
+    Result:=UserFolder('PUBLICSHARE');
+{$ENDIF}
 end;
 
 class function TPath.GetAlarmsPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_MYMUSIC, False);
+{$ELSE}
+    Result:=UserFolder('MUSIC');
+{$ENDIF}
 end;
 
 class function TPath.GetSharedAlarmsPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_COMMON_MUSIC, False);
+{$ELSE}
+    Result:=UserFolder('PUBLICSHARE');
+{$ENDIF}
 end;
 
 class function TPath.GetDownloadsPath: string;
 begin
   { it has no CSIDL }
+{$IFDEF MSWINDOWS}
   Result := GetWindowsSpecialDir(FOLDERID_Downloads, False);
+{$ELSE}
+    Result:=ExcludeTrailingPathDelimiter(UserFolder('DOWNLOAD'));
+{$ENDIF}
 end;
 
 class function TPath.GetSharedDownloadsPath: string;
 begin
+{$IFDEF MSWINDOWS}
   Result := GetWindowsSpecialDir(FOLDERID_PublicDownloads, False);
+{$ELSE}
+    Result:=ExcludeTrailingPathDelimiter(UserFolder('PUBLICSHARE'));
+{$ENDIF}
 end;
 
 class function TPath.GetRingtonesPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_MYMUSIC, False);
+{$ELSE}
+    Result:=UserFolder('MUSIC');
+{$ENDIF}
 end;
 
 class function TPath.GetSharedRingtonesPath: string;
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
     Result:=GetWindowsSpecialDir(CSIDL_COMMON_MUSIC, False);
+{$ELSE}
+    Result:=UserFolder('PUBLICSHARE');
+{$ENDIF}
 end;
 
 class function TPath.GetTemplatesPath: string;
 
 begin
   Result:='';
+{$IFDEF MSWINDOWS}
   Result:=GetWindowsSpecialDir(CSIDL_PERSONAL, False);
+{$ELSE}
+    Result:=UserFolder('TEMPLATES');
+{$ENDIF}
 
 end;
 
@@ -1444,6 +1615,7 @@ end;
 
 class procedure TFile.GetFileTimestamps(const aFilename: TFileName; var aCreate, aWrite, aAccess: TDateTime; IsUTC: Boolean);
 
+{$IFDEF MSWINDOWS}
 var
   DateTime: TDateTimeInfoRec;
 begin
@@ -1462,6 +1634,12 @@ begin
    else
      raise EInOutError.CreateFmt(SErrFileNotFound, [aFileName]);
 end;
+{$ELSE}
+begin
+  if not ReadFileTimes(aFileName,IsUTC,aCreate,aWrite,aAccess) then
+    raise EInOutError.CreateFmt(SErrFileNotFound, [aFileName]);
+end;
+{$ENDIF}
 
 class function TFile.IntegerToFileAttributes(const Attributes: Integer
   ): TFileAttributes;
@@ -1586,6 +1764,10 @@ type
 
 
 function CopyFile(const SrcFilename, DestFilename: string; Flags: TCopyFileFlags; ExceptionOnError: Boolean): boolean;
+{$IFNDEF MSWINDOWS}
+var
+  Code: Integer;
+{$ENDIF}
 begin
   Result:=False;
   if SameFileIdentity(SrcFilename,DestFilename) then
@@ -1602,10 +1784,16 @@ begin
   { the system copy: attributes, alternate streams and the modification time come along, and a copy
     that fails part way leaves no partial destination behind (as Delphi's TFile.Copy). Without
     overwrite the existence check is the copy's own (bFailIfExists), not a separate earlier test }
+{$IFDEF MSWINDOWS}
   Result:=CopyFileW(PWideChar(UnicodeString(SrcFilename)), PWideChar(UnicodeString(DestFilename)),
     not (TCopyFileFlag.cffOverwriteFile in Flags));
   if not Result and ExceptionOnError then
     raise EInOutError.CreateFmt('Unable to copy "%s" to "%s": %s', [SrcFilename, DestFilename, SysErrorMessage(GetLastError)]);
+{$ELSE}
+  Result:=LinuxCopyFile(SystemPath(SrcFilename),SystemPath(DestFilename),TCopyFileFlag.cffOverwriteFile in Flags,Code);
+  if not Result and ExceptionOnError then
+    raise EInOutError.CreateFmt('Unable to copy "%s" to "%s": %s', [SrcFilename, DestFilename, SysErrorMessage(Code)]);
+{$ENDIF}
 end;
 
 
@@ -1646,6 +1834,7 @@ end;
 
 class procedure TFile.SetFileTimestamps(const aFilename: TFileName;
   const aCreate, aWrite, aAccess: PDateTime; IsUTC: Boolean);
+{$IFDEF MSWINDOWS}
 var
   FileHandle: THandle;
   Flags: Cardinal;
@@ -1700,7 +1889,15 @@ begin
     CloseHandle(FileHandle);
   end;
 end;
+{$ELSE}
+begin
+  if aCreate<>nil then
+    raise ENotImplemented.CreateResFmt(@SNotOnThisSystem,['Setting the creation time of a file']);
+  WriteFileTimes(aFilename,aWrite,aAccess,IsUTC);
+end;
+{$ENDIF}
 
+{$IFDEF MSWINDOWS}
 { canonicalize a long or overflowing path for the W API: the two-call
   GetFullPathNameW resolves relative, drive-relative, dot and
   forward-slash forms (a raw '\\?\'+Path prefix disables exactly that
@@ -1726,8 +1923,10 @@ begin
   else
     Result:='\\?\'+Result;
 end;
+{$ENDIF}
 
 class function TFile.GetSize(const Path: string): Int64;
+{$IFDEF MSWINDOWS}
 var
   Info: TWin32FileAttributeData;
 begin
@@ -1754,6 +1953,19 @@ begin
   else
     Result:=-1;
 end;
+{$ELSE}
+var
+  Info: Stat;
+begin
+  Result:=-1;
+  if fpstat(PAnsiChar(SystemPath(Path)),Info)=0 then
+    { 0 of a directory, as on Windows }
+    if fpS_ISDIR(Info.st_mode) then
+      Result:=0
+    else
+      Result:=Info.st_size;
+end;
+{$ENDIF}
 
 class function TFile.GetAttributes(const aPath: string; FollowLink: Boolean
   ): TFileAttributes;
@@ -1851,14 +2063,23 @@ begin
 end;
 
 class procedure TFile.Move(SourceFileName, DestFileName: string);
+{$IFNDEF MSWINDOWS}
+var
+  Code: Integer;
+{$ENDIF}
 begin
   { one system call: a rename on the same volume, otherwise copy and delete done by the system,
     which removes the copy again when it cannot delete the source. An existing destination fails
     the call (no MOVEFILE_REPLACE_EXISTING), as in Delphi }
   if FileExists(DestFileName) then
     raise EInOutError.CreateFmt(SerrFileExists, [DestFileName]);
+{$IFDEF MSWINDOWS}
   if not MoveFileExW(PWideChar(UnicodeString(SourceFileName)), PWideChar(UnicodeString(DestFileName)), MOVEFILE_COPY_ALLOWED) then
     raise EInOutError.CreateFmt('Unable to move "%s" to "%s": %s', [SourceFileName, DestFileName, SysErrorMessage(GetLastError)]);
+{$ELSE}
+  if not MoveOneFile(SourceFileName,DestFileName,Code) then
+    raise EInOutError.CreateFmt('Unable to move "%s" to "%s": %s', [SourceFileName, DestFileName, SysErrorMessage(Code)]);
+{$ENDIF}
 end;
 
 class function TFile.Open(const aPath: string; const aMode: TFileMode
@@ -1885,10 +2106,12 @@ Const
 Var
   acMode,sMode,fMode : Word;
   Handle: THandle;
+{$IFDEF MSWINDOWS}
   NativePath: UnicodeString;
 const
   NativeAccess: array[TFileAccess] of DWORD = (GENERIC_READ,GENERIC_WRITE,GENERIC_READ or GENERIC_WRITE);
   NativeShare: array[TFileShare] of DWORD = (0,FILE_SHARE_READ,FILE_SHARE_WRITE,FILE_SHARE_READ or FILE_SHARE_WRITE);
+{$ENDIF}
 
 begin
   acMode:=AccessModes[aAccess];
@@ -1897,11 +2120,15 @@ begin
   case aMode of
   TFileMode.fmCreateNew :
     begin
+{$IFDEF MSWINDOWS}
     NativePath:=MakeWinApiPath(aPath);
     Handle:=CreateFileW(PWideChar(NativePath),NativeAccess[aAccess],NativeShare[aShare],nil,
       CREATE_NEW,FILE_ATTRIBUTE_NORMAL,0);
     if Handle=feInvalidHandle then
       RaisePathError(aPath,GetLastOSError);
+{$ELSE}
+    Handle:=OpenNewFile(aPath,aAccess,sMode);
+{$ENDIF}
     try
       Result:=TFileStream.Create(Handle,aPath);
     except
@@ -2147,6 +2374,7 @@ begin
   Result:=ReadFileText(aPath,aEncoding);
 end;
 
+{$IFDEF MSWINDOWS}
 procedure RaiseReplaceError;
 var
   Code: Integer;
@@ -2157,6 +2385,7 @@ begin
   Error.ErrorCode:=Code;
   raise Error;
 end;
+{$ENDIF}
 
 procedure CheckReplacePaths(const Source, Destination, Backup: string);
 begin
@@ -2170,9 +2399,12 @@ begin
     raise EDirectoryNotFoundException.CreateFmt('Directory not found: %s',[Backup]);
 end;
 
+{$IFDEF MSWINDOWS}
 function ReplaceFileW(lpReplacedFileName, lpReplacementFileName, lpBackupFileName: LPCWSTR; dwReplaceFlags: DWORD; lpExclude: LPVOID; lpReserved: LPVOID): BOOL; stdcall; external 'kernel32' name 'ReplaceFileW';
+{$ENDIF}
 
 class procedure TFile.Replace(const aSource, aDestination, aBackup: string; const aIgnoreMetadataErrors: Boolean);
+{$IFDEF MSWINDOWS}
 var
   Source, Destination, Backup: UnicodeString;
   Flags: DWORD;
@@ -2187,6 +2419,12 @@ begin
   If not ReplaceFileW(PWideChar(Destination),PWideChar(Source),PWideChar(Backup),Flags,nil,nil) then
     RaiseReplaceError;
 end;
+{$ELSE}
+begin
+  CheckReplacePaths(aSource,aDestination,aBackup);
+  ReplaceOneFile(aSource,aDestination,aBackup,aIgnoreMetadataErrors);
+end;
+{$ENDIF}
 
 class procedure TFile.Replace(const aSource, aDestination, aBackup: string);
 begin
@@ -2376,8 +2614,10 @@ var
   var
     Rec: TSearchRec;
     FromPath,ToPath: string;
+{$IFDEF MSWINDOWS}
     WideSource,WideDestination: UnicodeString;
     CopyFlags: DWORD;
+{$ENDIF}
   begin
     CreateDirectory(Destination);
     if CheckedFindFirst(IncludeTrailingPathDelimiter(Source)+AllFilesMask,
@@ -2393,6 +2633,7 @@ SysUtils.faSymLink,Rec)<>0 then
         try
           if (Rec.Attr and SysUtils.faSymLink)<>0 then
             begin
+{$IFDEF MSWINDOWS}
             WideSource:=MakeWinApiPath(FromPath);
             WideDestination:=MakeWinApiPath(ToPath);
             CopyFlags:=COPY_FILE_COPY_SYMLINK;
@@ -2406,6 +2647,9 @@ SysUtils.faSymLink,Rec)<>0 then
               else
                 RaisePathError(ToPath,GetLastOSError);
               end;
+{$ELSE}
+            CopyPathLink(FromPath,ToPath);
+{$ENDIF}
             end
           else if Rec.IsDirectory then
             CopyTree(FromPath,ToPath)
@@ -2463,7 +2707,7 @@ end;
 function DeleteDirectory(const DirectoryName: string; OnlyChildren: boolean): boolean;
 const
   //Don't follow symlinks on *nix, just delete them
-  DeleteMask = faAnyFile ;
+  DeleteMask = faAnyFile {$IFNDEF MSWINDOWS}or SysUtils.faSymLink{$ENDIF};
 var
   FileInfo: TSearchRec;
   CurSrcDir: String;
@@ -2474,7 +2718,12 @@ begin
     begin
     if OnlyChildren then
       Exit;
+{$IFDEF MSWINDOWS}
     Result:=RemoveDir(DirectoryName);
+{$ELSE}
+    { a link is a file, also one to a directory }
+    Result:=SysUtils.DeleteFile(ExcludeTrailingPathDelimiter(DirectoryName));
+{$ENDIF}
     Exit;
     end;
   CurSrcDir:=ExpandFileName(DirectoryName);
@@ -2490,7 +2739,7 @@ begin
            and ((FileInfo.Attr and sysutils.faSymLink)=0) then begin
           if not DeleteDirectory(CurFilename,false) then exit;
         end else begin
-          if (FileInfo.Attr and SysUtils.faDirectory)<>0 then
+          if {$IFDEF MSWINDOWS}(FileInfo.Attr and SysUtils.faDirectory)<>0{$ELSE}False{$ENDIF} then
             begin
             if not RemoveDir(CurFilename) then Exit;
             end
@@ -2554,9 +2803,11 @@ var
   i: Char;
 begin
   Result:=[];
+{$IFDEF MSWINDOWS}
     for i:='A' to 'Z' do
       if DirectoryExists(i + ':\') then
         Result:=Result + [i + ':\'];
+{$ENDIF}
 end;
 
 class function TDirectory.GetCreationTime(const aPath: string): TDateTime;
@@ -3147,6 +3398,7 @@ end;
 
 class procedure TDirectory.Move(const SourceDirName, DestDirName: string);
 
+{$IFDEF MSWINDOWS}
 Var
   lSource,lDest : String;
 
@@ -3198,6 +3450,22 @@ begin
   ForAllEntries(lSource,allFilesMask,@DoCreateDestDir,@DoMoveSrcToDest,True);
   RemoveDir(SourceDirName);
 end;
+{$ELSE}
+begin
+  RequireDirectory(SourceDirName);
+  if not DirectoryExists(DestDirName) then
+    begin
+    ForceDirectories(ExtractFileDir(ExcludeTrailingPathDelimiter(ExpandFileName(DestDirName))));
+    if RenameFile(ExcludeTrailingPathDelimiter(SourceDirName),ExcludeTrailingPathDelimiter(DestDirName)) then
+      Exit;
+    if GetLastOSError<>ESysEXDEV then
+      RaisePathError(SourceDirName,GetLastOSError);
+    end;
+  { into a directory that is there, or on another file system. Nothing is deleted unless all is copied }
+  Copy(SourceDirName,DestDirName);
+  Delete(SourceDirName,True);
+end;
+{$ENDIF}
 
 end.
 

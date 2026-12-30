@@ -4241,6 +4241,15 @@ function LoadPackage(const Name: string): HMODULE;
 procedure UnloadPackage(Module: HMODULE);
 { Delphi's: the module (the program or a package) whose image holds AClass - where its form file's resource is }
 function FindClassHInstance(AClass: TClass): HMODULE;
+{$IFNDEF MSWINDOWS}
+{ The module whose image holds Address (on Windows it is System's). Here the program is 0, as HInstance is, and so is
+  an address of no module }
+function FindHInstance(Address: Pointer): HMODULE;
+{ The handle of a library that is loaded already, by its file name or path; 0 when it is not }
+function GetModuleHandle(const ModuleName: string): HMODULE;
+{ For those told of a module's unloading: P lies in Module's image, or in none that is still there }
+function IsStaleModuleAddress(P: Pointer; Module: HMODULE): Boolean;
+{$ENDIF}
 { Delphi's: the module whose resources AInstance's are (a language's resource module there; here AInstance) }
 function FindResourceHInstance(AInstance: HMODULE): HMODULE;
 { The module the program's own resources and window classes belong to: the program, also in the code of a package - or
@@ -4279,8 +4288,9 @@ implementation
     System.Internal.WinDirs,
     System.Internal.LeakTrack;
 {$ELSE}
-    { cwstring: the string manager (iconv, the C library's collation) }
-    baseunix, unix, unixtype, unixutil, unixcp, linux, errors, cwstring, System.Internal.LinuxMonitor;
+    { cthreads first: threads work in every program, as on Windows - what uses this unit need not name it.
+      cwstring: the string manager (iconv, the C library's collation) }
+    cthreads, baseunix, unix, unixtype, unixutil, unixcp, linux, errors, dl, cwstring, System.Internal.LinuxMonitor;
 {$ENDIF}
 
 {$IFDEF MSWINDOWS}
@@ -4450,6 +4460,9 @@ procedure RegisterModuleThreadvars(Module: HMODULE);
   begin
   end;
 {$endif}
+{$ELSE}
+{$I System.SysUtils.ModuleImageLinux.inc}
+{$ENDIF}
 
 
 { The string constants of Module's units, before the units are initialized: the values of the WideString ones, which
@@ -4484,6 +4497,7 @@ procedure ReleaseModuleStrings(Module: HMODULE);
 {$endif}
 
 
+{$IFDEF MSWINDOWS}
 { The exit procedures a going module added (AddExitProc) run now, as its end, and leave the list: left there, the
   program's end called into an image that was gone (a console host that loaded and unloaded a package requiring
   vcl: an access violation as it ended). }
@@ -4500,6 +4514,7 @@ procedure RunModuleExitProcs(Module: HMODULE);
   begin
   end;
 {$endif}
+{$ENDIF}
 
 
 procedure InitializePackage(Module: HMODULE);
@@ -4587,6 +4602,7 @@ procedure AddModule(var List: TModuleList; Module: HMODULE);
   end;
 
 
+{$IFDEF MSWINDOWS}
 { the files a module's import table names }
 function ImportedNames(Module: HMODULE): TStringArray;
   var
@@ -4802,6 +4818,32 @@ function MissingProcedure(const FileName: string; var Seen: string): string;
       FreeLibrary(mapped);
     end;
   end;
+{$ELSE}
+{ the loaded libraries a module's dynamic section names; 0 is the program }
+function ImportedModules(Module: HMODULE): TModuleList;
+  var
+    tables : TElfTables;
+    entry : PElfDyn;
+    imported : Pointer;
+  begin
+    Result:=nil;
+    tables:=ReadElfTables(Module);
+    entry:=PElfDyn(tables.Map^.l_ld);
+    while entry^.Tag<>ELF_DT_NULL do
+      begin
+        if entry^.Tag=ELF_DT_NEEDED then
+          begin
+            imported:=dlopen(tables.Strings+entry^.Value,RTLD_NOW or RTLD_NOLOAD);
+            if imported<>nil then
+              begin
+                dlclose(imported);
+                AddModule(Result,HMODULE(imported));
+              end;
+          end;
+        Inc(entry);
+      end;
+  end;
+{$ENDIF}
 
 
 type
@@ -4951,6 +4993,7 @@ procedure ReleaseRequired(User: HMODULE);
   end;
 
 
+{$IFDEF MSWINDOWS}
 procedure WriteExitNote(const Text: string);
   begin
     try
@@ -5037,6 +5080,9 @@ function LoadPackage(const Name: string): HMODULE;
       raise;
     end;
   end;
+{$ELSE}
+{$I System.SysUtils.PackageLinux.inc}
+{$ENDIF}
 
 
 function FindClassHInstance(AClass: TClass): HMODULE;
@@ -5051,7 +5097,7 @@ function FindClassHInstance(AClass: TClass): HMODULE;
   end;
 {$else}
   begin
-    raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['FindClassHInstance']);
+    Result:=FindHInstance(Pointer(AClass));
   end;
 {$endif}
 
@@ -5146,6 +5192,7 @@ procedure UnloadPackage(Module: HMODULE);
   end;
 
 
+{$IFDEF MSWINDOWS}
 function CheckWin32Version(Major : Integer): Boolean;
   begin
     Result:=CheckWin32Version(Major,0)
@@ -5200,8 +5247,6 @@ function GetFileVersion(const AFileName:UnicodeString):Cardinal;
     if bufp<>@buf then
       freemem(bufp);
   end;
-{$ELSE}
-{$I System.SysUtils.PackageLinux.inc}
 {$ENDIF}
 
 {$define HASCREATEGUID}
@@ -10109,6 +10154,12 @@ begin
 end;
 
 
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+{ where Currency is a float for the compiler, Val reads one as an Extended: an amount beyond the ends was the lowest one
+  and no error, and a half went to the even neighbour. This is the routine it calls elsewhere }
+function ValCurrency(const S: ShortString; out Code: ValSInt): Currency; external name 'FPC_VAL_CURRENCY_SHORTSTR';
+{$endif}
+
 { The number in S: the ends trimmed, the decimal separator (the first one) as its point.  Nothing is allocated on the
   way - the trim is a pair of bounds.  The separator is not whitespace, whatever it is otherwise, so the trim stops there.
 
@@ -10125,6 +10176,7 @@ Var
   I : Integer;
 {$ifdef FPC_HAS_TYPE_EXTENDED}
   Number : Double;
+  Code : ValSInt;
 {$endif}
 
 Begin
@@ -10189,7 +10241,14 @@ Begin
       Buf[P-Lo+1]:='.';
     Buf[0]:=AnsiChar(L);
     if ValueType=fvCurrency then
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+      begin
+        Currency(Value):=ValCurrency(Buf,Code);
+        E:=Code;
+      end
+{$else}
       Val(Buf,Currency(Value),E)
+{$endif}
     else
       Val(Buf,Comp(Value),E);
     Result:=(E=0);
@@ -10304,11 +10363,8 @@ End;
 
 
 const
-{$ifdef FPC_HAS_TYPE_EXTENDED}
-  maxdigits = 17;
-{$else}
+  { Delphi's default, also where Extended has 80 bits }
   maxdigits = 15;
-{$endif}
   { what a Double needs to read back as the same value; Delphi gives as many
     when asked: Format('%.17g', [1/3]) is 0.33333333333333331 }
   maxdoubledigits = 17;

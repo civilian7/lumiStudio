@@ -15491,9 +15491,7 @@ end;
 {$ELSE}
 function StaleRegistryEntry(P: Pointer; Module: HMODULE): Boolean;
 begin
-  { there are no packages to unload here (System.SysUtils.LoadPackage raises) }
-  Result:=False;
-  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['UnRegisterModuleClasses']);
+  Result:=IsStaleModuleAddress(P,Module);
 end;
 {$ENDIF}
 

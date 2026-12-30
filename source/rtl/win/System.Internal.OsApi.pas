@@ -120,6 +120,7 @@ function OsZoneLocalToUtc(const AId: UnicodeString; const ALocal: TSystemTime; o
 
 implementation
 
+{$IFDEF MSWINDOWS}
 uses
   Winapi.Windows;
 
@@ -539,5 +540,9 @@ var
 begin
   Result := ZoneYear(AId, ALocal.wYear, Info) and TzSpecificLocalTimeToSystemTime(@Info, ALocal, AUtc);
 end;
+
+{$ELSE}
+{$I System.Internal.OsApi.Linux.inc}
+{$ENDIF}
 
 end.

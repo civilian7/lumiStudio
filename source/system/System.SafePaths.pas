@@ -1,17 +1,18 @@
 unit System.SafePaths;
 
-{ Paths of files in the form that is safe to give to Windows, and names from elsewhere (an archive, a download, another
-  system) made into names that Windows takes and that stay in the folder they are put in. }
+{ Paths of files in the form that is safe to give to the system, and names from elsewhere (an archive, a download, another
+  system) made into names that Windows takes and that stay in the folder they are put in - the same names on Linux: the
+  files go from there to Windows too. }
 
 interface
 
 { APath as Windows takes it when it is longer than MAX_PATH, also where long paths are not switched on ('\\?\'). A short
-  one comes back as it is. }
+  one comes back as it is, and on Linux every one: there is no such limit. }
 function LongPath(const APath: string): string;
 { one name: what Windows does not take becomes '_', dots and blanks at the end go, a device's name (NUL, COM1.txt) gets
   '_' in front; '': nothing is left of it ('..' too) }
 function SafeFileName(const AName: string): string;
-{ a path below a folder, with '\': its parts by SafeFileName, those of which nothing is left are left out. It has no
+{ a path below a folder, with the system's delimiter: its parts by SafeFileName, those of which nothing is left are left out. It has no
   drive, no root and no '..'. The same path can come out of two }
 function SafeRelativePath(const APath: string): string;
 
@@ -24,6 +25,7 @@ uses
 {$ENDREGION}
 
 function LongPath(const APath: string): string;
+{$IFDEF MSWINDOWS}
 const
   { a folder has to leave room for a name of 8.3 below MAX_PATH }
   ShortMax = 240;
@@ -37,6 +39,11 @@ begin
     Result := ExpandFileName(StringReplace(Result, '/', '\', [rfReplaceAll]));
   Result := if Result.StartsWith('\\') then '\\?\UNC\' + Copy(Result, 3, MaxInt) else '\\?\' + Result;
 end;
+{$ELSE}
+begin
+  Result := APath;
+end;
+{$ENDIF}
 
 function SafeFileName(const AName: string): string;
 begin
@@ -64,7 +71,7 @@ begin
   begin
     var Name := SafeFileName(Part);
     if Name <> '' then
-      Result := Result + (if Result = '' then '' else '\') + Name;
+      Result := Result + (if Result = '' then '' else PathDelim) + Name;
   end;
 end;
 

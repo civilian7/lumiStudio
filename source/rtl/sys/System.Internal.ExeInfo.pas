@@ -60,7 +60,7 @@ procedure GetModuleByAddr(addr: pointer; var baseaddr: pointer; var filename: an
 implementation
 
 uses
-  System.Internal.Strings,System.Internal.WinRtl; { the platform: winrtl, not FPC's windows unit }
+  System.Internal.Strings{$IFDEF MSWINDOWS},System.Internal.WinRtl{$ENDIF}; { the platform: winrtl, not FPC's windows unit }
 
 function ReadDebugLink(var e:TExeFile;var dbgfn:shortstring):boolean;
 
@@ -78,6 +78,7 @@ end;
 
 
 
+{$IFDEF MSWINDOWS}
   var
     Tmm: TMemoryBasicInformation;
     TST: array[0..Max_Path] of WideChar;
@@ -97,6 +98,79 @@ end;
             end;
         end;
     end;
+{$ELSE}
+type
+  { Dl_info }
+  TAddressInfo = record
+    FileName: PAnsiChar;
+    Base: Pointer;
+    SymbolName: PAnsiChar;
+    SymbolAddress: Pointer;
+  end;
+
+function dladdr(Address: Pointer; out Info: TAddressInfo): LongInt; cdecl; external 'dl' name 'dladdr';
+
+  { dladdr may retain the name passed to exec/dlopen. Resolve its mapped
+    image before returning a relative name to a caller that changed cwd. }
+  function MappedModuleName(Addr: Pointer): AnsiString;
+    var
+      Maps: Text;
+      Line: AnsiString;
+      First, Limit: PtrUInt;
+      I, J, Field, Error: SizeInt;
+    begin
+      MappedModuleName:='';
+      {$push}{$I-}
+      Assign(Maps,'/proc/self/maps');
+      Reset(Maps);
+      if IOResult<>0 then
+        exit;
+      while not EOF(Maps) do
+        begin
+          ReadLn(Maps,Line);
+          if IOResult<>0 then
+            break;
+          I:=Pos('-',Line);
+          J:=Pos(' ',Line);
+          if (I=0) or (J<=I) then
+            continue;
+          Val('$'+Copy(Line,1,I-1),First,Error);
+          if Error<>0 then
+            continue;
+          Val('$'+Copy(Line,I+1,J-I-1),Limit,Error);
+          if (Error<>0) or (PtrUInt(Addr)<First) or (PtrUInt(Addr)>=Limit) then
+            continue;
+          I:=1;
+          for Field:=1 to 5 do
+            begin
+              while (I<=Length(Line)) and (Line[I]<>' ') do
+                inc(I);
+              while (I<=Length(Line)) and (Line[I]=' ') do
+                inc(I);
+            end;
+          if (I<=Length(Line)) and (Line[I]='/') then
+            MappedModuleName:=Copy(Line,I,Length(Line)-I+1);
+          break;
+        end;
+      Close(Maps);
+      Error:=IOResult;
+      {$pop}
+    end;
+
+  procedure GetModuleByAddr(addr: pointer; var baseaddr: pointer; var filename: ansistring);
+    var
+      Info: TAddressInfo;
+    begin
+      baseaddr:=nil;
+      filename:=ParamStr(0);
+      if dladdr(addr,Info)=0 then
+        exit;
+      baseaddr:=Info.Base;
+      filename:=Info.FileName;
+      if (filename<>'') and (filename[1]<>'/') then
+        filename:=MappedModuleName(addr);
+    end;
+{$ENDIF}
 
 
 {****************************************************************************
@@ -108,7 +182,11 @@ end;
 
 
 
+{$IFDEF MSWINDOWS}
   {$define PE32PLUS}
+{$ELSE}
+  {$define ELF64}
+{$ENDIF}
 
 
 

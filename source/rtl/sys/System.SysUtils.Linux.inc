@@ -859,20 +859,27 @@ begin
   Result := fpgeterrno;
 end;
 
+{ the environment as it is now: the runtime's EnvP is the one the program started with, and setenv of the C library
+  does not change that one }
+var
+  UnixEnviron: PPAnsiChar; external name 'environ';
+
 { names are case sensitive }
+function UnixGetEnv(Name: PAnsiChar): PAnsiChar; cdecl; external 'c' name 'getenv';
+
 Function GetEnvironmentVariable(Const EnvVar : AnsiString) : AnsiString;
 begin
-  Result := fpGetEnv(PAnsiChar(EnvVar));
+  Result := UnixGetEnv(PAnsiChar(EnvVar));
 end;
 
 Function GetEnvironmentVariableCount : Integer;
 begin
-  Result := FPCCountEnvVar(EnvP);
+  Result := FPCCountEnvVar(UnixEnviron);
 end;
 
 Function GetEnvironmentString(Index : Integer) : RTLString;
 begin
-  Result := FPCGetEnvStrFromP(EnvP, Index);
+  Result := FPCGetEnvStrFromP(UnixEnviron, Index);
 end;
 
 type
@@ -939,7 +946,7 @@ begin
   Pid := fpFork;
   if Pid = 0 then
   begin
-    fpExecve(Pointers[0], PPAnsiChar(@Pointers[0]), EnvP);
+    fpExecve(Pointers[0], PPAnsiChar(@Pointers[0]), UnixEnviron);
     fpExit(127);
   end;
   if Pid = -1 then
