@@ -9,7 +9,7 @@ type
   TSetupText = (txSetupTitle, txUninstallTitle, txNoPayload, txDamaged, txLogDamaged, txInUse, txInUseUnknown, txNoSpace,
     txNoRights, txNeedsAdmin, txFailed, txNoDir, txUninstallAsk, txUninstallDone, txUninstallPart,
     txUninstallInUse, txUninstallShortcut, txCannotHold, txInstalling, txUninstalling, txNotStarted,
-    txDesktopIcon, txShortcuts);
+    txDesktopIcon, txShortcuts, txNotTakenBack);
 
 procedure SetLanguage(const ALanguage: string);
 { 'ko' or 'en' }
@@ -54,7 +54,8 @@ const
     'Removing %s...',
     '%s could not be started: %s',
     'Create a &desktop shortcut',
-    'Shortcuts:');
+    'Shortcuts:',
+    'The installation did not finish, and these files could not be put back yet because a program uses them:'#13#10'%s'#13#10#13#10'Close the program and start Setup again: it goes on from there.');
   Korean: TTexts = (
     '%s 설치',
     '%s 제거',
@@ -78,7 +79,8 @@ const
     '%s 프로그램을 제거하고 있습니다...',
     '%s 파일을 실행하지 못했습니다: %s',
     '바탕 화면에 바로 가기 만들기(&D)',
-    '바로 가기:');
+    '바로 가기:',
+    '설치가 끝나지 않았고, 다음 파일은 사용 중이라 아직 되돌리지 못했습니다.'#13#10'%s'#13#10#13#10'파일을 사용하는 프로그램을 닫고 설치를 다시 실행하세요. 이어서 처리합니다.');
 
 var
   IsKorean: Boolean;

@@ -314,6 +314,10 @@ def test_killed():
     run(two)
     whole = time.time() - begun
     states = set()
+    held = 0
+    data = two.read_bytes()
+    damaged = work / 'damaged2.exe'
+    damaged.write_bytes(data[:-5000] + bytes([data[-5000] ^ 1]) + data[-4999:])
     for i in range(24):
         run(one)
         process, _ = start(two, *SILENT, '/DIR=' + str(app))
@@ -326,11 +330,15 @@ def test_killed():
         handle = kernel32.CreateFileW(str(app / 'readme.txt'), 0x80000000, 1, None, 3, 0, None)
         run(two, '/NOCLOSEAPPLICATIONS')
         kernel32.CloseHandle(handle)
+        if list(app.glob('is-*')):
+            # the held file could not be put back: its old contents wait, and a Setup that then fails puts them back
+            held += 1
+            run(damaged)
         problems = differences(1) and differences(2)
         if problems:
             check('killed after %.2f s' % (whole * i / 20), False, (code, problems, log_text()[-1500:]))
     check('killed at 24 moments, always a whole version', True)
-    print('   ', sorted(states))
+    print('   ', sorted(states), 'a file held back %d times' % held)
     check('then it updates', run(two) == 0 and not differences(2), differences(2))
 
 

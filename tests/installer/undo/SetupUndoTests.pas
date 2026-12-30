@@ -80,18 +80,14 @@ begin
     CheckFalse(Undo.TakeBack(FStaging));
     CheckTrue(TFile.Exists(FOld), 'the only copy');
     CheckTrue(TFile.Exists(FStaging + '\' + JournalName));
-    var Refused := False;
-    try
-      TUndo.Recover(FDir);
-    except
-      on ESetupError do
-        Refused := True;
-    end;
-    CheckTrue(Refused, 'no new installation over it');
+    var Lost := TUndo.Recover(FDir);
+    CheckEquals(1, Length(Lost));
+    CheckEquals(FTarget, Lost[0]);
+    CheckTrue(TFile.Exists(FOld), 'still there');
   finally
     CloseHandle(Held);
   end;
-  TUndo.Recover(FDir);
+  CheckEquals(0, Length(TUndo.Recover(FDir)));
   CheckEquals('old', TFile.ReadAllText(FTarget));
   CheckFalse(TDirectory.Exists(FStaging));
 end;

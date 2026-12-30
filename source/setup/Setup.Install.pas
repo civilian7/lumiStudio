@@ -85,6 +85,8 @@ type
     FAllUsers: Boolean;
     FRoot: HKEY;
     FAppDir, FGroup, FUninstaller, FLogFile, FStaging, FProblem: string;
+    { files a failed installation could not put back yet }
+    FNotBack: TArray<string>;
     { files of the version before that this one does not have }
     FOldFiles: TArray<string>;
     FTasks: TArray<TSetupTask>;
@@ -956,7 +958,9 @@ begin
   LogFmt('%s %s to %s (%s)', [AppName, AppVersion, FAppDir, if FAllUsers then 'all users' else 'this user']);
   if FPrevious.Found then
     LogFmt('Installed: %s in %s', [FPrevious.Version, FPrevious.Dir]);
-  TUndo.Recover(FAppDir);
+  FNotBack := TUndo.Recover(FAppDir);
+  if Length(FNotBack) > 0 then
+    raise ERefused.Create('');
   ChooseUninstaller;
   PlanFiles;
   CompareFiles;
@@ -988,7 +992,10 @@ begin
       begin
         LogFmt('Failed: %s', [if E is ECancelled then 'cancelled' else E.Message]);
         if not FUndo.TakeBack(FStaging) then
+        begin
+          FNotBack := FUndo.Lost;
           FStaging := '';
+        end;
         raise;
       end;
     end;
@@ -1008,6 +1015,7 @@ end;
 function TInstaller.TryInstall(const AProgress: TProgress; out AProblem: string): Integer;
 begin
   FProblem := '';
+  FNotBack := nil;
   try
     Install(AProgress);
     Result := 0;
@@ -1024,6 +1032,11 @@ begin
       FProblem := Format(SetupText(txFailed), [E.Message]);
       Result := 4;
     end;
+  end;
+  if Length(FNotBack) > 0 then
+  begin
+    SetLength(FNotBack, Min(Length(FNotBack), 5));
+    FProblem := Format(SetupText(txNotTakenBack), [string.Join(#13#10, FNotBack)]);
   end;
   AProblem := FProblem;
 end;

@@ -31,8 +31,8 @@ type
     FHandle: THandle;
     FLines: TArray<string>;
     FDone: Boolean;
-    { the old files that could not be put back, where they wait }
-    FLost: TArray<string>;
+    { the files that could not be put back, and where they wait }
+    FLost, FWaiting: TArray<string>;
     procedure Write(const ALines: TArray<string>);
     procedure Add(const AFields: TArray<string>);
     procedure DeleteTemporaries;
@@ -62,9 +62,11 @@ type
     { False: an old file could not be put back. It stays in AStaging with the journal, and the next Setup goes on }
     function TakeBack(const AStaging: string): Boolean;
     { an installation that did not end in ADir (is-*.tmp with a journal): taken back, or its temporary files removed
-      when it was done }
-    class procedure Recover(const ADir: string); static;
+      when it was done. The files that cannot be put back yet: nothing may be installed then, for the journal must not
+      be played back over a newer version }
+    class function Recover(const ADir: string): TArray<string>; static;
     property Done: Boolean read FDone;
+    property Lost: TArray<string> read FLost;
   end;
 
 { the keys of AKey that are not there yet, from the top }
@@ -323,7 +325,7 @@ begin
   case (AFields[0] + ' ')[1] of
     'D': RemoveDirectory(PChar(LongPath(Field(1))));
     'T':
-      if not InList(Field(1), FLost) then
+      if not InList(Field(1), FWaiting) then
         Winapi.Windows.DeleteFile(PChar(LongPath(Field(1))));
     'N': Winapi.Windows.DeleteFile(PChar(LongPath(Field(1))));
     'R':
@@ -331,7 +333,8 @@ begin
       if FileThere(Field(2)) and not Move_(Field(2), Field(1), MoveReplace) then
       begin
         LogFmt('Not taken back: %s (%d)', [Field(1), GetLastError]);
-        FLost := FLost + [Field(2)];
+        FLost := FLost + [Field(1)];
+        FWaiting := FWaiting + [Field(2)];
       end;
     'K': RegDeleteKeyIfEmpty(RootOf(Field(1)), Field(2));
     'V':
@@ -348,6 +351,7 @@ begin
   if FDone then
     Exit;
   FLost := nil;
+  FWaiting := nil;
   LogFmt('Taking back %d changes.', [Length(FLines)]);
   for var I := High(FLines) downto 0 do
     if not FLines[I].StartsWith('D'#9) then
@@ -366,10 +370,11 @@ begin
       TakeBackLine(FieldsOf(FLines[I]));
 end;
 
-class procedure TUndo.Recover(const ADir: string);
+class function TUndo.Recover(const ADir: string): TArray<string>;
 var
   Found: TWin32FindData;
 begin
+  Result := nil;
   var Dirs: TArray<string> := nil;
   var Handle := FindFirstFile(PChar(LongPath(AddBackslash(ADir)) + 'is-*.tmp'), Found);
   if Handle = INVALID_HANDLE_VALUE then
@@ -411,8 +416,7 @@ begin
       DeleteTree(Dir);
     end
     else if not Undo.TakeBack(Dir) then
-      { a journal left behind must not be played back over a newer version }
-      raise ESetupError.CreateFmt('%s: %s', [Dir, SysErrorMessage(ERROR_SHARING_VIOLATION)]);
+      Result := Result + Undo.Lost;
   end;
 end;
 
