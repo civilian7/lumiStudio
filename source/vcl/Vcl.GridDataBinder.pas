@@ -141,9 +141,9 @@ type
     /// <summary>Cursor field index matching the column's <c>DataField</c>. -1 if none.</summary>
     /// <param name="ACol">Column index.</param>
     function  FieldIndexOfColumn(ACol: Integer): Integer;
-    /// <summary>Matches the grid row count to the record count (one extra append row if editable).</summary>
     /// <summary>The dataset changed - makes the grid discard cached aggregates and repaints.</summary>
     procedure RefreshGrid;
+    /// <summary>Matches the grid row count to the record count (one extra append row if editable).</summary>
     procedure RefreshRowCount;
     /// <summary>If the screen reached the end of the fetched rows, schedules fetching the next batch.</summary>
     procedure QueueFetchIfNearEnd;

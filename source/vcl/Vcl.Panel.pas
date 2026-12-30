@@ -35,9 +35,6 @@ type
   TPanelBorderEdge = Vcl.Controls.TBorderEdge;
   TPanelBorderEdges = Vcl.Controls.TBorderEdges;
 
-  /// <summary>
-  ///   Theme-aware lightweight panel control
-  /// </summary>
   /// <summary>Event for the app to draw directly on the panel.</summary>
   /// <remarks>
   ///   To hang a lambda in code, wrap it with <c>MapEvent</c> (<c>Vcl.ControlEvents.TD2DPaintProc</c>) and assign it to
@@ -261,6 +258,9 @@ type
     property OnUnDock;
   end;
 
+  /// <summary>
+  ///   Theme-aware lightweight panel control
+  /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TPanel = class(TCustomPanel)
   published

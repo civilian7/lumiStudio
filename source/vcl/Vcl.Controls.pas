@@ -629,12 +629,12 @@ type
     ///   the same size and font: such controls return no.
     /// </remarks>
     function  UsesStyleFont: Boolean; virtual;
-    /// <summary>Decides whether text whose size differs from the control font (auxiliary text of <c>Font.Size - 1</c>
-    ///   and so on) keeps that difference when it receives the style font size. No by default: all text becomes the
-    ///   style's size.</summary>
     /// <summary>Whether the text this control draws is data: if true, <c>&amp;</c> is not seen as an accelerator.
     /// False by default.</summary>
     function  DrawsLiteralText: Boolean; virtual;
+    /// <summary>Decides whether text whose size differs from the control font (auxiliary text of <c>Font.Size - 1</c>
+    ///   and so on) keeps that difference when it receives the style font size. No by default: all text becomes the
+    ///   style's size.</summary>
     function  KeepsFontOffsets: Boolean; virtual;
     /// <summary>Raises a 96 DPI logical value to this control's current scale.</summary>
     /// <remarks>
@@ -1623,7 +1623,7 @@ type
     property Hint;
     /// <summary>Whether to follow the parent font. Default False — SC controls are born with the SC screen font (so False is not saved).</summary>
     property ParentFont default False;
-    /// <summary>Whether to follow the parent's <c>ShowHint</c>. Not written to the <c>.dfm</c> if it is the value the constructor set.</summary>
+    /// <summary>Whether to follow the parent's <c>ShowHint</c>. Not written to the form file if it is the value the constructor set.</summary>
     property ParentShowHint stored IsSCParentShowHintStored nodefault;
     /// <summary>
     ///   Menu shown on right-click, Shift+F10 or the app key (a component implementing
@@ -1638,10 +1638,10 @@ type
     ///   control (or a descendant).</para>
     /// </remarks>
     property PopupMenu;
-    /// <summary>Whether to show hints. Not written to the <c>.dfm</c> if it follows the parent or is the constructor's value.</summary>
+    /// <summary>Whether to show hints. Not written to the form file if it follows the parent or is the constructor's value.</summary>
     property ShowHint stored IsSCShowHintStored;
     property TabOrder;
-    /// <summary>Whether Tab stops here. Not written to the <c>.dfm</c> if it is the value the constructor set.</summary>
+    /// <summary>Whether Tab stops here. Not written to the form file if it is the value the constructor set.</summary>
     /// <remarks>
     ///   Warning: it is <c>nodefault</c> — with VCL's <c>default False</c>, in a control whose constructor sets True,
     ///   a value turned off to False equals the default and is not written, so it comes back on when read again.

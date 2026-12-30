@@ -65,13 +65,13 @@ type
 
   /// <summary>Where a point inside the viewer lies (<c>TLogViewer.HitTest</c>).</summary>
   TLogHitArea = (lhNone, lhHeader, lhRow, lhScrollBar);
-  /// <summary>When something happened to a column (its width was changed by dragging).</summary>
   /// <summary>Virtual mode: asks the content of one line. <c>AIndex</c> is 0..VirtualCount-1, the oldest is 0.</summary>
   TLogGetEntryEvent = procedure(ASender: TObject; AIndex: Integer; var AEntry: TLogEntry) of object;
   /// <summary>Virtual mode: announces, before drawing, the range of lines about to be asked (both inclusive) — a chance to read them at once.</summary>
   TLogPrepareRangeEvent = procedure(ASender: TObject; AFirst, ALast: Integer) of object;
   /// <summary>The app gives the values to put in the header filter list (virtual mode: the control holds no entries and does not know).</summary>
   TLogColumnValuesEvent = procedure(ASender: TObject; AColumn: TLogColumn; var AValues: TArray<string>) of object;
+  /// <summary>When something happened to a column (its width was changed by dragging).</summary>
   TLogColumnEvent = procedure(ASender: TObject; AColumn: TLogColumn) of object;
   /// <summary>When a header is pressed. <paramref name="ARect"/> is the place of that column header (control coordinates).</summary>
   TLogHeaderClickEvent = procedure(ASender: TObject; AColumn: TLogColumn; const ARect: TRect) of object;
@@ -711,13 +711,13 @@ type
     property EntryCount: Integer read GetEntryCount;
     /// <summary>Number of entries that pass the current filter and are <c>visible on screen</c>.</summary>
     property FilteredCount: Integer read GetFilteredCount;
-    /// <summary>First row of the selection (after filtering). -1 when nothing is selected.</summary>
     /// <summary>Tells whether a point in viewer coordinates is on the header, a line or a scroll bar.</summary>
     /// <param name="ARow">For a line, that line (the same screen line number as <c>SelectedStart</c>), otherwise -1</param>
     /// <param name="AColumn">For the header or a line, that column (<c>lcMessage</c> outside the columns)</param>
     /// <remarks>Used by an app context menu to know the clicked line. The empty area below the last line is
     /// <c>lhNone</c>.</remarks>
     function HitTest(AX, AY: Integer; out ARow: Integer; out AColumn: TLogColumn): TLogHitArea;
+    /// <summary>First row of the selection (after filtering). -1 when nothing is selected.</summary>
     property SelectedStart: Integer read FSelStart;
     /// <summary>Last row of the selection (after filtering). -1 when nothing is selected.</summary>
     property SelectedEnd: Integer read FSelEnd;

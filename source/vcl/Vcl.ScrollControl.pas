@@ -189,8 +189,7 @@ type
   ///   A descendant only needs to add <c>upScroll</c> to <c>UIAPatterns</c> (the provider attaches the Scroll
   ///   pattern only when both the pattern is advertised and the interface implemented, to avoid dead
   ///   patterns).
-  /// </remarks>
-  /// <remarks>
+  ///
   ///   The base is TBorderedControl, so all descendants have the standard Border
   ///   (Visible/Color/Width/Shape/CornerRadius). Border.Visible defaults to False and BorderThickness returns 0 when
   ///   not shown, so descendants' client area and rendering are unaffected. To actually draw the border, call

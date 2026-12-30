@@ -125,7 +125,6 @@ type
     function  Contains(const AValue: Integer): Boolean; reintroduce;
   end;
 
-  /// <summary>Where the grid gets cell content from.</summary>
   /// <summary>
   ///   Event by which the app supplies the value list to put in the filter drop-down.
   /// </summary>
@@ -1734,14 +1733,6 @@ type
     Fixed: TGridFixedKind;
   end;
 
-  /// <summary>
-  ///   Values that need not be recomputed per cell while drawing one data row.
-  /// </summary>
-  /// <remarks>
-  ///   Warning: made to merge the cell rendering that had been duplicated per pass (scroll area, left fixed, right
-  ///   fixed) into one. While duplicated, only one side did get fixed - the strikeout of deleted rows was not drawn
-  ///   in fixed columns.
-  /// </remarks>
   /// <summary>Who draws the cell content.</summary>
   TGridCellPainter = (
     /// <summary>The grid draws.</summary>
@@ -1773,6 +1764,14 @@ type
     FontStyle: TFontStyles;
   end;
 
+  /// <summary>
+  ///   Values that need not be recomputed per cell while drawing one data row.
+  /// </summary>
+  /// <remarks>
+  ///   Warning: made to merge the cell rendering that had been duplicated per pass (scroll area, left fixed, right
+  ///   fixed) into one. While duplicated, only one side did get fixed - the strikeout of deleted rows was not drawn
+  ///   in fixed columns.
+  /// </remarks>
   TRowPaintCtx = record
     /// <summary>Screen row number (the display row in group mode).</summary>
     Row: Integer;
@@ -2415,11 +2414,6 @@ type
     procedure RecordRowsDeleted(const ARows: TArray<TGridRowSnapshot>);
     procedure RecordRowInserted(ADataRow: Integer);
     procedure RecordRowMoved(AFrom, ATo: Integer);
-    /// <summary>Draws the outer border of each selection range. Shows the selected chunk at a glance like Excel.</summary>
-    /// <remarks>
-    ///   Warning: rectangles are obtained with <c>CellRect</c>. Scroll, fixed column and multi line rules are already
-    ///   in there, so recomputing here would make the two diverge.
-    /// </remarks>
     /// <summary>The data area rectangle minus the sides covered by the control border (<c>goBorder</c>,
     /// <c>BorderEdges</c>).</summary>
     /// <remarks>
@@ -2430,19 +2424,14 @@ type
     ///   Warning: so focus and selection borders are drawn inset by this thickness.
     /// </remarks>
     function  FrameClip: TRect;
+    /// <summary>Draws the outer border of each selection range. Shows the selected chunk at a glance like Excel.</summary>
+    /// <remarks>
+    ///   Warning: rectangles are obtained with <c>CellRect</c>. Scroll, fixed column and multi line rules are already
+    ///   in there, so recomputing here would make the two diverge.
+    /// </remarks>
     procedure PaintSelectionBorder;
     procedure SetNullStyle(AValue: TNullStyle);
     function ColAtX(AX: Integer): Integer;
-    /// <summary>
-    ///   Column at the coordinates - looks down to the line within the row.
-    /// </summary>
-    /// <remarks>
-    ///   Warning: when columns are stacked in several lines there are two or more columns at the same X. <c>ColAtX</c>
-    ///   looks only at X so only the first line is hit - data area clicks must use this one.
-    /// </remarks>
-    /// <param name="AX">Control coordinate X.</param>
-    /// <param name="AY">Control coordinate Y.</param>
-    /// <returns>Column index. -1 if none.</returns>
     /// <summary>
     ///   Column neighboring left or right on the same line.
     /// </summary>
@@ -3277,9 +3266,6 @@ type
     procedure SetRow(AValue: Integer); virtual;
 
     /// <summary>
-    ///   Called after a theme change. Subclasses override it for extra theme handling.
-    /// </summary>
-    /// <summary>
     ///   Protected virtual dispatcher that raises <c>OnSelectionChanged</c>.
     /// </summary>
     /// <remarks>
@@ -3315,6 +3301,9 @@ type
 /// and shift down the later numbers.</summary>
     /// <param name="AIndex">Index of the column to be removed (still in the collection).</param>
     procedure ColumnRemoving(AIndex: Integer);
+    /// <summary>
+    ///   Called after a theme change. Subclasses override it for extra theme handling.
+    /// </summary>
     procedure DoThemeChanged; virtual;
 
     /// <summary>
@@ -3378,7 +3367,6 @@ type
     function CellHighlightText(ACol: Integer): string;
     /// <summary>Whether the new item row can actually be shown (internal data + not grouped).</summary>
     function NewItemRowEnabled: Boolean;
-    /// <summary>Index of the leftmost visible column. -1 if there is no visible column.</summary>
     /// <summary>
     ///   Does this column actually appear on screen. Copy, paste and export look at this.
     /// </summary>
@@ -3391,6 +3379,7 @@ type
     /// <param name="ACol">Column index.</param>
     /// <returns>True if it appears on screen.</returns>
     function IsColumnDisplayed(ACol: Integer): Boolean; virtual;
+    /// <summary>Index of the leftmost visible column. -1 if there is no visible column.</summary>
     function FirstVisibleColumn: Integer;
     /// <summary>Nearest visible column from ACol toward ADelta (+1/-1). -1 if none.</summary>
     function DisplayedColFrom(ACol, ADelta: Integer): Integer;
@@ -3637,6 +3626,16 @@ type
     /// in.</exception>
     /// <exception cref="EGridRowsNotSaved">When the data grid did not save several rows. No row changed.</exception>
     function  PasteFromClipboard: Integer;
+    /// <summary>Text of a cell value when sent out by copy or export - NULL is empty, lookup is the name.</summary>
+    function  CellTransferText(ACol, ADataRow: Integer): string;
+    /// <summary>Text when copying - number and date fields give the unformatted value, others
+/// <c>CellTransferText</c>.</summary>
+    function  CellCopyText(ACol, ADataRow: Integer): string;
+    /// <summary>Visible columns in screen order - line, fixed zone (left, middle, right), from the left.</summary>
+    function  ColumnsInScreenOrder: TArray<Integer>;
+    /// <summary>Turns pasted text into the value to put in a cell - a lookup column turns the name back into the
+/// code.</summary>
+    function  PastedToStored(ACol: Integer; const AText: string): string;
     /// <summary>
     ///   Writes a value into one cell through the same path as a user edit - editability check, change tracking, undo
     ///   record and <c>OnEditCommitted</c> all at once.
@@ -3652,16 +3651,6 @@ type
     ///   <see cref="BeginUndoBatch"/> returns them all in one undo step (otherwise one step per cell).
     ///   Warning: <c>Cells[..] :=</c> does none of this - it is for loading data.
     /// </remarks>
-    /// <summary>Text of a cell value when sent out by copy or export - NULL is empty, lookup is the name.</summary>
-    function  CellTransferText(ACol, ADataRow: Integer): string;
-    /// <summary>Text when copying - number and date fields give the unformatted value, others
-/// <c>CellTransferText</c>.</summary>
-    function  CellCopyText(ACol, ADataRow: Integer): string;
-    /// <summary>Visible columns in screen order - line, fixed zone (left, middle, right), from the left.</summary>
-    function  ColumnsInScreenOrder: TArray<Integer>;
-    /// <summary>Turns pasted text into the value to put in a cell - a lookup column turns the name back into the
-/// code.</summary>
-    function  PastedToStored(ACol: Integer; const AText: string): string;
     function  EditCellValue(ACol, ADataRow: Integer; const AValue: string): Boolean; overload;
     /// <summary>Does the same, and if the value was refused gives the reason too.</summary>
     /// <param name="AError">Reason the editor's rule or <c>OnValidateEdit</c> refused. Empty if the cell cannot be

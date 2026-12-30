@@ -634,7 +634,6 @@ type
   /// <summary>디코드 결과를 메인 스레드에 전달하는 콜백 타입.</summary>
   TThumbResultProc = reference to procedure(const AResult: TThumbResult);
 
-  /// <summary>생존 토큰 구현.</summary>
   /// <summary>
   ///   워커 풀이 공유하는 LIFO 디코드 요청 큐. 락으로 보호되며 작업/정지 이벤트로 대기 중인
   ///   워커를 깨웁니다. 최근(가시) 요청을 먼저 처리하기 위해 LIFO(맨 뒤에서 꺼냄)로 동작합니다.

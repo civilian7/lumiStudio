@@ -196,9 +196,6 @@ type
     AxisType: TChartAxisType;
   end;
 
-  /// <summary>Plot area and fixed ranges after rendering: used for the pixel↔domain transform of interaction.
-  /// Includes the axis types (log interpolation) and the secondary axis (top X/right Y) domains, so that hover and
-  /// zoom anchors use the same mapping as rendering on dual and log axes too.</summary>
   /// <summary>Place of one drawn legend item: used to pick a series by clicking.</summary>
   TChartLegendSpot = record
     Rect: TRectF;
@@ -208,6 +205,9 @@ type
     ItemIndex: Integer;
   end;
 
+  /// <summary>Plot area and fixed ranges after rendering: used for the pixel↔domain transform of interaction.
+  /// Includes the axis types (log interpolation) and the secondary axis (top X/right Y) domains, so that hover and
+  /// zoom anchors use the same mapping as rendering on dual and log axes too.</summary>
   TChartPlotInfo = record
     PlotRect: TRectF;
     XMin: Double;

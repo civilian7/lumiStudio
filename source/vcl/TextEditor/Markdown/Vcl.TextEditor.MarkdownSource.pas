@@ -162,10 +162,6 @@ type
     function  CanAlignBoxTable: Boolean;
     /// <summary>Whether there is at least one section to fold and folding is on.</summary>
     function  CanFold: Boolean;
-    /// <summary>Inner range of the fenced code block containing the cursor (fence lines excluded).</summary>
-    /// <param name="AFirst">First line (from 0).</param>
-    /// <param name="ALast">Last line (inclusive).</param>
-    /// <returns>True if inside a block and the inside is three lines or more.</returns>
     /// <summary>[SC] Range of the fenced code block containing the line (including the opening and closing fence
     /// lines).</summary>
     /// <param name="ALine">0-based line.</param>
@@ -175,6 +171,10 @@ type
     /// <remarks>Warning: based on the source last scanned by <see cref="RebuildFenceLines"/> (same as
     ///   <see cref="IsCodeBlockLine"/>).</remarks>
     function  FenceBlockAt(ALine: Integer; out AOpen, AClose: Integer): Boolean;
+    /// <summary>Inner range of the fenced code block containing the cursor (fence lines excluded).</summary>
+    /// <param name="AFirst">First line (from 0).</param>
+    /// <param name="ALast">Last line (inclusive).</param>
+    /// <returns>True if inside a block and the inside is three lines or more.</returns>
     function  FenceBlockRange(out AFirst, ALast: Integer): Boolean;
     /// <summary>[SC] The role of a line within a fence block.</summary>
     /// <param name="ALine">0-based line.</param>

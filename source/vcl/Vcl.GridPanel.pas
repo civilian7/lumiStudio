@@ -385,16 +385,16 @@ type
     property Items[AIndex: Integer]: TGridPlacementItem read GetItem write SetItem; default;
   end;
 
-  /// <summary>
-  ///   Container that places children in a row and column grid. The size of each cell is given as one of
-  ///   absolute, percent or auto.
-  /// </summary>
   /// <summary>When a cell editor was created.</summary>
   TGridCellEditorEvent = procedure(ASender: TObject; AItem: TGridPlacementItem; AEditor: TControl) of object;
   /// <summary>When a cell edit ends and the value changes. <c>AText</c> can be rewritten, or <c>AAccept</c> set to False to keep editing.</summary>
   TGridCellEditedEvent = procedure(ASender: TObject; AItem: TGridPlacementItem; var AText: string;
     var AAccept: Boolean) of object;
 
+  /// <summary>
+  ///   Container that places children in a row and column grid. The size of each cell is given as one of
+  ///   absolute, percent or auto.
+  /// </summary>
   TCustomGridPanel = class(TCustomContainer, IDesignCells, ITabCells)
   private
     { the next EndEdit only puts in the value and leaves the editor open (FinishEdit in place) }

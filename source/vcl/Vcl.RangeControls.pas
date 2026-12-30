@@ -249,9 +249,9 @@ type
     /// </remarks>
     property TrackColor: TColor read FTrackColor write SetTrackColor default clNone;
 
-    /// <summary>The value regarded as completion.</summary>
     /// <summary>The amount <see cref="StepIt"/> advances at once (default 10).</summary>
     property Step: Integer read FStep write FStep default 10;
+    /// <summary>The value regarded as completion.</summary>
     property Max: Integer read FMax write SetMax default 100;
     /// <summary>The value regarded as the start.</summary>
     property Min: Integer read FMin write SetMin default 0;

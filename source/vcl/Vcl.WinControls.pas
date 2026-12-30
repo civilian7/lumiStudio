@@ -591,6 +591,7 @@ type
   published
     { whole units, as in Delphi, and published: the inspector and the form file see them, a descendant can republish them
       (property Width;) }
+    { the distance from the parent's left edge }
     property Left: Integer read GetLeftI write SetLeftI;
     property Top: Integer read GetTopI write SetTopI;
     property Width: Integer read GetWidthI write SetWidthI;

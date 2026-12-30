@@ -429,11 +429,6 @@ type
     property Bottom: Integer index 3 read GetValue write SetValue default 0;
   end;
 
-  /// <summary>
-  ///   Common abstract base control for toolbars and status bars.
-  ///   Provides layout, hit testing, mouse state management and D2D painting.
-  ///   Subclasses implement CreateItems and CalcWidth/PaintTo of each TBarItem.
-  /// </summary>
   /// <summary>Reports the long hint of the item when the pointed item changes.</summary>
   /// <param name="ASender">The reporting bar.</param>
   /// <param name="AHint">The <c>Hint</c> of the pointed item. An empty string when nothing is pointed at.</param>
@@ -458,6 +453,7 @@ type
 
   /// <summary>Common abstract control that handles item layout, D2D drawing and item hit testing by mouse position
     /// for toolbars and status bars.</summary>
+  /// <remarks>Subclasses implement <c>CreateItems</c> and the <c>CalcWidth</c>/<c>PaintTo</c> of each <c>TBarItem</c>.</remarks>
   TCustomBar = class(TBorderedControl)
   public
     /// <summary>False: not a value entry field, so skipped when moving between fields with Enter.</summary>

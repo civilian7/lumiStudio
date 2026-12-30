@@ -782,11 +782,6 @@ type
     // ---- Appearance ----
     function  GetFontSize: Integer;
     procedure SetFontSize(const ASize: Integer);
-    /// <summary>
-    ///   Sets the language ID and loads the highlighter.
-    ///   Loads it if ..\..\Highlighters\&lt;ALangId&gt;.json exists.
-    ///   Ignored if it does not exist.
-    /// </summary>
     /// <summary>Editors <b>share the same highlight definition</b> (off by default).</summary>
     /// <remarks>
     ///   Warning: <b>whoever turns it on must know what they do: colors are shared too.</b> Colors sit on the definition
@@ -799,6 +794,11 @@ type
     /// </remarks>
     class property ShareDefinitions: Boolean read FShareDefs write FShareDefs;
 
+    /// <summary>
+    ///   Sets the language ID and loads the highlighter.
+    ///   Loads it if ..\..\Highlighters\&lt;ALangId&gt;.json exists.
+    ///   Ignored if it does not exist.
+    /// </summary>
     procedure SetLanguage(const ALangId: string);
     function  GetMinimapVisible: Boolean;
     procedure SetMinimapVisible(const AVisible: Boolean);
@@ -837,8 +837,7 @@ type
     ///   Warning: <c>editor.fontSize</c> is <b>px</b> (a value from the Monaco era). The editor's
     ///   <c>Fonts.Text.Size</c> is <b>pt</b>, so using it as is makes it about 1.33 times larger at 96DPI: convert with
     ///   <c>pt = px × 72/96</c>. The three descendants each wrote this conversion too.
-    /// </remarks>
-    /// <remarks>
+    ///
     ///   Warning: <b>whether it is fixed pitch is checked <u>here</u>.</b> The three descendants each read
     ///   <c>TAppConfig.Default 'editor.fontFamily'</c> and wrote a <c>Cascadia Code</c>→<c>Consolas</c> fallback, but
     ///   all three only checked "is it installed" and <b>not whether it is fixed pitch</b>: if <c>Segoe UI</c> was in

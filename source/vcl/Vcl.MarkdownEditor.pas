@@ -379,12 +379,12 @@ type
     /// <param name="ACut">If True, the page deletes the selection after sending it (cut).</param>
     function  RequestClipboardText(ACut: Boolean): Boolean;
     procedure SetBundleDir(const AValue: string);
-    /// <summary>Maps the folder of the document to a virtual host and remembers it (an empty value maps
-/// nothing).</summary>
     /// <summary>The asset base URL in effect now: <see cref="DocumentBaseUrl"/> if present, otherwise the virtual
     ///   host if there is a folder, otherwise an empty string.</summary>
     function  EffectiveAssetsBase: string;
     procedure SetDocumentBaseUrl(const AValue: string);
+    /// <summary>Maps the folder of the document to a virtual host and remembers it (an empty value maps
+    /// nothing).</summary>
     procedure SetDocumentFolder(const AValue: string);
     procedure SetMarkdown(const AValue: string);
     procedure SetModified(AValue: Boolean);

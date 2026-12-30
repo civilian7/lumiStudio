@@ -57,17 +57,17 @@ type
   /// <summary>A broken archive, an entry that is not there, or what this unit does not support.</summary>
   EZipException = class(Exception);
 
+  /// <summary>How far an entry has come: Position is the uncompressed bytes done, of Header.UncompressedSize. FileName is
+  /// the entry's name; while it is extracted, the file being written. An exception raised here stops the work: an archive
+  /// being written keeps the entries it had, a file being extracted is not made.</summary>
+  TZipProgressEvent = procedure(Sender: TObject; FileName: string; Header: TZipHeader; Position: Int64) of object;
+
   /// <summary>A ZIP archive: open one to read its entries, or create one and add entries.</summary>
   /// <remarks>
   ///   <c>zmWrite</c> starts a new archive (a file is created; a stream is written from its position);
   ///   <c>zmReadWrite</c> adds entries to an existing one (the new entries take the place of its central directory,
   ///   which <c>Close</c> writes again). The archive is complete only after <c>Close</c> (or <c>Free</c>).
   /// </remarks>
-  /// <summary>How far an entry has come: Position is the uncompressed bytes done, of Header.UncompressedSize. FileName is
-  /// the entry's name; while it is extracted, the file being written. An exception raised here stops the work: an archive
-  /// being written keeps the entries it had, a file being extracted is not made.</summary>
-  TZipProgressEvent = procedure(Sender: TObject; FileName: string; Header: TZipHeader; Position: Int64) of object;
-
   TZipFile = class
   strict private
     FMode: TZipMode;

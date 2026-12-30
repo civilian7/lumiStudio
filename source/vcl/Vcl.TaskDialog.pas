@@ -385,35 +385,17 @@ procedure ShowWarningMessage(const AText: string; const ACaption: string = ''; A
 /// <param name="ACaption">Window title. If empty (default), <c>Application.Title</c>.</param>
 procedure ShowErrorMessage(const AText: string; const ACaption: string = ''; AHost: TControl = nil);
 
-/// <summary>Asks yes or no.</summary>
-/// <param name="AText">Question. With only the omitted arguments, this becomes the main instruction (large
-///   text).</param>
-/// <param name="AInstruction">
-///   Fill this only when you want a separate main instruction. If filled, it becomes the large text and
-///   <c>AText</c> moves down into the body below it.
-/// </param>
-/// <param name="ACaption">Window title (caption bar). If empty (default), <c>Application.Title</c>.</param>
-/// <returns>True if Yes was chosen.</returns>
-/// <remarks>
-///   Warning: the question itself is the main instruction. In a TaskDialog the large text is where "what was asked"
-///   goes. Putting a word like '확인' in the instruction shows a word without information in large type and pushes
-///   the question that must be read into the small body.
-///
-///   Warning: the caption bar holds the program name — this is the Windows TaskDialog convention, the caption is
-///   narrow and easily truncated, and screen readers read the main instruction first anyway. If you need a title
-///   because you are porting a legacy <c>MessageBox</c>, fill <c>ACaption</c>.
-/// </remarks>
-/// <summary>
-///   Where the app intercepts an icon kind and replaces it with another picture and color.
-/// </summary>
-/// <param name="AIcon">The kind to be replaced.</param>
-/// <param name="AName">Fill in the SVG name to use.</param>
-/// <param name="AColor">Fill in the color to use.</param>
-/// <returns>
-///   With <c>True</c> the filled values are used. With <c>False</c> the library's default picture is used — you can
-///   replace only some and leave the rest to the default.
-/// </returns>
 type
+  /// <summary>
+  ///   Where the app intercepts an icon kind and replaces it with another picture and color.
+  /// </summary>
+  /// <param name="AIcon">The kind to be replaced.</param>
+  /// <param name="AName">Fill in the SVG name to use.</param>
+  /// <param name="AColor">Fill in the color to use.</param>
+  /// <returns>
+  ///   With <c>True</c> the filled values are used. With <c>False</c> the library's default picture is used — you can
+  ///   replace only some and leave the rest to the default.
+  /// </returns>
   TTaskDialogIconResolver = reference to function(AIcon: TTaskDialogIcon;
     var AName: string; var AColor: TColor): Boolean;
 
@@ -435,6 +417,8 @@ procedure SetTaskDialogIconResolver(const AResolver: TTaskDialogIconResolver);
 ///   appears.</param>
 /// <param name="ACaption">Window title. If empty, <c>Application.Title</c> is used.</param>
 /// <returns><c>True</c> if the result is <c>mrYes</c>.</returns>
+/// <remarks>Do not put a title word such as <c>확인</c> in <c>AInstruction</c>: it pushes the question into the body.
+///   The caption already holds the program name, so <c>ACaption</c> is usually left empty.</remarks>
 function ConfirmYesNo(const AText: string; const AInstruction: string = '';
   const ACaption: string = ''; AHost: TControl = nil): Boolean;
 

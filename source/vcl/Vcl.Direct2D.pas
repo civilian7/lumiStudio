@@ -615,14 +615,14 @@ type
     ///   Call last in a <c>CreateTargetResources</c> override.</summary>
     /// <param name="ATarget">Render target to connect.</param>
     procedure AttachTarget(const ATarget: ID2D1RenderTarget);
-    ///   Derived classes that own their surface (bitmap canvas) must set it to True themselves.</summary>
+    /// <summary>Whether the surface is ready to draw. A DC canvas becomes True on a successful <c>BindDC</c>;
+    ///   a derived class that owns its surface (bitmap canvas) must set it to True itself.</summary>
     property Bound: Boolean read FBound write FBound;
   public
     /// <summary>Draws on a frame someone else opened, as with a windowless platform form — BeginDraw/EndDraw of the target are done by them.
     ///   <c>ABase</c> is the transform to this canvas's origin (top left of the control). For the same target the generation is not raised (cache kept).</summary>
     procedure AttachSharedFrame(const ATarget: ID2D1RenderTarget; const ABase: TD2D1Matrix3x2F);
     procedure DetachSharedFrame;
-    /// <summary>Whether the surface is ready to draw. A DC canvas becomes True on a successful <c>BindDC</c>,
     /// <summary>
     ///   Global opacity multiplied into everything drawn with this canvas (0.0~1.0, default 1.0).
     /// </summary>

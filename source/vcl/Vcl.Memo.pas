@@ -437,10 +437,10 @@ type
     /// <summary>Adjusts the scroll so the caret is inside the viewport.</summary>
     procedure EnsureCaretVisible;
     // Word-wise movement and deletion (Ctrl+Left/Right, Ctrl+Backspace/Delete)
-    /// <summary>Start of the previous word before APos. At the start of a line, the end of the previous line.</summary>
     /// <summary>Horizontal position (pixels) that up/down movement aims for: the first value is kept during continued
     /// movement, so it returns even after passing short lines.</summary>
     function  DesiredX: Integer;
+    /// <summary>Start of the previous word before APos. At the start of a line, the end of the previous line.</summary>
     function  PrevWordPos(const APos: TMemoPos): TMemoPos;
     /// <summary>Start of the next word after APos. At the end of a line, the start of the next line.</summary>
     function  NextWordPos(const APos: TMemoPos): TMemoPos;
@@ -746,17 +746,6 @@ type
     /// </remarks>
     property ErrorText: string read FErrorText write SetErrorText;
 
-    /// <summary>
-    ///   If True, the Tab key inserts a tab character into the text. Default False: Tab/Shift+Tab move focus to other
-    ///   controls in the form (same meaning as VCL <c>TMemo.WantTabs</c>).
-    /// </summary>
-    /// <remarks>
-    ///   Warning: why the default is False: when the memo is one of several fields on a form, trapping Tab leaves no
-    ///   keyboard way to reach the next field. Turn it on only for memos editing code or tables.
-    ///   The implementation is <c>DLGC_WANTTAB</c> of <c>WM_GETDLGCODE</c>: VCL asks with this bit whether to turn Tab
-    ///   into form navigation. Enter is still received by the memo (<see cref="WantReturns"/>). Esc goes to the
-    ///   dialog's cancel button.
-    /// </remarks>
     /// <summary>If off, Enter goes to the dialog's default button, and lines are broken with Ctrl+Enter.</summary>
     property WantReturns: Boolean read FWantReturns write FWantReturns default True;
     property CharCase: TEditCharCase read FCharCase write FCharCase default ecNormal;
@@ -778,6 +767,17 @@ type
     ///   so when used like a cell editor it is usual to turn off <c>Border.Visible</c> too.
     /// </remarks>
     property ContentPadding: TPadding read FContentPadding write SetContentPadding;
+    /// <summary>
+    ///   If True, the Tab key inserts a tab character into the text. Default False: Tab/Shift+Tab move focus to other
+    ///   controls in the form (same meaning as VCL <c>TMemo.WantTabs</c>).
+    /// </summary>
+    /// <remarks>
+    ///   Warning: why the default is False: when the memo is one of several fields on a form, trapping Tab leaves no
+    ///   keyboard way to reach the next field. Turn it on only for memos editing code or tables.
+    ///   The implementation is <c>DLGC_WANTTAB</c> of <c>WM_GETDLGCODE</c>: VCL asks with this bit whether to turn Tab
+    ///   into form navigation. Enter is still received by the memo (<see cref="WantReturns"/>). Esc goes to the
+    ///   dialog's cancel button.
+    /// </remarks>
     property WantTabs: Boolean read FWantTabs write FWantTabs default False;
     /// <summary>
     ///   <c>Extra</c> space between lines (96DPI logical px). Default 0: the font height as is.

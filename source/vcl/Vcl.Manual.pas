@@ -8,8 +8,7 @@
 ///   <para>2. In-process, <c>every app</c> that carries a manual would have to pull in <c>FBControls.Widgets</c> and
 ///   the WebView2 runtime. This unit is only strings and <c>CreateProcess</c>.</para>
 ///   <para>3. There is one viewer, so there is one place to fix. If WebView2 dies, the app stays alive.</para>
-/// </remarks>
-/// <remarks>
+///
 ///   Its role differs from fragment help (<c>Vcl.Help</c>): that one answers "what is this field", this one answers
 ///   "how do I do this task". <c>F1 is this window, Ctrl+F1 is the fragment help</c>.
 /// </remarks>

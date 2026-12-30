@@ -214,13 +214,13 @@ type
     procedure SetScope(AValue: TCommandScopeKind);
     function  IsItemsStored: Boolean;
   protected
-    /// <summary>Removes from the manager the command an item planted (when the item goes away).</summary>
-    /// <param name="AItem">Item going away.</param>
-    /// <summary>Removes the handlers planted in a command (the command itself stays).</summary>
     /// <summary>Manager to use when freeing: the one used for registration comes first (the chain is not walked
     /// again).</summary>
     function  EffectiveManager: TCommandManager;
+    /// <summary>Removes the handlers planted in a command (the command itself stays).</summary>
     procedure UnhookCommand(const AName: string);
+    /// <summary>Removes from the manager the command an item planted (when the item goes away).</summary>
+    /// <param name="AItem">Item going away.</param>
     procedure UnregisterItem(AItem: TCommandItem); virtual;
     procedure Loaded; override;
   public

@@ -71,17 +71,6 @@ type
 ///   connected.</summary>
   TSQLFunctionAvailableFunc = reference to function(const AName: string): Boolean;
 
-  /// <summary>SQL specialized editor: statement splitter, codelens, current statement, F5, statement folding,
-///   schema-aware auto completion.</summary>
-  /// <remarks>
-  ///  Base TTextEditor hook overrides + own extensions:
-  ///    DoLanguageRescan      → split + codelens + folding + current statement highlight
-  ///    GetCompletionKeywords → SQL keyword dictionary (for ghost preview)
-  ///    ExecuteCurrentUnit    → F5: the statement holding the caret → OnExecute(self, sql, start, end)
-  ///    DoCaretMoved          → inherited(ghost) + current statement highlight
-  ///    OnCompletionProposalExecute → fill schema-aware candidates (after . = columns, after FROM/JOIN = tables,
-  ///      otherwise = keywords)
-  /// </remarks>
   /// <summary>Usage record of one auto completion candidate: combines frequency and recency into one value.</summary>
   TSQLCompletionUsage = record
     /// <summary>Score at time <c>Seq</c>. Adds 1 each time it is picked, and decays by half-life as other candidates are
@@ -97,6 +86,17 @@ type
     EndPos: TTextEditorTextPosition;
   end;
 
+  /// <summary>SQL specialized editor: statement splitter, codelens, current statement, F5, statement folding,
+  ///   schema-aware auto completion.</summary>
+  /// <remarks>
+  ///  Base TTextEditor hook overrides + own extensions:
+  ///    DoLanguageRescan      → split + codelens + folding + current statement highlight
+  ///    GetCompletionKeywords → SQL keyword dictionary (for ghost preview)
+  ///    ExecuteCurrentUnit    → F5: the statement holding the caret → OnExecute(self, sql, start, end)
+  ///    DoCaretMoved          → inherited(ghost) + current statement highlight
+  ///    OnCompletionProposalExecute → fill schema-aware candidates (after . = columns, after FROM/JOIN = tables,
+  ///      otherwise = keywords)
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TSQLEditor = class(TCodeEditor)
   strict private

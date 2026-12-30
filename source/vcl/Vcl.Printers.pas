@@ -607,13 +607,6 @@ type
     class function  RenderPageToDC(const ADoc: IPrintable; const APage: TPrintPageInfo;
       ADC: HDC; ARenderPPI: Single): Boolean; overload;
     /// <summary>
-    ///   The order of page numbers actually output, reflecting range, copies and collation. Used by both print
-    ///   paths (raster and vector).
-    /// </summary>
-    /// <param name="ACount">Page count of the document.</param>
-    /// <param name="AOptions">Range, copies, collation.</param>
-    /// <returns>Order of page numbers counted from 1.</returns>
-    /// <summary>
     ///   Corrects the page with the printer's physical paper information: carries the paper size (mm) and sets the
     ///   margins again from the paper edge.
     /// </summary>
@@ -627,6 +620,13 @@ type
     /// <param name="AMarginMM">Margin from the paper edge (mm).</param>
     class procedure ApplyPhysicalPaper(var AInfo: TPrintPageInfo; APhysW, APhysH, AOffX, AOffY,
       APPIX, APPIY: Integer; AMarginMM: Single); static;
+    /// <summary>
+    ///   The order of page numbers actually output, reflecting range, copies and collation. Used by both print
+    ///   paths (raster and vector).
+    /// </summary>
+    /// <param name="ACount">Page count of the document.</param>
+    /// <param name="AOptions">Range, copies, collation.</param>
+    /// <returns>Order of page numbers counted from 1.</returns>
     class function  PageSequence(ACount: Integer; const AOptions: TPrintOptions): TArray<Integer>; static;
 
     /// <summary>Prints the document on the default printer.</summary>

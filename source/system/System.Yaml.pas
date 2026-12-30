@@ -715,11 +715,6 @@ begin
 end;
 
 /// <summary>
-///   라이터: 인용이 필요한지 판정.
-///     <c>:</c> 는 뒤에 공백/줄끝이 올 때만(URL 보호), <c>#</c> 는 앞에 공백/줄시작일 때만,
-///     <c>-</c> 는 줄 시작에 단독일 때만(시퀀스 마커 오인 회피).
-/// </summary>
-/// <summary>
 ///   평문으로 두면 글이 아닌 다른 종류(참거짓·null·수)로 읽히는가.
 /// </summary>
 function LooksTyped(const S: string): Boolean;

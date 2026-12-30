@@ -773,23 +773,6 @@ type
     /// </summary>
     /// <param name="AScreenPt">Screen coordinates of the press.</param>
     procedure CollapseIfOutside(const AScreenPt: TPoint);
-    /// <summary>Executes one item, calling all of command, item event and ribbon event.</summary>
-    /// <remarks>
-    ///   <para>Warning: there are three execution paths and they do not block each other. The order:</para>
-    ///   <para>1. The command <see cref="TRibbonItem.CommandName"/> points to: an action meaning the same across
-    ///   the whole app.<br/>
-    ///   2. <see cref="TRibbonItem.OnClick"/>: handling that exists only for this item.<br/>
-    ///   3. <see cref="TRibbon.OnItemClick"/>: the place passed whichever item was pressed
-    ///   (logging, statistics etc.).</para>
-    ///   <para>Warning: <c>OnClick</c> is not skipped even with a command. Skipping it would make
-    ///   <c>OnClick</c> silently dead code the moment <c>CommandName</c> is filled: it compiles and the screen
-    ///   looks fine but only the work disappears, which is very hard to notice. Filling both is natural during a
-    ///   migration, and the combination "common action + something extra only here" is useful itself. If you do
-    ///   not want the same thing done twice, fill only one; the control does not judge that for you.</para>
-    ///   <para>The checked state of a toggle (<c>rikToggle</c>) belongs to the command if there is one;
-    ///   flipping it in the control first would disagree with the command's state.</para>
-    /// </remarks>
-    /// <param name="AItem">The item to execute. Does nothing if <c>nil</c> or disabled.</param>
     /// <summary>Collects the items of the current tab that the keyboard can reach, in screen order.</summary>
     /// <remarks>
     ///   Warning: filtered by the same conditions as drawing: items not laid out (empty <c>Bounds</c>),
@@ -819,6 +802,23 @@ type
     /// </remarks>
     /// <param name="AItem">Item to activate. Nothing happens if <c>nil</c> or disabled.</param>
     procedure ActivateItem(AItem: TRibbonItem);
+    /// <summary>Executes one item, calling all of command, item event and ribbon event.</summary>
+    /// <remarks>
+    ///   <para>Warning: there are three execution paths and they do not block each other. The order:</para>
+    ///   <para>1. The command <see cref="TRibbonItem.CommandName"/> points to: an action meaning the same across
+    ///   the whole app.<br/>
+    ///   2. <see cref="TRibbonItem.OnClick"/>: handling that exists only for this item.<br/>
+    ///   3. <see cref="TRibbon.OnItemClick"/>: the place passed whichever item was pressed
+    ///   (logging, statistics etc.).</para>
+    ///   <para>Warning: <c>OnClick</c> is not skipped even with a command. Skipping it would make
+    ///   <c>OnClick</c> silently dead code the moment <c>CommandName</c> is filled: it compiles and the screen
+    ///   looks fine but only the work disappears, which is very hard to notice. Filling both is natural during a
+    ///   migration, and the combination "common action + something extra only here" is useful itself. If you do
+    ///   not want the same thing done twice, fill only one; the control does not judge that for you.</para>
+    ///   <para>The checked state of a toggle (<c>rikToggle</c>) belongs to the command if there is one;
+    ///   flipping it in the control first would disagree with the command's state.</para>
+    /// </remarks>
+    /// <param name="AItem">The item to execute. Does nothing if <c>nil</c> or disabled.</param>
     procedure ExecuteItem(AItem: TRibbonItem);
     { a menu item's handler for one item. Made in a routine, not in the loop that fills the menu: the loop's variables,
       inline ones too, are one for all its passes }

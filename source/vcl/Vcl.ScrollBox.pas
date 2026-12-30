@@ -31,15 +31,12 @@ uses
 type
   TScrollBox = class;
 
-  /// <summary>Callback called to put something on the scroll box background.</summary>
+  /// <summary>Event in which the app draws directly over the scrolled content.</summary>
   /// <param name="ASender">The scroll box being painted.</param>
   /// <param name="AD2D">Canvas to draw on. A frame is already open.</param>
   /// <remarks>
   ///   Warning: child controls have their own windows and cover what is drawn here: it is not for laying
   ///   things over children but for decorating around them (paper shadows, rulers and the like).
-  /// </remarks>
-  /// <summary>Event in which the app draws directly over the scrolled content.</summary>
-  /// <remarks>
   ///   To attach a lambda from code, wrap it with <c>MapEvent</c> (<c>Vcl.ControlEvents.TD2DPaintProc</c>) and attach
   ///   it to <c>OnPaintContent</c>.
   /// </remarks>

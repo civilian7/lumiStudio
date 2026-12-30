@@ -274,9 +274,6 @@ type
   end;
 
   /// <summary>
-  ///   List item collection. Items can be created and edited in the form designer.
-  /// </summary>
-  /// <summary>
   ///   Event filling the content of one line in virtual mode (<see cref="TListBox.VirtualCount"/>).
   /// </summary>
   /// <param name="ASender">List control.</param>

@@ -775,7 +775,6 @@ type
     /// <summary>Selection length (number of characters). 0 or less clears the selection; a positive value extends the
 /// selection from SelStart.</summary>
     property SelLength: Integer read GetSelLength write SetSelLength;
-    /// <summary>Currently selected text (empty string if no selection).</summary>
     /// <summary>The selected text. Setting a value replaces the selection (without one, inserts at the caret
     /// position).</summary>
     property SelText: string read GetSelText write SetSelText;

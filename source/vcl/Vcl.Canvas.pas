@@ -500,26 +500,6 @@ type
     function Concat(const AOuter: TMatrix): TMatrix;
   end;
 
-  /// <summary>
-  ///   Backend-neutral drawing surface. Lets the same rendering code swap between raster (D2D) and vector (SVG)
-  ///   backends.
-  ///
-  ///   <para>Why it is an abstract class and not an interface: the owning control creates and frees the canvas as
-  ///   an object reference and "lends" it to the renderer. As an interface, reference counting would conflict with
-  ///   this ownership model (early Destroy on release of a temporary reference → double free with the owner's Free)
-  ///   and a workaround base that disables RC would be needed. The unique advantage of interfaces (types from
-  ///   different inheritance hierarchies can implement them) is not used here, so an abstract class is simpler and
-  ///   cheaper to call (FillRect is called thousands of times in a render loop).</para>
-  ///
-  ///   <para>Coordinates are <c>Single</c> and colors are ARGB packed. Integer coordinates and separate
-  ///   <c>TColor</c>+alpha do not pass this boundary: both are lossy conversions.
-  ///   D2D itself is float native (<c>D2D1RectF</c>), so float coordinates reduce conversions rather than add
-  ///   them.</para>
-  ///
-  ///   <para>Convenience overloads for integer/<c>TColor</c> are put on the concrete class. Putting them here would
-  ///   multiply the implementation cost by the number of backends and make overload resolution ambiguous for scalar
-  ///   arguments.</para>
-  /// </summary>
   /// <summary>Picture handle issued by a canvas. 0 means "none".</summary>
   /// <remarks>
   ///   Warning: it is meaningful only on the canvas that issued it. Passing it to another canvas draws the wrong
@@ -679,6 +659,26 @@ const
 type
   /// <summary>Abstract canvas providing common convenience methods and pen, brush and font state on top of the
 /// per-backend drawing operations.</summary>
+  /// <remarks>
+  ///   Backend-neutral drawing surface. Lets the same rendering code swap between raster (D2D) and vector (SVG)
+  ///   backends.
+  ///
+  ///   <para>Why it is an abstract class and not an interface: the owning control creates and frees the canvas as
+  ///   an object reference and "lends" it to the renderer. As an interface, reference counting would conflict with
+  ///   this ownership model (early Destroy on release of a temporary reference → double free with the owner's Free)
+  ///   and a workaround base that disables RC would be needed. The unique advantage of interfaces (types from
+  ///   different inheritance hierarchies can implement them) is not used here, so an abstract class is simpler and
+  ///   cheaper to call (FillRect is called thousands of times in a render loop).</para>
+  ///
+  ///   <para>Coordinates are <c>Single</c> and colors are ARGB packed. Integer coordinates and separate
+  ///   <c>TColor</c>+alpha do not pass this boundary: both are lossy conversions.
+  ///   D2D itself is float native (<c>D2D1RectF</c>), so float coordinates reduce conversions rather than add
+  ///   them.</para>
+  ///
+  ///   <para>Convenience overloads for integer/<c>TColor</c> are put on the concrete class. Putting them here would
+  ///   multiply the implementation cost by the number of backends and make overload resolution ambiguous for scalar
+  ///   arguments.</para>
+  /// </remarks>
   TCanvasBase = class abstract
   strict private
     class var FNextId: Integer;

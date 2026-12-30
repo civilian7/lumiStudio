@@ -621,10 +621,6 @@ type
     /// </returns>
     function  ProfileField(AFieldIndex: Integer): TPivotFieldProfile;
     /// <summary>
-    ///   Re-traverses the source and rebuilds the cube. Call only on area changes, measure changes and report filter
-    ///   changes. Within a BeginUpdate section the computation is deferred and only the request is marked.
-    /// </summary>
-    /// <summary>
     ///   Looks through the source and configures a plausible pivot by itself. Does nothing if fields are already
     ///   placed.
     /// </summary>
@@ -643,7 +639,8 @@ type
     /// </remarks>
     procedure AutoLayout;
     /// <summary>Traverses the source once and accumulates measure values of rows passing the report filters, per row and column leaf combination.</summary>
-    /// <remarks>If you need axis lines to draw after calling directly, call RebuildLayout.</remarks>
+    /// <remarks>Call only on area, measure and report filter changes; within a BeginUpdate section the computation is
+    /// deferred. If you need axis lines to draw after calling directly, call RebuildLayout.</remarks>
     procedure RebuildCube;
     /// <summary>
     ///   Builds the row and column axis trees and flattens them into lines to draw. Reads only the leaf data made by
