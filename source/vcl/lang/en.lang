@@ -608,10 +608,13 @@ System.Compress.SArchiveOpenFailed=Archive open failed: %s
 System.Compress.SCodecNotAvailable=%s not available — lumicompress.dll required
 System.Compress.SCodecNotBuiltIn=Codec not built in: algo=%d
 System.Compress.SCompressBoundFailed=LumiCompressBound failed
+System.Compress.SCompressCryptFailed=Windows encryption error (0x%.8x)
 System.Compress.SCompressFailed=LumiCompress failed (algo=%d)
 System.Compress.SCompressedDataCorruptEmptyPayload=Compressed data corrupt: original length is %d but payload is empty
 System.Compress.SCompressNoMemory=Not enough memory. Lower the compression level or the number of threads.
+System.Compress.SCompressPasswordNeeded=A password is needed.
 System.Compress.SCompressReadFailed=Cannot read the file: %s
+System.Compress.SCompressUnknownCipher=The encryption algorithm is not supported.
 System.Compress.SDecompressFailed=LumiDecompress failed (algo=%d)
 System.Compress.SDecompressOutputLimitExceeded=Decompress output limit exceeded (%d > %d)
 System.Compress.SDecompressRawFailed=DecompressRaw failed (algo=%d)

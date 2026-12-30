@@ -608,10 +608,13 @@ System.Compress.SArchiveOpenFailed=아카이브 열기 실패: %s
 System.Compress.SCodecNotAvailable=%s 미탑재 — lumicompress.dll 필요
 System.Compress.SCodecNotBuiltIn=코덱 미포함(빌드): algo=%d
 System.Compress.SCompressBoundFailed=LumiCompressBound 실패
+System.Compress.SCompressCryptFailed=Windows 암호화 기능 오류 (0x%.8x)
 System.Compress.SCompressFailed=LumiCompress 실패(algo=%d)
 System.Compress.SCompressedDataCorruptEmptyPayload=압축 데이터 손상: 원본 길이가 %d 인데 payload 가 비어 있음
 System.Compress.SCompressNoMemory=메모리가 부족합니다. 압축 수준이나 스레드 수를 낮춰 주세요.
+System.Compress.SCompressPasswordNeeded=암호가 필요합니다.
 System.Compress.SCompressReadFailed=파일을 읽을 수 없습니다: %s
+System.Compress.SCompressUnknownCipher=지원하지 않는 암호 알고리즘입니다.
 System.Compress.SDecompressFailed=LumiDecompress 실패(algo=%d)
 System.Compress.SDecompressOutputLimitExceeded=해제 출력 상한 초과(%d > %d)
 System.Compress.SDecompressRawFailed=DecompressRaw 실패(algo=%d)

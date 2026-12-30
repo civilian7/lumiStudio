@@ -22,6 +22,7 @@ contains
   System.Compress.ReadAhead,
   System.Compress.Lzma2,
   System.Compress.Blocks,
-  System.Compress.StreamPacker;
+  System.Compress.StreamPacker,
+  System.Compress.ZipCrypto;
 
 end.

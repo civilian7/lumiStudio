@@ -43,6 +43,9 @@ resourcestring
   SArchiveDataReadError = '데이터 읽기 오류';
   SCompressNoMemory = '메모리가 부족합니다. 압축 수준이나 스레드 수를 낮춰 주세요.';
   SCompressReadFailed = '파일을 읽을 수 없습니다: %s';
+  SCompressUnknownCipher = '지원하지 않는 암호 알고리즘입니다.';
+  SCompressPasswordNeeded = '암호가 필요합니다.';
+  SCompressCryptFailed = 'Windows 암호화 기능 오류 (0x%.8x)';
 
 type
   /// <summary>
@@ -241,6 +244,7 @@ uses
   System.IOUtils,
   System.TypInfo,
   System.DllLoader,
+  System.SafePaths,
   System.Lang;
 {$ENDREGION}
 
@@ -916,12 +920,15 @@ begin
         continue;
       end;
 
-      var LDir := TPath.GetDirectoryName(LFull);
-      if (LDir <> '') and not TDirectory.Exists(LDir) then
-        TDirectory.CreateDirectory(LDir);
-
-      if not LEntry.Name.EndsWith('/') then
-        TFile.WriteAllBytes(LFull, LData);
+      { Windows 가 파일 이름으로 받지 않는 이름(장치 이름·a:b)은 바꾸고, 긴 경로도 쓴다 }
+      LFull := LRoot + SafeRelativePath(Copy(LFull, Length(LRoot) + 1, MaxInt));
+      if LEntry.Name.EndsWith('/') then
+      begin
+        ForceDirectories(LongPath(LFull));
+        continue;
+      end;
+      ForceDirectories(LongPath(TPath.GetDirectoryName(LFull)));
+      TFile.WriteAllBytes(LongPath(LFull), LData);
     end;
   finally
     LReader.Free;
@@ -934,7 +941,7 @@ end;
 
 { in the package compress, of its own (lumicompress.dll): it registers its strings itself }
 var
-  GResStrings: array[0..24] of TResStringItem;
+  GResStrings: array[0..27] of TResStringItem;
 
 procedure RegisterResStrings;
 begin
@@ -963,6 +970,9 @@ begin
   GResStrings[22].Res := @SArchiveDataReadError; GResStrings[22].Name := 'SArchiveDataReadError';
   GResStrings[23].Res := @SCompressNoMemory; GResStrings[23].Name := 'SCompressNoMemory';
   GResStrings[24].Res := @SCompressReadFailed; GResStrings[24].Name := 'SCompressReadFailed';
+  GResStrings[25].Res := @SCompressUnknownCipher; GResStrings[25].Name := 'SCompressUnknownCipher';
+  GResStrings[26].Res := @SCompressPasswordNeeded; GResStrings[26].Name := 'SCompressPasswordNeeded';
+  GResStrings[27].Res := @SCompressCryptFailed; GResStrings[27].Name := 'SCompressCryptFailed';
   RegisterLangStrings('System.Compress', GResStrings);
 end;
 

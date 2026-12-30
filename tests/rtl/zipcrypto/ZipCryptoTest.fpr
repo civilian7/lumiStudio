@@ -1,0 +1,15 @@
+program ZipCryptoTest;
+
+{ System.Compress.ZipCrypto, and the names of System.SafePaths where System.Compress extracts to. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ZipCryptoTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
