@@ -3623,6 +3623,53 @@ begin
   Result := False;
 end;
 
+{ AText calls what registers a form's text or a style sheet. A name in a string or a comment (a template a tool writes out)
+  is no call: it put the forms' unit, and vcl.fpl with it, into a server }
+function CallsRegisterForms(const AText: string): Boolean;
+begin
+  Result := False;
+  if (Pos('RegisterFormText', AText) = 0) and (Pos('RegisterFormStyle', AText) = 0) and (Pos('RegisterAppStyle', AText) = 0) then
+    Exit;
+  var At := 1;
+  { goes on behind the next AEnd }
+  var SkipTo := procedure(const AEnd: string; AFrom: Integer)
+    begin
+      var Found := Pos(AEnd, AText, AFrom);
+      At := if Found = 0 then AText.Length + 1 else Found + AEnd.Length;
+    end;
+  while At <= AText.Length do
+  begin
+    var Ahead := Copy(AText, At, 3);
+    if (Ahead = '''''''') or (Ahead = '```') then
+      SkipTo(Ahead, At + 3)
+    else if Ahead.StartsWith('(*') then
+      SkipTo('*)', At + 2)
+    else if Ahead.StartsWith('//') then
+      SkipTo(#10, At)
+    else
+      case AText[At] of
+        '{': SkipTo('}', At);
+        '''':
+          begin
+            Inc(At);
+            while (At <= AText.Length) and not CharInSet(AText[At], ['''', #13, #10]) do
+              Inc(At);
+            Inc(At);
+          end;
+        'A'..'Z', 'a'..'z', '_':
+          begin
+            var Start := At;
+            while (At <= AText.Length) and CharInSet(AText[At], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+              Inc(At);
+            if NameIn(Copy(AText, Start, At - Start), ['RegisterFormText', 'RegisterFormStyle', 'RegisterAppStyle']) then
+              Exit(True);
+          end;
+      else
+        Inc(At);
+      end;
+  end;
+end;
+
 { the project's sources register a form's text or a style sheet themselves (a form made in code, a test) }
 function SourcesRegisterForms: Boolean;
 var
@@ -3640,8 +3687,7 @@ begin
           if IsPassedOver(D, SR.Name) then
             Continue;
           L.LoadFromFile(IncludeTrailingPathDelimiter(D) + SR.Name, TEncoding.UTF8);
-          if (Pos('RegisterFormText', L.Text) > 0) or (Pos('RegisterFormStyle', L.Text) > 0) or
-            (Pos('RegisterAppStyle', L.Text) > 0) then
+          if CallsRegisterForms(L.Text) then
             Exit(True);
         until FindNext(SR) <> 0;
       finally
@@ -3658,9 +3704,7 @@ function ProgramRegistersForms(const AMain: string): Boolean;
 begin
   var Lines := autofree TStringList.Create;
   Lines.LoadFromFile(AMain, TEncoding.UTF8);
-  var Text := Lines.Text;
-  Result := (Pos('RegisterFormText', Text) > 0) or (Pos('RegisterFormStyle', Text) > 0) or
-    (Pos('RegisterAppStyle', Text) > 0);
+  Result := CallsRegisterForms(Lines.Text);
 end;
 
 { the build checks the forms (--formcheck): PrepareFormsUnit made the unit that links the check }
