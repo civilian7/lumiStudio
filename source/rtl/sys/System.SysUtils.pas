@@ -4280,7 +4280,7 @@ implementation
     System.Internal.LeakTrack;
 {$ELSE}
     { cwstring: the string manager (iconv, the C library's collation) }
-    baseunix, unix, unixtype, unixutil, linux, errors, cwstring, System.Internal.LinuxMonitor;
+    baseunix, unix, unixtype, unixutil, unixcp, linux, errors, cwstring, System.Internal.LinuxMonitor;
 {$ENDIF}
 
 {$IFDEF MSWINDOWS}

@@ -1111,9 +1111,112 @@ begin
   SetTextCodePage(StdErr, CP_UTF8);
 end;
 
+{ Text of another code page goes through iconv, whose converters are modules the system may not have (Rocky Linux
+  has CP949 in glibc-gconv-extra). cwstring then writes '?' for every character. A conversion that would lose the
+  text raises instead. }
+
+resourcestring
+  SNoCodePageConverter = 'Text of code page %d (%s) cannot be converted: the C library has no converter for it (gconv module)';
+
+var
+  UnicodeToAnsi: procedure(Source: PUnicodeChar; var Dest: RawByteString; CP: TSystemCodePage; Len: SizeInt);
+  AnsiToUnicode: procedure(Source: PAnsiChar; CP: TSystemCodePage; var Dest: UnicodeString; Len: SizeInt);
+  WideToAnsi: procedure(Source: PWideChar; var Dest: RawByteString; CP: TSystemCodePage; Len: SizeInt);
+  AnsiToWide: procedure(Source: PAnsiChar; CP: TSystemCodePage; var Dest: WideString; Len: SizeInt);
+  { a bit for each code page whose converters were found; one lost to another thread is found again }
+  ConverterFound: array[0..High(Word) div 32] of LongWord;
+
+function iconv_open(ToCode, FromCode: PAnsiChar): Pointer; cdecl; external 'c';
+function iconv_close(Converter: Pointer): cint; cdecl; external 'c';
+
+{ under any of the names the code page has, as cwstring looks for it }
+function HasConverter(CP: TSystemCodePage; ToUnicode: Boolean): Boolean;
+var
+  I: Integer;
+  Converter: Pointer;
+begin
+  Result := False;
+  I := GetCodepageData(CP);
+  if I < 0 then
+    Exit;
+  while (I <= High(UnixCpMap)) and (UnixCpMap[I].cp = CP) do
+  begin
+    if ToUnicode then
+      Converter := iconv_open('UTF-16LE', PAnsiChar(UnixCpMap[I].name))
+    else
+      Converter := iconv_open(PAnsiChar(UnixCpMap[I].name), 'UTF-16LE');
+    if Converter <> Pointer(-1) then
+    begin
+      iconv_close(Converter);
+      Exit(True);
+    end;
+    Inc(I);
+  end;
+end;
+
+procedure RequireConverter(var CP: TSystemCodePage);
+begin
+  if (CP = CP_ACP) or (CP = CP_NONE) then
+    CP := DefaultSystemCodePage;
+  if (CP = CP_UTF8) or (ConverterFound[CP div 32] and (LongWord(1) shl (CP mod 32)) <> 0) then
+    Exit;
+  if not HasConverter(CP, True) or not HasConverter(CP, False) then
+    raise EEncodingError.CreateResFmt(@SNoCodePageConverter, [Integer(CP), string(CodePageToCodePageName(CP))]);
+  ConverterFound[CP div 32] := ConverterFound[CP div 32] or (LongWord(1) shl (CP mod 32));
+end;
+
+procedure CheckedUnicodeToAnsi(Source: PUnicodeChar; var Dest: RawByteString; CP: TSystemCodePage; Len: SizeInt);
+begin
+  if Len > 0 then
+    RequireConverter(CP);
+  UnicodeToAnsi(Source, Dest, CP, Len);
+end;
+
+procedure CheckedAnsiToUnicode(Source: PAnsiChar; CP: TSystemCodePage; var Dest: UnicodeString; Len: SizeInt);
+begin
+  if Len > 0 then
+    RequireConverter(CP);
+  AnsiToUnicode(Source, CP, Dest, Len);
+end;
+
+procedure CheckedWideToAnsi(Source: PWideChar; var Dest: RawByteString; CP: TSystemCodePage; Len: SizeInt);
+begin
+  if Len > 0 then
+    RequireConverter(CP);
+  WideToAnsi(Source, Dest, CP, Len);
+end;
+
+procedure CheckedAnsiToWide(Source: PAnsiChar; CP: TSystemCodePage; var Dest: WideString; Len: SizeInt);
+begin
+  if Len > 0 then
+    RequireConverter(CP);
+  AnsiToWide(Source, CP, Dest, Len);
+end;
+
+procedure InitConversion;
+begin
+  UnicodeToAnsi := widestringmanager.Unicode2AnsiMoveProc;
+  widestringmanager.Unicode2AnsiMoveProc := @CheckedUnicodeToAnsi;
+  AnsiToUnicode := widestringmanager.Ansi2UnicodeMoveProc;
+  widestringmanager.Ansi2UnicodeMoveProc := @CheckedAnsiToUnicode;
+  WideToAnsi := widestringmanager.Wide2AnsiMoveProc;
+  widestringmanager.Wide2AnsiMoveProc := @CheckedWideToAnsi;
+  AnsiToWide := widestringmanager.Ansi2WideMoveProc;
+  widestringmanager.Ansi2WideMoveProc := @CheckedAnsiToWide;
+end;
+
+{ a call of a function imported "delayed" whose library or symbol this system does not have }
+procedure DelayLoadError(LibraryName, SymbolName, Reason: PAnsiChar; Address: CodePointer; Frame: Pointer);
+begin
+  raise EExternalException.CreateResFmt(@SDelayLoadLibrary,
+    [string(LibraryName), string(SymbolName), string(Reason)]) at Address, Frame;
+end;
+
 Initialization
   InitUtf8;
   InitCollation;
+  InitConversion;
+  DelayLoadErrorProc := @DelayLoadError;
   InitExceptions;       { Initialize exceptions. OS independent }
   InitInternational;    { Initialize internationalization settings }
   SysConfigDir := '/etc';
