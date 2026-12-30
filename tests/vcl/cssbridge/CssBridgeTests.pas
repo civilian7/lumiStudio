@@ -32,6 +32,8 @@ type
     procedure OwnStyle_Last;
     procedure NotSaid_ThemeKept;
     procedure SheetChange_SeenAtOnce;
+    procedure Border_ColorOfAVariable;
+    procedure Check_ValueOfAControlRule;
   end;
 
 implementation
@@ -104,6 +106,36 @@ begin
   var Style := Resolved(FOther, Vcl.Style.ssNormal);
   Chk.IsTrue(Style.Bg <> AsTColor($0067C0), 'no background of the id rule');
   Chk.IsTrue(Style.Radius < 0, 'no radius said');
+end;
+
+{ the color inside the shorthand is resolved as a color alone is }
+procedure TCssBridgeTests.Border_ColorOfAVariable;
+begin
+  SetAppStyleText(':root { --line: light-dark(#112233, #112233); } Button { border: 2px solid var(--line); }',
+    'cssbridge.css');
+  var Rules := ForeignStyleText('SC');
+  Chk.IsTrue(Pos('border: 2px solid #112233;', Rules) > 0, Rules);
+end;
+
+{ what the build says of a sheet }
+procedure TCssBridgeTests.Check_ValueOfAControlRule;
+
+  function Told(const ASheet: string): string;
+  begin
+    SetAppStyleText(ASheet, 'cssbridge.css');
+    Result := '';
+    for var One in CheckStyles(nil, nil) do
+      Result := Result + One.Code + ' ';
+  end;
+
+begin
+  Chk.AreEqual('LUMI2003 ', Told('Edit { color: notacolor; }'));
+  Chk.AreEqual('LUMI2003 ', Told('Button { border-radius: wide; }'));
+  Chk.AreEqual('LUMI2003 ', Told('Button { border: 1px solid notacolor; }'));
+  Chk.AreEqual('', Told('Button { color: accent; background-color: my.token; border: 1px solid tomato; }'));
+  Chk.AreEqual('', Told('Edit { border: 1px solid var(--border); caret-color: light-dark(#000, #fff); }'));
+  Chk.AreEqual('', Told('Button { background-color: color-mix(in srgb, #c42b1c 80%, black); padding: 4px 8px; }'));
+  Chk.AreEqual('', Told('Button { font-size: 13px; font-weight: 600; opacity: 50%; transition: color 120ms; }'));
 end;
 
 procedure TCssBridgeTests.SheetChange_SeenAtOnce;

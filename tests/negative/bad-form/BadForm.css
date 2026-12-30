@@ -20,6 +20,9 @@ Gadget {
 Button {
   colour: red;
 }
+Edit {
+  color: notacolor;
+}
 #Ok {
   color red
 }

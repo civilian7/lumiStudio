@@ -2952,6 +2952,8 @@ end;
 procedure TCustomEdit.DoubleClick(X, Y: Single);
 begin
   SelectWordAt(PosAtX(X));
+  { 두 번째 누름(MouseDown)이 시작한 끌기 — 조금만 움직여도 고른 낱말이 풀린다 }
+  FMouseSel := False;
 
   inherited;
 end;

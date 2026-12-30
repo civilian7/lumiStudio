@@ -2772,7 +2772,7 @@ begin
   { 주의: 기본이 투명 — 선언부 Transparent 의 설명 참조. 필드는 조상의 private 이라 세터로 준다. }
   Transparent := True;
 
-  ControlStyle := ControlStyle + [csOpaque, csClickEvents];
+  ControlStyle := ControlStyle + [csOpaque, csClickEvents] - [csDoubleClicks];
   TabStop := True;
 
   FThumbSize   := CKnobD;

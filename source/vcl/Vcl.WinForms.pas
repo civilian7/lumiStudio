@@ -94,6 +94,8 @@ type
     FDefaultResult: LRESULT;
     FDefaultHandled: Boolean;
     FOnHide: TNotifyEvent;
+    { it became active before OnShow: OnActivate comes after it }
+    FActivatedEarly: Boolean;
     FOnActivate: TNotifyEvent;
     FOnDeactivate: TNotifyEvent;
     FOnDestroy: TNotifyEvent;
@@ -162,6 +164,7 @@ type
       out AHandled: Boolean): Win32.Foundation.LRESULT; overload; override;
     procedure DoShow; override;
     procedure ShowInactive; override;
+    procedure ShowEnded; override;
     procedure DoHide; override;
     { WndProc has asked (CloseQuery), before OnClose }
     function CloseMessageAllowed: Boolean; override;
@@ -1253,6 +1256,15 @@ begin
   inherited ShowInactive;
 end;
 
+procedure TCustomWinForm.ShowEnded;
+begin
+  var WasActivated := FActivatedEarly;
+  FActivatedEarly := False;
+  if WasActivated then
+    Activate;
+  inherited ShowEnded;
+end;
+
 procedure TCustomWinForm.DoShow;
 begin
   inherited DoShow;
@@ -1332,9 +1344,17 @@ begin
   Result := True;
 end;
 
+{ a modal form a button ends closes too: OnClose is asked, as by its x }
 function TCustomWinForm.ModalCloseQuery: Boolean;
 begin
   Result := CloseQuery;
+  if not Result then
+    Exit;
+  var Action := caHide;
+  DoClose(Action);
+  Result := Action <> caNone;
+  if Action = caFree then
+    Release;
 end;
 
 function TCustomWinForm.ShowModal: Integer;
@@ -1584,10 +1604,16 @@ begin
         PlaceOnShow;
     WM_ACTIVATE:
       if LOWORD(AWParam) = WA_INACTIVE then
-        Deactivate
+      begin
+        if not FActivatedEarly then
+          Deactivate;
+        FActivatedEarly := False;
+      end
       else
       begin
-        Activate;
+        FActivatedEarly := IsBeforeShow;
+        if not FActivatedEarly then
+          Activate;
         Screen.ActiveFormChanged(Self);
       end;
   end;

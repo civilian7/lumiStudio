@@ -529,6 +529,8 @@ type
       default is MouseWheel; a control that wants the keys the wheel was turned with keeps them from here. }
     procedure WheelTurned(ADelta: Integer; AKeys: Word); virtual;
     procedure DoubleClick(X, Y: Single); virtual;
+    { whether the second of two quick presses is a double-click here; False: a press like the first (a button's) }
+    function TakesDoubleClick: Boolean; virtual;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); virtual;
     procedure KeyChar(AChar: WideChar); virtual;
     procedure KeyUp(var AKey: Word; AShift: TShiftState); virtual;
@@ -1162,6 +1164,7 @@ type
     procedure MouseWheel(ADelta: Integer); override;
     procedure WheelTurned(ADelta: Integer; AKeys: Word); override;
     procedure DoubleClick(X, Y: Single); override;
+    function TakesDoubleClick: Boolean; override;
     procedure KeyChar(AChar: WideChar); override;
     procedure FocusChanged(AFocused: Boolean); override;
     procedure EnteredChanged(AEntered: Boolean); override;
@@ -1470,6 +1473,10 @@ type
     function SystemKeyCame(AMsg: Cardinal; AKey: Word; AData: LPARAM): Boolean;
   protected
     FHandle: HWND;
+    { the window was disabled (a dialog opened) since a double-click began }
+    FPressOver: Boolean;
+    { the size OnResize was told last }
+    FToldWidth, FToldHeight: Single;
     FDpi: Cardinal;
     { a magnification of its own over the DPI (a designer's zoom); 1 normally }
     FZoom: Single;
@@ -1481,6 +1488,8 @@ type
     procedure DiscardTarget;
     { Window messages; AHandled = False passes the message to DefWindowProc. }
     function WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT; virtual;
+    { the window on the screen has another size than its Resize and OnResize were told last: they are told }
+    procedure TellSize; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -2822,6 +2831,7 @@ procedure TControl.MouseWheel(ADelta: Integer); begin end;
 procedure TControl.WheelTurned(ADelta: Integer; AKeys: Word); begin MouseWheel(ADelta); end;
 function TControl.DragStep(AStep: TDragStep; var AOther: TObject; X, Y: Integer): Boolean; begin Result := False; end;
 procedure TControl.DoubleClick(X, Y: Single); begin end;
+function TControl.TakesDoubleClick: Boolean; begin Result := True; end;
 procedure TControl.KeyDown(var AKey: Word; AShift: TShiftState); begin end;
 procedure TControl.KeyChar(AChar: WideChar); begin end;
 function TControl.IsKeyForm: Boolean; begin Result := False; end;
@@ -3991,7 +4001,8 @@ begin
   if AButton = mbLeft then
   begin
     Include(FControlState, csLButtonDown);
-    if csClickEvents in FControlStyle then
+    { a double-click is one click }
+    if (csClickEvents in FControlStyle) and not (ssDouble in AShift) then
       Include(FControlState, csClicked);
   end;
   MouseDown(AButton, AShift, Round(X), Round(Y));
@@ -4076,10 +4087,13 @@ begin
       WheelNotUsed;
 end;
 
+function TSurfaceControl.TakesDoubleClick: Boolean;
+begin
+  Result := (csDoubleClicks in FControlStyle) or Assigned(FOnDblClick);
+end;
+
 procedure TSurfaceControl.DoubleClick(X, Y: Single);
 begin
-  if not (csDoubleClicks in FControlStyle) then
-    Exit;
   FDblClickAt := Point(Round(X), Round(Y));
   FDblClickKnown := True;
   try
@@ -6282,6 +6296,15 @@ begin
     FKeyTold.KeyFocusChanged(True);
 end;
 
+procedure TWinControl.TellSize;
+begin
+  if Assigned(FParent) or not IsWindowVisible(FHandle) or ((FWidth = FToldWidth) and (FHeight = FToldHeight)) then
+    Exit;
+  FToldWidth := FWidth;
+  FToldHeight := FHeight;
+  SizeChanged;
+end;
+
 procedure TWinControl.ClearFocus;
 begin
   var Old := FFocused;
@@ -6696,6 +6719,8 @@ begin
         finally
           UIUnlock;
         end;
+        if AWParam <> SIZE_MINIMIZED then
+          TellSize;
         Render;
       end;
     WM_DPICHANGED:
@@ -6706,9 +6731,12 @@ begin
         SetWindowPos(FHandle, 0, Suggested^.Left, Suggested^.Top, Suggested^.Right - Suggested^.Left,
           Suggested^.Bottom - Suggested^.Top, SWP_NOZORDER or SWP_NOACTIVATE);
       end;
-    WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN:
+    { the second of two quick presses is a press too: without it every other click on a button, an arrow or a check box
+      clicked fast was lost }
+    WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_LBUTTONDBLCLK, WM_RBUTTONDBLCLK, WM_MBUTTONDBLCLK:
       begin
-        var Button := case AMsg of WM_RBUTTONDOWN: mbRight; WM_MBUTTONDOWN: mbMiddle; else mbLeft;
+        var Button := case AMsg of WM_RBUTTONDOWN, WM_RBUTTONDBLCLK: mbRight; WM_MBUTTONDOWN, WM_MBUTTONDBLCLK: mbMiddle;
+          else mbLeft;
         { a press outside an overlay that closes then (a drop-down) only closes it: the control under it does
           not get it - pressing the combo box's button again closes the list, it does not open it anew }
         if not Assigned(FCapture) and OverlayPressedOutside(MouseX, MouseY) then
@@ -6741,10 +6769,32 @@ begin
               Exit;
             FCapture := C;
             SetCapture(FHandle);
+            var IsSecond := (AMsg = WM_LBUTTONDBLCLK) or (AMsg = WM_RBUTTONDBLCLK) or (AMsg = WM_MBUTTONDBLCLK);
+            var Keys := MouseShift;
+            if IsSecond and C.TakesDoubleClick then
+              Include(Keys, ssDouble);
             if Assigned(C.FOnMouseDown) then
-              C.FOnMouseDown(C, Button, MouseShift, LX, LY);
+              C.FOnMouseDown(C, Button, Keys, LX, LY);
             if FInputTarget = C then
-              C.MouseButtonDown(Button, LX, LY, MouseShift);
+              C.MouseButtonDown(Button, LX, LY, Keys);
+            { after the press, not before it as in Delphi: a list whose double-click opens a folder would take the press
+              for the line that is there then }
+            if (AMsg = WM_LBUTTONDBLCLK) and (ssDouble in Keys) then
+            begin
+              FPressOver := False;
+              if FInputTarget = C then
+                C.DoubleClick(LX, LY);
+              if (FInputTarget = C) and Assigned(C.FOnDblClick) then
+                C.FOnDblClick(C);
+              { it showed a dialog: the button was let go there }
+              if FPressOver and (FInputTarget = C) then
+              begin
+                FCapture := nil;
+                if GetCapture = FHandle then
+                  ReleaseCapture;
+                C.MouseButtonUp(Button, LX, LY, Keys - [ssLeft, ssDouble]);
+              end;
+            end;
           finally
             FInputTarget := nil;
             C.EventDone;
@@ -6780,32 +6830,16 @@ begin
         if Button = mbRight then
           AHandled := False;
       end;
+    WM_ENABLE:
+      begin
+        if AWParam = 0 then
+          FPressOver := True;
+        AHandled := False;
+      end;
     WM_CAPTURECHANGED:
       { the window lost the mouse (another took it, or it was released): no control holds it either }
       if HWND(ALParam) <> FHandle then
         FCapture := nil;
-    WM_LBUTTONDBLCLK:
-      begin
-        C := Target(MouseX, MouseY, LX, LY);
-        if InputTracing then
-          InputTrace('double ' + ClassName + ' target ' + C.ClassName + '(' + C.Name + ') enabled=' +
-            BoolToStr(C.FEnabled, True) + ' at ' + FloatToStr(LX) + ',' + FloatToStr(LY));
-        if C.FEnabled then
-        begin
-          FInputTarget := C;
-          C.HoldForEvent;
-          try
-            if C.FocusOnClick and C.FTabStop and C.CanFocus then C.SetFocus;
-            if FInputTarget = C then
-              C.DoubleClick(LX, LY);
-            if (FInputTarget = C) and Assigned(C.FOnDblClick) then
-              C.FOnDblClick(C);
-          finally
-            FInputTarget := nil;
-            C.EventDone;
-          end;
-        end;
-      end;
     WM_MOUSEMOVE:
       begin
         { Track the leave only while the real pointer is over the window: a
