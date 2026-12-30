@@ -2129,11 +2129,12 @@ type
     procedure DisableControls;
     procedure Edit;
     procedure EnableControls;
-    { EnableControls 와 같되 레코드와 자리가 그대로일 때 부른다: 연결된 컨트롤에는 알리고 TDataSource.OnDataChange 는
-      부르지 않는다. 훑어 읽고 제자리로 돌아온 뒤에 쓴다. }
+    { EnableControls for when the records and the position are what they were: the data controls are told,
+      TDataSource.OnDataChange is not called. For code that read through the records and went back. }
     procedure EnableControlsUnchanged;
-    { 필드에 값을 쓸 수 있는 상태(Edit, Insert, 계산 등)가 아니면 EDatabaseError. }
-    procedure CheckWriting;
+    { Raises EDatabaseError when no value can be written now (not in Edit, Insert, a calculation), or when AField is a
+      ReadOnly data field. AField = nil asks for the state alone. }
+    procedure CheckWriting(AField: TField = nil);
     function FieldByName(const FieldName: string): TField;
     function FindField(const FieldName: string): TField;
     function FindFirst: Boolean; virtual;
@@ -5309,10 +5310,14 @@ begin
   end;
 end;
 
-procedure TDataSet.CheckWriting;
+procedure TDataSet.CheckWriting(AField: TField);
 begin
   if not (State in dsWriteModes) then
     DatabaseErrorFmt(SNotEditing, [Name], Self);
+  { ConstraintsOff: the dataset itself fills the record (default values, the rows of a form file) }
+  if Assigned(AField) and AField.ReadOnly and (AField.FieldKind = fkData) and (State in [dsEdit, dsInsert]) and
+    (FConstraintsOff = 0) then
+    DatabaseErrorFmt(SReadOnlyField, [AField.DisplayName], Self);
 end;
 
 function TDataSet.FieldByName(const FieldName: string): TField;
@@ -7213,7 +7218,7 @@ procedure TField.SetData(Buffer: Pointer; NativeFormat : Boolean);
 begin
   If Not Assigned(FDataset) then
     DatabaseErrorFmt(SNoDataset,[DisplayName]);
-  FDataSet.CheckWriting;
+  FDataSet.CheckWriting(Self);
   FDataSet.SetFieldData(Self,Buffer, NativeFormat);
 end;
 
@@ -8739,7 +8744,7 @@ begin
   if ChecksDecimals then
     CheckDecimals(AValue);
   if Assigned(DataSet) then
-    DataSet.CheckWriting;
+    DataSet.CheckWriting(Self);
   f := CurrToFloat(AValue);
   if not CheckRange(f) then
     RangeError(f,FMinValue,FMaxValue)
@@ -10153,7 +10158,7 @@ function TBlobField.GetBlobStream(Mode: TBlobStreamMode): TStream;
 
 begin
   if Mode <> bmRead then
-    FDataset.CheckWriting;
+    FDataset.CheckWriting(Self);
   Result:=FDataset.CreateBlobStream(Self,Mode);
 end;
 

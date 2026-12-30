@@ -9215,7 +9215,7 @@ function TCustomMemoryDataSet.CreateBlobStream(Field: TField; Mode: TBlobStreamM
 begin
   if Mode <> bmRead then
   begin
-    CheckWriting;
+    CheckWriting(Field);
   end;
 
   var LIdx := SchemaFieldIndex(Field);
