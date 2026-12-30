@@ -80,6 +80,7 @@ edit|편집(&E)|&Edit|
     editor.copyAsHtml|HTML 로 복사(&H)|Copy as &HTML||code
     -
     editor.insertGuid|GUID 넣기(&G)|Insert &GUID|Shift+Ctrl+G|writable
+    editor.insertSqlId|SQL-ID 넣기(&Q)|Insert S&QL ID||writable
   -
   edit.position|위치(&I)|Pos&ition|
     edit.alignToGrid|격자에 맞추기(&G)|Align to &Grid||designSelection
@@ -507,7 +508,7 @@ MENU_ICONS = {
     'edit.undo': 'edit-undo', 'edit.redo': 'edit-redo', 'edit.cut': 'edit-cut', 'edit.copy': 'edit-copy',
     'edit.paste': 'edit-paste', 'edit.delete': 'trash', 'edit.selectAll': 'select-all', 'edit.formatSource': 'format',
     'edit.xmlDoc': 'comment', 'editor.alignLines': 'align-justify', 'editor.sortLines': 'sort', 'editor.joinLines': 'link',
-    'editor.copyAsHtml': 'code', 'editor.insertGuid': 'key', 'editor.pasteAsStrings': 'quote', 'editor.pasteJsonAsTypes': 'code',
+    'editor.copyAsHtml': 'code', 'editor.insertGuid': 'key', 'editor.insertSqlId': 'key', 'editor.pasteAsStrings': 'quote', 'editor.pasteJsonAsTypes': 'code',
     'editor.showInDesigner': 'layout', 'editor.copyStringsText': 'quote',
     'edit.alignToGrid': 'grid', 'edit.bringToFront': 'arrow-up', 'edit.sendToBack': 'arrow-down', 'edit.align': 'align-left',
     'edit.size': 'same-width', 'edit.scale': 'zoom-actual', 'edit.tabOrder': 'tab-next', 'edit.creationOrder': 'list-ordered',

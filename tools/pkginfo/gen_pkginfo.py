@@ -27,6 +27,7 @@ DESCRIPTIONS = {
     'vcldb': ('데이터 연결 컨트롤', 'Data-aware controls'),
     'vcleditor': ('텍스트 편집기', 'The text editor'),
     'vcleditorcode': ('코드 편집기', 'The code editor'),
+    'vcleditorsql': ('SQL 편집기', 'The SQL editor'),
     'vcleditordiff': ('텍스트 비교 보기', 'The diff viewer'),
     'vcleditormd': ('마크다운 편집기', 'The Markdown editor'),
     'vcleditordb': ('데이터 필드에 묶인 텍스트 편집기', 'The text editor bound to a data field'),

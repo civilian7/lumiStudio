@@ -195,8 +195,10 @@ type
     procedure ShowInDesigner(ALine, AColumn: Integer); safecall;
     { editor.pasteJsonAsTypes: Paste JSON as Types: Pascal record types for the JSON (System.JsonMapper's TJsonMapper.FromJson<TRoot> reads it), at the caret's line; the word type and System.JsonMapper in the uses clause are added when missing; result (names, text, rootIsArray) }
     procedure PasteJsonAsTypes(ALine, AColumn: Integer; const AJson, AName: WideString; AInsert: WordBool); safecall;
-    { editor.insertGuid: Delphi's Ctrl+Shift+G: a new GUID in place of the selection or at the caret, as ['(...)'] }
+    { editor.insertGuid: Delphi's Ctrl+Shift+G: a new GUID in place of the selection or at the caret, as ['(...)']; in SQL without a selection and form, editor.insertSqlId }
     function InsertGuid(ALine, AColumn: Integer; const AForm: WideString): WideString; safecall;
+    { editor.insertSqlId: A new id for the SQL statement at the caret, in a .sql file or a Pascal string: /* sql-id: 7w6yg2hj3s8bq */ after its first word (and its hint); a statement with an id gets a new one. editor.insertGuid (Ctrl+Shift+G) does the same in SQL when form is not given }
+    function InsertSqlId(ALine, AColumn: Integer): WideString; safecall;
   end;
 
   IModule = interface
@@ -490,9 +492,11 @@ type
     { editor.pasteJsonAsTypes: Paste JSON as Types: Pascal record types for the JSON (System.JsonMapper's TJsonMapper.FromJson<TRoot> reads it), at the caret's line; the word type and System.JsonMapper in the uses clause are added when missing; result (names, text, rootIsArray) }
     procedure PasteJsonAsTypes(const APath: WideString; ALine, AColumn: Integer; const AJson, AName: WideString;
       AInsert: WordBool); safecall;
-    { editor.insertGuid: Delphi's Ctrl+Shift+G: a new GUID in place of the selection or at the caret, as ['(...)'] }
+    { editor.insertGuid: Delphi's Ctrl+Shift+G: a new GUID in place of the selection or at the caret, as ['(...)']; in SQL without a selection and form, editor.insertSqlId }
     function InsertGuid(const APath: WideString; ALine, AColumn: Integer; const AForm: WideString): WideString;
       safecall;
+    { editor.insertSqlId: A new id for the SQL statement at the caret, in a .sql file or a Pascal string: /* sql-id: 7w6yg2hj3s8bq */ after its first word (and its hint); a statement with an id gets a new one. editor.insertGuid (Ctrl+Shift+G) does the same in SQL when form is not given }
+    function InsertSqlId(const APath: WideString; ALine, AColumn: Integer): WideString; safecall;
     { View: the object of a file ('' : the one in front) }
     function View(const APath: WideString): IEditView; safecall;
   end;

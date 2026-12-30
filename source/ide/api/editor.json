@@ -1754,7 +1754,7 @@
       }
     },
     "editor.insertGuid": {
-      "description": "Delphi's Ctrl+Shift+G: a new GUID in place of the selection or at the caret, as ['{...}']",
+      "description": "Delphi's Ctrl+Shift+G: a new GUID in place of the selection or at the caret, as ['{...}']; in SQL without a selection and form, editor.insertSqlId",
       "args": {
         "type": "object",
         "properties": {
@@ -1789,6 +1789,42 @@
           "text": {
             "type": "string",
             "description": "what was put in"
+          }
+        }
+      }
+    },
+    "editor.insertSqlId": {
+      "description": "A new id for the SQL statement at the caret, in a .sql file or a Pascal string: /* sql-id: 7w6yg2hj3s8bq */ after its first word (and its hint); a statement with an id gets a new one. editor.insertGuid (Ctrl+Shift+G) does the same in SQL when form is not given",
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "the file ('' or none: the one in front; one not open is opened)"
+          },
+          "line": {
+            "type": "integer",
+            "description": "1-based; the caret put here first (none: where it is)"
+          },
+          "column": {
+            "type": "integer",
+            "description": "1-based"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "sqlId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "the comment"
+          },
+          "line": {
+            "type": "integer",
+            "description": "where it is"
           }
         }
       }
@@ -1978,6 +2014,10 @@
       [
         "InsertGuid",
         "editor.insertGuid"
+      ],
+      [
+        "InsertSqlId",
+        "editor.insertSqlId"
       ]
     ]
   },
@@ -2151,6 +2191,10 @@
         [
           "InsertGuid",
           "editor.insertGuid"
+        ],
+        [
+          "InsertSqlId",
+          "editor.insertSqlId"
         ]
       ]
     }

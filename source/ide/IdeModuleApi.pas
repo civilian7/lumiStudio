@@ -73,6 +73,10 @@ type
     procedure ShowInDesigner(ACall: TCommandCall);
     { Delphi's Ctrl+Shift+G: a new GUID in place of the selection (or at the caret), as an interface's GUID attribute (the braces in brackets and quotes) }
     procedure InsertGuid(ACall: TCommandCall);
+    { a new id for the SQL statement at the caret, as a comment after its first word (Insight.SqlId): in a .sql file, or
+      in a Pascal string. False when the caret is in none }
+    function PutSqlId(ACall: TCommandCall; AEditor: TCodeEditor): Boolean;
+    procedure InsertSqlId(ACall: TCommandCall);
     { a file's text as the IDE has it: its editor's (saved or not), else the file's }
     function TextOf(const APath: string): string;
     { GExperts' / CnPack's file compare: a file on disk against its editor, two files, or (APick) a file chosen
@@ -90,10 +94,10 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, Vcl.WinControls, Vcl.Events, System.Lang, System.Json, Vcl.TextEditor.Types, Vcl.TextEditor.Utils,
+  System.Math, System.StrUtils, Vcl.WinControls, Vcl.Events, System.Lang, System.Json, Vcl.TextEditor.Types, Vcl.TextEditor.Utils,
   Vcl.TextEditor.Keymaps, Vcl.PageControl, Vcl.Clipbrd, System.IOUtils, System.UITypes, Vcl.Base.Dialogs, Vcl.Panel,
   Vcl.Buttons, Vcl.Base.Controls, Vcl.TextEditor.Diff, Vcl.TextEditor.DiffViewer,
-  Insight.Lexer, Insight.Outline, Insight.JsonTypes, Vcl.InputDialog, System.Types, System.Character, System.Generics.Collections, System.Generics.Defaults, Vcl.TreeView, Vcl.Edit, Vcl.Labels,
+  Insight.Lexer, Insight.Outline, Insight.JsonTypes, Insight.SqlId, Vcl.InputDialog, System.Types, System.Character, System.Generics.Collections, System.Generics.Defaults, Vcl.TreeView, Vcl.Edit, Vcl.Labels,
   IdeRefactor, IdeCodeInsight,
   IdeTypes, IdeStrings, IdeShell;
 {$ENDREGION}
@@ -423,6 +427,8 @@ begin
 
   RegisterCommand('editor.insertGuid', function: string begin Result := SRes(@SEditorInsertGuid); end,
     procedure(ACall: TCommandCall) begin Api.InsertGuid(ACall); end, 'editor', 'Shift+Ctrl+G', '', '', Shell);
+  RegisterCommand('editor.insertSqlId', function: string begin Result := SRes(@SEditorInsertSqlId); end,
+    procedure(ACall: TCommandCall) begin Api.InsertSqlId(ACall); end, 'editor', '', '', '', Shell);
 
   { GExperts' Copy Raw Strings / Paste Strings As }
   RegisterCommand('editor.copyStringsText', function: string begin Result := SRes(@SEditorCopyStringsText); end,
@@ -1197,6 +1203,11 @@ end;
 procedure TIdeModuleApi.InsertGuid(ACall: TCommandCall);
 begin
   var Editor := EditorAt(ACall);
+
+  { in SQL the same key gives the statement its id }
+  if not ACall.HasArg('form') and not Editor.SelectionAvailable and PutSqlId(ACall, Editor) then
+    Exit;
+
   var Guid: TGUID;
   CreateGUID(Guid);
   var GuidText := GUIDToString(Guid);
@@ -1210,6 +1221,62 @@ begin
   Shell.EditorChanged(Editor);
 
   ACall.ResultDoc := JsonObjectOf(['guid', GuidText, 'text', Made]);
+end;
+
+function TIdeModuleApi.PutSqlId(ACall: TCommandCall; AEditor: TCodeEditor): Boolean;
+begin
+  { offsets in the lines joined with #10 }
+  var Text := '';
+  var Caret := 0;
+  var Position := AEditor.TextPosition;
+  var Builder := autofree TStringBuilder.Create;
+  for var I := 0 to AEditor.Lines.Count - 1 do
+  begin
+    if I = Position.Line then
+      Caret := Builder.Length + Position.Char;
+    Builder.Append(AEditor.Lines[I]).Append(#10);
+  end;
+  Text := Builder.ToString;
+
+  var First: Integer := 1;
+  var Count: Integer := Length(Text);
+  var Extension := LowerCase(ExtractFileExt(PathOf(AEditor)));
+  var IsSql := Extension = '.sql';
+  if not IsSql and (not MatchText(Extension, ['.pas', '.fpr', '.fpk', '.dpr', '.dpk', '.inc', '.lpr', '.pp']) or
+    not SqlInPascal(Text, Caret, First, Count)) then
+    Exit(False);
+
+  var Id := NewSqlId;
+  var PlaceFirst, PlaceLength: Integer;
+  var Made: string;
+  if not SqlIdPlace(Copy(Text, First, Count), Caret - First + 1, Id, PlaceFirst, PlaceLength, Made) then
+    Exit(False);
+
+  { back to lines: the place is within one }
+  var Start := Position;
+  Start.Line := 0;
+  var Left := First + PlaceFirst - 1;
+  while Left > Length(AEditor.Lines[Start.Line]) + 1 do
+  begin
+    Dec(Left, Length(AEditor.Lines[Start.Line]) + 1);
+    Inc(Start.Line);
+  end;
+  Start.Char := Left;
+  var Finish := Start;
+  Finish.Char := Start.Char + PlaceLength;
+
+  AEditor.TextBetween[Start, Finish] := Made;
+  AEditor.Modified := True;
+  Shell.EditorChanged(AEditor);
+
+  ACall.ResultDoc := JsonObjectOf(['sqlId', Id, 'text', Trim(Made), 'line', Start.Line + 1]);
+  Result := True;
+end;
+
+procedure TIdeModuleApi.InsertSqlId(ACall: TCommandCall);
+begin
+  if not PutSqlId(ACall, EditorAt(ACall)) then
+    raise Exception.CreateRes(@SEditorNoSqlHere);
 end;
 
 procedure TIdeModuleApi.PasteAsStrings(ACall: TCommandCall);

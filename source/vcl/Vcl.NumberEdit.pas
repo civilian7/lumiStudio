@@ -610,6 +610,7 @@ constructor TCustomNumberEdit.Create(AOwner: TComponent);
 begin
   inherited;
 
+  ControlStyle := ControlStyle - [csSetCaption];
   FAllowEmpty := True;
   FAllowExpression := True;
   FAllowNegative := True;

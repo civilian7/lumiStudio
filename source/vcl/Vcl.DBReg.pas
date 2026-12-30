@@ -24,6 +24,10 @@ uses
   Vcl.DataControls,
   Vcl.DbLookupCombo,
   Vcl.DbNumberEdit,
+  Vcl.DbExtraCtrls,
+  Vcl.DbListCtrls,
+  Vcl.DbMoreCtrls,
+  Vcl.DbValueCtrls,
   Vcl.DBActns,
   Vcl.Db.Design,
   Vcl.MemTable.Design,
@@ -56,9 +60,59 @@ resourcestring
   SDBRatingDescription = '필드 값을 별점으로 보여 주고 고릅니다.';
   SDBColorButtonDescription = '필드에 연결한 색 고르기 버튼입니다.';
   SDBVerticalGridDescription = '현재 레코드를 필드마다 한 행으로 보여 주고 편집합니다.';
+  SDBBandGridDescription = '데이터셋을 밴드로 묶은 그리드로 보여 줍니다.';
+  SDBTreeListDescription = '데이터셋을 여러 열이 있는 트리로 보여 줍니다.';
+  SDBPasswordEditDescription = '필드에 연결한 비밀번호 입력 칸입니다.';
+  SDBFileEditDescription = '필드에 연결한 파일 경로 입력 칸입니다.';
+  SDBDirectoryEditDescription = '필드에 연결한 폴더 경로 입력 칸입니다.';
+  SDBCalcEditDescription = '필드에 연결한 계산기 입력 칸입니다. 새 화면에는 TDBNumberEdit를 쓰세요.';
+  SDBDateRangePickerDescription = '시작일과 끝일을 필드 둘에 연결합니다.';
+  SDBSignaturePadDescription = '서명을 BLOB 필드에 저장합니다.';
+  SDBBadgeDescription = '필드 값을 배지로 보여 줍니다.';
+  SDBLinkLabelDescription = '필드 값을 링크 라벨로 보여 줍니다.';
+  SDBFlapDisplayDescription = '필드 값을 넘어가는 글자판으로 보여 줍니다.';
+  SDBTextViewerDescription = '필드의 글을 읽기 전용으로 보여 줍니다.';
+  SDBHtmlViewerDescription = '필드의 HTML을 보여 줍니다.';
+  SDBHexViewerDescription = 'BLOB 필드를 16진수로 보여 줍니다.';
+  SDBListViewDescription = '레코드를 리스트 뷰의 항목으로 보여 줍니다.';
+  SDBCardViewDescription = '레코드를 카드로 보여 줍니다.';
+  SDBThumbViewDescription = '레코드의 그림을 썸네일로 보여 줍니다.';
+  SDBTimeLineDescription = '레코드를 타임라인으로 보여 줍니다.';
+  SDBMiniChartDescription = '숫자 필드를 레코드 순서대로 작은 차트로 그립니다.';
+  SDBUpDownDescription = '필드의 정수를 올리고 내립니다.';
+  SDBScrollBarDescription = '필드에 연결한 스크롤바입니다.';
+  SDBFontComboBoxDescription = '필드에 연결한 글꼴 콤보입니다.';
+  SDBFontSizeComboBoxDescription = '필드에 연결한 글꼴 크기 콤보입니다.';
+  SDBLineStyleComboBoxDescription = '필드에 연결한 선 모양 콤보입니다.';
+  SDBLineWidthComboBoxDescription = '필드에 연결한 선 굵기 콤보입니다.';
+  SDBBrushComboBoxDescription = '필드에 연결한 채우기 무늬 콤보입니다.';
+  SDBColorPaletteDescription = '필드에 연결한 색 팔레트입니다.';
+  SDBFontStyleGroupDescription = '필드에 연결한 글꼴 스타일 버튼 묶음입니다.';
+  SDBRadioButtonDescription = '필드 값이 정한 값과 같으면 켜지는 라디오 버튼입니다.';
+  SDBCheckGroupDescription = '필드에 연결한 체크 박스 묶음입니다.';
+  SDBDropDownCheckBoxButtonDescription = '체크 목록에서 고른 것을 필드에 저장하는 버튼입니다.';
+  SDBDualListBoxDescription = '두 목록에서 고른 항목을 필드에 저장합니다.';
+  SDBSearchBoxDescription = '필드에 연결한 검색 상자입니다.';
+  SDBShellTreeComboBoxDescription = '고른 폴더의 경로를 필드에 저장합니다.';
+  SDBListButtonDescription = '여러 열 목록에서 고른 행의 키를 필드에 저장합니다.';
+  SDBDropDownTreeViewButtonDescription = '트리에서 고른 노드의 경로를 필드에 저장합니다.';
+  SDBValueListEditorDescription = '이름과 값의 목록을 필드 하나에 저장합니다.';
+  SDBGaugeDescription = '필드 값을 게이지로 보여 줍니다.';
+  SDBScrollTextDescription = '필드의 글을 흐르는 글자로 보여 줍니다.';
+  SDBToggleButtonDescription = '필드에 연결한 토글 버튼입니다.';
+  SDBSegmentedButtonDescription = '고른 칸의 번호를 필드에 저장하는 버튼입니다.';
+  SDBKnobDescription = '필드에 연결한 다이얼입니다.';
+  SDBStepperDescription = '필드에 연결한 증감 컨트롤입니다.';
+  SDBVolumeControlDescription = '필드에 연결한 소리 크기 조절입니다.';
+  SDBOtpInputDescription = '필드에 연결한 인증 코드 입력 칸입니다.';
+  SDBKeyCaptureEditDescription = '필드에 연결한 단축키 입력 칸입니다.';
+  SDBProgressBarDescription = '필드 값을 진행 막대로 보여 줍니다.';
+  SDBWaveProgressBarDescription = '필드 값을 물결 진행 표시로 보여 줍니다.';
+  SDBTagEditDescription = '태그 목록을 필드 하나에 저장합니다.';
+  SDBRangeSliderDescription = '범위의 두 끝을 필드 둘에 연결한 슬라이더입니다.';
 
 var
-  Descriptions: array[0..23] of TResStringItem;
+  Descriptions: array[0..73] of TResStringItem;
 
 {$embedstr MemDataSetIcon 'icons\MemDataSet.svg'}
 {$embedstr GridIcon 'icons\Grid.svg'}
@@ -80,11 +134,43 @@ var
 {$embedstr SliderIcon 'icons\Slider.svg'}
 {$embedstr RatingIcon 'icons\Rating.svg'}
 {$embedstr ButtonIcon 'icons\Button.svg'}
+{$embedstr TreeViewIcon 'icons\TreeView.svg'}
+{$embedstr PasswordEditIcon 'icons\PasswordEdit.svg'}
+{$embedstr FileEditIcon 'icons\FileEdit.svg'}
+{$embedstr FolderEditIcon 'icons\FolderEdit.svg'}
+{$embedstr CalculatorIcon 'icons\Calculator.svg'}
+{$embedstr SignatureIcon 'icons\Signature.svg'}
+{$embedstr BadgeIcon 'icons\Badge.svg'}
+{$embedstr LinkLabelIcon 'icons\LinkLabel.svg'}
+{$embedstr OtpInputIcon 'icons\OtpInput.svg'}
+{$embedstr HtmlViewerIcon 'icons\HtmlViewer.svg'}
+{$embedstr HexViewerIcon 'icons\HexViewer.svg'}
+{$embedstr ListViewIcon 'icons\ListView.svg'}
+{$embedstr CardViewIcon 'icons\CardView.svg'}
+{$embedstr TimeLineIcon 'icons\TimeLine.svg'}
+{$embedstr ChartIcon 'icons\Chart.svg'}
+{$embedstr UpDownIcon 'icons\UpDown.svg'}
+{$embedstr ScrollBarIcon 'icons\ScrollBar.svg'}
+{$embedstr PaletteIcon 'icons\Palette.svg'}
+{$embedstr ButtonGroupIcon 'icons\ButtonGroup.svg'}
+{$embedstr RadioButtonIcon 'icons\RadioButton.svg'}
+{$embedstr CheckGroupIcon 'icons\CheckGroup.svg'}
+{$embedstr DropDownIcon 'icons\DropDown.svg'}
+{$embedstr DualListBoxIcon 'icons\DualListBox.svg'}
+{$embedstr SearchBoxIcon 'icons\SearchBox.svg'}
+{$embedstr ValueListEditorIcon 'icons\ValueListEditor.svg'}
+{$embedstr GaugeIcon 'icons\Gauge.svg'}
+{$embedstr KnobIcon 'icons\Knob.svg'}
+{$embedstr VolumeIcon 'icons\Volume.svg'}
+{$embedstr KeyboardIcon 'icons\Keyboard.svg'}
+{$embedstr ProgressBarIcon 'icons\ProgressBar.svg'}
+{$embedstr TagIcon 'icons\Tag.svg'}
+{$embedstr RangeSliderIcon 'icons\RangeSlider.svg'}
 
 procedure Register;
 begin
   RegisterComponents('Data Access', [Vcl.MemTable.TMemTable]);
-  RegisterComponents('Data Controls', [Vcl.DBGrids.TDBGrid, Vcl.DbNavigator.TDBNavigator, Vcl.DataControls.TDBText, Vcl.DataControls.TDBEdit, Vcl.DataControls.TDBMemo, Vcl.DataControls.TDBImage, Vcl.DataControls.TDBListBox, Vcl.DataControls.TDBComboBox, Vcl.DataControls.TDBCheckBox, Vcl.DataControls.TDBRadioGroup, Vcl.DbLookupCombo.TDBLookupCombo, Vcl.DataControls.TDBMaskEdit, Vcl.DataControls.TDBButtonEdit, Vcl.DataControls.TDBComboEdit, Vcl.DataControls.TDBSpinEdit, Vcl.DbNumberEdit.TDBNumberEdit, Vcl.DataControls.TDBDateTimePicker, Vcl.DataControls.TDBMonthCalendar, Vcl.DataControls.TDBSwitch, Vcl.DataControls.TDBSlider, Vcl.DataControls.TDBRating, Vcl.DataControls.TDBColorButton, Vcl.DBGrids.TDBVerticalGrid]);
+  RegisterComponents('Data Controls', [Vcl.DBGrids.TDBGrid, Vcl.DbNavigator.TDBNavigator, Vcl.DataControls.TDBText, Vcl.DataControls.TDBEdit, Vcl.DataControls.TDBMemo, Vcl.DataControls.TDBImage, Vcl.DataControls.TDBListBox, Vcl.DataControls.TDBComboBox, Vcl.DataControls.TDBCheckBox, Vcl.DataControls.TDBRadioGroup, Vcl.DbLookupCombo.TDBLookupCombo, Vcl.DataControls.TDBMaskEdit, Vcl.DataControls.TDBButtonEdit, Vcl.DataControls.TDBComboEdit, Vcl.DataControls.TDBSpinEdit, Vcl.DbNumberEdit.TDBNumberEdit, Vcl.DataControls.TDBDateTimePicker, Vcl.DataControls.TDBMonthCalendar, Vcl.DataControls.TDBSwitch, Vcl.DataControls.TDBSlider, Vcl.DataControls.TDBRating, Vcl.DataControls.TDBColorButton, Vcl.DBGrids.TDBVerticalGrid, Vcl.DBGrids.TDBBandGrid, Vcl.DBGrids.TDBTreeList, Vcl.DbExtraCtrls.TDBPasswordEdit, Vcl.DbExtraCtrls.TDBFileEdit, Vcl.DbExtraCtrls.TDBDirectoryEdit, Vcl.DbExtraCtrls.TDBCalcEdit, Vcl.DbExtraCtrls.TDBDateRangePicker, Vcl.DbExtraCtrls.TDBSignaturePad, Vcl.DbExtraCtrls.TDBBadge, Vcl.DbExtraCtrls.TDBLinkLabel, Vcl.DbExtraCtrls.TDBFlapDisplay, Vcl.DbExtraCtrls.TDBTextViewer, Vcl.DbExtraCtrls.TDBHtmlViewer, Vcl.DbExtraCtrls.TDBHexViewer, Vcl.DbListCtrls.TDBListView, Vcl.DbListCtrls.TDBCardView, Vcl.DbListCtrls.TDBThumbView, Vcl.DbListCtrls.TDBTimeLine, Vcl.DbListCtrls.TDBMiniChart, Vcl.DbMoreCtrls.TDBUpDown, Vcl.DbMoreCtrls.TDBScrollBar, Vcl.DbMoreCtrls.TDBFontComboBox, Vcl.DbMoreCtrls.TDBFontSizeComboBox, Vcl.DbMoreCtrls.TDBLineStyleComboBox, Vcl.DbMoreCtrls.TDBLineWidthComboBox, Vcl.DbMoreCtrls.TDBBrushComboBox, Vcl.DbMoreCtrls.TDBColorPalette, Vcl.DbMoreCtrls.TDBFontStyleGroup, Vcl.DbMoreCtrls.TDBRadioButton, Vcl.DbMoreCtrls.TDBCheckGroup, Vcl.DbMoreCtrls.TDBDropDownCheckBoxButton, Vcl.DbMoreCtrls.TDBDualListBox, Vcl.DbMoreCtrls.TDBSearchBox, Vcl.DbMoreCtrls.TDBShellTreeComboBox, Vcl.DbMoreCtrls.TDBListButton, Vcl.DbMoreCtrls.TDBDropDownTreeViewButton, Vcl.DbMoreCtrls.TDBValueListEditor, Vcl.DbMoreCtrls.TDBGauge, Vcl.DbMoreCtrls.TDBScrollText, Vcl.DbValueCtrls.TDBToggleButton, Vcl.DbValueCtrls.TDBSegmentedButton, Vcl.DbValueCtrls.TDBKnob, Vcl.DbValueCtrls.TDBStepper, Vcl.DbValueCtrls.TDBVolumeControl, Vcl.DbValueCtrls.TDBOtpInput, Vcl.DbValueCtrls.TDBKeyCaptureEdit, Vcl.DbValueCtrls.TDBProgressBar, Vcl.DbValueCtrls.TDBWaveProgressBar, Vcl.DbValueCtrls.TDBTagEdit, Vcl.DbValueCtrls.TDBRangeSlider]);
 
   RegisterFormClassIcon(Vcl.MemTable.TMemTable, DecodeEmbedded(MemDataSetIcon));
   RegisterFormClassIcon(Vcl.DBGrids.TDBGrid, DecodeEmbedded(GridIcon));
@@ -110,6 +196,56 @@ begin
   RegisterFormClassIcon(Vcl.DataControls.TDBRating, DecodeEmbedded(RatingIcon));
   RegisterFormClassIcon(Vcl.DataControls.TDBColorButton, DecodeEmbedded(ButtonIcon));
   RegisterFormClassIcon(Vcl.DBGrids.TDBVerticalGrid, DecodeEmbedded(GridIcon));
+  RegisterFormClassIcon(Vcl.DBGrids.TDBBandGrid, DecodeEmbedded(GridIcon));
+  RegisterFormClassIcon(Vcl.DBGrids.TDBTreeList, DecodeEmbedded(TreeViewIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBPasswordEdit, DecodeEmbedded(PasswordEditIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBFileEdit, DecodeEmbedded(FileEditIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBDirectoryEdit, DecodeEmbedded(FolderEditIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBCalcEdit, DecodeEmbedded(CalculatorIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBDateRangePicker, DecodeEmbedded(DateTimePickerIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBSignaturePad, DecodeEmbedded(SignatureIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBBadge, DecodeEmbedded(BadgeIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBLinkLabel, DecodeEmbedded(LinkLabelIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBFlapDisplay, DecodeEmbedded(OtpInputIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBTextViewer, DecodeEmbedded(MemoIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBHtmlViewer, DecodeEmbedded(HtmlViewerIcon));
+  RegisterFormClassIcon(Vcl.DbExtraCtrls.TDBHexViewer, DecodeEmbedded(HexViewerIcon));
+  RegisterFormClassIcon(Vcl.DbListCtrls.TDBListView, DecodeEmbedded(ListViewIcon));
+  RegisterFormClassIcon(Vcl.DbListCtrls.TDBCardView, DecodeEmbedded(CardViewIcon));
+  RegisterFormClassIcon(Vcl.DbListCtrls.TDBThumbView, DecodeEmbedded(CardViewIcon));
+  RegisterFormClassIcon(Vcl.DbListCtrls.TDBTimeLine, DecodeEmbedded(TimeLineIcon));
+  RegisterFormClassIcon(Vcl.DbListCtrls.TDBMiniChart, DecodeEmbedded(ChartIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBUpDown, DecodeEmbedded(UpDownIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBScrollBar, DecodeEmbedded(ScrollBarIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBFontComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBFontSizeComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBLineStyleComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBLineWidthComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBBrushComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBColorPalette, DecodeEmbedded(PaletteIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBFontStyleGroup, DecodeEmbedded(ButtonGroupIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBRadioButton, DecodeEmbedded(RadioButtonIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBCheckGroup, DecodeEmbedded(CheckGroupIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBDropDownCheckBoxButton, DecodeEmbedded(DropDownIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBDualListBox, DecodeEmbedded(DualListBoxIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBSearchBox, DecodeEmbedded(SearchBoxIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBShellTreeComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBListButton, DecodeEmbedded(DropDownIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBDropDownTreeViewButton, DecodeEmbedded(DropDownIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBValueListEditor, DecodeEmbedded(ValueListEditorIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBGauge, DecodeEmbedded(GaugeIcon));
+  RegisterFormClassIcon(Vcl.DbMoreCtrls.TDBScrollText, DecodeEmbedded(LabelIcon));
+  RegisterFormClassIcon(Vcl.DbValueCtrls.TDBToggleButton, DecodeEmbedded(SwitchIcon));
+  RegisterFormClassIcon(Vcl.DbValueCtrls.TDBSegmentedButton, DecodeEmbedded(ButtonGroupIcon));
+  RegisterFormClassIcon(Vcl.DbValueCtrls.TDBKnob, DecodeEmbedded(KnobIcon));
+  RegisterFormClassIcon(Vcl.DbValueCtrls.TDBStepper, DecodeEmbedded(UpDownIcon));
+  RegisterFormClassIcon(Vcl.DbValueCtrls.TDBVolumeControl, DecodeEmbedded(VolumeIcon));
+  RegisterFormClassIcon(Vcl.DbValueCtrls.TDBOtpInput, DecodeEmbedded(OtpInputIcon));
+  RegisterFormClassIcon(Vcl.DbValueCtrls.TDBKeyCaptureEdit, DecodeEmbedded(KeyboardIcon));
+  RegisterFormClassIcon(Vcl.DbValueCtrls.TDBProgressBar, DecodeEmbedded(ProgressBarIcon));
+  RegisterFormClassIcon(Vcl.DbValueCtrls.TDBWaveProgressBar, DecodeEmbedded(ProgressBarIcon));
+  RegisterFormClassIcon(Vcl.DbValueCtrls.TDBTagEdit, DecodeEmbedded(TagIcon));
+  RegisterFormClassIcon(Vcl.DbValueCtrls.TDBRangeSlider, DecodeEmbedded(RangeSliderIcon));
 
   RegisterClasses([Vcl.DBActns.TDataSetAction]);
 
@@ -141,6 +277,56 @@ begin
   RegisterComponentDescription(Vcl.DataControls.TDBRating, @SDBRatingDescription);
   RegisterComponentDescription(Vcl.DataControls.TDBColorButton, @SDBColorButtonDescription);
   RegisterComponentDescription(Vcl.DBGrids.TDBVerticalGrid, @SDBVerticalGridDescription);
+  RegisterComponentDescription(Vcl.DBGrids.TDBBandGrid, @SDBBandGridDescription);
+  RegisterComponentDescription(Vcl.DBGrids.TDBTreeList, @SDBTreeListDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBPasswordEdit, @SDBPasswordEditDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBFileEdit, @SDBFileEditDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBDirectoryEdit, @SDBDirectoryEditDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBCalcEdit, @SDBCalcEditDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBDateRangePicker, @SDBDateRangePickerDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBSignaturePad, @SDBSignaturePadDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBBadge, @SDBBadgeDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBLinkLabel, @SDBLinkLabelDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBFlapDisplay, @SDBFlapDisplayDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBTextViewer, @SDBTextViewerDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBHtmlViewer, @SDBHtmlViewerDescription);
+  RegisterComponentDescription(Vcl.DbExtraCtrls.TDBHexViewer, @SDBHexViewerDescription);
+  RegisterComponentDescription(Vcl.DbListCtrls.TDBListView, @SDBListViewDescription);
+  RegisterComponentDescription(Vcl.DbListCtrls.TDBCardView, @SDBCardViewDescription);
+  RegisterComponentDescription(Vcl.DbListCtrls.TDBThumbView, @SDBThumbViewDescription);
+  RegisterComponentDescription(Vcl.DbListCtrls.TDBTimeLine, @SDBTimeLineDescription);
+  RegisterComponentDescription(Vcl.DbListCtrls.TDBMiniChart, @SDBMiniChartDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBUpDown, @SDBUpDownDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBScrollBar, @SDBScrollBarDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBFontComboBox, @SDBFontComboBoxDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBFontSizeComboBox, @SDBFontSizeComboBoxDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBLineStyleComboBox, @SDBLineStyleComboBoxDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBLineWidthComboBox, @SDBLineWidthComboBoxDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBBrushComboBox, @SDBBrushComboBoxDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBColorPalette, @SDBColorPaletteDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBFontStyleGroup, @SDBFontStyleGroupDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBRadioButton, @SDBRadioButtonDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBCheckGroup, @SDBCheckGroupDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBDropDownCheckBoxButton, @SDBDropDownCheckBoxButtonDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBDualListBox, @SDBDualListBoxDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBSearchBox, @SDBSearchBoxDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBShellTreeComboBox, @SDBShellTreeComboBoxDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBListButton, @SDBListButtonDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBDropDownTreeViewButton, @SDBDropDownTreeViewButtonDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBValueListEditor, @SDBValueListEditorDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBGauge, @SDBGaugeDescription);
+  RegisterComponentDescription(Vcl.DbMoreCtrls.TDBScrollText, @SDBScrollTextDescription);
+  RegisterComponentDescription(Vcl.DbValueCtrls.TDBToggleButton, @SDBToggleButtonDescription);
+  RegisterComponentDescription(Vcl.DbValueCtrls.TDBSegmentedButton, @SDBSegmentedButtonDescription);
+  RegisterComponentDescription(Vcl.DbValueCtrls.TDBKnob, @SDBKnobDescription);
+  RegisterComponentDescription(Vcl.DbValueCtrls.TDBStepper, @SDBStepperDescription);
+  RegisterComponentDescription(Vcl.DbValueCtrls.TDBVolumeControl, @SDBVolumeControlDescription);
+  RegisterComponentDescription(Vcl.DbValueCtrls.TDBOtpInput, @SDBOtpInputDescription);
+  RegisterComponentDescription(Vcl.DbValueCtrls.TDBKeyCaptureEdit, @SDBKeyCaptureEditDescription);
+  RegisterComponentDescription(Vcl.DbValueCtrls.TDBProgressBar, @SDBProgressBarDescription);
+  RegisterComponentDescription(Vcl.DbValueCtrls.TDBWaveProgressBar, @SDBWaveProgressBarDescription);
+  RegisterComponentDescription(Vcl.DbValueCtrls.TDBTagEdit, @SDBTagEditDescription);
+  RegisterComponentDescription(Vcl.DbValueCtrls.TDBRangeSlider, @SDBRangeSliderDescription);
 end;
 
 initialization
@@ -168,6 +354,56 @@ initialization
   Descriptions[21].Res := @SDBRatingDescription; Descriptions[21].Name := 'SDBRatingDescription';
   Descriptions[22].Res := @SDBColorButtonDescription; Descriptions[22].Name := 'SDBColorButtonDescription';
   Descriptions[23].Res := @SDBVerticalGridDescription; Descriptions[23].Name := 'SDBVerticalGridDescription';
+  Descriptions[24].Res := @SDBBandGridDescription; Descriptions[24].Name := 'SDBBandGridDescription';
+  Descriptions[25].Res := @SDBTreeListDescription; Descriptions[25].Name := 'SDBTreeListDescription';
+  Descriptions[26].Res := @SDBPasswordEditDescription; Descriptions[26].Name := 'SDBPasswordEditDescription';
+  Descriptions[27].Res := @SDBFileEditDescription; Descriptions[27].Name := 'SDBFileEditDescription';
+  Descriptions[28].Res := @SDBDirectoryEditDescription; Descriptions[28].Name := 'SDBDirectoryEditDescription';
+  Descriptions[29].Res := @SDBCalcEditDescription; Descriptions[29].Name := 'SDBCalcEditDescription';
+  Descriptions[30].Res := @SDBDateRangePickerDescription; Descriptions[30].Name := 'SDBDateRangePickerDescription';
+  Descriptions[31].Res := @SDBSignaturePadDescription; Descriptions[31].Name := 'SDBSignaturePadDescription';
+  Descriptions[32].Res := @SDBBadgeDescription; Descriptions[32].Name := 'SDBBadgeDescription';
+  Descriptions[33].Res := @SDBLinkLabelDescription; Descriptions[33].Name := 'SDBLinkLabelDescription';
+  Descriptions[34].Res := @SDBFlapDisplayDescription; Descriptions[34].Name := 'SDBFlapDisplayDescription';
+  Descriptions[35].Res := @SDBTextViewerDescription; Descriptions[35].Name := 'SDBTextViewerDescription';
+  Descriptions[36].Res := @SDBHtmlViewerDescription; Descriptions[36].Name := 'SDBHtmlViewerDescription';
+  Descriptions[37].Res := @SDBHexViewerDescription; Descriptions[37].Name := 'SDBHexViewerDescription';
+  Descriptions[38].Res := @SDBListViewDescription; Descriptions[38].Name := 'SDBListViewDescription';
+  Descriptions[39].Res := @SDBCardViewDescription; Descriptions[39].Name := 'SDBCardViewDescription';
+  Descriptions[40].Res := @SDBThumbViewDescription; Descriptions[40].Name := 'SDBThumbViewDescription';
+  Descriptions[41].Res := @SDBTimeLineDescription; Descriptions[41].Name := 'SDBTimeLineDescription';
+  Descriptions[42].Res := @SDBMiniChartDescription; Descriptions[42].Name := 'SDBMiniChartDescription';
+  Descriptions[43].Res := @SDBUpDownDescription; Descriptions[43].Name := 'SDBUpDownDescription';
+  Descriptions[44].Res := @SDBScrollBarDescription; Descriptions[44].Name := 'SDBScrollBarDescription';
+  Descriptions[45].Res := @SDBFontComboBoxDescription; Descriptions[45].Name := 'SDBFontComboBoxDescription';
+  Descriptions[46].Res := @SDBFontSizeComboBoxDescription; Descriptions[46].Name := 'SDBFontSizeComboBoxDescription';
+  Descriptions[47].Res := @SDBLineStyleComboBoxDescription; Descriptions[47].Name := 'SDBLineStyleComboBoxDescription';
+  Descriptions[48].Res := @SDBLineWidthComboBoxDescription; Descriptions[48].Name := 'SDBLineWidthComboBoxDescription';
+  Descriptions[49].Res := @SDBBrushComboBoxDescription; Descriptions[49].Name := 'SDBBrushComboBoxDescription';
+  Descriptions[50].Res := @SDBColorPaletteDescription; Descriptions[50].Name := 'SDBColorPaletteDescription';
+  Descriptions[51].Res := @SDBFontStyleGroupDescription; Descriptions[51].Name := 'SDBFontStyleGroupDescription';
+  Descriptions[52].Res := @SDBRadioButtonDescription; Descriptions[52].Name := 'SDBRadioButtonDescription';
+  Descriptions[53].Res := @SDBCheckGroupDescription; Descriptions[53].Name := 'SDBCheckGroupDescription';
+  Descriptions[54].Res := @SDBDropDownCheckBoxButtonDescription; Descriptions[54].Name := 'SDBDropDownCheckBoxButtonDescription';
+  Descriptions[55].Res := @SDBDualListBoxDescription; Descriptions[55].Name := 'SDBDualListBoxDescription';
+  Descriptions[56].Res := @SDBSearchBoxDescription; Descriptions[56].Name := 'SDBSearchBoxDescription';
+  Descriptions[57].Res := @SDBShellTreeComboBoxDescription; Descriptions[57].Name := 'SDBShellTreeComboBoxDescription';
+  Descriptions[58].Res := @SDBListButtonDescription; Descriptions[58].Name := 'SDBListButtonDescription';
+  Descriptions[59].Res := @SDBDropDownTreeViewButtonDescription; Descriptions[59].Name := 'SDBDropDownTreeViewButtonDescription';
+  Descriptions[60].Res := @SDBValueListEditorDescription; Descriptions[60].Name := 'SDBValueListEditorDescription';
+  Descriptions[61].Res := @SDBGaugeDescription; Descriptions[61].Name := 'SDBGaugeDescription';
+  Descriptions[62].Res := @SDBScrollTextDescription; Descriptions[62].Name := 'SDBScrollTextDescription';
+  Descriptions[63].Res := @SDBToggleButtonDescription; Descriptions[63].Name := 'SDBToggleButtonDescription';
+  Descriptions[64].Res := @SDBSegmentedButtonDescription; Descriptions[64].Name := 'SDBSegmentedButtonDescription';
+  Descriptions[65].Res := @SDBKnobDescription; Descriptions[65].Name := 'SDBKnobDescription';
+  Descriptions[66].Res := @SDBStepperDescription; Descriptions[66].Name := 'SDBStepperDescription';
+  Descriptions[67].Res := @SDBVolumeControlDescription; Descriptions[67].Name := 'SDBVolumeControlDescription';
+  Descriptions[68].Res := @SDBOtpInputDescription; Descriptions[68].Name := 'SDBOtpInputDescription';
+  Descriptions[69].Res := @SDBKeyCaptureEditDescription; Descriptions[69].Name := 'SDBKeyCaptureEditDescription';
+  Descriptions[70].Res := @SDBProgressBarDescription; Descriptions[70].Name := 'SDBProgressBarDescription';
+  Descriptions[71].Res := @SDBWaveProgressBarDescription; Descriptions[71].Name := 'SDBWaveProgressBarDescription';
+  Descriptions[72].Res := @SDBTagEditDescription; Descriptions[72].Name := 'SDBTagEditDescription';
+  Descriptions[73].Res := @SDBRangeSliderDescription; Descriptions[73].Name := 'SDBRangeSliderDescription';
   RegisterLangStrings('Vcl.DBReg', Descriptions);
 
 finalization
@@ -196,6 +432,56 @@ finalization
   UnregisterComponentDescription(Vcl.DataControls.TDBRating);
   UnregisterComponentDescription(Vcl.DataControls.TDBColorButton);
   UnregisterComponentDescription(Vcl.DBGrids.TDBVerticalGrid);
+  UnregisterComponentDescription(Vcl.DBGrids.TDBBandGrid);
+  UnregisterComponentDescription(Vcl.DBGrids.TDBTreeList);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBPasswordEdit);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBFileEdit);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBDirectoryEdit);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBCalcEdit);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBDateRangePicker);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBSignaturePad);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBBadge);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBLinkLabel);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBFlapDisplay);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBTextViewer);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBHtmlViewer);
+  UnregisterComponentDescription(Vcl.DbExtraCtrls.TDBHexViewer);
+  UnregisterComponentDescription(Vcl.DbListCtrls.TDBListView);
+  UnregisterComponentDescription(Vcl.DbListCtrls.TDBCardView);
+  UnregisterComponentDescription(Vcl.DbListCtrls.TDBThumbView);
+  UnregisterComponentDescription(Vcl.DbListCtrls.TDBTimeLine);
+  UnregisterComponentDescription(Vcl.DbListCtrls.TDBMiniChart);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBUpDown);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBScrollBar);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBFontComboBox);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBFontSizeComboBox);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBLineStyleComboBox);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBLineWidthComboBox);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBBrushComboBox);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBColorPalette);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBFontStyleGroup);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBRadioButton);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBCheckGroup);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBDropDownCheckBoxButton);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBDualListBox);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBSearchBox);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBShellTreeComboBox);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBListButton);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBDropDownTreeViewButton);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBValueListEditor);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBGauge);
+  UnregisterComponentDescription(Vcl.DbMoreCtrls.TDBScrollText);
+  UnregisterComponentDescription(Vcl.DbValueCtrls.TDBToggleButton);
+  UnregisterComponentDescription(Vcl.DbValueCtrls.TDBSegmentedButton);
+  UnregisterComponentDescription(Vcl.DbValueCtrls.TDBKnob);
+  UnregisterComponentDescription(Vcl.DbValueCtrls.TDBStepper);
+  UnregisterComponentDescription(Vcl.DbValueCtrls.TDBVolumeControl);
+  UnregisterComponentDescription(Vcl.DbValueCtrls.TDBOtpInput);
+  UnregisterComponentDescription(Vcl.DbValueCtrls.TDBKeyCaptureEdit);
+  UnregisterComponentDescription(Vcl.DbValueCtrls.TDBProgressBar);
+  UnregisterComponentDescription(Vcl.DbValueCtrls.TDBWaveProgressBar);
+  UnregisterComponentDescription(Vcl.DbValueCtrls.TDBTagEdit);
+  UnregisterComponentDescription(Vcl.DbValueCtrls.TDBRangeSlider);
   UnregisterLangStrings(Descriptions);
 
 end.

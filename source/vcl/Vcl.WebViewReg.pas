@@ -18,31 +18,45 @@ uses
   Vcl.FormFile,
   Vcl.FormFile.Design,
   Vcl.Edge,
-  Vcl.MarkdownViewer;
+  Vcl.MarkdownViewer,
+  Vcl.MarkdownEditor;
 {$ENDREGION}
 
 resourcestring
   SWebViewDescription = '웹 페이지를 보여 줍니다(Edge WebView2).';
+  SMarkdownViewerDescription = '마크다운 문서를 WebView2로 보여 줍니다.';
+  SMarkdownEditorDescription = '마크다운을 완성된 모양 그대로 고치는 편집기입니다. WebView2를 씁니다.';
 
 var
-  Descriptions: array[0..0] of TResStringItem;
+  Descriptions: array[0..2] of TResStringItem;
+
+{$embedstr HtmlViewerIcon 'icons\HtmlViewer.svg'}
+{$embedstr MemoIcon 'icons\Memo.svg'}
 
 procedure Register;
 begin
   RegisterComponents('Internet', [Vcl.Edge.TWebView]);
+  RegisterComponents('Viewers', [Vcl.MarkdownViewer.TMarkdownViewer, Vcl.MarkdownEditor.TMarkdownEditor]);
 
-  RegisterClasses([Vcl.MarkdownViewer.TMarkdownViewer]);
+  RegisterFormClassIcon(Vcl.MarkdownViewer.TMarkdownViewer, DecodeEmbedded(HtmlViewerIcon));
+  RegisterFormClassIcon(Vcl.MarkdownEditor.TMarkdownEditor, DecodeEmbedded(MemoIcon));
 
   RegisterComponentDescription(Vcl.Edge.TWebView, @SWebViewDescription);
+  RegisterComponentDescription(Vcl.MarkdownViewer.TMarkdownViewer, @SMarkdownViewerDescription);
+  RegisterComponentDescription(Vcl.MarkdownEditor.TMarkdownEditor, @SMarkdownEditorDescription);
 end;
 
 initialization
   Descriptions[0].Res := @SWebViewDescription; Descriptions[0].Name := 'SWebViewDescription';
+  Descriptions[1].Res := @SMarkdownViewerDescription; Descriptions[1].Name := 'SMarkdownViewerDescription';
+  Descriptions[2].Res := @SMarkdownEditorDescription; Descriptions[2].Name := 'SMarkdownEditorDescription';
   RegisterLangStrings('Vcl.WebViewReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Edge.TWebView);
+  UnregisterComponentDescription(Vcl.MarkdownViewer.TMarkdownViewer);
+  UnregisterComponentDescription(Vcl.MarkdownEditor.TMarkdownEditor);
   UnregisterLangStrings(Descriptions);
 
 end.

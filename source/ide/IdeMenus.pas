@@ -67,6 +67,7 @@ resourcestring
   SCmdEditorPasteJsonAsTypes = 'JSON을 타입으로 붙여넣기(&T)';
   SCmdEditorCopyAsHtml = 'HTML 로 복사(&H)';
   SCmdEditorInsertGuid = 'GUID 넣기(&G)';
+  SCmdEditorInsertSqlId = 'SQL-ID 넣기(&Q)';
   SCmdEditPosition = '위치(&I)';
   SCmdEditAlignToGrid = '격자에 맞추기(&G)';
   SCmdEditBringToFront = '맨 앞으로(&F)';
@@ -391,7 +392,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..414] of TMenuEntry = (
+  MenuEntries: array[0..415] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -455,6 +456,7 @@ const
     (Level: 2; Id: 'editor.copyAsHtml'; Title: @SCmdEditorCopyAsHtml; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'editor.insertGuid'; Title: @SCmdEditorInsertGuid; Shortcut: 'Shift+Ctrl+G'; IsMenu: False; When: 'writable'; Hidden: False),
+    (Level: 2; Id: 'editor.insertSqlId'; Title: @SCmdEditorInsertSqlId; Shortcut: ''; IsMenu: False; When: 'writable'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'edit.position'; Title: @SCmdEditPosition; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'edit.alignToGrid'; Title: @SCmdEditAlignToGrid; Shortcut: ''; IsMenu: False; When: 'designSelection'; Hidden: False),
@@ -850,7 +852,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..238] of TMenuIcon = (
+  MenuIcons: array[0..239] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -885,6 +887,7 @@ const
     (Id: 'editor.joinLines'; Icon: 'link'),
     (Id: 'editor.copyAsHtml'; Icon: 'code'),
     (Id: 'editor.insertGuid'; Icon: 'key'),
+    (Id: 'editor.insertSqlId'; Icon: 'key'),
     (Id: 'editor.pasteAsStrings'; Icon: 'quote'),
     (Id: 'editor.pasteJsonAsTypes'; Icon: 'code'),
     (Id: 'editor.showInDesigner'; Icon: 'layout'),
@@ -1165,12 +1168,12 @@ end;
 
 function ClickOf(const AId: string): TMenuClickEvent;
 begin
-  Result := procedure(ASender: TObject) begin RunCommandFromScreen(AId); end;
+  Result := procedure(ASender: TObject) begin ExecuteCommand(AId); end;
 end;
 
 function ButtonClickOf(const AId: string): TProc;
 begin
-  Result := procedure begin RunCommandFromScreen(AId); end;
+  Result := procedure begin ExecuteCommand(AId); end;
 end;
 
 procedure RegisterIdeCommands(const AActionFor: TActionFor; const ANotYet: TNotYet; AOwner: Pointer);
@@ -1315,7 +1318,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..350] of TResStringItem = (
+  IdeMenuItems: array[0..351] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1369,6 +1372,7 @@ const
     (Res: @SCmdEditorPasteJsonAsTypes; Name: 'SCmdEditorPasteJsonAsTypes'),
     (Res: @SCmdEditorCopyAsHtml; Name: 'SCmdEditorCopyAsHtml'),
     (Res: @SCmdEditorInsertGuid; Name: 'SCmdEditorInsertGuid'),
+    (Res: @SCmdEditorInsertSqlId; Name: 'SCmdEditorInsertSqlId'),
     (Res: @SCmdEditPosition; Name: 'SCmdEditPosition'),
     (Res: @SCmdEditAlignToGrid; Name: 'SCmdEditAlignToGrid'),
     (Res: @SCmdEditBringToFront; Name: 'SCmdEditBringToFront'),

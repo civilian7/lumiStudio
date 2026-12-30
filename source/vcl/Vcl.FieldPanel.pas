@@ -969,6 +969,10 @@ end;
 function TFieldPanel.HeightFollows: Boolean;
 begin
   Result := AutoSize and (Align in [alNone, alTop, alBottom]);
+
+  { empty in the designer: it stays as large as it was put, for the first field to be dropped on it }
+  if Result and (csDesigning in ComponentState) and (ControlCount = 0) then
+    Result := False;
 end;
 
 procedure TFieldPanel.SetAutoSize(AValue: Boolean);

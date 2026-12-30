@@ -1614,6 +1614,23 @@ The names are `sql`, `json`, `xml`, `html`, `css` and `js`. Without a comment, a
 `SELECT`, `INSERT INTO`, `UPDATE`, `DELETE FROM` or `WITH`, all in capitals or all in small letters, is taken for SQL;
 `{text}` keeps such a string plain. To the compiler it is a comment like any other, so the source builds in Delphi too.
 
+## An id in a SQL statement
+
+Ctrl+Shift+G in an interface gives it a GUID; in a SQL statement it gives the statement an id. The statement can be in a
+string of a Pascal unit (on one line or several) or in a `.sql` file, and the caret anywhere in it. Edit > Code Assist >
+Insert SQL ID does the same.
+
+```sql
+SELECT /* sql-id: 7w6yg2hj3s8bq */ id, name
+  FROM customers
+```
+
+What a server's monitor or log shows of a slow statement then has the id, and a search for it in the project (Find in
+Files) comes to the place in the source. The id has the form of Oracle's `SQL_ID`, 13 characters of `0-9` and `a-z` without
+`e`, `i`, `l` and `o`, but it is random: it is not the one Oracle computes from the statement's text. The comment goes after
+the statement's first word, and after an optimizer hint (`/*+ ... */`) when there is one. In a statement that has an id
+already, the id is replaced by a new one.
+
 ## The IDE for an AI agent
 
 `lumi mcp` is an MCP server on the running IDE (`claude mcp add lumi -- lumi mcp`). Besides the single commands it has tools

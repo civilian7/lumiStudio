@@ -1191,6 +1191,8 @@ resourcestring
   SEditorShowInDesigner = '디자이너에서 보기';
   SShowInDesignerNone = '커서 위치에 이 폼의 컴포넌트가 없습니다';
   SEditorInsertGuid = 'GUID 넣기';
+  SEditorInsertSqlId = 'SQL-ID 넣기';
+  SEditorNoSqlHere = '커서 위치에 SQL 문이 없습니다.';
   SProjectDefaultOptions = '기본 옵션';
   SProjectBuildAllConfigurations = '모든 구성 빌드';
   SFileCompare = '디스크 파일과 비교';
@@ -1416,7 +1418,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1379] of TResStringItem = (
+  IdeStringItems: array[0..1381] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2612,6 +2614,8 @@ const
     (Res: @SEditorShowInDesigner; Name: 'SEditorShowInDesigner'),
     (Res: @SShowInDesignerNone; Name: 'SShowInDesignerNone'),
     (Res: @SEditorInsertGuid; Name: 'SEditorInsertGuid'),
+    (Res: @SEditorInsertSqlId; Name: 'SEditorInsertSqlId'),
+    (Res: @SEditorNoSqlHere; Name: 'SEditorNoSqlHere'),
     (Res: @SProjectDefaultOptions; Name: 'SProjectDefaultOptions'),
     (Res: @SProjectBuildAllConfigurations; Name: 'SProjectBuildAllConfigurations'),
     (Res: @SFileCompare; Name: 'SFileCompare'),
