@@ -16,7 +16,7 @@ unit DesignLayout;
   and checked as the build checks them (LUMI2001..2008; an unknown control type is a warning here, the program's own
   classes are not in this process). .css files given to the command are application sheets too.
 
-  1101 and 1102 are errors, the others warnings. A form in code (TLayoutForm) has no file and is not looked at. *)
+  1101 and 1102 are errors (1102 a warning when only the left or top edge is out), the others warnings. A form in code (TLayoutForm) has no file and is not looked at. *)
 
 interface
 
@@ -228,7 +228,8 @@ begin
     Result := 1;
 end;
 
-procedure Report(const ACode, AComponent, AMessage: string; ANeeded: Integer = 0; AAvailable: Integer = 0);
+procedure Report(const ACode, AComponent, AMessage: string; ANeeded: Integer = 0; AAvailable: Integer = 0;
+  AOnPurpose: Boolean = False);
 begin
   { one and the same on every page, or on every paint }
   var Key := ACode + '|' + AComponent;
@@ -240,7 +241,7 @@ begin
   Seen.Add(Key);
   var Finding := Findings.AddObject;
   Finding.S['code'] := ACode;
-  Finding.S['severity'] := if (ACode = TextCode) or (ACode = OutsideCode) then 'error' else 'warning';
+  Finding.S['severity'] := if (ACode = TextCode) or (ACode = OutsideCode) and not AOnPurpose then 'error' else 'warning';
   Finding.S['component'] := AComponent;
   Finding.I['line'] := LineOf(AComponent);
   if CurrentPage <> '' then
@@ -366,8 +367,10 @@ begin
     var BoundsA := A.BoundsRect;
     if not Scrolls(AParent) and ((BoundsA.Left < 0) or (BoundsA.Top < 0) or
       (BoundsA.Right > AParent.ClientWidth) or (BoundsA.Bottom > AParent.ClientHeight)) then
+      { left of or above its parent alone is written on purpose (tab headers put out of sight): a warning }
       Report(OutsideCode, A.Name, Format('it goes beyond its parent: (%d, %d, %d, %d) in %d x %d',
-        [BoundsA.Left, BoundsA.Top, BoundsA.Width, BoundsA.Height, AParent.ClientWidth, AParent.ClientHeight]));
+        [BoundsA.Left, BoundsA.Top, BoundsA.Width, BoundsA.Height, AParent.ClientWidth, AParent.ClientHeight]), 0, 0,
+        (BoundsA.Right <= AParent.ClientWidth) and (BoundsA.Bottom <= AParent.ClientHeight));
     for var J := I + 1 to High(Children) do
     begin
       var B := Children[J];

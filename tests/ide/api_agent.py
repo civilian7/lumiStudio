@@ -250,6 +250,20 @@ def lookups():
     check('api.lookup unknown', 'TNoSuchThing' in said, said)
 
 
+NARROW = """format 1
+
+form NarrowForm: TNarrowForm {
+  Height = 120
+  Width = 300
+  NameLabel: TLabel {
+    Bounds = (16, 16, 40, 17)
+    AutoSize = false
+    Caption = "A caption far too long for forty pixels"
+  }
+}
+"""
+
+
 def verify():
     result('ide.openFolder', {'path': str(broken)})
     all_ = result('verify.run', {'tests': 'all'})
@@ -269,6 +283,14 @@ def verify():
     write(broken / 'Sums.pas', SUMS.replace('A - B', 'A + B').replace("'%f'", "'%d'"))
     good = result('verify.run', {'tests': 'all'})
     check('verify.run: put right', good['ok'] and not any(p['severity'] == 'error' for p in good['problems']), good)
+    write(broken / 'Narrow.form', NARROW)
+    narrow = result('verify.run', {'tests': 'none'})
+    stages = {stage['name']: stage['state'] for stage in narrow['stages']}
+    check('verify.run: a text that does not fit on a form',
+          not narrow['ok'] and stages['forms'] == 'ok' and stages['layout'] == 'failed' and
+          any(p['stage'] == 'layout' and p['code'] == 'LUMI1101' and p['file'].endswith('Narrow.form') and p.get('howToFix')
+              for p in narrow['problems']), narrow)
+    (broken / 'Narrow.form').unlink()
 
 
 def capture():

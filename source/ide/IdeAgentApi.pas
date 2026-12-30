@@ -36,6 +36,8 @@ type
 
     { ---- verify.run ---- }
     procedure CheckForms(AStages, AProblems: TJsonArray);
+    { the forms' screens and style sheets (lumi form layout), when there are forms }
+    procedure CheckLayout(AStages, AProblems: TJsonArray);
     procedure CheckBuild(const ACommand: string; AStages, AProblems: TJsonArray);
     procedure RunTests(const AWhich: string; AStages, AProblems: TJsonArray);
     procedure AddProblems(AProblems: TJsonArray; const AStage: string; AReport: TJsonObject);
@@ -125,6 +127,11 @@ const
     (Code: 'LUMI4026'; Text: 'Use the field (FName) in the getter and the setter.'),
     (Code: 'LUMI4027'; Text: 'Correct the name, or add it to the SQL.'),
     (Code: 'LUMI4028'; Text: 'Free it in a finally block, or declare it with autofree.'),
+    (Code: 'LUMI1101'; Text: 'Make the control wider or higher, or its text shorter.'),
+    (Code: 'LUMI1102'; Text: 'Move it inside its parent, or make the parent larger.'),
+    (Code: 'LUMI1103'; Text: 'Move one of the two, unless only one of them is shown at a time.'),
+    (Code: 'LUMI1104'; Text: 'Give the two edges the same position.'),
+    (Code: 'LUMI1105'; Text: 'Write the size it is shown at into Bounds, and see that it covers nothing.'),
     (Code: 'LUMI0097'; Text: 'Check something in the test.')];
 
 function TIdeAgentApiShell.Shell: TIdeShell;
@@ -266,6 +273,46 @@ begin
   AStages.Add(StageDoc('forms', if Report.B['ok'] then 'ok' else 'failed', Started));
 end;
 
+procedure TIdeAgentApi.CheckLayout(AStages, AProblems: TJsonArray);
+begin
+  var Started := GetTickCount64;
+  var Files := Shell.SearchFiles('*.form', Shell.FFolder);
+  if Files = nil then
+    Exit;
+  { a form that does not read cannot be shown }
+  if AStages.O[AStages.Count - 1].S['state'] = 'failed' then
+  begin
+    AStages.Add(StageDoc('layout', 'skipped', Started, 'the form check failed'));
+    Exit;
+  end;
+  var Said: string;
+  var Report := autofree LumiReport(['form', 'layout'] + Files + ['--json'], Said);
+  if (Report = nil) or (Report.Types['forms'] <> jdtArray) then
+  begin
+    AStages.Add(StageDoc('layout', 'failed', Started, Trim(Said)));
+    Exit;
+  end;
+  { as the diagnostics of the other stages: a finding without a file is its form's }
+  var Found := autofree TJsonObject.Create;
+  var Items := Found.A['diagnostics'];
+  var Forms := Report.A['forms'];
+  for var I := 0 to Forms.Count - 1 do
+    for var J := 0 to Forms.O[I].A['findings'].Count - 1 do
+    begin
+      var Finding := Forms.O[I].A['findings'].O[J];
+      var Item := Items.AddObject;
+      Item.S['code'] := Finding.S['code'];
+      Item.S['severity'] := Finding.S['severity'];
+      Item.S['file'] := if Finding.Contains('file') then Finding.S['file'] else Forms.O[I].S['file'];
+      Item.I['line'] := Finding.I['line'];
+      Item.I['column'] := Finding.I['column'];
+      Item.S['message'] := if Finding.Contains('component') then Finding.S['component'] + ': ' + Finding.S['message']
+        else Finding.S['message'];
+    end;
+  AddProblems(AProblems, 'layout', Found);
+  AStages.Add(StageDoc('layout', if Report.B['ok'] then 'ok' else 'failed', Started));
+end;
+
 procedure TIdeAgentApi.CheckBuild(const ACommand: string; AStages, AProblems: TJsonArray);
 begin
   var Started := GetTickCount64;
@@ -358,6 +405,7 @@ begin
     var Doc := JsonObjectOf(['ok', False, 'project', Shell.FFolder, 'stages', Stages, 'problems', Problems]);
     ACall.ResultDoc := Doc;
     CheckForms(Stages, Problems);
+    CheckLayout(Stages, Problems);
     CheckBuild(if ACall.ArgText('rebuild', 'false') = 'true' then 'rebuild' else 'build', Stages, Problems);
     RunTests(Tests, Stages, Problems);
 
@@ -977,7 +1025,7 @@ procedure TIdeAgentApi.RegisterCommands;
 begin
   var Shell := Self.Shell;
 
-  RegisterCommand('verify.run', function: string begin Result := 'Check the project: forms, build, inspections, tests'; end,
+  RegisterCommand('verify.run', function: string begin Result := 'Check the project: forms, their layout, build, inspections, tests'; end,
     procedure(ACall: TCommandCall) begin Verify(ACall); end, 'project', '', '', '', Shell);
   RegisterCommand('run.capture', function: string begin Result := 'Run the program and report what happened'; end,
     procedure(ACall: TCommandCall) begin Capture(ACall); end, 'run', '', '', '', Shell);
