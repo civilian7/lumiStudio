@@ -1179,8 +1179,9 @@ begin
   ApplyWatches(MainThread);
 end;
 
-{ a frame's registers (0 the stopped one), and the sources of its code in use: frame pointers up the chain. Stopped on a routine's first
-  instructions (push rbp; mov rbp, rsp not done yet) its frame is the one being made }
+{ a frame's registers (0 the stopped one), and the sources of its code in use: unwound as the stack's frames are
+  (EmitStack), so that the numbers are the same - an exception stops inside KernelBase, which keeps no frame pointer.
+  Stopped on a routine's first instructions (push rbp; mov rbp, rsp not done yet) its frame is the one being made }
 function FrameRegisters(AFrame: Integer; out ARegisters: TRegisters): Boolean;
 begin
   Result := False;
@@ -1198,41 +1199,35 @@ begin
   ARegisters[8] := Context^.R8;
   ARegisters[9] := Context^.R9;
   ARegisters[17] := ThreadBlock(ThreadOf(StopThread));
-  { where the caller's frame comes from }
-  UseSourcesOf(Rip);
-  EnsureVariables;
-  var Start := Variables.RoutineStart(Variables.RoutineAt(Rip));
-  var CallerRbp, CallerRip, CallerRsp: UInt64;
-  if (Start <> 0) and (Rip = Start) and (ReadByte(Start) = $55) then
+  if AFrame = 0 then
   begin
-    CallerRbp := Rbp;
-    CallerRip := ReadQWord(Rsp);
-    CallerRsp := Rsp + 8;
-    Rbp := Rsp - 8;
-  end
-  else if (Start <> 0) and (Rip = Start + 1) and (ReadByte(Start) = $55) then
-  begin
-    CallerRbp := ReadQWord(Rsp);
-    CallerRip := ReadQWord(Rsp + 8);
-    CallerRsp := Rsp + 16;
-    Rbp := Rsp;
+    { on the first instructions the frame pointer is still the caller's }
+    UseSourcesOf(Rip);
+    EnsureVariables;
+    var Start := Variables.RoutineStart(Variables.RoutineAt(Rip));
+    if (Start <> 0) and (Rip = Start) and (ReadByte(Start) = $55) then
+      Rbp := Rsp - 8
+    else if (Start <> 0) and (Rip = Start + 1) and (ReadByte(Start) = $55) then
+      Rbp := Rsp;
   end
   else
   begin
-    CallerRbp := ReadQWord(Rbp);
-    CallerRip := ReadQWord(Rbp + 8);
-    CallerRsp := Rbp + 16;
-  end;
-  for var Depth := 1 to AFrame do
-  begin
-    if (CallerRip = 0) or (CallerRbp = 0) then
-      Exit;
-    Rip := CallerRip;
-    Rsp := CallerRsp;
-    Rbp := CallerRbp;
-    CallerRbp := ReadQWord(Rbp);
-    CallerRip := ReadQWord(Rbp + 8);
-    CallerRsp := Rbp + 16;
+    var Unwound: TUnwindRegisters := [Context^.Rax, Context^.Rcx, Context^.Rdx, Context^.Rbx, Rsp, Rbp, Context^.Rsi,
+      Context^.Rdi, Context^.R8, Context^.R9, Context^.R10, Context^.R11, Context^.R12, Context^.R13, Context^.R14,
+      Context^.R15];
+    for var Depth := 1 to AFrame do
+    begin
+      var Before := Unwound[4];
+      var Address := if Depth = 1 then Rip else Rip - 1;
+      if not UnwindFrame(Address, Unwound) or (Unwound[4] <= Before) then
+        Exit;
+      Rip := Address;
+    end;
+    ARegisters[3] := Unwound[3];
+    ARegisters[4] := Unwound[6];
+    ARegisters[5] := Unwound[7];
+    Rsp := Unwound[4];
+    Rbp := Unwound[5];
   end;
   ARegisters[6] := Rbp;
   ARegisters[7] := Rsp;
