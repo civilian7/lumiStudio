@@ -9640,7 +9640,7 @@ begin
     (HostCommand <> 'fmt') then
   begin
     WriteLn('usage: lumi form schema [Class ...] | lumi form check File.form ... [--json] | ' +
-      'lumi form layout File.form ... [--json] | lumi form fmt File.form ... [--write | --check]');
+      'lumi form layout File.form|File.css ... [--json] | lumi form fmt File.form ... [--write | --check]');
     Halt(2);
   end;
   var Args: array of string := [HostCommand];

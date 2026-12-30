@@ -143,7 +143,7 @@ const
     (Command: 'form'; Action: 'check'; Options: 'json'; Least: 1; Most: -1;
       Usage: 'File.form ... [--json]'),
     (Command: 'form'; Action: 'layout'; Options: 'json'; Least: 1; Most: -1;
-      Usage: 'File.form ... [--json]'),
+      Usage: 'File.form|File.css ... [--json]'),
     (Command: 'form'; Action: 'fmt'; Options: 'json write check'; Least: 1; Most: -1;
       Usage: 'File.form ... [--write | --check]'),
     (Command: 'ci'; Action: 'init'; Options: ReportOptions + 'force'; Least: 0; Most: 1;

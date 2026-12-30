@@ -40,6 +40,9 @@ function FormSchemaJson: string;
 { the class of that name in the schema; nil when it has none }
 function FormSchemaClass(const AName: string): TClass;
 
+{ does a type selector of a style sheet name a control class }
+function StyleTypeKnown(const AName: string): Boolean;
+
 implementation
 
 {$REGION 'uses'}

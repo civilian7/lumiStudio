@@ -26,8 +26,9 @@ program lumidesign;
                                  component references - file, line, column and a
                                  stable code. Event handlers and fields are the
                                  program's: lumi check sees those.
-    lumidesign formlayout File.form ... [--json]   each form shown (hidden)
-                                 and looked at: see DesignLayout
+    lumidesign formlayout File.form|File.css ... [--json]   each form shown
+                                 (hidden) with the program's style sheets and
+                                 looked at, the sheets checked: see DesignLayout
     lumidesign fmt File.form ... [--write | --check]   the file in the one way
                                  the designer writes it (only what differs from
                                  the base forms, Bounds as one bundle, comments
@@ -496,17 +497,30 @@ begin
     try
       var Count := 0;
       Result := True;
+      var Sheets: TArray<string> := nil;
+      var FormFiles: TArray<string> := nil;
       for var FileName in FileArguments do
+        if SameText(ExtractFileExt(FileName), '.css') then
+          Sheets := Sheets + [FileName]
+        else
+          FormFiles := FormFiles + [FileName];
+      var Reports: TArray<TJsonObject> := nil;
+      for var FileName in FormFiles do
       begin
         var Text := ReadUtf8(FileName);
         var Bases := BasesOf(FileName, Text);
-        var Report := CheckFormLayout(FileName, Text, Bases.Texts, Bases.Files);
+        Reports := Reports + [CheckFormLayout(FileName, Text, Bases.Texts, Bases.Files, Sheets)];
+      end;
+      if (Length(FormFiles) = 0) and (Length(Sheets) > 0) then
+        Reports := [CheckStyleSheets(Sheets)];
+      for var Report in Reports do
+      begin
         Forms.Add(Report);
         Result := Result and (Report.I['errors'] = 0);
         Inc(Count, Report.A['findings'].Count);
         if not JsonOut then
           for var I := 0 to Report.A['findings'].Count - 1 do
-            WriteLn(LayoutFindingText(FileName, Report.A['findings'].O[I]));
+            WriteLn(LayoutFindingText(Report.S['file'], Report.A['findings'].O[I]));
       end;
       if JsonOut then
         WriteLn(JsonText(JsonObjectOf(['ok', Result, 'command', 'formlayout', 'forms', Forms.Clone])))

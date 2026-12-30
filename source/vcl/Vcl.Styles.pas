@@ -118,6 +118,8 @@ function ParseGridTracks(const AValue: string; out ATracks: TGridTracks): Boolea
   character per byte); AFileName names it in diagnostics. }
 procedure RegisterAppStyle(const AEmbedded, AFileName: string);
 procedure RegisterFormStyle(AFormClass: TClass; const AEmbedded, AFileName: string);
+{ Drop AFormClass' own sheets (a tool that checks one form after another). }
+procedure UnregisterFormStyles(AFormClass: TClass);
 { Replace the application's sheets at run time (themes): plain text. }
 procedure SetAppStyleText(const AText, AFileName: string);
 
@@ -861,6 +863,22 @@ begin
       TSheet(GApp[I]).Free;
     GApp.Clear;
     GApp.Add(TSheet.Create(AText, AFileName));
+  finally
+    LeaveCriticalSection(GLock);
+  end;
+  StylesChanged;
+end;
+
+procedure UnregisterFormStyles(AFormClass: TClass);
+begin
+  EnterCriticalSection(GLock);
+  try
+    for var I := GForm.Count - 1 downto 0 do
+      if TSheet(GForm[I]).FormClass = AFormClass then
+      begin
+        TSheet(GForm[I]).Free;
+        GForm.Delete(I);
+      end;
   finally
     LeaveCriticalSection(GLock);
   end;

@@ -12,6 +12,10 @@ unit DesignLayout;
     LUMI1104  two components of one parent are a few units off one line (left or right edges)
     LUMI1105  a component is shown larger than the file says (a button grows with its caption)
 
+  The program's style sheets are found in its sources ($embedstr with RegisterAppStyle or RegisterFormStyle), applied,
+  and checked as the build checks them (LUMI2001..2008; an unknown control type is a warning here, the program's own
+  classes are not in this process). .css files given to the command are application sheets too.
+
   1101 and 1102 are errors, the others warnings. A form in code (TLayoutForm) has no file and is not looked at. *)
 
 interface
@@ -23,7 +27,9 @@ uses
 
 (* {"file", "width", "height", "usedWidth", "usedHeight", "errors", "findings": [{"code", "severity", "component",
   "line", "page", "message", "needed", "available"}]}; the caller frees it. The design packages are installed *)
-function CheckFormLayout(const AFileName, AText: string; const ABaseTexts, ABaseFiles: array of string): TJsonObject;
+function CheckFormLayout(const AFileName, AText: string; const ABaseTexts, ABaseFiles, ASheets: array of string): TJsonObject;
+{ the same report for style sheets alone (no form) }
+function CheckStyleSheets(const ASheets: array of string): TJsonObject;
 { a finding as a compiler writes one: file(line): severity code: message }
 function LayoutFindingText(const AFileName: string; AFinding: TJsonObject): string;
 
@@ -35,7 +41,7 @@ uses
   System.Generics.Collections,
   Winapi.Windows, Win32.Foundation, Win32.Graphics.Dwm,
   Vcl.Base.Controls, Vcl.Base.Forms, Vcl.WinControls, Vcl.WinForms, Vcl.Forms, Vcl.FormFile, Vcl.FormFile.Design,
-  Vcl.Base.StdCtrls, Vcl.Labels, Vcl.PageControl, Vcl.ScrollBox, Vcl.Shape, Vcl.Bevel, Vcl.PaintBox, Vcl.Direct2D,
+  Vcl.Base.StdCtrls, Vcl.Labels, Vcl.Styles, Vcl.FormFile.Check, Vcl.PageControl, Vcl.ScrollBox, Vcl.Shape, Vcl.Bevel, Vcl.PaintBox, Vcl.Direct2D,
   DesignShot;
 {$ENDREGION}
 
@@ -60,6 +66,161 @@ var
   Source: TStringList;
   Seen: TStringList;
   CurrentPage: string;
+  { a sheet's finding once, however many forms use the sheet }
+  SheetSeen: TStringList;
+
+{ ---- the program's style sheets ---- }
+
+{ the folders a form's program has its sources in: the form's and those above it, up to the project file's }
+function SourceFolders(const AFormFile: string): TArray<string>;
+begin
+  Result := nil;
+  var Folder := ExtractFileDir(ExpandFileName(AFormFile));
+  for var Level := 1 to 4 do
+  begin
+    Result := Result + [Folder];
+    if Length(TDirectory.GetFiles(Folder, '*.lumiproj')) > 0 then
+      Break;
+    var Above := ExtractFileDir(Folder);
+    if (Above = '') or (Above = Folder) then
+      Break;
+    Folder := Above;
+  end;
+end;
+
+{ the identifier or quoted text at AText[AFrom], blanks before it passed over; AFrom goes behind it }
+function WordAt(const AText: string; var AFrom: Integer): string;
+begin
+  while (AFrom <= Length(AText)) and (AText[AFrom] <= ' ') do
+    Inc(AFrom);
+  var Start := AFrom;
+  if (AFrom <= Length(AText)) and (AText[AFrom] = '''') then
+  begin
+    Inc(AFrom);
+    while (AFrom <= Length(AText)) and (AText[AFrom] <> '''') do
+      Inc(AFrom);
+    Inc(AFrom);
+    Exit(Copy(AText, Start + 1, AFrom - Start - 2));
+  end;
+  while (AFrom <= Length(AText)) and CharInSet(AText[AFrom], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']) do
+    Inc(AFrom);
+  Result := Copy(AText, Start, AFrom - Start);
+end;
+
+procedure FindSheets(const AFormFile, AFormClassName: string; AApp, AForm: TStringList);
+begin
+  var Files := autofree TStringList.Create;
+  var Sources := autofree TStringList.Create;
+  for var Folder in SourceFolders(AFormFile) do
+    for var Name in TDirectory.GetFiles(Folder) do
+      if SameText(ExtractFileExt(Name), '.pas') or SameText(ExtractFileExt(Name), '.fpr') or
+        SameText(ExtractFileExt(Name), '.dpr') then
+      begin
+        var Text := TFile.ReadAllText(Name, TEncoding.UTF8);
+        Sources.Add(Text);
+        var At: Integer := Pos('{$embedstr ', Text);
+        while At > 0 do
+        begin
+          Inc(At, 11);
+          var Constant := WordAt(Text, At);
+          var Path := WordAt(Text, At);
+          if SameText(ExtractFileExt(Path), '.css') then
+            Files.Values[Constant] := ExpandFileName(TPath.Combine(Folder, Path));
+          At := Pos('{$embedstr ', Text, At);
+        end;
+      end;
+  for var Text in Sources do
+    for var Call in ['RegisterAppStyle(', 'RegisterFormStyle('] do
+    begin
+      var At: Integer := Pos(Call, Text);
+      while At > 0 do
+      begin
+        Inc(At, Length(Call));
+        var Target := AApp;
+        if Call = 'RegisterFormStyle(' then
+        begin
+          Target := if SameText(WordAt(Text, At), AFormClassName) then AForm else nil;
+          if (At <= Length(Text)) and (Text[At] = ',') then
+            Inc(At);
+        end;
+        var Path := Files.Values[WordAt(Text, At)];
+        if Assigned(Target) and (Path <> '') and FileExists(Path) and (Target.IndexOf(Path) < 0) then
+          Target.Add(Path);
+        At := Pos(Call, Text, At);
+      end;
+    end;
+end;
+
+{ a sheet's bytes as $embedstr gives them: one character a byte }
+function Embedded(const AFileName: string): string;
+begin
+  var Bytes := TFile.ReadAllBytes(AFileName);
+  SetLength(Result, Length(Bytes));
+  for var I := 0 to High(Bytes) do
+    Result[I + 1] := Char(Bytes[I]);
+end;
+
+function ComponentNames(AFormClass: TClass): TStringArray;
+begin
+  Result := nil;
+  if Assigned(Lines) then
+    for var Name in Lines.Keys do
+      Result := Result + [Name];
+end;
+
+{ the sheets in the place of those of the form before, and what is wrong in them }
+procedure UseSheets(AApp, AForm: TStringList; AFormClass: TClass; const AFormClassName: string);
+begin
+  SetAppStyleText('', 'app.css');
+  for var Path in AApp do
+    RegisterAppStyle(Embedded(Path), Path);
+  if Assigned(AForm) then
+    for var Path in AForm do
+      RegisterFormStyle(AFormClass, Embedded(Path), Path);
+  for var Diagnostic in CheckStyles(StyleTypeKnown, ComponentNames) do
+  begin
+    { the program's form as a type selector }
+    if (Diagnostic.Code = 'LUMI2004') and (AFormClassName <> '') and
+      (Pos('no control type ' + Copy(AFormClassName, 2, MaxInt) + ' ', Diagnostic.Message) = 1) then
+      Continue;
+    var Key := Format('%s|%d|%d|%s', [Diagnostic.FileName, Diagnostic.Line, Diagnostic.Col, Diagnostic.Code]);
+    if SheetSeen.IndexOf(Key) >= 0 then
+      Continue;
+    SheetSeen.Add(Key);
+    var Finding := Findings.AddObject;
+    Finding.S['code'] := Diagnostic.Code;
+    Finding.S['severity'] := if Diagnostic.Code = 'LUMI2004' then 'warning' else 'error';
+    Finding.S['file'] := Diagnostic.FileName;
+    Finding.I['line'] := Diagnostic.Line;
+    Finding.I['column'] := Diagnostic.Col;
+    { the surface stands in for the program's form class }
+    Finding.S['message'] := if (Diagnostic.Code = 'LUMI2005') and (AFormClassName <> '') then
+      Copy(Diagnostic.Message, 1, Pos(' in ', Diagnostic.Message) + 3) + AFormClassName
+      else Diagnostic.Message;
+  end;
+end;
+
+procedure CountErrors(AReport: TJsonObject);
+begin
+  var Errors := 0;
+  for var I := 0 to AReport.A['findings'].Count - 1 do
+    if AReport.A['findings'].O[I].S['severity'] = 'error' then
+      Inc(Errors);
+  AReport.I['errors'] := Errors;
+end;
+
+function CheckStyleSheets(const ASheets: array of string): TJsonObject;
+begin
+  Result := TJsonObject.Create;
+  Result.S['file'] := ASheets[0];
+  Findings := Result.A['findings'];
+  Lines := nil;
+  var App := autofree TStringList.Create;
+  for var Path in ASheets do
+    App.Add(ExpandFileName(Path));
+  UseSheets(App, nil, nil, '');
+  CountErrors(Result);
+end;
 
 function LineOf(const AName: string): Integer;
 begin
@@ -287,7 +448,7 @@ begin
     ReadLines(TFormObjNode(ANode.Children[I]));
 end;
 
-function CheckFormLayout(const AFileName, AText: string; const ABaseTexts, ABaseFiles: array of string): TJsonObject;
+function CheckFormLayout(const AFileName, AText: string; const ABaseTexts, ABaseFiles, ASheets: array of string): TJsonObject;
 begin
   Result := TJsonObject.Create;
   Result.S['file'] := AFileName;
@@ -317,7 +478,21 @@ begin
     Lines.Remove(LowerCase(Node.Name));
   end;
 
-  var Surface := autofree SurfaceClassOf(BaseName).Create(nil);
+  var App := autofree TStringList.Create;
+  var Own := autofree TStringList.Create;
+  FindSheets(AFileName, ClassName_, App, Own);
+  for var Path in ASheets do
+    if App.IndexOf(ExpandFileName(Path)) < 0 then
+      App.Add(ExpandFileName(Path));
+  var SurfaceClass := SurfaceClassOf(BaseName);
+  UseSheets(App, Own, SurfaceClass, ClassName_);
+  var Used_ := Result.A['css'];
+  for var Path in App do
+    Used_.Add(Path);
+  for var Path in Own do
+    Used_.Add(Path);
+
+  var Surface := autofree SurfaceClass.Create(nil);
   var WidthBefore := Surface.Width;
   var HeightBefore := Surface.Height;
   var Designed := autofree TDesignedForm.Create(Surface, AText, AFileName, ABaseTexts, ABaseFiles);
@@ -338,6 +513,7 @@ begin
   finally
     GTextFitProbe := nil;
     Root := nil;
+    UnregisterFormStyles(SurfaceClass);
   end;
 
   Result.I['width'] := Surface.ClientWidth;
@@ -355,17 +531,21 @@ begin
   Result.I['usedWidth'] := Used.X;
   Result.I['usedHeight'] := Used.Y;
 
-  var Errors := 0;
-  for var I := 0 to Findings.Count - 1 do
-    if Findings.O[I].S['severity'] = 'error' then
-      Inc(Errors);
-  Result.I['errors'] := Errors;
+  CountErrors(Result);
 end;
 
 function LayoutFindingText(const AFileName: string; AFinding: TJsonObject): string;
 begin
-  Result := Format('%s(%d): %s %s: %s: %s', [AFileName, AFinding.I['line'], AFinding.S['severity'], AFinding.S['code'],
-    AFinding.S['component'], AFinding.S['message']]);
+  var Where := if AFinding.S['file'] <> '' then AFinding.S['file'] else AFileName;
+  var What := if AFinding.S['component'] <> '' then AFinding.S['component'] + ': ' else '';
+  Result := Format('%s(%d): %s %s: %s%s', [Where, AFinding.I['line'], AFinding.S['severity'], AFinding.S['code'], What,
+    AFinding.S['message']]);
 end;
+
+initialization
+  SheetSeen := TStringList.Create;
+
+finalization
+  SheetSeen.Free;
 
 end.
