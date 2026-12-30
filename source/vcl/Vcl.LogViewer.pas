@@ -470,6 +470,7 @@ type
     function  UsesStyleFont: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
+    function DrawsLiteralText: Boolean; override;
     procedure ThemeChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -920,6 +921,7 @@ begin
   { 렌더(Paint)와 동일한 D2D(DirectWrite) 엔진으로 측정한다. GDI 측정은 라인 높이가
     작고 폭을 좁게 재어, 2줄(타임스탬프+메시지) 힌트의 하단이 잘리거나 우측이 잘렸다. }
   var LD2D := TD2DCanvas.Create;
+  LD2D.LiteralText := True;
   LD2D.PPI := CurrentPPI;   { 주의: 재는 배율과 그리는 배율을 맞춘다 — 갈리면 상자가 글자보다 작게 잡힌다 }
   try
     LD2D.SetFont(SLang('system.font'), 9, True);
@@ -951,6 +953,7 @@ var
 begin
   LRect := ClientRect;
   LD2D := TD2DCanvas.Create;
+  LD2D.LiteralText := True;
   LD2D.PPI := CurrentPPI;   { 주의: 재는 배율과 그리는 배율을 맞춘다 — 갈리면 상자가 글자보다 작게 잡힌다 }
   try
     if not LD2D.BeginDraw(Canvas, LRect) then
@@ -2133,6 +2136,7 @@ begin
     컬럼 폭·행 높이를 측정한다. GDI 측정은 한글 폭을 좁게, 라인 높이를 작게 재어
     컬럼 경계에서 텍스트가 넘치거나 잘리는 문제가 있었다. }
   var LD2D := TD2DCanvas.Create;
+  LD2D.LiteralText := True;
   LD2D.PPI := CurrentPPI;   { 주의: 재는 배율과 그리는 배율을 맞춘다 — 갈리면 상자가 글자보다 작게 잡힌다 }
   try
     LD2D.SetFont(Font.Name, Font.Size);
@@ -2864,6 +2868,7 @@ begin
 
   var LEntry := RowEntry(MapIndex(AIndex));
   var LD2D := TD2DCanvas.Create;
+  LD2D.LiteralText := True;
   LD2D.PPI := CurrentPPI;   { 주의: 재는 배율과 그리는 배율을 맞춘다 — 갈리면 상자가 글자보다 작게 잡힌다 }
   try
     if FWordWrap then
@@ -3560,10 +3565,8 @@ begin
       LMaxIdx := LCount - LView;
       if LMaxIdx > 0 then
       begin
-        { 줄을 바꾸면 한 줄이 화면의 여러 배일 수 있어, 엄지의 실제 길이로 나눠야 끝까지 간다 }
-        var LTravel := ClientHeight - MulDiv(ScrollThumbMinH, CurrentPPI, 96);
-        if FWordWrap then
-          LTravel := Max(1, ClientHeight - ScrollBarThumbRect.Height);
+        { 엄지의 실제 길이로 나눠야 끝까지 간다 }
+        var LTravel := Max(1, ClientHeight - ScrollBarThumbRect.Height);
         LNewTop := MulDiv(AY - FScrollDragOffset, LMaxIdx, LTravel);
         if LNewTop < 0 then
           LNewTop := 0;
@@ -5196,6 +5199,12 @@ begin
     LThumbY := 0;
 
   Result := Rect(ScrollBarLeft, LThumbY, ClientWidth, LThumbY + LThumbH);
+end;
+
+{ 메시지는 데이터다: & 도 글자다 }
+function TLogViewer.DrawsLiteralText: Boolean;
+begin
+  Result := True;
 end;
 
 { ---- 자동 줄 바꿈(WordWrap) ---- }

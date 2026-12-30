@@ -79,6 +79,7 @@ type
     procedure Filter_KeepsAPlace;
     procedure Trimming_KeepsThePlace;
     procedure ScrollBar_GoesToBothEnds;
+    procedure Off_ScrollBarGoesToTheEnd;
     procedure Find_ShowsTheRow;
     procedure VirtualMode_AsksForTheRowsShown;
     procedure VirtualMode_FollowsAndTrims;
@@ -676,6 +677,21 @@ begin
   Viewer.MouseMove([ssLeft], Bar, 0);
   Chk.AreEqual(0, FViewer.TopIndex);
   Viewer.MouseUp(mbLeft, [], Bar, 0);
+end;
+
+{ without the wrap: the thumb is longer than its least length here, and the end was not reached }
+procedure TLogWrapTests.Off_ScrollBarGoesToTheEnd;
+begin
+  FViewer.WordWrap := False;
+  FViewer.AutoScroll := False;
+  Fill(60);
+  Painted;
+  var Bar := FViewer.ClientWidth - 3;
+  var Viewer := TLogViewerAccess(FViewer);
+  Viewer.MouseDown(mbLeft, [ssLeft], Bar, 1);
+  Viewer.MouseMove([ssLeft], Bar, FViewer.ClientHeight - 1);
+  Viewer.MouseUp(mbLeft, [], Bar, FViewer.ClientHeight - 1);
+  Chk.IsTrue(FViewer.AutoScroll, 'the end is reached: ' + IntToStr(FViewer.TopIndex));
 end;
 
 procedure TLogWrapTests.Find_ShowsTheRow;
