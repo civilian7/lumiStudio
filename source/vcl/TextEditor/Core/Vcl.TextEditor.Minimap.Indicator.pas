@@ -11,8 +11,10 @@ type
     FAlphaBlending: Byte;
     FOnChange: TNotifyEvent;
     FOptions: TTextEditorMinimapIndicatorOptions;
+    FShaded: Boolean;
     procedure DoChange;
     procedure SetAlphaBlending(const AValue: Byte);
+    procedure SetShaded(const AValue: Boolean);
   public
     constructor Create;
     procedure Assign(ASource: TPersistent); override;
@@ -21,6 +23,8 @@ type
   published
     property AlphaBlending: Byte read FAlphaBlending write SetAlphaBlending default 96;
     property Options: TTextEditorMinimapIndicatorOptions read FOptions write FOptions default [];
+    /// <summary>보이는 구간을 글자가 비치는 회색으로 또렷하게 칠합니다(VS Code 처럼). False 면 현재 줄 색으로 옅게 칠합니다.</summary>
+    property Shaded: Boolean read FShaded write SetShaded default True;
   end;
 
 implementation
@@ -31,6 +35,7 @@ begin
 
   FAlphaBlending := 96;
   FOptions := [];
+  FShaded := True;
 end;
 
 procedure TTextEditorMinimapIndicator.Assign(ASource: TPersistent);
@@ -40,6 +45,7 @@ begin
   begin
     Self.FAlphaBlending := FAlphaBlending;
     Self.FOptions := FOptions;
+    Self.FShaded := FShaded;
 
     Self.DoChange;
   end
@@ -59,6 +65,16 @@ procedure TTextEditorMinimapIndicator.DoChange;
 begin
   if Assigned(FOnChange) then
     FOnChange(Self);
+end;
+
+procedure TTextEditorMinimapIndicator.SetShaded(const AValue: Boolean);
+begin
+  if FShaded <> AValue then
+  begin
+    FShaded := AValue;
+
+    DoChange;
+  end;
 end;
 
 procedure TTextEditorMinimapIndicator.SetAlphaBlending(const AValue: Byte);

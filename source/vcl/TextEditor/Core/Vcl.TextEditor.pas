@@ -583,6 +583,7 @@ type
     FD2DGhostChar: Integer;        // 1-base
     FD2DGhostText: string;
     FD2DCollapsedFoldLines: TArray<Integer>; // ClearD2DFoldRanges 가 기억한 접힌 사용자 fold 시작 줄 — RebuildD2DFoldCache 가 복원
+    FMinimapHot: Boolean;          // 마우스가 미니맵 위에 있다 — 보이는 구간을 더 진하게
     FD2DMinimapCloseRect: TRect;   // 미니맵 우상단 닫기 버튼 히트 테스트용(PaintD2D 가 매 프레임 갱신)
     FLanguageTimer: TTextEditorTimer; // 언어 분석 디바운스 타이머(자식이 DoLanguageRescan 으로 활용)
     FHoverTimer: TTextEditorTimer;    // 호버 지연 — 자식이 GetHoverInfo 로 내용 제공
@@ -1308,6 +1309,8 @@ type
     /// <param name="ATopRow">미니맵 첫 행에서 뷰포트 윗변까지의 행 수.</param>
     /// <param name="ARowCount">뷰포트 높이(행 수). 0 이상.</param>
     procedure MinimapViewportRows(out ATopRow, ARowCount: Integer);
+    procedure SetMinimapHot(const AHot: Boolean);
+    procedure PaintD2DMinimapMarks(const AStart, ALeft, ARight, ALineHeight: Integer; const AWrapped: Boolean);
     /// <summary>눈금자에 긋는 캐럿 X(px, 클라이언트 좌표). 줄 바꿈이 켜져 있으면 캐럿이 그려지는 행의 X
     ///   (이어지는 행 들여쓰기 포함)다.</summary>
     function  RulerCaretX: Integer;
@@ -10807,6 +10810,7 @@ begin
   FreeHintForm;
   HideHoverHint;
   ClearLinkWord;
+  SetMinimapHot(False);
 
   // 네이티브 스크롤바 — 포인터가 컨트롤을 떠나면 썸 호버 강조를 해제한다.
   if FScrollBars.VThumbHot or FScrollBars.HThumbHot then
@@ -18345,6 +18349,8 @@ begin
   if Dragging then
     Exit;
 
+  SetMinimapHot(MinimapTextLineAt(X, Y) >= 0);
+
   // [SC] 분할 상자를 끄는 중 — 미리보기 선만 옮긴다.
   if FSplitDragActive then
   begin
@@ -18744,7 +18750,12 @@ begin
     Exit;
   end;
 
-  FMinimap.Clicked := False;
+  if FMinimap.Clicked then
+  begin
+    FMinimap.Clicked := False;
+    Invalidate;
+  end;
+
   FScroll.Dragging := False;
 
   Exclude(FState.Flags, sfInSelection);
@@ -19285,6 +19296,164 @@ begin
   end;
 
   ARowCount := Max(Min(VisibleLineCount, LContentRows - (TopLine - 1)), 0);
+end;
+
+// 미니맵 위의 표시: 저장하지 않은 줄은 왼쪽 띠, 선택·찾은 글자·같은 이름·오류는 글자 자리에. 글자는 1px 남짓이라
+//   짧은 것도 보이게 너비의 아래 한도를 둔다. 여러 줄에 걸친 것의 가운데 줄은 끝까지 칠한다(줄마다 재지 않는다).
+procedure TCustomTextEditor.PaintD2DMinimapMarks(const AStart, ALeft, ARight, ALineHeight: Integer;
+  const AWrapped: Boolean);
+
+  { AFrom, ATo: 0-base 글자 자리, ATo 는 배타. ATo 가 MaxInt 면 줄 끝을 지나 오른쪽 끝까지 }
+  procedure MarkText(ALine, AFrom, ATo: Integer; AColor: TColor; AAlpha: Single);
+  begin
+    if (ALine < 0) or (ALine >= FLines.Count) or (AColor = TColors.SysNone) then
+    begin
+      Exit;
+    end;
+
+    var LFirstRow := ALine;
+    var LRowCount := 1;
+    if AWrapped then
+    begin
+      LRowCount := FWrapRows.RowCountOf(ALine);
+      LFirstRow := FWrapRows.FirstRowOf(ALine);
+    end;
+
+    var LText := FLines[ALine];
+    for var LRowIndex := LFirstRow to LFirstRow + LRowCount - 1 do
+    begin
+      var LY := (LRowIndex - AStart) * ALineHeight;
+      if (LY < 0) or (LY > ClientHeight) then
+      begin
+        Continue;
+      end;
+
+      var LRowStart := 0;
+      var LRowEnd := LText.Length;
+      if AWrapped then
+      begin
+        var LRow := FWrapRows.Row(LRowIndex);
+        LRowStart := EnsureRange(LRow.Start, 0, LText.Length);
+        LRowEnd := EnsureRange(LRow.Start + LRow.Length, LRowStart, LText.Length);
+      end;
+
+      var LFrom := EnsureRange(AFrom, LRowStart, LRowEnd);
+      var LTo := EnsureRange(ATo, LRowStart, LRowEnd);
+      if (LTo <= LFrom) and (ATo <> MaxInt) then
+      begin
+        Continue;
+      end;
+
+      var LX1 := ALeft + 2;
+      var LX2 := ARight;
+      if (LFrom > LRowStart) or (ATo <> MaxInt) then
+      begin
+        var LOffsets := FD2DRenderer.LineCharOffsets(Copy(LText, LRowStart + 1, LRowEnd - LRowStart));
+        Inc(LX1, LOffsets[LFrom - LRowStart]);
+        if ATo <> MaxInt then
+        begin
+          LX2 := Max(ALeft + 2 + LOffsets[LTo - LRowStart], LX1 + MulDiv(4, FCurrentPPI, 96));
+        end;
+      end;
+
+      if LX1 < ARight then
+      begin
+        D2D.FillRect(Rect(LX1, LY, Min(LX2, ARight), LY + Max(ALineHeight, 2)), AColor, AAlpha);
+      end;
+    end;
+  end;
+
+begin
+  var LFirst := AStart;
+  var LLast := AStart + ClientHeight div ALineHeight + 1;
+  if AWrapped then
+  begin
+    LFirst := FWrapRows.Row(EnsureRange(LFirst, 0, FWrapRows.RowCount - 1)).Line;
+    LLast := FWrapRows.Row(EnsureRange(LLast, 0, FWrapRows.RowCount - 1)).Line;
+  end;
+
+  LLast := Min(LLast, FLines.Count - 1);
+  if moShowModifiedLines in FMinimap.Options then
+  begin
+    var LWidth := Max(MulDiv(2, FCurrentPPI, 96), 2);
+    for var LLine := LFirst to LLast do
+    begin
+      if FLines.LineState[LLine] <> lsModified then
+      begin
+        Continue;
+      end;
+
+      var LRow := LLine;
+      var LRows := 1;
+      if AWrapped then
+      begin
+        LRow := FWrapRows.FirstRowOf(LLine);
+        LRows := FWrapRows.RowCountOf(LLine);
+      end;
+
+      var LY := (LRow - AStart) * ALineHeight;
+      D2D.FillRect(Rect(ALeft, LY, ALeft + LWidth, LY + LRows * ALineHeight), FColors.LeftMarginLineStateModified);
+    end;
+  end;
+
+  if (moShowSelection in FMinimap.Options) and GetSelectionAvailable then
+  begin
+    var LFrom := SelectionStartPosition;
+    var LTo := SelectionEndPosition;
+    var LColumns := FSelection.ActiveMode = smColumn;
+    for var LLine := Max(LFrom.Line, LFirst) to Min(LTo.Line, LLast) do
+    begin
+      var LStartChar := if LColumns then Min(LFrom.Char, LTo.Char) - 1 else if LLine = LFrom.Line then LFrom.Char - 1 else 0;
+      var LEndChar := if LColumns then Max(LFrom.Char, LTo.Char) - 1 else if LLine = LTo.Line then LTo.Char - 1 else MaxInt;
+      MarkText(LLine, LStartChar, LEndChar, FColors.MinimapSelection, 0.35);
+    end;
+  end;
+
+  if moShowSearchResults in FMinimap.Options then
+  begin
+    for var LSpot in FNameSpots do
+    begin
+      if (LSpot.Top >= LFirst) and (LSpot.Top <= LLast) then
+      begin
+        MarkText(LSpot.Top, LSpot.Left - 1, LSpot.Right - 1, FColors.MinimapSearchResult, 0.4);
+      end;
+    end;
+
+    for var LItemIndex := 0 to FSearch.Items.Count - 1 do
+    begin
+      var LItem := PTextEditorSearchItem(FSearch.Items.Items[LItemIndex])^;
+      { 지금 서 있는 일치는 더 진하게 }
+      var LAlpha: Single := if LItemIndex = FSearch.ItemIndex then 1 else 0.6;
+      for var LLine := Max(LItem.BeginTextPosition.Line, LFirst) to Min(LItem.EndTextPosition.Line, LLast) do
+      begin
+        MarkText(LLine, if LLine = LItem.BeginTextPosition.Line then LItem.BeginTextPosition.Char - 1 else 0,
+          if LLine = LItem.EndTextPosition.Line then LItem.EndTextPosition.Char - 1 else MaxInt, FColors.MinimapSearchResult, LAlpha);
+      end;
+    end;
+  end;
+
+  if moShowDiagnostics in FMinimap.Options then
+  begin
+    for var LDiagnostic in FDiagnostics do
+    begin
+      if not LDiagnostic.Fade and (LDiagnostic.Line0 >= LFirst) and (LDiagnostic.Line0 <= LLast) then
+      begin
+        MarkText(LDiagnostic.Line0, LDiagnostic.StartCol, Max(LDiagnostic.EndCol, LDiagnostic.StartCol + 1),
+          LDiagnostic.Color, 0.8);
+      end;
+    end;
+  end;
+end;
+
+procedure TCustomTextEditor.SetMinimapHot(const AHot: Boolean);
+begin
+  if FMinimapHot = AHot then
+  begin
+    Exit;
+  end;
+
+  FMinimapHot := AHot;
+  Invalidate;
 end;
 
 // SC: 줄 바꿈 — 켜져 있으면 캐럿을 그리는 자리(ViewPositionToPixels)와 같은 X — 행 안 열에 글자 폭을 곱하면
@@ -22511,6 +22680,9 @@ begin
           FD2DRenderer.DrawColoredText(LLineStr, LMmLeft + 2, LMmY, LMmRanges, FColors.EditorForeground);
         end;
 
+        // 글자 자리를 미니맵 글꼴로 재므로 복원하기 전에 그린다.
+        PaintD2DMinimapMarks(LMmStart, LMmLeft, LMmRight, LMmLineH, LMmWrapped);
+
         // 폰트/줄높이 복원(다음 프레임 텍스트 렌더용)
         FD2DRenderer.SetFont(FFonts.Text.Name, LSizeDip, FFonts.Text.Style);
         FD2DRenderer.SetLineHeight(LLineHeight);
@@ -22521,8 +22693,20 @@ begin
         var LVpLines: Integer;
         MinimapViewportRows(LVpTopRow, LVpLines);
         var LVpTop := LVpTopRow * LMmLineH;
+        // 글자 위에 비치는 회색 — 마우스를 올리거나 끄는 동안은 더 진하다.
+        var LVpAlpha: Single := FMinimap.Indicator.AlphaBlending / 255;
+        var LVpColor := FColors.MinimapVisibleRows;
+        if not FMinimap.Indicator.Shaded then
+        begin
+          LVpColor := FColors.ActiveLineBackground;
+        end
+        else if FMinimapHot or FMinimap.Clicked then
+        begin
+          LVpAlpha := Min(LVpAlpha * 1.4, 1);
+        end;
+
         D2D.FillRect(Rect(LMmLeft, LVpTop, LMmRight, LVpTop + LVpLines * LMmLineH),
-          FColors.MinimapVisibleRows, 0.3);
+          LVpColor, LVpAlpha);
 
         { 주의: <c>moShowBookmarks</c> 는 <b>선언만 있고 아무 데서도 읽지 않았다</b> — 옵션을 켜도
             아무 일이 없었다(실측 2026-09-10). GDI 미니맵 시절의 잔재로 보인다. 여기서 잇는다.

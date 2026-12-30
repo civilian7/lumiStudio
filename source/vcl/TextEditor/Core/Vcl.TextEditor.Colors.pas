@@ -100,6 +100,8 @@ type
     FMatchingPairUnmatched: TColor;
     FMinimapBackground: TColor;
     FMinimapBookmark: TColor;
+    FMinimapSearchResult: TColor;
+    FMinimapSelection: TColor;
     FMinimapVisibleRows: TColor;
     FOnChange: TNotifyEvent;
     FRightMargin: TColor;
@@ -225,6 +227,8 @@ type
     function IsMatchingPairUnmatchedStored: Boolean;
     function IsMinimapBackgroundStored: Boolean;
     function IsMinimapBookmarkStored: Boolean;
+    function IsMinimapSearchResultStored: Boolean;
+    function IsMinimapSelectionStored: Boolean;
     function IsMinimapVisibleRowsStored: Boolean;
     function IsRightMarginStored: Boolean;
     function IsRightMovingEdgeStored: Boolean;
@@ -350,6 +354,8 @@ type
     procedure SetMatchingPairUnmatched(const AValue: TColor);
     procedure SetMinimapBackground(const AValue: TColor);
     procedure SetMinimapBookmark(const AValue: TColor);
+    procedure SetMinimapSearchResult(const AValue: TColor);
+    procedure SetMinimapSelection(const AValue: TColor);
     procedure SetMinimapVisibleRows(const AValue: TColor);
     procedure SetRightMargin(const AValue: TColor);
     procedure SetRightMovingEdge(const AValue: TColor);
@@ -486,6 +492,8 @@ type
     property MatchingPairUnmatched: TColor read FMatchingPairUnmatched write SetMatchingPairUnmatched stored IsMatchingPairUnmatchedStored;
     property MinimapBackground: TColor read FMinimapBackground write SetMinimapBackground stored IsMinimapBackgroundStored;
     property MinimapBookmark: TColor read FMinimapBookmark write SetMinimapBookmark stored IsMinimapBookmarkStored;
+    property MinimapSearchResult: TColor read FMinimapSearchResult write SetMinimapSearchResult stored IsMinimapSearchResultStored;
+    property MinimapSelection: TColor read FMinimapSelection write SetMinimapSelection stored IsMinimapSelectionStored;
     property MinimapVisibleRows: TColor read FMinimapVisibleRows write SetMinimapVisibleRows stored IsMinimapVisibleRowsStored;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     property RightMargin: TColor read FRightMargin write SetRightMargin stored IsRightMarginStored;
@@ -1012,6 +1020,16 @@ begin
   Result := FMinimapBookmark <> FBaseline.FMinimapBookmark;
 end;
 
+function TTextEditorColors.IsMinimapSearchResultStored: Boolean;
+begin
+  Result := FMinimapSearchResult <> FBaseline.FMinimapSearchResult;
+end;
+
+function TTextEditorColors.IsMinimapSelectionStored: Boolean;
+begin
+  Result := FMinimapSelection <> FBaseline.FMinimapSelection;
+end;
+
 function TTextEditorColors.IsMinimapVisibleRowsStored: Boolean;
 begin
   Result := FMinimapVisibleRows <> FBaseline.FMinimapVisibleRows;
@@ -1276,7 +1294,9 @@ begin
   { Minimap }
   FMinimapBackground := TColors.SysNone;
   FMinimapBookmark := TDefaultColors.MinimapBookmark;
-  FMinimapVisibleRows := TDefaultColors.ActiveLineBackground;
+  FMinimapSearchResult := TDefaultColors.MinimapSearchResult;
+  FMinimapSelection := TDefaultColors.MinimapSelection;
+  FMinimapVisibleRows := TDefaultColors.MinimapVisibleRows;
   { Right margin }
   FRightMargin := TDefaultColors.RightMargin;
   FRightMovingEdge := TColors.Silver;
@@ -1426,6 +1446,8 @@ begin
     { Minimap }
     Self.FMinimapBackground := FMinimapBackground;
     Self.FMinimapBookmark := FMinimapBookmark;
+    Self.FMinimapSearchResult := FMinimapSearchResult;
+    Self.FMinimapSelection := FMinimapSelection;
     Self.FMinimapVisibleRows := FMinimapVisibleRows;
     { Right margin }
     Self.FRightMargin := FRightMargin;
@@ -1968,9 +1990,19 @@ begin
   FMinimapBookmark := SetColorDef(AValue, TDefaultColors.MinimapBookmark);
 end;
 
+procedure TTextEditorColors.SetMinimapSearchResult(const AValue: TColor);
+begin
+  FMinimapSearchResult := SetColorDef(AValue, TDefaultColors.MinimapSearchResult);
+end;
+
+procedure TTextEditorColors.SetMinimapSelection(const AValue: TColor);
+begin
+  FMinimapSelection := SetColorDef(AValue, TDefaultColors.MinimapSelection);
+end;
+
 procedure TTextEditorColors.SetMinimapVisibleRows(const AValue: TColor);
 begin
-  FMinimapVisibleRows := SetColorDef(AValue, TDefaultColors.ActiveLineBackground);
+  FMinimapVisibleRows := SetColorDef(AValue, TDefaultColors.MinimapVisibleRows);
 end;
 
 procedure TTextEditorColors.SetRightMargin(const AValue: TColor);

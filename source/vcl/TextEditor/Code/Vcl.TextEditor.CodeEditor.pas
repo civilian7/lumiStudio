@@ -2447,7 +2447,9 @@ begin
 
   // --- 미니맵 ---
   Colors.MinimapBookmark := Vcl.Themes.Theme('accent');
-  Colors.MinimapVisibleRows := Vcl.Themes.Theme('bg.tertiary'); // 현재 보이는 구간 박스
+  Colors.MinimapSearchResult := Vcl.Themes.Theme('status.warning');
+  Colors.MinimapSelection := Vcl.Themes.Theme('accent');
+  Colors.MinimapVisibleRows := Vcl.Themes.Theme('scrollbar.thumb.hover'); // 현재 보이는 구간 — 바탕색에 가까우면 비쳐 보일 때 사라진다
 
   // --- 눈금자(Ruler) / 이동 표시선 ---
   // RulerNumbers 는 아래에서 Fonts.Ruler.Color 로도 쓰이므로 반드시 매핑되어야 한다.

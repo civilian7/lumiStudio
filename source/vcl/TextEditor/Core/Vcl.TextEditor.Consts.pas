@@ -144,6 +144,7 @@ type
   TDefaultColors = record
   const
     ActiveLineBackground = $00E6FAFF;
+    MinimapVisibleRows = $00888888;
     ActiveLineBackgroundUnfocused = $00F0F0F0;
     ActiveLineForeground = TColors.SysNone;
     ActiveLineForegroundUnfocused = TColors.SysNone;
@@ -152,6 +153,8 @@ type
     LineNumbers = $00CC9999;
     MatchingPairUnderline = TColors.Black;
     MinimapBookmark = TColors.Green;
+    MinimapSearchResult = $001686D1;
+    MinimapSelection = $00D77800;
     PaleRed = $00E6E6FC;
     // 우측 컬럼 가이드선 — 실루엣만 남을 정도로 옅게. Silver($C0C0C0) 는 본문 글자와
     // 경쟁할 만큼 진해 '테두리가 하나 더 있는 것처럼' 보였다(사용자 피드백).

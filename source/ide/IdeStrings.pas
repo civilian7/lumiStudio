@@ -278,6 +278,8 @@ resourcestring
   SOptionsSectionAutosave = '자동 저장';
   SOptionsReopenLastProject = '시작할 때 마지막 프로젝트 다시 열기(&R)';
   SOptionsOpenMainForm = '프로젝트를 열 때 메인 폼도 열기(&M)';
+  SOptionsMinimapShade = '미니맵의 현재 위치를 회색으로 강조';
+  SOptionsMinimapMarks = '미니맵에 선택, 검색 결과, 오류 표시';
   SOptionsSectionDesktop = '레이아웃';
   SOptionsStartupDesktop = '시작(&S)';
   SOptionsDebugDesktop = '디버그(&D)';
@@ -1408,7 +1410,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1371] of TResStringItem = (
+  IdeStringItems: array[0..1373] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1577,6 +1579,8 @@ const
     (Res: @SOptionsSectionAutosave; Name: 'SOptionsSectionAutosave'),
     (Res: @SOptionsReopenLastProject; Name: 'SOptionsReopenLastProject'),
     (Res: @SOptionsOpenMainForm; Name: 'SOptionsOpenMainForm'),
+    (Res: @SOptionsMinimapShade; Name: 'SOptionsMinimapShade'),
+    (Res: @SOptionsMinimapMarks; Name: 'SOptionsMinimapMarks'),
     (Res: @SOptionsSectionDesktop; Name: 'SOptionsSectionDesktop'),
     (Res: @SOptionsStartupDesktop; Name: 'SOptionsStartupDesktop'),
     (Res: @SOptionsDebugDesktop; Name: 'SOptionsDebugDesktop'),

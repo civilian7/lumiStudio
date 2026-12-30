@@ -2197,6 +2197,8 @@ begin
       ViewBoxes := ViewBoxes + [DisplayColumns.Add(if Assigned(Command) then PlainCaption(Command.Caption) else
         ViewIds[ViewIndex], ViewValues[ViewIndex])];
     end;
+    var MinimapShadeBox := DisplayColumns.Add(SRes(@SOptionsMinimapShade), Shell.Options.EditorMinimapShade);
+    var MinimapMarksBox := DisplayColumns.Add(SRes(@SOptionsMinimapMarks), Shell.Options.EditorMinimapMarks);
     var MarginLabel := TLabel.Create(Dialog);
     MarginLabel.Parent := Holder.Pages[11];
     MarginLabel.Caption := SRes(@SOptionsRightMarginColumn);
@@ -2723,6 +2725,8 @@ begin
     { the large one just chosen is shown (View > Large Minimap does the same); closed later, it stays closed }
     Shell.Options.EditorMinimap := ViewBoxes[1].Checked or (ViewBoxes[2].Checked and not Shell.Options.EditorMinimapLarge);
     Shell.Options.EditorMinimapLarge := ViewBoxes[2].Checked;
+    Shell.Options.EditorMinimapShade := MinimapShadeBox.Checked;
+    Shell.Options.EditorMinimapMarks := MinimapMarksBox.Checked;
     Shell.Options.EditorStickyScroll := ViewBoxes[3].Checked;
     Shell.Options.EditorParameterNames := ViewBoxes[4].Checked;
     Shell.Options.EditorCodeLens := ViewBoxes[5].Checked;

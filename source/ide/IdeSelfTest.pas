@@ -11310,6 +11310,14 @@ begin
       var LargeOn := NotesEditor.MinimapVisible and (NotesEditor.Minimap.Width = 240) and (NotesEditor.Fonts.Minimap.Size = 2);
       ExecuteCommand('view.minimapLarge');
       var LargeOff := (NotesEditor.Minimap.Width = 140) and (NotesEditor.Fonts.Minimap.Size = 1);
+      { Tools > Options > Editor Display: the part in view shaded or not }
+      var ShadeWas := Shell.Options.EditorMinimapShade;
+      Shell.Options.EditorMinimapShade := not ShadeWas;
+      Shell.ApplyEditorView;
+      var ShadeSet := NotesEditor.Minimap.Indicator.Shaded = not ShadeWas;
+      Shell.Options.EditorMinimapShade := ShadeWas;
+      Shell.ApplyEditorView;
+      Check('minimap: the part in view as the option says', ShadeSet and (NotesEditor.Minimap.Indicator.Shaded = ShadeWas), '');
       Check('large minimap', LargeOn and LargeOff, BoolToStr(LargeOn, True) + ' ' + BoolToStr(LargeOff, True));
 
       { the menu kept it in the options: put back there too }

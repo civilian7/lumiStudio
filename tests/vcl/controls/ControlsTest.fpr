@@ -21,6 +21,7 @@ uses
   ItemActionTests,
   ListHeadingTests,
   ListViewCheckTests,
+  MinimapTests,
   MouseShiftTests,
   PickerCheckTests,
   ShowingChangedTests,
