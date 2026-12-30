@@ -36,10 +36,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>
-  ///   Single-line editor bound to <c>DataSource</c>/<c>DataField</c>. Reads and writes the current record's value;
-  ///   editing puts the dataset into <c>Edit</c> state.
-  /// </summary>
+  /// <summary>A one-line box of a field: set <c>DataSource</c> and <c>DataField</c>; typing puts the dataset in Edit state.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBEdit = class(TEdit)
   strict private

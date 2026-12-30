@@ -507,6 +507,7 @@ type
     property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
   end;
 
+  /// <summary>Static text: <c>Caption</c>; <c>WordWrap</c> for several lines; <c>FocusControl</c> names the input its accelerator goes to.</summary>
   [ComponentPlatforms(pfidWindows)]
   TLabel = class(TCustomLabel)
   end;

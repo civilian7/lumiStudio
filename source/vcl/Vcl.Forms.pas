@@ -875,6 +875,7 @@ type
     ///   scroll).
     /// </remarks>
     property HorzScrollBar: TControlScrollBar read GetHorzScrollBar write SetHorzScrollBar;
+    { the vertical scroll bar of the form, for AutoScroll }
     property VertScrollBar: TControlScrollBar read GetVertScrollBar write SetVertScrollBar;
     /// <summary>
     ///   Called right before the form closes with OK or Yes. Filling <c>AError</c> keeps it open, shows the text as a
@@ -1119,17 +1120,19 @@ type
     property CaptionBarHeight default 34;
   end;
 
-  /// <summary>
+  /// <summary>A window, the root of a form file: <c>Caption</c>, <c>ClientSize</c>, <c>OnCreate</c>, <c>OnShow</c>, <c>OnCloseQuery</c>; <c>ShowModal</c> returns the <c>ModalResult</c> of the button pressed. <c>StyleSheet</c> names its CSS.</summary>
+  /// <remarks>
   ///   Form that uses the OS standard caption and border. Derived directly from TCustomForm - DWM draws all of the
   ///   caption and system buttons (including dark mode). The client is a pure area separated below the caption by
   ///   WMNCCalcSize, so it is laid out as is in the designer.
-  /// </summary>
-  /// <remarks>
+  ///
+  ///
   ///   Warning: custom caption buttons (CaptionButtons) cannot be shown. Even if the caption is drawn with D2D in the
   ///   NC area, the Win11 DWM immersive caption covers it opaquely and nothing is visible, and making it visible with
   ///   DWMNCRP_DISABLED breaks the whole modern frame (shadow, rounded corners, system buttons) into classic as the
   ///   price. Forms that need caption buttons or caption merging take <see cref="TFramelessForm"/> (caption bar in the
   ///   client area) or TMainForm as their ancestor - TRibbonCaptionForm does so for the same reason.
+  ///
   /// </remarks>
   TForm = class(TCustomForm, IEmbeddable)
   private

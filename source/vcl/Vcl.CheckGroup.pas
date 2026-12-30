@@ -58,9 +58,7 @@ type
     property State: TCheckState read FState write SetState default scsUnchecked;
   end;
 
-  /// <summary>
-  ///   Themed check box group. Several items can be on at once.
-  /// </summary>
+  /// <summary>A framed set of check boxes written as <c>Items</c>; several can be on, read as <c>Checked[Index]</c>. <c>OnItemCheck</c> tells of a change.</summary>
   [ComponentPlatforms(pfidWindows)]
   TCheckGroup = class(TCustomItemGroup)
   private

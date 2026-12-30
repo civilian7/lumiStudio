@@ -782,6 +782,9 @@ begin
     AddSchemaClass(FormClass, Classes);
   for var Def in RegisteredFormDefs do
     AddSchemaClass(Def.FormClass, Classes);
+  { the form roots (TForm, TDialog): in the schema's answer, so their descriptions too }
+  for var Extra in SchemaExtraClasses do
+    AddSchemaClass(Extra, Classes);
   var Position := Classes.IndexOf(AName);
   Result := if Position < 0 then nil else TClass(Classes.Objects[Position]);
 end;

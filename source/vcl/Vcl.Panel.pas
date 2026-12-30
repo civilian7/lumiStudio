@@ -258,9 +258,7 @@ type
     property OnUnDock;
   end;
 
-  /// <summary>
-  ///   Theme-aware lightweight panel control
-  /// </summary>
+  /// <summary>A box that holds other controls; place it with <c>Align</c>. Its background and border come from CSS or <c>StyleClass</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TPanel = class(TCustomPanel)
   published

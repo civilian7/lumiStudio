@@ -635,9 +635,11 @@ type
   TTabDragMoveEvent = procedure(ASender: TObject; ATabIndex: Integer;
     const AScreenPos: TPoint; AInTabBar: Boolean) of object;
 
-  /// <summary>
+  /// <summary>Tabbed pages: each child <c>TPageTabSheet</c> is one, its tab text the <c>Caption</c>; <c>ActivePage</c> shows one, <c>OnChange</c> tells of a switch.</summary>
+  /// <remarks>
   ///   General-purpose page control. Provides tab management and an extensible toolbar on the right.
-  /// </summary>
+  ///
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TPageControl = class(TCustomTabControl, IAccessibleControl, IRevealHost, ITabMessageTarget)
   public

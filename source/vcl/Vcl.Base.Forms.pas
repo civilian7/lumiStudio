@@ -322,25 +322,36 @@ type
     property Top: Single read GetFormTop write SetFormTop;
     { a form starts hidden: Show, ShowModal, Application.Run - or True here - show it }
     property Visible default False;
+    { the text of the title bar, and the taskbar's for the main form }
     property Caption: string read GetCaption write SetCaption;
     { the smallest and largest Width and Height (0 = none): neither dragging nor code goes past them }
     property Constraints: TSizeConstraints read FConstraints write SetConstraints;
+    { True: its size and place are kept between runs }
     property RememberState: Boolean read FRememberState write FRememberState default False;
+    { the frame: bsSizeable resizes, bsDialog is a fixed dialog frame, bsNone none }
     property BorderStyle: TFormBorderStyle read FBorderStyle write SetBorderStyle default bsSizeable;
+    { fsStayOnTop keeps it above other windows; fsMDIForm and fsMDIChild are MDI }
     property FormStyle: TFormStyle read FFormStyle write SetFormStyle default fsNormal;
     { False: Show and ShowModal show it above the other windows without activating it - the window the user types in keeps
       the keys (progress of work started elsewhere). A click activates it as any window, and its first control takes the
       focus then. A form shown maximized is activated all the same (Windows') }
     property ShowActivated: Boolean read FShowActivated write FShowActivated default True;
+    { where it first appears (Delphi's Position): spDefault, spDesigned, spScreenCenter }
     property StartPosition: TFormStartPosition read FStartPosition write FStartPosition default spDefault;
     { the screen place (pixels) for spDesigned }
     property DesignedLeft: Integer read FDesignedLeft write FDesignedLeft default 0;
+    { the screen place (pixels, the top) for spDesigned }
     property DesignedTop: Integer read FDesignedTop write FDesignedTop default 0;
+    { once, when the form is made and its controls are loaded: set the form up here }
     property OnCreate: TNotifyEvent read FOnCreate write FOnCreate;
+    { each time the form is about to be shown }
     property OnShow: TNotifyEvent read FOnShow write FOnShow;
     property OnClose: TNotifyEvent read FOnClose write FOnClose;
+    { before closing: set CanClose False to stay open }
     property OnCloseQuery: TCloseQueryEvent read FOnCloseQuery write FOnCloseQuery;
+    { as the form is freed: free here what OnCreate made }
     property OnDestroy: TNotifyEvent read FOnDestroy write FOnDestroy;
+    { when the form is hidden }
     property OnHide: TNotifyEvent read FOnHide write FOnHide;
     { the window became the active one (OnDeactivate: another window did) }
     property OnActivate: TNotifyEvent read FOnActivate write FOnActivate;

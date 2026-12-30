@@ -231,13 +231,12 @@ type
     property TabStop;
   end;
 
+  /// <summary>An on/off choice: <c>Caption</c>, <c>Checked</c>, <c>OnChange</c>; <c>AllowGrayed</c> with <c>State</c> for a third value.</summary>
   [ComponentPlatforms(pfidWindows)]
   TCheckBox = class(TCustomCheckBox)
   end;
 
-  /// <summary>
-  ///   D2D radio button. Single selection within a group.
-  /// </summary>
+  /// <summary>One choice of several: setting <c>Checked</c> clears the others with the same parent and <c>GroupIndex</c>. For a list of choices <c>TRadioGroup</c> is shorter.</summary>
   [ComponentPlatforms(pfidWindows)]
   TRadioButton = class(TButtonControl, IAccessibleControl)
   private

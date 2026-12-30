@@ -743,6 +743,7 @@ type
     property Panels: TStatusPanels read GetPanels write SetPanels;
   end;
 
+  /// <summary>The line at the bottom of a form: <c>Panels</c>, or <c>SimplePanel</c> with <c>SimpleText</c> for one text.</summary>
   [ComponentPlatforms(pfidWindows)]
   TStatusBar = class(TCustomStatusBar)
   private

@@ -1002,9 +1002,7 @@ type
     property OnExit;
   end;
 
-  /// <summary>
-  ///   The single-line editor that goes on the palette. Uses the features of <see cref="TCustomEdit"/> as they are.
-  /// </summary>
+  /// <summary>One line of text: <c>Text</c>, <c>OnChange</c>, <c>Placeholder</c>, <c>PasswordChar</c>, <c>Required</c>. For numbers use <c>TNumberEdit</c>, not this with <c>StrToInt</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TEdit = class(TCustomEdit)
   end;

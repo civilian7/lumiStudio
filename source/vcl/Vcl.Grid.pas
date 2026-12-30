@@ -4931,10 +4931,12 @@ type
     property OnMouseWheelUp;
   end;
 
-  /// <summary>
+  /// <summary>An editable table without a dataset: <c>Columns</c>, then <c>Cells</c> in code, or <c>DataMode = gdmVirtual</c> with <c>OnGetCellText</c>. For a dataset use <c>TDBGrid</c>.</summary>
+  /// <remarks>
   ///   Data grid that goes on the palette. Uses the features of <see cref="TCustomGrid"/> as is and exposes the
   ///   properties to the designer.
-  /// </summary>
+  ///
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TGrid = class(TCustomGrid, IAccessibleControl, IAccessibleEditable,
     IAccessibleGrid, IAccessibleScroll, IAccessibleMultiSelect,

@@ -827,7 +827,7 @@ type
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
-  /// <summary>A multi-line text box.</summary>
+  /// <summary>Several lines of text: <c>Lines</c>, <c>OnChange</c>, <c>ReadOnly</c>, <c>WordWrap</c>, <c>ScrollBars</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TMemo = class(TCustomMemo)
   end;

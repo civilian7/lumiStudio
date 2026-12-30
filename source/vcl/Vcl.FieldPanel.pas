@@ -121,11 +121,14 @@ type
     function HitTestVisible: Boolean; override;
   end;
 
-  /// <summary>Field: one label and one or more controls.</summary>
+  /// <summary>A field of a <c>TFieldPanel</c>: <c>Caption</c> is its label, the controls inside share its width, <c>Size</c> says how wide the field is.</summary>
   /// <remarks>
+  /// Field: one label and one or more controls.
+  ///
   ///   Inputs share the remaining width equally; buttons, <c>TLabel</c> and check boxes take the width of their own
   ///   text. Hiding it hides the label too and pulls up what is below. If all controls inside are hidden, the field
   ///   counts as hidden.
+  ///
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TFieldBox = class(TCustomContainer, IDesignCells, IDesignLayout, IUIALabelHost)
@@ -200,8 +203,7 @@ type
     property Visible;
   end;
 
-  /// <summary>Section: a gap above, then a title. Hidden together if all fields up to the next section are
-/// hidden.</summary>
+  /// <summary>A section title in a <c>TFieldPanel</c>: <c>Caption</c>. Hidden by itself when all its fields are.</summary>
   [ComponentPlatforms(pfidWindows)]
   TFieldHeading = class(TCustomLabel, IDesignLayout)
   private
@@ -249,8 +251,7 @@ type
     Fills: Boolean;
   end;
 
-  /// <summary>Panel that lays out fields (<see cref="TFieldBox"/>) and sections (<see cref="TFieldHeading"/>) in
-/// columns.</summary>
+  /// <summary>An input form laid out by itself: put <c>TFieldBox</c> and <c>TFieldHeading</c> in it, without positions; <c>ColumnCount</c> and <c>LabelWidth</c> shape it.</summary>
   [ComponentPlatforms(pfidWindows)]
   TFieldPanel = class(TScrollControl, IDesignCells, IDesignLayout, IFormFileLayout, IAccessibleControl)
   private

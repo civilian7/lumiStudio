@@ -76,10 +76,12 @@ type
 
   TControlScrollBar = Vcl.ScrollContent.TControlScrollBar;
 
-  /// <summary>
+  /// <summary>A box whose controls scroll when they do not fit.</summary>
+  /// <remarks>
   ///   Theme and multilingual scroll box. Inherits TScrollControl (D2D), holds windowed child controls and
   ///   repositions them by the offset when scrolling. The scroll bars are D2D overlays.
-  /// </summary>
+  ///
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TScrollBox = class(TScrollControl, IAccessibleControl)
   private

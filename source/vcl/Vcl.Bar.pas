@@ -607,9 +607,11 @@ type
     tboVertical
   );
 
-  /// <summary>
+  /// <summary>A tool bar: buttons, drop-downs, toggles, separators and text written as <c>Items</c>.</summary>
+  /// <remarks>
   ///   Vcl.Bar toolbar. Built on TCustomBar; supports button, dropdown, toggle, separator and text.
-  /// </summary>
+  ///
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TToolBar = class(TCustomBar, IAccessibleControl)
   private
@@ -1895,9 +1897,7 @@ type
     property OnPopup: TNotifyEvent read FOnPopup write FOnPopup;
   end;
 
-  /// <summary>
-  ///   Vcl.Bar menu bar
-  /// </summary>
+  /// <summary>The main menu of a form: its menus and commands are <c>Items</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TMenuBar = class(TCustomControl, IAccessibleControl)
   private

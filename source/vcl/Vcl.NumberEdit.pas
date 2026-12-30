@@ -499,9 +499,7 @@ type
     property Reading: string read GetReading;
   end;
 
-  /// <summary>
-  ///   Number entry box. Integer by default; for reals or currency just choose <c>NumberKind</c>.
-  /// </summary>
+  /// <summary>A number box: read and write <c>Value</c>. An integer by default; set <c>NumberKind</c> for decimals or currency, <c>MinValue</c> and <c>MaxValue</c> for the range.</summary>
   /// <remarks>
   ///   <code>
   ///   PriceEdit.NumberKind := nkCurrency;
@@ -510,6 +508,7 @@ type
   ///   if not PriceEdit.IsEmpty then
   ///     Total := PriceEdit.AsCurrency * Count;
   ///   </code>
+  ///
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TNumberEdit = class(TCustomNumberEdit)

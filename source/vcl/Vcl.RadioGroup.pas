@@ -51,6 +51,7 @@ type
     property Buttons[AIndex: Integer]: TItem read GetButton;
   end;
 
+  /// <summary>A framed set of radio choices written as <c>Items</c>; the choice is <c>ItemIndex</c> (-1: none). <c>Columns</c> lays them side by side.</summary>
   [ComponentPlatforms(pfidWindows)]
   TRadioGroup = class(TCustomRadioGroup)
   published

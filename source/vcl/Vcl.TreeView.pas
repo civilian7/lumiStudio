@@ -1210,9 +1210,7 @@ type
     property Images: TImageList read GetImages write SetImages;
   end;
 
-  /// <summary>
-  ///   General tree view. Shows simple text/icon nodes.
-  /// </summary>
+  /// <summary>A tree: its nodes are <c>RootNodes</c> in a form file; <c>OnNodeSelected</c> tells which was picked.</summary>
   [ComponentPlatforms(pfidWindows)]
   TTreeView = class(TCustomTreeView)
   public

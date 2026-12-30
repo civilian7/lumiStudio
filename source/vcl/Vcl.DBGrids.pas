@@ -336,6 +336,7 @@ type
     property OnConfirmSaveRows: TGridConfirmSaveRowsEvent read FOnConfirmSaveRows write FOnConfirmSaveRows;
   end;
 
+  /// <summary>A table of a dataset: set <c>DataSource</c>; <c>Columns</c> pick and title the fields.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBGrid = class(TCustomDBGrid)
   published

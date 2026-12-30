@@ -571,6 +571,7 @@ type
     property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
   end;
 
+  /// <summary>A push button: <c>Caption</c>, <c>OnClick</c>. <c>Default</c> answers Enter, <c>Cancel</c> answers Esc, <c>ModalResult</c> closes a modal form; <c>Validates</c> checks the fields first; <c>Confirm</c> asks for a second press.</summary>
   [ComponentPlatforms(pfidWindows)]
   TButton = class(TCustomButton)
   end;
@@ -775,6 +776,7 @@ type
     property IconSize: Integer read FIconSize write SetIconSize default 16;
   end;
 
+  /// <summary>A flat button that does not take focus, with an icon (<c>IconName</c>) or a glyph; <c>GroupIndex</c> and <c>Down</c> make it stay pressed.</summary>
   [ComponentPlatforms(pfidWindows)]
   TSpeedButton = class(TCustomSpeedButton)
   published

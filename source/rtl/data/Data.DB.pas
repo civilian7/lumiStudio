@@ -2391,7 +2391,7 @@ type
 
   TDataChangeEvent = procedure(Sender: TObject; Field: TField) of object;
 
-  /// <summary>Connects a dataset to data controls.</summary>
+  /// <summary>Connects a dataset (<c>DataSet</c>) to data controls, which name it in their <c>DataSource</c>.</summary>
   TDataSource = class(TComponent)
   private
     FDataSet: TDataSet;

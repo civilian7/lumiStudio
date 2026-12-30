@@ -78,12 +78,14 @@ type
     Width: Integer;
   end;
 
-  /// <summary>
+  /// <summary>A date or time box: <c>Date</c> or <c>DateTime</c>, <c>Kind</c> (<c>dtkDate</c>, <c>dtkTime</c>, <c>dtkDateTime</c>), <c>OnChange</c>; <c>Checked</c> False means no value.</summary>
+  /// <remarks>
   ///   Direct2D based date/time selection control.
   ///   Parses the format string into segments and renders directly with D2D.
   ///   In dtkDate/dtkDateTime, the ▼ button or Alt+Down opens the calendar drop-down.
   ///   ESC or an outside click closes the popup.
-  /// </summary>
+  ///
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDateTimePicker = class(TCustomControl, IAccessibleControl, IErrorState, IValidatable)
   private

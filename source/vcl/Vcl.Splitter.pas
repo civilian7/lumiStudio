@@ -77,9 +77,11 @@ type
     property Size: Integer read GetSize write SetSize default 24;
   end;
 
-  /// <summary>
+  /// <summary>A bar dragged to resize a neighbour: give it the same <c>Align</c> as that control. <c>LinkedControl</c> names it when it is not the one just before.</summary>
+  /// <remarks>
   ///   Custom splitter. Supports D2D rendering, hover effect and drag resizing.
-  /// </summary>
+  ///
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TSplitter = class(TCustomControl, IAccessibleControl)
   private

@@ -746,7 +746,7 @@ type
     ///   <c>EReadError: Property ItemIndex does not exist</c>.
     /// </remarks>
     property ItemIndex: Integer read GetItemIndex write SetItemIndex stored IsItemIndexStored default -1;
-    /// <summary>Input mode. The default is <c>cbsDropDown</c> (direct input + list selection).</summary>
+    /// <summary>Input mode. Unlike Delphi: the default is <c>cbsDropDownList</c> (choose from the list only).</summary>
     /// <remarks>
     ///   With <c>cbsDropDownList</c>, typing, pasting and deleting are blocked, the caret disappears, and clicking
     ///   anywhere on the control opens the list. Up/down keys move between items.
@@ -824,6 +824,7 @@ type
     property OnClick;
   end;
 
+  /// <summary>A drop-down list: <c>Items</c>, <c>ItemIndex</c>, <c>Text</c>. Unlike Delphi: it only picks from the list unless <c>Style = cbsDropDown</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TComboBox = class(TCustomComboBox)
   published

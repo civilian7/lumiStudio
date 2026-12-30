@@ -940,6 +940,7 @@ type
     property OnEdited: TListViewEditedEvent read FOnEdited write FOnEdited;
   end;
 
+  /// <summary>Rows with columns (or icons): <c>Columns</c>, <c>Items</c>, <c>OnSelect</c>. Unlike Delphi: <c>ViewStyle</c> is <c>lvsReport</c> by default. For editable tables use <c>TGrid</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TListView = class(TCustomListView)
   end;
