@@ -41,6 +41,8 @@ resourcestring
   SArchiveMemoryOpenFailed = '메모리 아카이브 열기 실패';
   SArchiveEntryReadError = '엔트리 읽기 오류';
   SArchiveDataReadError = '데이터 읽기 오류';
+  SCompressNoMemory = '메모리가 부족합니다. 압축 수준이나 스레드 수를 낮춰 주세요.';
+  SCompressReadFailed = '파일을 읽을 수 없습니다: %s';
 
 type
   /// <summary>
@@ -932,7 +934,7 @@ end;
 
 { in the package compress, of its own (lumicompress.dll): it registers its strings itself }
 var
-  GResStrings: array[0..22] of TResStringItem;
+  GResStrings: array[0..24] of TResStringItem;
 
 procedure RegisterResStrings;
 begin
@@ -959,6 +961,8 @@ begin
   GResStrings[20].Res := @SArchiveMemoryOpenFailed; GResStrings[20].Name := 'SArchiveMemoryOpenFailed';
   GResStrings[21].Res := @SArchiveEntryReadError; GResStrings[21].Name := 'SArchiveEntryReadError';
   GResStrings[22].Res := @SArchiveDataReadError; GResStrings[22].Name := 'SArchiveDataReadError';
+  GResStrings[23].Res := @SCompressNoMemory; GResStrings[23].Name := 'SCompressNoMemory';
+  GResStrings[24].Res := @SCompressReadFailed; GResStrings[24].Name := 'SCompressReadFailed';
   RegisterLangStrings('System.Compress', GResStrings);
 end;
 

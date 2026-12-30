@@ -35,6 +35,7 @@ contains
   System.DialogOwner,
   System.ShellExecute,
   System.DllLoader,
+  System.SafePaths,
   System.CommandLine,
   System.SymbolResolver,
   System.StackWalk,
