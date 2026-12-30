@@ -583,6 +583,44 @@ begin
   Result := False;
 end;
 
+{ 2-way SQL: AText is after a comment's opening; True when it is "name */" or "name:Type */" with the sample value of
+  the parameter right after it (System.SqlMapper takes such a comment for one) }
+function IsSampleParameter(AText: PChar): Boolean;
+
+  procedure SkipSpaces;
+  begin
+    while CharInSet(AText^, [' ', #9]) do
+      Inc(AText);
+  end;
+
+  function SkipWord: Boolean;
+  begin
+    Result := CharInSet(AText^, ['A'..'Z', 'a'..'z', '0'..'9', '_']) or (AText^ > #127);
+    while CharInSet(AText^, ['A'..'Z', 'a'..'z', '0'..'9', '_']) or (AText^ > #127) do
+      Inc(AText);
+  end;
+
+begin
+  Result := False;
+  SkipSpaces;
+  if not SkipWord then
+    Exit;
+  SkipSpaces;
+  if AText^ = ':' then
+  begin
+    Inc(AText);
+    SkipSpaces;
+    if not SkipWord then
+      Exit;
+    SkipSpaces;
+  end;
+  if (AText[0] <> '*') or (AText[1] <> '/') then
+    Exit;
+  Inc(AText, 2);
+  Result := CharInSet(AText^, ['''', '(', '0'..'9', 'A'..'Z', 'a'..'z', '_']) or
+    (AText^ = '-') and CharInSet(AText[1], ['0'..'9']);
+end;
+
 procedure TTextEditorHighlighter.Next;
 var
   LChar: Char;
@@ -743,6 +781,19 @@ begin
 
           if Assigned(LLanguage) then
             FRange := LLanguage;
+        end;
+
+        if FRange.SampleComment and Assigned(FRange.Parent) and IsSampleParameter(FLine + FRunPosition) then
+        begin
+          var LHost := FRange.Parent;
+
+          for var LIndex := 0 to LHost.RangeCount - 1 do
+          if LHost.Ranges[LIndex].SampleParameter then
+          begin
+            FRange := LHost.Ranges[LIndex];
+            FRange.ClosingToken := FRange.FindToken(FRange.CloseToken.Symbols[0]);
+            Break;
+          end;
         end;
 
         if FRange.HasDeferredIncludes then

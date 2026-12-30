@@ -82,8 +82,8 @@ const
       Usage: '[project dir] [the options of build]'),
     (Command: 'check'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
       Usage: '[project dir] [--json]'),
-    (Command: 'run'; Action: ''; Options: BuildOptions + '--'; Least: 0; Most: 1;
-      Usage: '[project dir] [the options of build] [-- the program''s own arguments]'),
+    (Command: 'run'; Action: ''; Options: BuildOptions + 'shot shot= shot-delay= --'; Least: 0; Most: 1;
+      Usage: '[project dir] [--shot[=folder]] [--shot-delay=ms] [the options of build] [-- the program''s own arguments]'),
     (Command: 'test'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
       Usage: '[project dir] [--json]'),
     (Command: 'tests'; Action: ''; Options: BuildOptions + 'changed? failed watch jobs= only= shuffle? hidden timeout= coverage junit= cobertura=';

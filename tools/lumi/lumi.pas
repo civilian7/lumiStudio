@@ -10001,6 +10001,54 @@ begin
 end;
 
 { what is behind "--": the program's that lumi run starts }
+function ProgramArguments: TArray<string>; forward;
+
+{ lumi run --shot[=folder] [--shot-delay=ms]: the built program started off the screen, its open forms saved as
+  pictures (the runtime's --lumi-shot), and it ends. False: not asked for }
+function ShotFolderAsked(out AFolder: string; out ADelay: Integer): Boolean;
+begin
+  Result := False;
+  AFolder := '';
+  ADelay := 1500;
+  for var I := 2 to ParamCount do
+  begin
+    var Arg := ParamStr(I);
+    if Arg = '--' then
+      Break;
+    if (Arg = '--shot') or Arg.StartsWith('--shot=') then
+    begin
+      Result := True;
+      AFolder := Copy(Arg, Length('--shot=') + 1, MaxInt);
+    end
+    else if Arg.StartsWith('--shot-delay=') then
+      ADelay := StrToIntDef(Copy(Arg, Length('--shot-delay=') + 1, MaxInt), ADelay);
+  end;
+end;
+
+procedure TakeRunShots(const AExe, ADir, AFolder: string; ADelay: Integer);
+begin
+  var Folder := ExpandFileName(if AFolder <> '' then AFolder else BuildDir + 'shots');
+  ForceDirectories(Folder);
+  for var Old in TDirectory.GetFiles(Folder, '*.png') do
+    DeleteFile(Old);
+  DeleteFile(IncludeTrailingPathDelimiter(Folder) + 'shot-error.txt');
+  var Output: RawByteString;
+  var Stopped := False;
+  { the program says nothing: the silence allowed is the whole run }
+  RunCapture(AExe, ['--lumi-shot=' + Folder, '--lumi-shot-delay=' + IntToStr(ADelay)] + ProgramArguments, ADir, True, nil,
+    Output, ADelay + 30000, @Stopped);
+  if Stopped then
+    raise Exception.Create('no picture: the program did not come to its message loop');
+  var ErrorFile := IncludeTrailingPathDelimiter(Folder) + 'shot-error.txt';
+  if FileExists(ErrorFile) then
+    raise Exception.Create('no picture: ' + TFile.ReadAllText(ErrorFile));
+  var Pictures := TDirectory.GetFiles(Folder, '*.png');
+  if Length(Pictures) = 0 then
+    raise Exception.Create('no picture: the program ended without a form shown');
+  for var Picture in Pictures do
+    Say('  picture: ' + Picture);
+end;
+
 function ProgramArguments: TArray<string>;
 begin
   Result := nil;
@@ -10106,6 +10154,8 @@ begin
       PackagesFile := Copy(Arg, Length('--packages=') + 1, MaxInt);
       IsPartOfApplication := True;
     end
+    { read by ShotFolderAsked }
+    else if (Command = 'run') and ((Arg = '--shot') or Arg.StartsWith('--shot=') or Arg.StartsWith('--shot-delay=')) then
     else if Arg = '--eject' then PackageEject := True
     else if (Command = 'ci') and (Arg = '--force') then CiForce := True
     else if (Command = 'ci') and Arg.StartsWith('--commit=') then CiOptions.Commit := Copy(Arg, Length('--commit=') + 1, MaxInt)
@@ -10484,7 +10534,14 @@ begin
       if IsServiceProject then
         Ok := RunService
       else
-        RunTool(OutputExe, ProgramArguments, OutDir, ToolOutput);
+      begin
+        var ShotFolder: string;
+        var ShotDelay: Integer;
+        if ShotFolderAsked(ShotFolder, ShotDelay) then
+          TakeRunShots(OutputExe, OutDir, ShotFolder, ShotDelay)
+        else
+          RunTool(OutputExe, ProgramArguments, OutDir, ToolOutput);
+      end;
     if Ok and (ErrorCount = 0) and (Command = 'package') then
     begin
       MakePackageManual;

@@ -116,7 +116,7 @@ begin
   if AKind = 'test' then
     Lines.Add('- `lumi tests .` - build and run the tests.')
   else
-    Lines.Add('- `lumi run` - build and start the program.');
+    Lines.Add('- `lumi run` - build and start the program; `lumi run --shot` saves a picture of its windows and ends it.');
   Lines.Add('- `lumi lint` - code that compiles but is likely wrong.');
   Lines.Add('- `lumi api TButton.OnClick` - the declaration and comment of a type, a member or a routine. Look it up instead of guessing.');
   if AKind = 'app' then

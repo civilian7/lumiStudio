@@ -125,6 +125,8 @@ type
     FCloseOnTerm: Boolean;
     FCloseParent: Boolean;
     FCloseRequired: Boolean;
+    FSampleComment: Boolean;
+    FSampleParameter: Boolean;
     FCloseToken: TTextEditorMultiToken;
     FClosingToken: TTextEditorToken;
     FDefaultSymbols: TTextEditorDefaultParser;
@@ -223,6 +225,11 @@ type
     ///   대상이 없다.</para>
     /// </remarks>
     property CloseRequired: Boolean read FCloseRequired write FCloseRequired;
+    /// <summary>A comment of 2-way SQL: when it holds a name (<c>/* name:Type */</c>) with a sample value right after
+    /// it, it is colored by the range beside it that is <see cref="SampleParameter"/>.</summary>
+    property SampleComment: Boolean read FSampleComment write FSampleComment;
+    /// <summary>The range a <see cref="SampleComment"/> goes to; nothing opens it by itself.</summary>
+    property SampleParameter: Boolean read FSampleParameter write FSampleParameter;
     property CloseToken: TTextEditorMultiToken read FCloseToken write FCloseToken;
     property ClosingToken: TTextEditorToken read FClosingToken write FClosingToken;
     property DefaultToken: TTextEditorToken read FDefaultToken;
@@ -1059,6 +1066,8 @@ begin
   FCloseOnEndOfLine := False;
   FCloseParent := False;
   FCloseRequired := False;
+  FSampleComment := False;
+  FSampleParameter := False;
   FHereDocument := False;
   FDeferredIncludes := nil;
   FEmbeddedLanguages := nil;

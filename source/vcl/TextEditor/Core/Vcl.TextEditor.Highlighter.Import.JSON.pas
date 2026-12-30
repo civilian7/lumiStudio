@@ -599,6 +599,8 @@ begin
             HereDocument := LPropertiesObject.B['HereDocument'];
             OpenBeginningOfLine := LPropertiesObject.B['OpenBeginningOfLine'];
             OpenEndOfLine := LPropertiesObject.B['OpenEndOfLine'];
+            SampleComment := LPropertiesObject.B['SampleComment'];
+            SampleParameter := LPropertiesObject.B['SampleParameter'];
             SkipWhitespace := LPropertiesObject.B['SkipWhitespace'];
             SkipWhitespaceOnce := LPropertiesObject.B['SkipWhitespaceOnce'];
             UseDelimitersForText := LPropertiesObject.B['UseDelimitersForText'];

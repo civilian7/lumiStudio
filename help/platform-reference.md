@@ -31,6 +31,8 @@ bin\lumi format <project|folder|file> [--check] [--json]   the sources' white sp
                                    (--check: nothing written, exit 1 when a source is not formatted)
 bin\lumi run   <project> [-- args]  build and start the application;
                                    what is behind -- goes to the application as it is
+                                   --shot[=folder] [--shot-delay=ms]: the program runs off the screen, each form
+                                   shown is saved as <name>.png (default out\...\shots) and it ends
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
                                    the unit that calls a service (Service projects below)
 bin\lumi header <library project> [--lang=pascal,c,csharp] [--out=dir] [--json]
@@ -365,6 +367,12 @@ gone by: ask the clock (`GetTickCount64`).
 What changes meanwhile is there when the display comes on. `SaveScreenshot`, `PaintTo` and
 `PrintWindow` give the window's picture with the display off too. A minimized window has
 none.
+
+`Form.SaveScreenshot` writes by the file name: `.png` is transparent outside the rounded
+corners Windows 11 cuts the window to, any other name is a square bitmap of the client area.
+`SaveScreenshot('w.png', True)` takes the whole window (title bar and border),
+`SaveScreenshot('a.png', Rect(0, 0, 400, 60))` a part of the client area and
+`SaveScreenshot('c.png', Grid)` one control where it is on the form.
 
 ## Application services
 
@@ -1157,7 +1165,8 @@ with a callback for its own values. `Value` uses the values stored in the expres
   (one statement a file, the folder the namespace, `/* name:Type */'sample'`,
   `/*%if .. */ /*%end*/`, `/*%for item : list */`, `/*$ name */`) into the MyBatis
   mapper XML `sql\\shop.mapper.xml` at each build (`lumi sqlmapper <folder>` by hand);
-  `TMyBatisRegistry.Instance.LoadFolder('sql')` loads it.
+  `TMyBatisRegistry.Instance.LoadFolder('sql')` loads it. The editor colors these comments
+  apart from ordinary ones, in `.sql` files and in SQL strings of a unit.
 
 - **One name for the platform.** `uses Lumi;` brings forms, controls,
   styles, settings, the command line, `Data.DB` and `TDBGrid`: unit `Lumi` passes

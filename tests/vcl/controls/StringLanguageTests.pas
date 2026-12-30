@@ -32,6 +32,7 @@ type
   published
     procedure Tag_NamesTheLanguage;
     procedure Sql_KnownByItsFirstWord;
+    procedure Sql_TwoWayParameters;
     procedure Sentences_AreNotSql;
     procedure Text_TurnsItOff;
     procedure OtherLanguages;
@@ -125,6 +126,22 @@ begin
     Chk.AreEqual('String', ColoredAs(4, 'x'), First);
     Chk.AreEqual('Editor', ColoredAs(4, 'goods'), First);
   end;
+end;
+
+procedure TStringLanguageTests.Sql_TwoWayParameters;
+begin
+  Show(['S := ''''''', '  SELECT * FROM goods WHERE 1 = 1', '  /*%if city != null */', '  AND city = /* city:String */''Seoul''',
+    '  /*%end*/', '  ORDER BY /*$ column */name', '  /* note */ UNION SELECT /* count */10', '  '''''';']);
+  Chk.AreEqual('Directive', ColoredAs(3, '%if'));
+  Chk.AreEqual('Directive', ColoredAs(4, 'city:'));
+  Chk.AreEqual('String', ColoredAs(4, 'Seoul'));
+  Chk.AreEqual('Directive', ColoredAs(5, '%end'));
+  Chk.AreEqual('Directive', ColoredAs(6, 'column'));
+  Chk.AreEqual('Editor', ColoredAs(6, 'name'));
+  { an ordinary comment stays one }
+  Chk.AreEqual('Comment', ColoredAs(7, 'note'));
+  Chk.AreEqual('ReservedWord', ColoredAs(7, 'SELECT'));
+  Chk.AreEqual('Directive', ColoredAs(7, 'count'));
 end;
 
 procedure TStringLanguageTests.Sentences_AreNotSql;
