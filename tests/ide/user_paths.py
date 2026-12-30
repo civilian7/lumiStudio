@@ -619,6 +619,24 @@ def rename_in_the_code(ide):
     return wrong('TMain = class' in unit and unit.count('Side') == 1 and 'Panel1' not in unit, 'the unit: ' + unit)
 
 
+def sql_id_by_key(ide):
+    """Ctrl+Shift+G: a statement in a string gets its id, taken back in one step; elsewhere a GUID"""
+    ide.show('code')
+    go_to(ide, line_of(ide.text(), 'implementation'), 14)
+    ide.press('Enter')
+    ide.type("const Query = 'SELECT 1 FROM goods';")
+    ide.press('Shift+Ctrl+G')
+    found = re.search(r"'SELECT /\* sql-id: [0-9a-z]{13} \*/ 1 FROM goods';", ide.text())
+    if not found:
+        return 'no id: ' + ide.text()
+    ide.press('Ctrl+Z')
+    if "'SELECT 1 FROM goods';" not in ide.text():
+        return 'not taken back in one step: ' + ide.text()
+    ide.press('Enter')
+    ide.press('Shift+Ctrl+G')
+    return wrong(re.search(r"\['\{[0-9A-F-]{36}\}'\]", ide.text()), 'no GUID outside SQL: ' + ide.text())
+
+
 def debugging(ide):
     """a breakpoint, stepping, run to the cursor, out of the routine, stop: with the keys"""
     code = """unit Other;
@@ -731,7 +749,7 @@ def windows_by_key(ide):
     return None
 
 
-PATHS = [first_program, windows_by_key, rename_in_the_code, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
+PATHS = [first_program, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,
          undo_and_redo_on_the_form, delete_component,

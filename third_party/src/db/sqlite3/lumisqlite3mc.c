@@ -57,3 +57,83 @@ int lumi_sqlite3_copy_key(sqlite3* pFrom, sqlite3* pTo)
   sqlite3_mutex_leave(pTo->mutex);
   return SQLITE_OK;
 }
+
+/* Does the key of db open one page of its file at least, by the page's own check value? The check is made whatever
+   "hmac_check" says, so this tells a wrong key from a damaged file. 1, 0, or -1: it cannot be told (no key, a cipher
+   without check values, or a file that cannot be read). */
+int lumi_sqlite3_key_fits(sqlite3* db)
+{
+  Codec* codec;
+  sqlite3_file* pFile = NULL;
+  sqlite3_file* pReal;
+  sqlite3_int64 fileSize = 0;
+  unsigned char start[24];
+  unsigned char* page;
+  int sizes[2];
+  int reserved;
+  int result = 0;
+  int i;
+
+  sqlite3_mutex_enter(db->mutex);
+  codec = sqlite3mcGetMainCodec(db);
+  if (codec == NULL || !sqlite3mcIsEncrypted(codec)
+      || sqlite3_file_control(db, "main", SQLITE_FCNTL_FILE_POINTER, &pFile) != SQLITE_OK
+      || pFile == NULL || pFile->pMethods == NULL)
+  {
+    sqlite3_mutex_leave(db->mutex);
+    return -1;
+  }
+  reserved = (codec->m_readReserved >= 0) ? codec->m_readReserved : codec->m_reserved;
+  page = (unsigned char*) sqlite3_malloc(SQLITE_MAX_PAGE_SIZE);
+  if (page == NULL || reserved <= 0)
+  {
+    sqlite3_free(page);
+    sqlite3_mutex_leave(db->mutex);
+    return -1;
+  }
+
+  /* As the pages are in the file, not as the cipher's file system gives them */
+  pReal = REALFILE(pFile);
+
+  /* The page size is in the start of the file, which is not encrypted; it may be what is damaged */
+  sizes[0] = SQLITE_DEFAULT_PAGE_SIZE;
+  sizes[1] = 0;
+  if (pReal->pMethods->xFileSize(pReal, &fileSize) != SQLITE_OK
+      || pReal->pMethods->xRead(pReal, start, sizeof(start), 0) != SQLITE_OK)
+  {
+    result = -1;
+  }
+  else
+  {
+    int size = (start[16] << 8) | (start[17] << 16);
+    if (size >= 512 && size <= SQLITE_MAX_PAGE_SIZE && (size & (size - 1)) == 0 && size != sizes[0])
+    {
+      sizes[1] = sizes[0];
+      sizes[0] = size;
+    }
+  }
+
+  for (i = 0; i < 2 && sizes[i] > 0 && result == 0; i++)
+  {
+    sqlite3_int64 count = fileSize / sizes[i];
+    sqlite3_int64 number;
+    for (number = 1; number <= count && result == 0; number++)
+    {
+      int check = codec->m_hmacCheck;
+      if (pReal->pMethods->xRead(pReal, page, sizes[i], (number - 1) * sizes[i]) != SQLITE_OK)
+      {
+        continue;
+      }
+      codec->m_hmacCheck = 1;
+      if (sqlite3mcDecrypt(codec, (int) number, page, sizes[i]) == SQLITE_OK)
+      {
+        result = 1;
+      }
+      codec->m_hmacCheck = check;
+    }
+  }
+
+  sqlite3_free(page);
+  sqlite3_mutex_leave(db->mutex);
+  return result;
+}

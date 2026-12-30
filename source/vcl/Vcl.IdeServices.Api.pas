@@ -83,6 +83,7 @@ type
     procedure ShowInDesigner(ALine, AColumn: Integer); safecall;
     procedure PasteJsonAsTypes(ALine, AColumn: Integer; const AJson, AName: WideString; AInsert: WordBool); safecall;
     function InsertGuid(ALine, AColumn: Integer; const AForm: WideString): WideString; safecall;
+    function InsertSqlId(ALine, AColumn: Integer): WideString; safecall;
   end;
 
   TModule = class(TInterfacedObject, IModule)
@@ -260,6 +261,7 @@ type
       AInsert: WordBool); safecall;
     function InsertGuid(const APath: WideString; ALine, AColumn: Integer; const AForm: WideString): WideString;
       safecall;
+    function InsertSqlId(const APath: WideString; ALine, AColumn: Integer): WideString; safecall;
     function View(const APath: WideString): IEditView; safecall;
   end;
 
@@ -1646,6 +1648,25 @@ begin
     if AForm <> '' then
       Args.S['form'] := string(AForm);
     Answer := ExecuteCommand('editor.insertGuid', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TEditView.InsertSqlId(ALine, AColumn: Integer): WideString;
+begin
+  RequireOpen(FPath);
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if FPath <> '' then
+      Args.S['path'] := FPath;
+    if ALine <> 0 then
+      Args.I['line'] := ALine;
+    if AColumn <> 0 then
+      Args.I['column'] := AColumn;
+    Answer := ExecuteCommand('editor.insertSqlId', Args.ToJSON(True));
   finally
     Args.Free;
   end;
@@ -3648,6 +3669,24 @@ begin
     if AForm <> '' then
       Args.S['form'] := string(AForm);
     Answer := ExecuteCommand('editor.insertGuid', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TEditorServices.InsertSqlId(const APath: WideString; ALine, AColumn: Integer): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if APath <> '' then
+      Args.S['path'] := string(APath);
+    if ALine <> 0 then
+      Args.I['line'] := ALine;
+    if AColumn <> 0 then
+      Args.I['column'] := AColumn;
+    Answer := ExecuteCommand('editor.insertSqlId', Args.ToJSON(True));
   finally
     Args.Free;
   end;

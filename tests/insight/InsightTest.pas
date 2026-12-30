@@ -5,7 +5,7 @@ program InsightTest;
 
 uses
   SysUtils, Classes, System.IOUtils, System.Generics.Collections, Insight.Lexer, Insight.Outline, Insight.Scopes,
-  System.JsonMapper, Insight.JsonTypes, JsonSample;
+  System.JsonMapper, Insight.JsonTypes, Insight.SqlId, JsonSample;
 
 var
   Failures: Integer = 0;
@@ -302,6 +302,75 @@ end;
 
 
 { JsonSample.pas holds the types made of SampleJson: the text is compared with the unit, the unit reads the JSON }
+{ | is the caret }
+procedure CheckSqlId;
+
+  function Put(const ASource: string; APascal: Boolean): string;
+  begin
+    var Caret := Pos('|', ASource);
+    var Text := ASource.Replace('|', '');
+    var First: Integer := 1;
+    var Count: Integer := Length(Text);
+    var At, Size: Integer;
+    var Made: string;
+    if APascal and not SqlInPascal(Text, Caret, First, Count) then
+      Exit('no SQL');
+    if not SqlIdPlace(Copy(Text, First, Count), Caret - First + 1, 'x', At, Size, Made) then
+      Exit('no statement');
+    Result := Copy(Text, 1, First + At - 2) + Made + Copy(Text, First + At - 1 + Size, MaxInt);
+  end;
+
+  procedure Sql(const ASource, AExpected: string; APascal: Boolean = False);
+  begin
+    var Got := Put(ASource, APascal);
+    Check('sql-id: ' + ASource.Replace(#10, ' '), Got = AExpected, Got);
+  end;
+
+begin
+  Sql('SELECT 1 |FROM a', 'SELECT /* sql-id: x */ 1 FROM a');
+  Sql('|select'#10'  1', 'select /* sql-id: x */'#10'  1');
+  Sql('SELECT* FROM a|', 'SELECT /* sql-id: x */ * FROM a');
+  Sql('SELECT /*+ INDEX(a i) */ 1| FROM a', 'SELECT /*+ INDEX(a i) */ /* sql-id: x */ 1 FROM a');
+  Sql('SELECT /* sql-id: old */ 1| FROM a', 'SELECT /* sql-id: x */ 1 FROM a');
+  Sql('-- why; so'#10'/* goods */ UPDATE a SET b = '';''|', '-- why; so'#10'/* goods */ UPDATE /* sql-id: x */ a SET b = '';''');
+  Sql('SELECT 1; DELETE |FROM a; SELECT 2', 'SELECT 1; DELETE /* sql-id: x */ FROM a; SELECT 2');
+  Sql('SELECT 1; SELECT 2;|'#10, 'SELECT 1; SELECT /* sql-id: x */ 2;'#10);
+  Sql('SELECT 1; SELECT 2;'#10'|', 'SELECT 1; SELECT /* sql-id: x */ 2;'#10);
+  Sql('(|SELECT 1)', '(SELECT /* sql-id: x */ 1)');
+  Sql('-- only this|', 'no statement');
+
+  Sql('  Q.SQL.Text := ''''''|'#10'    SELECT 1'#10'    '''''';', '  Q.SQL.Text := '''''''#10'    SELECT /* sql-id: x */ 1'#10'    '''''';', True);
+  Sql('  Q := {sql} '''''''#10'    MERGE INTO a|'#10'    '''''';', '  Q := {sql} '''''''#10'    MERGE /* sql-id: x */ INTO a'#10'    '''''';', True);
+  Sql('  Q := '''''''#10'    SELECT 1'#10'    ''''''|;', '  Q := '''''''#10'    SELECT /* sql-id: x */ 1'#10'    '''''';', True);
+  Sql('  |Q.SQL.Text := ''SELECT a FROM b WHERE c = ''''d'''''';', '  Q.SQL.Text := ''SELECT /* sql-id: x */ a FROM b WHERE c = ''''d'''''';', True);
+  Sql('A(''SELECT 1'', ''SELECT |2'');', 'A(''SELECT 1'', ''SELECT /* sql-id: x */ 2'');', True);
+  Sql('  { it''s } Q := ''SELECT 1''|;', '  { it''s } Q := ''SELECT /* sql-id: x */ 1'';', True);
+  Sql('  IFoo = interface|', 'no SQL', True);
+  Sql('  Caption := ''Update the list|'';', 'no SQL', True);
+  Sql('  Caption := {text} ''SELECT a |color'';', 'no SQL', True);
+  Sql('  Q := ''SELECT 1'';'#10'  IFoo = interface|', 'no SQL', True);
+  Sql('  // Q := ''SELECT 1'';|', 'no SQL', True);
+
+  { Oracle's form: 13 digits, none twice }
+  var Seen := TStringList.Create;
+  try
+    Seen.Sorted := True;
+    Seen.CaseSensitive := True;
+    var Good := True;
+    for var I := 1 to 2000 do
+    begin
+      var Id := NewSqlId;
+      Good := Good and (Length(Id) = 13) and (Seen.IndexOf(Id) < 0);
+      for var Digit in Id do
+        Good := Good and CharInSet(Digit, ['0'..'9', 'a'..'d', 'f'..'h', 'j', 'k', 'm', 'n', 'p'..'z']);
+      Seen.Add(Id);
+    end;
+    Check('sql-id: the form', Good, Seen[0]);
+  finally
+    Seen.Free;
+  end;
+end;
+
 procedure CheckJsonTypes;
 const
   SampleJson =
@@ -511,5 +580,6 @@ begin
   end;
   CheckScopes;
   CheckJsonTypes;
+  CheckSqlId;
   ExitCode := Failures;
 end.

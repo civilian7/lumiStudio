@@ -2629,6 +2629,27 @@ procedure TIdeFormDesigner.SyncFormFields(ADesign: TDesign; AToDisk: Boolean);
         Exit(True);
   end;
 
+  { by its whole name: Vcl.GridPanel is not Vcl.Grid }
+  function HasUnit(const AText, AUnitName: string): Boolean;
+  begin
+    Result := SameText(AUnitName, ChangeFileExt(ExtractFileName(ADesign.FileName), ''));
+    var Code := TRegEx.Replace(AText, '\{[^}]*\}|\(\*.*?\*\)|//[^\r\n]*', ' ', [roSingleLine]);
+    for var Clause in TRegEx.Matches(Code, '\buses\b([^;]*);', [roIgnoreCase]) do
+      for var Used in Clause.Groups[1].Value.Split([',']) do
+      begin
+        var Name := Trim(Used);
+        { Name in 'file' }
+        for var I := 1 to Length(Name) do
+          if Name[I] <= ' ' then
+          begin
+            SetLength(Name, I - 1);
+            Break;
+          end;
+        if SameText(Name, AUnitName) then
+          Exit(True);
+      end;
+  end;
+
 begin
   var UnitFile := ChangeFileExt(ADesign.FileName, '.pas');
   if not FileExists(UnitFile) then
@@ -2754,7 +2775,7 @@ begin
           Inc(InsertAt);
           Changed := True;
         end;
-        if (UsesNeeded.IndexOf(Component.UnitName) < 0) and not LowerCase(Lines.Text).Contains(LowerCase(Component.UnitName)) then
+        if (UsesNeeded.IndexOf(Component.UnitName) < 0) and not HasUnit(Lines.Text, Component.UnitName) then
           UsesNeeded.Add(Component.UnitName);
       end;
       { the units of those classes: into the first uses clause }

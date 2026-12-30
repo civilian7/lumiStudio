@@ -23,7 +23,8 @@ uses
   System.NetworkMonitor,
   System.DeviceMonitor,
   System.ProcessMonitor,
-  System.PerfCounters;
+  System.PerfCounters,
+  System.EventLog;
 {$ENDREGION}
 
 resourcestring
@@ -34,9 +35,10 @@ resourcestring
   SDeviceMonitorDescription = 'USB 장치, 직렬 포트, 드라이브를 꽂고 뽑은 것을 알립니다.';
   SProcessMonitorDescription = '프로세스의 CPU, 메모리, 입출력을 재고 시작과 끝을 알립니다.';
   SPerfCountersDescription = 'Windows 의 성능 카운터를 영어 이름으로 되풀이해 잽니다.';
+  SEventLogMonitorDescription = 'Windows 이벤트 로그에 조건에 맞는 기록이 생기면 알립니다.';
 
 var
-  Descriptions: array[0..6] of TResStringItem;
+  Descriptions: array[0..7] of TResStringItem;
 
 {$embedstr FolderMonitorIcon 'icons\FolderMonitor.svg'}
 {$embedstr ServiceMonitorIcon 'icons\ServiceMonitor.svg'}
@@ -45,10 +47,11 @@ var
 {$embedstr DeviceMonitorIcon 'icons\DeviceMonitor.svg'}
 {$embedstr ProcessMonitorIcon 'icons\ProcessMonitor.svg'}
 {$embedstr PerfCountersIcon 'icons\PerfCounters.svg'}
+{$embedstr EventsIcon 'icons\Events.svg'}
 
 procedure Register;
 begin
-  RegisterComponents('System', [System.FolderMonitor.TFolderMonitor, System.Services.TServiceMonitor, System.Speech.TSpeech, System.NetworkMonitor.TNetworkMonitor, System.DeviceMonitor.TDeviceMonitor, System.ProcessMonitor.TProcessMonitor, System.PerfCounters.TPerfCounters]);
+  RegisterComponents('System', [System.FolderMonitor.TFolderMonitor, System.Services.TServiceMonitor, System.Speech.TSpeech, System.NetworkMonitor.TNetworkMonitor, System.DeviceMonitor.TDeviceMonitor, System.ProcessMonitor.TProcessMonitor, System.PerfCounters.TPerfCounters, System.EventLog.TEventLogMonitor]);
 
   RegisterFormClassIcon(System.FolderMonitor.TFolderMonitor, DecodeEmbedded(FolderMonitorIcon));
   RegisterFormClassIcon(System.Services.TServiceMonitor, DecodeEmbedded(ServiceMonitorIcon));
@@ -57,6 +60,7 @@ begin
   RegisterFormClassIcon(System.DeviceMonitor.TDeviceMonitor, DecodeEmbedded(DeviceMonitorIcon));
   RegisterFormClassIcon(System.ProcessMonitor.TProcessMonitor, DecodeEmbedded(ProcessMonitorIcon));
   RegisterFormClassIcon(System.PerfCounters.TPerfCounters, DecodeEmbedded(PerfCountersIcon));
+  RegisterFormClassIcon(System.EventLog.TEventLogMonitor, DecodeEmbedded(EventsIcon));
 
   RegisterComponentDescription(System.FolderMonitor.TFolderMonitor, @SFolderMonitorDescription);
   RegisterComponentDescription(System.Services.TServiceMonitor, @SServiceMonitorDescription);
@@ -65,6 +69,7 @@ begin
   RegisterComponentDescription(System.DeviceMonitor.TDeviceMonitor, @SDeviceMonitorDescription);
   RegisterComponentDescription(System.ProcessMonitor.TProcessMonitor, @SProcessMonitorDescription);
   RegisterComponentDescription(System.PerfCounters.TPerfCounters, @SPerfCountersDescription);
+  RegisterComponentDescription(System.EventLog.TEventLogMonitor, @SEventLogMonitorDescription);
 end;
 
 initialization
@@ -75,6 +80,7 @@ initialization
   Descriptions[4].Res := @SDeviceMonitorDescription; Descriptions[4].Name := 'SDeviceMonitorDescription';
   Descriptions[5].Res := @SProcessMonitorDescription; Descriptions[5].Name := 'SProcessMonitorDescription';
   Descriptions[6].Res := @SPerfCountersDescription; Descriptions[6].Name := 'SPerfCountersDescription';
+  Descriptions[7].Res := @SEventLogMonitorDescription; Descriptions[7].Name := 'SEventLogMonitorDescription';
   RegisterLangStrings('System.MonitorsReg', Descriptions);
 
 finalization
@@ -86,6 +92,7 @@ finalization
   UnregisterComponentDescription(System.DeviceMonitor.TDeviceMonitor);
   UnregisterComponentDescription(System.ProcessMonitor.TProcessMonitor);
   UnregisterComponentDescription(System.PerfCounters.TPerfCounters);
+  UnregisterComponentDescription(System.EventLog.TEventLogMonitor);
   UnregisterLangStrings(Descriptions);
 
 end.

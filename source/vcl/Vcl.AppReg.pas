@@ -23,6 +23,10 @@ uses
   Vcl.CommandList,
   Vcl.Ribbon,
   Vcl.Backstage,
+  Vcl.LogViewer,
+  Vcl.LogHighlighter,
+  Vcl.ThemeViewer,
+  Vcl.IdleLock,
   Vcl.AppActns,
   Vcl.Designer.Editors,
   Vcl.Ribbon.Design;
@@ -34,15 +38,22 @@ resourcestring
   SCommandListDescription = '메뉴, 툴바, 단축키가 함께 쓰는 명령 목록입니다. 누르면 할 일을 명령마다 한 번만 정합니다.';
   SRibbonDescription = '오피스식 리본입니다. 탭, 그룹, 아이템으로 명령을 늘어놓고, 폭이 줄면 그룹이 차례로 줄어듭니다.';
   SBackstageDescription = '리본의 파일 버튼이 여는, 창 전체를 덮는 화면입니다.';
+  SLogViewerDescription = '로그를 빠르게 보여 주고 찾고 거릅니다.';
+  SLogHighlighterDescription = '로그 뷰어의 글자를 규칙에 따라 색칠합니다.';
+  SThemeViewerDescription = '테마의 색을 보여 주고 고칩니다.';
+  SIdleLockDescription = '자리를 비우면 앱을 잠급니다. 비밀번호나 Windows Hello로 풉니다.';
 
 var
-  Descriptions: array[0..4] of TResStringItem;
+  Descriptions: array[0..8] of TResStringItem;
 
 {$embedstr TreeViewIcon 'icons\TreeView.svg'}
 {$embedstr PanelIcon 'icons\Panel.svg'}
 {$embedstr ActionListIcon 'icons\ActionList.svg'}
 {$embedstr RibbonIcon 'icons\Ribbon.svg'}
 {$embedstr BackstageIcon 'icons\Backstage.svg'}
+{$embedstr LogViewerIcon 'icons\LogViewer.svg'}
+{$embedstr PaletteIcon 'icons\Palette.svg'}
+{$embedstr LockIcon 'icons\Lock.svg'}
 
 procedure Register;
 begin
@@ -50,12 +61,18 @@ begin
   RegisterComponents('Docking', [Vcl.Workbench.TWorkbench]);
   RegisterComponents('Standard', [Vcl.CommandList.TCommandList]);
   RegisterComponents('Ribbon Controls', [Vcl.Ribbon.TRibbon, Vcl.Backstage.TBackstage]);
+  RegisterComponents('Viewers', [Vcl.LogViewer.TLogViewer, Vcl.LogHighlighter.TLogHighlighter, Vcl.ThemeViewer.TThemeViewer]);
+  RegisterComponents('System', [Vcl.IdleLock.TIdleLock]);
 
   RegisterFormClassIcon(Vcl.NavView.TNavView, DecodeEmbedded(TreeViewIcon));
   RegisterFormClassIcon(Vcl.Workbench.TWorkbench, DecodeEmbedded(PanelIcon));
   RegisterFormClassIcon(Vcl.CommandList.TCommandList, DecodeEmbedded(ActionListIcon));
   RegisterFormClassIcon(Vcl.Ribbon.TRibbon, DecodeEmbedded(RibbonIcon));
   RegisterFormClassIcon(Vcl.Backstage.TBackstage, DecodeEmbedded(BackstageIcon));
+  RegisterFormClassIcon(Vcl.LogViewer.TLogViewer, DecodeEmbedded(LogViewerIcon));
+  RegisterFormClassIcon(Vcl.LogHighlighter.TLogHighlighter, DecodeEmbedded(LogViewerIcon));
+  RegisterFormClassIcon(Vcl.ThemeViewer.TThemeViewer, DecodeEmbedded(PaletteIcon));
+  RegisterFormClassIcon(Vcl.IdleLock.TIdleLock, DecodeEmbedded(LockIcon));
 
   RegisterClasses([Vcl.Workbench.TWorkbenchPanel,
     Vcl.AppActns.THelpAction,
@@ -70,6 +87,10 @@ begin
   RegisterComponentDescription(Vcl.CommandList.TCommandList, @SCommandListDescription);
   RegisterComponentDescription(Vcl.Ribbon.TRibbon, @SRibbonDescription);
   RegisterComponentDescription(Vcl.Backstage.TBackstage, @SBackstageDescription);
+  RegisterComponentDescription(Vcl.LogViewer.TLogViewer, @SLogViewerDescription);
+  RegisterComponentDescription(Vcl.LogHighlighter.TLogHighlighter, @SLogHighlighterDescription);
+  RegisterComponentDescription(Vcl.ThemeViewer.TThemeViewer, @SThemeViewerDescription);
+  RegisterComponentDescription(Vcl.IdleLock.TIdleLock, @SIdleLockDescription);
 end;
 
 initialization
@@ -78,6 +99,10 @@ initialization
   Descriptions[2].Res := @SCommandListDescription; Descriptions[2].Name := 'SCommandListDescription';
   Descriptions[3].Res := @SRibbonDescription; Descriptions[3].Name := 'SRibbonDescription';
   Descriptions[4].Res := @SBackstageDescription; Descriptions[4].Name := 'SBackstageDescription';
+  Descriptions[5].Res := @SLogViewerDescription; Descriptions[5].Name := 'SLogViewerDescription';
+  Descriptions[6].Res := @SLogHighlighterDescription; Descriptions[6].Name := 'SLogHighlighterDescription';
+  Descriptions[7].Res := @SThemeViewerDescription; Descriptions[7].Name := 'SThemeViewerDescription';
+  Descriptions[8].Res := @SIdleLockDescription; Descriptions[8].Name := 'SIdleLockDescription';
   RegisterLangStrings('Vcl.AppReg', Descriptions);
 
 finalization
@@ -87,6 +112,10 @@ finalization
   UnregisterComponentDescription(Vcl.CommandList.TCommandList);
   UnregisterComponentDescription(Vcl.Ribbon.TRibbon);
   UnregisterComponentDescription(Vcl.Backstage.TBackstage);
+  UnregisterComponentDescription(Vcl.LogViewer.TLogViewer);
+  UnregisterComponentDescription(Vcl.LogHighlighter.TLogHighlighter);
+  UnregisterComponentDescription(Vcl.ThemeViewer.TThemeViewer);
+  UnregisterComponentDescription(Vcl.IdleLock.TIdleLock);
   UnregisterLangStrings(Descriptions);
 
 end.

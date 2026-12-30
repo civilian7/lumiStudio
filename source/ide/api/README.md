@@ -238,7 +238,8 @@ Arguments: `name: type`, `?` when optional.
 | `editor.goToUses` | The caret to the end of the uses clause (before its ';') of the caret's section; Alt+Left comes back | path: string?, line: integer?, column: integer?, section: string? | path: string?, line: integer?, column: integer?, found: boolean? |
 | `editor.goToVar` | The caret to the end of the var section of the routine the caret is in (its last declaration's line); Alt+Left comes back | path: string?, line: integer?, column: integer? | path: string?, line: integer?, column: integer?, found: boolean? |
 | `editor.indent` | Block Indent | path: string?, line: integer?, column: integer?, startLine: integer?, startColumn: integer?, endLine: integer?, endColumn: integer? | path: string?, line: integer?, column: integer? |
-| `editor.insertGuid` | Delphi's Ctrl+Shift+G: a new GUID in place of the selection or at the caret, as ['{...}'] | path: string?, line: integer?, column: integer?, form: string? | guid: string?, text: string? |
+| `editor.insertGuid` | Delphi's Ctrl+Shift+G: a new GUID in place of the selection or at the caret, as ['{...}']; in SQL without a selection and form, editor.insertSqlId | path: string?, line: integer?, column: integer?, form: string? | guid: string?, text: string? |
+| `editor.insertSqlId` | A new id for the SQL statement at the caret, in a .sql file or a Pascal string: /* sql-id: 7w6yg2hj3s8bq */ after its first word (and its hint); a statement with an id gets a new one. editor.insertGuid (Ctrl+Shift+G) does the same in SQL when form is not given | path: string?, line: integer?, column: integer? | sqlId: string?, text: string?, line: integer? |
 | `editor.insertText` | Insert text (one undo step) | path: string?, line: integer?, column: integer?, text: string | path: string?, line: integer?, column: integer? |
 | `editor.joinLines` | Join Lines |  |  |
 | `editor.lineEnding.crlf` | CRLF |  |  |

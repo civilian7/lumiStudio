@@ -31,24 +31,28 @@ resourcestring
   SActionListDescription = '메뉴와 버튼이 함께 쓰는 액션을 모아 둡니다.';
   SImageDescription = '그림을 보여 줍니다.';
   SLinkLabelDescription = '누를 수 있는 링크가 든 글자입니다.';
+  SApplicationEventsDescription = '앱 전체의 이벤트(OnIdle, OnException, OnMessage 등)를 폼에서 받습니다.';
+  SHelpLabelDescription = '누르면 도움말 문서나 주제를 여는 라벨입니다.';
   STitleBarDescription = '폼이 직접 그리는 제목 표시줄입니다. 그 안에 컨트롤을 놓을 수 있습니다.';
   STimerDescription = '정해진 간격마다 OnTimer 를 실행합니다.';
 
 var
-  Descriptions: array[0..6] of TResStringItem;
+  Descriptions: array[0..8] of TResStringItem;
 
 {$embedstr LabelIcon 'icons\Label.svg'}
 {$embedstr PanelIcon 'icons\Panel.svg'}
 {$embedstr ActionListIcon 'icons\ActionList.svg'}
 {$embedstr ImageIcon 'icons\Image.svg'}
 {$embedstr LinkLabelIcon 'icons\LinkLabel.svg'}
+{$embedstr EventsIcon 'icons\Events.svg'}
+{$embedstr HelpIcon 'icons\Help.svg'}
 {$embedstr TitleBarIcon 'icons\TitleBar.svg'}
 {$embedstr TimerIcon 'icons\Timer.svg'}
 
 procedure Register;
 begin
   RegisterComponents('Standard', [Vcl.Labels.TLabel, Vcl.Panel.TPanel, Vcl.ActionList.TActionList]);
-  RegisterComponents('Additional', [Vcl.Base.StdCtrls.TImage, Vcl.Labels.TLinkLabel]);
+  RegisterComponents('Additional', [Vcl.Base.StdCtrls.TImage, Vcl.Labels.TLinkLabel, Vcl.Base.Forms.TApplicationEvents, Vcl.Labels.THelpLabel]);
   RegisterComponents('Win32', [Vcl.Base.Forms.TTitleBar]);
   RegisterComponents('System', [Vcl.Timers.TTimer]);
 
@@ -57,6 +61,8 @@ begin
   RegisterFormClassIcon(Vcl.ActionList.TActionList, DecodeEmbedded(ActionListIcon));
   RegisterFormClassIcon(Vcl.Base.StdCtrls.TImage, DecodeEmbedded(ImageIcon));
   RegisterFormClassIcon(Vcl.Labels.TLinkLabel, DecodeEmbedded(LinkLabelIcon));
+  RegisterFormClassIcon(Vcl.Base.Forms.TApplicationEvents, DecodeEmbedded(EventsIcon));
+  RegisterFormClassIcon(Vcl.Labels.THelpLabel, DecodeEmbedded(HelpIcon));
   RegisterFormClassIcon(Vcl.Base.Forms.TTitleBar, DecodeEmbedded(TitleBarIcon));
   RegisterFormClassIcon(Vcl.Timers.TTimer, DecodeEmbedded(TimerIcon));
 
@@ -65,6 +71,8 @@ begin
   RegisterComponentDescription(Vcl.ActionList.TActionList, @SActionListDescription);
   RegisterComponentDescription(Vcl.Base.StdCtrls.TImage, @SImageDescription);
   RegisterComponentDescription(Vcl.Labels.TLinkLabel, @SLinkLabelDescription);
+  RegisterComponentDescription(Vcl.Base.Forms.TApplicationEvents, @SApplicationEventsDescription);
+  RegisterComponentDescription(Vcl.Labels.THelpLabel, @SHelpLabelDescription);
   RegisterComponentDescription(Vcl.Base.Forms.TTitleBar, @STitleBarDescription);
   RegisterComponentDescription(Vcl.Timers.TTimer, @STimerDescription);
 end;
@@ -75,8 +83,10 @@ initialization
   Descriptions[2].Res := @SActionListDescription; Descriptions[2].Name := 'SActionListDescription';
   Descriptions[3].Res := @SImageDescription; Descriptions[3].Name := 'SImageDescription';
   Descriptions[4].Res := @SLinkLabelDescription; Descriptions[4].Name := 'SLinkLabelDescription';
-  Descriptions[5].Res := @STitleBarDescription; Descriptions[5].Name := 'STitleBarDescription';
-  Descriptions[6].Res := @STimerDescription; Descriptions[6].Name := 'STimerDescription';
+  Descriptions[5].Res := @SApplicationEventsDescription; Descriptions[5].Name := 'SApplicationEventsDescription';
+  Descriptions[6].Res := @SHelpLabelDescription; Descriptions[6].Name := 'SHelpLabelDescription';
+  Descriptions[7].Res := @STitleBarDescription; Descriptions[7].Name := 'STitleBarDescription';
+  Descriptions[8].Res := @STimerDescription; Descriptions[8].Name := 'STimerDescription';
   RegisterLangStrings('Vcl.Reg', Descriptions);
 
 finalization
@@ -86,6 +96,8 @@ finalization
   UnregisterComponentDescription(Vcl.ActionList.TActionList);
   UnregisterComponentDescription(Vcl.Base.StdCtrls.TImage);
   UnregisterComponentDescription(Vcl.Labels.TLinkLabel);
+  UnregisterComponentDescription(Vcl.Base.Forms.TApplicationEvents);
+  UnregisterComponentDescription(Vcl.Labels.THelpLabel);
   UnregisterComponentDescription(Vcl.Base.Forms.TTitleBar);
   UnregisterComponentDescription(Vcl.Timers.TTimer);
   UnregisterLangStrings(Descriptions);

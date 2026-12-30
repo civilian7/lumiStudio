@@ -19,6 +19,12 @@ uses
   Vcl.FormFile.Design,
   Vcl.Designer,
   Vcl.Grid,
+  Vcl.BandGrid,
+  Vcl.TreeList,
+  Vcl.VerticalGrid,
+  Vcl.FilterEditor,
+  Vcl.GridToolBar,
+  Vcl.GridBox,
   Vcl.GridActions,
   Vcl.TreeListActions,
   Vcl.BandGridActions,
@@ -28,17 +34,34 @@ uses
 
 resourcestring
   SGridDescription = '행과 열의 표입니다. 편집, 정렬, 필터를 지원합니다.';
+  SBandGridDescription = '열을 밴드로 묶는 그리드입니다.';
+  STreeListDescription = '첫 열이 트리인 그리드입니다.';
+  SVerticalGridDescription = '필드를 행으로, 레코드를 열로 보여 주는 그리드입니다.';
+  SFilterEditorDescription = '그리드의 필터 조건을 폼에서 만듭니다.';
+  SGridToolBarDescription = '그리드를 다루는 버튼이 있는 툴바입니다.';
+  SGridBoxDescription = '제목 줄과 푸터가 있는 그리드 상자입니다.';
 
 var
-  Descriptions: array[0..0] of TResStringItem;
+  Descriptions: array[0..6] of TResStringItem;
 
 {$embedstr GridIcon 'icons\Grid.svg'}
+{$embedstr TreeViewIcon 'icons\TreeView.svg'}
+{$embedstr FilterIcon 'icons\Filter.svg'}
+{$embedstr ToolBarIcon 'icons\ToolBar.svg'}
+{$embedstr ContentPanelIcon 'icons\ContentPanel.svg'}
 
 procedure Register;
 begin
-  RegisterComponents('Additional', [Vcl.Grid.TGrid]);
+  RegisterComponents('Additional', [Vcl.Grid.TGrid, Vcl.BandGrid.TBandGrid, Vcl.TreeList.TTreeList, Vcl.VerticalGrid.TVerticalGrid, Vcl.FilterEditor.TFilterEditor, Vcl.GridToolBar.TGridToolBar]);
+  RegisterComponents('Layout', [Vcl.GridBox.TGridBox]);
 
   RegisterFormClassIcon(Vcl.Grid.TGrid, DecodeEmbedded(GridIcon));
+  RegisterFormClassIcon(Vcl.BandGrid.TBandGrid, DecodeEmbedded(GridIcon));
+  RegisterFormClassIcon(Vcl.TreeList.TTreeList, DecodeEmbedded(TreeViewIcon));
+  RegisterFormClassIcon(Vcl.VerticalGrid.TVerticalGrid, DecodeEmbedded(GridIcon));
+  RegisterFormClassIcon(Vcl.FilterEditor.TFilterEditor, DecodeEmbedded(FilterIcon));
+  RegisterFormClassIcon(Vcl.GridToolBar.TGridToolBar, DecodeEmbedded(ToolBarIcon));
+  RegisterFormClassIcon(Vcl.GridBox.TGridBox, DecodeEmbedded(ContentPanelIcon));
 
   RegisterClasses([Vcl.GridActions.TGridSelectAllAction,
     Vcl.GridActions.TGridClearFiltersAction,
@@ -51,15 +74,33 @@ begin
   RegisterComponentEditor(Vcl.Grid.TGrid, Vcl.Grid.Design.TGridEditor);
 
   RegisterComponentDescription(Vcl.Grid.TGrid, @SGridDescription);
+  RegisterComponentDescription(Vcl.BandGrid.TBandGrid, @SBandGridDescription);
+  RegisterComponentDescription(Vcl.TreeList.TTreeList, @STreeListDescription);
+  RegisterComponentDescription(Vcl.VerticalGrid.TVerticalGrid, @SVerticalGridDescription);
+  RegisterComponentDescription(Vcl.FilterEditor.TFilterEditor, @SFilterEditorDescription);
+  RegisterComponentDescription(Vcl.GridToolBar.TGridToolBar, @SGridToolBarDescription);
+  RegisterComponentDescription(Vcl.GridBox.TGridBox, @SGridBoxDescription);
 end;
 
 initialization
   Descriptions[0].Res := @SGridDescription; Descriptions[0].Name := 'SGridDescription';
+  Descriptions[1].Res := @SBandGridDescription; Descriptions[1].Name := 'SBandGridDescription';
+  Descriptions[2].Res := @STreeListDescription; Descriptions[2].Name := 'STreeListDescription';
+  Descriptions[3].Res := @SVerticalGridDescription; Descriptions[3].Name := 'SVerticalGridDescription';
+  Descriptions[4].Res := @SFilterEditorDescription; Descriptions[4].Name := 'SFilterEditorDescription';
+  Descriptions[5].Res := @SGridToolBarDescription; Descriptions[5].Name := 'SGridToolBarDescription';
+  Descriptions[6].Res := @SGridBoxDescription; Descriptions[6].Name := 'SGridBoxDescription';
   RegisterLangStrings('Vcl.GridReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Grid.TGrid);
+  UnregisterComponentDescription(Vcl.BandGrid.TBandGrid);
+  UnregisterComponentDescription(Vcl.TreeList.TTreeList);
+  UnregisterComponentDescription(Vcl.VerticalGrid.TVerticalGrid);
+  UnregisterComponentDescription(Vcl.FilterEditor.TFilterEditor);
+  UnregisterComponentDescription(Vcl.GridToolBar.TGridToolBar);
+  UnregisterComponentDescription(Vcl.GridBox.TGridBox);
   UnregisterLangStrings(Descriptions);
 
 end.

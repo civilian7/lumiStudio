@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..706] of TApiMethod = (
+  Methods: array[0..707] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -308,6 +308,9 @@ const
       'in front; one not open is opened)"},"line":{"type":"integer","description":"1-based; the caret put h' +
       'ere first (none: where it is)"},"column":{"type":"integer","description":"1-based"},"form":{"type":"' +
       'string","enum":["interface","plain"],"description":"interface (default): [''{...}'']; plain: {...}"}}}'),
+    (Id: 'editor.insertSqlId'; Schema: '{"type":"object","properties":{"path":{"type":"string","description":"the file ('''' or none: the one ' +
+      'in front; one not open is opened)"},"line":{"type":"integer","description":"1-based; the caret put h' +
+      'ere first (none: where it is)"},"column":{"type":"integer","description":"1-based"}}}'),
     (Id: 'editor.insertText'; Schema: '{"type":"object","properties":{"path":{"type":"string","description":"the file ('''' or none: the one ' +
       'in front; one not open is opened)"},"line":{"type":"integer","description":"1-based; none: at the ca' +
       'ret"},"column":{"type":"integer","description":"1-based"},"text":{"type":"string"}},"required":["tex' +

@@ -24,7 +24,21 @@ uses
   Vcl.SlideShow,
   Vcl.Touch.Keyboard,
   Vcl.OleControl,
+  Vcl.ColorPicker,
+  Vcl.Chip,
+  Vcl.InfoBar,
+  Vcl.Divider,
+  Vcl.Line,
+  Vcl.Ruler,
+  Vcl.DocumentRuler,
+  Vcl.Accordion,
+  Vcl.SplitPanel,
+  Vcl.LayoutPanel,
+  Vcl.TreePanel,
+  Vcl.InlineDialog,
   Vcl.Breadcrumb,
+  Vcl.FileTreeView,
+  Vcl.SpellCheck,
   Vcl.DialogActns,
   Vcl.Wizard.Design,
   Vcl.Designer.Editors,
@@ -38,9 +52,27 @@ resourcestring
   SSlideShowDescription = '그림을 차례로 보여 줍니다. 그림이 바뀔 때 전환 효과를 씁니다.';
   SVirtualKeyboardDescription = '화면에 그려 누르는 키보드입니다. 한글은 두벌식으로 직접 조합하며, Execute 로 창을 띄워 글을 받을 수도 있습니다.';
   SOleControlDescription = 'ActiveX 컨트롤(.ocx)을 폼에 올립니다. ClassId 에 클래스 ID 나 ProgID 를 적습니다.';
+  SHueSatFieldDescription = '색상과 채도를 평면에서 고릅니다.';
+  SLuminanceBarDescription = '명도를 막대에서 고릅니다.';
+  SSwatchGridDescription = '기본 색이나 사용자 지정 색을 격자에서 고릅니다.';
+  SChipDescription = '닫기 버튼을 둘 수 있는 칩입니다.';
+  SInfoBarDescription = '폼 안에 안내나 경고를 보여 주는 띠입니다.';
+  SDividerDescription = '캡션을 넣을 수 있는 구분선입니다.';
+  SLineDescription = '선 하나를 긋습니다.';
+  SRulerDescription = '눈금과 현재 위치를 보여 주는 눈금자입니다.';
+  SRulerCornerDescription = '가로와 세로 눈금자가 만나는 모서리입니다.';
+  SDocumentRulerDescription = '용지 여백, 들여쓰기, 탭을 끌어서 정하는 눈금자입니다.';
+  SAccordionDescription = '패널을 세로로 쌓아 접고 펼칩니다.';
+  SSplitPanelDescription = '끌어서 나눌 수 있는 두 칸짜리 패널입니다.';
+  SLayoutPanelDescription = '실행 중에 배치를 바꿀 수 있는 격자 패널입니다.';
+  STreePanelDescription = '툴바와 트리를 한데 묶은 패널입니다.';
+  SInlineDialogDescription = '폼 안에 띄우는 대화상자입니다. ShowModal이나 Open으로 엽니다.';
+  SBreadcrumbDescription = '지금 위치의 경로를 보여 주고, 눌러서 옮겨 갑니다.';
+  SFileTreeViewDescription = '폴더와 파일을 트리로 보여 줍니다.';
+  SSpellCheckerDescription = '맞춤법을 검사합니다.';
 
 var
-  Descriptions: array[0..5] of TResStringItem;
+  Descriptions: array[0..23] of TResStringItem;
 
 {$embedstr TabControlIcon 'icons\TabControl.svg'}
 {$embedstr GridIcon 'icons\Grid.svg'}
@@ -48,11 +80,28 @@ var
 {$embedstr SlideShowIcon 'icons\SlideShow.svg'}
 {$embedstr KeyboardIcon 'icons\Keyboard.svg'}
 {$embedstr PanelIcon 'icons\Panel.svg'}
+{$embedstr PaletteIcon 'icons\Palette.svg'}
+{$embedstr TagIcon 'icons\Tag.svg'}
+{$embedstr InfoBarIcon 'icons\InfoBar.svg'}
+{$embedstr DividerIcon 'icons\Divider.svg'}
+{$embedstr RulerIcon 'icons\Ruler.svg'}
+{$embedstr AccordionIcon 'icons\Accordion.svg'}
+{$embedstr SplitPanelIcon 'icons\SplitPanel.svg'}
+{$embedstr GridPanelIcon 'icons\GridPanel.svg'}
+{$embedstr TreeViewIcon 'icons\TreeView.svg'}
+{$embedstr TaskDialogIcon 'icons\TaskDialog.svg'}
+{$embedstr BreadcrumbIcon 'icons\Breadcrumb.svg'}
+{$embedstr SpellCheckIcon 'icons\SpellCheck.svg'}
 
 procedure Register;
 begin
   RegisterComponents('Additional', [Vcl.Tabs.TTabSet, Vcl.TableSizePicker.TTableSizePicker, Vcl.Wizard.TWizard, Vcl.SlideShow.TSlideShow, Vcl.Touch.Keyboard.TVirtualKeyboard]);
   RegisterComponents('ActiveX', [Vcl.OleControl.TOleControl]);
+  RegisterComponents('Inputs', [Vcl.ColorPicker.THueSatField, Vcl.ColorPicker.TLuminanceBar, Vcl.ColorPicker.TSwatchGrid]);
+  RegisterComponents('Display', [Vcl.Chip.TChip, Vcl.InfoBar.TInfoBar, Vcl.Divider.TDivider, Vcl.Line.TLine, Vcl.Ruler.TRuler, Vcl.Ruler.TRulerCorner, Vcl.DocumentRuler.TDocumentRuler]);
+  RegisterComponents('Layout', [Vcl.Accordion.TAccordion, Vcl.SplitPanel.TSplitPanel, Vcl.LayoutPanel.TLayoutPanel, Vcl.TreePanel.TTreePanel, Vcl.InlineDialog.TInlineDialog, Vcl.Breadcrumb.TBreadcrumb]);
+  RegisterComponents('Viewers', [Vcl.FileTreeView.TFileTreeView]);
+  RegisterComponents('System', [Vcl.SpellCheck.TSpellChecker]);
 
   RegisterFormClassIcon(Vcl.Tabs.TTabSet, DecodeEmbedded(TabControlIcon));
   RegisterFormClassIcon(Vcl.TableSizePicker.TTableSizePicker, DecodeEmbedded(GridIcon));
@@ -60,9 +109,26 @@ begin
   RegisterFormClassIcon(Vcl.SlideShow.TSlideShow, DecodeEmbedded(SlideShowIcon));
   RegisterFormClassIcon(Vcl.Touch.Keyboard.TVirtualKeyboard, DecodeEmbedded(KeyboardIcon));
   RegisterFormClassIcon(Vcl.OleControl.TOleControl, DecodeEmbedded(PanelIcon));
+  RegisterFormClassIcon(Vcl.ColorPicker.THueSatField, DecodeEmbedded(PaletteIcon));
+  RegisterFormClassIcon(Vcl.ColorPicker.TLuminanceBar, DecodeEmbedded(PaletteIcon));
+  RegisterFormClassIcon(Vcl.ColorPicker.TSwatchGrid, DecodeEmbedded(PaletteIcon));
+  RegisterFormClassIcon(Vcl.Chip.TChip, DecodeEmbedded(TagIcon));
+  RegisterFormClassIcon(Vcl.InfoBar.TInfoBar, DecodeEmbedded(InfoBarIcon));
+  RegisterFormClassIcon(Vcl.Divider.TDivider, DecodeEmbedded(DividerIcon));
+  RegisterFormClassIcon(Vcl.Line.TLine, DecodeEmbedded(DividerIcon));
+  RegisterFormClassIcon(Vcl.Ruler.TRuler, DecodeEmbedded(RulerIcon));
+  RegisterFormClassIcon(Vcl.Ruler.TRulerCorner, DecodeEmbedded(RulerIcon));
+  RegisterFormClassIcon(Vcl.DocumentRuler.TDocumentRuler, DecodeEmbedded(RulerIcon));
+  RegisterFormClassIcon(Vcl.Accordion.TAccordion, DecodeEmbedded(AccordionIcon));
+  RegisterFormClassIcon(Vcl.SplitPanel.TSplitPanel, DecodeEmbedded(SplitPanelIcon));
+  RegisterFormClassIcon(Vcl.LayoutPanel.TLayoutPanel, DecodeEmbedded(GridPanelIcon));
+  RegisterFormClassIcon(Vcl.TreePanel.TTreePanel, DecodeEmbedded(TreeViewIcon));
+  RegisterFormClassIcon(Vcl.InlineDialog.TInlineDialog, DecodeEmbedded(TaskDialogIcon));
+  RegisterFormClassIcon(Vcl.Breadcrumb.TBreadcrumb, DecodeEmbedded(BreadcrumbIcon));
+  RegisterFormClassIcon(Vcl.FileTreeView.TFileTreeView, DecodeEmbedded(TreeViewIcon));
+  RegisterFormClassIcon(Vcl.SpellCheck.TSpellChecker, DecodeEmbedded(SpellCheckIcon));
 
   RegisterClasses([Vcl.Wizard.TWizardPage,
-    Vcl.Breadcrumb.TBreadcrumb,
     Vcl.DialogActns.TDialogAction]);
 
   RegisterComponentEditor(Vcl.Wizard.TWizard, Vcl.Wizard.Design.TWizardEditor);
@@ -76,6 +142,24 @@ begin
   RegisterComponentDescription(Vcl.SlideShow.TSlideShow, @SSlideShowDescription);
   RegisterComponentDescription(Vcl.Touch.Keyboard.TVirtualKeyboard, @SVirtualKeyboardDescription);
   RegisterComponentDescription(Vcl.OleControl.TOleControl, @SOleControlDescription);
+  RegisterComponentDescription(Vcl.ColorPicker.THueSatField, @SHueSatFieldDescription);
+  RegisterComponentDescription(Vcl.ColorPicker.TLuminanceBar, @SLuminanceBarDescription);
+  RegisterComponentDescription(Vcl.ColorPicker.TSwatchGrid, @SSwatchGridDescription);
+  RegisterComponentDescription(Vcl.Chip.TChip, @SChipDescription);
+  RegisterComponentDescription(Vcl.InfoBar.TInfoBar, @SInfoBarDescription);
+  RegisterComponentDescription(Vcl.Divider.TDivider, @SDividerDescription);
+  RegisterComponentDescription(Vcl.Line.TLine, @SLineDescription);
+  RegisterComponentDescription(Vcl.Ruler.TRuler, @SRulerDescription);
+  RegisterComponentDescription(Vcl.Ruler.TRulerCorner, @SRulerCornerDescription);
+  RegisterComponentDescription(Vcl.DocumentRuler.TDocumentRuler, @SDocumentRulerDescription);
+  RegisterComponentDescription(Vcl.Accordion.TAccordion, @SAccordionDescription);
+  RegisterComponentDescription(Vcl.SplitPanel.TSplitPanel, @SSplitPanelDescription);
+  RegisterComponentDescription(Vcl.LayoutPanel.TLayoutPanel, @SLayoutPanelDescription);
+  RegisterComponentDescription(Vcl.TreePanel.TTreePanel, @STreePanelDescription);
+  RegisterComponentDescription(Vcl.InlineDialog.TInlineDialog, @SInlineDialogDescription);
+  RegisterComponentDescription(Vcl.Breadcrumb.TBreadcrumb, @SBreadcrumbDescription);
+  RegisterComponentDescription(Vcl.FileTreeView.TFileTreeView, @SFileTreeViewDescription);
+  RegisterComponentDescription(Vcl.SpellCheck.TSpellChecker, @SSpellCheckerDescription);
 end;
 
 initialization
@@ -85,6 +169,24 @@ initialization
   Descriptions[3].Res := @SSlideShowDescription; Descriptions[3].Name := 'SSlideShowDescription';
   Descriptions[4].Res := @SVirtualKeyboardDescription; Descriptions[4].Name := 'SVirtualKeyboardDescription';
   Descriptions[5].Res := @SOleControlDescription; Descriptions[5].Name := 'SOleControlDescription';
+  Descriptions[6].Res := @SHueSatFieldDescription; Descriptions[6].Name := 'SHueSatFieldDescription';
+  Descriptions[7].Res := @SLuminanceBarDescription; Descriptions[7].Name := 'SLuminanceBarDescription';
+  Descriptions[8].Res := @SSwatchGridDescription; Descriptions[8].Name := 'SSwatchGridDescription';
+  Descriptions[9].Res := @SChipDescription; Descriptions[9].Name := 'SChipDescription';
+  Descriptions[10].Res := @SInfoBarDescription; Descriptions[10].Name := 'SInfoBarDescription';
+  Descriptions[11].Res := @SDividerDescription; Descriptions[11].Name := 'SDividerDescription';
+  Descriptions[12].Res := @SLineDescription; Descriptions[12].Name := 'SLineDescription';
+  Descriptions[13].Res := @SRulerDescription; Descriptions[13].Name := 'SRulerDescription';
+  Descriptions[14].Res := @SRulerCornerDescription; Descriptions[14].Name := 'SRulerCornerDescription';
+  Descriptions[15].Res := @SDocumentRulerDescription; Descriptions[15].Name := 'SDocumentRulerDescription';
+  Descriptions[16].Res := @SAccordionDescription; Descriptions[16].Name := 'SAccordionDescription';
+  Descriptions[17].Res := @SSplitPanelDescription; Descriptions[17].Name := 'SSplitPanelDescription';
+  Descriptions[18].Res := @SLayoutPanelDescription; Descriptions[18].Name := 'SLayoutPanelDescription';
+  Descriptions[19].Res := @STreePanelDescription; Descriptions[19].Name := 'STreePanelDescription';
+  Descriptions[20].Res := @SInlineDialogDescription; Descriptions[20].Name := 'SInlineDialogDescription';
+  Descriptions[21].Res := @SBreadcrumbDescription; Descriptions[21].Name := 'SBreadcrumbDescription';
+  Descriptions[22].Res := @SFileTreeViewDescription; Descriptions[22].Name := 'SFileTreeViewDescription';
+  Descriptions[23].Res := @SSpellCheckerDescription; Descriptions[23].Name := 'SSpellCheckerDescription';
   RegisterLangStrings('Vcl.ExtraReg', Descriptions);
 
 finalization
@@ -95,6 +197,24 @@ finalization
   UnregisterComponentDescription(Vcl.SlideShow.TSlideShow);
   UnregisterComponentDescription(Vcl.Touch.Keyboard.TVirtualKeyboard);
   UnregisterComponentDescription(Vcl.OleControl.TOleControl);
+  UnregisterComponentDescription(Vcl.ColorPicker.THueSatField);
+  UnregisterComponentDescription(Vcl.ColorPicker.TLuminanceBar);
+  UnregisterComponentDescription(Vcl.ColorPicker.TSwatchGrid);
+  UnregisterComponentDescription(Vcl.Chip.TChip);
+  UnregisterComponentDescription(Vcl.InfoBar.TInfoBar);
+  UnregisterComponentDescription(Vcl.Divider.TDivider);
+  UnregisterComponentDescription(Vcl.Line.TLine);
+  UnregisterComponentDescription(Vcl.Ruler.TRuler);
+  UnregisterComponentDescription(Vcl.Ruler.TRulerCorner);
+  UnregisterComponentDescription(Vcl.DocumentRuler.TDocumentRuler);
+  UnregisterComponentDescription(Vcl.Accordion.TAccordion);
+  UnregisterComponentDescription(Vcl.SplitPanel.TSplitPanel);
+  UnregisterComponentDescription(Vcl.LayoutPanel.TLayoutPanel);
+  UnregisterComponentDescription(Vcl.TreePanel.TTreePanel);
+  UnregisterComponentDescription(Vcl.InlineDialog.TInlineDialog);
+  UnregisterComponentDescription(Vcl.Breadcrumb.TBreadcrumb);
+  UnregisterComponentDescription(Vcl.FileTreeView.TFileTreeView);
+  UnregisterComponentDescription(Vcl.SpellCheck.TSpellChecker);
   UnregisterLangStrings(Descriptions);
 
 end.

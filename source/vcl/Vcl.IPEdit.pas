@@ -218,6 +218,7 @@ constructor TCustomIPEdit.Create(AOwner: TComponent);
 begin
   inherited;
 
+  ControlStyle := ControlStyle - [csSetCaption];
   { 한글 상태에서도 숫자와 점이 그대로 들어온다 }
   ImeMode := imDisable;
   FFilledCaret := -1;

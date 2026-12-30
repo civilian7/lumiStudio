@@ -3149,6 +3149,19 @@ const
     var Message: array[0..511] of Char;
     var Code := LumiSqlite_Recover(PChar(TPath.Combine(AFolder, 'dbsqlcopy-broken.db')), PChar(Kept), 'wrong', Message, Length(Message));
     Check((Code <> LumiSqlite_OK) and SameBytes(Before, BytesNow(Kept)), 'recovered with a wrong password: an error, and the file there stays');
+
+    { the noise a wrong password makes of a page looks like a table's page once in some hundreds: a file of thousands }
+    var Large := Fresh('large');
+    AnswerOnce(Large, Password, 'CREATE TABLE noise (id INTEGER PRIMARY KEY, body BLOB)');
+    AnswerOnce(Large, Password, 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 20000) ' +
+      'INSERT INTO noise SELECT x, randomblob(3000) FROM c');
+    Check(TFile.GetSize(Large) > 60000000, 'a large encrypted file');
+    for var I := 1 to 3 do
+    begin
+      Code := LumiSqlite_Recover(PChar(Large), PChar(Kept), PChar('wrong' + IntToStr(I)), Message, Length(Message));
+      Check((Code <> LumiSqlite_OK) and SameBytes(Before, BytesNow(Kept)),
+        Format('a large file recovered with a wrong password: %d %s', [Code, string(Message)]));
+    end;
   end;
 
   procedure CheckBackup;

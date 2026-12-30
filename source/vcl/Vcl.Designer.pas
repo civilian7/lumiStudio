@@ -2513,6 +2513,10 @@ begin
   Result := AddControl(AClass, AParent, X, Y);
 end;
 
+type
+  { ControlStyle, protected }
+  TPlacedControl = class(TSurfaceControl);
+
 function TFormDesigner.AddControl(AClass: TControlClass; AParent: TControl; X, Y: Single): TControl;
 begin
   { Button1, Button2, ...: the first free number }
@@ -2522,9 +2526,12 @@ begin
   var NewName := NumberedName(Base);
   Result := AClass.Create(FForm);
   Result.Name := NewName;
-  { as Delphi: a new control's Caption (or Text) is its name - an empty label draws nothing }
+  { as Delphi: a new control's Caption (or Text) is its name - an empty label draws nothing. One whose text is a number
+    or an address has no csSetCaption: a name is not its text }
   for var TextProperty in ['Caption', 'Text'] do
   begin
+    if (TextProperty = 'Text') and (Result is TSurfaceControl) and not (csSetCaption in TPlacedControl(Result).ControlStyle) then
+      Break;
     var Info := GetPropInfo(Result, TextProperty);
     if Assigned(Info) and (Info^.PropType^.Kind in [tkUString, tkAString, tkLString, tkWString]) and
       (GetStrProp(Result, Info) = '') then

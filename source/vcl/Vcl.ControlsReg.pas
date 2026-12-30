@@ -56,18 +56,52 @@ uses
   Vcl.ToolButton,
   Vcl.ImgList,
   Vcl.GlobalHotKeys,
+  Vcl.TrayIcon,
   Vcl.WinXCtrls,
   Vcl.PrintDialog,
   Vcl.TaskDialog,
+  Vcl.Dialogs,
   Vcl.Shell.ShellCtrls,
+  Vcl.ButtonGroup,
+  Vcl.FontStyleGroup,
+  Vcl.DropDownButton,
+  Vcl.ColorButton,
+  Vcl.CaptionButton,
+  Vcl.ButtonEdit,
+  Vcl.Calculator,
+  Vcl.DateRangePicker,
+  Vcl.KeyCaptureEdit,
+  Vcl.TagEdit,
+  Vcl.Stepper,
+  Vcl.RangeSlider,
+  Vcl.Rating,
+  Vcl.Knob,
+  Vcl.VolumeControl,
+  Vcl.SignaturePad,
+  Vcl.DualListBox,
+  Vcl.FontComboBox,
+  Vcl.LineCombos,
+  Vcl.BrushComboBox,
+  Vcl.Gauge,
+  Vcl.MiniChart,
+  Vcl.FlapDisplay,
+  Vcl.ScrollText,
+  Vcl.WaveProgressBar,
+  Vcl.DialogFooter,
+  Vcl.CardView,
   Vcl.ThumbView,
+  Vcl.TimeLine,
+  Vcl.ImageBox,
+  Vcl.WicImageView,
+  Vcl.TextViewer,
+  Vcl.HtmlViewer,
+  Vcl.HexViewer,
   Vcl.StdActns,
   Vcl.ExtActns,
   Vcl.ListActns,
   Vcl.Std.Design,
   Vcl.Designer.Editors,
   Vcl.GridPanel.Design,
-  Vcl.DateRangePicker,
   Vcl.ItemGroup;
 {$ENDREGION}
 
@@ -118,16 +152,76 @@ resourcestring
   SToolButtonDescription = '툴바에 올리는 버튼입니다. 버튼, 체크, 드롭다운, 구분선을 고릅니다.';
   SImageListDescription = '메뉴와 버튼 같은 컨트롤이 번호로 고르는 SVG 아이콘 모음입니다.';
   SGlobalHotKeysDescription = '앱이 뒤에 있어도 받는 전역 핫키를 등록하고, 누르면 할 일을 실행합니다.';
+  STrayIconDescription = '알림 영역에 아이콘을 두고, 창을 그리로 감춥니다.';
   SSwitchDescription = '켬과 끔을 바꾸는 스위치입니다.';
   SSearchBoxDescription = '검색어 입력 칸입니다.';
   SPrintDialogDescription = '인쇄 대화상자입니다.';
   STaskDialogDescription = '제목, 설명, 버튼, 확인란을 갖춘 작업 대화상자입니다.';
+  SOpenDialogDescription = '파일 열기 대화상자입니다.';
+  SSaveDialogDescription = '파일 저장 대화상자입니다.';
+  SFileOpenDialogDescription = '파일 종류와 옵션을 자세히 정하는 열기 대화상자입니다. 폴더도 고릅니다.';
+  SFileSaveDialogDescription = '파일 종류와 옵션을 자세히 정하는 저장 대화상자입니다.';
   SShellTreeViewDescription = '파일 시스템의 폴더를 트리로 보여 줍니다.';
   SShellListViewDescription = '폴더 안의 파일을 목록으로 보여 줍니다.';
   SShellTreeComboBoxDescription = '폴더를 고르는 드롭다운 상자입니다.';
+  SImageButtonDescription = '그림을 보여 주는 버튼입니다.';
+  SCommandLinkDescription = '제목과 설명을 함께 보여 주는 큰 버튼입니다.';
+  SIconButtonDescription = '아이콘만 있는 버튼입니다.';
+  SMenuButtonDescription = '누르면 메뉴를 펼치는 버튼입니다.';
+  SSplitButtonDescription = '버튼과 메뉴를 펼치는 화살표가 나뉜 버튼입니다.';
+  SToggleButtonDescription = '누를 때마다 켜지고 꺼지는 버튼입니다.';
+  SSegmentedButtonDescription = '여러 칸 가운데 하나를 고르는 버튼입니다.';
+  SButtonGroupDescription = '버튼을 한 줄로 묶습니다. 하나만 또는 여럿을 켤 수 있습니다.';
+  SFontStyleGroupDescription = '굵게, 기울임, 밑줄 같은 글꼴 스타일을 켜고 끄는 버튼 묶음입니다.';
+  SRadioButtonGroupDescription = '항목 가운데 하나를 고르는 라디오 버튼 묶음입니다.';
+  SDropDownButtonDescription = '목록을 펼쳐 하나를 고르는 버튼입니다.';
+  SListButtonDescription = '여러 열로 된 목록을 펼쳐 한 행을 고르는 버튼입니다.';
+  SDropDownTreeViewButtonDescription = '트리를 펼쳐 노드 하나를 고르는 버튼입니다.';
+  SDropDownCheckBoxButtonDescription = '체크 목록을 펼쳐 여러 항목을 고르는 버튼입니다.';
+  SColorButtonDescription = '지금 색을 보여 주고, 누르면 팔레트를 펼쳐 색을 고릅니다.';
+  SCaptionBarButtonDescription = '캡션바에 놓는 버튼입니다.';
+  SButtonEditDescription = '안에 아이콘 버튼이 있는 입력 칸입니다.';
+  SDropdownEditDescription = '버튼을 누르면 지정한 컨트롤을 펼치는 입력 칸입니다.';
+  SFileEditDescription = '파일을 고르는 버튼이 있는 입력 칸입니다.';
+  SDirectoryEditDescription = '폴더를 고르는 버튼이 있는 입력 칸입니다.';
+  SPasswordEditDescription = '글자를 가리고, 버튼으로 잠깐 보여 주는 비밀번호 입력 칸입니다.';
+  SCalcEditDescription = '계산기를 펼치는 숫자 입력 칸입니다. 새 화면에는 TNumberEdit를 쓰세요.';
+  SCalculatorDescription = '폼에 놓는 계산기입니다.';
+  SDateRangePickerDescription = '시작일과 끝일을 함께 고릅니다.';
+  SKeyCaptureEditDescription = '누른 키 조합을 단축키로 받는 입력 칸입니다.';
+  STagEditDescription = '글자를 태그로 쌓는 입력 칸입니다.';
+  SStepperDescription = '버튼, 키보드, 휠로 숫자를 올리고 내립니다.';
+  SRangeSliderDescription = '핸들 두 개로 값의 범위를 고르는 슬라이더입니다.';
+  SRatingDescription = '별점을 보여 주고 고릅니다.';
+  SKnobDescription = '다이얼을 돌려 값을 고릅니다.';
+  SVolumeControlDescription = '소리 크기를 조절하고 음소거합니다.';
+  SSignaturePadDescription = '마우스나 펜으로 서명을 받습니다.';
+  SDualListBoxDescription = '두 목록 사이에서 항목을 옮겨 고릅니다.';
+  SFontComboBoxDescription = '설치된 글꼴을 제 모양으로 보여 주고 고릅니다.';
+  SFontSizeComboBoxDescription = '글꼴 크기를 고르거나 입력합니다.';
+  SLineStyleComboBoxDescription = '실선, 파선, 점선 같은 선 모양을 고릅니다.';
+  SLineWidthComboBoxDescription = '선 굵기를 고릅니다.';
+  SBrushComboBoxDescription = '채우기 무늬를 고릅니다.';
+  SColorPaletteDescription = '색 견본을 늘어놓은 팔레트입니다.';
+  SBadgeDescription = '개수나 상태를 작게 보여 주는 배지입니다. 다른 컨트롤에 붙일 수 있습니다.';
+  SGaugeDescription = '바늘로 값을 가리키는 게이지입니다.';
+  SMiniChartDescription = '카드에 얹는 작은 차트입니다.';
+  SFlapDisplayDescription = '글자판이 넘어가며 바뀌는 표시판입니다.';
+  SScrollTextDescription = '글자가 한 방향으로 흐르는 전광판입니다.';
+  SWaveProgressBarDescription = '물결로 채워지는 진행 표시입니다.';
+  SSpinnerDescription = '기다리는 동안 도는 표시입니다.';
+  SDialogFooterDescription = '대화상자 아래의 확인, 취소 버튼 줄입니다.';
+  SCardViewDescription = '항목을 카드로 늘어놓습니다.';
+  SThumbViewDescription = '그림을 썸네일로 늘어놓습니다.';
+  STimeLineDescription = '일어난 일을 시간 순서로 보여 줍니다.';
+  SImageBoxDescription = '그림을 파일, 데이터, URL에서 읽어 보여 주고 확대합니다.';
+  SWicImageViewDescription = '그림 하나를 비율에 맞춰 가운데에 보여 줍니다.';
+  STextViewerDescription = '글을 읽기 전용으로 보여 줍니다.';
+  SHtmlViewerDescription = 'HTML과 마크다운 문서를 보여 줍니다.';
+  SHexViewerDescription = '바이트를 16진수로 보여 줍니다.';
 
 var
-  Descriptions: array[0..52] of TResStringItem;
+  Descriptions: array[0..112] of TResStringItem;
 
 {$embedstr MenuBarIcon 'icons\MenuBar.svg'}
 {$embedstr PopupMenuIcon 'icons\PopupMenu.svg'}
@@ -174,20 +268,55 @@ var
 {$embedstr ToolButtonIcon 'icons\ToolButton.svg'}
 {$embedstr ImageIcon 'icons\Image.svg'}
 {$embedstr GlobalHotKeysIcon 'icons\GlobalHotKeys.svg'}
+{$embedstr TrayIconIcon 'icons\TrayIcon.svg'}
 {$embedstr SwitchIcon 'icons\Switch.svg'}
 {$embedstr SearchBoxIcon 'icons\SearchBox.svg'}
 {$embedstr PrintDialogIcon 'icons\PrintDialog.svg'}
 {$embedstr TaskDialogIcon 'icons\TaskDialog.svg'}
+{$embedstr OpenDialogIcon 'icons\OpenDialog.svg'}
+{$embedstr SaveDialogIcon 'icons\SaveDialog.svg'}
+{$embedstr DropDownIcon 'icons\DropDown.svg'}
+{$embedstr ButtonGroupIcon 'icons\ButtonGroup.svg'}
+{$embedstr PaletteIcon 'icons\Palette.svg'}
+{$embedstr TitleBarIcon 'icons\TitleBar.svg'}
+{$embedstr ButtonEditIcon 'icons\ButtonEdit.svg'}
+{$embedstr FileEditIcon 'icons\FileEdit.svg'}
+{$embedstr FolderEditIcon 'icons\FolderEdit.svg'}
+{$embedstr PasswordEditIcon 'icons\PasswordEdit.svg'}
+{$embedstr CalculatorIcon 'icons\Calculator.svg'}
+{$embedstr KeyboardIcon 'icons\Keyboard.svg'}
+{$embedstr TagIcon 'icons\Tag.svg'}
+{$embedstr RangeSliderIcon 'icons\RangeSlider.svg'}
+{$embedstr RatingIcon 'icons\Rating.svg'}
+{$embedstr KnobIcon 'icons\Knob.svg'}
+{$embedstr VolumeIcon 'icons\Volume.svg'}
+{$embedstr SignatureIcon 'icons\Signature.svg'}
+{$embedstr DualListBoxIcon 'icons\DualListBox.svg'}
+{$embedstr BadgeIcon 'icons\Badge.svg'}
+{$embedstr GaugeIcon 'icons\Gauge.svg'}
+{$embedstr ChartIcon 'icons\Chart.svg'}
+{$embedstr LabelIcon 'icons\Label.svg'}
+{$embedstr SpinnerIcon 'icons\Spinner.svg'}
+{$embedstr PanelIcon 'icons\Panel.svg'}
+{$embedstr CardViewIcon 'icons\CardView.svg'}
+{$embedstr TimeLineIcon 'icons\TimeLine.svg'}
+{$embedstr HtmlViewerIcon 'icons\HtmlViewer.svg'}
+{$embedstr HexViewerIcon 'icons\HexViewer.svg'}
 
 procedure Register;
 begin
   RegisterComponents('Standard', [Vcl.Bar.TMenuBar, Vcl.Bar.TPopupMenu, Vcl.Edit.TEdit, Vcl.Memo.TMemo, Vcl.Buttons.TButton, Vcl.CheckControls.TCheckBox, Vcl.CheckControls.TRadioButton, Vcl.ListBox.TListBox, Vcl.ComboBox.TComboBox, Vcl.RangeControls.TScrollBar, Vcl.CheckControls.TGroupBox, Vcl.RadioGroup.TRadioGroup, Vcl.CheckGroup.TCheckGroup]);
   RegisterComponents('Additional', [Vcl.Buttons.TSpeedButton, Vcl.Mask.TMaskEdit, Vcl.IPEdit.TIPEdit, Vcl.Shape.TShape, Vcl.Bevel.TBevel, Vcl.ScrollBox.TScrollBox, Vcl.Splitter.TSplitter, Vcl.FlowPanel.TFlowPanel, Vcl.GridPanel.TGridPanel, Vcl.FieldPanel.TFieldPanel, Vcl.FieldPanel.TFieldBox, Vcl.FieldPanel.TFieldHeading, Vcl.ContentPanel.TContentPanel, Vcl.ValEdit.TValueListEditor, Vcl.Samples.Spin.TSpinEdit, Vcl.NumberEdit.TNumberEdit, Vcl.PaintBox.TPaintBox, Vcl.OtpInput.TOtpInput]);
   RegisterComponents('Win32', [Vcl.TabControl.TTabControl, Vcl.PageControl.TPageControl, Vcl.RangeControls.TSlider, Vcl.RangeControls.TProgressBar, Vcl.UpDown.TUpDown, Vcl.DateTimePicker.TDateTimePicker, Vcl.MonthCalendar.TMonthCalendar, Vcl.TreeView.TTreeView, Vcl.ListView.TListView, Vcl.StatusBar.TStatusBar, Vcl.Bar.TToolBar, Vcl.ControlToolBar.TControlToolBar, Vcl.ToolButton.TToolButton, Vcl.ImgList.TImageList]);
-  RegisterComponents('System', [Vcl.GlobalHotKeys.TGlobalHotKeys]);
+  RegisterComponents('System', [Vcl.GlobalHotKeys.TGlobalHotKeys, Vcl.TrayIcon.TTrayIcon]);
   RegisterComponents('Windows 10', [Vcl.WinXCtrls.TSwitch, Vcl.WinXCtrls.TSearchBox]);
-  RegisterComponents('Dialogs', [Vcl.PrintDialog.TPrintDialog, Vcl.TaskDialog.TTaskDialog]);
+  RegisterComponents('Dialogs', [Vcl.PrintDialog.TPrintDialog, Vcl.TaskDialog.TTaskDialog, Vcl.Dialogs.TOpenDialog, Vcl.Dialogs.TSaveDialog, Vcl.Dialogs.TFileOpenDialog, Vcl.Dialogs.TFileSaveDialog]);
   RegisterComponents('Samples', [Vcl.Shell.ShellCtrls.TShellTreeView, Vcl.Shell.ShellCtrls.TShellListView, Vcl.Shell.ShellCtrls.TShellTreeComboBox]);
+  RegisterComponents('Buttons', [Vcl.Buttons.TImageButton, Vcl.TaskDialog.TCommandLink, Vcl.Buttons.TIconButton, Vcl.Buttons.TMenuButton, Vcl.Buttons.TSplitButton, Vcl.Buttons.TToggleButton, Vcl.Buttons.TSegmentedButton, Vcl.ButtonGroup.TButtonGroup, Vcl.FontStyleGroup.TFontStyleGroup, Vcl.CheckControls.TRadioButtonGroup, Vcl.DropDownButton.TDropDownButton, Vcl.DropDownButton.TListButton, Vcl.DropDownButton.TDropDownTreeViewButton, Vcl.DropDownButton.TDropDownCheckBoxButton, Vcl.ColorButton.TColorButton, Vcl.CaptionButton.TCaptionBarButton]);
+  RegisterComponents('Inputs', [Vcl.ButtonEdit.TButtonEdit, Vcl.ButtonEdit.TDropdownEdit, Vcl.ButtonEdit.TFileEdit, Vcl.ButtonEdit.TDirectoryEdit, Vcl.ButtonEdit.TPasswordEdit, Vcl.Calculator.TCalcEdit, Vcl.Calculator.TCalculator, Vcl.DateRangePicker.TDateRangePicker, Vcl.KeyCaptureEdit.TKeyCaptureEdit, Vcl.TagEdit.TTagEdit, Vcl.Stepper.TStepper, Vcl.RangeSlider.TRangeSlider, Vcl.Rating.TRating, Vcl.Knob.TKnob, Vcl.VolumeControl.TVolumeControl, Vcl.SignaturePad.TSignaturePad, Vcl.DualListBox.TDualListBox, Vcl.FontComboBox.TFontComboBox, Vcl.FontComboBox.TFontSizeComboBox, Vcl.LineCombos.TLineStyleComboBox, Vcl.LineCombos.TLineWidthComboBox, Vcl.BrushComboBox.TBrushComboBox, Vcl.ColorButton.TColorPalette]);
+  RegisterComponents('Display', [Vcl.Buttons.TBadge, Vcl.Gauge.TGauge, Vcl.MiniChart.TMiniChart, Vcl.FlapDisplay.TFlapDisplay, Vcl.ScrollText.TScrollText, Vcl.WaveProgressBar.TWaveProgressBar, Vcl.WinXCtrls.TSpinner]);
+  RegisterComponents('Layout', [Vcl.DialogFooter.TDialogFooter]);
+  RegisterComponents('Viewers', [Vcl.CardView.TCardView, Vcl.ThumbView.TThumbView, Vcl.TimeLine.TTimeLine, Vcl.ImageBox.TImageBox, Vcl.WicImageView.TWicImageView, Vcl.TextViewer.TTextViewer, Vcl.HtmlViewer.THtmlViewer, Vcl.HexViewer.THexViewer]);
 
   RegisterFormClassIcon(Vcl.Bar.TMenuBar, DecodeEmbedded(MenuBarIcon));
   RegisterFormClassIcon(Vcl.Bar.TPopupMenu, DecodeEmbedded(PopupMenuIcon));
@@ -235,16 +364,75 @@ begin
   RegisterFormClassIcon(Vcl.ToolButton.TToolButton, DecodeEmbedded(ToolButtonIcon));
   RegisterFormClassIcon(Vcl.ImgList.TImageList, DecodeEmbedded(ImageIcon));
   RegisterFormClassIcon(Vcl.GlobalHotKeys.TGlobalHotKeys, DecodeEmbedded(GlobalHotKeysIcon));
+  RegisterFormClassIcon(Vcl.TrayIcon.TTrayIcon, DecodeEmbedded(TrayIconIcon));
   RegisterFormClassIcon(Vcl.WinXCtrls.TSwitch, DecodeEmbedded(SwitchIcon));
   RegisterFormClassIcon(Vcl.WinXCtrls.TSearchBox, DecodeEmbedded(SearchBoxIcon));
   RegisterFormClassIcon(Vcl.PrintDialog.TPrintDialog, DecodeEmbedded(PrintDialogIcon));
   RegisterFormClassIcon(Vcl.TaskDialog.TTaskDialog, DecodeEmbedded(TaskDialogIcon));
+  RegisterFormClassIcon(Vcl.Dialogs.TOpenDialog, DecodeEmbedded(OpenDialogIcon));
+  RegisterFormClassIcon(Vcl.Dialogs.TSaveDialog, DecodeEmbedded(SaveDialogIcon));
+  RegisterFormClassIcon(Vcl.Dialogs.TFileOpenDialog, DecodeEmbedded(OpenDialogIcon));
+  RegisterFormClassIcon(Vcl.Dialogs.TFileSaveDialog, DecodeEmbedded(SaveDialogIcon));
   RegisterFormClassIcon(Vcl.Shell.ShellCtrls.TShellTreeView, DecodeEmbedded(TreeViewIcon));
   RegisterFormClassIcon(Vcl.Shell.ShellCtrls.TShellListView, DecodeEmbedded(ListViewIcon));
   RegisterFormClassIcon(Vcl.Shell.ShellCtrls.TShellTreeComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.Buttons.TImageButton, DecodeEmbedded(SpeedButtonIcon));
+  RegisterFormClassIcon(Vcl.TaskDialog.TCommandLink, DecodeEmbedded(ButtonIcon));
+  RegisterFormClassIcon(Vcl.Buttons.TIconButton, DecodeEmbedded(SpeedButtonIcon));
+  RegisterFormClassIcon(Vcl.Buttons.TMenuButton, DecodeEmbedded(DropDownIcon));
+  RegisterFormClassIcon(Vcl.Buttons.TSplitButton, DecodeEmbedded(DropDownIcon));
+  RegisterFormClassIcon(Vcl.Buttons.TToggleButton, DecodeEmbedded(SwitchIcon));
+  RegisterFormClassIcon(Vcl.Buttons.TSegmentedButton, DecodeEmbedded(ButtonGroupIcon));
+  RegisterFormClassIcon(Vcl.ButtonGroup.TButtonGroup, DecodeEmbedded(ButtonGroupIcon));
+  RegisterFormClassIcon(Vcl.FontStyleGroup.TFontStyleGroup, DecodeEmbedded(ButtonGroupIcon));
+  RegisterFormClassIcon(Vcl.CheckControls.TRadioButtonGroup, DecodeEmbedded(RadioGroupIcon));
+  RegisterFormClassIcon(Vcl.DropDownButton.TDropDownButton, DecodeEmbedded(DropDownIcon));
+  RegisterFormClassIcon(Vcl.DropDownButton.TListButton, DecodeEmbedded(DropDownIcon));
+  RegisterFormClassIcon(Vcl.DropDownButton.TDropDownTreeViewButton, DecodeEmbedded(DropDownIcon));
+  RegisterFormClassIcon(Vcl.DropDownButton.TDropDownCheckBoxButton, DecodeEmbedded(DropDownIcon));
+  RegisterFormClassIcon(Vcl.ColorButton.TColorButton, DecodeEmbedded(PaletteIcon));
+  RegisterFormClassIcon(Vcl.CaptionButton.TCaptionBarButton, DecodeEmbedded(TitleBarIcon));
+  RegisterFormClassIcon(Vcl.ButtonEdit.TButtonEdit, DecodeEmbedded(ButtonEditIcon));
+  RegisterFormClassIcon(Vcl.ButtonEdit.TDropdownEdit, DecodeEmbedded(DropDownIcon));
+  RegisterFormClassIcon(Vcl.ButtonEdit.TFileEdit, DecodeEmbedded(FileEditIcon));
+  RegisterFormClassIcon(Vcl.ButtonEdit.TDirectoryEdit, DecodeEmbedded(FolderEditIcon));
+  RegisterFormClassIcon(Vcl.ButtonEdit.TPasswordEdit, DecodeEmbedded(PasswordEditIcon));
+  RegisterFormClassIcon(Vcl.Calculator.TCalcEdit, DecodeEmbedded(CalculatorIcon));
+  RegisterFormClassIcon(Vcl.Calculator.TCalculator, DecodeEmbedded(CalculatorIcon));
+  RegisterFormClassIcon(Vcl.DateRangePicker.TDateRangePicker, DecodeEmbedded(DateTimePickerIcon));
+  RegisterFormClassIcon(Vcl.KeyCaptureEdit.TKeyCaptureEdit, DecodeEmbedded(KeyboardIcon));
+  RegisterFormClassIcon(Vcl.TagEdit.TTagEdit, DecodeEmbedded(TagIcon));
+  RegisterFormClassIcon(Vcl.Stepper.TStepper, DecodeEmbedded(UpDownIcon));
+  RegisterFormClassIcon(Vcl.RangeSlider.TRangeSlider, DecodeEmbedded(RangeSliderIcon));
+  RegisterFormClassIcon(Vcl.Rating.TRating, DecodeEmbedded(RatingIcon));
+  RegisterFormClassIcon(Vcl.Knob.TKnob, DecodeEmbedded(KnobIcon));
+  RegisterFormClassIcon(Vcl.VolumeControl.TVolumeControl, DecodeEmbedded(VolumeIcon));
+  RegisterFormClassIcon(Vcl.SignaturePad.TSignaturePad, DecodeEmbedded(SignatureIcon));
+  RegisterFormClassIcon(Vcl.DualListBox.TDualListBox, DecodeEmbedded(DualListBoxIcon));
+  RegisterFormClassIcon(Vcl.FontComboBox.TFontComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.FontComboBox.TFontSizeComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.LineCombos.TLineStyleComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.LineCombos.TLineWidthComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.BrushComboBox.TBrushComboBox, DecodeEmbedded(ComboBoxIcon));
+  RegisterFormClassIcon(Vcl.ColorButton.TColorPalette, DecodeEmbedded(PaletteIcon));
+  RegisterFormClassIcon(Vcl.Buttons.TBadge, DecodeEmbedded(BadgeIcon));
+  RegisterFormClassIcon(Vcl.Gauge.TGauge, DecodeEmbedded(GaugeIcon));
+  RegisterFormClassIcon(Vcl.MiniChart.TMiniChart, DecodeEmbedded(ChartIcon));
+  RegisterFormClassIcon(Vcl.FlapDisplay.TFlapDisplay, DecodeEmbedded(OtpInputIcon));
+  RegisterFormClassIcon(Vcl.ScrollText.TScrollText, DecodeEmbedded(LabelIcon));
+  RegisterFormClassIcon(Vcl.WaveProgressBar.TWaveProgressBar, DecodeEmbedded(ProgressBarIcon));
+  RegisterFormClassIcon(Vcl.WinXCtrls.TSpinner, DecodeEmbedded(SpinnerIcon));
+  RegisterFormClassIcon(Vcl.DialogFooter.TDialogFooter, DecodeEmbedded(PanelIcon));
+  RegisterFormClassIcon(Vcl.CardView.TCardView, DecodeEmbedded(CardViewIcon));
+  RegisterFormClassIcon(Vcl.ThumbView.TThumbView, DecodeEmbedded(CardViewIcon));
+  RegisterFormClassIcon(Vcl.TimeLine.TTimeLine, DecodeEmbedded(TimeLineIcon));
+  RegisterFormClassIcon(Vcl.ImageBox.TImageBox, DecodeEmbedded(ImageIcon));
+  RegisterFormClassIcon(Vcl.WicImageView.TWicImageView, DecodeEmbedded(ImageIcon));
+  RegisterFormClassIcon(Vcl.TextViewer.TTextViewer, DecodeEmbedded(MemoIcon));
+  RegisterFormClassIcon(Vcl.HtmlViewer.THtmlViewer, DecodeEmbedded(HtmlViewerIcon));
+  RegisterFormClassIcon(Vcl.HexViewer.THexViewer, DecodeEmbedded(HexViewerIcon));
 
   RegisterClasses([Vcl.PageControl.TPageTabSheet,
-    Vcl.ThumbView.TThumbView,
     Vcl.StdActns.TScrollHomeAction,
     Vcl.StdActns.TScrollEndAction,
     Vcl.StdActns.TScrollPageUpAction,
@@ -359,13 +547,73 @@ begin
   RegisterComponentDescription(Vcl.ToolButton.TToolButton, @SToolButtonDescription);
   RegisterComponentDescription(Vcl.ImgList.TImageList, @SImageListDescription);
   RegisterComponentDescription(Vcl.GlobalHotKeys.TGlobalHotKeys, @SGlobalHotKeysDescription);
+  RegisterComponentDescription(Vcl.TrayIcon.TTrayIcon, @STrayIconDescription);
   RegisterComponentDescription(Vcl.WinXCtrls.TSwitch, @SSwitchDescription);
   RegisterComponentDescription(Vcl.WinXCtrls.TSearchBox, @SSearchBoxDescription);
   RegisterComponentDescription(Vcl.PrintDialog.TPrintDialog, @SPrintDialogDescription);
   RegisterComponentDescription(Vcl.TaskDialog.TTaskDialog, @STaskDialogDescription);
+  RegisterComponentDescription(Vcl.Dialogs.TOpenDialog, @SOpenDialogDescription);
+  RegisterComponentDescription(Vcl.Dialogs.TSaveDialog, @SSaveDialogDescription);
+  RegisterComponentDescription(Vcl.Dialogs.TFileOpenDialog, @SFileOpenDialogDescription);
+  RegisterComponentDescription(Vcl.Dialogs.TFileSaveDialog, @SFileSaveDialogDescription);
   RegisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeView, @SShellTreeViewDescription);
   RegisterComponentDescription(Vcl.Shell.ShellCtrls.TShellListView, @SShellListViewDescription);
   RegisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeComboBox, @SShellTreeComboBoxDescription);
+  RegisterComponentDescription(Vcl.Buttons.TImageButton, @SImageButtonDescription);
+  RegisterComponentDescription(Vcl.TaskDialog.TCommandLink, @SCommandLinkDescription);
+  RegisterComponentDescription(Vcl.Buttons.TIconButton, @SIconButtonDescription);
+  RegisterComponentDescription(Vcl.Buttons.TMenuButton, @SMenuButtonDescription);
+  RegisterComponentDescription(Vcl.Buttons.TSplitButton, @SSplitButtonDescription);
+  RegisterComponentDescription(Vcl.Buttons.TToggleButton, @SToggleButtonDescription);
+  RegisterComponentDescription(Vcl.Buttons.TSegmentedButton, @SSegmentedButtonDescription);
+  RegisterComponentDescription(Vcl.ButtonGroup.TButtonGroup, @SButtonGroupDescription);
+  RegisterComponentDescription(Vcl.FontStyleGroup.TFontStyleGroup, @SFontStyleGroupDescription);
+  RegisterComponentDescription(Vcl.CheckControls.TRadioButtonGroup, @SRadioButtonGroupDescription);
+  RegisterComponentDescription(Vcl.DropDownButton.TDropDownButton, @SDropDownButtonDescription);
+  RegisterComponentDescription(Vcl.DropDownButton.TListButton, @SListButtonDescription);
+  RegisterComponentDescription(Vcl.DropDownButton.TDropDownTreeViewButton, @SDropDownTreeViewButtonDescription);
+  RegisterComponentDescription(Vcl.DropDownButton.TDropDownCheckBoxButton, @SDropDownCheckBoxButtonDescription);
+  RegisterComponentDescription(Vcl.ColorButton.TColorButton, @SColorButtonDescription);
+  RegisterComponentDescription(Vcl.CaptionButton.TCaptionBarButton, @SCaptionBarButtonDescription);
+  RegisterComponentDescription(Vcl.ButtonEdit.TButtonEdit, @SButtonEditDescription);
+  RegisterComponentDescription(Vcl.ButtonEdit.TDropdownEdit, @SDropdownEditDescription);
+  RegisterComponentDescription(Vcl.ButtonEdit.TFileEdit, @SFileEditDescription);
+  RegisterComponentDescription(Vcl.ButtonEdit.TDirectoryEdit, @SDirectoryEditDescription);
+  RegisterComponentDescription(Vcl.ButtonEdit.TPasswordEdit, @SPasswordEditDescription);
+  RegisterComponentDescription(Vcl.Calculator.TCalcEdit, @SCalcEditDescription);
+  RegisterComponentDescription(Vcl.Calculator.TCalculator, @SCalculatorDescription);
+  RegisterComponentDescription(Vcl.DateRangePicker.TDateRangePicker, @SDateRangePickerDescription);
+  RegisterComponentDescription(Vcl.KeyCaptureEdit.TKeyCaptureEdit, @SKeyCaptureEditDescription);
+  RegisterComponentDescription(Vcl.TagEdit.TTagEdit, @STagEditDescription);
+  RegisterComponentDescription(Vcl.Stepper.TStepper, @SStepperDescription);
+  RegisterComponentDescription(Vcl.RangeSlider.TRangeSlider, @SRangeSliderDescription);
+  RegisterComponentDescription(Vcl.Rating.TRating, @SRatingDescription);
+  RegisterComponentDescription(Vcl.Knob.TKnob, @SKnobDescription);
+  RegisterComponentDescription(Vcl.VolumeControl.TVolumeControl, @SVolumeControlDescription);
+  RegisterComponentDescription(Vcl.SignaturePad.TSignaturePad, @SSignaturePadDescription);
+  RegisterComponentDescription(Vcl.DualListBox.TDualListBox, @SDualListBoxDescription);
+  RegisterComponentDescription(Vcl.FontComboBox.TFontComboBox, @SFontComboBoxDescription);
+  RegisterComponentDescription(Vcl.FontComboBox.TFontSizeComboBox, @SFontSizeComboBoxDescription);
+  RegisterComponentDescription(Vcl.LineCombos.TLineStyleComboBox, @SLineStyleComboBoxDescription);
+  RegisterComponentDescription(Vcl.LineCombos.TLineWidthComboBox, @SLineWidthComboBoxDescription);
+  RegisterComponentDescription(Vcl.BrushComboBox.TBrushComboBox, @SBrushComboBoxDescription);
+  RegisterComponentDescription(Vcl.ColorButton.TColorPalette, @SColorPaletteDescription);
+  RegisterComponentDescription(Vcl.Buttons.TBadge, @SBadgeDescription);
+  RegisterComponentDescription(Vcl.Gauge.TGauge, @SGaugeDescription);
+  RegisterComponentDescription(Vcl.MiniChart.TMiniChart, @SMiniChartDescription);
+  RegisterComponentDescription(Vcl.FlapDisplay.TFlapDisplay, @SFlapDisplayDescription);
+  RegisterComponentDescription(Vcl.ScrollText.TScrollText, @SScrollTextDescription);
+  RegisterComponentDescription(Vcl.WaveProgressBar.TWaveProgressBar, @SWaveProgressBarDescription);
+  RegisterComponentDescription(Vcl.WinXCtrls.TSpinner, @SSpinnerDescription);
+  RegisterComponentDescription(Vcl.DialogFooter.TDialogFooter, @SDialogFooterDescription);
+  RegisterComponentDescription(Vcl.CardView.TCardView, @SCardViewDescription);
+  RegisterComponentDescription(Vcl.ThumbView.TThumbView, @SThumbViewDescription);
+  RegisterComponentDescription(Vcl.TimeLine.TTimeLine, @STimeLineDescription);
+  RegisterComponentDescription(Vcl.ImageBox.TImageBox, @SImageBoxDescription);
+  RegisterComponentDescription(Vcl.WicImageView.TWicImageView, @SWicImageViewDescription);
+  RegisterComponentDescription(Vcl.TextViewer.TTextViewer, @STextViewerDescription);
+  RegisterComponentDescription(Vcl.HtmlViewer.THtmlViewer, @SHtmlViewerDescription);
+  RegisterComponentDescription(Vcl.HexViewer.THexViewer, @SHexViewerDescription);
 end;
 
 initialization
@@ -415,13 +663,73 @@ initialization
   Descriptions[43].Res := @SToolButtonDescription; Descriptions[43].Name := 'SToolButtonDescription';
   Descriptions[44].Res := @SImageListDescription; Descriptions[44].Name := 'SImageListDescription';
   Descriptions[45].Res := @SGlobalHotKeysDescription; Descriptions[45].Name := 'SGlobalHotKeysDescription';
-  Descriptions[46].Res := @SSwitchDescription; Descriptions[46].Name := 'SSwitchDescription';
-  Descriptions[47].Res := @SSearchBoxDescription; Descriptions[47].Name := 'SSearchBoxDescription';
-  Descriptions[48].Res := @SPrintDialogDescription; Descriptions[48].Name := 'SPrintDialogDescription';
-  Descriptions[49].Res := @STaskDialogDescription; Descriptions[49].Name := 'STaskDialogDescription';
-  Descriptions[50].Res := @SShellTreeViewDescription; Descriptions[50].Name := 'SShellTreeViewDescription';
-  Descriptions[51].Res := @SShellListViewDescription; Descriptions[51].Name := 'SShellListViewDescription';
-  Descriptions[52].Res := @SShellTreeComboBoxDescription; Descriptions[52].Name := 'SShellTreeComboBoxDescription';
+  Descriptions[46].Res := @STrayIconDescription; Descriptions[46].Name := 'STrayIconDescription';
+  Descriptions[47].Res := @SSwitchDescription; Descriptions[47].Name := 'SSwitchDescription';
+  Descriptions[48].Res := @SSearchBoxDescription; Descriptions[48].Name := 'SSearchBoxDescription';
+  Descriptions[49].Res := @SPrintDialogDescription; Descriptions[49].Name := 'SPrintDialogDescription';
+  Descriptions[50].Res := @STaskDialogDescription; Descriptions[50].Name := 'STaskDialogDescription';
+  Descriptions[51].Res := @SOpenDialogDescription; Descriptions[51].Name := 'SOpenDialogDescription';
+  Descriptions[52].Res := @SSaveDialogDescription; Descriptions[52].Name := 'SSaveDialogDescription';
+  Descriptions[53].Res := @SFileOpenDialogDescription; Descriptions[53].Name := 'SFileOpenDialogDescription';
+  Descriptions[54].Res := @SFileSaveDialogDescription; Descriptions[54].Name := 'SFileSaveDialogDescription';
+  Descriptions[55].Res := @SShellTreeViewDescription; Descriptions[55].Name := 'SShellTreeViewDescription';
+  Descriptions[56].Res := @SShellListViewDescription; Descriptions[56].Name := 'SShellListViewDescription';
+  Descriptions[57].Res := @SShellTreeComboBoxDescription; Descriptions[57].Name := 'SShellTreeComboBoxDescription';
+  Descriptions[58].Res := @SImageButtonDescription; Descriptions[58].Name := 'SImageButtonDescription';
+  Descriptions[59].Res := @SCommandLinkDescription; Descriptions[59].Name := 'SCommandLinkDescription';
+  Descriptions[60].Res := @SIconButtonDescription; Descriptions[60].Name := 'SIconButtonDescription';
+  Descriptions[61].Res := @SMenuButtonDescription; Descriptions[61].Name := 'SMenuButtonDescription';
+  Descriptions[62].Res := @SSplitButtonDescription; Descriptions[62].Name := 'SSplitButtonDescription';
+  Descriptions[63].Res := @SToggleButtonDescription; Descriptions[63].Name := 'SToggleButtonDescription';
+  Descriptions[64].Res := @SSegmentedButtonDescription; Descriptions[64].Name := 'SSegmentedButtonDescription';
+  Descriptions[65].Res := @SButtonGroupDescription; Descriptions[65].Name := 'SButtonGroupDescription';
+  Descriptions[66].Res := @SFontStyleGroupDescription; Descriptions[66].Name := 'SFontStyleGroupDescription';
+  Descriptions[67].Res := @SRadioButtonGroupDescription; Descriptions[67].Name := 'SRadioButtonGroupDescription';
+  Descriptions[68].Res := @SDropDownButtonDescription; Descriptions[68].Name := 'SDropDownButtonDescription';
+  Descriptions[69].Res := @SListButtonDescription; Descriptions[69].Name := 'SListButtonDescription';
+  Descriptions[70].Res := @SDropDownTreeViewButtonDescription; Descriptions[70].Name := 'SDropDownTreeViewButtonDescription';
+  Descriptions[71].Res := @SDropDownCheckBoxButtonDescription; Descriptions[71].Name := 'SDropDownCheckBoxButtonDescription';
+  Descriptions[72].Res := @SColorButtonDescription; Descriptions[72].Name := 'SColorButtonDescription';
+  Descriptions[73].Res := @SCaptionBarButtonDescription; Descriptions[73].Name := 'SCaptionBarButtonDescription';
+  Descriptions[74].Res := @SButtonEditDescription; Descriptions[74].Name := 'SButtonEditDescription';
+  Descriptions[75].Res := @SDropdownEditDescription; Descriptions[75].Name := 'SDropdownEditDescription';
+  Descriptions[76].Res := @SFileEditDescription; Descriptions[76].Name := 'SFileEditDescription';
+  Descriptions[77].Res := @SDirectoryEditDescription; Descriptions[77].Name := 'SDirectoryEditDescription';
+  Descriptions[78].Res := @SPasswordEditDescription; Descriptions[78].Name := 'SPasswordEditDescription';
+  Descriptions[79].Res := @SCalcEditDescription; Descriptions[79].Name := 'SCalcEditDescription';
+  Descriptions[80].Res := @SCalculatorDescription; Descriptions[80].Name := 'SCalculatorDescription';
+  Descriptions[81].Res := @SDateRangePickerDescription; Descriptions[81].Name := 'SDateRangePickerDescription';
+  Descriptions[82].Res := @SKeyCaptureEditDescription; Descriptions[82].Name := 'SKeyCaptureEditDescription';
+  Descriptions[83].Res := @STagEditDescription; Descriptions[83].Name := 'STagEditDescription';
+  Descriptions[84].Res := @SStepperDescription; Descriptions[84].Name := 'SStepperDescription';
+  Descriptions[85].Res := @SRangeSliderDescription; Descriptions[85].Name := 'SRangeSliderDescription';
+  Descriptions[86].Res := @SRatingDescription; Descriptions[86].Name := 'SRatingDescription';
+  Descriptions[87].Res := @SKnobDescription; Descriptions[87].Name := 'SKnobDescription';
+  Descriptions[88].Res := @SVolumeControlDescription; Descriptions[88].Name := 'SVolumeControlDescription';
+  Descriptions[89].Res := @SSignaturePadDescription; Descriptions[89].Name := 'SSignaturePadDescription';
+  Descriptions[90].Res := @SDualListBoxDescription; Descriptions[90].Name := 'SDualListBoxDescription';
+  Descriptions[91].Res := @SFontComboBoxDescription; Descriptions[91].Name := 'SFontComboBoxDescription';
+  Descriptions[92].Res := @SFontSizeComboBoxDescription; Descriptions[92].Name := 'SFontSizeComboBoxDescription';
+  Descriptions[93].Res := @SLineStyleComboBoxDescription; Descriptions[93].Name := 'SLineStyleComboBoxDescription';
+  Descriptions[94].Res := @SLineWidthComboBoxDescription; Descriptions[94].Name := 'SLineWidthComboBoxDescription';
+  Descriptions[95].Res := @SBrushComboBoxDescription; Descriptions[95].Name := 'SBrushComboBoxDescription';
+  Descriptions[96].Res := @SColorPaletteDescription; Descriptions[96].Name := 'SColorPaletteDescription';
+  Descriptions[97].Res := @SBadgeDescription; Descriptions[97].Name := 'SBadgeDescription';
+  Descriptions[98].Res := @SGaugeDescription; Descriptions[98].Name := 'SGaugeDescription';
+  Descriptions[99].Res := @SMiniChartDescription; Descriptions[99].Name := 'SMiniChartDescription';
+  Descriptions[100].Res := @SFlapDisplayDescription; Descriptions[100].Name := 'SFlapDisplayDescription';
+  Descriptions[101].Res := @SScrollTextDescription; Descriptions[101].Name := 'SScrollTextDescription';
+  Descriptions[102].Res := @SWaveProgressBarDescription; Descriptions[102].Name := 'SWaveProgressBarDescription';
+  Descriptions[103].Res := @SSpinnerDescription; Descriptions[103].Name := 'SSpinnerDescription';
+  Descriptions[104].Res := @SDialogFooterDescription; Descriptions[104].Name := 'SDialogFooterDescription';
+  Descriptions[105].Res := @SCardViewDescription; Descriptions[105].Name := 'SCardViewDescription';
+  Descriptions[106].Res := @SThumbViewDescription; Descriptions[106].Name := 'SThumbViewDescription';
+  Descriptions[107].Res := @STimeLineDescription; Descriptions[107].Name := 'STimeLineDescription';
+  Descriptions[108].Res := @SImageBoxDescription; Descriptions[108].Name := 'SImageBoxDescription';
+  Descriptions[109].Res := @SWicImageViewDescription; Descriptions[109].Name := 'SWicImageViewDescription';
+  Descriptions[110].Res := @STextViewerDescription; Descriptions[110].Name := 'STextViewerDescription';
+  Descriptions[111].Res := @SHtmlViewerDescription; Descriptions[111].Name := 'SHtmlViewerDescription';
+  Descriptions[112].Res := @SHexViewerDescription; Descriptions[112].Name := 'SHexViewerDescription';
   RegisterLangStrings('Vcl.ControlsReg', Descriptions);
 
 finalization
@@ -472,13 +780,73 @@ finalization
   UnregisterComponentDescription(Vcl.ToolButton.TToolButton);
   UnregisterComponentDescription(Vcl.ImgList.TImageList);
   UnregisterComponentDescription(Vcl.GlobalHotKeys.TGlobalHotKeys);
+  UnregisterComponentDescription(Vcl.TrayIcon.TTrayIcon);
   UnregisterComponentDescription(Vcl.WinXCtrls.TSwitch);
   UnregisterComponentDescription(Vcl.WinXCtrls.TSearchBox);
   UnregisterComponentDescription(Vcl.PrintDialog.TPrintDialog);
   UnregisterComponentDescription(Vcl.TaskDialog.TTaskDialog);
+  UnregisterComponentDescription(Vcl.Dialogs.TOpenDialog);
+  UnregisterComponentDescription(Vcl.Dialogs.TSaveDialog);
+  UnregisterComponentDescription(Vcl.Dialogs.TFileOpenDialog);
+  UnregisterComponentDescription(Vcl.Dialogs.TFileSaveDialog);
   UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeView);
   UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellListView);
   UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeComboBox);
+  UnregisterComponentDescription(Vcl.Buttons.TImageButton);
+  UnregisterComponentDescription(Vcl.TaskDialog.TCommandLink);
+  UnregisterComponentDescription(Vcl.Buttons.TIconButton);
+  UnregisterComponentDescription(Vcl.Buttons.TMenuButton);
+  UnregisterComponentDescription(Vcl.Buttons.TSplitButton);
+  UnregisterComponentDescription(Vcl.Buttons.TToggleButton);
+  UnregisterComponentDescription(Vcl.Buttons.TSegmentedButton);
+  UnregisterComponentDescription(Vcl.ButtonGroup.TButtonGroup);
+  UnregisterComponentDescription(Vcl.FontStyleGroup.TFontStyleGroup);
+  UnregisterComponentDescription(Vcl.CheckControls.TRadioButtonGroup);
+  UnregisterComponentDescription(Vcl.DropDownButton.TDropDownButton);
+  UnregisterComponentDescription(Vcl.DropDownButton.TListButton);
+  UnregisterComponentDescription(Vcl.DropDownButton.TDropDownTreeViewButton);
+  UnregisterComponentDescription(Vcl.DropDownButton.TDropDownCheckBoxButton);
+  UnregisterComponentDescription(Vcl.ColorButton.TColorButton);
+  UnregisterComponentDescription(Vcl.CaptionButton.TCaptionBarButton);
+  UnregisterComponentDescription(Vcl.ButtonEdit.TButtonEdit);
+  UnregisterComponentDescription(Vcl.ButtonEdit.TDropdownEdit);
+  UnregisterComponentDescription(Vcl.ButtonEdit.TFileEdit);
+  UnregisterComponentDescription(Vcl.ButtonEdit.TDirectoryEdit);
+  UnregisterComponentDescription(Vcl.ButtonEdit.TPasswordEdit);
+  UnregisterComponentDescription(Vcl.Calculator.TCalcEdit);
+  UnregisterComponentDescription(Vcl.Calculator.TCalculator);
+  UnregisterComponentDescription(Vcl.DateRangePicker.TDateRangePicker);
+  UnregisterComponentDescription(Vcl.KeyCaptureEdit.TKeyCaptureEdit);
+  UnregisterComponentDescription(Vcl.TagEdit.TTagEdit);
+  UnregisterComponentDescription(Vcl.Stepper.TStepper);
+  UnregisterComponentDescription(Vcl.RangeSlider.TRangeSlider);
+  UnregisterComponentDescription(Vcl.Rating.TRating);
+  UnregisterComponentDescription(Vcl.Knob.TKnob);
+  UnregisterComponentDescription(Vcl.VolumeControl.TVolumeControl);
+  UnregisterComponentDescription(Vcl.SignaturePad.TSignaturePad);
+  UnregisterComponentDescription(Vcl.DualListBox.TDualListBox);
+  UnregisterComponentDescription(Vcl.FontComboBox.TFontComboBox);
+  UnregisterComponentDescription(Vcl.FontComboBox.TFontSizeComboBox);
+  UnregisterComponentDescription(Vcl.LineCombos.TLineStyleComboBox);
+  UnregisterComponentDescription(Vcl.LineCombos.TLineWidthComboBox);
+  UnregisterComponentDescription(Vcl.BrushComboBox.TBrushComboBox);
+  UnregisterComponentDescription(Vcl.ColorButton.TColorPalette);
+  UnregisterComponentDescription(Vcl.Buttons.TBadge);
+  UnregisterComponentDescription(Vcl.Gauge.TGauge);
+  UnregisterComponentDescription(Vcl.MiniChart.TMiniChart);
+  UnregisterComponentDescription(Vcl.FlapDisplay.TFlapDisplay);
+  UnregisterComponentDescription(Vcl.ScrollText.TScrollText);
+  UnregisterComponentDescription(Vcl.WaveProgressBar.TWaveProgressBar);
+  UnregisterComponentDescription(Vcl.WinXCtrls.TSpinner);
+  UnregisterComponentDescription(Vcl.DialogFooter.TDialogFooter);
+  UnregisterComponentDescription(Vcl.CardView.TCardView);
+  UnregisterComponentDescription(Vcl.ThumbView.TThumbView);
+  UnregisterComponentDescription(Vcl.TimeLine.TTimeLine);
+  UnregisterComponentDescription(Vcl.ImageBox.TImageBox);
+  UnregisterComponentDescription(Vcl.WicImageView.TWicImageView);
+  UnregisterComponentDescription(Vcl.TextViewer.TTextViewer);
+  UnregisterComponentDescription(Vcl.HtmlViewer.THtmlViewer);
+  UnregisterComponentDescription(Vcl.HexViewer.THexViewer);
   UnregisterLangStrings(Descriptions);
 
 end.
