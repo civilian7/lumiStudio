@@ -1182,6 +1182,7 @@ controls (derived from `TOleControl`) are another matter: import the control aga
 | ... no two captions seen together with the same letter after `&`; a warning | `LUMI1023` |
 | ... no label with a letter after `&` and no `FocusControl`; a warning | `LUMI1024` |
 | ... no `Sorted` on a `TDBCheckGroup` that stores the places of its items in a field (`StoreValues` off); a warning | `LUMI1025` |
+| ... the form's class in the unit of its name | `LUMI1026` |
 | ... component references to components of the same form | `LUMI1006` |
 | Component names are unique | `LUMI1007` |
 | Form file syntax | `LUMI1008` |

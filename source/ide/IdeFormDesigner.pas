@@ -8,7 +8,7 @@ interface
 uses
   System.SysUtils, System.Classes, Winapi.Windows, Vcl.Panel, Vcl.Edit, Vcl.Labels, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.Designer,
   Vcl.PageControl, Vcl.ListBox, Vcl.ListView, Vcl.Bar, Vcl.Style, Vcl.Styles, Vcl.Themes, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
-  IdeDesignArea, IdeToolPalette, IdeQuickEdit, IdeFileSync, Insight.TermFix;
+  IdeDesignArea, IdeToolPalette, IdeQuickEdit, IdeFileSync, Insight.TermFix, IdeTypes;
 {$ENDREGION}
 
 type
@@ -182,6 +182,9 @@ type
     function TakeOutDesign(ADesign: TDesign): TTakenDesign;
     { such a design made again from what was kept, on its tab; the new design }
     function BringBackDesign(const ATaken: TTakenDesign): TDesign;
+    { ADesign made again from AText, its form with ARename followed; the steps to undo follow it too (the code does not
+      go back with them) }
+    procedure FollowRename(ADesign: TDesign; const ARename: TFormRename; const AText: string);
     procedure UndoDesign(ADesign: TDesign);
     procedure RedoDesign(ADesign: TDesign);
     procedure SelectAllInDesign(ADesign: TDesign);
@@ -312,7 +315,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.StrUtils, System.UITypes, System.TypInfo, System.Async, Vcl.Base.ExtCtrls, Vcl.IdeServices, Vcl.Buttons, System.Lang,
-  Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, System.AtomicFile, IdeShell, IdeStrings, IdeFiles,
+  Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, System.AtomicFile, IdeRefactor, IdeShell, IdeStrings, IdeFiles,
   IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases, IdeTermFix;
 {$ENDREGION}
 
@@ -673,6 +676,38 @@ begin
     Result.Showing := False;
     PlaceDesigns;
   end;
+end;
+
+procedure TIdeFormDesigner.FollowRename(ADesign: TDesign; const ARename: TFormRename; const AText: string);
+begin
+  var Histories: TArray<TStringList> := [ADesign.UndoTexts, ADesign.RedoTexts];
+  for var Steps in Histories do
+    for var Index := 0 to Steps.Count - 1 do
+    begin
+      var Parts := Steps[Index].Split([#0]);
+      Parts[0] := RenamedInForm(ARename, Parts[0]);
+      Steps[Index] := string.Join(#0, Parts);
+    end;
+  if Assigned(ADesign.TextEditor) then
+  begin
+    ReplaceEditorText(ADesign.TextEditor, AText);
+    ADesign.Modified := True;
+    Exit;
+  end;
+  var Page := Shell.Tabs.ActivePage;
+  var Focused := Shell.ActiveControl;
+  var Taken := TakeOutDesign(ADesign);
+  Taken.Text := AText;
+  Taken.Modified := True;
+  { its components by their new names }
+  if ARename.Kind = frComponent then
+    for var Index := 0 to High(Taken.FieldNames) do
+      if SameText(Taken.FieldNames[Index], ARename.OldName) then
+        Taken.FieldNames[Index] := ARename.NewName;
+  BringBackDesign(Taken);
+  Shell.Tabs.ActivePage := Page;
+  if Assigned(Focused) and Focused.CanFocus then
+    Focused.SetFocus;
 end;
 
 function TIdeFormDesigner.RemakeDesign(ADesign: TDesign; const AText: string): TDesign;

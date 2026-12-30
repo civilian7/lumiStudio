@@ -107,6 +107,7 @@ form OrderForm: TOrderForm extends TBaseEditForm {
 | LUMI1023 | 함께 보이는 두 캡션의 `&` 글자가 같음. Alt+글자는 하나로만 간다(경고, 빌드는 됨) |
 | LUMI1024 | 라벨의 `&` 글자에 `FocusControl` 이 없어 Alt+글자가 아무 일도 하지 않음. 글자 & 를 보이려던 것이면 `&&` 로 적거나 `ShowAccelChar = false` 로 둔다(경고, 빌드는 됨) |
 | LUMI1025 | 필드에 이은 `TDBCheckGroup` 이 항목의 자리를 비트로 저장하는데 `Sorted` 가 켜져 있음. 항목이 늘면 저장된 값의 뜻이 달라진다. `StoreValues = true` 로 두거나 `Sorted` 를 뺀다(경고, 빌드는 됨) |
+| LUMI1026 | 폼 파일의 클래스가 같은 이름의 유닛에 없음. 폼 클래스의 이름을 한쪽만 바꾼 것이다(빌드 검사) |
 | LUMI1006 | 없는 컴포넌트를 참조 |
 | LUMI1007 | 이름 중복 |
 | LUMI1008 | 문법 오류 |

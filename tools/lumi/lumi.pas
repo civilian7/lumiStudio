@@ -3644,6 +3644,49 @@ begin
   Result := HasOwnForms;
 end;
 
+{ A form file whose unit (the .pas of its name, with its $R) does not know its class: renamed in one of the two only.
+  The program would be built and stop when the form is made. }
+function FormsHaveTheirClasses: Boolean;
+begin
+  Result := True;
+  var Lines := TStringList.Create;
+  try
+    for var Dir in SourcePaths do
+    begin
+      var Search: TSearchRec;
+      if FindFirst(IncludeTrailingPathDelimiter(Dir) + '*.form', faAnyFile, Search) <> 0 then
+        Continue;
+      try
+        repeat
+          var FormFile := IncludeTrailingPathDelimiter(Dir) + Search.Name;
+          var UnitFile := ChangeFileExt(FormFile, '.pas');
+          if IsPassedOver(Dir, Search.Name) or not FileExists(UnitFile) then
+            Continue;
+          var FormClass := FormFileClass(FormFile);
+          if FormClass = '' then
+            Continue;
+          Lines.LoadFromFile(UnitFile, TEncoding.UTF8);
+          var Code := Lines.Text;
+          if not TRegEx.IsMatch(Code, '(?i)\{\$R\s+(\*|' + TRegEx.Escape(ChangeFileExt(Search.Name, '')) + ')\.form') or
+            TRegEx.IsMatch(Code, '(?i)\b' + FormClass + '\b') then
+            Continue;
+          Lines.LoadFromFile(FormFile, TEncoding.UTF8);
+          var Line := 0;
+          while (Line < Lines.Count - 1) and not Trim(Lines[Line]).StartsWith('form ') do
+            Inc(Line);
+          AddDiag(FormFile, Line + 1, Pos(FormClass, Lines[Line]), 'error', 'LUMI1026',
+            Format('the form is of the class %s, which %s does not declare: one name in both', [FormClass, ExtractFileName(UnitFile)]));
+          Result := False;
+        until FindNext(Search) <> 0;
+      finally
+        FindClose(Search);
+      end;
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
 { The project's forms registered by name (Delphi's RegisterClasses, which a Delphi program writes itself): a unit of
   the build's own in out\dcu, from the form files in the project's folders - each one's class, in the unit that
   declares it. A package's (AMain the program or package): only its contained units' (AContained), each package its own unit (its name in it).
@@ -5073,6 +5116,8 @@ begin
   Phase('resources');
   { the forms' classes registered by name: a unit of the build's own (a package's: of its contained units) }
   FormsUnitName := '';
+  if not SyntaxOnly and not FormsHaveTheirClasses then
+    Exit(False);
   if not SyntaxOnly then
     PrepareFormsUnit(Main, if IsPackage then PackageUnits(Main) else nil, PackageForms);
   var FormsArgs: TArray<string> := nil;

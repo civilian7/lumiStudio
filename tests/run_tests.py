@@ -74,6 +74,10 @@ expected = {
     ('BadForm.form', 21, 'LUMI1021'),  # OnMouseDown = OkMouseDown: X, Y: Single for Integers
     ('BadForm.form', 3, 'LUMI1012'),   # field Orphan: no such component in the form file
 }
+# 2b'. a form file of a class its unit does not declare (renamed in one of the two)
+renamed_code, renamed = lumi('build', ROOT / 'tests' / 'negative' / 'form-class')
+check(renamed_code == 1 and codes_at(renamed) == {('RenamedForm.form', 3, 'LUMI1026')}, 'build: a form of a class its unit does not declare',
+      str(sorted(codes_at(renamed))))
 # 2c. every kind of style sheet mistake is a build error at its line (BadForm.css)
 expected_css = {
     ('BadForm.css', 3, 'LUMI2002'),   # colour: no such property
