@@ -11,7 +11,9 @@ interface
 uses
   System.SysUtils,
   System.Math,
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
+{$ENDIF}
   System.TimerQueue;
 {$ENDREGION}
 
@@ -205,6 +207,18 @@ uses
   System.RTLConsts,
   System.Lang;
 {$ENDREGION}
+
+{$IFNDEF MSWINDOWS}
+procedure InitializeCriticalSection(out ALock: TRTLCriticalSection);
+begin
+  InitCriticalSection(ALock);
+end;
+
+procedure DeleteCriticalSection(var ALock: TRTLCriticalSection);
+begin
+  DoneCriticalSection(ALock);
+end;
+{$ENDIF}
 
 const
   CRateLimiterPollCapMs = 50;   // RateLimiter 타임아웃 폴링 슬라이스 상한(ms)

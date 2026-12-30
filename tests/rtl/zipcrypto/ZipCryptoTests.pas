@@ -217,15 +217,21 @@ begin
     TCheck.Equal('_' + Name, SafeFileName(Name));
 end;
 
+{ with the system's delimiter }
+function Local(const APath: string): string;
+begin
+  Result := APath.Replace('\', PathDelim);
+end;
+
 procedure TSafePathTests.PathsStayBelow;
 begin
-  TCheck.Equal('a\b\c.txt', SafeRelativePath('a/b\c.txt'));
+  TCheck.Equal(Local('a\b\c.txt'), SafeRelativePath('a/b\c.txt'));
   TCheck.Equal('x', SafeRelativePath('../../x'));
-  TCheck.Equal('a\x', SafeRelativePath('a/../x'));
+  TCheck.Equal(Local('a\x'), SafeRelativePath('a/../x'));
   TCheck.Equal('x', SafeRelativePath('/x'));
-  TCheck.Equal('C_\x', SafeRelativePath('C:\x'));
-  TCheck.Equal('server\share\x', SafeRelativePath('\\server\share\x'));
-  TCheck.Equal('_\C_\x', SafeRelativePath('\\?\C:\x'));
+  TCheck.Equal(Local('C_\x'), SafeRelativePath('C:\x'));
+  TCheck.Equal(Local('server\share\x'), SafeRelativePath('\\server\share\x'));
+  TCheck.Equal(Local('_\C_\x'), SafeRelativePath('\\?\C:\x'));
   TCheck.Equal('', SafeRelativePath('../..'));
   TCheck.Equal('', SafeRelativePath(''));
 end;

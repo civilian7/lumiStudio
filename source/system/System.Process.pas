@@ -2,6 +2,17 @@
 ///   프로세스를 띄우고 · 주고받고 · 트리째 세우고 · 나열합니다.
 ///   저장소에 여섯 벌로 흩어져 있던 실행기의 자리를 대신합니다.
 /// </summary>
+/// <remarks>
+///   <para>리눅스에서도 같은 계약입니다. 다른 점:</para>
+///   <list type="bullet">
+///     <item>트리는 세션(<c>setsid</c>)입니다. 스스로 다른 세션으로 떠난 데몬은, 그것을 띄운 프로세스가 이미 끝났으면 찾지 못합니다.
+///       <c>ShowWindow</c> 로 띄운 것은 우리 터미널을 그대로 쓰고 세션을 따로 만들지 않습니다.</item>
+///     <item><c>KillOnParentExit</c>: 우리가 정상으로 끝나면 트리째, 갑자기 죽으면(<c>SIGKILL</c>) 커널이 직계 자식만 세웁니다.</item>
+///     <item>신호로 끝난 자식의 종료 코드는 128 + 신호 번호입니다(<c>SIGKILL</c> 이면 137). Windows 에서는 1 입니다.</item>
+///     <item>명령줄 문자열은 두 시스템 모두 Windows 의 따옴표 규칙으로 나눕니다. 셸을 거치지 않습니다.</item>
+///     <item>환경변수와 프로세스 이름은 대소문자를 가립니다. <c>peOem</c>·<c>peAnsi</c> 는 로캘의 문자 집합입니다.</item>
+///   </list>
+/// </remarks>
 unit System.Process;
 
 interface
@@ -11,8 +22,10 @@ uses
   System.SysUtils,
   System.Classes,
   System.SyncObjs,
-  System.Generics.Collections,
-  Winapi.Windows;
+{$IFDEF MSWINDOWS}
+  Winapi.Windows,
+{$ENDIF}
+  System.Generics.Collections;
 {$ENDREGION}
 
 const
@@ -194,6 +207,10 @@ type
     //   WriteFile 이 막힌 동안 리더 스레드가 FeedOut 에서 그 자물쇠를 기다리며 멈추고,
     //   그러면 자식은 stdout 을 비워 주는 사람이 없어 영원히 서로 기다린다.
     FWriteLock: TCriticalSection;
+{$IFNDEF MSWINDOWS}
+    { raised when this is freed: a process that left the tree may keep a pipe open for as long as it runs }
+    FStopSignal: THandle;
+{$ENDIF}
     procedure CloseInputForced;
     procedure ExtractLines;
     procedure FeedErr(const ABuf: TBytes; ACount: Integer);
@@ -487,7 +504,15 @@ implementation
 
 {$REGION 'uses'}
 uses
+{$IFDEF MSWINDOWS}
   Winapi.TlHelp32,
+{$ELSE}
+  BaseUnix,
+  UnixType,
+  Syscall,
+  System.CommandLine,
+  System.Internal.LinuxIo,
+{$ENDIF}
   System.Log,
   System.Lang;
 {$ENDREGION}
@@ -499,6 +524,8 @@ const
     읽는 쪽의 다음 확인(10ms)을 기다려, 초당 수백 KB 로 묶인다. }
   PIPE_BUFFER_SIZE = 1 shl 20;
 
+{$IFDEF MSWINDOWS}
+const
   // 주의: RTL(Winapi.Windows.pas, Studio 37.0)에 없다.
   //   ProcThreadAttributeValue(ProcThreadAttributeHandleList=2, Thread=F, Input=T, Additive=F)
   //   = 2 or PROC_THREAD_ATTRIBUTE_INPUT($20000).
@@ -540,6 +567,15 @@ procedure DeleteProcThreadAttributeListEx(lpAttributeList: Pointer); stdcall;
 function QueryFullProcessImageNameW(hProcess: THandle; dwFlags: DWORD; lpExeName: PWideChar;
   var lpdwSize: DWORD): BOOL; stdcall; external kernel32 name 'QueryFullProcessImageNameW';
 
+{ names of variables: Path and PATH are one }
+function SameEnvName(const AFirst, ASecond: string): Boolean;
+begin
+  Result := SameText(AFirst, ASecond);
+end;
+{$ELSE}
+{$I System.Process.LinuxApi.inc}
+{$ENDIF}
+
 type
   TProcSpawn = record
     CmdLine: string;
@@ -570,6 +606,9 @@ type
   /// <summary>자식 stdin 에 바이트를 다 쓰고 닫는다 — <c>ExecCore</c> 의 드레인 고리와 나란히 돈다.</summary>
   TProcInputWriter = class(TThread)
   private
+{$IFNDEF MSWINDOWS}
+    FStop: THandle;
+{$ENDIF}
     FData: TBytes;
     FPipe: THandle;
   protected
@@ -580,6 +619,9 @@ type
     /// <summary>
     ///   남은 쓰기를 그만두게 하고 스레드가 끝날 때까지 기다립니다. 파이프는 스레드가 닫습니다.
     /// </summary>
+{$IFNDEF MSWINDOWS}
+    destructor Destroy; override;
+{$ENDIF}
     procedure StopAndWait;
   end;
 
@@ -648,6 +690,7 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 { ADir 안에 AFile 이 있으면 전체 경로. ADir 이 루트에서 시작하지 않으면(상대 PATH 항목) 보지 않는다. }
 function WhichInDir(const ADir, AFile: string): string;
 begin
@@ -731,6 +774,8 @@ end;
 ///   바이트 시퀀스가 유효한 UTF-8 인지 엄격하게 검사합니다.
 ///   overlong 인코딩 · 서로게이트 범위 · 범위 초과 코드포인트를 모두 무효로 봅니다.
 /// </summary>
+{$ENDIF}
+
 function IsValidUtf8(const ABytes: TBytes; AOffset, ASize: Integer): Boolean;
 begin
   Result := True;
@@ -801,6 +846,7 @@ begin
 end;
 
 /// <summary>지정한 코드페이지로 관용(lossy) 디코드합니다. 절대 예외를 내지 않습니다.</summary>
+{$IFDEF MSWINDOWS}
 function DecodeWithCodePage(ACodePage: Cardinal; const ABytes: TBytes; AOffset, ASize: Integer): string;
 begin
   // 주의: 길이를 넘겨서 부른다 — PAnsiChar 를 널종료 문자열로 넘기면 중간의 #0 뒤가 통째로 잘린다.
@@ -828,6 +874,8 @@ begin
 end;
 
 /// <summary>자식의 원시 출력 바이트를 문자열로 옮깁니다. 계약상 절대 예외를 내지 않습니다.</summary>
+{$ENDIF}
+
 function DecodeChildOutput(const ABytes: TBytes; AOffset, ASize: Integer; AEncoding: TProcEncoding): string;
 begin
   if ASize <= 0 then
@@ -843,12 +891,12 @@ begin
 
     peOem:
       begin
-        Exit(DecodeWithCodePage(Winapi.Windows.GetOEMCP, ABytes, AOffset, ASize));
+        Exit(DecodeWithCodePage(GetOEMCP, ABytes, AOffset, ASize));
       end;
 
     peAnsi:
       begin
-        Exit(DecodeWithCodePage(Winapi.Windows.GetACP, ABytes, AOffset, ASize));
+        Exit(DecodeWithCodePage(GetACP, ABytes, AOffset, ASize));
       end;
   end;
 
@@ -860,7 +908,7 @@ begin
   end
   else
   begin
-    Result := DecodeWithCodePage(Winapi.Windows.GetOEMCP, ABytes, AOffset, ASize);
+    Result := DecodeWithCodePage(GetOEMCP, ABytes, AOffset, ASize);
   end;
 end;
 
@@ -872,12 +920,12 @@ begin
   case AEncoding of
     peOem:
       begin
-        LCodePage := Winapi.Windows.GetOEMCP;
+        LCodePage := GetOEMCP;
       end;
 
     peAnsi:
       begin
-        LCodePage := Winapi.Windows.GetACP;
+        LCodePage := GetACP;
       end;
   end;
 
@@ -886,6 +934,15 @@ begin
     Exit(nil);
   end;
 
+{$IFNDEF MSWINDOWS}
+  if LCodePage = CP_UTF8 then
+  begin
+    Exit(TEncoding.UTF8.GetBytes(AText));
+  end;
+
+  var LEncoding := autofree TEncoding.GetEncoding(LCodePage);
+  Result := LEncoding.GetBytes(AText);
+{$ELSE}
   var LLen := Winapi.Windows.WideCharToMultiByte(LCodePage, 0, PWideChar(AText), Length(AText), nil, 0, nil, nil);
   if LLen <= 0 then
   begin
@@ -894,6 +951,7 @@ begin
 
   SetLength(Result, LLen);
   Winapi.Windows.WideCharToMultiByte(LCodePage, 0, PWideChar(AText), Length(AText), PAnsiChar(@Result[0]), LLen, nil, nil);
+{$ENDIF}
 end;
 
 function EnvNameOf(const AEntry: string): string;
@@ -917,6 +975,7 @@ begin
   Result := Copy(AEntry, 1, LPos - 1);
 end;
 
+{$IFDEF MSWINDOWS}
 function CompareEnvEntry(AList: TStringList; AIndex1, AIndex2: Integer): Integer;
 begin
   Result := CompareText(EnvNameOf(AList[AIndex1]), EnvNameOf(AList[AIndex2]));
@@ -1022,6 +1081,19 @@ end;
 ///   자식을 만들어 Job 에 넣고 재개합니다.
 ///   주의: 순서(CREATE_SUSPENDED → Assign → Resume)를 지켜야 그 사이에 자식이 띄운 손자가 빠져나가지 않습니다.
 /// </summary>
+{ 우리 쪽에 남는 파이프 끝: 자식이 물려받지 않는다 }
+procedure KeepPipeEnd(AHandle: THandle);
+begin
+  SetHandleInformation(AHandle, HANDLE_FLAG_INHERIT, 0);
+end;
+
+{ 프로세스 핸들과 그 트리(Job)를 놓는다 }
+procedure CloseTree(var AProcess, AJob: THandle);
+begin
+  CloseIfOpen(AProcess);
+  CloseIfOpen(AJob);
+end;
+
 function SpawnProcess(var ASpawn: TProcSpawn): Boolean;
 begin
   Result := False;
@@ -1285,6 +1357,10 @@ end;
 ///   주의: 명령줄 전체를 남기지 않는다 — 원격 URL 에 박힌 토큰·커밋 메시지·경로가 인자로 온다.
 ///   인용 규칙을 끝까지 풀 필요는 없다 — 따옴표로 감싼 조각 하나를 한 토막으로 보면 충분하다.
 /// </remarks>
+{$ELSE}
+{$I System.Process.Linux.inc}
+{$ENDIF}
+
 function CmdLineLogLabel(const ACmdLine: string): string;
 begin
   var LTokens: TArray<string> := nil;
@@ -1342,6 +1418,7 @@ begin
 end;
 
 /// <summary>APid 가 AParentPid 보다 늦게 만들어졌는지 봅니다(PID 재사용 방어).</summary>
+{$IFDEF MSWINDOWS}
 function IsCreatedAfter(APid, AParentPid: Cardinal): Boolean;
 
   function CreationOf(ATarget: Cardinal; out ATime: Int64): Boolean;
@@ -1440,6 +1517,7 @@ begin
     CloseHandle(LHandle);
   end;
 end;
+{$ENDIF}
 
 {$REGION 'TProcEncodingHelper'}
 function TProcEncodingHelper.ToString: string;
@@ -1478,7 +1556,7 @@ procedure TProcOptions.PutEnv(const AName, AValue: string);
 begin
   for var I := 0 to High(Env) do
   begin
-    if SameText(EnvNameOf(Env[I]), AName) then
+    if SameEnvName(EnvNameOf(Env[I]), AName) then
     begin
       Env[I] := AName + '=' + AValue;
       Exit;
@@ -1511,7 +1589,7 @@ begin
     begin
       var LRead: DWORD := 0;
 
-      if not ReadFile(FPipe, LBuf[0], DWORD(Length(LBuf)), LRead, nil) then
+      if not ReadFile(FPipe, LBuf[0], DWORD(Length(LBuf)), LRead, {$IFDEF MSWINDOWS}nil{$ELSE}FOwner.FStopSignal{$ENDIF}) then
       begin
         var LErr := GetLastError;
 
@@ -1562,6 +1640,9 @@ constructor TProcInputWriter.Create(APipe: THandle; const AData: TBytes);
 begin
   FPipe := APipe;
   FData := AData;
+{$IFNDEF MSWINDOWS}
+  FStop := MakeSignal;
+{$ENDIF}
   FreeOnTerminate := False;
 
   inherited Create(False);
@@ -1583,7 +1664,7 @@ begin
     var LWritten: DWORD := 0;
 
     // 실패는 자식이 먼저 끝났거나, 세웠거나, StopAndWait 가 쓰기를 취소한 것이다 — 더 쓸 곳이 없다.
-    if not WriteFile(FPipe, FData[LPos], DWORD(LChunk), LWritten, nil) then
+    if not WriteFile(FPipe, FData[LPos], DWORD(LChunk), LWritten, {$IFDEF MSWINDOWS}nil{$ELSE}FStop{$ENDIF}) then
     begin
       Break;
     end;
@@ -1595,10 +1676,19 @@ begin
   CloseIfOpen(FPipe);
 end;
 
+{$IFNDEF MSWINDOWS}
+destructor TProcInputWriter.Destroy;
+begin
+  inherited;
+  CloseIfOpen(FStop);
+end;
+{$ENDIF}
+
 procedure TProcInputWriter.StopAndWait;
 begin
   Terminate;
 
+{$IFDEF MSWINDOWS}
   // 주의: 막힌 WriteFile 은 Terminated 를 보지 못한다 — 자식이 끝났어도 손자가 stdin 을 물려받아 읽지 않으면
   //   파이프가 가득 찬 채 영영 막힌다. 동기 I/O 를 푸는 길은 CancelSynchronousIo 다.
   //   주의: 핸들을 이쪽에서 CloseHandle 하지 않는다 — 쓰기 스레드가 그 값으로 WriteFile 에 들어가는 순간과 겹치면
@@ -1608,7 +1698,10 @@ begin
   begin
     CancelSynchronousIo(Handle);
   end;
-
+{$ELSE}
+  { a write that waits for room is woken }
+  RaiseSignal(FStop);
+{$ENDIF}
   WaitFor;
 end;
 {$ENDREGION}
@@ -1618,6 +1711,9 @@ class constructor TProcess.Create;
 begin
   FJobLock := TCriticalSection.Create;
   FJobs := TDictionary<Cardinal, TProcJobEntry>.Create;
+{$IFNDEF MSWINDOWS}
+  StartHost;
+{$ENDIF}
 end;
 
 class destructor TProcess.Destroy;
@@ -1626,12 +1722,14 @@ begin
   for var LPair in FJobs do
   begin
     var LEntry := LPair.Value;
-    CloseIfOpen(LEntry.Process);
-    CloseIfOpen(LEntry.Job);
+    CloseTree(LEntry.Process, LEntry.Job);
   end;
 
   FJobs.Free;
   FJobLock.Free;
+{$IFNDEF MSWINDOWS}
+  StopHost;
+{$ENDIF}
 end;
 
 constructor TProcess.Create(const AExe: string; const AArgs: array of string);
@@ -1675,6 +1773,9 @@ begin
     //   손자가 살아 있는 20초 내내 Free 가 돌아오지 않는다(19,847ms).
     //   Job 종료는 직계 자식의 생사와 무관하게 손자까지 닿는다.
     Terminate;
+{$IFNDEF MSWINDOWS}
+    RaiseSignal(FStopSignal);
+{$ENDIF}
     CloseInputForced;
 
     if Assigned(FReaderOut) then
@@ -1694,8 +1795,10 @@ begin
   CloseIfOpen(FErrRead);
   CloseIfOpen(FInWrite);
   CloseIfOpen(FThread);
-  CloseIfOpen(FProcess);
-  CloseIfOpen(FJob);
+  CloseTree(FProcess, FJob);
+{$IFNDEF MSWINDOWS}
+  CloseIfOpen(FStopSignal);
+{$ENDIF}
 
   FLines.Free;
   FLineEvent.Free;
@@ -1954,8 +2057,8 @@ begin
 
   // 주의: 부모 쪽 끝은 자식이 물려받지 않게 한다 — 물려받으면 자식이 끝나도 파이프가 닫히지 않아
   //   부모가 EOF 를 영영 못 본다.
-  SetHandleInformation(LOutRead, HANDLE_FLAG_INHERIT, 0);
-  SetHandleInformation(LErrRead, HANDLE_FLAG_INHERIT, 0);
+  KeepPipeEnd(LOutRead);
+  KeepPipeEnd(LErrRead);
 
   if Length(AInput) > 0 then
   begin
@@ -1970,7 +2073,7 @@ begin
       Exit;
     end;
 
-    SetHandleInformation(LInWrite, HANDLE_FLAG_INHERIT, 0);
+    KeepPipeEnd(LInWrite);
   end
   else
   begin
@@ -2197,8 +2300,7 @@ begin
     CloseIfOpen(LOutRead);
     CloseIfOpen(LErrRead);
     CloseIfOpen(LSpawn.Thread);
-    CloseIfOpen(LSpawn.Process);
-    CloseIfOpen(LSpawn.Job);
+    CloseTree(LSpawn.Process, LSpawn.Job);
 
     LErrBytes.Free;
     LOutBytes.Free;
@@ -2208,6 +2310,7 @@ begin
 end;
 
 class function TProcess.Enumerate(APidFilter: Cardinal; const ANameFilter: string; AWithPath: Boolean): TArray<TProcInfo>;
+{$IFDEF MSWINDOWS}
 begin
   Result := nil;
 
@@ -2289,6 +2392,11 @@ begin
     CloseHandle(LSnap);
   end;
 end;
+{$ELSE}
+begin
+  Result := ListProcesses(APidFilter, ANameFilter, AWithPath);
+end;
+{$ENDIF}
 
 class function TProcess.Find(APid: Cardinal; out AInfo: TProcInfo): Boolean;
 begin
@@ -2350,6 +2458,7 @@ begin
 end;
 
 class function TProcess.Kill(APid: Cardinal): Boolean;
+{$IFDEF MSWINDOWS}
 begin
   Result := False;
 
@@ -2365,6 +2474,11 @@ begin
     CloseHandle(LHandle);
   end;
 end;
+{$ELSE}
+begin
+  Result := PidIsAlive(APid) and (fpKill(APid, SIGKILL) = 0);
+end;
+{$ENDIF}
 
 class function TProcess.KillTree(APid: Cardinal): Boolean;
 begin
@@ -2390,8 +2504,7 @@ begin
         WaitForSingleObject(LEntry.Process, 2000);
       end;
 
-      CloseIfOpen(LEntry.Process);
-      CloseIfOpen(LEntry.Job);
+      CloseTree(LEntry.Process, LEntry.Job);
       FJobs.Remove(APid);
       Exit;
     end;
@@ -2579,8 +2692,7 @@ begin
     var LOld: TProcJobEntry;
     if FJobs.TryGetValue(APid, LOld) then
     begin
-      CloseIfOpen(LOld.Process);
-      CloseIfOpen(LOld.Job);
+      CloseTree(LOld.Process, LOld.Job);
     end;
 
     var LEntry := Default(TProcJobEntry);
@@ -2642,8 +2754,7 @@ begin
   end
   else
   begin
-    CloseIfOpen(LSpawn.Job);
-    CloseIfOpen(LSpawn.Process);
+    CloseTree(LSpawn.Process, LSpawn.Job);
   end;
 
   Result := LSpawn.Pid;
@@ -2669,6 +2780,18 @@ begin
   var LOutWrite: THandle := 0;
   var LErrWrite: THandle := 0;
 
+{$IFNDEF MSWINDOWS}
+  if FStopSignal = 0 then
+  begin
+    FStopSignal := MakeSignal;
+    if FStopSignal = -1 then
+    begin
+      FStopSignal := 0;
+      raise EProcessError.CreateFmt(SRes(@SProcessCreatePipeStdinFailed), [SysErrorMessage(GetLastError)]);
+    end;
+  end;
+{$ENDIF}
+
   if not CreatePipe(LInRead, FInWrite, @LSA, 0) then
   begin
     raise EProcessError.CreateFmt(SRes(@SProcessCreatePipeStdinFailed), [SysErrorMessage(GetLastError)]);
@@ -2685,9 +2808,9 @@ begin
       raise EProcessError.CreateFmt(SRes(@SProcessCreatePipeStderrFailed), [SysErrorMessage(GetLastError)]);
     end;
 
-    SetHandleInformation(FInWrite, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(FOutRead, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(FErrRead, HANDLE_FLAG_INHERIT, 0);
+    KeepPipeEnd(FInWrite);
+    KeepPipeEnd(FOutRead);
+    KeepPipeEnd(FErrRead);
 
     var LSpawn := Default(TProcSpawn);
     LSpawn.CmdLine := FCmdLine;
@@ -2731,6 +2854,7 @@ begin
     try
       for var LPair in FJobs do
       begin
+{$IFDEF MSWINDOWS}
         var LAcc: TJobAccounting;
         ZeroMemory(@LAcc, SizeOf(LAcc));
 
@@ -2743,13 +2867,18 @@ begin
             LDead.Add(LPair.Key);
           end;
         end;
+{$ELSE}
+        if not JobHasActiveProcess(LPair.Value.Job) then
+        begin
+          LDead.Add(LPair.Key);
+        end;
+{$ENDIF}
       end;
 
       for var LPid in LDead do
       begin
         var LEntry := FJobs[LPid];
-        CloseIfOpen(LEntry.Process);
-        CloseIfOpen(LEntry.Job);
+        CloseTree(LEntry.Process, LEntry.Job);
         FJobs.Remove(LPid);
       end;
     finally
@@ -2766,10 +2895,14 @@ begin
 
   if FInJob then
   begin
+{$IFDEF MSWINDOWS}
     // 프로세스는 Job 을 떠날 수 없으므로 「닫히면 죽인다」는 제한을 걷는다.
     var LLimit: JOBOBJECT_EXTENDED_LIMIT_INFORMATION;
     ZeroMemory(@LLimit, SizeOf(LLimit));
     SetInformationJobObject(FJob, JobObjectExtendedLimitInformation, @LLimit, SizeOf(LLimit));
+{$ELSE}
+    ReleaseTree(FJob);
+{$ENDIF}
   end;
 end;
 
@@ -2849,7 +2982,7 @@ begin
     var LOffset := 0;
     while LOffset < Length(LBytes) do
     begin
-      if not WriteFile(FInWrite, LBytes[LOffset], DWORD(Length(LBytes) - LOffset), LWritten, nil) then
+      if not WriteFile(FInWrite, LBytes[LOffset], DWORD(Length(LBytes) - LOffset), LWritten, {$IFDEF MSWINDOWS}nil{$ELSE}FStopSignal{$ENDIF}) then
       begin
         raise EProcessError.CreateFmt(SRes(@SProcessStdinWriteFailed), [SysErrorMessage(GetLastError)]);
       end;

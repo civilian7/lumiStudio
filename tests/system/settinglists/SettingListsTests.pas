@@ -14,7 +14,11 @@ uses
   System.FileOwner,
   System.ObjectJson,
   System.Settings,
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
+{$ELSE}
+  PosixNames,
+{$ENDIF}
   fpcunit,
   testregistry,
   TestChk;
@@ -85,6 +89,11 @@ type
   end;
 
 implementation
+
+{$IFNDEF MSWINDOWS}
+uses
+  BaseUnix;
+{$ENDIF}
 
 constructor TPanelSettings.Create;
 begin
@@ -286,6 +295,7 @@ begin
   Chk.AreEqual('a:1;', Target.Names);
 end;
 
+{$IFDEF MSWINDOWS}
 procedure TSettingListsTests.MachineFile_OfWhom;
 begin
   Chk.IsTrue(IsTrustedOwner('S-1-5-32-544'), 'administrators');
@@ -337,6 +347,54 @@ begin
     Owned.Free;
   end;
 end;
+{$ELSE}
+procedure TSettingListsTests.MachineFile_OfWhom;
+begin
+  Chk.IsTrue(IsTrustedOwner('0'), 'root');
+  Chk.IsFalse(IsTrustedOwner('65534'), 'nobody');
+  Chk.IsFalse(IsTrustedOwner(''), 'not known');
+  var Shipped := TOwnedFile.Create('/etc/hosts', '/etc');
+  try
+    Chk.AreEqual('', Shipped.Problem, 'a file of the system');
+  finally
+    Shipped.Free;
+  end;
+end;
+
+{ nothing holds a file here: what others may write to is not taken }
+procedure TSettingListsTests.MachineFile_HeldWhileRead;
+begin
+  var Folder := TPath.Combine(TPath.GetTempPath, 'lumi-owner-' + IntToStr(GetCurrentProcessId));
+  TDirectory.CreateDirectory(TPath.Combine(Folder, 'Company'));
+  try
+    var FileName := TPath.Combine(Folder, 'Company/settings.json');
+    TFile.WriteAllText(FileName, '{}');
+    for var Mode in [&644, &666] do
+    begin
+      fpChmod(PAnsiChar(UTF8Encode(FileName)), Mode);
+      var Owned := TOwnedFile.Create(FileName, Folder);
+      try
+        Chk.IsTrue((Owned.Problem = '') = (Mode = &644), Owned.Problem);
+      finally
+        Owned.Free;
+      end;
+    end;
+  finally
+    TDirectory.Delete(Folder, True);
+  end;
+end;
+
+procedure TSettingListsTests.MachineFile_NotThroughALink;
+begin
+  { a link to run on every system with systemd }
+  var Owned := TOwnedFile.Create('/var/run/utmp', '/var');
+  try
+    Chk.IsTrue(Owned.Problem <> '');
+  finally
+    Owned.Free;
+  end;
+end;
+{$ENDIF}
 
 initialization
   RegisterTest(TSettingListsTests);

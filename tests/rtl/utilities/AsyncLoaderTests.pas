@@ -9,7 +9,11 @@ uses
   System.Classes,
   System.SyncObjs,
   System.IOUtils,
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
+{$ELSE}
+  PosixNames,
+{$ENDIF}
   fpcunit,
   testregistry,
   TestChk,
@@ -101,10 +105,15 @@ begin
   var Before := GetCurrentDir;
   TDirectory.CreateDirectory(Folder);
   try
+{$IFDEF MSWINDOWS}
     var SystemFolder: array[0..MAX_PATH] of Char;
     GetSystemDirectory(SystemFolder, MAX_PATH);
+    var Real := TPath.Combine(SystemFolder, 'version.dll');
+{$ELSE}
+    var Real := '/lib64/libz.so.1';
+{$ENDIF}
     { a real library under a name nothing else has }
-    TFile.Copy(TPath.Combine(SystemFolder, 'version.dll'), TPath.Combine(Folder, Name), True);
+    TFile.Copy(Real, TPath.Combine(Folder, Name), True);
     SetCurrentDir(Folder);
 
     var Module := TDllLoader.Load(Name);

@@ -18,6 +18,12 @@
 ///    13) SetThreadStackGuarantee + AddVectoredExceptionHandler
 ///    14) OS/시스템 정보, GetLastError, 힙 보호
 ///   빌드 흐름: dcc64 -GD → .map → map2dbg.exe → .dbg
+///
+///   리눅스에서는 처리되지 않은 Pascal 예외의 리포트(콜스택·breadcrumb·최근 예외)만 있다. 신호로 온 폴트도 RTL 이 예외로
+///   바꾸므로 여기 든다. 스택 오버플로·abort·SIGKILL 은 리포트 없이 끝난다(코어 덤프는 systemd-coredump). 없는 것:
+///   WalkStack(PContext), 미니덤프, 전체 스레드 스택, 모듈·메모리 목록, UseDbgHelp(True 로 두면 ENotImplemented).
+///   콜스택은 "파일!0x오프셋" 이고, 프로그램에 lnfodwrf 가 있으면(-gl) 줄 번호가 붙는다. StackTraceOf 는 그 예외를 처리하는
+///   동안만 값이 있다.
 /// </remarks>
 unit System.CrashReport;
 
@@ -29,11 +35,14 @@ uses
   System.Classes,
   System.Math,
   System.Generics.Collections,
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
+{$ENDIF}
   System.AppInfo;      // TAppInfo.Paths.Logs — 리포트를 적는 곳
 {$ENDREGION}
 
 type
+{$IFDEF MSWINDOWS}
   /// <summary>.dbg 기준 주소로 함수 시작 위치와 함수명을 저장하는 심볼 항목.</summary>
   TMapEntry = record
     Addr: UInt64;
@@ -56,18 +65,24 @@ type
     Lines: TArray<TLineEntry>;
   end;
 
+{$ENDIF}
   /// <summary>예외와 콜스택을 수집해 심볼로 해석하고 크래시 진단 정보를 기록하는 클래스.</summary>
   TCrashReport = class
   private
+{$IFDEF MSWINDOWS}
     class var FCacheLock: TRTLCriticalSection;   // FModuleCache 접근 직렬화(다중스레드 ResolveAddress 대비)
+{$ENDIF}
     class var FInitialized: Boolean;
     class var FLogDir: string;
+{$IFDEF MSWINDOWS}
     class var FModuleCache: TDictionary<HMODULE, TModuleSymbols>;
+{$ENDIF}
     class var FShowSystemFrames: Boolean;
     class var FShuttingDown: Boolean;
     class var FStartTick: UInt64;
     class var FUseDbgHelp: Boolean;
 
+{$IFDEF MSWINDOWS}
     class procedure InitCache;
     class procedure DoneCache;
     class function  ModuleFromAddress(AAddr: UInt64): HMODULE;
@@ -78,6 +93,7 @@ type
     class function  IsKnownFunctionAddr(AAddr: UInt64): Boolean;
     class function  IsTraceableFrame(const AResolved: string): Boolean;
     class function  ResolveLineIn(const ASyms: TModuleSymbols; ARelAddr: UInt64): string;
+{$ENDIF}
     class procedure SetUseDbgHelp(const AValue: Boolean); static;
   public
     /// <summary>런타임 주소를 dbghelp 심볼, 모듈별 .dbg 순으로 해석해 함수명이나 유닛:라인을 반환한다.</summary>
@@ -171,6 +187,7 @@ type
     /// </summary>
     class procedure Install;
 
+{$IFDEF MSWINDOWS}
     /// <summary>
     ///   예외 Context 에서 콜스택을 걷어 사람이 읽을 문자열로 만듭니다. 수집은
     ///   <c>System.StackWalk.CollectFrames</c>(x64=RtlVirtualUnwind+leaf pop, x86=EBP 체인+검증
@@ -187,6 +204,7 @@ type
     ///   유닛:라인은 반환주소-1 로 해석합니다(호출문이 문장 끝이면 다음 줄로 귀속되던 것 보정).
     /// </remarks>
     class function  WalkStack(AContext: PContext; AMaxFrames: Integer = 60): TArray<string>;
+{$ENDIF}
 
     /// <summary>
     ///   현재 스택 트레이스를 문자열 배열로 반환합니다.
@@ -410,13 +428,23 @@ implementation
 
 {$REGION 'uses'}
 uses
+{$IFNDEF MSWINDOWS}
+  BaseUnix,
+  dl,
+  System.IOUtils,
+  System.SysConst,
+  System.Internal.LinuxIo;
+{$ELSE}
   System.DialogOwner,
   System.IOUtils,
   System.UITypes,
   System.ZLib,
   System.StackWalk,
   System.SymbolResolver;
+{$ENDIF}
 {$ENDREGION}
+
+{$IFDEF MSWINDOWS}
 
 { Delphi's Winapi/System names the FPC Windows unit spells differently or
   lacks }
@@ -522,10 +550,16 @@ const
   WER_SUBMIT_NO_ARCHIVE        = $00000100;
   WER_SUBMIT_SUPPRESS_OUTPUT   = $00000400;
 
+{$ELSE}
+{$I System.CrashReport.Linux.inc}
+
+const
+{$ENDIF}
   BREADCRUMB_SIZE = 128;
   RECENT_EXCEPTION_SIZE = 16;
 
 var
+{$IFDEF MSWINDOWS}
   _RtlCaptureStackBackTrace: TRtlCaptureStackBackTrace = nil;
 {$IFDEF CPUX64}
   _RtlLookupFunctionEntry: TRtlLookupFunctionEntry = nil;
@@ -539,6 +573,7 @@ var
   _WerReportSubmit: TWerReportSubmit = nil;
   _WerReportCloseHandle: TWerReportCloseHandle = nil;
 
+{$ENDIF}
   { Breadcrumb 링 버퍼 (lock-free: 단일 스레드 쓰기 가정, InterlockedIncrement로 인덱스) }
   GBreadcrumbs: array[0..BREADCRUMB_SIZE - 1] of string;
   GBreadcrumbTicks: array[0..BREADCRUMB_SIZE - 1] of UInt64;
@@ -554,6 +589,7 @@ var
   GRecentExceptions: array[0..RECENT_EXCEPTION_SIZE - 1] of string;
   GRecentExcIdx: Integer = 0;
 
+{$IFDEF MSWINDOWS}
 threadvar
   { VEH에서 캡처한 스택 프레임 }
   GOsExceptFrames: TStackFrames;
@@ -754,6 +790,7 @@ begin
   end;
 end;
 
+{$ENDIF}
 { ---- Breadcrumb 링 버퍼 ---- }
 
 class procedure TCrashReport.Breadcrumb(const AMsg: string);
@@ -956,6 +993,7 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 { ---- 유틸: 모듈 정보 (forward) ---- }
 
 const
@@ -1723,6 +1761,7 @@ begin
   end;
 end;
 
+{$ENDIF}
 { ---- 리포트 출력 ---- }
 
 { 리포트 제목(「CRASH: <종류>」)으로 크래시 종류를 알린다. 크래시가 아닌 제목이면 부르지 않는다. }
@@ -1868,6 +1907,7 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 { ---- 유틸: 모듈 정보 ---- }
 
 function OpenThread(dwDesiredAccess: DWORD; bInheritHandle: BOOL; dwThreadId: DWORD): THandle; stdcall; external kernel32 name 'OpenThread';
@@ -2050,6 +2090,7 @@ begin
   ALines.Add('  CommandLine: ' + CrashRedactCommandLine(GetCommandLine));
 end;
 
+{$ENDIF}
 function CrashRedactCommandLine(const ACmdLine: string): string;
 begin
   Result := '';
@@ -2116,6 +2157,7 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 { ---- Delphi 예외 메시지 추출 ---- }
 
 function ExtractDelphiExceptionMessage(AExcInfo: PExceptionPointers): string;
@@ -4223,6 +4265,7 @@ begin
     캡처. RTL 의 정확한 vmtClassName 사용 (VEH RPM 의 -112 추측 무관). }
 end;
 
+{$ENDIF}
 class function TCrashReport.GetBreadcrumbsText: string;
 var
   LBuf: TStringBuilder;
@@ -4249,6 +4292,7 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 class function TCrashReport.GetLastVEHStackTrace(AFilterUserOnly: Boolean): string;
 var
   LIdx: Integer;
@@ -4466,20 +4510,25 @@ begin
   { Stage2는 Router 모듈에 위임. dpr에서 별도 호출. }
 end;
 
+{$ENDIF}
 initialization
   // Install 이전에 SetState/RemoveState 가 호출돼도 안전하도록 유닛 로드 시점에 초기화한다.
   // (InstallStage0 에서만 초기화하면 Install 전 공개 API 사용 시 미초기화 CS 진입 UB)
-  InitializeCriticalSection(GStateLock);
+  {$IFDEF MSWINDOWS}InitializeCriticalSection{$ELSE}InitCriticalSection{$ENDIF}(GStateLock);
 
   // GStateLock 은 의도적으로 finalization 에서 삭제하지 않는다 — SetUnhandledExceptionFilter/VEH
   // 크래시 핸들러(CollectAppState → EnterCriticalSection(GStateLock))는 프로세스 수명 내내(종료 단계
   // 포함) 발화할 수 있다. 삭제하면 finalization 이후 크래시 시 삭제된 CS 진입 UB 가 되므로,
   // OS 가 프로세스 종료 시 회수하는 일회성 누수를 택한다(크래시 핸들러 안전 우선).
 
+{$IFDEF MSWINDOWS}
   TCrashReport.InitCache;
   TCrashReport.UseDbgHelp := True;
+{$ENDIF}
 
 finalization
+{$IFDEF MSWINDOWS}
   TCrashReport.DoneCache;
+{$ENDIF}
 
 end.

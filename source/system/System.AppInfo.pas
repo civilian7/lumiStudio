@@ -389,7 +389,7 @@ begin
       for var Known in [slUser, slExe, slExeConfig, slUserData] do
       begin
         var KnownPlace := PlaceOf(Known, '');
-        if SameText(KnownPlace.Folder, Result.Folder) then
+        if {$IFDEF MSWINDOWS}SameText{$ELSE}SameStr{$ENDIF}(KnownPlace.Folder, Result.Folder) then
           Exit(KnownPlace);
       end;
       Result.Prefix := FilePrefix;
@@ -443,7 +443,7 @@ procedure TAppPaths.ResolveSettings(out APlace: TSettingsPlace; out AProblem: st
         ChosenFolder := Value
       else if Key = 'exe' then
       begin
-        if not SameText(Value, ExeDir) then
+        if not {$IFDEF MSWINDOWS}SameText{$ELSE}SameStr{$ENDIF}(Value, ExeDir) then
           raise ESettingsLocation.Create($'it is for the program in {Value}');
       end
       else

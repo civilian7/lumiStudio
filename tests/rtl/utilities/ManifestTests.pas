@@ -80,7 +80,7 @@ end;
 procedure TManifestTests.Compare_NewModifiedUnchangedDeleted;
 begin
   TFile.WriteAllBytes(TPath.Combine(FRoot, 'same.txt'), TEncoding.UTF8.GetBytes('same'));
-  TFile.WriteAllBytes(TPath.Combine(FRoot, 'sub\changed.txt'), TEncoding.UTF8.GetBytes('old!'));
+  TFile.WriteAllBytes(TPath.Combine(FRoot, 'sub/changed.txt'), TEncoding.UTF8.GetBytes('old!'));
   TFile.WriteAllBytes(TPath.Combine(FRoot, 'extra.txt'), TEncoding.UTF8.GetBytes('x'));
   var Json := '[' + Entry('same.txt', 'same') + ',' + Entry('sub/changed.txt', 'new!') + ',' +
     Entry('missing.txt', 'm') + ']';

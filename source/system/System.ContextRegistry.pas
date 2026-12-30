@@ -295,7 +295,8 @@ var
   LDoomed: TList<TEntry>;
 begin
   Result := 0;
-  if (FItems = nil) or (AModule = 0) then
+  { on Linux a program that is not made of packages is module 0 }
+  if (FItems = nil) or ((AModule = 0) {$IFNDEF MSWINDOWS}and (HInstance <> 0){$ENDIF}) then
   begin
     Exit;
   end;

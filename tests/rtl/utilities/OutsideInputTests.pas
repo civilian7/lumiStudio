@@ -16,7 +16,11 @@ uses
   fpcunit,
   testregistry,
   TestChk,
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
+{$ELSE}
+  PosixNames,
+{$ENDIF}
   System.Base64,
   System.CommandLine,
   System.CrashReport,
@@ -82,6 +86,10 @@ type
 
 implementation
 
+{$IFNDEF MSWINDOWS}
+uses
+  BaseUnix;
+{$ENDIF}
 
 destructor TMapNode.Destroy;
 begin
@@ -105,6 +113,7 @@ begin
 end;
 
 { SearchPathW looks in the current folder too: an opened folder's git.exe was run instead of the installed one }
+{$IFDEF MSWINDOWS}
 procedure TOutsideInputTests.FindInPath_NotInTheCurrentFolder;
 begin
   TFile.WriteAllText(TPath.Combine(FFolder, 'lumi-planted.exe'), 'x');
@@ -133,6 +142,41 @@ begin
     SetEnvironmentVariable('PATH', PChar(Before));
   end;
 end;
+{$ELSE}
+{ a file is a program by its mode here, and its name is the whole of it }
+procedure TOutsideInputTests.FindInPath_NotInTheCurrentFolder;
+begin
+  var Planted := TPath.Combine(FFolder, 'lumi-planted');
+  TFile.WriteAllText(Planted, 'x');
+  var Before := GetCurrentDir;
+  SetCurrentDir(FFolder);
+  try
+    Chk.AreEqual('', FindInPath('./lumi-planted'), 'not a program');
+    fpChmod(PAnsiChar(UTF8Encode(Planted)), &755);
+    Chk.AreEqual('', FindInPath('lumi-planted'));
+    Chk.AreEqual(Planted, FindInPath('./lumi-planted'), 'a path is taken as it is');
+  finally
+    SetCurrentDir(Before);
+  end;
+end;
+
+procedure TOutsideInputTests.FindInPath_WindowsAndPath;
+begin
+  Chk.AreEqual('sh', ExtractFileName(FindInPath('sh')));
+  Chk.AreEqual('', FindInPath('no-such-program-of-lumi'));
+
+  var OnPath := TPath.Combine(FFolder, 'lumi-on-path');
+  TFile.WriteAllText(OnPath, 'x');
+  fpChmod(PAnsiChar(UTF8Encode(OnPath)), &755);
+  var Before := GetEnvironmentVariable('PATH');
+  SetEnvironmentVariable('PATH', PChar(Before + ':' + FFolder));
+  try
+    Chk.AreEqual(OnPath, FindInPath('lumi-on-path'));
+  finally
+    SetEnvironmentVariable('PATH', PChar(Before));
+  end;
+end;
+{$ENDIF}
 
 { a crash report is sent: the values of the command line (passwords, paths) are not in it }
 procedure TOutsideInputTests.CrashReport_CommandLineWithoutValues;

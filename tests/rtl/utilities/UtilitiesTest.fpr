@@ -25,13 +25,17 @@ uses
   TemplateTests,
   ContextRegistryTests,
   ResilienceTests,
+{$IFDEF MSWINDOWS}
   SysInfoTests,
+{$ENDIF}
   UrlFetchTests,
   OsLayerTests,
   HolidayTests,
   JsonBoolTests,
   AnsiStrTests,
+{$IFDEF MSWINDOWS}
   LoadPackageTests,
+{$ENDIF}
   StrAllocTests,
   OuterExceptionTests,
   RttiCharTests,

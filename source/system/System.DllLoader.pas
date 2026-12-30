@@ -13,6 +13,10 @@
   PATH 로는 이것을 고칠 수 없다 — PATH 는 비트수를 가리지 못하므로 32비트
   폴더를 앞에 두면 이번에는 64비트 프로세스가 같은 이유로 죽는다.
   그래서 <b>이름 조회가 실패한 뒤</b> 우리가 절대경로로 다시 잡아 준다.
+
+  리눅스에서는 dlopen 이다. 이름은 파일 이름 그대로('libsales.so.2')이고 프로그램 폴더 → 시스템의 검색 → FB_DLL
+  순서로 찾는다. PATH 는 보지 않는다. InstallFallback… 은 하는 일이 없다: 지연 임포트에 훅이 없고(FB_DLL 도 보지 않는다),
+  비트수가 다른 사본을 집는 일도 없다.
 }
 
 interface
@@ -120,10 +124,19 @@ implementation
   적지 않아도 그 인터페이스 심볼은 그대로 보인다. }
 {$REGION 'uses'}
 uses
+{$IFDEF MSWINDOWS}
   System.IOUtils,
   System.StrUtils,
   Winapi.Windows;
+{$ELSE}
+  BaseUnix,
+  dl;
+{$ENDIF}
 {$ENDREGION}
+
+{$IFNDEF MSWINDOWS}
+{$I System.DllLoader.Linux.inc}
+{$ELSE}
 
 { SysInit's delay-load types, which Delphi makes visible implicitly }
 type
@@ -480,5 +493,6 @@ initialization
 finalization
   TDllLoader.UninstallFallback;
   DeleteCriticalSection(GSlotLock);
+{$ENDIF}
 
 end.
