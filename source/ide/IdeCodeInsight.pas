@@ -210,7 +210,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math, System.IOUtils, System.RegularExpressions, Vcl.Color, Vcl.Themes, Insight.Format, Vcl.Base.Dialogs, Insight.XmlDoc, Insight.Docs, Vcl.FormFile, Insight.Lexer, Insight.Scopes, Insight.Metrics, System.Lang, Vcl.Bar, IdeShell,
-  IdeStrings, IdeMenus, IdeInsightApi, IdeFiles, LumiProjectFile, IdeToolPaths;
+  IdeStrings, IdeMenus, IdeInsightApi, IdeFiles, LumiProjectFile, IdeToolPaths, LumiUses;
 {$ENDREGION}
 
 type
@@ -2237,11 +2237,17 @@ begin
   var Key := UpperCase(AName) + #9;
   var At: Integer;
   LibrarySymbols.Find(Key, At);
+  var Library_: TArray<string> := nil;
   while (At < LibrarySymbols.Count) and LibrarySymbols[At].StartsWith(Key) do
   begin
-    Add(Copy(LibrarySymbols[At], Length(Key) + 1, MaxInt));
+    Library_ := Library_ + [Copy(LibrarySymbols[At], Length(Key) + 1, MaxInt)];
     Inc(At);
   end;
+  { the one most likely meant first }
+  for var Rank := 0 to 3 do
+    for var Each in Library_ do
+      if UnitRank(Each) = Rank then
+        Add(Each);
 end;
 
 function TIdeCodeInsight.UnusedUnits(AEditor: TCodeEditor): TArray<string>;

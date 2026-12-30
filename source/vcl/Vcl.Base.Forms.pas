@@ -634,7 +634,8 @@ type
     property Unattended: Boolean read FUnattended write SetUnattended;
     { Data entry by the keyboard, for every form of the program that does not say otherwise itself
       (Vcl.Forms.TCustomForm.KeyEntry): Enter goes to the next field, Up and Down to the one above and below, Esc puts
-      back what was typed. Off; a new project's program turns it on. }
+      back what was typed. Off; a new project's program turns it on.
+      델파이와 다름: 켜져 있으면 Enter 는 Default 버튼을 누르지 않고 다음 칸으로 간다(마지막 칸 다음에 버튼). }
     property KeyEntry: Boolean read FKeyEntry write FKeyEntry;
     { The program's own keys while a field is being filled in, on every form (Vcl.FieldKeys). A form's own come first
       (Vcl.Forms.TCustomForm.FieldKeys), then these, then the shortcuts of actions and the keys of the field }

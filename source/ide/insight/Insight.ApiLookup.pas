@@ -26,6 +26,9 @@ type
     function MemberDoc(const AType: TFoundType; ANode: TOutlineNode; AIsWhole: Boolean): TJsonObject;
     function Examples(const AType, AMember: string; ACount: Integer): TJsonArray;
     function LookupRoutine(const AName: string; ACount: Integer): TJsonObject;
+    function Declaring(const AName: string): TArray<string>;
+    function Namesakes(const AFound: TFoundType): TArray<string>;
+    function HasMember(const AType: TFoundType; const AMember: string): Boolean;
   protected
     { the platform's folder, with its trailing delimiter (source\ is in it) }
     FRoot: string;
@@ -53,8 +56,34 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, System.StrUtils, System.IOUtils, Winapi.Windows;
+  System.Math, System.StrUtils, System.IOUtils, System.RegularExpressions, Winapi.Windows;
 {$ENDREGION}
+
+{ a name with what follows it in its declaration: parameters, a result's or a field's type }
+function Declared(const AName, ADetail: string): string;
+begin
+  var Tail := ADetail.Trim;
+  if (Tail = '') or Tail.StartsWith('(') or Tail.StartsWith(':') or Tail.StartsWith('[') or Tail.StartsWith(';') then
+    Result := AName + Tail
+  else
+    Result := AName + ': ' + Tail;
+end;
+
+{ a comment's text without its markup: <see cref="X"/> says X, the other tags are dropped (not what is in angle
+  brackets for Pascal, such as TList<string>) }
+function PlainComment(const AComment: string): string;
+begin
+  Result := TRegEx.Replace(AComment, '<(?:see|seealso|paramref|typeparamref)\s+(?:cref|name|langword)="([^"]*)"\s*/?>', '$1');
+  Result := TRegEx.Replace(Result, '</?(?:b|i|u|c|code|para|summary|remarks|example|returns|value|param|typeparam|exception|list|item|term|description|see|seealso)(?:\s+[\w:]+="[^"]*")*\s*/?>', '');
+  Result := Trim(Result);
+end;
+
+{ the units that may declare AName: the host's, and the testing framework's, which the library's symbol list does not
+  have (they are looked into last) }
+function TApiLookup.Declaring(const AName: string): TArray<string>;
+begin
+  Result := UnitsDeclaring(AName) + ['Testing.Checks', 'Testing.Cases', 'LumiTests'];
+end;
 
 constructor TApiLookup.Create(const ARoot: string);
 begin
@@ -110,7 +139,7 @@ begin
     Units := [Copy(AName, 1, Dot - 1)]
   else
   begin
-    Units := UnitsDeclaring(Name);
+    Units := Declaring(Name);
     { which leaves out the editor's own }
     if (ANear = '') and (CurrentUnit <> '') then
       Units := Units + [CurrentUnit];
@@ -177,13 +206,46 @@ begin
   Result := (ANode.Kind = okProperty) and (Length(ANode.Name) > 2) and ANode.Name.StartsWith('On') and CharInSet(ANode.Name[3], ['A'..'Z']);
 end;
 
+{ the other units that declare a type of this name, as Unit.Name }
+function TApiLookup.Namesakes(const AFound: TFoundType): TArray<string>;
+begin
+  Result := nil;
+  for var Unit_ in UnitsDeclaring(AFound.Node.Name) do
+  begin
+    var FileName := UnitSource(Unit_);
+    if (FileName = '') or SameText(FileName, AFound.FileName) then
+      Continue;
+    var Outline := FileOutline(FileName);
+    var Node := if Assigned(Outline) then Outline.FindType(AFound.Node.Name) else nil;
+    if Assigned(Node) and (Node.Kind <> okTypeAlias) then
+      Result := Result + [Outline.UnitName + '.' + Node.Name];
+  end;
+end;
+
+{ AType, or a type it comes from, has the member }
+function TApiLookup.HasMember(const AType: TFoundType; const AMember: string): Boolean;
+begin
+  var Level := AType;
+  for var Step := 1 to 30 do
+  begin
+    for var I := 0 to Level.Node.Count - 1 do
+      if SameText(Level.Node[I].Name, AMember) and (Level.Node[I].Kind in [okField, okMethod, okProperty]) then
+        Exit(True);
+    var Above := ParentName(Level.Node);
+    var Next: TFoundType;
+    if (Above = '') or not FindType(Above, Level.FileName, Next) or (Next.Node = Level.Node) then
+      Break;
+    Level := Next;
+  end;
+  Result := False;
+end;
+
 function TApiLookup.MemberDoc(const AType: TFoundType; ANode: TOutlineNode; AIsWhole: Boolean): TJsonObject;
 begin
   Result := JsonObjectOf(['name', ANode.Name]);
   if ANode.Detail <> '' then
-    Result.S['declaration'] := (if ANode.IsClassMember then 'class ' else '') + ANode.Name + (if ANode.Kind = okMethod then '' else ': ') +
-      ANode.Detail.TrimLeft([':', ' ']);
-  var Comment := Trim(CommentAt(AType.FileName, ANode.Line));
+    Result.S['declaration'] := (if ANode.IsClassMember then 'class ' else '') + Declared(ANode.Name, ANode.Detail);
+  var Comment := PlainComment(CommentAt(AType.FileName, ANode.Line));
   if not AIsWhole then
   begin
     { the first paragraph }
@@ -275,7 +337,7 @@ end;
 function TApiLookup.LookupRoutine(const AName: string; ACount: Integer): TJsonObject;
 begin
   Result := nil;
-  for var Name in UnitsDeclaring(AName) do
+  for var Name in Declaring(AName) do
   begin
     var Source := Default(TFoundType);
     Source.FileName := UnitSource(Name);
@@ -335,6 +397,20 @@ begin
     Found := Meant;
   end;
 
+  { a type of the same name elsewhere: said, and taken when it is the one with the member asked for }
+  var Others := Namesakes(Found);
+  if (Member <> '') and not HasMember(Found, Member) then
+    for var Other in Others do
+    begin
+      var Meant: TFoundType;
+      if FindType(Other, '', Meant) and HasMember(Meant, Member) then
+      begin
+        Found := Meant;
+        Others := Namesakes(Found);
+        Break;
+      end;
+    end;
+
   { it and what it comes from }
   var Chain: TArray<TFoundType> := [Found];
   while Length(Chain) < 30 do
@@ -349,9 +425,11 @@ begin
   Result := JsonObjectOf(['name', Found.Node.Name, 'kind', KindName(Found.Node), 'unit', Found.UnitName, 'file', Found.FileName, 'line',
     Found.Node.Line, 'declaration', Found.Node.Detail]);
   try
-    var Comment := Trim(CommentAt(Found.FileName, Found.Node.Line));
+    var Comment := PlainComment(CommentAt(Found.FileName, Found.Node.Line));
     if Comment <> '' then
       Result.S['comment'] := Comment;
+    for var Other in Others do
+      Result.A['alsoIn'].Add(Other);
     var Ancestors := Result.A['ancestors'];
     for var I := 1 to High(Chain) do
       Ancestors.Add(Chain[I].Node.Name);

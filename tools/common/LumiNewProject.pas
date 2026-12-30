@@ -114,7 +114,7 @@ begin
   Lines.Add('');
   Lines.Add('- `lumi build` - compile; `lumi build --fix` also puts the `uses` clauses right.');
   if AKind = 'test' then
-    Lines.Add('- `lumi tests` - build and run the tests.')
+    Lines.Add('- `lumi tests .` - build and run the tests.')
   else
     Lines.Add('- `lumi run` - build and start the program.');
   Lines.Add('- `lumi lint` - code that compiles but is likely wrong.');
@@ -123,7 +123,7 @@ begin
   begin
     Lines.Add('- `lumi form check *.form` - classes, properties and values of the form files.');
     Lines.Add('- `lumi form layout *.form` - texts that do not fit, controls outside their parent or over each other, and wrong CSS.');
-    Lines.Add('- `lumi form shot MainForm.form --out=out\shots` - pictures of a form, every page, without running the program.');
+    Lines.Add('- `lumi form shot MainUnit.form --out=out\shots` - pictures of a form, every page, without running the program.');
     Lines.Add('- `lumi form schema TButton` - the properties and events a form file may set.');
   end;
   Lines.Add('');
@@ -140,6 +140,80 @@ begin
     Lines.Add('- After changing a form or a style sheet, run `lumi form layout` and look at the pictures.');
   end;
   Lines.Add('- After a change, `lumi build` and `lumi lint` must pass.');
+  if AKind = 'app' then
+  begin
+    Lines.Add('- `Application.KeyEntry` is on: in a form Enter goes to the next field, not to the default button.');
+    Lines.Add('');
+    Lines.Add('## Form files');
+    Lines.Add('');
+    Lines.Add('```');
+    Lines.Add('format 1');
+    Lines.Add('');
+    Lines.Add('form MainForm: TMainForm {');
+    Lines.Add('  Caption = "Orders"');
+    Lines.Add('  ClientSize = (720, 480)');
+    Lines.Add('  Grid: TListView {');
+    Lines.Add('    Align = alClient');
+    Lines.Add('    ViewStyle = vsReport');
+    Lines.Add('    Columns = [ { Caption = "Name"  Width = 200 } { Caption = "Phone" } ]');
+    Lines.Add('  }');
+    Lines.Add('  SaveButton: TButton {');
+    Lines.Add('    Bounds = (8, 8, 90, 28)');
+    Lines.Add('    Anchors = [akLeft, akTop]');
+    Lines.Add('    Caption = "Save"');
+    Lines.Add('    OnClick = SaveButtonClick');
+    Lines.Add('  }');
+    Lines.Add('}');
+    Lines.Add('```');
+    Lines.Add('');
+    Lines.Add('One property a line, except in a collection item. `lumi form fmt File.form --write` puts a file in order.');
+    Lines.Add('');
+    Lines.Add('## Tests');
+    Lines.Add('');
+    Lines.Add('Logic that needs no screen goes in its own unit, with a test project: `lumi new ' + AName + 'Tests --kind=test`');
+    Lines.Add('beside this folder, and add this folder to `paths` in its `.lumiproj`.');
+  end;
+  if AKind = 'test' then
+  begin
+    Lines.Add('');
+    Lines.Add('## Writing tests');
+    Lines.Add('');
+    Lines.Add('`SampleTests.pas` shows the form: a class marked `[Tests]`, its public methods marked `[Test]`, registered with');
+    Lines.Add('`RegisterTests` in `initialization`, and the unit named in the program''s `uses`. `uses LumiTests` alone gives the');
+    Lines.Add('attributes (`[Test]`, `[TestData(...)]`, `[Setup]`, `[TearDown]`) and `Check.Equal`, `Check.IsTrue`, `Check.Raises<E>`.');
+  end;
+  Result := Lines.Text;
+end;
+
+{ a test project's first unit: how a test is written }
+function SampleTestSource: string;
+begin
+  var Lines := autofree TStringList.Create;
+  Lines.Add('unit SampleTests;');
+  Lines.Add('');
+  Lines.Add('interface');
+  Lines.Add('');
+  Lines.Add('uses');
+  Lines.Add('  LumiTests;');
+  Lines.Add('');
+  Lines.Add('type');
+  Lines.Add('  [Tests]');
+  Lines.Add('  TSampleTests = class');
+  Lines.Add('  public');
+  Lines.Add('    [Test]');
+  Lines.Add('    procedure Adds;');
+  Lines.Add('  end;');
+  Lines.Add('');
+  Lines.Add('implementation');
+  Lines.Add('');
+  Lines.Add('procedure TSampleTests.Adds;');
+  Lines.Add('begin');
+  Lines.Add('  Check.Equal(4, 2 + 2);');
+  Lines.Add('end;');
+  Lines.Add('');
+  Lines.Add('initialization');
+  Lines.Add('  RegisterTests([TSampleTests]);');
+  Lines.Add('end.');
   Result := Lines.Text;
 end;
 
@@ -200,7 +274,10 @@ begin
   else if Kind = 'console' then
     Source := ConsoleSource(AName)
   else
-    Source := TestProgramSource(AName);
+  begin
+    Source := TestProgramSource(AName).Replace('  LumiTests;', '  LumiTests,' + sLineBreak + '  SampleTests;');
+    TFile.WriteAllText(TPath.Combine(AFolder, 'SampleTests.pas'), SampleTestSource, TEncoding.UTF8);
+  end;
   TFile.WriteAllText(TPath.Combine(AFolder, Main), Source, TEncoding.UTF8);
 
   var Icon := DefaultFile(ABin, '.ico');

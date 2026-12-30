@@ -14,7 +14,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, System.Json, System.IOUtils, System.Generics.Collections, Insight.Outline,
-  Insight.Docs, Insight.ApiLookup;
+  Insight.Docs, Insight.ApiLookup, LumiUses;
 {$ENDREGION}
 
 type
@@ -88,11 +88,17 @@ begin
   var Key := UpperCase(AName) + #9;
   var At: Integer;
   FSymbols.Find(Key, At);
+  var Library_: TArray<string> := nil;
   while (At < FSymbols.Count) and FSymbols[At].StartsWith(Key) do
   begin
-    Add(Copy(FSymbols[At], Length(Key) + 1, MaxInt));
+    Library_ := Library_ + [Copy(FSymbols[At], Length(Key) + 1, MaxInt)];
     Inc(At);
   end;
+  { the one most likely meant first }
+  for var Rank := 0 to 3 do
+    for var Each in Library_ do
+      if UnitRank(Each) = Rank then
+        Add(Each);
 end;
 
 function TCliApiLookup.FileOutline(const AFileName: string): TOutline;

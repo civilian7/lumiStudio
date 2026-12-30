@@ -23,6 +23,11 @@ type
 
 { The top-level names an interface section declares, as "name<TAB>unit". }
 procedure IndexInterface(const ASource, AUnit: string; AOut: TStrings);
+
+{ of the units that declare a name, the smaller is the one meant: the run-time library's core before others, a
+  Vcl.Base unit after the unit that names its class for programs (Vcl.WinControls.TWinControl is another class than
+  Vcl.Base.Controls'), and an AnsiStrings unit last - added for Trim, it silently loses characters }
+function UnitRank(const AUnit: string): Integer;
 { The edit adding AUnit to the uses clause of the interface (a unit) or of
   the program; a uses clause is made when there is none. }
 function AddUsesEdit(const ASource, AUnit: string; out AEdit: TTextEdit): Boolean;
@@ -136,6 +141,21 @@ function IsSectionWord(const W: string): Boolean;
 begin
   Result := (W = 'TYPE') or (W = 'CONST') or (W = 'VAR') or (W = 'THREADVAR') or (W = 'RESOURCESTRING') or
     (W = 'PROCEDURE') or (W = 'FUNCTION') or (W = 'IMPLEMENTATION') or (W = 'USES') or (W = 'PROPERTY');
+end;
+
+function UnitRank(const AUnit: string): Integer;
+const
+  Core: array[0..4] of string = ('SysUtils', 'Classes', 'Math', 'Types', 'StrUtils');
+begin
+  if (Pos('ansistrings', LowerCase(AUnit)) > 0) or SameText(AUnit, 'AnsiStrings') then
+    Exit(3);
+  var Name := AUnit;
+  if Name.StartsWith('System.', True) then
+    Delete(Name, 1, Length('System.'));
+  for var Known in Core do
+    if SameText(Name, Known) then
+      Exit(0);
+  Result := if AUnit.StartsWith('Vcl.Base.', True) then 2 else 1;
 end;
 
 procedure IndexInterface(const ASource, AUnit: string; AOut: TStrings);

@@ -716,7 +716,10 @@ begin
     Inc(I);
   end;
   for R := 0 to High(Ranked) do
-    Result := Result + Ranked[R];
+    for var Rank := 0 to 3 do
+      for var Each in Ranked[R] do
+        if UnitRank(Each) = Rank then
+          Result := Result + [Each];
 end;
 
 { the project's unit folders (.lumiproj "paths") }
