@@ -286,6 +286,9 @@ type
     ///   AUser=True이면 DoChange를 추가 호출합니다.
     /// </summary>
     procedure ApplyDateTime(AValue: TDateTime; AUser: Boolean);
+    procedure KeepInRange;
+    procedure SetMaxDate(AValue: TDate);
+    procedure SetMinDate(AValue: TDate);
     /// <summary>값을 비운다. <c>AUser</c> 가 True 면 OnChange 를 낸다.</summary>
     /// <param name="AShowsLastValue">True 면 체크 상자를 끈 것 — 날짜를 흐리게 남겨 보인다.</param>
     procedure ClearValue(AUser: Boolean; AShowsLastValue: Boolean = False);
@@ -407,9 +410,9 @@ type
     /// <summary>표시 포맷. 빈 문자열이면 Kind에 따른 기본 포맷을 사용합니다.</summary>
     property Format: string read FFormat write SetFormat;
     /// <summary>최소 날짜. 0이면 제한 없음.</summary>
-    property MinDate: TDate read FMinDate write FMinDate;
+    property MinDate: TDate read FMinDate write SetMinDate;
     /// <summary>최대 날짜. 0이면 제한 없음.</summary>
-    property MaxDate: TDate read FMaxDate write FMaxDate;
+    property MaxDate: TDate read FMaxDate write SetMaxDate;
     /// <summary>펼친 달력의 주 시작 요일과 주말·공휴일 표시(<c>TMonthCalendar.WeekOptions</c> 와 같음).</summary>
     property WeekOptions: TCalendarWeekOptions read FWeekOptions write SetWeekOptions;
     /// <summary>펼친 달력의 색(<c>TMonthCalendar.CalColors</c> 와 같음). 델파이의 이름이다.</summary>
@@ -1074,6 +1077,25 @@ begin
   begin
     Result := FMaxDate + LTime;
   end;
+end;
+
+{ 범위를 좁히면 지금 날짜도 그 안으로 온다. 비운 칸은 빈 채로, 폼을 읽는 동안은 파일의 날짜를 둔다 }
+procedure TDateTimePicker.KeepInRange;
+begin
+  if not (csLoading in ComponentState) and Checked and (ClampDateTime(FDateTime) <> FDateTime) then
+    ApplyDateTime(FDateTime, False);
+end;
+
+procedure TDateTimePicker.SetMinDate(AValue: TDate);
+begin
+  FMinDate := AValue;
+  KeepInRange;
+end;
+
+procedure TDateTimePicker.SetMaxDate(AValue: TDate);
+begin
+  FMaxDate := AValue;
+  KeepInRange;
 end;
 
 function TDateTimePicker.MsgSetDateTime(Value: TSystemTime): Boolean;
