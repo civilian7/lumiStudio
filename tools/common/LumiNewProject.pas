@@ -24,9 +24,10 @@ function TestProgramSource(const AName: string): string;
 { AGENTS.md of a project of this kind ('app', 'console', 'test', '' another) into AFolder; a file there is kept }
 procedure WriteAgentsFile(const AFolder, AName, AKind: string);
 
-{ lumi new: the project of AKind in AFolder (made; it must not hold files). AShare: the folder of default-app.css and
-  default-app.ico ('' none). Raises with what is wrong }
-procedure CreateNewProject(const AFolder, AName, AKind, AShare: string);
+{ lumi new: the project of AKind in AFolder (made; it must not hold files). ABin: the platform's bin, with its
+  separator: a new project's default.css and default.ico are there (the IDE's), else in source\ide\res.
+  Raises with what is wrong }
+procedure CreateNewProject(const AFolder, AName, AKind, ABin: string);
 
 implementation
 
@@ -149,7 +150,17 @@ begin
     TFile.WriteAllText(Target, AgentsText(AName, AKind), TEncoding.UTF8);
 end;
 
-procedure CreateNewProject(const AFolder, AName, AKind, AShare: string);
+{ a new project's default.<ext>, '' none }
+function DefaultFile(const ABin, AExtension: string): string;
+begin
+  Result := ABin + 'default' + AExtension;
+  if not FileExists(Result) then
+    Result := ExpandFileName(ABin + '..\source\ide\res\default-app' + AExtension);
+  if not FileExists(Result) then
+    Result := '';
+end;
+
+procedure CreateNewProject(const AFolder, AName, AKind, ABin: string);
 begin
   if not IsValidIdent(AName) then
     raise Exception.Create(AName + ' is not a name a program can have');
@@ -180,8 +191,8 @@ begin
     TFile.WriteAllText(TPath.Combine(AFolder, 'MainUnit.form'),
       'format 1'#10#10'form MainForm: TMainForm {'#10'  Caption = "' + AName + '"'#10'  Width = 640'#10'  Height = 480'#10'}'#10,
       TEncoding.UTF8);
-    var Style := TPath.Combine(AShare, 'default-app.css');
-    if (AShare <> '') and FileExists(Style) then
+    var Style := DefaultFile(ABin, '.css');
+    if Style <> '' then
       TFile.Copy(Style, TPath.Combine(AFolder, 'app.css'), True)
     else
       TFile.WriteAllText(TPath.Combine(AFolder, 'app.css'), ':root { }' + sLineBreak, TEncoding.UTF8);
@@ -192,8 +203,8 @@ begin
     Source := TestProgramSource(AName);
   TFile.WriteAllText(TPath.Combine(AFolder, Main), Source, TEncoding.UTF8);
 
-  var Icon := TPath.Combine(AShare, 'default-app.ico');
-  if (Kind <> 'test') and (AShare <> '') and FileExists(Icon) then
+  var Icon := DefaultFile(ABin, '.ico');
+  if (Kind <> 'test') and (Icon <> '') then
   begin
     TFile.Copy(Icon, TPath.Combine(AFolder, AName + '.ico'), True);
     var Doc := autofree ParseJsonObject(Settings);

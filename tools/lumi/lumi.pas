@@ -9664,7 +9664,7 @@ begin
       Parent := ParamStr(I);
   try
     var Folder := ExpandFileName(TPath.Combine(if Parent = '' then GetCurrentDir else Parent, Name));
-    CreateNewProject(Folder, Name, Kind, ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\source\ide\res'));
+    CreateNewProject(Folder, Name, Kind, ExtractFilePath(ParamStr(0)));
     WriteLn('new: ', Folder);
     Halt(0);
   except
