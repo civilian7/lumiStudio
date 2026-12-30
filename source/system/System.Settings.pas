@@ -36,7 +36,8 @@ unit System.Settings;
   One UTF-8 JSON format, layered like CSS, later wins:
     1. the object's values when it is loaded (its defaults)
     2. name.json next to the executable (shipped with the application)
-    3. Machine\name.json (an administrator's policy)
+    3. Machine\name.json (an administrator's policy: read only when it and its folders are an administrator's, the
+       system's or this user's own - any user can make them where there are none)
     4. Config\name.json (the user's: the only one Save writes), or where
        the user keeps the settings (Paths.SettingsFile)
     5. environment variables PREFIX_PATH (APPTEST_PAGESIZE,
@@ -175,6 +176,8 @@ type
     FUserUnread: Boolean;
     FOnChanged: TNotifyEvent;
     function ReadLayer(const AFileName: string; ALayer: TFlatJson; out AMigrated: Boolean): Boolean;
+    { Machine\name.json: not another user's }
+    function ReadMachineLayer(const AFileName: string; ALayer: TFlatJson): Boolean;
     procedure ApplyLayer(ALayer: TFlatJson; const ASource: string);
     procedure ReadOverrides;
     procedure ReadSecrets;
@@ -302,7 +305,7 @@ procedure WriteFileAtomic(const AFileName, AText: string);
 implementation
 
 uses
-  Variants, System.TypInfoExt, System.CommandLine, System.Json, System.AtomicFile, System.IOUtils,
+  Variants, System.TypInfoExt, System.CommandLine, System.Json, System.AtomicFile, System.FileOwner, System.IOUtils,
   Win32.Foundation, Win32.UI.Shell, Win32.System.Com, Win32.Storage.FileSystem, Win32.Security.Credentials,
   Win32.System.Threading;
 
@@ -934,6 +937,24 @@ begin
   end;
 end;
 
+function TSettingsStore.ReadMachineLayer(const AFileName: string; ALayer: TFlatJson): Boolean;
+begin
+  Result := False;
+  if not FileExists(AFileName) then
+    Exit;
+  { portable, or a test's LUMI_APP_ROOT: beside the user's own }
+  if FPaths.Root <> '' then
+    Exit(ReadLayer(AFileName, ALayer, _));
+  { held while it is read }
+  var Owned := autofree TOwnedFile.Create(AFileName, TPath.GetPublicPath);
+  if Owned.Problem <> '' then
+  begin
+    FProblems.Add($'{AFileName}: not read. {Owned.Problem}');
+    Exit;
+  end;
+  Result := ReadLayer(AFileName, ALayer, _);
+end;
+
 procedure TSettingsStore.ReadOverrides;
 
   { a JSON value as is (7, true, "x"), a list's array too, anything else as a string }
@@ -1020,10 +1041,12 @@ begin
   ApplyLayer(FDefaults, 'defaults');
   { the shipped file, then the administrator's: together the base Save compares with }
   var Layer := autofree TFlatJson.Create;
-  for var LayerFile in [$'{FPaths.ExeDir}\{FName}.json', $'{FPaths.Machine}\{FName}.json'] do
+  var MachineFile := $'{FPaths.Machine}\{FName}.json';
+  for var LayerFile in [$'{FPaths.ExeDir}\{FName}.json', MachineFile] do
     { the user's own file is not a layer below itself (LUMI_APP_ROOT above the executable's "config" folder): every
       saved value would equal the base, and the next save would leave it out }
-    if not SameText(ExpandFileName(LayerFile), ExpandFileName(FileToRead)) and ReadLayer(LayerFile, Layer, _) then
+    if not SameText(ExpandFileName(LayerFile), ExpandFileName(FileToRead)) and
+      (if LayerFile = MachineFile then ReadMachineLayer(LayerFile, Layer) else ReadLayer(LayerFile, Layer, _)) then
     begin
       ApplyLayer(Layer, LayerFile);
       for var Index := 0 to Layer.Count - 1 do

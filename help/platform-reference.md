@@ -384,6 +384,8 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   `Data`, `Cache`, `Logs` (%LOCALAPPDATA%), `Machine` (%PROGRAMDATA%),
   `Documents`. A `portable` file next to the executable keeps everything in
   `userdata\` beside it; `LUMI_APP_ROOT` does the same for tests.
+  Settings in `Machine` are read only when the file and its folders belong to
+  an administrator, the system or the user running the program.
 - **Settings are any object**, read and written by RTTI: published
   properties, nested objects as groups, attributes for keys, `[Transient]`,
   `[Secret]`. Layers, later wins: the object's values, `<name>.json` next to

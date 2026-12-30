@@ -42,6 +42,7 @@ contains
   System.ExceptionReport,
   System.ExceptionReport.Enable,
   System.Crypt,
+  System.FileOwner,
   System.Settings,
   System.UserConsent,
   System.WinCred,

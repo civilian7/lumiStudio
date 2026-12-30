@@ -11,6 +11,7 @@ uses
   System.Classes,
   System.IOUtils,
   System.AppInfo,
+  System.FileOwner,
   System.ObjectJson,
   System.Settings,
   Winapi.Windows,
@@ -78,6 +79,9 @@ type
     procedure Overrides;
     procedure WrongValueIsTold;
     procedure ConfigKeepsLists;
+    procedure MachineFile_OfWhom;
+    procedure MachineFile_HeldWhileRead;
+    procedure MachineFile_NotThroughALink;
   end;
 
 implementation
@@ -280,6 +284,58 @@ begin
   var Target := autofree THostSettings.Create;
   Chk.IsTrue(Config.ReadObject('Main', Target));
   Chk.AreEqual('a:1;', Target.Names);
+end;
+
+procedure TSettingListsTests.MachineFile_OfWhom;
+begin
+  Chk.IsTrue(IsTrustedOwner('S-1-5-32-544'), 'administrators');
+  Chk.IsTrue(IsTrustedOwner('S-1-5-18'), 'the system');
+  Chk.IsFalse(IsTrustedOwner('S-1-5-32-545'), 'the group of all users');
+  Chk.IsFalse(IsTrustedOwner('S-1-5-21-1111111111-2222222222-3333333333-1001'), 'another user');
+  Chk.IsFalse(IsTrustedOwner(''), 'not known');
+  var Root := System.SysUtils.GetEnvironmentVariable('SystemRoot');
+  var Shipped := TOwnedFile.Create(TPath.Combine(Root, 'System32\drivers\etc\hosts'), Root);
+  try
+    Chk.AreEqual('', Shipped.Problem, 'a file of Windows');
+  finally
+    Shipped.Free;
+  end;
+end;
+
+procedure TSettingListsTests.MachineFile_HeldWhileRead;
+begin
+  var Folder := TPath.Combine(TPath.GetTempPath, 'lumi-owner-' + IntToStr(GetCurrentProcessId));
+  TDirectory.CreateDirectory(TPath.Combine(Folder, 'Company'));
+  try
+    var FileName := TPath.Combine(Folder, 'Company\settings.json');
+    TFile.WriteAllText(FileName, '{}');
+    var Owned := TOwnedFile.Create(FileName, Folder);
+    try
+      Chk.AreEqual('', Owned.Problem, 'this user''s own');
+      Chk.AreEqual('{}', TFile.ReadAllText(FileName), 'can be read');
+      Chk.IsFalse(RenameFile(TPath.Combine(Folder, 'Company'), TPath.Combine(Folder, 'Other')), 'the folder stays');
+      Chk.IsFalse(DeleteFile(FileName), 'the file stays');
+      var Handle := CreateFile(PChar(FileName), GENERIC_WRITE, FILE_SHARE_READ or FILE_SHARE_WRITE, nil, OPEN_EXISTING, 0, 0);
+      Chk.IsTrue(Handle = INVALID_HANDLE_VALUE, 'and is not written');
+    finally
+      Owned.Free;
+    end;
+    Chk.IsTrue(DeleteFile(FileName), 'let go');
+  finally
+    TDirectory.Delete(Folder, True);
+  end;
+end;
+
+procedure TSettingListsTests.MachineFile_NotThroughALink;
+begin
+  { "Documents and Settings" of every Windows: a link to C:\Users }
+  var Drive := ExtractFileDrive(System.SysUtils.GetEnvironmentVariable('SystemRoot')) + '\';
+  var Owned := TOwnedFile.Create(Drive + 'Documents and Settings\desktop.ini', Drive);
+  try
+    Chk.IsTrue(Owned.Problem <> '');
+  finally
+    Owned.Free;
+  end;
 end;
 
 initialization
