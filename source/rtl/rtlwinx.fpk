@@ -36,6 +36,7 @@ contains
   System.ShellExecute,
   System.DllLoader,
   System.SafePaths,
+  System.MalwareScan,
   System.CommandLine,
   System.SymbolResolver,
   System.StackWalk,

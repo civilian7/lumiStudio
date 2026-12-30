@@ -1,0 +1,16 @@
+program ShellFilesTest;
+
+{ What the shell shows and takes of a program's files: Vcl.Shell.VirtualFiles, the icon indexes of
+  Vcl.Shell.ShellCtrls, Vcl.TaskbarProgress; and System.MalwareScan. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ShellFilesTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
