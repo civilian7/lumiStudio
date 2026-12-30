@@ -58,6 +58,7 @@ type
     procedure UpdateEffectiveReadOnly;
   protected
     procedure DoChange; override;
+    procedure KeyPress(var Key: Char); override;
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
@@ -169,6 +170,7 @@ type
     procedure UpdateEffectiveReadOnly;
   protected
     procedure DoChange; override;
+    procedure KeyPress(var Key: Char); override;
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
@@ -997,6 +999,7 @@ begin
 
   if (LBinding <> nil) and LBinding.IsBound then
   begin
+    MaxLength := FLink.TextLimit(MaxLength);
     SetText(LBinding.GetText);
   end
   else
@@ -1010,6 +1013,17 @@ begin
   end;
 
   UpdateEffectiveReadOnly;
+end;
+
+procedure TDBEdit.KeyPress(var Key: Char);
+begin
+  if not FLink.TakesChar(Key) then
+  begin
+    MessageBeep(0);
+    Key := #0;
+  end;
+
+  inherited;
 end;
 
 procedure TDBEdit.DoChange;
@@ -1310,6 +1324,7 @@ procedure TDBButtonEdit.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound then
   begin
+    MaxLength := FLink.TextLimit(MaxLength);
     SetText(FLink.Binding.GetText);
   end
   else
@@ -1323,6 +1338,17 @@ begin
   end;
 
   UpdateEffectiveReadOnly;
+end;
+
+procedure TDBButtonEdit.KeyPress(var Key: Char);
+begin
+  if not FLink.TakesChar(Key) then
+  begin
+    MessageBeep(0);
+    Key := #0;
+  end;
+
+  inherited;
 end;
 
 procedure TDBButtonEdit.DoChange;

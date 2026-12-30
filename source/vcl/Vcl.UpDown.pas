@@ -80,6 +80,11 @@ type
     procedure SetMin(AValue: Integer);
     procedure SetOrientation(AValue: TUpDownOrientation);
     procedure SetPosition(AValue: Integer);
+    function  GetPosition: Integer;
+    { 연결된 칸에 쳐진 정수(범위로 자르지 않은 것). 정수가 아니면 False 이고 AValue 는 그대로다 }
+    function  TypedNumber(var AValue: Integer): Boolean;
+    { 연결된 칸이 쓰지 않은 ↑·↓ 는 값을 올리고 내린다 }
+    procedure AssociateKey(ASender: TObject; var AKey: Word; AShift: TShiftState);
     procedure SetThousands(AValue: Boolean);
     /// <summary>붙인 컨트롤에 적는 글.</summary>
     function  PositionText: string;
@@ -162,7 +167,7 @@ type
     /// <summary>화살표 배치(세로/가로).</summary>
     property Orientation: TUpDownOrientation read FOrientation write SetOrientation default udoVertical;
     /// <summary>현재 값. 범위를 벗어나면 잘립니다.</summary>
-    property Position: Integer read FPosition write SetPosition default 0;
+    property Position: Integer read GetPosition write SetPosition default 0;
     /// <summary>붙인 컨트롤에 적는 값을 세 자리마다 끊을지(<c>1,234</c>). 기본 False.</summary>
     /// <remarks>
     ///   주의: 델파이의 기본은 True 다. 여기서는 정하지 않은 폼의 글이 달라지지 않게 False 다. 구분 기호는
@@ -264,7 +269,16 @@ begin
     Exit;
   end;
 
+  if Assigned(FAssociate) then
+  begin
+    FAssociate.LeftKeyTaker := nil;
+  end;
+
   FAssociate := AValue;
+  if Assigned(FAssociate) then
+  begin
+    FAssociate.LeftKeyTaker := AssociateKey;
+  end;
 
   { 로드 중에는 미룬다 — Loaded 가 마지막에 한 번 정한다(그쪽 주석 참조). }
   if not (csLoading in ComponentState) then
@@ -354,6 +368,67 @@ begin
   end;
 end;
 
+function TCustomUpDown.TypedNumber(var AValue: Integer): Boolean;
+begin
+  Result := False;
+  if not Assigned(FAssociate) or ([csLoading, csDesigning, csDestroying] * ComponentState <> []) then
+  begin
+    Exit;
+  end;
+
+  var LLen := FAssociate.GetTextLen;
+  if LLen <= 0 then
+  begin
+    Exit;
+  end;
+
+  var LText := '';
+  SetLength(LText, LLen + 1);
+  SetLength(LText, FAssociate.GetTextBuf(PChar(LText), LLen + 1));
+  if FormatSettings.ThousandSeparator <> #0 then
+  begin
+    LText := StringReplace(LText, FormatSettings.ThousandSeparator, '', [rfReplaceAll]);
+  end;
+
+  var LTyped: Integer;
+  Result := TryStrToInt(Trim(LText), LTyped);
+  if Result then
+  begin
+    AValue := LTyped;
+  end;
+end;
+
+function TCustomUpDown.GetPosition: Integer;
+begin
+  Result := FPosition;
+  if TypedNumber(Result) then
+  begin
+    Result := EnsureRange(Result, System.Math.Min(FMin, FMax), System.Math.Max(FMin, FMax));
+  end;
+end;
+
+procedure TCustomUpDown.AssociateKey(ASender: TObject; var AKey: Word; AShift: TShiftState);
+begin
+  if not Enabled or (AShift <> []) or (FOrientation <> udoVertical) then
+  begin
+    Exit;
+  end;
+
+  case AKey of
+    VK_UP:
+      begin
+        Step(udbNext);
+        AKey := 0;
+      end;
+
+    VK_DOWN:
+      begin
+        Step(udbPrev);
+        AKey := 0;
+      end;
+  end;
+end;
+
 procedure TCustomUpDown.SetPosition(AValue: Integer);
 begin
   { 주의: .dfm 을 읽는 동안은 맞추지 않는다 — Min·Max·Position 이 어떤 차례로 오든 중간 상태(기본 0..100)로 잘려
@@ -366,6 +441,8 @@ begin
 
   // 하나씩 바꾸는 동안 Min > Max 일 수 있다 — 뒤집힌 범위를 EnsureRange 에 넘기지 않는다.
   AValue := EnsureRange(AValue, System.Math.Min(FMin, FMax), System.Math.Max(FMin, FMax));
+  { 칸에 다른 수가 쳐져 있으면 같은 위치를 넣어도 칸의 글을 바꾼다 }
+  TypedNumber(FPosition);
   if FPosition = AValue then
   begin
     Exit;
@@ -387,8 +464,10 @@ procedure TCustomUpDown.SetMin(AValue: Integer);
 begin
   if FMin <> AValue then
   begin
+    var LNow := FPosition;
+    TypedNumber(LNow);
     FMin := AValue;
-    SetPosition(FPosition);
+    SetPosition(LNow);
   end;
 end;
 
@@ -396,14 +475,20 @@ procedure TCustomUpDown.SetMax(AValue: Integer);
 begin
   if FMax <> AValue then
   begin
+    var LNow := FPosition;
+    TypedNumber(LNow);
     FMax := AValue;
-    SetPosition(FPosition);
+    SetPosition(LNow);
   end;
 end;
 
 destructor TCustomUpDown.Destroy;
 begin
   FreeAndNil(FRepeater);
+  if Assigned(FAssociate) then
+  begin
+    FAssociate.LeftKeyTaker := nil;
+  end;
 
   inherited;
 end;
@@ -436,27 +521,7 @@ var
 begin
   { 주의: 연결된 칸에 사람이 친 값에서 출발한다 — VCL TUpDown(UDS_SETBUDDYINT)과 같다. 위치만 보면 50 을 치고 ▲ 를
     눌렀을 때 11 이 되어 친 값이 사라졌다. }
-  if Assigned(FAssociate) then
-  begin
-    var LLen := FAssociate.GetTextLen;
-    var LText := '';
-    if LLen > 0 then
-    begin
-      SetLength(LText, LLen + 1);
-      SetLength(LText, FAssociate.GetTextBuf(PChar(LText), LLen + 1));
-    end;
-
-    if FormatSettings.ThousandSeparator <> #0 then
-    begin
-      LText := StringReplace(LText, FormatSettings.ThousandSeparator, '', [rfReplaceAll]);
-    end;
-
-    var LTyped: Integer;
-    if TryStrToInt(Trim(LText), LTyped) then
-    begin
-      FPosition := EnsureRange(LTyped, System.Math.Min(FMin, FMax), System.Math.Max(FMin, FMax));
-    end;
-  end;
+  FPosition := GetPosition;
 
   if AButton = udbNext then
   begin

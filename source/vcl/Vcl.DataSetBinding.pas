@@ -1028,7 +1028,7 @@ begin
       var LPrevEcho := GScanEchoDataSet;
       GScanEchoDataSet := FDataSet;
       try
-        FDataSet.EnableControls;
+        FDataSet.EnableControlsUnchanged;
       finally
         GScanEchoDataSet := LPrevEcho;
       end;

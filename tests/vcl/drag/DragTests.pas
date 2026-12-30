@@ -210,7 +210,7 @@ begin
   Mouse(WM_MOUSEMOVE, FOnto, 10, 10);
   Mouse(WM_MOUSEMOVE, FOnto, 20, 10);
   Mouse(WM_LBUTTONUP, FOnto, 30, 40);
-  AssertEquals('start enter move move drop(30,40) end(Onto)', FLog);
+  AssertEquals('start enter move move leave drop(30,40) end(Onto)', FLog);
   AssertFalse('it is over', FFrom.Dragging);
   AssertEquals('the mouse is let go', 0, Int64(GetCapture));
 end;
@@ -292,7 +292,7 @@ begin
   Mouse(WM_LBUTTONDOWN, FFrom, 50, 50);
   Mouse(WM_MOUSEMOVE, FOnto, 10, 10);
   Mouse(WM_LBUTTONUP, FOnto, 10, 10);
-  AssertEquals('start enter move drop(10,10)', FLog);
+  AssertEquals('start enter move leave drop(10,10)', FLog);
 end;
 
 procedure TDragTests.Target_MayGoWhileOver;

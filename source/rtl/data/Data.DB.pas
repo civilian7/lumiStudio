@@ -1859,6 +1859,8 @@ type
     FConstraints: TCheckConstraints;
     FConstraintsOff: Integer;
     FDisableControlsCount : Integer;
+    { EnableControlsUnchanged is telling }
+    FUnchanged: Boolean;
     FDisableControlsState : TDatasetState;
     FCurrentRecord: Longint;
     FDataSources : TFPList;
@@ -2127,6 +2129,11 @@ type
     procedure DisableControls;
     procedure Edit;
     procedure EnableControls;
+    { EnableControls 와 같되 레코드와 자리가 그대로일 때 부른다: 연결된 컨트롤에는 알리고 TDataSource.OnDataChange 는
+      부르지 않는다. 훑어 읽고 제자리로 돌아온 뒤에 쓴다. }
+    procedure EnableControlsUnchanged;
+    { 필드에 값을 쓸 수 있는 상태(Edit, Insert, 계산 등)가 아니면 EDatabaseError. }
+    procedure CheckWriting;
     function FieldByName(const FieldName: string): TField;
     function FindField(const FieldName: string): TField;
     function FindFirst: Boolean; virtual;
@@ -4998,6 +5005,10 @@ begin
     begin
     DataEvent(deCheckBrowseMode,0);
     DoBeforeCancel;
+    { a new record given up: the one before is current again, and what follows it (the details) hears of it }
+    var WasNew := State = dsInsert;
+    if WasNew then
+      DoBeforeScroll;
     UpdateCursorPos;
     InternalCancel;
     FreeFieldBuffers;
@@ -5017,6 +5028,8 @@ begin
       resync([]);
       end;
     DoAfterCancel;
+    if WasNew then
+      DoAfterScroll;
     end;
 end;
 
@@ -5283,6 +5296,23 @@ begin
     if (FState <> dsInactive) and (FDisableControlsState <> dsInactive) then
       DataEvent(FEnableControlsEvent, 0);
   end;
+end;
+
+procedure TDataSet.EnableControlsUnchanged;
+begin
+  var Before := FUnchanged;
+  FUnchanged := True;
+  try
+    EnableControls;
+  finally
+    FUnchanged := Before;
+  end;
+end;
+
+procedure TDataSet.CheckWriting;
+begin
+  if not (State in dsWriteModes) then
+    DatabaseErrorFmt(SNotEditing, [Name], Self);
 end;
 
 function TDataSet.FieldByName(const FieldName: string): TField;
@@ -7183,6 +7213,7 @@ procedure TField.SetData(Buffer: Pointer; NativeFormat : Boolean);
 begin
   If Not Assigned(FDataset) then
     DatabaseErrorFmt(SNoDataset,[DisplayName]);
+  FDataSet.CheckWriting;
   FDataSet.SetFieldData(Self,Buffer, NativeFormat);
 end;
 
@@ -8707,6 +8738,8 @@ var
 begin
   if ChecksDecimals then
     CheckDecimals(AValue);
+  if Assigned(DataSet) then
+    DataSet.CheckWriting;
   f := CurrToFloat(AValue);
   if not CheckRange(f) then
     RangeError(f,FMinValue,FMaxValue)
@@ -10119,6 +10152,8 @@ end;
 function TBlobField.GetBlobStream(Mode: TBlobStreamMode): TStream;
 
 begin
+  if Mode <> bmRead then
+    FDataset.CheckWriting;
   Result:=FDataset.CreateBlobStream(Self,Mode);
 end;
 
@@ -11937,7 +11972,7 @@ begin
     begin
     If (Event=deUpdateState) then
       DoStateChange;
-    If (Event in OnDataChangeEvents) and NeedDataChange Then
+    If (Event in OnDataChangeEvents) and NeedDataChange and not (Assigned(Dataset) and Dataset.FUnchanged) Then
       DoDataChange(Nil);
     If (Event = deFieldChange) Then
       DoDataChange(Pointer(Info));

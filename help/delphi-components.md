@@ -290,6 +290,9 @@ A key goes through these in order, and ends at the first that uses it:
   ends there: the cell is not opened, the row not changed, the record not inserted or deleted. While a cell of a `TGrid` or a
   `TDBGrid` is edited, the keys are its editor's and the grid's `OnKeyDown` is not called. With Delphi's grids it is, before the
   text is in the cell, so an Enter that saves would save the old one. `TStringGrid` of `--adapters` calls it, as in Delphi.
+- **`OnKeyPress` of a grid** gets each character typed into a cell, the one that opens the editor too. A character made `#0` is not
+  typed.
+- **A disabled control** keeps the focus when code disables it, but takes no keys until it is enabled again.
 - **Forms of their own:** a main form does not see the keys of its MDI children, and no form those of a dialog shown in it.
 - **Alt:** `FormKeyDown` gets Alt+letter and F10. Made 0, the letter is no access key and the menu does not open. There is no
   `OnKeyPress` with Alt.

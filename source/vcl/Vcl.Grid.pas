@@ -1854,6 +1854,8 @@ type
     FEditDataRow: Integer;   { 편집 시작 시점의 데이터 행 — 편집 중 정렬/필터가 뷰 매핑을 바꿔도 원래 행에 커밋 }
     { 글자를 쳐서 편집을 시작하는 중 — 콤보는 목록을 스스로 펼치지 않고, 친 글자가 걸러진 목록을 연다. }
     FEditStartedByTyping: Boolean;
+    { 편집을 시작한 글자는 OnKeyPress 가 이미 보았다. 편집기에 닿을 때 다시 알리지 않는다 }
+    FToldChar: Char;
     FEditSession: Cardinal;  { 편집을 시작할 때마다 오른다 — HideEditor 가 커밋 도중 새 편집이 시작됐는지 알아본다 }
     FInplaceEditors: array[TEditorKind] of IGridInplaceEditor;
     { 이름으로 등록된 사용자 편집기의 <b>이 그리드 전용</b> 인스턴스. 처음 쓰는 순간 팩토리로
@@ -2470,6 +2472,8 @@ type
     { 편집기가 치던 것을 값으로 확정한다(FinishEdit) }
     function  FinishEditor: Boolean;
     procedure EditorKeyPress(Sender: TObject; var Key: Char);
+    { 편집기에 친 글자도 그리드의 OnKeyPress 가 본다 }
+    procedure TellEditorChar(Sender: TObject; var Key: Char);
     procedure NamedEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure MemoEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     function  GetEffectiveEditorKind(ACol: Integer): TEditorKind;
@@ -6650,6 +6654,7 @@ procedure TCustomGrid.CreateInplaceEditors;
     AEditor.ShowClearButton := False; // 셀에서 X 버튼 숨김
     AEditor.OnExit := EditorExit;
     AEditor.OnKeyDown := EditorKeyDown;
+    AEditor.OnKeyPress := TellEditorChar;
 
     { 주의: Enter·Esc 를 편집기가 직접 받게 한다. 맡겨 두지 않으면 폼의 대화상자 키 처리가 먼저 가져가 편집기의
       키 처리(EditorKeyDown)에 닿지 않는다 — Enter 는 그리드의 CM_DIALOGKEY 가 삼켜 편집이 확정되지 않고,
@@ -6715,6 +6720,7 @@ begin
   LMemo.ScrollBars := ssBoth;
   LMemo.OnExit := EditorExit;
   LMemo.OnKeyDown := MemoEditorKeyDown;
+  LMemo.OnKeyPress := TellEditorChar;
   FInplaceEditors[ekMemo] := LMemo;
 
   { 주의: 디자인 화면에서는 Visible = False 여도 컨트롤이 보인다(VCL 은 csNoDesignVisible 이 없으면 숨김을 무시한다) —
@@ -12141,8 +12147,24 @@ begin
   end;
 end;
 
+procedure TCustomGrid.TellEditorChar(Sender: TObject; var Key: Char);
+begin
+  var LTold := FToldChar;
+  FToldChar := #0;
+  if (LTold = #0) or (LTold <> Key) then
+  begin
+    KeyPress(Key);
+  end;
+end;
+
 procedure TCustomGrid.EditorKeyPress(Sender: TObject; var Key: Char);
 begin
+  TellEditorChar(Sender, Key);
+  if Key = #0 then
+  begin
+    Exit;
+  end;
+
   { 숫자 컬럼: 숫자/부호/소수점만 허용 }
   if (FEditCol >= 0) and (FEditCol < FColumns.Count) then
   begin
@@ -18933,6 +18955,14 @@ begin
     end;
   end;
 
+  { PgDn·Ctrl+End 는 마지막 레코드로 간다. 그 아래 새 행에 서면 데이터셋은 앞의 레코드에 남아, 고른 줄과 저장·삭제할
+    레코드가 달라진다. 새 행에는 마지막 줄에서 ↓ 로 간다. }
+  if ((Key = VK_NEXT) or ((Key = VK_END) and LCtrl)) and (LNewRow > 0) and (LNewRow <> FRow) and
+    IsAppendRow(MapRow(LNewRow)) then
+  begin
+    LNewRow := LNewRow - 1;
+  end;
+
   { Shift+F10: 컨텍스트 메뉴 (Windows 표준 단축키) }
   if (Key = VK_F10) and LShift then
   begin
@@ -25391,6 +25421,14 @@ begin
 
   if not FEditing and CanEdit and (LCh >= #32) then
   begin
+    { 앱의 OnKeyPress 가 먼저 본다(델파이와 같다): 막으면 편집을 열지 않고, 바꾸면 바꾼 글자로 시작한다 }
+    KeyPress(LCh);
+    if (LCh = #0) or FreedInEvent or FEditing or not Focused then
+    begin
+      Exit;
+    end;
+
+    Message.CharCode := Ord(LCh);
     FEditStartedByTyping := True;
     try
       ShowEditor;
@@ -25411,6 +25449,7 @@ begin
         LActiveCtrl.SelStart := 0;
       end;
 
+      FToldChar := LCh;
       PostMessage(LActiveCtrl.Handle, WM_CHAR, Message.CharCode, Message.KeyData);
     end;
   end

@@ -9213,6 +9213,11 @@ end;
 
 function TCustomMemoryDataSet.CreateBlobStream(Field: TField; Mode: TBlobStreamMode): TStream;
 begin
+  if Mode <> bmRead then
+  begin
+    CheckWriting;
+  end;
+
   var LIdx := SchemaFieldIndex(Field);
   Result := TMemoryBlobStream.Create(Self, Field, LIdx, Mode, (Field is TMemoField) and (LIdx >= 0) and
     (SchemaTypeClass(FSchema[LIdx].DataType) = tcMemo));

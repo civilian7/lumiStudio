@@ -26,6 +26,7 @@ uses
   UnreadInputTests,
   InnerEditorFinishTests,
   GridKeyTests,
+  DataFieldKeyTests,
   PopupKeyTests,
   FormEventTests;
 {$ENDREGION}
