@@ -1598,6 +1598,22 @@ them, which you publish on GitHub.
 `help\github-actions.md` is the guide: releases, changing the workflow,
 troubleshooting.
 
+## Another language in a multi-line string
+
+The code editor colors the text of a multi-line string as the language it is in. A comment before the quotes names it:
+
+```pascal
+Query.SQL.Text := {sql} '''
+  SELECT id, name
+    FROM customers
+   WHERE id = :id
+  ''';
+```
+
+The names are `sql`, `json`, `xml`, `html`, `css` and `js`. Without a comment, a string whose first line starts with
+`SELECT`, `INSERT INTO`, `UPDATE`, `DELETE FROM` or `WITH`, all in capitals or all in small letters, is taken for SQL;
+`{text}` keeps such a string plain. To the compiler it is a comment like any other, so the source builds in Delphi too.
+
 ## The IDE for an AI agent
 
 `lumi mcp` is an MCP server on the running IDE (`claude mcp add lumi -- lumi mcp`). Besides the single commands it has tools

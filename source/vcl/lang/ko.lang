@@ -4061,6 +4061,7 @@ Vcl.ControlsReg.SGridPanelDescription=자식 컨트롤을 행과 열의 칸에 �
 Vcl.ControlsReg.SFieldPanelDescription=입력 폼의 칸을 줄과 단에 맞춰 놓는 패널입니다. 칸의 자리와 폭은 적지 않습니다.
 Vcl.ControlsReg.SFieldBoxDescription=입력 폼의 칸입니다. 라벨과 입력 컨트롤이 한 줄에 놓입니다.
 Vcl.ControlsReg.SFieldHeadingDescription=입력 폼의 칸들을 구역으로 나누는 제목입니다.
+Vcl.ControlsReg.SContentPanelDescription=제목과 설명이 있고 접을 수 있는 패널입니다.
 Vcl.ControlsReg.SValueListEditorDescription=이름=값 쌍을 표로 편집합니다.
 Vcl.ControlsReg.SSpinEditDescription=위아래 버튼으로 숫자를 바꾸는 입력 칸입니다.
 Vcl.ControlsReg.SNumberEditDescription=정수, 실수, 통화를 받는 숫자 입력 칸입니다. 천 단위 구분 기호, 계산기, 범위 검사를 갖추고 있습니다.

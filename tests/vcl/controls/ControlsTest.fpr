@@ -25,6 +25,7 @@ uses
   LogWrapTests,
   MaskEditTests,
   MinimapTests,
+  StringLanguageTests,
   RapidClickTests,
   MouseShiftTests,
   PickerCheckTests,

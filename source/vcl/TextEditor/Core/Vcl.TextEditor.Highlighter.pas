@@ -59,6 +59,16 @@ type
     FTemporaryTokens: TList;
     FToken: TTextEditorToken;
     FTokenPosition: Integer;
+    { the range of the language ATag names (nil: none), or of the one the text's first line starts with (the plain one
+      when it starts with none) }
+    function EmbeddedLanguageByTag(const AHost: TTextEditorRange; const ATag: string): TTextEditorRange;
+    function EmbeddedLanguageByText(const AHost: TTextEditorRange; const AText: string): TTextEditorRange;
+    { the range of a language, its rules read and colored }
+    function EmbeddedLanguage(const AHost: TTextEditorRange; const AIndex: Integer): TTextEditorRange;
+    { the text of the comment that ends just before APosition of the line; '' without one }
+    function CommentBefore(const APosition: Integer): string;
+    { a line of a multi-line string: chooses the language at its first line, and ends it at the closing quotes }
+    procedure EnterEmbeddedLine(const ALine: string);
     function GetAttributes: TStringList;
     function GetLoad: TFileName;
     /// <summary>지금 줄에서 <paramref name="ARange"/> 를 닫을 표식이 <b>커서 뒤에</b> 남아 있는가.</summary>
@@ -343,6 +353,121 @@ begin
     AddAllAttributes(ARange.Ranges[LIndex]);
 end;
 
+function TTextEditorHighlighter.EmbeddedLanguage(const AHost: TTextEditorRange; const AIndex: Integer): TTextEditorRange;
+begin
+  var LIsNew: Boolean;
+  Result := AHost.EmbeddedRange(AIndex, LIsNew);
+
+  if LIsNew then
+  begin
+    LoadDeferredIncludes(Result);
+    Result.Prepare;
+    UpdateAttributes(Result, AHost);
+  end;
+end;
+
+function TTextEditorHighlighter.EmbeddedLanguageByTag(const AHost: TTextEditorRange; const ATag: string): TTextEditorRange;
+begin
+  Result := nil;
+
+  if ATag = '' then
+    Exit;
+
+  for var I := 0 to High(AHost.EmbeddedLanguages) do
+  begin
+    for var LTag in AHost.EmbeddedLanguages[I].Tags do
+    begin
+      if SameText(LTag, ATag) then
+        Exit(EmbeddedLanguage(AHost, I));
+    end;
+  end;
+end;
+
+function TTextEditorHighlighter.EmbeddedLanguageByText(const AHost: TTextEditorRange; const AText: string): TTextEditorRange;
+begin
+  var LPlain := -1;
+
+  for var I := 0 to High(AHost.EmbeddedLanguages) do
+  begin
+    for var LWords in AHost.EmbeddedLanguages[I].StartsWith do
+    begin
+      var LStart := Copy(AText, 1, Length(LWords));
+
+      { all capitals or none: "Update the list" and "With regards" are not SQL }
+      if ((LStart = UpperCase(LWords)) or (LStart = LowerCase(LWords))) and
+        ((Length(AText) = Length(LWords)) or (AText[Length(LWords) + 1] <= ' ')) then
+        Exit(EmbeddedLanguage(AHost, I));
+    end;
+
+    if AHost.EmbeddedLanguages[I].FileName = '' then
+      LPlain := I;
+  end;
+
+  if LPlain >= 0 then
+    Result := EmbeddedLanguage(AHost, LPlain)
+  else
+    Result := AHost;
+end;
+
+function TTextEditorHighlighter.CommentBefore(const APosition: Integer): string;
+begin
+  Result := '';
+  var LEnd := APosition - 1;
+
+  while (LEnd >= 0) and (FLine[LEnd] <= ' ') do
+    Dec(LEnd);
+
+  if (LEnd < 1) or (FLine[LEnd] <> '}') then
+    Exit;
+
+  var LStart := LEnd - 1;
+
+  while (LStart >= 0) and (FLine[LStart] <> '{') and (FLine[LStart] <> '}') do
+    Dec(LStart);
+
+  if (LStart >= 0) and (FLine[LStart] = '{') then
+  begin
+    SetString(Result, FLine + LStart + 1, LEnd - LStart - 1);
+    Result := System.SysUtils.Trim(Result);
+  end;
+end;
+
+procedure TTextEditorHighlighter.EnterEmbeddedLine(const ALine: string);
+begin
+  var LHost := FRange;
+  var LChoose := Assigned(FRange) and (Length(FRange.EmbeddedLanguages) > 0);
+
+  if not LChoose then
+  begin
+    if not Assigned(FRange) then
+      Exit;
+
+    var LInside := FRange.Embedding;
+
+    if not Assigned(LInside) then
+      Exit;
+
+    LHost := LInside.EmbeddedHost;
+  end;
+
+  var LText := TrimLeft(ALine);
+
+  if LText = '' then
+    Exit;
+
+  { the closing quotes are the first on their line, for the compiler too: whatever the text left open ends there }
+  var LQuotes := LHost.CloseToken.Symbols[0];
+
+  if LText.StartsWith(LQuotes) and not LText.StartsWith(LQuotes + LQuotes[1]) then
+  begin
+    FRange := LHost;
+    FRange.ClosingToken := FRange.FindToken(LQuotes);
+  end
+  else
+  if LChoose then
+    FRange := EmbeddedLanguageByText(LHost, LText);
+end;
+
 procedure TTextEditorHighlighter.SetLine(const AValue: string);
 begin
   if hoExecuteBeforePrepare in Options then
@@ -355,6 +480,8 @@ begin
   else
   if Assigned(FRange) and not FRange.Prepared then
     Prepare;
+
+  EnterEmbeddedLine(AValue);
 
   { 줄이 미뤄 둔 범위 안에서 시작하는 일은 없어야 한다(열리는 순간 읽으므로) — 바깥에서
     SetRange 로 엉뚱한 범위를 넘겨도 규칙 없이 훑지 않게 한 번 더 막는다. }
@@ -609,9 +736,17 @@ begin
         FToken := FRange.DefaultToken;
       end
       else
-      if FRange.HasDeferredIncludes then
       begin
-        LoadDeferredIncludes(FRange);
+        if Length(FRange.EmbeddedLanguages) > 0 then
+        begin
+          var LLanguage := EmbeddedLanguageByTag(FRange, CommentBefore(FTokenPosition));
+
+          if Assigned(LLanguage) then
+            FRange := LLanguage;
+        end;
+
+        if FRange.HasDeferredIncludes then
+          LoadDeferredIncludes(FRange);
       end;
     end;
 
@@ -717,6 +852,10 @@ begin
 
   if not Assigned(FRange) then
     Exit;
+
+  { a string still, whatever language it holds: its names are not the program's }
+  if Assigned(FRange.Embedding) then
+    Exit(ttString);
 
   LTokenType := FRange.TokenType;
 

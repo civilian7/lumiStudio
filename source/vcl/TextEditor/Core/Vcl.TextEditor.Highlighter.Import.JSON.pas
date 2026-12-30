@@ -10,6 +10,7 @@ type
   TTextEditorHighlighterImportJSON = class(TObject)
   strict private
     FDeferIncludes: Boolean;
+    FEmbeddedLanguages: TArray<TTextEditorEmbeddedLanguage>;
     FHighlighter: TTextEditorHighlighter;
     { 지금 몇 겹째 포함 파일을 읽고 있는가. 정의가 서로를 포함하면 끝없이 들어간다 — 깊이로 끊는다. }
     FIncludeDepth: Integer;
@@ -23,6 +24,8 @@ type
     procedure ImportColorTheme(const AThemeObject: TJSONObject);
     procedure ImportCompletionProposal(const ACompletionProposalObject: TJSONObject);
     procedure ImportEditorProperties(const AEditorObject: TJSONObject);
+    { the languages a multi-line string of the definition can hold }
+    procedure ImportEmbeddedLanguages(const ALanguages: TJSONArray);
     procedure ImportHighlighter(const AJSONObject: TJSONObject);
     procedure ImportHighlightLine(const AHighlightLineObject: TJSONObject);
     procedure ImportKeyList(const AKeyList: TTextEditorKeyList; const AKeyListObject: TJSONObject; const AElementPrefix: string);
@@ -601,6 +604,11 @@ begin
             UseDelimitersForText := LPropertiesObject.B['UseDelimitersForText'];
           end;
 
+          if LPropertiesObject.B['Embedded'] then
+          begin
+            ARange.EmbeddedLanguages := FEmbeddedLanguages;
+          end;
+
           LArrayValue := LPropertiesObject['AlternativeClose'].ArrayValue;
 
           if LArrayValue.Count > 0 then
@@ -743,7 +751,7 @@ begin
       LTokenRangeObject := LJSONObject['Highlighter']['MainRules'].ObjectValue;
 
       { You can include MainRules... }
-      if LTokenRangeObject['Name'].Value = AIncludeRange then
+      if (AIncludeRange = INCLUDE_ALL_RULES) or (LTokenRangeObject['Name'].Value = AIncludeRange) then
         ImportRange(AParentRange, LTokenRangeObject, nil, True, AElementPrefix)
       else
       { or SubRules... }
@@ -778,6 +786,36 @@ begin
   end;
   finally
     Dec(FIncludeDepth);
+  end;
+end;
+
+procedure TTextEditorHighlighterImportJSON.ImportEmbeddedLanguages(const ALanguages: TJSONArray);
+
+  function Texts(const AArray: TJSONArray): TArray<string>;
+  begin
+    Result := nil;
+
+    if Assigned(AArray) then
+    begin
+      for var I := 0 to AArray.Count - 1 do
+        Result := Result + [AArray.Items[I].Value];
+    end;
+  end;
+
+begin
+  FEmbeddedLanguages := nil;
+
+  if not Assigned(ALanguages) then
+    Exit;
+
+  for var I := 0 to ALanguages.Count - 1 do
+  begin
+    var LObject := ALanguages.Items[I].ObjectValue;
+    var LLanguage: TTextEditorEmbeddedLanguage;
+    LLanguage.FileName := LObject['File'].Value;
+    LLanguage.StartsWith := Texts(LObject['StartsWith'].ArrayValue);
+    LLanguage.Tags := Texts(LObject['Tags'].ArrayValue);
+    FEmbeddedLanguages := FEmbeddedLanguages + [LLanguage];
   end;
 end;
 
@@ -1248,6 +1286,7 @@ begin
 
   FHighlighter.SetOption(hoMultiHighlighter, LHighlighterObject.B['MultiHighlighter']);
   FDeferIncludes := LHighlighterObject.B['DeferIncludes'];
+  ImportEmbeddedLanguages(LHighlighterObject['EmbeddedLanguages'].ArrayValue);
   FHighlighter.ExcludedWordBreakCharacters := LHighlighterObject.Values['ExcludedWordBreakCharacters'].ToSet;
   if LHighlighterObject.B['YAML'] then
   begin
