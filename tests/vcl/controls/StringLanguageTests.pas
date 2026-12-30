@@ -1,7 +1,7 @@
 unit StringLanguageTests;
 
-{ A multi-line string of a Pascal source holds another language: named by the comment before it, or SQL by its first
-  word. }
+{ A multi-line string of a Pascal source holds another language: named by the comment before it, or known by the look
+  of its first line. }
 
 interface
 
@@ -9,6 +9,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.StrUtils,
   fpcunit,
   testregistry,
   TestChk,
@@ -25,6 +26,8 @@ type
     FEditor: TCodeEditor;
     { what AWord on line ALine (from 1) is colored as }
     function ColoredAs(ALine: Integer; const AWord: string): string;
+    function Look(const AOpening, AText: string): string;
+    procedure Known(const ATag: string; const AFirstLines: TArray<string>);
     procedure Show(const ALines: TArray<string>);
   protected
     procedure SetUp; override;
@@ -34,6 +37,9 @@ type
     procedure Sql_KnownByItsFirstWord;
     procedure Sql_TwoWayParameters;
     procedure Sentences_AreNotSql;
+    procedure Languages_KnownByTheirLook;
+    procedure OtherTexts_StayPlain;
+    procedure Comments_AreSkipped;
     procedure Text_TurnsItOff;
     procedure OtherLanguages;
     procedure EndsAtTheClosingQuotes;
@@ -153,6 +159,95 @@ begin
     Chk.AreEqual('String', ColoredAs(3, 'where'), First);
     Chk.AreEqual('ReservedWord', ColoredAs(5, 'then'), First);
   end;
+end;
+
+{ the kinds of the tokens of AText as the text of a string opened by AOpening }
+function TStringLanguageTests.Look(const AOpening, AText: string): string;
+begin
+  Show(['S := ' + AOpening, '    ' + AText, '    '''''';']);
+  Result := '';
+  var Last := '';
+  FEditor.Highlighter.SetRange(FEditor.Lines.Ranges[0]);
+  FEditor.Highlighter.SetLine(FEditor.Lines[1]);
+  while not FEditor.Highlighter.EndOfLine do
+  begin
+    var Element := FEditor.Highlighter.TokenAttribute.Element;
+    if Element <> Last then
+      Result := Result + IfThen(Result <> '', ' ') + Element;
+    Last := Element;
+    FEditor.Highlighter.Next;
+  end;
+end;
+
+procedure TStringLanguageTests.Known(const ATag: string; const AFirstLines: TArray<string>);
+begin
+  for var First in AFirstLines do
+  begin
+    var Expected := Look('{' + ATag + '} ''''''', First);
+    Chk.AreEqual(Expected, Look('''''''', First), First);
+    Chk.IsTrue(Expected <> 'String', ATag + ': ' + First);
+  end;
+end;
+
+procedure TStringLanguageTests.Languages_KnownByTheirLook;
+begin
+  { as the comment that names it colors it }
+  Known('sql', ['CREATE TABLE a (', 'create or replace view v as', 'CREATE UNIQUE INDEX i ON a (b)', 'ALTER TABLE a',
+    'drop index i', 'MERGE INTO a', 'TRUNCATE TABLE a']);
+  Known('json', ['{', '{}', '{"a": 1}', '{ "a": [', '[', '[1, 2]', '[{"a": 1}]', '["a"]', '[true]']);
+  Known('html', ['<!DOCTYPE html>', '<div class="a">', '<p>One', '<br/>', '<TABLE>']);
+  Known('xml', ['<?xml version="1.0"?>', '<Order id="1">', '<goods>', '<name>a</name>', '<empty />']);
+  Known('js', ['(function (g) {', '(function(){', 'function f(a, b) {', 'const a = 1;', 'let {a} = b;', '(a, b) => a + b',
+    'import a from "b";', 'class A extends B {', 'document.title = 1;', '"use strict";']);
+  Known('css', ['body{font-family:"a";margin:0}', ':root{--a:1px}', '.card, .box {', '.card,', '#top {', '@media print {',
+    'Button {', 'Edit:hover { color: red }', 'table td {', '* {']);
+end;
+
+procedure TStringLanguageTests.OtherTexts_StayPlain;
+begin
+  for var First in [
+    'Hello {name}, welcome', 'Total {count:N0}', '{name} is here', '{0} of {1}', '[Section]', '[1] a note',
+    '<name> is required', 'a < b', 'Create a table of goods', 'create a new order', 'drop the file',
+    'Merge the lists', 'CREATED TABLE', 'function Foo(A: Integer): string;', 'function Foo: string;',
+    'procedure Foo;', 'var A: Integer;', 'var X := 1;', 'type', 'unit A;', 'begin', 'import the file',
+    'let us go', 'class is a word', 'format 1', 'object Form1: TForm', 'query {', 'server {',
+    '...more', '.NET supports {0}', '# Title', '* item', 'name,', 'a@b.com',
+    'Button', '<none>, or a name'] do
+    Chk.AreEqual('String', Look('''''''', First), First);
+  { the first line with text decides }
+  Chk.AreEqual('String', Look('''''''', 'words' + sLineBreak + '    {"a": 1}'));
+end;
+
+procedure TStringLanguageTests.Comments_AreSkipped;
+begin
+  for var Sample in [['/* goods */', 'SELECT 1', 'SELECT', 'ReservedWord'], ['-- goods', 'CREATE TABLE a (', 'TABLE', 'ReservedWord'],
+    ['/* bg */', '.card { color: red }', 'color', ''], ['// a', 'const a = "b";', 'const', 'ReservedWord'],
+    ['<!-- a -->', '<div class="b">', 'class', ''], ['/* a */', 'words only', 'only', 'String'], ['-- a', 'words', 'words', 'String']] do
+  begin
+    Show(['S := ''''''', '', '    ' + Sample[0], '', '    ' + Sample[1], '    '''''';', 'if A then']);
+    Chk.AreEqual('Comment', ColoredAs(3, Copy(Sample[0], 1, 2)), Sample[0]);
+    var Got := ColoredAs(5, Sample[2]);
+    if Sample[3] <> '' then
+      Chk.AreEqual(Sample[3], Got, Sample[1])
+    else
+      Chk.IsTrue((Got <> 'String') and (Got <> 'Editor') and (Got <> 'none'), Sample[1] + ': ' + Got);
+    Chk.AreEqual('String', ColoredAs(6, ''''''''), Sample[1]);
+    Chk.AreEqual('ReservedWord', ColoredAs(7, 'then'), Sample[1]);
+  end;
+  { over several lines, and with the statement after it }
+  Show(['S := ''''''', '  /* goods', '     SELECT of the day */', '  SELECT 1', '  '''''';', 'if A then']);
+  Chk.AreEqual('Comment', ColoredAs(3, 'SELECT'));
+  Chk.AreEqual('ReservedWord', ColoredAs(4, 'SELECT'));
+  Chk.AreEqual('ReservedWord', ColoredAs(6, 'then'));
+  Show(['S := ''''''', '  /* goods */ SELECT 1', '  FROM a', '  '''''';']);
+  Chk.AreEqual('Comment', ColoredAs(2, 'goods'));
+  Chk.AreEqual('ReservedWord', ColoredAs(2, 'SELECT'));
+  Chk.AreEqual('ReservedWord', ColoredAs(3, 'FROM'));
+  { left open, it ends with the string }
+  Show(['S := ''''''', '  /* open', '  SELECT 1', '  '''''';', 'if A then']);
+  Chk.AreEqual('Comment', ColoredAs(3, 'SELECT'));
+  Chk.AreEqual('String', ColoredAs(4, ''''''''));
+  Chk.AreEqual('ReservedWord', ColoredAs(5, 'then'));
 end;
 
 procedure TStringLanguageTests.Text_TurnsItOff;

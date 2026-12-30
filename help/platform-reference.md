@@ -1625,9 +1625,10 @@ Query.SQL.Text := {sql} '''
   ''';
 ```
 
-The names are `sql`, `json`, `xml`, `html`, `css` and `js`. Without a comment, a string whose first line starts with
-`SELECT`, `INSERT INTO`, `UPDATE`, `DELETE FROM` or `WITH`, all in capitals or all in small letters, is taken for SQL;
-`{text}` keeps such a string plain. To the compiler it is a comment like any other, so the source builds in Delphi too.
+The names are `sql`, `json`, `xml`, `html`, `css` and `js`. Without a comment, the first line of the text tells the
+language, after the comments it starts with (`/* */`, `--`, `//`, `<!-- -->`): `SELECT`, `UPDATE`, `CREATE TABLE` (all in capitals or all in small letters), `{"name": ...`, `<?xml`, `<div>`,
+`function (...) {`, `.card {`. Name the language when that line does not show it, such as the part of a statement
+`WHERE ...`. `{text}` keeps a string plain. To the compiler it is a comment like any other, so the source builds in Delphi too.
 
 ## An id in a SQL statement
 

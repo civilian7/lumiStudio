@@ -106,6 +106,9 @@ type
   TTextEditorEmbeddedLanguage = record
     /// <summary>The definition with its rules; empty: none, the text is plain.</summary>
     FileName: string;
+    /// <summary>What the first line, without its indent, looks like when no tag names a language; empty: not known by
+    ///   its look.</summary>
+    Matches: string;
     /// <summary>What the first line starts with when no tag names a language.</summary>
     StartsWith: TArray<string>;
     /// <summary>The comments before the string that name the language: <c>{sql} '''</c>.</summary>

@@ -9,12 +9,18 @@
       "end."
     ],
     "EmbeddedLanguages": [
-      { "Tags": ["sql"], "File": "SQL - Standard", "StartsWith": ["SELECT", "INSERT INTO", "UPDATE", "DELETE FROM", "WITH"] },
-      { "Tags": ["json"], "File": "JSON" },
-      { "Tags": ["xml"], "File": "XML" },
-      { "Tags": ["html"], "File": "HTML with Scripts" },
-      { "Tags": ["css"], "File": "CSS" },
-      { "Tags": ["js"], "File": "JavaScript" },
+      { "Tags": ["sql"], "File": "SQL - Standard", "StartsWith": ["SELECT", "INSERT INTO", "UPDATE", "DELETE FROM", "WITH"],
+        "Matches": "^(((CREATE|ALTER|DROP)( +(OR REPLACE|UNIQUE|GLOBAL|LOCAL|TEMPORARY|TEMP|UNLOGGED|MATERIALIZED|PUBLIC|CLUSTERED|NONCLUSTERED|FULLTEXT|RECURSIVE))* +(TABLE|VIEW|INDEX|SEQUENCE|PROCEDURE|PROC|FUNCTION|TRIGGER|USER|ROLE|DATABASE|SCHEMA|PACKAGE|TYPE|SYNONYM|TABLESPACE|EXTENSION|DOMAIN)|MERGE +INTO|REPLACE +INTO|TRUNCATE +TABLE)(\\s|$)|((create|alter|drop)( +(or replace|unique|global|local|temporary|temp|unlogged|materialized|public|clustered|nonclustered|fulltext|recursive))* +(table|view|index|sequence|procedure|proc|function|trigger|user|role|database|schema|package|type|synonym|tablespace|extension|domain)|merge +into|replace +into|truncate +table)(\\s|$))" },
+      { "Tags": ["json"], "File": "JSON",
+        "Matches": "^(\\{\\s*(\"|\\}|$)|\\[\\s*([\"\\[{]|$|(-?\\d[\\d.eE+\\-]*|true|false|null)\\s*(,|\\]\\s*[,]?\\s*$)))" },
+      { "Tags": ["html"], "File": "HTML with Scripts",
+        "Matches": "^(?i)(<!doctype +html|</?(html|head|body|title|meta|link|style|script|div|span|p|table|thead|tbody|tr|td|th|ul|ol|li|a|b|i|em|strong|h[1-6]|br|hr|img|form|input|label|select|textarea|button|section|article|header|footer|main|nav|pre|code|svg|video|audio|canvas|iframe)(\\s|/?>|$))" },
+      { "Tags": ["xml"], "File": "XML",
+        "Matches": "^(<\\?xml|<!--|<!DOCTYPE|<!\\[CDATA\\[|</?[A-Za-z_][\\w:.\\-]*(\\s+[\\w:.\\-]+\\s*=|\\s*$|\\s*/?>(\\s*$|.*>\\s*$)))" },
+      { "Tags": ["js"], "File": "JavaScript",
+        "Matches": "^(function\\s*[\\w$]*\\s*\\([^:;]*\\)\\s*(\\{|$)|\\(\\s*(async\\s+)?function\\b|\\(\\s*[\\w$, ]*\\)\\s*=>|[\\w$]+\\s*=>|async\\s+function\\b|(const|let|var)\\s+([\\w$]+\\s*(=|;)|[{\\[])|import\\s+(['\"]|.*\\sfrom\\s+['\"])|export\\s+(default\\s+)?(const|let|function|class|async)\\s|class\\s+[\\w$]+(\\s+extends\\s+[\\w$.]+)?\\s*\\{|(document|window|console)\\.[A-Za-z]|['\"]use strict['\"])" },
+      { "Tags": ["css"], "File": "CSS",
+        "Matches": "^(@(media|import|font-face|keyframes|charset|supports)\\b|:root\\b|[.#:][A-Za-z_\\-][^{}]*(\\{\\s*($|\\}|[a-z\\-]+\\s*:)|,\\s*$)|\\*\\s*\\{\\s*($|\\}|[a-z\\-]+\\s*:)|(html|head|body|title|meta|link|style|script|div|span|p|table|thead|tbody|tr|td|th|ul|ol|li|a|b|i|em|strong|h[1-6]|br|hr|img|form|input|label|select|textarea|button|section|article|header|footer|main|nav|pre|code|svg|video|audio|canvas|iframe)([\\s.:#>,+\\[][^{}()]*)?\\{\\s*($|\\}|[a-z\\-]+\\s*:)|[A-Z]\\w*([.:#][\\w\\-]+)*\\s*\\{(\\s*$|\\s*\\}|\\s+[a-z\\-]+\\s*:))" },
       { "Tags": ["text"] }
     ],
     "MainRules": {
@@ -115,6 +121,54 @@
             "TokenRange": {
               "Open": "'''''",
               "Close": "'''''"
+            },
+            "SubRules": {
+              "Range": [
+                {
+                  "Type": "BlockComment",
+                  "Attributes": {
+                    "Element": "Comment"
+                  },
+                  "TokenRange": {
+                    "Open": "/*",
+                    "Close": "*/"
+                  }
+                },
+                {
+                  "Type": "BlockComment",
+                  "Attributes": {
+                    "Element": "Comment"
+                  },
+                  "TokenRange": {
+                    "Open": "<!--",
+                    "Close": "-->"
+                  }
+                },
+                {
+                  "Type": "LineComment",
+                  "Attributes": {
+                    "Element": "Comment"
+                  },
+                  "Properties": {
+                    "CloseOnEndOfLine": true
+                  },
+                  "TokenRange": {
+                    "Open": "--"
+                  }
+                },
+                {
+                  "Type": "LineComment",
+                  "Attributes": {
+                    "Element": "Comment"
+                  },
+                  "Properties": {
+                    "CloseOnEndOfLine": true
+                  },
+                  "TokenRange": {
+                    "Open": "//"
+                  }
+                }
+              ]
             }
           },
           {
@@ -142,6 +196,54 @@
             "TokenRange": {
               "Open": "'''",
               "Close": "'''"
+            },
+            "SubRules": {
+              "Range": [
+                {
+                  "Type": "BlockComment",
+                  "Attributes": {
+                    "Element": "Comment"
+                  },
+                  "TokenRange": {
+                    "Open": "/*",
+                    "Close": "*/"
+                  }
+                },
+                {
+                  "Type": "BlockComment",
+                  "Attributes": {
+                    "Element": "Comment"
+                  },
+                  "TokenRange": {
+                    "Open": "<!--",
+                    "Close": "-->"
+                  }
+                },
+                {
+                  "Type": "LineComment",
+                  "Attributes": {
+                    "Element": "Comment"
+                  },
+                  "Properties": {
+                    "CloseOnEndOfLine": true
+                  },
+                  "TokenRange": {
+                    "Open": "--"
+                  }
+                },
+                {
+                  "Type": "LineComment",
+                  "Attributes": {
+                    "Element": "Comment"
+                  },
+                  "Properties": {
+                    "CloseOnEndOfLine": true
+                  },
+                  "TokenRange": {
+                    "Open": "//"
+                  }
+                }
+              ]
             }
           },
           {

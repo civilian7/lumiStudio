@@ -4,7 +4,7 @@ unit Vcl.TextEditor.Highlighter;
 interface
 
 uses
-  System.Classes, System.SysUtils, Vcl.WinControls, Vcl.TextEditor.CodeFolding.Regions, Vcl.TextEditor.Consts, Vcl.TextEditor.Highlighter.Attributes,
+  System.Classes, System.Generics.Collections, System.RegularExpressions, System.SysUtils, Vcl.WinControls, Vcl.TextEditor.CodeFolding.Regions, Vcl.TextEditor.Consts, Vcl.TextEditor.Highlighter.Attributes,
   Vcl.TextEditor.Highlighter.Colors, Vcl.TextEditor.Highlighter.Comments, Vcl.TextEditor.Highlighter.Rules, Vcl.TextEditor.Highlighter.Token,
   Vcl.TextEditor.Lines, Vcl.TextEditor.SkipRegions, Vcl.TextEditor.Types;
 
@@ -48,6 +48,7 @@ type
     FMaxLengthOfContinuousString: Integer;
     FName: string;
     FOptions: TTextEditorHighlighterOptions;
+    FPatterns: TDictionary<string, TRegEx>;
     FPreviousEndOfLine: Boolean;
     FRange: TTextEditorRange;
     FRightToLeftToken: Boolean;
@@ -62,6 +63,7 @@ type
     { the range of the language ATag names (nil: none), or of the one the text's first line starts with (the plain one
       when it starts with none) }
     function EmbeddedLanguageByTag(const AHost: TTextEditorRange; const ATag: string): TTextEditorRange;
+    function LooksLike(const APattern, AText: string): Boolean;
     function EmbeddedLanguageByText(const AHost: TTextEditorRange; const AText: string): TTextEditorRange;
     { the range of a language, its rules read and colored }
     function EmbeddedLanguage(const AHost: TTextEditorRange; const AIndex: Integer): TTextEditorRange;
@@ -250,6 +252,7 @@ begin
   FAttributes.Free;
   FCompletionProposalSkipRegions.Free;
   FMatchingPairs.Free;
+  FPatterns.Free;
   FColors.Free;
 
   FreeTemporaryTokens;
@@ -387,6 +390,27 @@ begin
   end;
 end;
 
+{ the first line of a string is asked again each time it is drawn: a pattern is compiled once }
+function TTextEditorHighlighter.LooksLike(const APattern, AText: string): Boolean;
+begin
+  if APattern = '' then
+    Exit(False);
+
+  if not Assigned(FPatterns) then
+    FPatterns := TDictionary<string, TRegEx>.Create;
+
+  var LRegEx: TRegEx;
+
+  if not FPatterns.TryGetValue(APattern, LRegEx) then
+  begin
+    LRegEx := TRegEx.Create(APattern, []);
+    FPatterns.Add(APattern, LRegEx);
+  end;
+
+  { a line of any length: what tells the language is at its start }
+  Result := LRegEx.IsMatch(Copy(AText, 1, 400));
+end;
+
 function TTextEditorHighlighter.EmbeddedLanguageByText(const AHost: TTextEditorRange; const AText: string): TTextEditorRange;
 begin
   var LPlain := -1;
@@ -402,6 +426,9 @@ begin
         ((Length(AText) = Length(LWords)) or (AText[Length(LWords) + 1] <= ' ')) then
         Exit(EmbeddedLanguage(AHost, I));
     end;
+
+    if LooksLike(AHost.EmbeddedLanguages[I].Matches, AText) then
+      Exit(EmbeddedLanguage(AHost, I));
 
     if AHost.EmbeddedLanguages[I].FileName = '' then
       LPlain := I;
@@ -436,6 +463,34 @@ begin
   end;
 end;
 
+{ AText without the comments it starts with, of any language a string can hold; empty when nothing follows them }
+function AfterComments(const AText: string): string;
+begin
+  Result := AText;
+
+  repeat
+    var LClose := '';
+
+    if Result.StartsWith('/*') then
+      LClose := '*/'
+    else
+    if Result.StartsWith('<!--') then
+      LClose := '-->'
+    else
+    if Result.StartsWith('//') or Result.StartsWith('-- ') or (Result = '--') then
+      Exit('')
+    else
+      Exit;
+
+    var LEnd := Pos(LClose, Result, 3);
+
+    if LEnd = 0 then
+      Exit('');
+
+    Result := TrimLeft(Copy(Result, LEnd + Length(LClose), MaxInt));
+  until Result = '';
+end;
+
 procedure TTextEditorHighlighter.EnterEmbeddedLine(const ALine: string);
 begin
   var LHost := FRange;
@@ -448,10 +503,14 @@ begin
 
     var LInside := FRange.Embedding;
 
-    if not Assigned(LInside) then
+    if Assigned(LInside) then
+      LHost := LInside.EmbeddedHost
+    else
+    { a comment over several lines, before the text that tells the language }
+    if Assigned(FRange.Parent) and (Length(FRange.Parent.EmbeddedLanguages) > 0) then
+      LHost := FRange.Parent
+    else
       Exit;
-
-    LHost := LInside.EmbeddedHost;
   end;
 
   var LText := TrimLeft(ALine);
@@ -469,7 +528,13 @@ begin
   end
   else
   if LChoose then
-    FRange := EmbeddedLanguageByText(LHost, LText);
+  begin
+    { a comment tells no language: the line stays the string's, whose rules color it, and the next one is asked }
+    LText := AfterComments(LText);
+
+    if LText <> '' then
+      FRange := EmbeddedLanguageByText(LHost, LText);
+  end;
 end;
 
 procedure TTextEditorHighlighter.SetLine(const AValue: string);

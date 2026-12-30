@@ -817,6 +817,7 @@ begin
     var LObject := ALanguages.Items[I].ObjectValue;
     var LLanguage: TTextEditorEmbeddedLanguage;
     LLanguage.FileName := LObject['File'].Value;
+    LLanguage.Matches := LObject['Matches'].Value;
     LLanguage.StartsWith := Texts(LObject['StartsWith'].ArrayValue);
     LLanguage.Tags := Texts(LObject['Tags'].ArrayValue);
     FEmbeddedLanguages := FEmbeddedLanguages + [LLanguage];
