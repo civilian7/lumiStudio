@@ -293,7 +293,15 @@ type
     property ModalResult: Integer read FModalResult write FModalResult;
     property Modal: Boolean read FModal;
     { Paint synchronously into a 32-bit BMP file (for tests and documentation). }
-    procedure SaveScreenshot(const AFileName: string);
+    { The form's picture as a file, covered or not. .png: transparent outside the rounded corners Windows 11 cuts the
+      window to; another name: a bitmap of the client area, square. AWholeWindow (.png only): the title bar and frame
+      too, as the window is seen. Unlike Delphi: no GetFormImage, the picture is saved to a file. }
+    procedure SaveScreenshot(const AFileName: string; AWholeWindow: Boolean = False); overload;
+    { a part of the client area (client pixels) as a .png file: Form.SaveScreenshot('top.png', Rect(0, 0, 400, 60)) }
+    procedure SaveScreenshot(const AFileName: string; const AArea: TRect); overload;
+    { one control of the form, where it is on it, as a .png file. 주의: it must be showing (its page the active one):
+      the picture is of the screen, not of the control alone }
+    procedure SaveScreenshot(const AFileName: string; AControl: Vcl.Base.Controls.TControl); overload;
     { The form's own title bar (a TTitleBar child), or nil: then Windows draws one. }
     function TitleBar: TTitleBar;
     { The window's place (position, size, maximized, at its DPI) in
@@ -635,7 +643,8 @@ type
     { Data entry by the keyboard, for every form of the program that does not say otherwise itself
       (Vcl.Forms.TCustomForm.KeyEntry): Enter goes to the next field, Up and Down to the one above and below, Esc puts
       back what was typed. Off; a new project's program turns it on.
-      델파이와 다름: 켜져 있으면 Enter 는 Default 버튼을 누르지 않고 다음 칸으로 간다(마지막 칸 다음에 버튼). }
+      Unlike Delphi: when on, Enter does not press the Default button but goes to the next field (the button comes
+      after the last one). }
     property KeyEntry: Boolean read FKeyEntry write FKeyEntry;
     { The program's own keys while a field is being filled in, on every form (Vcl.FieldKeys). A form's own come first
       (Vcl.Forms.TCustomForm.FieldKeys), then these, then the shortcuts of actions and the keys of the field }
@@ -834,7 +843,7 @@ uses
   Win32.System.SystemServices, Win32.System.Power, Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, System.CommandLine,
   Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Accessibility, Win32.System.Com, Win32.System.Threading, Win32.Graphics.Gdi, Win32.Storage.Xps, Win32.System.LibraryLoader, Win32.System.Registry, Win32.Macros, Vcl.FormFile, Vcl.ActionList,
   Vcl.Automation,  { linked with every form: answers UI Automation clients }
-  Win32.UI.Controls, Win32.System.Diagnostics.Debug, Vcl.Clipbrd, System.DialogOwner, System.ExceptionReport, System.StackWalk;
+  Win32.UI.Controls, Win32.System.Diagnostics.Debug, Vcl.Clipbrd, System.DialogOwner, System.ExceptionReport, System.StackWalk, Vcl.FormPicture;
 
 resourcestring
   SErrorTitle = '오류';
@@ -3462,7 +3471,43 @@ begin
       Exit(False);
 end;
 
-procedure TForm.SaveScreenshot(const AFileName: string);
+procedure TForm.SaveScreenshot(const AFileName: string; const AArea: TRect);
+begin
+  if not SameText(ExtractFileExt(AFileName), '.png') then
+    raise Exception.Create('SaveScreenshot: a part of the form is saved as .png');
+  if AArea.IsEmpty then
+    raise Exception.Create('SaveScreenshot: an empty area');
+  var BitmapFile := AFileName + '.bmp';
+  try
+    SaveScreenshot(BitmapFile);
+    SaveClientBitmapAsPng(FHandle, BitmapFile, AFileName, AArea);
+  finally
+    SysUtils.DeleteFile(BitmapFile);
+  end;
+end;
+
+procedure TForm.SaveScreenshot(const AFileName: string; AControl: Vcl.Base.Controls.TControl);
+begin
+  if not Assigned(AControl) or not Assigned(AControl.Parent) then
+    raise Exception.Create('SaveScreenshot: no control on the form');
+  var Step := AControl;
+  while Assigned(Step) and (Step <> Self) do
+  begin
+    if not Step.Visible then
+      raise Exception.Create('SaveScreenshot: ' + AControl.Name + ' is not showing');
+    Step := Step.Parent;
+  end;
+  if Step <> Self then
+    raise Exception.Create('SaveScreenshot: ' + AControl.Name + ' is not on this form');
+  { its corner in the form's client area, whatever it is in (a scroll box, a page), in pixels }
+  var Corner := AControl.PixelsToScreen(Point(0, 0));
+  Win32.Graphics.Gdi.ScreenToClient(FHandle, Corner);
+  var Zoom := GetDpiForWindow(FHandle) / 96;
+  var Area := Rect(Corner.X, Corner.Y, Corner.X + Round(AControl.Width * Zoom), Corner.Y + Round(AControl.Height * Zoom));
+  SaveScreenshot(AFileName, Area);
+end;
+
+procedure TForm.SaveScreenshot(const AFileName: string; AWholeWindow: Boolean);
 var
   Stage: string;
   Module: HMODULE;
@@ -3477,6 +3522,30 @@ var
   S: TFileStream;
   Size: Integer;
 begin
+  if SameText(ExtractFileExt(AFileName), '.png') then
+  begin
+    if AWholeWindow then
+    begin
+      Render;
+      DwmFlush;
+      var Width, Height: Integer;
+      SaveWindowPicture(FHandle, AFileName, Width, Height);
+    end
+    else
+    begin
+      { the client area as a bitmap, then its corners }
+      var BitmapFile := AFileName + '.bmp';
+      try
+        SaveScreenshot(BitmapFile);
+        SaveClientBitmapAsPng(FHandle, BitmapFile, AFileName);
+      finally
+        SysUtils.DeleteFile(BitmapFile);
+      end;
+    end;
+    Exit;
+  end;
+  if AWholeWindow then
+    raise Exception.Create('SaveScreenshot: the whole window is saved as .png');
   Stage := 'render';
   try
   Render;
@@ -3562,6 +3631,7 @@ begin
     Halt(ExitCode);
   SetCurrentProcessExplicitAppUserModelID(PWideChar(UnicodeString(AppUserModelID)));
   FInitialized := True;
+  StartRunShot;
   EnforceInstances;
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   D2DFactory;
@@ -4861,7 +4931,7 @@ end;
 function ToolRun: Boolean;
 begin
   for var Arg in TCommandLine.ProcessArgs do
-    if (Arg = '--formcheck') or (Arg = '--selftest') then
+    if (Arg = '--formcheck') or (Arg = '--selftest') or Arg.StartsWith('--lumi-shot=') then
       Exit(True);
   Result := False;
 end;

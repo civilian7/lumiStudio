@@ -41,7 +41,7 @@ uses
   System.SysUtils, System.Classes, System.TypInfo, System.IOUtils, System.AtomicFile, System.Json, System.FormText,
   Winapi.Windows, Win32.Foundation, Win32.UI.HiDpi, Win32.Graphics.Dwm,
   Vcl.Styles, Vcl.Base.Controls, Vcl.WinForms, Vcl.Forms, Vcl.Frame, Vcl.Graphics, Vcl.Wic, Vcl.ActionList,
-  Vcl.ImgList, Vcl.FormFile, Vcl.FormFile.Design;
+  Vcl.ImgList, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormPicture;
 {$ENDREGION}
 
 type
@@ -300,10 +300,7 @@ begin
       Inc(I, SizeOf(Cardinal));
     end;
     TFile.WriteAllBytes(BitmapFile, Picture);
-    var Bitmap := autofree Vcl.Graphics.TBitmap.Create;
-    Bitmap.LoadFromFile(BitmapFile);
-    if not TWic.SaveToFile(Bitmap, AOutFile, wfPng) then
-      raise EPictureError.Create('it cannot be written');
+    SaveClientBitmapAsPng(ASurface.Handle, BitmapFile, AOutFile);
   finally
     System.SysUtils.DeleteFile(BitmapFile);
   end;

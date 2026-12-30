@@ -82,8 +82,8 @@ const
       Usage: '[project dir] [the options of build]'),
     (Command: 'check'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
       Usage: '[project dir] [--json]'),
-    (Command: 'run'; Action: ''; Options: BuildOptions + '--'; Least: 0; Most: 1;
-      Usage: '[project dir] [the options of build] [-- the program''s own arguments]'),
+    (Command: 'run'; Action: ''; Options: BuildOptions + 'shot? shot-delay= --'; Least: 0; Most: 1;
+      Usage: '[project dir] [--shot[=folder]] [--shot-delay=ms] [the options of build] [-- the program''s own arguments]'),
     (Command: 'test'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
       Usage: '[project dir] [--json]'),
     (Command: 'tests'; Action: ''; Options: BuildOptions + 'changed? failed watch jobs= only= shuffle? hidden timeout= coverage junit= cobertura=';
@@ -100,8 +100,8 @@ const
       Usage: '[service project dir|openapi.json] [--out=file] [--json]'),
     (Command: 'header'; Action: ''; Options: ReportOptions + 'lang= out='; Least: 0; Most: 1;
       Usage: '[library project dir] [--lang=pascal,c,csharp] [--out=folder] [--json]'),
-    (Command: 'lint'; Action: ''; Options: ReportOptions; Least: 0; Most: 1;
-      Usage: '[project dir|dir|file] [--json]'),
+    (Command: 'lint'; Action: ''; Options: ReportOptions + 'comments'; Least: 0; Most: 1;
+      Usage: '[project dir|dir|file] [--comments] [--json]'),
     (Command: 'format'; Action: ''; Options: ReportOptions + 'check'; Least: 0; Most: 1;
       Usage: '[project dir|dir|file] [--check] [--json]'),
     (Command: 'uses'; Action: ''; Options: ReportOptions + 'why= check dot out='; Least: 0; Most: 1;
@@ -156,6 +156,8 @@ const
       Usage: '<TType | TType.Member | Routine> [--examples=n]'),
     (Command: 'new'; Action: ''; Options: 'kind='; Least: 1; Most: 2;
       Usage: '<Name> [folder] [--kind=app|console|test]'),
+    (Command: 'agents'; Action: ''; Options: 'force'; Least: 0; Most: 1;
+      Usage: '[folder] [--force]'),
     (Command: 'import'; Action: ''; Options: ReportOptions + 'force'; Least: 1; Most: 1;
       Usage: '<project>.dproj [--force] [--json]'),
     (Command: 'migrate'; Action: ''; Options: ReportOptions + 'out= check adapters codepage= list'; Least: 0; Most: 1;

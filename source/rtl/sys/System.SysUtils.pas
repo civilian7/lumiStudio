@@ -747,6 +747,9 @@ function StrToQWordDef(const S: string; Default: QWord): QWord;
 function StrToUInt64Def(const S: string; Default: UInt64): UInt64; inline;
 function LoadStr(Ident: integer): string;{$ifdef SYSUTILSINLINE}inline;{$ENDIF}
 // function FmtLoadStr(Ident: integer; const Args: array of const): string;
+{ Fmt with its %d, %s, %.2f places filled from Args.
+  Unlike Delphi: a Double is rounded as the number you see - 1.005 with two decimals is 1.01 (Delphi rounds the
+  binary value: 1.00). For a number that is shown; for one that is kept use FloatToStoredStr. }
 Function Format (Const Fmt : AnsiString; const Args : Array of const) : AnsiString;
 Function Format (Const Fmt : Ansistring; const Args: array of const; const FormatSettings: TFormatSettings): Ansistring;
 Function FormatBuf (Var Buffer; BufLen : Cardinal; Const Fmt; fmtLen : Cardinal; Const Args : Array of const) : Cardinal;
@@ -758,6 +761,9 @@ Function StrLFmt(Buffer : PChar; Maxlen : Cardinal;Fmt : PChar; Const args: Arra
 Procedure FmtStr(Var Res: String; Const Fmt : String; Const args: Array of const);
 Procedure FmtStr(Var Res: string; const Fmt : string; Const args: Array of const; Const FormatSettings: TFormatSettings);
 {$ifdef FPC_HAS_TYPE_EXTENDED}
+{ Value as text in format (ffFixed, ffNumber, ...). Digits: the number of decimals.
+  Unlike Delphi: a Double is rounded as the number you see - 1.005 with two decimals is 1.01 (Delphi rounds the
+  binary value: 1.00). For a number that is shown; for one that is kept use FloatToStoredStr. }
 Function FloatToStrF(Value: Extended; format: TFloatFormat; Precision, Digits: Integer): String;
 Function FloatToStrF(Value: Extended; format: TFloatFormat; Precision, Digits: Integer; Const FormatSettings: TFormatSettings): String;
 {$endif FPC_HAS_TYPE_EXTENDED}
@@ -839,6 +845,9 @@ Function FloatToTextFmt(Buffer: PChar; Value: Extended; format: PChar; const For
 Function FloatToTextFmt(Buffer: PChar; Value: Extended; format: PChar): Integer;
 Procedure FloatToDecimal(Out Result: TFloatRec; const Value; ValueType: TFloatValue; Precision, Decimals : integer);
 Procedure FloatToDecimal(Out Result: TFloatRec; Value: Extended; Precision, Decimals : integer);
+{ Value as text by a format string (#,##0.00).
+  Unlike Delphi: a Double is rounded as the number you see - 1.005 with two decimals is 1.01 (Delphi rounds the
+  binary value: 1.00). For a number that is shown; for one that is kept use FloatToStoredStr. }
 Function FormatFloat(Const Format : String; Value : Extended) : String;
 Function FormatFloat(Const Format : String; Value : Extended; Const FormatSettings: TFormatSettings) : String;
 

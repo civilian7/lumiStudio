@@ -15,6 +15,42 @@
           {
             "Type": "BlockComment",
             "Attributes": {
+              "Element": "Directive"
+            },
+            "TokenRange": {
+              "Open": "/*%",
+              "Close": "*/"
+            }
+          },
+          {
+            "Type": "BlockComment",
+            "Attributes": {
+              "Element": "Directive"
+            },
+            "TokenRange": {
+              "Open": "/*$",
+              "Close": "*/"
+            }
+          },
+          {
+            "Type": "BlockComment",
+            "Attributes": {
+              "Element": "Directive"
+            },
+            "Properties": {
+              "SampleParameter": true
+            },
+            "TokenRange": {
+              "Open": "/*\u0001",
+              "Close": "*/"
+            }
+          },
+          {
+            "Type": "BlockComment",
+            "Properties": {
+              "SampleComment": true
+            },
+            "Attributes": {
               "Element": "Comment"
             },
             "TokenRange": {

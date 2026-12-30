@@ -49,6 +49,9 @@ type
     procedure Number_TakesNoLetters;
     procedure Disabled_TakesNoKeys;
     procedure Browsing_FieldRefusesAValue;
+    procedure ReadOnly_FieldRefusesAValue;
+    procedure ReadOnly_DefaultValueComes;
+    procedure ReadOnly_KeyIsLookedFor;
     procedure NewRecordGivenUp_Scrolls;
     procedure Grid_KeyPressSeesTheCell;
     procedure Grid_KeyPressRefuses;
@@ -201,6 +204,45 @@ begin
   Chk.WillRaise(procedure begin FTable.FieldByName('Note').Clear; end, EDatabaseError);
   Chk.WillRaise(procedure begin FTable.FieldByName('Price').AsCurrency := 1; end, EDatabaseError);
   Chk.AreEqual('one', FTable.FieldByName('Name').AsString);
+end;
+
+procedure TDataFieldKeyTests.ReadOnly_FieldRefusesAValue;
+begin
+  for var Name in ['Name', 'Amount', 'Note', 'Price'] do
+    FTable.FieldByName(Name).ReadOnly := True;
+  FTable.Edit;
+  Chk.WillRaise(procedure begin FTable.FieldByName('Name').AsString := 'x'; end, EDatabaseError);
+  Chk.WillRaise(procedure begin FTable.FieldByName('Amount').Clear; end, EDatabaseError);
+  Chk.WillRaise(procedure begin FTable.FieldByName('Note').AsString := 'x'; end, EDatabaseError);
+  Chk.WillRaise(procedure begin FTable.FieldByName('Price').AsCurrency := 1; end, EDatabaseError);
+  Chk.AreEqual('one', FTable.FieldByName('Name').AsString);
+  FTable.FieldByName('Name').ReadOnly := False;
+  FTable.FieldByName('Name').AsString := 'x';
+  FTable.Post;
+  Chk.AreEqual('x', FTable.FieldByName('Name').AsString);
+end;
+
+procedure TDataFieldKeyTests.ReadOnly_DefaultValueComes;
+begin
+  var Amount := FTable.FieldByName('Amount');
+  Amount.DefaultExpression := '7';
+  Amount.ReadOnly := True;
+  FTable.Append;
+  Chk.AreEqual(7, Amount.AsInteger);
+  FTable.FieldByName('Name').AsString := 'four';
+  FTable.Post;
+  Chk.AreEqual(7, FTable.Lookup('Name', 'four', 'Amount'));
+end;
+
+procedure TDataFieldKeyTests.ReadOnly_KeyIsLookedFor;
+begin
+  var Amount := FTable.FieldByName('Amount');
+  Amount.ReadOnly := True;
+  FTable.IndexFieldNames := 'Amount';
+  FTable.SetKey;
+  Amount.AsInteger := 2;
+  Chk.IsTrue(FTable.GotoKey);
+  Chk.AreEqual('two', FTable.FieldByName('Name').AsString);
 end;
 
 procedure TDataFieldKeyTests.NewRecordGivenUp_Scrolls;

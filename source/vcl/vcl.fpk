@@ -44,6 +44,7 @@ contains
   Vcl.SvgText,
   Vcl.Events,
   Vcl.FieldKeys,
+  Vcl.FormPicture,
   Vcl.FormFile,
   Vcl.FormFile.Check,
   Vcl.WinForms,

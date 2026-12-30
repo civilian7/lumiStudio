@@ -51,8 +51,8 @@ type
   TScrollBarKind = (sbHorizontal, sbVertical);
 
   { a parent in the VCL's sense: on the platform any control can hold children
-    델파이와 다름: 창 핸들을 가진 컨트롤의 기반 클래스가 아니라 TControl 의 다른 이름이다. 이 이름이 필요하면
-    Vcl.WinControls 를 uses 한다(Vcl.Base.Controls 의 TWinControl 은 다른 클래스) }
+    Unlike Delphi: not the base class of controls with a window handle but another name of TControl. For this name
+    use Vcl.WinControls (the TWinControl of Vcl.Base.Controls is another class). }
   TWinControl = Vcl.Base.Controls.TControl;
   TWinControlClass = class of TWinControl;
 

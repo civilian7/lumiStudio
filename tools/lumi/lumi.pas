@@ -61,7 +61,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiApi, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -7018,6 +7018,13 @@ begin
       if ARules.Reports(Found.Kind, AStyle) then
         AddDiag(AFileName, Found.Line, Found.Column, if ARules.IsError(Found.Kind) then 'error' else 'warning',
           InspectionCode(Found.Kind), Format('%s (%s)', [Found.Message, Found.Kind]));
+    { asked for by name (lumi lint --comments) }
+    var Comments := False;
+    for var I := 2 to ParamCount do
+      Comments := Comments or (ParamStr(I) = '--comments');
+    if Comments and SameText(ExtractFileExt(AFileName), '.pas') then
+      for var Missing in MissingComments(Text.Text) do
+        AddDiag(AFileName, Missing.Line, Missing.Column, 'warning', 'LUMI4029', Missing.Message + ' (comments)');
   finally
     Text.Free;
   end;
@@ -9728,6 +9735,29 @@ begin
   end;
 end;
 
+{ lumi agents [folder] [--force]: AGENTS.md for a project that is there already }
+procedure AgentsCommand;
+begin
+  var Dir := '';
+  var Force := False;
+  for var I := 2 to ParamCount do
+    if ParamStr(I) = '--force' then
+      Force := True
+    else if not ParamStr(I).StartsWith('--') then
+      Dir := ParamStr(I);
+  try
+    Dir := ExpandFileName(if Dir = '' then GetCurrentDir else Dir);
+    WriteLn(AddAgentsFile(Dir, Force));
+    Halt(0);
+  except
+    on E: Exception do
+    begin
+      WriteLn('agents: ', E.Message);
+      Halt(1);
+    end;
+  end;
+end;
+
 { lumi api <Name> [--examples=n]: a type, a member or a routine, as JSON; the current folder's project is searched too }
 procedure ApiCommand;
 begin
@@ -9777,8 +9807,8 @@ end;
 
 { lumi mcp [--pid N] [--kind K]: an MCP server on standard input and output (one JSON-RPC message a line) for an
   agent such as the claude CLI (claude mcp add lumi -- lumi mcp). Each request goes to the running IDE's pipe,
-  which answers MCP itself (Vcl.CommandServer); a notification goes nowhere. No IDE running: initialize and ping
-  are answered here, the tools are none, a tool call an error. }
+  which answers MCP itself (Vcl.CommandServer); a notification goes nowhere. The lumi_ tools (LumiMcpTools) are
+  run here, with or without an IDE, and listed beside the IDE's. }
 procedure McpCommand;
 var
   Kind, Pipe: string;
@@ -9820,10 +9850,29 @@ begin
         Continue;
       var Id := JText(Message, 'id');
       var Method := JStr(Message, 'method');
-      if InstancePipe(Kind, Pipe, Pid) and PipeRequest(Pipe, Line + #10, Answer) then
+      var Params: TJsonObject := if Message.Types['params'] = jdtObject then Message.O['params'] else nil;
+      { another kind of program (--kind) offers its own tools alone }
+      var Own := Kind = 'ide';
+      if Own and (Method = 'tools/call') and IsCliTool(JStr(Params, 'name')) then
+      begin
+        var Args: TJsonObject := if Params.Types['arguments'] = jdtObject then Params.O['arguments'] else nil;
+        var Outcome := autofree CallCliTool(JStr(Params, 'name'), Args, ParamStr(0));
+        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":' + UTF8Encode(Outcome.ToJSON) + '}' + #10);
+      end
+      else if InstancePipe(Kind, Pipe, Pid) and PipeRequest(Pipe, Line + #10, Answer) then
       begin
         SetCodePage(Answer, CP_UTF8, False);
-        Write(Output, TrimRight(Answer) + #10);
+        var Listed: TJsonObject := nil;
+        if Own and (Method = 'tools/list') then
+          Listed := ParseJsonObject(UTF8Decode(Answer));
+        var Holder := autofree Listed;
+        if (Holder <> nil) and (Holder.Types['result'] = jdtObject) and (Holder.O['result'].Types['tools'] = jdtArray) then
+        begin
+          AddCliTools(Holder.O['result'].A['tools']);
+          Write(Output, UTF8Encode(Holder.ToJSON) + #10);
+        end
+        else
+          Write(Output, TrimRight(Answer) + #10);
       end
       else if Method = 'initialize' then
         Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},' +
@@ -9831,7 +9880,12 @@ begin
       else if Method = 'ping' then
         Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{}}' + #10)
       else if Method = 'tools/list' then
-        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"tools":[]}}' + #10)
+      begin
+        var List := autofree TJsonArray.Create;
+        if Own then
+          AddCliTools(List);
+        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"tools":' + UTF8Encode(List.ToJSON) + '}}' + #10);
+      end
       else if Method = 'tools/call' then
         Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"content":[{"type":"text","text":"no running ' + Kind +
           '"}],"isError":true}}' + #10)
@@ -10006,6 +10060,54 @@ begin
 end;
 
 { what is behind "--": the program's that lumi run starts }
+function ProgramArguments: TArray<string>; forward;
+
+{ lumi run --shot[=folder] [--shot-delay=ms]: the built program started off the screen, its open forms saved as
+  pictures (the runtime's --lumi-shot), and it ends. False: not asked for }
+function ShotFolderAsked(out AFolder: string; out ADelay: Integer): Boolean;
+begin
+  Result := False;
+  AFolder := '';
+  ADelay := 1500;
+  for var I := 2 to ParamCount do
+  begin
+    var Arg := ParamStr(I);
+    if Arg = '--' then
+      Break;
+    if (Arg = '--shot') or Arg.StartsWith('--shot=') then
+    begin
+      Result := True;
+      AFolder := Copy(Arg, Length('--shot=') + 1, MaxInt);
+    end
+    else if Arg.StartsWith('--shot-delay=') then
+      ADelay := StrToIntDef(Copy(Arg, Length('--shot-delay=') + 1, MaxInt), ADelay);
+  end;
+end;
+
+procedure TakeRunShots(const AExe, ADir, AFolder: string; ADelay: Integer);
+begin
+  var Folder := ExpandFileName(if AFolder <> '' then AFolder else BuildDir + 'shots');
+  ForceDirectories(Folder);
+  for var Old in TDirectory.GetFiles(Folder, '*.png') do
+    DeleteFile(Old);
+  DeleteFile(IncludeTrailingPathDelimiter(Folder) + 'shot-error.txt');
+  var Output: RawByteString;
+  var Stopped := False;
+  { the program says nothing: the silence allowed is the whole run }
+  RunCapture(AExe, ['--lumi-shot=' + Folder, '--lumi-shot-delay=' + IntToStr(ADelay)] + ProgramArguments, ADir, True, nil,
+    Output, ADelay + 30000, @Stopped);
+  if Stopped then
+    raise Exception.Create('no picture: the program did not come to its message loop');
+  var ErrorFile := IncludeTrailingPathDelimiter(Folder) + 'shot-error.txt';
+  if FileExists(ErrorFile) then
+    raise Exception.Create('no picture: ' + TFile.ReadAllText(ErrorFile));
+  var Pictures := TDirectory.GetFiles(Folder, '*.png');
+  if Length(Pictures) = 0 then
+    raise Exception.Create('no picture: the program ended without a form shown');
+  for var Picture in Pictures do
+    Say('  picture: ' + Picture);
+end;
+
 function ProgramArguments: TArray<string>;
 begin
   Result := nil;
@@ -10041,6 +10143,8 @@ begin
     NewCommand;
   if Command = 'api' then
     ApiCommand;
+  if Command = 'agents' then
+    AgentsCommand;
   if Command = 'imports' then
     ImportsCommand;
   if Command = 'setup' then
@@ -10111,6 +10215,10 @@ begin
       PackagesFile := Copy(Arg, Length('--packages=') + 1, MaxInt);
       IsPartOfApplication := True;
     end
+    { read by LintFile }
+    else if (Command = 'lint') and (Arg = '--comments') then
+    { read by ShotFolderAsked }
+    else if (Command = 'run') and ((Arg = '--shot') or Arg.StartsWith('--shot=') or Arg.StartsWith('--shot-delay=')) then
     else if Arg = '--eject' then PackageEject := True
     else if (Command = 'ci') and (Arg = '--force') then CiForce := True
     else if (Command = 'ci') and Arg.StartsWith('--commit=') then CiOptions.Commit := Copy(Arg, Length('--commit=') + 1, MaxInt)
@@ -10489,7 +10597,14 @@ begin
       if IsServiceProject then
         Ok := RunService
       else
-        RunTool(OutputExe, ProgramArguments, OutDir, ToolOutput);
+      begin
+        var ShotFolder: string;
+        var ShotDelay: Integer;
+        if ShotFolderAsked(ShotFolder, ShotDelay) then
+          TakeRunShots(OutputExe, OutDir, ShotFolder, ShotDelay)
+        else
+          RunTool(OutputExe, ProgramArguments, OutDir, ToolOutput);
+      end;
     if Ok and (ErrorCount = 0) and (Command = 'package') then
     begin
       MakePackageManual;

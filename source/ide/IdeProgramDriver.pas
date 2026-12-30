@@ -52,7 +52,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Classes, System.Types, System.IOUtils, Win32.Foundation, Win32.Graphics.Gdi, Win32.Storage.Xps, Win32.System.Com,
-  Win32.System.Ole, Win32.UI.Accessibility, Win32.UI.WindowsAndMessaging, Vcl.Direct2D;
+  Win32.System.Ole, Win32.UI.Accessibility, Win32.UI.WindowsAndMessaging, Vcl.Direct2D, Vcl.FormPicture;
 {$ENDREGION}
 
 const
@@ -495,51 +495,7 @@ end;
 
 procedure CaptureWindow(AWindow: NativeUInt; const AFileName: string; out AWidth, AHeight: Integer);
 begin
-  var Bounds: TRect;
-  if not GetWindowRect(HWND(AWindow), Bounds) or (Bounds.Width <= 0) or (Bounds.Height <= 0) then
-    raise Exception.Create('no such window');
-  if IsIconic(HWND(AWindow)) then
-    raise Exception.Create('the window is minimized: it has no picture');
-  AWidth := Bounds.Width;
-  AHeight := Bounds.Height;
-
-  var Info := Default(BITMAPINFO);
-  Info.bmiHeader.biSize := SizeOf(Info.bmiHeader);
-  Info.bmiHeader.biWidth := AWidth;
-  Info.bmiHeader.biHeight := -AHeight;
-  Info.bmiHeader.biPlanes := 1;
-  Info.bmiHeader.biBitCount := 32;
-  var Pixels: TArray<Cardinal>;
-  SetLength(Pixels, AWidth * AHeight);
-  var Screen := GetDC(0);
-  var Memory := CreateCompatibleDC(Screen);
-  var Bits: Pointer := nil;
-  var Bitmap := CreateDIBSection(Screen, Info, DIB_RGB_COLORS, Bits, 0, 0);
-  ReleaseDC(0, Screen);
-  try
-    if (Bitmap = 0) or (Bits = nil) then
-      raise Exception.Create('no picture of that size');
-    var Before := SelectObject(Memory, HGDIOBJ(Bitmap));
-    try
-      if not PrintWindow(HWND(AWindow), Memory, PRINT_WINDOW_FLAGS(WholeWindow)) then
-        raise Exception.Create('the window was not drawn');
-      GdiFlush;
-      Move(Bits^, Pixels[0], Length(Pixels) * SizeOf(Cardinal));
-    finally
-      SelectObject(Memory, Before);
-    end;
-  finally
-    if Bitmap <> 0 then
-      DeleteObject(HGDIOBJ(Bitmap));
-    DeleteDC(Memory);
-  end;
-  { GDI leaves the alpha empty }
-  for var I := 0 to High(Pixels) do
-    Pixels[I] := Pixels[I] or $FF000000;
-  var Bytes := EncodeBufferToPng(Pixels, AWidth, AHeight);
-  if Bytes = nil then
-    raise Exception.Create('the picture was not written');
-  TFile.WriteAllBytes(AFileName, Bytes);
+  SaveWindowPicture(HWND(AWindow), AFileName, AWidth, AHeight);
 end;
 
 end.

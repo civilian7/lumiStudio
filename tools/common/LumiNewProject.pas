@@ -23,6 +23,10 @@ function TestProgramSource(const AName: string): string;
 
 { AGENTS.md of a project of this kind ('app', 'console', 'test', '' another) into AFolder; a file there is kept }
 procedure WriteAgentsFile(const AFolder, AName, AKind: string);
+{ lumi agents: AGENTS.md into the project of AFolder, its kind told by what is there (form files: an application;
+  LumiTests: tests; else a console program). One that is there stays unless AForce. What it did, in a line.
+  Raises when AFolder holds no project }
+function AddAgentsFile(const AFolder: string; AForce: Boolean): string;
 
 { lumi new: the project of AKind in AFolder (made; it must not hold files). ABin: the platform's bin, with its
   separator: a new project's default.css and default.ico are there (the IDE's), else in source\ide\res.
@@ -116,7 +120,7 @@ begin
   if AKind = 'test' then
     Lines.Add('- `lumi tests .` - build and run the tests.')
   else
-    Lines.Add('- `lumi run` - build and start the program.');
+    Lines.Add('- `lumi run` - build and start the program; `lumi run --shot` saves a picture of its windows and ends it.');
   Lines.Add('- `lumi lint` - code that compiles but is likely wrong.');
   Lines.Add('- `lumi api TButton.OnClick` - the declaration and comment of a type, a member or a routine. Look it up instead of guessing.');
   if AKind = 'app' then
@@ -127,7 +131,7 @@ begin
     Lines.Add('- `lumi form schema TButton` - the properties and events a form file may set.');
   end;
   Lines.Add('');
-  Lines.Add('With the IDE open, `lumi mcp` offers the same and more (`verify.run`, `run.capture`, `app.*`).');
+  Lines.Add('`lumi mcp` offers these as tools (`lumi_build`, `lumi_run_shot`, ...); with the IDE open, also `verify.run`, `run.capture` and `app.*`.');
   Lines.Add('');
   Lines.Add('## Rules');
   Lines.Add('');
@@ -222,6 +226,27 @@ begin
   var Target := TPath.Combine(AFolder, 'AGENTS.md');
   if not FileExists(Target) then
     TFile.WriteAllText(Target, AgentsText(AName, AKind), TEncoding.UTF8);
+end;
+
+function AddAgentsFile(const AFolder: string; AForce: Boolean): string;
+begin
+  var Projects := TDirectory.GetFiles(AFolder, '*.lumiproj');
+  if Length(Projects) = 0 then
+    raise Exception.Create('no project file (*.lumiproj) in ' + AFolder);
+  var Target := TPath.Combine(AFolder, 'AGENTS.md');
+  if FileExists(Target) and not AForce then
+    Exit('AGENTS.md is there already (--force writes it again): ' + Target);
+  var Kind := 'console';
+  var Build := IncludeTrailingPathDelimiter(AFolder) + 'out' + PathDelim;
+  for var Form in TDirectory.GetFiles(AFolder, '*.form', TSearchOption.soAllDirectories) do
+    if not Form.StartsWith(Build, True) then
+      Kind := 'app';
+  if Kind = 'console' then
+    for var Source in TDirectory.GetFiles(AFolder, '*.fpr') do
+      if TFile.ReadAllText(Source, TEncoding.UTF8).ToLower.Contains('lumitests') then
+        Kind := 'test';
+  TFile.WriteAllText(Target, AgentsText(ChangeFileExt(ExtractFileName(Projects[0]), ''), Kind), TEncoding.UTF8);
+  Result := 'written (' + Kind + '): ' + Target;
 end;
 
 { a new project's default.<ext>, '' none }

@@ -43,6 +43,7 @@ uses
   Net.Types,
   Net.Tls,
   Net.Tls.Link,
+  Net.Links,
   Net.Http.Exchange,
   Net.Http.Server,
   Net.Http.Client,
@@ -116,6 +117,13 @@ procedure TGuardTests.Guard_ForgetsFailedHandshakes;
 begin
   FGuard := THttpGuard.Create;
   FGuard.MaxConnectionsPerIp := 2;
+  { called by the guard when it has forgotten the attempt; the connection is closed before that }
+  var Forgotten := 0;
+  FServer.OnHandshakeFailed :=
+    procedure(ALink: TNetLink; const AError: TNetError)
+    begin
+      AtomicIncrement(Forgotten);
+    end;
   FGuard.AttachTo(FServer);
   var Tls := NewTestAcceptor;
   FServer.OnLowerProtocol := Tls.NewProtocol;
@@ -127,9 +135,11 @@ begin
     Client.SendText('this is not TLS'#13#10#13#10);
     Client.ClosedWithin(3000);
     Client.Free;
-    Chk.IsTrue(WaitFor(function: Boolean begin Result := FGuard.IpCount = 0; end), Format('attempt %d is forgotten', [I]));
+    Chk.IsTrue(WaitFor(function: Boolean begin Result := AtomicCmpExchange(Forgotten, 0, 0) = I; end),
+      Format('attempt %d is forgotten', [I]));
   end;
   Chk.AreEqual(Int64(0), FGuard.BlockedCount, 'none was one too many');
+  Chk.AreEqual(0, FGuard.IpCount, 'nobody is left');
   FreeAndNil(FServer);
   Tls.Free;
 end;

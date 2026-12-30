@@ -27,7 +27,7 @@ type
   TToDo = (ToDo);
 
   { 테스트의 확인. Check.Equal(기대값, 실제값), Check.IsTrue(조건), Check.Raises<예외>(동작) 처럼 쓴다. 틀린 확인은
-    예외로 테스트를 끝낸다(Check.All 안에서는 모두 본다). 델파이와 다름: DUnitX 의 Assert 가 아니라 Check 다 }
+    예외로 테스트를 끝낸다(Check.All 안에서는 모두 본다). Unlike Delphi: it is Check, not DUnitX's Assert. }
   TCheck = class sealed
   public
     { 기대값이 먼저. 정수·문자열·Boolean·Currency·Double 은 형 그대로 비교한다 }
