@@ -138,6 +138,9 @@ type
     ///   서브클래스에서 오버라이드하여 부모 색 등으로 바꿀 수 있습니다.
     /// </summary>
     function  FallbackBg: TColor; virtual;
+    { 칠하는 색이 곧 자식이 묻는 색이다 — 스타일 시트 > BgColor > 앱이 정한 Color > FallbackBg }
+    function  PaintedBgColor: TColor; override;
+    function  ColorForChildren: System.UITypes.TColor; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
     // IAccessibleControl — 섹션 공통 기본 구현(urGroup). 캡션을 가진 서브클래스(예: TAccordionSection)는
@@ -471,22 +474,36 @@ begin
   Result := Theme('bg');
 end;
 
+function TContainerSection.PaintedBgColor: TColor;
+begin
+  var LBg := FBgColor;
+  if (LBg = clNone) and not ChosenColor(LBg) then
+  begin
+    LBg := FallbackBg;
+  end;
+
+  { transparent 스타일이면 칠하지 않는다 — 부모가 칠한 것이 보인다 }
+  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, LBg, Result) then
+  begin
+    Result := ParentBgColor;
+  end;
+end;
+
+function TContainerSection.ColorForChildren: System.UITypes.TColor;
+begin
+  Result := PaintedBgColor;
+  if Result = clNone then
+  begin
+    Result := inherited ColorForChildren;
+  end;
+end;
+
 procedure TContainerSection.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
-  { 배경색 결정 — BgColor 지정 시 우선, 없으면 FallbackBg }
   var LBg: TColor;
-  if FBgColor <> clNone then
-    LBg := FBgColor
-  else
-    LBg := FallbackBg;
-
-
-  { 스타일 시트 Bg 지정 시 교체(미지정이면 LBg 폴백) }
-  var LStyle := ResolvedStyle(ssNormal);
-  var LBgOut: TColor;
-  if ResolveStyleColor(LStyle.Bg, LBg, LBgOut) then
+  if ResolveStyleColor(ResolvedStyle(ssNormal).Bg, clBlack, LBg) then
   begin
-    D2D.Clear(LBgOut);
+    D2D.Clear(PaintedBgColor);
   end;
 end;
 
