@@ -131,6 +131,11 @@ type
   /// <summary>
   ///   입력 서식을 강제하는 편집기(전화번호·주민번호·날짜 등).
   /// </summary>
+  /// <remarks>
+  ///   <c>Text</c> 는 값입니다. 채우지 않은 칸은 밑줄이 아니라 공백이고(<c>12 -    </c>), 마스크의 둘째 항목이 <c>0</c> 이면
+  ///   구분자를 뺍니다. 주의: 아무것도 치지 않았으면 빈 글입니다(델파이는 구분자와 공백을 돌려준다).
+  ///   <c>SelStart</c> 와 <c>SelText</c> 는 화면에 보이는 글의 자리와 글자입니다.
+  /// </remarks>
   TCustomMaskEdit = class(TCustomEdit)
   private
     FEditMask: string;
@@ -160,6 +165,10 @@ type
     function  ProcessChar(var AChar: Char; APos: Integer): Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyPress(var Key: Char); override;
+    procedure DeleteSelection; override;
+    function  GetTextValue: string; override;
+    function  ShownTextOf(const AValue: string): string; override;
+    function  TypingEnd: Integer; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -189,8 +198,6 @@ type
     function InputUnread(out AReason: string): Boolean; override;
     /// <summary>마스크가 설정되어 있으면(EditMask &lt;&gt; '') True.</summary>
     function  IsMasked: Boolean;
-    /// <summary>마스크 문법 문자열. 설정 시 FText 를 템플릿으로 초기화하고
-    ///   캐럿을 첫 입력 슬롯으로 옮깁니다.</summary>
   published
     /// <summary>
     ///   마스크 종류 — 표준(기본) 또는 정규식. 주의: EditMask 보다 먼저 선언한다 — DFM 에서 종류를 먼저 읽어야 식을 바르게 해석한다.
@@ -198,7 +205,7 @@ type
     property MaskKind: TMaskEditKind read FMaskKind write SetMaskKind default mekStandard;
     { EditText 는 읽기 전용(마스크 적용 결과)이라 스트리밍 대상이 아니다 — public 유지. }
     /// <summary>
-    ///   입력 서식 문자열. 비우면 보통 편집기와 같이 동작합니다.
+    ///   입력 서식 문자열. 비우면 보통 편집기와 같이 동작합니다. 바꾸면 있던 값을 새 서식에 맞춰 보입니다.
     /// </summary>
     /// <remarks>VCL <c>TMaskEdit.EditMask</c> 와 같은 표기를 씁니다.</remarks>
     property EditMask: string read FEditMask write SetEditMask;
@@ -1043,7 +1050,7 @@ end;
 
 function TCustomMaskEdit.IsRegexComplete: Boolean;
 begin
-  Result := not IsRegexMasked or (Text = '') or FRegex.IsComplete(Text);
+  Result := not IsRegexMasked or (FText = '') or FRegex.IsComplete(FText);
 end;
 
 function TCustomMaskEdit.ValidateInput(out AError: string): Boolean;
@@ -1080,6 +1087,8 @@ begin
     Exit;
   end;
 
+  { 폼 파일은 Text 를 EditMask 보다 먼저 읽는다 — 있던 값을 새 틀에 다시 앉힌다 }
+  var LValue := Text;
   FEditMask := AValue;
 
   { 정규식 — 자리 틀이 없다. 식을 엮어 두고 입력할 때마다 판정한다. 주의: 식이 틀려도 예외를 내지 않는다(DFM 읽기·디자이너에서
@@ -1106,13 +1115,62 @@ begin
   end;
 
   FMask := TEditMaskPattern.Parse(AValue);
-  BuildTemplate;
+  Text := LValue;
+  SelStart := if LValue = '' then TypingEnd else 0;
+end;
+
+function TCustomMaskEdit.GetTextValue: string;
+begin
+  Result := if IsMasked then FMask.ValueOf(FText) else inherited GetTextValue;
+end;
+
+function TCustomMaskEdit.ShownTextOf(const AValue: string): string;
+begin
+  Result := if IsMasked then FMask.ShownOf(AValue) else inherited ShownTextOf(AValue);
+end;
+
+{ 첫 빈 칸. 다 찼으면 끝이다 }
+function TCustomMaskEdit.TypingEnd: Integer;
+begin
+  if IsMasked then
+  begin
+    for var I := 0 to Min(High(FMask.Slots), Length(FText) - 1) do
+    begin
+      if (FMask.Slots[I].Kind <> mskLiteral) and (FText[I + 1] = FMask.Blank) then
+      begin
+        Exit(I);
+      end;
+    end;
+  end;
+
+  Result := inherited TypingEnd;
+end;
+
+{ 잘라내기·메뉴의 삭제·낱말 지우기의 길. 글을 줄이면 뒤의 글자가 다른 칸의 값이 된다 — 칸만 비운다 }
+procedure TCustomMaskEdit.DeleteSelection;
+begin
+  if not IsMasked then
+  begin
+    inherited DeleteSelection;
+    Exit;
+  end;
+
+  var LFrom := SelLo;
+  for var I := LFrom to Min(SelHi, Min(Length(FMask.Slots), Length(FText))) - 1 do
+  begin
+    if FMask.Slots[I].Kind <> mskLiteral then
+    begin
+      FText[I + 1] := FMask.Blank;
+    end;
+  end;
+
+  FCaret := LFrom;
+  Deselect;
 end;
 
 procedure TCustomMaskEdit.BuildTemplate;
 begin
-  // 베이스 SetText 를 우회 — 마스크 없으면 빈 문자열, 있으면 템플릿
-  Text := FMask.Template(FMask.Blank);
+  Text := '';
 
   // 캐럿을 첫 입력 슬롯으로
   var LFirst := NextInputSlot(0);
@@ -1266,7 +1324,7 @@ begin
         begin
           // 현재 캐럿 위치의 입력 슬롯을 채움문자로 되돌림(캐럿 유지, FText 길이 불변)
           var LSlot := NextInputSlot(SelStart);
-          var LFull := Text;
+          var LFull := FText;
           // FText 가 외부(Cut/IME 등 베이스 DeleteSelection)로 슬롯보다 짧게 축소됐을 수 있어
           // 상한도 확인한다(LFull[LSlot+1] 범위 밖 쓰기 = 버퍼 오버런 방지).
           if (LSlot >= 0) and (LSlot < Length(LFull)) then
@@ -1349,7 +1407,7 @@ begin
     Exit;
   end;
 
-  var LFull := Text;
+  var LFull := FText;
   if Length(LFull) <= LTo then
   begin
     Exit;
@@ -1435,7 +1493,7 @@ begin
 
   var LFrom := SelLo;
   var LTo := SelHi;
-  var LFull := Text;
+  var LFull := FText;
   var LAny := False;
   for var I := LFrom to Min(LTo - 1, Min(High(FMask.Slots), Length(LFull) - 1)) do
   begin
@@ -1471,7 +1529,7 @@ begin
 
   // 캐럿 이전 입력 슬롯을 찾아 채움문자로 되돌리고 캐럿을 그 슬롯으로 이동
   var LPrev := PrevInputSlot(SelStart - 1);
-  var LFull := Text;
+  var LFull := FText;
   if (LPrev < 0) or (LPrev >= Length(LFull)) then
   begin
     Exit;   // 이전 입력 슬롯 없음 / 범위 밖(FText 축소) — 무동작(버퍼 오버런 방지)
@@ -1499,7 +1557,7 @@ begin
   begin
     if Result and (FMask.Slots[I].Kind <> mskLiteral) then
     begin
-      Result := (I < Length(Text)) and (Text[I + 1] <> FMask.Blank);
+      Result := (I < Length(FText)) and (FText[I + 1] <> FMask.Blank);
     end;
   end;
 end;
@@ -1515,7 +1573,7 @@ begin
     그래도 안 되면 그 글자는 받지 않는다. 뒤쪽 글은 판정하지 않는다(가운데 고치기는 검사가 마지막에 본다). }
   if IsRegexMasked then
   begin
-    var LHead := Copy(Text, 1, SelStart);
+    var LHead := Copy(FText, 1, SelStart);
     var LBuf := '';
     for var K := 1 to Length(AStr) do
     begin
@@ -1581,7 +1639,7 @@ begin
   { 주의: 지우기 단추·잘라내기·메뉴의 삭제는 조상의 길로 글자를 <b>줄여</b> 버린다. 글자가 틀보다 짧으면 아래의
     칸 덮어쓰기가 범위를 벗어나 아무 글자도 받지 못한다 — 한 번 지우면 그 칸은 다시 입력할 수 없다.
     틀을 다시 깔고 처음 칸부터 받는다. }
-  if Length(Text) < Length(FMask.Slots) then
+  if Length(FText) < Length(FMask.Slots) then
   begin
     BuildTemplate;
   end;
@@ -1591,7 +1649,7 @@ begin
 
   if (LSelFrom >= 0) and (LSelCount > 0) then
   begin
-    var LBlanked := Text;
+    var LBlanked := FText;
     var LAnyBlanked := False;
     for var I := LSelFrom to Min(LSelFrom + LSelCount - 1, Min(High(FMask.Slots), Length(LBlanked) - 1)) do
     begin
@@ -1629,7 +1687,7 @@ begin
 
     // 슬롯 overwrite (FText 는 1-based). FText 가 외부(Cut/IME)로 슬롯보다 짧게 축소됐으면
     // 범위 밖 쓰기가 되므로 상한을 확인한다(버퍼 오버런 방지).
-    var LFull := Text;
+    var LFull := FText;
     if LSlot >= Length(LFull) then
     begin
       Break;
@@ -1675,7 +1733,7 @@ begin
     Exit;
   end;
 
-  if FMask.MissingRequired(Text) >= 0 then
+  if FMask.MissingRequired(FText) >= 0 then
   begin
     ValidateError;
   end;
@@ -1685,7 +1743,7 @@ function TCustomMaskEdit.InputUnread(out AReason: string): Boolean;
 begin
   { 치다 만 것만이다 — 아무것도 치지 않은 칸은 빈 칸이다 }
   Result := not IsReadOnly and
-    (not IsRegexComplete or (IsMasked and (EditText <> '') and (FMask.MissingRequired(Text) >= 0)));
+    (not IsRegexComplete or (IsMasked and (EditText <> '') and (FMask.MissingRequired(FText) >= 0)));
   AReason := if Result then SRes(@SMaskRegexIncomplete) else '';
 end;
 
@@ -1704,11 +1762,11 @@ function TCustomMaskEdit.GetEditText: string;
 begin
   if not IsMasked then
   begin
-    Result := Text;
+    Result := FText;
     Exit;
   end;
 
-  Result := FMask.InputOf(Text);
+  Result := FMask.InputOf(FText);
 end;
 {$ENDREGION}
 

@@ -23,6 +23,7 @@ uses
   ListHeadingTests,
   ListViewCheckTests,
   LogWrapTests,
+  MaskEditTests,
   MinimapTests,
   MouseShiftTests,
   PickerCheckTests,

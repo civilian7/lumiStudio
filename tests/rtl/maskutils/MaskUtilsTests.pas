@@ -31,6 +31,8 @@ type
     procedure FormatMaskText_NoMask_ValueAsIs;
     procedure InputOf_TypedOnly;
     procedure MissingRequired_FirstEmpty;
+    procedure ValueOf_OfWhatIsShown;
+    procedure ShownOf_EveryWayAValueComes;
   end;
 
 implementation
@@ -176,6 +178,55 @@ begin
   Chk.AreEqual(-1, Pattern.MissingRequired('12-__'), 'optional ones may be empty');
   Chk.AreEqual(1, Pattern.MissingRequired('1_-34'), 'second required');
   Chk.AreEqual(1, Pattern.MissingRequired('1'), 'past the text');
+end;
+
+procedure TMaskUtilsTests.ValueOf_OfWhatIsShown;
+
+  function Value(const AMask, AShown: string): string;
+  begin
+    Result := '[' + TEditMaskPattern.Parse(AMask).ValueOf(AShown) + ']';
+  end;
+
+begin
+  Chk.AreEqual('[]', Value('000-0000;1;_', '___-____'), 'nothing typed');
+  Chk.AreEqual('[12 -    ]', Value('000-0000;1;_', '12_-____'));
+  Chk.AreEqual('[123-4567]', Value('000-0000;1;_', '123-4567'));
+  Chk.AreEqual('[12]', Value('000-0000;0;_', '12_-____'));
+  Chk.AreEqual('[     67]', Value('000-0000;0;_', '___-__67'), 'the positions are kept');
+  Chk.AreEqual('[67]', Value('!000-0000;0;_', '___-__67'), 'from the right');
+  Chk.AreEqual('[]', Value('0000/00/00;1; ', '    -  -  '), 'a space as the blank');
+end;
+
+procedure TMaskUtilsTests.ShownOf_EveryWayAValueComes;
+
+  function Shown(const AMask, AValue: string): string;
+  begin
+    Result := TEditMaskPattern.Parse(AMask).ShownOf(AValue);
+  end;
+
+begin
+  for var Save in TArray<string>(['1', '0']) do
+  begin
+    var Mask := '000-0000;' + Save + ';_';
+    Chk.AreEqual('___-____', Shown(Mask, ''), Save);
+    Chk.AreEqual('123-4567', Shown(Mask, '1234567'), Save + ' without the literal');
+    Chk.AreEqual('123-4567', Shown(Mask, '123-4567'), Save + ' with it');
+    Chk.AreEqual('12_-____', Shown(Mask, '12 -    '), Save + ' spaces');
+    Chk.AreEqual('12_-____', Shown(Mask, '12_-____'), Save + ' an underlined value saved before');
+  end;
+  Chk.AreEqual('12_-4567', Shown('000-0000;1;_', '12-4567'), 'a short part');
+  Chk.AreEqual('123-4567', Shown('000-0000;1;_', '123-45678'), 'too long');
+  Chk.AreEqual('___-__12', Shown('!000-0000;0;_', '12'), 'from the right');
+  { what is shown comes back from its value }
+  for var Mask in TArray<string>(['000-0000;1;_', '000-0000;0;_', '!999-9999;0;_', '(000) 000;1;_']) do
+  begin
+    var Pattern := TEditMaskPattern.Parse(Mask);
+    for var Digits in TArray<string>(['', '1', ' 2', '123', '1 3 56', '123456']) do
+    begin
+      var Text := Pattern.ShownOf(Digits);
+      Chk.AreEqual(Text, Pattern.ShownOf(Pattern.ValueOf(Text)), Mask + ' ' + Digits);
+    end;
+  end;
 end;
 
 initialization
