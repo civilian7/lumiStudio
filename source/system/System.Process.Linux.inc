@@ -209,8 +209,10 @@ type
   TStartPlan = record
     Path, Folder: PAnsiChar;
     Arguments, Environment: PPAnsiChar;
-    HasFiles, NewSession, EndsWithUs: Boolean;
+    HasFiles, NewSession, EndsWithUs, KeepsRights: Boolean;
     Files: array[0..2] of cint;
+    { what is to be its descriptor 3, 0: none }
+    Extra: cint;
     Status: cint;
     Parent, HighestFile: cint;
   end;
@@ -270,8 +272,9 @@ procedure BecomeProgram(const APlan: TStartPlan);
 var
   Action: SigActionRec;
   None: TSigSet;
-  Error: cint;
+  Error, Status: cint;
 begin
+  Status := APlan.Status;
   { an ignored signal would stay ignored in the program }
   FillChar(Action, SizeOf(Action), 0);
   for var Number := 1 to 64 do
@@ -294,18 +297,34 @@ begin
     for var I := 0 to 2 do
       if (Error = 0) and (APlan.Files[I] > 2) and (fpDup2(APlan.Files[I], I) = -1) then
         Error := fpgeterrno;
+  if (Error = 0) and (APlan.Extra > 2) and (APlan.Extra <> CHILD_EXTRA_FILE) then
+  begin
+    { the way to say what went wrong may have that number }
+    if Status = CHILD_EXTRA_FILE then
+    begin
+      Status := fpFcntl(Status, F_DUPFD_CLOEXEC, CHILD_EXTRA_FILE + 1);
+      if Status = -1 then
+        fpExit(127);
+    end;
+    if fpDup2(APlan.Extra, CHILD_EXTRA_FILE) = -1 then
+      Error := fpgeterrno;
+  end;
+  if (Error = 0) and not APlan.KeepsRights and (do_syscall(syscall_nr_prctl, PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) <> 0) then
+    Error := fpgeterrno;
   if Error = 0 then
   begin
     { nothing else is inherited, however it was opened }
     if do_syscall(syscall_nr_close_range, 3, High(cuint), CLOSE_RANGE_CLOEXEC) <> 0 then
       for var I := 3 to APlan.HighestFile do
         fpFcntl(I, F_SETFD, FD_CLOEXEC);
+    if APlan.Extra > 2 then
+      fpFcntl(CHILD_EXTRA_FILE, F_SETFD, 0);
     fpSigEmptySet(None);
     fpSigProcMask(SIG_SETMASK, @None, nil);
     fpExecve(APlan.Path, APlan.Arguments, APlan.Environment);
     Error := fpgeterrno;
   end;
-  fpWrite(APlan.Status, @Error, SizeOf(Error));
+  fpWrite(Status, @Error, SizeOf(Error));
   fpExit(127);
 end;
 {$POP}
@@ -693,6 +712,8 @@ begin
   Request.Plan.Files[2] := ASpawn.StdErr;
   Request.Plan.NewSession := not ASpawn.Options.ShowWindow;
   Request.Plan.EndsWithUs := ASpawn.Options.KillOnParentExit;
+  Request.Plan.KeepsRights := not ASpawn.NoNewRights;
+  Request.Plan.Extra := ASpawn.Extra;
   var Limit: TRLimit;
   Request.Plan.HighestFile := if (fpGetRLimit(RLIMIT_NOFILE, @Limit) = 0) and (Limit.rlim_cur < 65536) then
     cint(Limit.rlim_cur) else 65536;

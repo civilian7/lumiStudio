@@ -21,6 +21,8 @@ const
   CLOSE_RANGE_CLOEXEC = 4;
   F_SETPIPE_SZ = 1031;
   PR_SET_PDEATHSIG = 1;
+  PR_SET_NO_NEW_PRIVS = 38;
+  F_DUPFD_CLOEXEC = 1030;
 
   { a tree is the session its first process began, and that process' number names it. With this bit (above every number
     a process can have) the tree ends when its handle is closed: Windows' KILL_ON_JOB_CLOSE }

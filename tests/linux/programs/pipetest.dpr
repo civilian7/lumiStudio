@@ -1,7 +1,7 @@
 program pipetest;
 { System.Ipc.Pipe on Linux. As root it also asks as another user (setresuid in a child) }
 uses
-  cthreads, cwstring, BaseUnix, Unix, UnixType, Syscall, System.SysUtils, System.Classes, System.SyncObjs, System.Ipc.Pipe;
+  cthreads, cwstring, BaseUnix, Unix, UnixType, Syscall, System.SysUtils, System.Classes, System.SyncObjs, System.Ipc.Pipe, System.Internal.LinuxIo;
 function setenv(AName, AValue: PAnsiChar; AOver: LongInt): LongInt; cdecl; external 'c';
 var
   Failures: Integer;
@@ -45,7 +45,7 @@ begin
     { another user: 0 = connected and answered, 1 = could not connect, 2 = connected and not answered }
     if (fpSetGid(65534) <> 0) or (fpSetUid(65534) <> 0) then Halt(50);
     var C := autofree TIpcPipeClient.Create(AMode.Substring(5));
-    if not C.Connect(0) then begin WriteLn('   ', C.LastError); Halt(1); end;
+    if not C.Connect(0) then begin WriteLn('   ', C.LastError); Halt(if C.ConnectError = ESysEACCES then 1 else 52); end;
     if C.ServerIsSameUser then Halt(51);
     var A: TBytes; Halt(if Ask(C, IpcTextToBytes('x'), A, 1000) then 0 else 2);
   end
@@ -103,7 +103,7 @@ begin
   S.OnMessage := procedure(const AId: UInt64; const AData: TBytes) begin S.Stop; end;
   C.Send('stop'); for var I := 1 to 200 do if C.Connected or S.Active then Sleep(10);
   Check(not S.Active and not C.Connected, 'stop in a callback'); S.Stop;
-  Check(not FileExists(S.FullName), 'socket is taken away'); Check(not C.Connect(0), 'nobody there: ' + C.LastError);
+  Check(not FileExists(S.FullName) and not FileExists(S.FullName + '.lock'), 'socket and lock are taken away'); Check(not C.Connect(0) and (C.ConnectError = ESysENOENT), 'nobody there: ' + C.LastError);
   S.Start; Check(C.Connect(1000), 'the same server again'); 
   { one that never reads }
   S.OnMessage := nil; S.SendTimeoutMs := 300; C.OnMessage := procedure(const AData: TBytes) begin Sleep(1500); end;
@@ -112,8 +112,38 @@ begin
   Check(not S.Send(Id, Big) and (GetTickCount64 - Start < 1400), 'send that waits ends in time: ' + S.LastError);
   C.Free; S.Free;
 end;
+{ many take the lock of one file that each takes away: never two at a time }
+procedure LockRace;
+var
+  Inside, Twice, Turns: Integer; Threads: array[1..8] of TThread;
+begin
+  Inside := 0; Twice := 0; Turns := 0; var Name := '/tmp/pipetest-lock-' + fpGetPid.ToString;
+  for var I := 1 to High(Threads) do
+  begin
+    Threads[I] := TThread.CreateAnonymousThread(procedure
+      begin
+        for var J := 1 to 500 do
+        begin
+          var Lock: THandle := TakeFileLock(Name, True);
+          if AtomicIncrement(Inside) <> 1 then AtomicIncrement(Twice);
+          AtomicIncrement(Turns); AtomicDecrement(Inside);
+          if J mod 3 = 0 then LeaveFileLock(Lock) else DropFileLock(Lock, Name);
+        end;
+      end);
+    Threads[I].FreeOnTerminate := False; Threads[I].Start;
+  end;
+  for var I := 1 to High(Threads) do begin Threads[I].WaitFor; Threads[I].Free; end;
+  Check((Turns = 4000) and (Twice = 0), Format('a lock taken away has one owner: %d turns, %d twice', [Turns, Twice]));
+  fpUnlink(PAnsiChar(UTF8Encode(Name)));
+end;
 procedure Rights;
 begin
+  Check(Again('dies') = 137, 'server killed'); var Other := TIpcPipeServer.Create('pipetest.beside'); Other.Start;
+  Check(FileExists(ExtractFileDir(Other.FullName) + '/pipetest.b'), 'one that was killed leaves its socket');
+  TIpcPipeServer.RemoveLeftovers('pipetest.b');
+  Check(not FileExists(ExtractFileDir(Other.FullName) + '/pipetest.b') and not FileExists(ExtractFileDir(Other.FullName) + '/pipetest.b.lock')
+    and FileExists(Other.FullName) and FileExists(Other.FullName + '.lock'), 'taken away, and that of one that runs is not');
+  Other.Free; LockRace;
   Check(Again('dies') = 137, 'server killed'); var S := TIpcPipeServer.Create('pipetest.b');
   Check(FileExists(S.FullName), 'left its socket'); S.SecuritySddl := 'D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)S:(ML;;NWNR;;;HI)';
   S.OnMessage := procedure(const AId: UInt64; const AData: TBytes) begin S.Send(AId, AData); end;

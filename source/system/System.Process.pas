@@ -447,6 +447,56 @@ type
     property StdErrText: string read GetStdErrText;
   end;
 
+{$IFNDEF MSWINDOWS}
+  /// <summary><c>TChildProcess</c> 가 받는 열린 파일들.</summary>
+  TChildFiles = record
+    /// <summary>표준 입력. 0 이면 <c>/dev/null</c>.</summary>
+    StdIn: THandle;
+    /// <summary>표준 출력. 0 이면 우리 것을 같이 씁니다.</summary>
+    StdOut: THandle;
+    /// <summary>표준 오류. 0 이면 우리 것을 같이 씁니다.</summary>
+    StdErr: THandle;
+    /// <summary>자식에게 3번(<c>CHILD_EXTRA_FILE</c>)으로 줄 파일. 0 이면 없습니다.</summary>
+    Extra: THandle;
+  end;
+
+  /// <summary>표준 파일을 부르는 쪽이 정하고 핸들로 기다릴 수 있는 자식. 리눅스에만 있습니다(서버의 감독이 작업 프로세스를 띄우는 자리).</summary>
+  /// <remarks>
+  ///   자식은 제 세션을 갖습니다: 터미널의 Ctrl+C 가 가지 않고, 소멸·<c>Kill</c> 은 세션째 세웁니다.
+  ///   <c>TChildFiles</c> 의 것 말고는 아무 파일도 물려받지 않고, 새 권한도 얻지 못합니다(<c>PR_SET_NO_NEW_PRIVS</c>).
+  /// </remarks>
+  TChildProcess = class
+  strict private
+    FJob: THandle;
+    FPid: Cardinal;
+    FProcess: THandle;
+    function GetExitCode: Integer;
+  public
+    /// <summary>자식을 띄웁니다. 받은 파일은 부른 쪽의 것으로 남습니다.</summary>
+    /// <param name="ACmdLine">명령행 전체. 인용은 부르는 쪽 책임입니다(<c>QuoteArg</c>).</param>
+    /// <param name="AOptions">작업 디렉터리 · 환경변수 · <c>KillOnParentExit</c></param>
+    /// <param name="AFiles">자식이 받을 파일들</param>
+    /// <exception cref="EProcessError">띄우지 못한 경우</exception>
+    constructor Create(const ACmdLine: string; const AOptions: TProcOptions; const AFiles: TChildFiles);
+    /// <summary>살아 있으면 세션째 세웁니다.</summary>
+    destructor Destroy; override;
+    /// <summary>자식이 끝났으면 True.</summary>
+    function  HasEnded: Boolean;
+    /// <summary>세션째 세우고 자식이 끝나기를 기다립니다.</summary>
+    procedure Kill;
+    /// <summary>종료 코드. 도는 동안은 <c>STILL_ACTIVE</c>($103), 신호로 끝났으면 128 + 신호 번호입니다.</summary>
+    property ExitCode: Integer read GetExitCode;
+    /// <summary>pidfd. 자식이 끝나면 <c>poll</c> 이 읽을 것이 있다고 합니다.</summary>
+    property Handle: THandle read FProcess;
+    /// <summary>자식의 PID.</summary>
+    property Pid: Cardinal read FPid;
+  end;
+
+const
+  /// <summary><c>TChildFiles.Extra</c> 가 자식에게서 갖는 번호.</summary>
+  CHILD_EXTRA_FILE = 3;
+{$ENDIF}
+
 /// <summary>
 ///   명령행 인자 하나를 Windows <c>CommandLineToArgvW</c> 규칙에 맞게 인용합니다.
 ///   (따옴표 앞 백슬래시 런 2배 + <c>\"</c>, 종료 따옴표 앞 런 2배)
@@ -590,6 +640,11 @@ type
     StdIn: THandle;
     StdOut: THandle;
     Thread: THandle;
+{$IFNDEF MSWINDOWS}
+    { TChildProcess: the descriptor for its number 3, and no rights but ours (no set-user-ID) }
+    Extra: THandle;
+    NoNewRights: Boolean;
+{$ENDIF}
   end;
 
   TProcReader = class(TThread)
@@ -2680,6 +2735,10 @@ begin
 
   FLineEvent.SetEvent;
 end;
+
+{$IFNDEF MSWINDOWS}
+{$I System.Process.LinuxChild.inc}
+{$ENDIF}
 
 class procedure TProcess.RegisterJob(APid: Cardinal; AJob, AProcess: THandle);
 begin

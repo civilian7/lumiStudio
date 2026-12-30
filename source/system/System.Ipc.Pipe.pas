@@ -289,6 +289,12 @@ type
     /// </remarks>
     procedure Stop;
 
+{$IFNDEF MSWINDOWS}
+    /// <summary>강제로 끝난 서버들이 이름의 폴더에 남긴 소켓과 잠금 파일 중 이름이 <c>ANameStart</c> 로 시작하는 것을 지운다.
+    /// 돌고 있는 서버의 것은 그대로 둔다. 프로세스마다 이름이 다른 서버들을 띄우는 쪽이 부른다.</summary>
+    class procedure RemoveLeftovers(const ANameStart: string);
+
+{$ENDIF}
     /// <summary>돌고 있으면 True.</summary>
     property Active: Boolean read GetActive;
     /// <summary><c>\\.\pipe\</c> 를 붙인 전체 이름.</summary>
@@ -336,6 +342,9 @@ type
   /// </summary>
   TIpcPipeClient = class
   private
+{$IFNDEF MSWINDOWS}
+    FConnectError: Integer;
+{$ENDIF}
     FErrorLock: TCriticalSection;
     FFullName: string;
     FHandle: THandle;
@@ -398,6 +407,11 @@ type
     /// <summary>마지막으로 실패한 까닭. 성공하면 빈 문자열이 된다.</summary>
     /// <remarks>주의: 읽기 스레드가 쓰므로 읽기·쓰기를 모두 잠금 아래에서 한다.</remarks>
     property LastError: string read GetLastErrorText;
+{$IFNDEF MSWINDOWS}
+    /// <summary>마지막 <c>Connect</c> 가 붙지 못한 까닭(errno). <c>ENOENT</c>·<c>ECONNREFUSED</c>: 서버가 없다,
+    /// <c>EACCES</c>: 들어갈 권한이 없다, <c>EPERM</c>: 이름의 폴더를 믿을 수 없다(우리도 root 도 아닌 사용자의 것). 붙었으면 0.</summary>
+    property ConnectError: Integer read FConnectError;
+{$ENDIF}
     /// <summary>한 메시지로 받아들이는 최대 크기(바이트).</summary>
     /// <remarks>주의: <c>Connect</c> 이전에만 뜻이 있다 — 도는 중에 바꾸면 적용 시점이 정해지지 않는다.</remarks>
     property MaxMessageSize: Integer read FMaxMessageSize write FMaxMessageSize;
@@ -1786,7 +1800,7 @@ begin
       0, nil, OPEN_EXISTING, FILE_FLAG_OVERLAPPED or SECURITY_SQOS_PRESENT or SECURITY_IDENTIFICATION, 0);
 {$ELSE}
     var LReason: string;
-    LHandle := OpenClient(FPipeName, FFullName, LReason);
+    LHandle := OpenClient(FPipeName, FFullName, LReason, FConnectError);
 {$ENDIF}
 
     if (LHandle <> INVALID_HANDLE_VALUE) then

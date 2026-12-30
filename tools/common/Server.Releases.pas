@@ -37,6 +37,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  {$IFDEF LINUX}System.Classes,{$ENDIF}
   System.IOUtils,
   System.Hash,
   System.Json;
@@ -61,20 +62,28 @@ begin
   Result := TPath.Combine(TPath.Combine(AInstallation, ReleasesFolder), AName);
 end;
 
+{ AFileName: with its folder }
 function IsProgramCode(const AFileName: string): Boolean;
 begin
+{$IFDEF LINUX}
+  { a program has no extension there, and a library may have more after it (.so.3): by the first bytes, #127'ELF' }
+  var Stream := autofree TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
+  var Mark: Cardinal := 0;
+  if (Stream.Read(Mark, 4) = 4) and (Mark = $464C457F) then
+    Exit(True);
+{$ENDIF}
   var Extension := ExtractFileExt(AFileName);
   Result := SameText(Extension, '.exe') or SameText(Extension, '.dll') or SameText(Extension, '.fpl');
 end;
 
-{ code the manifest does not know: Windows would load it all the same }
+{ code the manifest does not know: the system would load it all the same }
 function FindUnlisted(const ARoot, AFolder: string; AFiles: TJsonObject): string;
 begin
   Result := '';
   for var FileName in TDirectory.GetFiles(AFolder) do
   begin
     var Name := FileName.Substring(Length(ARoot)).Replace('\', '/');
-    if IsProgramCode(Name) and not AFiles.Contains(Name) then
+    if IsProgramCode(FileName) and not AFiles.Contains(Name) then
       Exit(Name + ' is not in the manifest');
   end;
   for var Folder in TDirectory.GetDirectories(AFolder) do

@@ -83,6 +83,9 @@ end;
 
 { ---- names ---- }
 
+const
+  LockEnding = '.lock';
+
 { the folder of the names of this process' user: a service of root's has its in IPC_PIPE_PREFIX }
 function OwnFolder: string;
 begin
@@ -357,7 +360,7 @@ begin
     Exit;
   end;
 
-  FNameLock := TakeFileLock(FFullName + '.lock', False);
+  FNameLock := TakeFileLock(FFullName + LockEnding, False);
   if FNameLock = INVALID_HANDLE_VALUE then
   begin
     AError := if fpgeterrno = ESysEAGAIN then ESysEADDRINUSE else GetLastError;
@@ -379,7 +382,7 @@ begin
   AError := GetLastError;
   if Handle <> INVALID_HANDLE_VALUE then
     fpClose(Handle);
-  LeaveFileLock(FNameLock);
+  DropFileLock(FNameLock, FFullName + LockEnding);
 end;
 
 procedure TIpcPipeServer.CloseListener;
@@ -389,7 +392,34 @@ begin
     Exit;
   fpUnlink(PAnsiChar(LinuxPath(FFullName)));
   fpClose(Handle);
-  LeaveFileLock(FNameLock);
+  DropFileLock(FNameLock, FFullName + LockEnding);
+end;
+
+class procedure TIpcPipeServer.RemoveLeftovers(const ANameStart: string);
+var
+  Found: TSearchRec;
+begin
+  CheckName(ANameStart);
+  if (ANameStart = '') or IsFullName(ANameStart) then
+    raise EIpcPipe.CreateFmt('파이프 이름으로 쓸 수 없습니다: %s', [ANameStart]);
+  var Folder := OwnFolder;
+  if FolderProblem(ExcludeTrailingPathDelimiter(Folder)) <> '' then
+    Exit;
+  if FindFirst(Folder + ANameStart + '*' + LockEnding, faAnyFile, Found) <> 0 then
+    Exit;
+  try
+    repeat
+      var LockFile := Folder + Found.Name;
+      var Lock: THandle := TakeFileLock(LockFile, False);
+      { a server that runs has it }
+      if Lock = INVALID_HANDLE_VALUE then
+        Continue;
+      fpUnlink(PAnsiChar(LinuxPath(LockFile.Substring(0, Length(LockFile) - Length(LockEnding)))));
+      DropFileLock(Lock, LockFile);
+    until FindNext(Found) <> 0;
+  finally
+    FindClose(Found);
+  end;
 end;
 
 procedure TIpcPipeServer.DoAcceptLoop;
@@ -494,13 +524,15 @@ end;
 { ---- the client ---- }
 
 { the places a name may be in: this user's, then the one of root's services. Never where a third user could have made it }
-function OpenClient(const AName: string; out AFullName: string; out AError: string): THandle;
+{ AErrorCode: errno; EPERM for a folder that is not to be trusted }
+function OpenClient(const AName: string; out AFullName: string; out AError: string; out AErrorCode: Integer): THandle;
 var
   Address: TSocketAddress;
   Size: Integer;
 begin
   Result := INVALID_HANDLE_VALUE;
   AError := '';
+  AErrorCode := 0;
   var Places: TArray<string>;
   if IsFullName(AName) then
     Places := [AName]
@@ -512,7 +544,11 @@ begin
   end;
   for var Place in Places do
   begin
-    var Problem := FolderProblem(ExtractFileDir(Place), IsFullName(AName));
+    var Folder := ExtractFileDir(Place);
+    var Problem := FolderProblem(Folder, IsFullName(AName));
+    var Code: Integer := ESysEPERM;
+    if (Problem <> '') and (fpAccess(PAnsiChar(LinuxPath(Folder)), R_OK or X_OK) <> 0) then
+      Code := fpgeterrno;
     if Problem = '' then
     begin
       Result := OpenSocket;
@@ -520,16 +556,22 @@ begin
         (do_syscall(syscall_nr_connect, Result, TSysParam(@Address), Size) = 0) then
       begin
         AFullName := Place;
+        AError := '';
+        AErrorCode := 0;
         Exit;
       end;
-      Problem := Format('%s (오류 %d)', [SysErrorMessage(GetLastError), GetLastError]);
+      Code := GetLastError;
+      Problem := Format('%s (오류 %d)', [SysErrorMessage(Code), Code]);
       if Result <> INVALID_HANDLE_VALUE then
         fpClose(Result);
       Result := INVALID_HANDLE_VALUE;
     end;
     { of two the one about the place where there is something }
-    if (AError = '') or FileExists(Place) then
+    if (AError = '') or FileExists(Place) or (AErrorCode = ESysENOENT) then
+    begin
       AError := Format('파이프 %s 열기 실패: %s', [Place, Problem]);
+      AErrorCode := Code;
+    end;
   end;
 end;
 

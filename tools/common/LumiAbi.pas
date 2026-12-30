@@ -12,7 +12,8 @@ unit LumiAbi;
   it from the file (nothing of it runs) and compares each required package's with the abi of the one beside it.
   Not a resource: UpdateResource rewrites the image without the COFF symbol and string tables, and the long section
   names (.gnu_debuglink: the package's .dbg) are in the string table. A signed package has its certificate at the
-  end: the stamp goes before it is signed. }
+  end: the stamp goes before it is signed. A package of Linux (lib<name>.so) has its stamp at the end as well: strip and
+  objcopy drop it, so it is written after them. }
 
 interface
 
@@ -29,6 +30,11 @@ type
     Names, Abis: TArray<string>;
   end;
 
+{ a package's file: orders.fpl, on Linux liborders.so }
+function PackageFileName(const APackage: string): string;
+{ the package AFileName is, with or without a folder: orders. A configuration and a stamp name packages the same way on
+  every system, so orders.fpl is orders here too }
+function PackageNameOf(const AFileName: string): string;
 { the abi of the units AUnits, their ppus looked for in ADirs (in order); '' when one is missing }
 function UnitsAbi(const AUnits, ADirs: array of string): string;
 { the stamp in AFpl; False when it has none (built before stamps, or not by lumi) }
@@ -45,6 +51,26 @@ implementation
 
 const
   Magic: array[0..7] of AnsiChar = 'LUMIABI1';
+  { #127'ELF' }
+  ElfMark = Cardinal($464C457F);
+
+function PackageFileName(const APackage: string): string;
+begin
+{$IFDEF LINUX}
+  Result := 'lib' + APackage + '.so';
+{$ELSE}
+  Result := APackage + '.fpl';
+{$ENDIF}
+end;
+
+function PackageNameOf(const AFileName: string): string;
+begin
+  Result := ChangeFileExt(ExtractFileName(AFileName), '');
+{$IFDEF LINUX}
+  if (ExtractFileExt(AFileName) = '.so') and Result.StartsWith('lib') then
+    Result := Result.Substring(3);
+{$ENDIF}
+end;
 
 { FNV-1a, 64 bits }
 function Hash(const AText: string): UInt64;
@@ -94,6 +120,10 @@ function StampEnd(AStream: TStream): Int64;
 begin
   Result := AStream.Size;
   var Header: Cardinal := 0;
+  AStream.Position := 0;
+  { ELF knows no signature: the bytes at $3C are something else there }
+  if (AStream.Read(Header, 4) <> 4) or (Header = ElfMark) then
+    Exit;
   AStream.Position := $3C;
   if AStream.Read(Header, 4) <> 4 then
     Exit;
@@ -199,9 +229,9 @@ begin
   begin
     var Found := '';
     for var Dir in ADirs do
-      if FileExists(IncludeTrailingPathDelimiter(Dir) + Abi.Names[Index] + '.fpl') then
+      if FileExists(IncludeTrailingPathDelimiter(Dir) + PackageFileName(Abi.Names[Index])) then
       begin
-        Found := IncludeTrailingPathDelimiter(Dir) + Abi.Names[Index] + '.fpl';
+        Found := IncludeTrailingPathDelimiter(Dir) + PackageFileName(Abi.Names[Index]);
         Break;
       end;
     var Problem := '';

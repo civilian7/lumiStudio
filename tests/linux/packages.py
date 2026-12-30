@@ -69,11 +69,24 @@ def visit(path):
     order.append(path)
 FOUND = {f.stem: f.relative_to(L) for d in ('rtl', 'net', 'data', 'system') for f in (L/d).glob('*.fpk')}
 SERVER = S/'src/server/server.fpk'
-if '--server' in sys.argv: (L/'server').mkdir(exist_ok=True); FOUND['server'] = pathlib.Path('server/server.fpk'); (L/FOUND['server']).write_bytes(SERVER.read_bytes())
 visit(FOUND['netserver']); visit(FOUND['dbsql'])
 for path in order: real(path)
 compile('nethost.dpr', '-FPrtllinux', '-FPrtl', '-FPrtllinuxx', *['-FP' + path.stem for path in order]); run('nethost')
-if '--server' in sys.argv: real(FOUND['server'])   # does not link yet: its units still use Winapi
+if '--server' in sys.argv: real(SERVER)
+# the stamps the server's loader looks at, as lumi build writes them on Windows
+def parts(path, key):   # the names of a package's section, as Linux has it
+    s = (L/path).read_text(encoding='utf-8-sig').replace('\r', '')
+    s = re.sub(r'\{\$IFDEF MSWINDOWS\}.*?\{\$ENDIF\}', '', s, flags=re.S)
+    s = re.sub(r'\{\$I\s+(\w+\.linux\.inc)\s*\}', lambda m: (L/path).with_name(m.group(1)).read_text(encoding='utf-8-sig'), s)
+    m = re.search(r'\b%s\b(.*?);' % key, re.sub(r'\{.*?\}', '', s, flags=re.S), re.S)
+    return [x.strip().replace('rtlwin', 'rtllinux') for x in m.group(1).split(',') if x.strip()] if m else []
+stamped = [pathlib.Path(p) for p in ('rtl/linux/rtllinux.fpk', 'rtl/rtl.fpk', 'rtl/linux/rtllinuxx.fpk')] + order + ([SERVER] if '--server' in sys.argv else [])
+(W/'stamp.dpr').write_text((H/'programs/stamp.dpr').read_text(encoding='utf-8'), encoding='utf-8')
+compile('stamp.dpr', '-Fu%s/src/common' % S, '-FNSystem')
+r = subprocess.run([str(O/'stamp'), str(O), *[str(S/d) for d in ('pkgtest/out', 'pkgout', 'rtlout', 'base')]], capture_output=True, text=True, input=''.join(
+    '%s;%s;%s\n' % (p.stem, ','.join(parts(p, 'contains')), ','.join(parts(p, 'requires'))) for p in stamped))
+c = subprocess.run([str(O/'stamp'), 'check', str(O)], capture_output=True, text=True)
+print('stamp exit %d\n%s%s' % (r.returncode or c.returncode, r.stdout + r.stderr, c.stdout + c.stderr))
 compile('loadhost.dpr', '-FPrtllinux', '-FPrtl', '-FPrtllinuxx'); run('loadhost')
 for f in ('host', 'exthost', 'nethost', 'librtl.so', 'librtllinux.so', 'librtllinuxx.so', 'libextpkg.so', 'libtoppkg.so', 'static'):
     d = subprocess.run(['readelf', '-dW', str(O/f)], capture_output=True, text=True).stdout

@@ -98,6 +98,32 @@ begin
   R := TProcess.ExecRaw('/bin/sleep', ['7716'], O, Data);
   Check(R.TimedOut and (GetTickCount64 - Start < 3000), 'late, with input that waits');
 end;
+{ TChildProcess: files of the caller's, one more as number 3, a handle, a code }
+procedure Child;
+var
+  Ends: TFilDes; Text: array[0..255] of AnsiChar; Info: Stat;
+begin
+  Check(fpPipe(Ends) = 0, 'pipe');
+  { this one must not come along }
+  var Ours := fpOpen(PAnsiChar('/dev/zero'), O_RDONLY); fpFcntl(Ours, F_SETFD, 0);
+  var Files := Default(TChildFiles); Files.StdOut := Ends[1]; Files.StdErr := Ends[1]; Files.Extra := Ends[1];
+  var P := TChildProcess.Create('/bin/sh -c "echo a; echo b >&3; ls /proc/$$/fd | tr -d ''\n''; grep -c ^NoNewPrivs.*1 /proc/$$/status; sleep 7715 & exit 7"',
+    TProcOptions.Create, Files);
+  var Wait: TPollFd; Wait.fd := P.Handle; Wait.events := POLLIN;
+  Check((fpPoll(@Wait, 1, 5000) = 1) and P.HasEnded and (P.ExitCode = 7), 'child: its handle, its code');
+  var Got := fpRead(Ends[0], @Text, 255);
+  Check(Copy(string(AnsiString(Text)), 1, Got) = 'a'#10'b'#10'01231'#10, 'child: 0 to 3 and nothing else, no new rights: ' + Copy(string(AnsiString(Text)), 1, Got));
+  P.Free; WaitGone('child: what it left behind ends with it', '7715');
+  Check(fpFStat(Ends[1], Info) = 0, 'child: the files stay the caller''s');
+  Files := Default(TChildFiles);
+  P := TChildProcess.Create('/bin/sleep 7715', TProcOptions.Create, Files);
+  Check(not P.HasEnded and (P.ExitCode = 259), 'child: runs'); P.Kill;
+  Check(P.HasEnded and (P.ExitCode = 137), 'child: killed'); P.Free;
+  var Refused := False;
+  try TChildProcess.Create('/nowhere/program', TProcOptions.Create, Files); except on E: EProcessError do Refused := True; end;
+  Check(Refused, 'child: no such program');
+  fpClose(Ends[0]); fpClose(Ends[1]); fpClose(Ours);
+end;
 procedure Trees;
 begin
   var O := TProcOptions.Create; O.TimeoutMs := 300;
@@ -135,6 +161,7 @@ begin
   var Before := Sh('ls /proc/' + fpGetPid.ToString + '/fd | wc -l').StdOut.Trim;
   for var I := 1 to 50 do Sh('true');
   Check(Before = Sh('ls /proc/' + fpGetPid.ToString + '/fd | wc -l').StdOut.Trim, 'no descriptors left behind');
+  Child;
   Sh(ParamStr(0) + ' killed; true'); WaitGone('killed parent: its child ends', '7717');
   Sh(ParamStr(0) + ' exit'); WaitGone('parent ends: the tree ends', '7718');
 end;

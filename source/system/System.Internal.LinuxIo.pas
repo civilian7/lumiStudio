@@ -77,9 +77,11 @@ function UserRuntimeFolder: string;
 { makes the folder and those above it that are missing, with AMode. False with fpgeterrno }
 function MakeFolders(const AFolder: string; AMode: TMode): Boolean;
 { the lock of a file (flock), of one process: made if missing (0600), -1 with fpgeterrno; EWOULDBLOCK when another has
-  it. The file stays when it is let go: taking it away would let two have it }
+  it. LeaveFileLock leaves the file there, DropFileLock takes it away too: only who has the lock may, and who gets the
+  lock of a file that was taken away meanwhile (TakeFileLock looks) begins anew, so that two never have it }
 function TakeFileLock(const AFile: string; AWait: Boolean): cint;
 procedure LeaveFileLock(var ALock: THandle);
+procedure DropFileLock(var ALock: THandle; const AFile: string);
 
 implementation
 
@@ -304,20 +306,35 @@ const
   LOCK_NB = 4;
   LOCK_UN = 8;
 
+function IsStillThere(ALock: cint; const AFile: string): Boolean;
+var
+  Locked, Named: Stat;
+begin
+  Result := (fpFStat(ALock, Locked) = 0) and (fpLStat(PAnsiChar(LinuxPath(AFile)), Named) = 0) and
+    (Locked.st_ino = Named.st_ino) and (Locked.st_dev = Named.st_dev);
+end;
+
 function TakeFileLock(const AFile: string; AWait: Boolean): cint;
 begin
-  Result := AboveStandard(fpOpen(PAnsiChar(LinuxPath(AFile)), O_RDWR or O_CREAT or O_NOFOLLOW or O_CLOEXEC, &600));
-  if Result = -1 then
-    Exit;
-  var Error: cint := 0;
   repeat
-    if do_syscall(syscall_nr_flock, Result, if AWait then LOCK_EX else LOCK_EX or LOCK_NB) = 0 then
+    Result := AboveStandard(fpOpen(PAnsiChar(LinuxPath(AFile)), O_RDWR or O_CREAT or O_NOFOLLOW or O_CLOEXEC, &600));
+    if Result = -1 then
       Exit;
-    Error := fpgeterrno;
-  until Error <> ESysEINTR;
-  fpClose(Result);
-  Result := -1;
-  fpseterrno(Error);
+    var Error: cint := 0;
+    repeat
+      if do_syscall(syscall_nr_flock, Result, if AWait then LOCK_EX else LOCK_EX or LOCK_NB) = 0 then
+        Error := 0
+      else
+        Error := fpgeterrno;
+    until Error <> ESysEINTR;
+    if (Error = 0) and IsStillThere(Result, AFile) then
+      Exit;
+    fpClose(Result);
+    Result := -1;
+    fpseterrno(Error);
+    if Error <> 0 then
+      Exit;
+  until False;
 end;
 
 procedure LeaveFileLock(var ALock: THandle);
@@ -326,6 +343,13 @@ begin
   if ALock > 0 then
     do_syscall(syscall_nr_flock, ALock, LOCK_UN);
   CloseDescriptor(ALock);
+end;
+
+procedure DropFileLock(var ALock: THandle; const AFile: string);
+begin
+  if ALock > 0 then
+    fpUnlink(PAnsiChar(LinuxPath(AFile)));
+  LeaveFileLock(ALock);
 end;
 
 end.
