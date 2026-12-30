@@ -10,7 +10,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.SyncObjs, System.Generics.Collections, System.Generics.Defaults, System.Hangul, LumiTests;
+  System.SysUtils, System.Classes, System.SyncObjs, System.Generics.Collections, System.Generics.Defaults, System.Hangul, System.Rtti, LumiTests;
 {$ENDREGION}
 
 type
@@ -23,6 +23,36 @@ type
     function Handler(AValue: Integer): TProc;
     procedure Loops;
     procedure Locks;
+  end;
+
+  TQueryLike = class
+  private
+    FSql: TStringList;
+  public
+    function ParamByName(const AName: string): TObject;
+    function FieldByName(const AName: string): TObject;
+    property SQL: TStringList read FSql;
+  end;
+
+  TOwnBase = class
+  private
+    FWidth: Integer;
+    function GetWidth: Integer;
+  public
+    property Width: Integer read GetWidth write FWidth;
+  end;
+
+  TOwn = class(TOwnBase)
+  private
+    FHeight: Integer;
+    FOther: TOwn;
+    function GetWidth: Integer;
+    procedure SetWidth(AValue: Integer);
+    function GetHeight: Integer;
+    procedure SetHeight(Height: Integer);
+  public
+    property Width: Integer read GetWidth write SetWidth;
+    property Height: Integer read GetHeight write SetHeight;
   end;
 
   [Tests, Ignore('an example')]
@@ -179,6 +209,144 @@ begin
   WriteLn(AName + '은행 ' + Format('%s이하', [AName]));
 end;
 
+function TQueryLike.ParamByName(const AName: string): TObject;
+begin
+  Result := nil;
+end;
+
+function TQueryLike.FieldByName(const AName: string): TObject;
+begin
+  Result := nil;
+end;
+
+function TOwnBase.GetWidth: Integer;
+begin
+  Result := FWidth;
+end;
+
+function TOwn.GetWidth: Integer;
+begin
+  { the one it hides, another object's }
+  Result := inherited Width;
+  if FOther <> nil then
+    Result := FOther.Width;
+end;
+
+procedure TOwn.SetWidth(AValue: Integer);
+begin
+  { read, not set }
+  if AValue <> Width then
+    inherited Width := AValue;
+end;
+
+function TOwn.GetHeight: Integer;
+begin
+  Result := FHeight;
+end;
+
+procedure TOwn.SetHeight(Height: Integer);
+begin
+  { its parameter }
+  Height := Height + 1;
+  FHeight := Height;
+end;
+
+procedure FormatTypes(ACount: Integer; const AName: string; ATotal: Double; AAny: Variant);
+begin
+  WriteLn(Format('%d %x %s %.2f', [ACount, 255, AName, ATotal]));
+  WriteLn(Format('%n %s %d', [1.5, 'a' + AName, -1]));
+  WriteLn(Format('%f %s', [ACount / 2, IntToStr(ACount) + 'a']));
+  WriteLn(Format('%d %s', [AAny, AAny]));
+  WriteLn(Format('%f', [Length(AName) * 1.5]));
+end;
+
+procedure LoopEnds(AList: TStringList; const AText: string);
+begin
+  for var I := 0 to AList.Count - 1 do
+    WriteLn(AList[I]);
+  { the place after the last }
+  for var I := 0 to AList.Count do
+    if I < AList.Count then
+      WriteLn(AList[I]);
+  for var I := 0 to AList.Count do
+    WriteLn(I);
+  for var I := 1 to Length(AText) do
+    WriteLn(AText[I]);
+  for var I := 0 to Length(AText) - 1 do
+    WriteLn(AText[I + 1]);
+  for var I := AList.Count - 1 downto 0 do
+    AList.Delete(I);
+  { the loop ends with it }
+  for var I := 0 to AList.Count - 1 do
+    if AList[I] = 'a' then
+    begin
+      AList.Delete(I);
+      Break;
+    end;
+  { a copy is gone through }
+  for var Name in AList.ToStringArray do
+    AList.Add(Name);
+end;
+
+function Lifetimes(AOwner: TComponent; AAll: TObjectList<TStringList>): TStringList;
+var
+  Early, Late: TStringList;
+begin
+  Early := nil;
+  Late := nil;
+  try
+    Early := TStringList.Create;
+    Late := TStringList.Create;
+  finally
+    Late.Free;
+    Early.Free;
+  end;
+  { owned, handed over, given back }
+  var Owned := TComponent.Create(AOwner);
+  Owned.Name := 'a';
+  var Kept := TStringList.Create;
+  Kept.Add('a');
+  AAll.Add(Kept);
+  var Made := TStringList.Create;
+  Made.Add('b');
+  Result := Made;
+  FreeAndNil(Late);
+  Late.Free;
+  Late := TStringList.Create;
+  Late.Free;
+  if AOwner <> nil then
+  begin
+    Late := TStringList.Create;
+    Late.Add('a');
+    Late.Free;
+  end;
+  { a record }
+  var Context := TRttiContext.Create;
+  WriteLn(Context.GetType(TObject).Name);
+end;
+
+procedure SqlNames(AIsAll: Boolean);
+begin
+  var Query := TQueryLike.Create;
+  try
+    Query.SQL.Text := 'select * from customer where name <> '':none'' and id = :id -- :gone';
+    Query.ParamByName('id');
+    Query.FieldByName('anything');
+    if AIsAll then
+      Query.SQL.Text := 'select id, created::date as day from customer where id = :first'
+    else
+      Query.SQL.Text := 'select id from customer where id = :second';
+    Query.ParamByName('first');
+    Query.SQL.Text := 'select id, created::date as day from customer';
+    Query.FieldByName('Day');
+    { added to in a way that is not known here }
+    Query.SQL.Add(ParamStr(1));
+    Query.ParamByName('more');
+  finally
+    Query.Free;
+  end;
+end;
+
 procedure TGoodTests.TestValue;
 begin
   FCells[0] := 1;
@@ -216,6 +384,13 @@ begin
   Conditions(1, 'b');
   Exceptions;
   Objects;
+  if ParamCount > 9 then
+  begin
+    FormatTypes(1, 'a', 1.5, 1);
+    LoopEnds(nil, '');
+    Lifetimes(nil, nil);
+    SqlNames(True);
+  end;
   var Good := TGood.Create;
   try
     Good.Run(procedure begin end);

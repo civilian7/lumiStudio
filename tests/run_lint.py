@@ -53,7 +53,7 @@ def project(settings):
 
 
 wanted = expected(SOURCE)
-check(len({code for _, _, code in wanted}) == 14, 'the inspections have a case', str(wanted))
+check(len({code for _, _, code in wanted}) == 21, 'the inspections have a case', str(wanted))
 
 code, result = lumi('lint', project({}))
 check(code == 0 and result['ok'] and found(result) == wanted, 'lint: the expected places, no others',

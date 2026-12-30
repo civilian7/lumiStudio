@@ -1277,7 +1277,7 @@ ones marked *style*.
 | A name assigned to itself | `self` | `LUMI4006` |
 | An empty statement after `then`, `do` or `else` (not `while ... do ;`, which waits) | `empty` | `LUMI4007` |
 | `raise` of a typecast, `EError(X)` | `raiseCast` | `LUMI4008` |
-| `Format` with more or fewer arguments than its text has places | `format` | `LUMI4009` |
+| `Format` with more or fewer arguments than its text has places, or one of another type: `%d` of a text, `%f` of an integer (`EConvertError` when it runs) | `format` | `LUMI4009` |
 | A function that never sets its `Result` | `result` | `LUMI4010` |
 | `Destroy` or `Loaded` without `inherited` | `inherited` | `LUMI4011` |
 | An anonymous method kept from a loop (`Add`, `Queue`, assigned) that uses a variable of the loop: there is one for all passes, inline ones too, so each sees the last value | `loopCapture` | `LUMI4012` |
@@ -1286,11 +1286,17 @@ ones marked *style*.
 | An exception created and not raised | `notRaised` | `LUMI4015` |
 | `raise E` in `on E: ...`: `raise` alone raises it again | `raiseAgain` | `LUMI4016` |
 | A lock (`Enter`, `Lock`, `Acquire` ...) released without `finally` | `unguarded` | `LUMI4017` |
-| An object used after its `Free` | `freedUse` | `LUMI4018` |
+| An object used after its `Free` or `FreeAndNil` | `freedUse` | `LUMI4018` |
 | A statement after `Exit`, `Break`, `Continue` or `raise` | `unreachable` | `LUMI4019` |
 | A Korean particle that depends on the value before it, written one way (`Name + '을 '`, `Format('%s이 ...')`): `JosaFormat` chooses | `josa` | `LUMI4020` |
 | Tests that never run: a class with `[Tests]` or `[Test]` methods, or a `TTestCase`, that the unit does not register; a `[Test]` that is not public; a public `TestXxx` without `[Test]` | `testNotRun` | `LUMI4021` |
 | A row `[TestData(...)]` that does not fit its method: another number of values, a text for a number or a number for a text | `testData` | `LUMI4022` |
+| A loop that reads past the end: `for I := 0 to List.Count do` with `List[I]`; the character 0 of a string. An array read past its end raises nothing without range checks (`"rangeChecks"`) | `loopEnd` | `LUMI4023` |
+| A loop that changes the list it goes through: `List.Delete(I)` upwards, `Add` or `Remove` in `for .. in` | `loopChange` | `LUMI4024` |
+| A local variable set in the `try` whose `finally` frees it: when something raises before, it holds anything | `createInTry` | `LUMI4025` |
+| A getter that reads its own property, a setter that sets it: it calls itself until the stack is full | `ownProperty` | `LUMI4026` |
+| `ParamByName` or `FieldByName` of a name that the query's SQL, a literal in the same block, does not have | `sqlName` | `LUMI4027` |
+| An object created in a routine, used there alone and never freed (the usual classes, and those of the file) | `notFreed` | `LUMI4028` |
 
 `// lumi:ignore LUMI4012 why` on the line, or alone on the line above, leaves a finding out. For a project, by code or
 kind: `.lumiproj` `"lint": {"disable": ["empty"], "enable": ["with"], "errors": ["LUMI4015"]}` - never reported,
