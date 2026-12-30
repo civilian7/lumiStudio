@@ -43,6 +43,15 @@ type
     ///   UTF-8 BOM 포함 여부 (기본 False)
     /// </param>
     class procedure WriteAllText(const APath, AContent: string; AWriteBOM: Boolean = False); static;
+    /// <summary>
+    ///   큰 파일을 스스로 쓰는 쪽을 위한 임시 파일 경로(대상과 같은 폴더). 다 쓰고 닫은 뒤 ReplaceWith 로 앉힌다.
+    /// </summary>
+    class function NewTempPath(const APath: string): string; static;
+    /// <summary>
+    ///   다 쓴 임시 파일을 디스크에 내보낸 뒤 대상 자리에 한 번에 앉힌다. 실패하면 임시 파일을 지우고 예외를 내며,
+    ///   기존 파일은 그대로다.
+    /// </summary>
+    class procedure ReplaceWith(const ATempPath, APath: string); static;
   end;
 
 resourcestring
@@ -134,6 +143,17 @@ begin
 end;
 
 {$REGION 'TAtomicFile'}
+
+class function TAtomicFile.NewTempPath(const APath: string): string;
+begin
+  Result := MakeUniqueTempPath(APath);
+end;
+
+class procedure TAtomicFile.ReplaceWith(const ATempPath, APath: string);
+begin
+  FlushTempFile(ATempPath);
+  ReplaceTarget(ATempPath, APath);
+end;
 
 class procedure TAtomicFile.SaveStrings(const APath: string; AStrings: TStrings);
 begin

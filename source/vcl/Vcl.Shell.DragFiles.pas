@@ -2,7 +2,7 @@ unit Vcl.Shell.DragFiles;
 
 { Files and folders dragged out of a program, to Windows Explorer, the desktop or any program that takes dropped
   files: the shell's own data object for them (CF_HDROP and the shell's formats, as Explorer's drag has) and OLE's
-  drag loop. }
+  drag loop. Files that are not on the disk: Vcl.Shell.VirtualFiles. }
 
 interface
 
@@ -14,6 +14,14 @@ uses
   SysUtils;
 {$ENDREGION}
 
+type
+  { the drag goes on while the left button is down; Esc cancels; the shell's cursors }
+  TFileDropSource = class(TInterfacedObject, IDropSource)
+  public
+    function QueryContinueDrag(fEscapePressed: BOOL; grfKeyState: Longint): HRESULT; stdcall;
+    function GiveFeedback(dwEffect: Longint): HRESULT; stdcall;
+  end;
+
 { the shell's data object of these files and folders (absolute paths, all existing): nil when one is not there }
 function ShellDataObject(const AFiles: TArray<string>): IDataObject;
 
@@ -23,14 +31,6 @@ function ShellDataObject(const AFiles: TArray<string>): IDataObject;
 function DragFilesOut(const AFiles: TArray<string>): DWORD;
 
 implementation
-
-type
-  { the drag goes on while the left button is down; Esc cancels; the shell's cursors }
-  TFileDropSource = class(TInterfacedObject, IDropSource)
-  public
-    function QueryContinueDrag(fEscapePressed: BOOL; grfKeyState: Longint): HRESULT; stdcall;
-    function GiveFeedback(dwEffect: Longint): HRESULT; stdcall;
-  end;
 
 function TFileDropSource.QueryContinueDrag(fEscapePressed: BOOL; grfKeyState: Longint): HRESULT;
 begin

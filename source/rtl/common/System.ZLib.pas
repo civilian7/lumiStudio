@@ -122,6 +122,7 @@ function inflateReset(var strm: z_stream): Integer; noinline;
 function inflateReset2(var strm: z_stream; windowBits: Integer): Integer; noinline;
 function inflateSync(var strm: z_stream): Integer; noinline;
 function inflateSetDictionary(var strm: z_stream; dictionary: PByte; dictLength: Cardinal): Integer; noinline;
+function inflatePrime(var strm: z_stream; bits, value: Integer): Integer; noinline;
 
 function crc32(crc: UInt32; buf: PByte; len: Cardinal): UInt32; noinline;
 function adler32(adler: LongWord; buf: PByte; len: Cardinal): LongWord; noinline;
@@ -254,6 +255,7 @@ function z_inflateReset(var strm: z_stream): Integer; ZEXT ZP + 'inflateReset';
 function z_inflateReset2(var strm: z_stream; windowBits: Integer): Integer; ZEXT ZP + 'inflateReset2';
 function z_inflateSync(var strm: z_stream): Integer; ZEXT ZP + 'inflateSync';
 function z_inflateSetDictionary(var strm: z_stream; dictionary: PByte; dictLength: Cardinal): Integer; ZEXT ZP + 'inflateSetDictionary';
+function z_inflatePrime(var strm: z_stream; bits, value: Integer): Integer; ZEXT ZP + 'inflatePrime';
 function z_crc32(crc: TZLong; buf: PByte; len: Cardinal): TZLong; ZEXT ZP + 'crc32';
 function z_adler32(adler: TZLong; buf: PByte; len: Cardinal): TZLong; ZEXT ZP + 'adler32';
 function z_zlibVersion: MarshaledAString; ZEXT ZP + 'zlibVersion';
@@ -424,6 +426,11 @@ end;
 function inflateSetDictionary(var strm: z_stream; dictionary: PByte; dictLength: Cardinal): Integer;
 begin
   Result := z_inflateSetDictionary(strm, dictionary, dictLength);
+end;
+
+function inflatePrime(var strm: z_stream; bits, value: Integer): Integer;
+begin
+  Result := z_inflatePrime(strm, bits, value);
 end;
 
 function crc32(crc: UInt32; buf: PByte; len: Cardinal): UInt32;

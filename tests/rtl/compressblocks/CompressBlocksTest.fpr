@@ -1,0 +1,15 @@
+program CompressBlocksTest;
+
+{ System.Compress.Codec, .Blocks, .StreamPacker and what they are made of. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  CompressBlocksTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

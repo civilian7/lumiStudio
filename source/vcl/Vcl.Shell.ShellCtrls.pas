@@ -220,6 +220,18 @@ function ShowShellContextMenu(AOwner: HWND; const APath: string; AX, AY: Integer
 /// <returns>시스템 이미지 리스트 핸들. 실패 시 0.</returns>
 function SystemImageList(ALarge: Boolean): HIMAGELIST;
 
+/// <summary>
+///   이름만으로 정한 시스템 아이콘 인덱스(TShellIconCache.IconBitmap 의 인자)를 반환합니다. 파일이 없어도 됩니다.
+///   확장자마다 한 번만 셸에 묻습니다. 메인 스레드에서 부르십시오.
+/// </summary>
+function FileIconIndex(const AFileName: string; AFolder: Boolean): Integer;
+
+/// <summary>
+///   디스크에 있는 파일이나 폴더의 시스템 아이콘 인덱스를 반환합니다. 프로그램과 바로 가기는 제 아이콘입니다.
+///   없는 파일은 FileIconIndex 와 같습니다.
+/// </summary>
+function DiskIconIndex(const AFileName: string): Integer;
+
 type
   /// <summary>
   ///   셸 아이콘 D2D 비트맵 캐시. 트리·리스트 컨트롤이 컨트롤별로 보유한다.
@@ -791,6 +803,36 @@ begin
   end;
 
   Result := HIMAGELIST(SHGetFileInfo('C:\', 0, LInfo, SizeOf(LInfo), LFlags));
+end;
+
+var
+  { by extension; "\": a folder }
+  GIconIndices: TDictionary<string, Integer>;
+
+function FileIconIndex(const AFileName: string; AFolder: Boolean): Integer;
+var
+  Info: TSHFileInfo;
+begin
+  var Extension := if AFolder then '\' else ExtractFileExt(AFileName).ToLower;
+  if GIconIndices = nil then
+    GIconIndices := TDictionary<string, Integer>.Create;
+  if GIconIndices.TryGetValue(Extension, Result) then
+    Exit;
+  FillChar(Info, SizeOf(Info), 0);
+  SHGetFileInfo(PChar(if AFolder then 'folder' else 'file' + Extension),
+    if AFolder then FILE_ATTRIBUTE_DIRECTORY else FILE_ATTRIBUTE_NORMAL, Info, SizeOf(Info),
+    SHGFI_SYSICONINDEX or SHGFI_USEFILEATTRIBUTES);
+  Result := Info.iIcon;
+  GIconIndices.Add(Extension, Result);
+end;
+
+function DiskIconIndex(const AFileName: string): Integer;
+var
+  Info: TSHFileInfo;
+begin
+  FillChar(Info, SizeOf(Info), 0);
+  Result := if SHGetFileInfo(PChar(AFileName), 0, Info, SizeOf(Info), SHGFI_SYSICONINDEX) <> 0 then Info.iIcon
+    else FileIconIndex(AFileName, False);
 end;
 
 const
@@ -2849,6 +2891,7 @@ initialization
 
 
 finalization
+  GIconIndices.Free;
   { Vcl.Shell.ShellCtrls }
 
   FreeAndNil(GTypeNameCache);
