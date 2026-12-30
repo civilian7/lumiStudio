@@ -181,7 +181,8 @@ function CheckStyles(AKnownType: TKnownType; AFormNames: TFormNames): TStyleDiag
 { Another control library styled from the application's sheets (one place for
   an application's look). RegisterForeignStyleTypes('SC'): a rule whose type
   starts with SC is that library's - the build check leaves its type, parts
-  and property names to it (variables must still be defined), and
+  and - unless it registers them (RegisterForeignStyleProperties) - property
+  names to it (variables must still be defined), and
   ForeignStyleText('SC') gives those rules in the library's own syntax:
   T<type>[.class][::part][:state] (one compound, one class, one state; :active
   as :pressed), variables resolved, colors as #rrggbb or transparent (so
@@ -195,6 +196,8 @@ procedure RegisterForeignStyleTypes(const APrefix: string);
 { Another library's types by name (its controls' class names without the T: Bevel for TBevel), for when no
   prefix tells them apart; AOwner is what ForeignStyleText is asked with. }
 procedure RegisterForeignStyleTypeNames(const AOwner: string; const ANames: array of string);
+{ The properties AOwner's rules may set: another one is LUMI2002 in the build check, as in the platform's own rules. }
+procedure RegisterForeignStyleProperties(const AOwner: string; const ANames: array of string);
 function ForeignStyleText(const APrefix: string): string;
 { The application's :root font (font-family, font-size as written; '' when it sets none) - not the built-in sheet's. }
 procedure AppRootFont(out AFamily, ASize: string);
@@ -2157,6 +2160,8 @@ end;
 
 var
   GForeignPrefixes: TStringArray;
+  { owner:property }
+  GForeignProperties: TStringArray;
   { name=owner, for the types registered by name }
   GForeignNames: TStringList;
 
@@ -2184,6 +2189,25 @@ begin
   finally
     LeaveCriticalSection(GLock);
   end;
+end;
+
+procedure RegisterForeignStyleProperties(const AOwner: string; const ANames: array of string);
+begin
+  for var Name in ANames do
+    PushStr(GForeignProperties, AOwner + ':' + Name);
+end;
+
+{ True too when AOwner did not say which it knows }
+function KnownForeignProperty(const AOwner, AName: string): Boolean;
+begin
+  Result := True;
+  for var Known in GForeignProperties do
+    if Known.StartsWith(AOwner + ':') then
+    begin
+      if SameText(Known, AOwner + ':' + AName) then
+        Exit(True);
+      Result := False;
+    end;
 end;
 
 { the library a type belongs to: by its name, else by its prefix; '' for the platform's }
@@ -2429,7 +2453,9 @@ var
           AddError(Result, ASheet.FileName, R.Line, R.Col, 'LUMI2008', Format('a rule for %s (another library''s ' +
             'control) is one type with at most one class, part and state', [C.TypeName]));
         for D in R.Decls do
-          if (Copy(D.Name, 1, 2) <> '--') and not ResolveVars(D.Value, AllVars, V, Missing) then
+          if (Copy(D.Name, 1, 2) <> '--') and not KnownForeignProperty(ForeignPrefixOf(C.TypeName), D.Name) then
+            AddError(Result, ASheet.FileName, D.Line, D.Col, 'LUMI2002', 'unknown property ' + D.Name)
+          else if (Copy(D.Name, 1, 2) <> '--') and not ResolveVars(D.Value, AllVars, V, Missing) then
             AddError(Result, ASheet.FileName, D.Line, D.Col, 'LUMI2007', 'undefined variable ' + Missing);
         Continue;
       end;

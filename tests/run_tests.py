@@ -86,7 +86,8 @@ expected_css = {
     ('BadForm.css', 11, 'LUMI2004'),  # Gadget: no such control type
     ('BadForm.css', 15, 'LUMI2007'),  # var(--nope): undefined
     ('BadForm.css', 17, 'LUMI2006'),  # :wobbly: no such pseudo-class
-    ('BadForm.css', 21, 'LUMI2001'),  # "color red": syntax
+    ('BadForm.css', 21, 'LUMI2002'),  # colour in a rule of the controls (Button)
+    ('BadForm.css', 24, 'LUMI2001'),  # "color red": syntax
 }
 check(code == 1, 'bad form: build fails')
 for item in sorted(expected_css):

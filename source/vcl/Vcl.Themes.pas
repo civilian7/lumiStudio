@@ -4338,6 +4338,7 @@ initialization
   RegisterForeignStyleTypes('SC');
   { and by name: with 'SC' dropped from most names (TBevel) a prefix no longer tells them apart }
   RegisterForeignStyleTypeNames('SC', StyleTypeNames);
+  RegisterForeignStyleProperties('SC', StylePropertyNames);
   AddStyleListener(ApplyPlatformTheme);
   InitializeCriticalSection(OpenThemesLock);
   AddStyleListener(CloseOpenThemes);

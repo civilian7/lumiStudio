@@ -384,6 +384,14 @@ var
 /// <summary>:root 의 font-family(목록 가능)와 font-size(px, pt)를 SheetRootFontName/Size 로 바꾼다.</summary>
 procedure SetRootFont(const AFamily, ASize: string);
 
+const
+  /// <summary>컨트롤 규칙에 쓸 수 있는 속성(<c>ParseDeclarations</c> 가 읽는 것). 빌드가 다른 이름을 LUMI2002 로 알린다.</summary>
+  /// <remarks>height 와 width 는 적을 수 있으나 듣지 않는다 — 실행할 때 로그로 알린다.</remarks>
+  StylePropertyNames: array[0..26] of string = ('background', 'background-color', 'bg', 'color', 'fg', 'border-color', 'border-width',
+    'border-radius', 'font-family', 'font-size', 'font-weight', 'text-decoration', 'font-style', 'padding', 'padding-left',
+    'padding-top', 'padding-right', 'padding-bottom', 'border', 'border-style', 'opacity', 'text-align', 'caret-color', 'cursor',
+    'transition', 'height', 'width');
+
 /// <summary>
 ///   유틸리티 클래스 시트의 CSS 텍스트(Tailwind 이름·팔레트, SC 가 그리는 속성만).
 ///   모든 앱에 들어 있다 — StyleClass := 'bg-blue-600 text-white rounded-lg'.

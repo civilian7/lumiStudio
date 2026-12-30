@@ -2539,6 +2539,8 @@ begin
   var Database := autofree TDatabase.Create(nil);
   Database.Driver := dbSQLite;
   Database.DatabaseName := AFile;
+  { amounts a Double does not hold are read here on purpose; tests/db/decimalfields has the refusal }
+  Database.RaiseOnDecimalLoss := False;
   Database.Connected := True;
 
   var Exec := autofree TQuery.Create(nil);
