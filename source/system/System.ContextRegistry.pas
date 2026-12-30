@@ -98,9 +98,9 @@ uses
 {$ENDREGION}
 
 
-procedure ContextModuleUnload(AInstance: THandle);
+procedure ContextModuleUnload(AInstance: HMODULE);
 begin
-  TContextRegistry.PurgeModule(HMODULE(AInstance));
+  TContextRegistry.PurgeModule(AInstance);
 end;
 
 class constructor TContextRegistry.Create;

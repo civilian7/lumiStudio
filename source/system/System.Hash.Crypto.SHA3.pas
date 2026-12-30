@@ -465,12 +465,12 @@ begin
 end;
 
 {$IF Defined(CPUX64)}
-procedure KeccakF1600Gpr(AState: Pointer; AConstants: Pointer);
+procedure KeccakF1600Gpr(AState: Pointer; AConstants: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.Keccak.Gpr.x64.inc}
 end;
 
 procedure KeccakF1600GprAbsorb(AState: Pointer; AData: PByte; ABlockCount: Int32; ABlockSize: Int32;
-  AConstants: Pointer);
+  AConstants: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.Keccak.GprAbsorb.x64.inc}
 end;
 

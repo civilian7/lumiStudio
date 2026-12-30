@@ -328,11 +328,11 @@ const
     $00010203, $04050607, $08090A0B, $0C0D0E0F, $00010203, $04050607, $08090A0B, $0C0D0E0F,
     $0C0D0E0F, $08090A0B, $04050607, $00010203);
 
-procedure SHA1CompressShaNiKernel(AState, AData: Pointer; ANumBlocks: UInt32; AConstants, AMask: Pointer);
+procedure SHA1CompressShaNiKernel(AState, AData: Pointer; ANumBlocks: UInt32; AConstants, AMask: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.SHA1.ShaNi.x64.inc}
 end;
 
-procedure SHA1CompressAvx2Kernel(AState, AData: Pointer; ANumBlocks: UInt32; AConstants: Pointer);
+procedure SHA1CompressAvx2Kernel(AState, AData: Pointer; ANumBlocks: UInt32; AConstants: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.SHA1.Avx2.x64.inc}
 end;
 

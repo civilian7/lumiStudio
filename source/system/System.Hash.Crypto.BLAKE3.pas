@@ -65,7 +65,7 @@ type
 implementation
 
 type
-  TBlake3CompressProc = procedure(AState, AMsg, ACV, ACounterFlags: Pointer);
+  TBlake3CompressProc = procedure(AState, AMsg, ACV, ACounterFlags: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
   TBlake3HashManyProc = procedure(AInput, AKey, AOut: Pointer; ANumChunks: Int32; ACounter: UInt64; AFlags: UInt32);
 
 const
@@ -95,7 +95,7 @@ var
   GHashMany: TBlake3HashManyProc;
   GParallel: Integer;
 
-procedure Blake3CompressScalar(AState, AMsg, ACV, ACounterFlags: Pointer);
+procedure Blake3CompressScalar(AState, AMsg, ACV, ACounterFlags: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 var
   LS: PUInt32;
   LM: PUInt32;
@@ -656,38 +656,38 @@ begin
 end;
 
 {$IF Defined(CPUX64)}
-procedure Blake3CompressSse2(AState, AMsg, ACV, ACounterFlags: Pointer);
+procedure Blake3CompressSse2(AState, AMsg, ACV, ACounterFlags: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.BLAKE3.CompressSse2.x64.inc}
 end;
 
-procedure Blake3CompressSsse3K(AState, AMsg, ACV, ACounterFlags, AMasks: Pointer);
+procedure Blake3CompressSsse3K(AState, AMsg, ACV, ACounterFlags, AMasks: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.BLAKE3.CompressSsse3.x64.inc}
 end;
 
-procedure Blake3CompressAvxK(AState, AMsg, ACV, ACounterFlags, AMasks: Pointer);
+procedure Blake3CompressAvxK(AState, AMsg, ACV, ACounterFlags, AMasks: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.BLAKE3.CompressAvx.x64.inc}
 end;
 
-procedure Blake3Hash4Sse2(AInput, AKey, AOut: Pointer; ANumChunks: Int32; ACounter: UInt64; AFlags: UInt32);
+procedure Blake3Hash4Sse2(AInput, AKey, AOut: Pointer; ANumChunks: Int32; ACounter: UInt64; AFlags: UInt32); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.BLAKE3.Hash4Sse2.x64.inc}
 end;
 
 procedure Blake3Hash4Ssse3(AInput, AKey, AOut: Pointer; ANumChunks: Int32; ACounter: UInt64; AFlags: UInt32;
-  AMasks: Pointer);
+  AMasks: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.BLAKE3.Hash4Ssse3.x64.inc}
 end;
 
 procedure Blake3Hash8Avx2(AInput, AKey, AOut: Pointer; ANumChunks: Int32; ACounter: UInt64; AFlags: UInt32;
-  AMasks: Pointer);
+  AMasks: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.BLAKE3.Hash8Avx2.x64.inc}
 end;
 
-procedure Blake3CompressSsse3(AState, AMsg, ACV, ACounterFlags: Pointer);
+procedure Blake3CompressSsse3(AState, AMsg, ACV, ACounterFlags: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 begin
   Blake3CompressSsse3K(AState, AMsg, ACV, ACounterFlags, @BLAKE3_ROT_MASKS);
 end;
 
-procedure Blake3CompressAvx(AState, AMsg, ACV, ACounterFlags: Pointer);
+procedure Blake3CompressAvx(AState, AMsg, ACV, ACounterFlags: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 begin
   Blake3CompressAvxK(AState, AMsg, ACV, ACounterFlags, @BLAKE3_ROT_MASKS);
 end;

@@ -6799,11 +6799,21 @@ asm
     its parameter on Win64, the red zone on SysV -, so the routine stays a
     leaf with nothing to tell the unwinder. }
   {$if sizeof(float)>8}
+  {$ifdef MSWINDOWS}
   fnstcw 8(%rsp)
   movzwl 8(%rsp),%eax
   {$else}
+  fnstcw -8(%rsp)
+  movzwl -8(%rsp),%eax
+  {$endif}
+  {$else}
+  {$ifdef MSWINDOWS}
   stmxcsr 8(%rsp)
   movl 8(%rsp),%eax
+  {$else}
+  stmxcsr -8(%rsp)
+  movl -8(%rsp),%eax
+  {$endif}
   shrl $7,%eax
   {$endif}
   notl %eax

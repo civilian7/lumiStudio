@@ -956,15 +956,15 @@ const
     UInt64($5FCB6FAB3AD6FAEC), UInt64($6C44198C4A475817), UInt64($5FCB6FAB3AD6FAEC), UInt64($6C44198C4A475817),
     UInt64($0001020304050607), UInt64($08090A0B0C0D0E0F), UInt64($0001020304050607), UInt64($08090A0B0C0D0E0F));
 
-procedure SHA256CompressShaNiKernel(AState, AData: Pointer; ANumBlocks: UInt32; AConstants, AMask: Pointer);
+procedure SHA256CompressShaNiKernel(AState, AData: Pointer; ANumBlocks: UInt32; AConstants, AMask: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.SHA256.ShaNi.x64.inc}
 end;
 
-procedure SHA256CompressAvx2Kernel(AState, AData: Pointer; ANumBlocks: UInt32; AConstants: Pointer);
+procedure SHA256CompressAvx2Kernel(AState, AData: Pointer; ANumBlocks: UInt32; AConstants: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.SHA256.Avx2.x64.inc}
 end;
 
-procedure SHA512CompressAvx2Kernel(AState, AData: Pointer; ANumBlocks: UInt32; AConstants: Pointer);
+procedure SHA512CompressAvx2Kernel(AState, AData: Pointer; ANumBlocks: UInt32; AConstants: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.SHA512.Avx2.x64.inc}
 end;
 

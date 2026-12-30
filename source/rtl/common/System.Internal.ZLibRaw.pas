@@ -12,7 +12,8 @@ unit System.Internal.ZLibRaw;
 {$mode fpc}{$modeswitch result}{$modeswitch exceptions}{$packrecords c}{$I-}
 interface
 type
-  TZLong = LongWord;
+  { uLong of the C library: 32 bits on Win64, 64 on Linux }
+  TZLong = {$IFDEF MSWINDOWS}LongWord{$ELSE}QWord{$ENDIF};
 
   TZAlloc = function(opaque: Pointer; items, size: Cardinal): Pointer; cdecl;
   TZFree = procedure(opaque, block: Pointer); cdecl;
