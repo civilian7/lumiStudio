@@ -4,7 +4,7 @@ program InsightTest;
   "ok   <name>" or "FAIL <name>: <detail>"; the exit code is the number of failures. }
 
 uses
-  SysUtils, Classes, System.IOUtils, System.Generics.Collections, Insight.Lexer, Insight.Outline, Insight.Scopes,
+  SysUtils, Classes, System.IOUtils, System.Generics.Collections, Insight.Lexer, Insight.Outline, Insight.Scopes, Insight.Syntax,
   System.JsonMapper, Insight.JsonTypes, Insight.SqlId, JsonSample;
 
 var
@@ -427,7 +427,44 @@ begin
   Check('json types: in a type section', Found = '4 5 8 9 10 ', Found);
 end;
 
+{ the branches of $IFDEF and $IF that a build for Windows takes }
+procedure TestActiveBranches;
 begin
+  var Taken := function(const AText: string): string
+    begin
+      Result := '';
+      for var Token in ActiveBranches(Tokenize(AText)) do
+        if Token.Kind = tkIdentifier then
+          Result := Result + Token.Text;
+    end;
+  var Holds := procedure(const ACondition, AExpected: string)
+    begin
+      var Found := Taken('{$IF ' + ACondition + '} a {$ELSE} b {$ENDIF} c');
+      Check('$IF ' + ACondition, Found = AExpected + 'c', Found);
+    end;
+  Holds('DEFINED(WINDOWS)', 'a');
+  Holds('DEFINED(LINUX)', 'b');
+  Holds('defined(MSWINDOWS) and not defined(LINUX)', 'a');
+  Holds('DEFINED(LINUX) OR DEFINED(WINDOWS)', 'a');
+  Holds('not (defined(LINUX) or defined(WIN64))', 'b');
+  Holds('not defined(LINUX) and defined(LINUX)', 'b');
+  Holds('defined(WINDOWS) or defined(LINUX) and defined(LINUX)', 'a');
+  { what the text does not tell: its branch, unless the rest decides }
+  Holds('CompilerVersion >= 35', 'a');
+  Holds('not declared(Something)', 'a');
+  Holds('defined(LINUX) and (CompilerVersion >= 35.0)', 'b');
+  Holds('(CompilerVersion >= 35.0) and defined(LINUX)', 'b');
+  Holds('', 'a');
+
+  Check('$ELSEIF', Taken('{$IF DEFINED(LINUX)} a {$ELSEIF DEFINED(ANDROID)} b {$ELSEIF DEFINED(WINDOWS)} c {$ELSE} d {$IFEND} e') = 'ce');
+  Check('$ELSEIF after the one taken', Taken('{$IF DEFINED(WINDOWS)} a {$ELSEIF DEFINED(MSWINDOWS)} b {$ELSE} d {$ENDIF} e') = 'ae');
+  Check('$IFDEF of the system', Taken('{$IFDEF MSWINDOWS} a {$ELSE} b {$ENDIF}{$IFNDEF LINUX} c {$ENDIF}{$ifdef Linux} d {$endif}') = 'ac');
+  Check('$DEFINE and $UNDEF', Taken('{$DEFINE X}{$IF defined(x)} a {$ENDIF}{$UNDEF X}{$IF DEFINED(X)} b {$ELSE} c {$ENDIF}') = 'ac');
+  Check('one within a branch not taken', Taken('{$IFDEF LINUX}{$IF DEFINED(WINDOWS)} a {$ELSE} b {$ENDIF} c {$ELSE} d {$ENDIF}') = 'd');
+end;
+
+begin
+  TestActiveBranches;
   if (ParamCount = 2) and (ParamStr(1) = '--scopes') then
   begin
     ScanScopes(ParamStr(2));

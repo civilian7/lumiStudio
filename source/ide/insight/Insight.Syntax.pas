@@ -186,9 +186,96 @@ begin
   Result := if Length(Words) > 1 then Words[1] else '';
 end;
 
-{ conditional compilation as one build sees it: a symbol is defined by $DEFINE in the text (none else),
-  $IFDEF and $IFNDEF by that; an $IF (an expression) takes its first branch. One branch may hold the begin
-  (or bracket) and another the end: the branches taken are the text }
+type
+  TAnswer = (anNo, anYes, anUnknown);
+
+const
+  { what the compiler defines by itself for the programs the IDE builds }
+  TargetSymbols: array of string = ['MSWINDOWS', 'WINDOWS', 'WIN64', 'CPUX64', 'CPUX86_64', 'CPUAMD64', 'CPU64'];
+
+{ the expression of an $IF or $ELSEIF: DEFINED(X) with NOT, AND, OR and brackets. Anything else in it (a constant, a
+  comparison, DECLARED) is unknown, and so is the whole when it hangs on that }
+function Evaluate(const AToken: TToken; const ADefined: TArray<string>): TAnswer;
+var
+  Tokens: TArray<TToken>;
+  At: Integer;
+
+  function Next: string;
+  begin
+    Result := if At < Length(Tokens) then Tokens[At].Lower else '';
+  end;
+
+  function Either: TAnswer; forward;
+
+  function Operand: TAnswer;
+  begin
+    if Next = 'not' then
+    begin
+      Inc(At);
+      var Inner := Operand;
+      Exit(if Inner = anUnknown then anUnknown else if Inner = anYes then anNo else anYes);
+    end;
+    Result := anUnknown;
+    if Next = '(' then
+    begin
+      Inc(At);
+      Result := Either;
+      Inc(At);
+    end
+    else if (Next = 'defined') and (At + 3 < Length(Tokens)) and (Tokens[At + 1].Text = '(') and (Tokens[At + 3].Text = ')') then
+    begin
+      Result := anNo;
+      for var Each in ADefined do
+        if SameText(Each, Tokens[At + 2].Text) then
+          Result := anYes;
+      Inc(At, 4);
+    end;
+    { the rest of a comparison, a call; the last token is the text's end, without a text }
+    var Depth := 0;
+    while (Next <> '') and ((Depth > 0) or ((Next <> 'and') and (Next <> 'or') and (Next <> ')'))) do
+    begin
+      Result := anUnknown;
+      if Next = '(' then
+        Inc(Depth)
+      else if Next = ')' then
+        Dec(Depth);
+      Inc(At);
+    end;
+  end;
+
+  function Both: TAnswer;
+  begin
+    Result := Operand;
+    while Next = 'and' do
+    begin
+      Inc(At);
+      var Right := Operand;
+      Result := if (Result = anNo) or (Right = anNo) then anNo else if (Result = anYes) and (Right = anYes) then anYes else anUnknown;
+    end;
+  end;
+
+  function Either: TAnswer;
+  begin
+    Result := Both;
+    while Next = 'or' do
+    begin
+      Inc(At);
+      var Right := Both;
+      Result := if (Result = anYes) or (Right = anYes) then anYes else if (Result = anNo) and (Right = anNo) then anNo else anUnknown;
+    end;
+  end;
+
+begin
+  { the directive without its brackets and its name }
+  var Text := AToken.Text.Replace('(*', '').Replace('*)', '').Replace('{', '').Replace('}', '').Trim;
+  Tokens := Tokenize(Copy(Text, Length(DirectiveName(AToken)) + 2, MaxInt));
+  At := 0;
+  Result := Either;
+end;
+
+{ conditional compilation as one build sees it: a symbol is defined by the compiler (TargetSymbols) or by $DEFINE in the
+  text, $IFDEF, $IFNDEF and $IF go by that; an $IF that hangs on something else takes its branch. One branch may hold the
+  begin (or bracket) and another the end: the branches taken are the text }
 function ActiveBranches(const ATokens: TArray<TToken>): TArray<TToken>;
 type
   TBranch = record
@@ -196,7 +283,7 @@ type
   end;
 begin
   Result := nil;
-  var Defined: TArray<string> := nil;
+  var Defined: TArray<string> := TargetSymbols;
   var Branches: TArray<TBranch> := nil;
   var Outer := False;
   for var Token in ATokens do
@@ -213,7 +300,8 @@ begin
         for var Each in Defined do
           if Each = Symbol then
             IsDefined := True;
-        var Holds := if Name = 'ifdef' then IsDefined else if Name = 'ifndef' then not IsDefined else True;
+        var Holds := if Name = 'ifdef' then IsDefined else if Name = 'ifndef' then not IsDefined else
+          (Name <> 'if') or (Evaluate(Token, Defined) <> anNo);
         Branch.Skip := Outer or not Holds;
         Branch.Taken := Holds;
         { an outer skipped branch: all of this one skipped }
@@ -224,14 +312,23 @@ begin
       else if ((Name = 'else') or (Name = 'elseif')) and (Length(Branches) > 0) then
       begin
         var Last := Branches[High(Branches)];
-        Last.Skip := Last.Taken;
-        Last.Taken := True;
+        var Holds := not Last.Taken and ((Name = 'else') or (Evaluate(Token, Defined) <> anNo));
+        Last.Skip := not Holds;
+        Last.Taken := Last.Taken or Holds;
         Branches[High(Branches)] := Last;
       end
       else if ((Name = 'endif') or (Name = 'ifend')) and (Length(Branches) > 0) then
         SetLength(Branches, Length(Branches) - 1)
       else if (Name = 'define') and not Outer then
-        Defined := Defined + [Symbol];
+        Defined := Defined + [Symbol]
+      else if (Name = 'undef') and not Outer then
+      begin
+        var Left: TArray<string> := nil;
+        for var Each in Defined do
+          if Each <> Symbol then
+            Left := Left + [Each];
+        Defined := Left;
+      end;
       Continue;
     end;
     if not Outer then
