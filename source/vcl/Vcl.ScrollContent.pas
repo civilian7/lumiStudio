@@ -147,6 +147,7 @@ type
     procedure ChildTaken(AContainer, AChild: Vcl.Base.Controls.TControl); override;
     procedure FocusCame(AContainer, ATarget: Vcl.Base.Controls.TControl); override;
     function  WheelLeft(AContainer: Vcl.Base.Controls.TControl; ADelta: Integer; AKeys: Word): Boolean; override;
+    function  PageLeft(AContainer: Vcl.Base.Controls.TControl; ADown: Boolean): Boolean; override;
 
     /// <summary>내용의 크기를 다시 재고 막대와 자식을 거기에 맞춘다.</summary>
     procedure Update;
@@ -508,6 +509,16 @@ begin
   begin
     ARight := Round(AChild.Left + AChild.Width) + FShiftedX;
     ABottom := Round(AChild.Top + AChild.Height) + FShiftedY;
+
+    { 상자의 너비나 높이를 따라가는 것은 넘칠 때만 내용이다 — 막대가 생기면 다시 배치되어 그만큼 줄어든다 }
+    if (AChild.Align in [alTop, alBottom, alClient]) and (ARight <= TWinReach(FOwner).ClientWidth) then
+    begin
+      ARight := 0;
+    end;
+    if (AChild.Align in [alLeft, alRight, alClient]) and (ABottom <= TWinReach(FOwner).ClientHeight) then
+    begin
+      ABottom := 0;
+    end;
   end;
 end;
 
@@ -661,6 +672,17 @@ begin
   Result := True;
 end;
 
+function TScrollContent.PageLeft(AContainer: Vcl.Base.Controls.TControl; ADown: Boolean): Boolean;
+begin
+  FBars.Sync;
+  Result := (AContainer = FOwner) and FBars.Controller.HasV;
+  if Result then
+  begin
+    var LPage := FBars.Controller.ViewportRect.Height;
+    FBars.Controller.OffsetY := FBars.Controller.OffsetY + (if ADown then LPage else -LPage);
+  end;
+end;
+
 procedure TScrollContent.Update;
 begin
   if FUpdating or not Ready then
@@ -744,7 +766,10 @@ begin
   FBars.Sync;
 
   { 내용이 보이는 곳보다 작으면 그 크기로 — 막대가 없다 }
+  { 막대가 있는지는 내용의 크기로 정해지고, 보이는 곳은 막대를 뺀 자리다 }
   var LSize := WantedSize;
+  FBars.Controller.SetContentSize(LSize.cx, LSize.cy);
+  FBars.Sync;
   var LView := FBars.Controller.ViewportRect;
   FBars.Controller.SetContentSize(Max(LSize.cx, LView.Width), Max(LSize.cy, LView.Height));
 

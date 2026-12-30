@@ -36,11 +36,7 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 | Symptom | When | What to do |
 |---|---|---|
-| The end of the contents is hidden behind a scroll bar | A scroll box shows both a horizontal and a vertical bar | Leave a margin as wide as the bar at the right and bottom of the contents |
-| PageUp and PageDown do not scroll | A form with `AutoScroll` on | Use the mouse wheel or the scroll bar |
-| A panel stays light | A panel with `Color` set to `clBtnFace` in a dark theme | Remove `Color`, so that it follows the theme |
 | Alt+F4 does not close the form | The list of a combo box is open. Only the list closes | Press it once more |
-| A screen reader does not find controls | Controls on the pages of a `TPageControl` | Nothing yet |
 | Row heights differ from Excel | `TSpreadsheet` with a file that has rows without a height of their own | Set the row heights in Excel and save |
 | The build does not report a wrong CSS property name | Rules for a control type such as `Button` or `Edit` | If the look does not change, check the spelling of the property first |
 

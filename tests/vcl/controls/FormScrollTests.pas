@@ -22,6 +22,8 @@ uses
   Vcl.Forms,
   Vcl.Labels,
   Vcl.Edit,
+  Vcl.Memo,
+  Vcl.Buttons,
   Vcl.Panel,
   Vcl.StatusBar,
   Vcl.FormFile.Design,
@@ -62,6 +64,7 @@ type
     procedure Wheel_Scrolls;
     procedure Wheel_OverALabel;
     procedure Wheel_InnerBoxFirst;
+    procedure PageKeys_Scroll;
     procedure Bar_DraggedByTheMouse;
     procedure Focus_IsFollowed;
     procedure Focus_ByTheMouseStays;
@@ -81,7 +84,7 @@ const
     'Off_NothingScrolls,Fits_NoBars,Larger_Scrolls,Child_FollowsChanges,OneBar_MayNeedTheOther,TurnedOff_GoesBack,' +
     'Aligned_StaysBesideTheBar,Anchored_StaysBesideTheBar,StatusBar_KeepsItsPlace,KeepsPlace_ForAnyBar,' +
     'UnderTheStatusBar_IsNotHit,Bar_ValuesFromBefore,Bar_RangeMarginVisible,Resized_FollowsTheSize,Wheel_Scrolls,' +
-    'Wheel_OverALabel,Wheel_InnerBoxFirst,Bar_DraggedByTheMouse,Focus_IsFollowed,Focus_ByTheMouseStays,' +
+    'PageKeys_Scroll,Wheel_OverALabel,Wheel_InnerBoxFirst,Bar_DraggedByTheMouse,Focus_IsFollowed,Focus_ByTheMouseStays,' +
     'ScrollInView_ShowsIt,ContentPanel_Scrolls,MdiForm_DoesNot,MdiChild_Scrolls,InAPanel_Scrolls,InTheFormFile_IsWritten';
 begin
   if not RanOnOwnDesktop(Self, INPUT_TESTS) then
@@ -389,6 +392,59 @@ begin
   Chk.IsTrue(Box.ScrollTop > 0, Format('the box: %d of %d, the form at %d', [Box.ScrollTop, Box.MaxScrollTop,
     FForm.VertScrollBar.Position]));
   Chk.AreEqual(0, FForm.VertScrollBar.Position, 'not the form');
+end;
+
+procedure TFormScrollTests.PageKeys_Scroll;
+
+  procedure Key(AKey: Word);
+  begin
+    SendMessage(FForm.Handle, WM_KEYDOWN, AKey, 0);
+    SendMessage(FForm.Handle, WM_KEYUP, AKey, 0);
+  end;
+
+begin
+  AddPanel(300, 0, 10, 2000);
+  Key(VK_NEXT);
+  Chk.AreEqual(FForm.ClientHeight, FForm.VertScrollBar.Position, 'no field has the focus');
+  Key(VK_PRIOR);
+  Chk.AreEqual(0, FForm.VertScrollBar.Position);
+
+  var Field := AddEdit(FForm, 10, 10);
+  Field.SetFocus;
+  Key(VK_NEXT);
+  Chk.AreEqual(FForm.ClientHeight, FForm.VertScrollBar.Position, 'from a field');
+  Chk.IsTrue(Field.Focused);
+  FForm.VertScrollBar.Position := 0;
+
+  var Button := TButton.Create(FForm);
+  Button.Parent := FForm;
+  Button.SetBounds(10, 50, 80, 30);
+  Button.SetFocus;
+  Key(VK_NEXT);
+  Chk.AreEqual(FForm.ClientHeight, FForm.VertScrollBar.Position, 'from a button');
+  FForm.VertScrollBar.Position := 0;
+
+  { its own keys }
+  var Memo := TMemo.Create(FForm);
+  Memo.Parent := FForm;
+  Memo.SetBounds(10, 90, 200, 80);
+  Memo.SetFocus;
+  Key(VK_NEXT);
+  Chk.AreEqual(0, FForm.VertScrollBar.Position, 'a memo pages itself');
+
+  { the box around the field, not the form }
+  var Box := TScrollBox.Create(FForm);
+  Box.Parent := FForm;
+  Box.SetBounds(10, 180, 200, 100);
+  var Tall := TPanel.Create(FForm);
+  Tall.Parent := Box;
+  Tall.SetBounds(150, 0, 10, 900);
+  { shown: it knows its size and that of its content }
+  Application.ProcessMessages;
+  AddEdit(Box, 5, 5).SetFocus;
+  Key(VK_NEXT);
+  Chk.AreEqual(Box.ClientHeight, Box.ScrollTop, 'the box');
+  Chk.AreEqual(0, FForm.VertScrollBar.Position, 'and not the form');
 end;
 
 procedure TFormScrollTests.Bar_DraggedByTheMouse;

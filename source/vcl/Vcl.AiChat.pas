@@ -20,6 +20,7 @@ uses
   Winapi.Windows,
   Winapi.Messages,
   Winapi.D2D1,
+  Vcl.Base.Controls,
   Vcl.EditTarget,
   Vcl.WinControls,
   Vcl.Controls,
@@ -257,6 +258,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    function AutomationKind: Vcl.Base.Controls.TAutomationKind; override;
     procedure SetFocus; override;
 
     { asks as if it had been typed }
@@ -1588,6 +1590,11 @@ end;
 {$ENDREGION}
 
 {$REGION 'TAiChat'}
+
+function TAiChat.AutomationKind: Vcl.Base.Controls.TAutomationKind;
+begin
+  Result := akPane;
+end;
 
 constructor TAiChat.Create(AOwner: TComponent);
 begin

@@ -115,6 +115,9 @@ type
     function  ScrollStripBgColor: TColor; override;
     /// 스크롤 시 자식 컨트롤을 오프셋 변화분만큼 재배치(TScrollControl 훅).
     procedure Scrolled; override;
+    { 보이는 곳은 막대를 뺀 자리다 — 끝까지 굴리면 내용의 끝이 막대 옆에 온다 }
+    function  ScrollViewportRect: TRect; override;
+    function  ScrollBarBoundsRect: TRect; override;
     /// 테마 전환 시 배경 재도색(TCustomControl 훅).
     procedure ThemeChanged; override;
     /// <summary>실제로 칠하는 배경색. <c>Color</c> 가 아니라 BgColor(또는 테마 bg)를 칠하므로
@@ -491,6 +494,41 @@ begin
   if Assigned(FContent) then
   begin
     FContent.Shift;
+  end;
+end;
+
+function TScrollBox.ScrollBarBoundsRect: TRect;
+begin
+  Result := ClientRect;
+end;
+
+function TScrollBox.ScrollViewportRect: TRect;
+begin
+  Result := ClientRect;
+  if not ScrollBarWindowed or not Assigned(FContent) then
+  begin
+    Exit;
+  end;
+
+  { 막대 하나가 생기면 그만큼 좁아져 다른 하나도 필요해질 수 있다 }
+  var LController := ScrollBars.Controller;
+  var LBar := LController.EffectiveScrollBarWidth;
+  var LMayV := ScrollBarVisible in [sbvVertical, sbvBoth];
+  var LMayH := ScrollBarVisible in [sbvHorizontal, sbvBoth];
+  var LVertical := LMayV and (LController.ContentHeight > Result.Height);
+  var LHorizontal := LMayH and (LController.ContentWidth > Result.Width - (if LVertical then LBar else 0));
+  if LHorizontal and not LVertical then
+  begin
+    LVertical := LMayV and (LController.ContentHeight > Result.Height - LBar);
+  end;
+
+  if LVertical then
+  begin
+    Result.Right := Max(Result.Left, Result.Right - LBar);
+  end;
+  if LHorizontal then
+  begin
+    Result.Bottom := Max(Result.Top, Result.Bottom - LBar);
   end;
 end;
 

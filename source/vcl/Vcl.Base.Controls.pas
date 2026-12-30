@@ -394,6 +394,8 @@ type
     procedure FocusCame(AContainer, ATarget: TControl); virtual; abstract;
     { the wheel turned over something inside, and nothing used it. True: used }
     function WheelLeft(AContainer: TControl; ADelta: Integer; AKeys: Word): Boolean; virtual; abstract;
+    { Page Up or Page Down in something inside that has no use for it. True: used }
+    function PageLeft(AContainer: TControl; ADown: Boolean): Boolean; virtual; abstract;
   end;
 
   { the application's events (Delphi's shapes; places in the control's units) }
@@ -747,6 +749,8 @@ type
     { On such a form Up and Down go to the field above and below when this control has no use for them. True for one
       line of text and a check box; False where they are its own, a list or a number with its spin buttons }
     function ArrowsLeave: Boolean; virtual;
+    { Page Up and Page Down it did not use scroll what it is in (AutoScroll). As ArrowsLeave, and a button }
+    function PagesLeave: Boolean; virtual;
     { It took Enter or Esc (AKey) before the form's buttons only so that the program could look at it (an edit's
       SpecialKeys). When nobody used it, such a form has it back }
     function GivesKeyBack(AKey: Word): Boolean; virtual;
@@ -1436,6 +1440,8 @@ type
     { the windowless designed form (its designer set) C is in, or nil }
     { AKey offered to the windows AFrom is in, the innermost first (DialogKey); True: one took it }
     function DialogKeyFrom(AFrom: TControl; AKey: Word): Boolean;
+    { Page Up or Page Down for the innermost scroll box or form around AFrom that has a bar; True: it scrolled }
+    function PageKeyFrom(AFrom: TControl; ADown: Boolean): Boolean;
     { AKey offered to the controls around the focused one, the innermost first (TakesChildKey) }
     function KeyTakenAround(AKey: Word): Boolean;
     function DesignSurfaceOf(C: TControl): TWinControl;
@@ -2824,6 +2830,7 @@ function TControl.TakesEntry: Boolean; begin Result := True; end;
 procedure TControl.KeyHints(const AAdd: TKeyHintProc); begin end;
 function TControl.SharesStop(AOther: TControl): Boolean; begin Result := False; end;
 function TControl.ArrowsLeave: Boolean; begin Result := False; end;
+function TControl.PagesLeave: Boolean; begin Result := ArrowsLeave; end;
 function TControl.GivesKeyBack(AKey: Word): Boolean; begin Result := False; end;
 function TControl.EnterIsForOpenList: Boolean; begin Result := False; end;
 function TControl.UndoEdit: Boolean; begin Result := False; end;
@@ -4839,6 +4846,20 @@ begin
   end;
 end;
 
+function TWinControl.PageKeyFrom(AFrom: TControl; ADown: Boolean): Boolean;
+begin
+  Result := False;
+  var Around := AFrom;
+  while Assigned(Around) and not Result do
+  begin
+    Result := Assigned(Around.FContentScroll) and Around.FContentScroll.PageLeft(Around, ADown);
+    { a dialog shown in this window is one of its own }
+    if Around = FModalScope then
+      Break;
+    Around := Around.FParent;
+  end;
+end;
+
 function TWinControl.DialogKeyFrom(AFrom: TControl; AKey: Word): Boolean;
 begin
   { only the innermost window AFrom is in (a dialog shown inside this one: the dialog, not this window's other
@@ -5017,6 +5038,8 @@ begin
         FTakenKey := 0;
       end;
       FEscapeWaits := (AKey = VK_ESCAPE) and (GivenBack or not WantedEscape);
+      if ((AKey = VK_PRIOR) or (AKey = VK_NEXT)) and (ShiftState = []) and (Receiver.IsKeyForm or Receiver.PagesLeave) then
+        PageKeyFrom(Receiver, AKey = VK_NEXT);
     end;
     { it closed something of the control's (a list): not the form with it }
     if WantedEscape and (FFocused = FocusBefore) and not (wkEscape in Receiver.WantKeys) then
