@@ -61,6 +61,9 @@ type
     procedure Padding_FromAFormFile;
     procedure BorderIcons_AfterTheWindowIsMade;
     procedure BorderIcons_KeepAMaximizedWindowSo;
+    { lumiKVM, 2026-12-30: the drawn caption bar showed all three buttons whatever was set }
+    procedure BorderIcons_InTheDrawnCaptionBar;
+    procedure BorderIcons_InAFormFile;
     procedure HelpKeyword_OfAForm;
     procedure GroupBox_TitleHasItsFont;
     procedure GroupBox_HeaderFontIsStillTheTitles;
@@ -341,6 +344,62 @@ begin
   FForm.BorderIcons := [biSystemMenu, biMaximize];
   Chk.IsTrue(FForm.WindowState = wsMaximized);
   Chk.IsTrue(IsWindowVisible(FForm.Handle));
+end;
+
+function ButtonsOf(AForm: TFramelessForm): string;
+begin
+  Result := '';
+  var Right := AForm.CaptionBar.ClientWidth;
+  var Buttons := [AForm.CaptionBar.BtnClose, AForm.CaptionBar.BtnMaximize, AForm.CaptionBar.BtnMinimize];
+  for var I := 0 to 2 do
+    if Buttons[I].Visible then
+    begin
+      Result := Result + 'xOm'[I + 1];
+      { no gap is left where another one was }
+      Right := Right - Buttons[I].Width;
+      Chk.AreEqual(Right, Buttons[I].Left, 'place of ' + 'xOm'[I + 1]);
+    end;
+end;
+
+procedure TLivePropertyTests.BorderIcons_InTheDrawnCaptionBar;
+begin
+  var Main := TFramelessForm.CreateNew(nil);
+  try
+    Main.SetBounds(0, 0, 600, 300);
+    Main.HandleNeeded;
+    Chk.AreEqual('xOm', ButtonsOf(Main), 'at first');
+    Main.BorderIcons := [biSystemMenu, biMinimize];
+    Chk.AreEqual('xm', ButtonsOf(Main), 'no maximize');
+    Main.BorderIcons := [biMinimize, biMaximize];
+    Chk.AreEqual('', ButtonsOf(Main), 'no system menu, no button');
+    Main.BorderIcons := [biSystemMenu, biMinimize, biMaximize];
+    Chk.AreEqual('xOm', ButtonsOf(Main), 'all again');
+    Main.BorderStyle := bsDialog;
+    Chk.AreEqual('x', ButtonsOf(Main), 'a dialog''s');
+    Main.BorderStyle := bsSingle;
+    Chk.AreEqual('xOm', ButtonsOf(Main), 'single');
+
+    { what the app hides itself stays hidden }
+    Main.CaptionBar.BtnMaximize.Visible := False;
+    Main.BorderIcons := [biSystemMenu, biMinimize, biMaximize];
+    Main.Width := 700;
+    Chk.AreEqual('xm', ButtonsOf(Main), 'the app''s own');
+  finally
+    Main.Free;
+  end;
+end;
+
+procedure TLivePropertyTests.BorderIcons_InAFormFile;
+begin
+  var Main := TFramelessForm.CreateNew(nil);
+  try
+    LoadFormText(Main, 'format 1' + #10 + 'form Host: TFramelessForm {' + #10 + 'BorderStyle = bsSingle' + #10 +
+      'BorderIcons = [biSystemMenu, biMinimize]' + #10 + '}', 'icons.form');
+    Main.HandleNeeded;
+    Chk.AreEqual('xm', ButtonsOf(Main));
+  finally
+    Main.Free;
+  end;
 end;
 
 procedure TLivePropertyTests.HelpKeyword_OfAForm;

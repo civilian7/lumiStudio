@@ -687,7 +687,8 @@ begin
   BorderIcons := [];
   if CaptionBar <> nil then
   begin
-    CaptionBar.BtnMaximize.Visible := False;
+    { 시스템 메뉴는 없지만 캡션바를 보이는 막대는 닫고 줄일 수 있다 }
+    CaptionBar.ShowWindowButtons(True, True, False);
   end;
 end;
 
