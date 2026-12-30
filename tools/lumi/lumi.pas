@@ -9635,11 +9635,12 @@ var
   Output: string;
 begin
   var Sub := LowerCase(ParamStr(2));
-  var HostCommand := if Sub = 'check' then 'formcheck' else Sub;
-  if (HostCommand <> 'schema') and (HostCommand <> 'formcheck') and (HostCommand <> 'fmt') then
+  var HostCommand := if Sub = 'check' then 'formcheck' else if Sub = 'layout' then 'formlayout' else Sub;
+  if (HostCommand <> 'schema') and (HostCommand <> 'formcheck') and (HostCommand <> 'formlayout') and
+    (HostCommand <> 'fmt') then
   begin
     WriteLn('usage: lumi form schema [Class ...] | lumi form check File.form ... [--json] | ' +
-      'lumi form fmt File.form ... [--write | --check]');
+      'lumi form layout File.form ... [--json] | lumi form fmt File.form ... [--write | --check]');
     Halt(2);
   end;
   var Args: array of string := [HostCommand];

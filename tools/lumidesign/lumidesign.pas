@@ -26,6 +26,8 @@ program lumidesign;
                                  component references - file, line, column and a
                                  stable code. Event handlers and fields are the
                                  program's: lumi check sees those.
+    lumidesign formlayout File.form ... [--json]   each form shown (hidden)
+                                 and looked at: see DesignLayout
     lumidesign fmt File.form ... [--write | --check]   the file in the one way
                                  the designer writes it (only what differs from
                                  the base forms, Bounds as one bundle, comments
@@ -52,7 +54,7 @@ uses
   Windows, SysUtils, Classes, TypInfo,
   Win32.Foundation, Win32.UI.WindowsAndMessaging, Win32.Macros,
   Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.FormFile.Check,
-  Vcl.Buttons, DesignShot, DesignDocs, LumiFormBases;
+  Vcl.Buttons, DesignShot, DesignDocs, DesignLayout, LumiFormBases;
 
 type
   { the REGPROCS export of a package (doc\DYNAMIC_PACKAGES.md) }
@@ -485,6 +487,39 @@ begin
   end;
 end;
 
+function FormLayout: Boolean;
+begin
+  PrepareForPictures;
+  var Loaded := InstallAll;
+  try
+    var Forms := TJsonArray.Create;
+    try
+      var Count := 0;
+      Result := True;
+      for var FileName in FileArguments do
+      begin
+        var Text := ReadUtf8(FileName);
+        var Bases := BasesOf(FileName, Text);
+        var Report := CheckFormLayout(FileName, Text, Bases.Texts, Bases.Files);
+        Forms.Add(Report);
+        Result := Result and (Report.I['errors'] = 0);
+        Inc(Count, Report.A['findings'].Count);
+        if not JsonOut then
+          for var I := 0 to Report.A['findings'].Count - 1 do
+            WriteLn(LayoutFindingText(FileName, Report.A['findings'].O[I]));
+      end;
+      if JsonOut then
+        WriteLn(JsonText(JsonObjectOf(['ok', Result, 'command', 'formlayout', 'forms', Forms.Clone])))
+      else
+        WriteLn('FORMLAYOUT ', Pick(Result, 'OK', 'FAIL'), ' files=', Length(FileArguments), ' findings=', Count);
+    finally
+      Forms.Free;
+    end;
+  finally
+    UninstallAll(Loaded);
+  end;
+end;
+
 function Fmt: Boolean;
 begin
   Result := True;
@@ -712,6 +747,8 @@ begin
       Ok := Schema
     else if Command = 'formcheck' then
       Ok := FormCheck
+    else if Command = 'formlayout' then
+      Ok := FormLayout
     else if Command = 'fmt' then
       Ok := Fmt
     else if Command = 'packagecheck' then
@@ -729,7 +766,7 @@ begin
     else
     begin
       WriteLn('usage: lumidesign palette|check [--json] | schema [Class ...] | formcheck File.form ... [--json] | ' +
-        'fmt File.form ... [--write | --check] | packagecheck Package.fpl Report.json | shot Request.json [--from=N]');
+        'formlayout File.form ... [--json] | fmt File.form ... [--write | --check] | packagecheck Package.fpl Report.json | shot Request.json [--from=N]');
       Halt(2);
     end;
   except
