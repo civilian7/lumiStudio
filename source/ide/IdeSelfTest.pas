@@ -10116,12 +10116,8 @@ begin
 
   { a text without its target: in the error list, and its key's new name by the API }
   TFile.WriteAllText(TextFile_, DiskText(TextFile_).Replace('`KeepButton`', '`OldButton`'), TEncoding.UTF8);
-  Editor := Shell.EditorForFile(TextFile_);
-  if Assigned(Editor) then
-  begin
-    Editor.Text := DiskText(TextFile_);
-    Editor.Modified := False;
-  end;
+  { changed outside: its editor reads it again, as it does when the IDE gets the focus }
+  Shell.FileSync.CheckFiles;
   ExecuteCommand('project.manual.check');
   var Listed := False;
   for var Diagnostic in Shell.FDiagnostics do
