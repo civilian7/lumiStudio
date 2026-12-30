@@ -130,6 +130,7 @@ type
     function NewProjectParent: string;
     { Project > Clean (AUnitsOnly: Clear Unit Cache): the project's build output (out\, its units out\dcu\) deleted }
     procedure CleanProject(AUnitsOnly: Boolean);
+    procedure CleanBuildAndLeftovers;
     { the project file's main: the program file ('' without a project) }
     function ProjectMainFile: string;
     { what an opened project shows first: the form file of the first form its program creates; without one (a console
@@ -222,7 +223,7 @@ implementation
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
   System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.Lexer, Insight.UnitGraph, IdeShell, IdeStrings,
-  IdeMenus, IdeFiles, IdePackageEditor, LumiLibraryApi, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine, LumiNewProject;
+  IdeMenus, IdeFiles, IdePackageEditor, LumiLibraryApi, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine, LumiNewProject, LumiClean;
 {$ENDREGION}
 
 type
@@ -2541,26 +2542,19 @@ begin
         Exit;
     end;
   end;
-  { only the project's own build output (lumi build: out\, its units out\dcu\) }
-  var Target := TPath.Combine(TPath.Combine(Shell.FFolder, 'out'), if AUnitsOnly then 'dcu' else '');
-  Target := ExcludeTrailingPathDelimiter(Target);
+  if not AUnitsOnly then
+  begin
+    CleanBuildAndLeftovers;
+    Exit;
+  end;
+  var Target := TPath.Combine(Shell.FFolder, 'out\dcu');
   if not DirectoryExists(Target) then
   begin
     Shell.Log(SRes(@SProjectNothingToClean, [Target]));
     Exit;
   end;
   try
-    { all of out\ but the project's archives (Archive Project): backups, not build output }
-    if AUnitsOnly or not DirectoryExists(TPath.Combine(Target, 'archive')) then
-      TDirectory.Delete(Target, True)
-    else
-    begin
-      for var Folder in TDirectory.GetDirectories(Target) do
-        if not SameText(ExtractFileName(Folder), 'archive') then
-          TDirectory.Delete(Folder, True);
-      for var FileName in TDirectory.GetFiles(Target) do
-        TFile.Delete(FileName);
-    end;
+    TDirectory.Delete(Target, True);
   except
     on E: Exception do
     begin
@@ -2570,6 +2564,25 @@ begin
     end;
   end;
   Shell.Log(SRes(@SProjectCleaned, [Target]));
+end;
+
+{ Clean: what lumi clean removes (LumiClean), the same rules in both }
+procedure TIdeProject.CleanBuildAndLeftovers;
+begin
+  if not HasProjectFile(Shell.FFolder) then
+  begin
+    Shell.Log(SRes(@SProjectNothingToClean, [Shell.FFolder]));
+    Exit;
+  end;
+  var Items := CleanPlan(Shell.FFolder, False);
+  CleanRemove(Items);
+  for var Item in Items do
+    if Item.Error = '' then
+      Shell.Log(SRes(@SProjectCleaned, [Item.Path]))
+    else
+      Shell.Log(SRes(@SProjectCleanFailed, [Item.Path, Item.Error]));
+  if Length(Items) = 0 then
+    Shell.Log(SRes(@SProjectNothingToClean, [Shell.FFolder]));
 end;
 
 { what Save Project As takes along, relative to the project's folder: not what a build makes nor the repository }

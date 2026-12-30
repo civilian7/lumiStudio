@@ -32,6 +32,11 @@ bin\lumi format <project|folder|file> [--check] [--json]   the sources' white sp
 bin\lumi lint  <project|folder|file> --comments
                                    also: interface declarations without a comment, or with one that only
                                    repeats the name (what lumi api shows an agent)
+bin\lumi clean [project] [--all] [--dry-run] [--json]
+                                   removes what a build and an editor left: out\ (out\archive stays; with "outputDir"
+                                   only the program there), *.~* backups, *.bak and *.tmp named after a source beside
+                                   them, *.ppu and *.o of a unit beside its source. --all: __history and __recovery
+                                   too. --dry-run: only lists. Needs a project file in the folder
 bin\lumi agents [folder] [--force] AGENTS.md (how an agent works on the project) for a project that has none
 bin\lumi mcp                      an MCP server: build, lint, form and picture tools (lumi_*), and the
                                    running IDE's tools when it is open

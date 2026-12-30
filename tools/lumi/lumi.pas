@@ -61,7 +61,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -9730,6 +9730,68 @@ begin
   end;
 end;
 
+{ lumi clean [project] [--all] [--dry-run] [--json]: the build's output and the leftovers beside the sources removed
+  (LumiClean) }
+procedure CleanCommand;
+begin
+  var Target := '';
+  var All := False;
+  var DryRun := False;
+  for var I := 2 to ParamCount do
+    if ParamStr(I) = '--all' then
+      All := True
+    else if ParamStr(I) = '--dry-run' then
+      DryRun := True
+    else if ParamStr(I) = '--json' then
+      JsonOut := True
+    else if not ParamStr(I).StartsWith('--') then
+      Target := ParamStr(I);
+  try
+    Target := ExpandFileName(if Target = '' then GetCurrentDir else Target);
+    var Folder := ExcludeTrailingPathDelimiter(if IsProjectFileName(Target) then ExtractFileDir(Target) else Target);
+    var Items := CleanPlan(Folder, All);
+    if not DryRun then
+      CleanRemove(Items);
+    var Failed := 0;
+    var Total: Int64 := 0;
+    var List := TJsonArray.Create;
+    for var Item in Items do
+    begin
+      var Name := ExtractRelativePath(IncludeTrailingPathDelimiter(Folder), Item.Path) + (if Item.IsFolder then '\' else '');
+      if Item.Error <> '' then
+        Inc(Failed)
+      else
+        Inc(Total, Item.Size);
+      List.Add(JsonObjectOf(['path', Name, 'size', Item.Size, 'error', Item.Error]));
+      if not JsonOut then
+        WriteLn(if Item.Error <> '' then 'not removed: ' + Name + ' (' + Item.Error + ')'
+          else (if DryRun then 'would remove: ' else 'removed: ') + Name);
+    end;
+    if JsonOut then
+    begin
+      var Answer := autofree JsonObjectOf(['ok', Failed = 0, 'dryRun', DryRun, 'bytes', Total]);
+      Answer.A['items'] := List;
+      WriteLn(Answer.ToJSON);
+    end
+    else
+    begin
+      List.Free;
+      if Length(Items) = 0 then
+        WriteLn('clean: nothing to remove')
+      else
+        WriteLn(Format('clean: %d item(s), %.1f MB%s', [Length(Items) - Failed, Total / (1024 * 1024),
+          if DryRun then ' (nothing was removed: --dry-run)' else '']));
+    end;
+    Halt(if Failed = 0 then 0 else 1);
+  except
+    on E: Exception do
+    begin
+      WriteLn('clean: ', E.Message);
+      Halt(1);
+    end;
+  end;
+end;
+
 { lumi agents [folder] [--force]: AGENTS.md for a project that is there already }
 procedure AgentsCommand;
 begin
@@ -10145,6 +10207,8 @@ begin
     ApiCommand;
   if Command = 'agents' then
     AgentsCommand;
+  if Command = 'clean' then
+    CleanCommand;
   if Command = 'imports' then
     ImportsCommand;
   if Command = 'setup' then
