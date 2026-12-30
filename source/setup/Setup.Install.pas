@@ -74,7 +74,8 @@ type
     Same, Exists: Boolean;
   end;
 
-  { Setup of a program lumi built. What another product adds (source\setup\Setup.LumiStudio.pas) is a class of its own }
+  { Setup of a program lumi built. What a product adds is a class of its own
+    (lumiStudio: tools\installer\setup\LumiStudioInstaller.pas) }
   TInstaller = class
   strict private
     FPayload: TPayload;
