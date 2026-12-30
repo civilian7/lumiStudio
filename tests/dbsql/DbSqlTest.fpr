@@ -3193,13 +3193,18 @@ const
         Direct.Execute('ALTER TABLE secrets ADD COLUMN round INTEGER DEFAULT 0');
         var Stopped := False;
         var Rounds := 0;
+        var Copies := 0;
         var Writer := TThread.CreateAnonymousThread(
           procedure
           begin
             var Writing := Prepared(Source, Key);
             try
+              { without a password the file has a log (WAL), which grows while it is read: so many rounds for each copy, or
+                a slow disk makes gigabytes of it }
               while not Stopped do
-                if Answer(Writing, 'UPDATE secrets SET round = round + 1') = 'done' then
+                if (Key = '') and (Rounds >= 50 * (Copies + 1)) then
+                  Sleep(1)
+                else if Answer(Writing, 'UPDATE secrets SET round = round + 1') = 'done' then
                   AtomicIncrement(Rounds);
             finally
               Writing.Free;
@@ -3220,6 +3225,7 @@ const
               Told := AnswerOnce(Target, Key, 'SELECT COUNT(DISTINCT round) || ''/'' || COUNT(*) FROM secrets');
             if Told <> '1/2000' then
               Mixed := Mixed + Told + '; ';
+            AtomicIncrement(Copies);
           end;
         finally
           Stopped := True;
@@ -3253,11 +3259,72 @@ const
     end;
   end;
 
+{$IFDEF LINUX}
+  { one who has the file for itself nearly all the time, as a writer on a slow disk: a copy has to find the moments in
+    between }
+  procedure CheckBackupOfBusyFile;
+  begin
+    var Source := Filled('busy', Password);
+    var Target := Fresh('busycopy');
+    var Direct := TSQLiteDatabase.Create;
+    var Stopped := False;
+    var Turns := 0;
+    var Writer := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        var Writing := Prepared(Source, Password);
+        try
+          while not Stopped do
+          begin
+            if Answer(Writing, 'BEGIN EXCLUSIVE') = 'done' then
+            begin
+              Answer(Writing, 'UPDATE secrets SET name = name || ''x'' WHERE id = 1');
+              Sleep(195);
+              Answer(Writing, 'COMMIT');
+              AtomicIncrement(Turns);
+            end;
+            Sleep(3);
+          end;
+        finally
+          Writing.Free;
+        end;
+      end);
+    Writer.FreeOnTerminate := False;
+    try
+      Direct.Open(Source, LumiSqlite_OPEN_READWRITE, Password);
+      Writer.Start;
+      while Turns = 0 do
+        Sleep(1);
+      var Failed := '';
+      for var I := 1 to 8 do
+      begin
+        var Told := ErrorOf(
+          procedure
+          begin
+            Direct.BackupToFile(Target);
+          end);
+        if Told <> '' then
+          Failed := Failed + Told + '; ';
+      end;
+      Check((Failed = '') and (RowsOf(Target, Password) = '2000'), Format('backup of a file another one has nearly all the time (%d turns): %s',
+        [Turns, Failed]));
+    finally
+      Stopped := True;
+      Writer.WaitFor;
+      Writer.Free;
+      Direct.Free;
+    end;
+  end;
+{$ENDIF}
+
 begin
   CheckTemporary;
   CheckReKey;
   CheckRecovery;
   CheckBackup;
+{$IFDEF LINUX}
+  CheckBackupOfBusyFile;
+{$ENDIF}
 end;
 
 { What SQLite says stays whole in the error, in whichever language: applications look for these texts. }
