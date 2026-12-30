@@ -757,7 +757,7 @@ implementation
 
     function TComObject.GetController: IUnknown;
       begin
-        Result:=IUnknown(Controller);
+        Result:=IUnknown(FController);
       end;
 
 

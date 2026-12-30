@@ -100,6 +100,7 @@ type
     FShowWanted: Boolean;
     { in Show, its window not on the screen yet }
     FShowing: Boolean;
+    FBeforeShow: Boolean;
     { in another control, without a window of its own: OnShow has come }
     FShownInParent: Boolean;
     { Windows took it off the screen with its minimized owner, and brings it back with it }
@@ -206,6 +207,12 @@ type
     procedure BoundsChanged(AMoved, AResized: Boolean); override;
     { the form was shown (OnShow) / hidden }
     procedure DoShow; virtual;
+    { from the moment its window is put on the screen until OnShow is over: OnActivate and OnResize wait }
+    function IsBeforeShow: Boolean;
+    { OnShow is over: what waited for it }
+    procedure ShowEnded; virtual;
+    procedure TellSize; override;
+    procedure SetFocus; override;
     procedure DoHide; virtual;
     { OnCloseQuery's answer (True without a handler) }
     function CloseAllowed: Boolean;
@@ -627,7 +634,8 @@ type
     property Unattended: Boolean read FUnattended write SetUnattended;
     { Data entry by the keyboard, for every form of the program that does not say otherwise itself
       (Vcl.Forms.TCustomForm.KeyEntry): Enter goes to the next field, Up and Down to the one above and below, Esc puts
-      back what was typed. Off; a new project's program turns it on. }
+      back what was typed. Off; a new project's program turns it on.
+      델파이와 다름: 켜져 있으면 Enter 는 Default 버튼을 누르지 않고 다음 칸으로 간다(마지막 칸 다음에 버튼). }
     property KeyEntry: Boolean read FKeyEntry write FKeyEntry;
     { The program's own keys while a field is being filled in, on every form (Vcl.FieldKeys). A form's own come first
       (Vcl.Forms.TCustomForm.FieldKeys), then these, then the shortcuts of actions and the keys of the field }
@@ -2057,6 +2065,7 @@ begin
   FClosed := False;
   FStaysHidden := False;
   FShowing := True;
+  FBeforeShow := True;
   try
     if FHandle = 0 then
       CreateHandle;
@@ -2081,16 +2090,53 @@ begin
       ShowInactive
     else
       ShowWindow(FHandle, SW_SHOW);
-  finally
+  except
+    FBeforeShow := False;
     FShowing := False;
+    raise;
   end;
+  FShowing := False;
   FHiddenWithOwner := False;
   FRestoreMaximized := False;
   UpdateWindow(FHandle);
   FFocusWhenActive := not FShowActivated and (GetActiveWindow <> FHandle);
+  { OnShow first, as in Delphi: a handler of OnEnter, OnActivate or OnResize counts on what OnShow has made }
+  try
+    DoShow;
+  finally
+    FBeforeShow := False;
+  end;
+  { hidden or closed by OnShow }
+  if not HasStyleVisible then
+    Exit;
   if not FFocusWhenActive and not FNoFirstFocus and not Assigned(FocusedControl) then
     FocusNext(False);
-  DoShow;
+  ShowEnded;
+end;
+
+function TForm.IsBeforeShow: Boolean;
+begin
+  Result := FBeforeShow;
+end;
+
+procedure TForm.ShowEnded;
+begin
+  TellSize;
+end;
+
+procedure TForm.TellSize;
+begin
+  if not FBeforeShow then
+    inherited TellSize;
+end;
+
+{ a form with a window: that window has the keys, and in it the control that had them }
+procedure TForm.SetFocus;
+begin
+  if (FHandle = 0) or Assigned(Parent) or not Assigned(FocusedControl) then
+    inherited SetFocus;
+  if (FHandle <> 0) and (GetFocus <> FHandle) and IsWindowVisible(FHandle) and IsWindowEnabled(FHandle) then
+    Win32.UI.Input.KeyboardAndMouse.SetFocus(FHandle);
 end;
 
 procedure TForm.CreateWindowParams(var AParams: TWindowParams);
@@ -2973,7 +3019,10 @@ begin
         FClosed := True;
         if Assigned(FOnClose) then FOnClose(Self);
         DropTypedWhenCancelled;
+        var WasShown := HasStyleVisible;
         HideWindow;
+        if WasShown then
+          DoHide;
         if Assigned(Application) and (Application.MainForm = Self) then
           PostQuitMessage(0);
       end;

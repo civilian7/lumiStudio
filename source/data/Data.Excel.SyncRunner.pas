@@ -55,7 +55,8 @@ uses
   System.IOUtils,
   System.StrUtils,
   Data.Sql.QueryResult,
-  Data.Excel.Analyzer;
+  Data.Excel.Analyzer,
+  Data.Excel.ImportRunner;
 {$ENDREGION}
 
 {$REGION 'TExcelSyncRunner'}
@@ -69,35 +70,7 @@ end;
 
 class function TExcelSyncRunner.FormatLiteral(const AValue, ADbType: string; const ADialect: ISQLDialect): string;
 begin
-  if AValue = '' then
-    Exit('NULL');
-
-  if SameText(ADbType, 'INTEGER') or SameText(ADbType, 'REAL') then
-  begin
-    var LTrim := AValue.Trim;
-    if LTrim = '' then
-      Exit('NULL');
-
-    { 주의: 숫자 꼴만 따옴표 없이 넣는다 — 셀이 "0 --" 이면 UPDATE 의 WHERE 가 주석이 되어 표 전체가 바뀌었다. }
-    if not TExcelAnalyzer.IsPlainNumber(LTrim) then
-      raise EConvertError.CreateFmt('Not a number in a number column: "%s"', [Copy(LTrim, 1, 60)]);
-
-    Result := LTrim;
-  end
-  else
-  if SameText(ADbType, 'BOOLEAN') then
-  begin
-    var LL := AValue.Trim.ToLower;
-    if (LL = 'true') or (LL = 'y') or (LL = '1') or (LL = 't') or (LL = 'yes') then
-      Result := '1'
-    else
-      Result := '0';
-  end
-  else
-  if Assigned(ADialect) then
-    Result := ADialect.QuoteLiteral(AValue)
-  else
-    Result := QuotedStr(AValue);
+  Result := TExcelImportRunner.SqlLiteral(AValue, ADbType, 0, ADialect);
 end;
 
 class procedure TExcelSyncRunner.SyncSheet(AProvider: IDatabaseProvider; ABook: HXlsxBook; const AManTable: TManifestTable; AMode: TSyncMode; var AResult: TSyncResult);
@@ -165,7 +138,7 @@ begin
 
     { 1) DB 의 PK 모두 수집 }
     var LSQL := 'SELECT ' + LDialect.QuoteIdentifier(LTable.PKColumn) +
-      ' FROM ' + LDialect.QuoteIdentifier(LTable.TableName);
+      ' FROM ' + LTable.TableSql;
     var LRes := AProvider.Connection.QueryResult(LSQL);
 
     try
@@ -213,7 +186,7 @@ begin
             LSetSB.Append(FormatLiteral(LValue, LTable.Columns[I].DbType, LDialect));
           end;
 
-          var LUpdSql := 'UPDATE ' + LDialect.QuoteIdentifier(LTable.TableName) +
+          var LUpdSql := 'UPDATE ' + LTable.TableSql +
             ' SET ' + LSetSB.ToString +
             ' WHERE ' + LDialect.QuoteIdentifier(LTable.PKColumn) + ' = ' +
             FormatLiteral(LPk, LTable.Columns[LPKManIdx].DbType, LDialect);
@@ -242,7 +215,7 @@ begin
             LValSB.Append(FormatLiteral(LValue, LTable.Columns[I].DbType, LDialect));
           end;
 
-          var LInsSql := 'INSERT INTO ' + LDialect.QuoteIdentifier(LTable.TableName) +
+          var LInsSql := 'INSERT INTO ' + LTable.TableSql +
             ' (' + LColSB.ToString + ') VALUES (' + LValSB.ToString + ')';
           AProvider.Connection.Execute(LInsSql);
           Inc(AResult.Inserted);
@@ -258,7 +231,7 @@ begin
       for var Pair in LDbPks do
         if not LXlsxPks.ContainsKey(Pair.Key) then
         begin
-          var LDelSql := 'DELETE FROM ' + LDialect.QuoteIdentifier(LTable.TableName) +
+          var LDelSql := 'DELETE FROM ' + LTable.TableSql +
             ' WHERE ' + LDialect.QuoteIdentifier(LTable.PKColumn) + ' = ' +
             FormatLiteral(Pair.Key, LTable.Columns[LPKManIdx].DbType, LDialect);
           AProvider.Connection.Execute(LDelSql);

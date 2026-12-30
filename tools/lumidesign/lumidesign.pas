@@ -26,6 +26,12 @@ program lumidesign;
                                  component references - file, line, column and a
                                  stable code. Event handlers and fields are the
                                  program's: lumi check sees those.
+    lumidesign formlayout File.form|File.css ... [--json]   each form shown
+                                 (hidden) with the program's style sheets and
+                                 looked at, the sheets checked: see DesignLayout
+    lumidesign formshot File.form ... [--out=folder] [--size=WxH] [--dark]
+                                 formlayout, with a PNG picture of each form (of
+                                 each page of its page controls)
     lumidesign fmt File.form ... [--write | --check]   the file in the one way
                                  the designer writes it (only what differs from
                                  the base forms, Bounds as one bundle, comments
@@ -52,7 +58,7 @@ uses
   Windows, SysUtils, Classes, TypInfo,
   Win32.Foundation, Win32.UI.WindowsAndMessaging, Win32.Macros,
   Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.FormFile.Check,
-  Vcl.Buttons, DesignShot, DesignDocs, LumiFormBases;
+  Vcl.Buttons, DesignShot, DesignDocs, DesignLayout, LumiFormBases;
 
 type
   { the REGPROCS export of a package (doc\DYNAMIC_PACKAGES.md) }
@@ -396,6 +402,8 @@ function Schema: Boolean;
 begin
   var Loaded := InstallAll;
   try
+    { what a form file's "form Name: TName" comes from: its own properties are asked for too }
+    SchemaExtraClasses := FormRootClasses;
     var Whole := FormSchemaJson;
     var Wanted := FileArguments;
     if Length(Wanted) = 0 then
@@ -479,6 +487,82 @@ begin
         WriteLn('FORMCHECK OK files=', Length(FileArguments));
     finally
       Items.Free;
+    end;
+  finally
+    UninstallAll(Loaded);
+  end;
+end;
+
+{ the value of --name=value; '' when not given }
+function OptionValue(const AName: string): string;
+begin
+  Result := '';
+  for var I := 2 to ParamCount do
+    if ParamStr(I).StartsWith('--' + AName + '=') then
+      Exit(Copy(ParamStr(I), Length(AName) + 4, MaxInt));
+end;
+
+{ formlayout; formshot: the same, keeping the pictures (--out=folder, --size=WxH, --dark) }
+function FormLayout(AShots: Boolean): Boolean;
+begin
+  PrepareForPictures;
+  if AShots then
+  begin
+    ShotOptions.Folder := ExpandFileName(if OptionValue('out') <> '' then OptionValue('out') else '.');
+    if not ForceDirectories(ShotOptions.Folder) then
+      raise Exception.Create('cannot make ' + ShotOptions.Folder);
+    var Size := LowerCase(OptionValue('size'));
+    if Size <> '' then
+    begin
+      ShotOptions.Width := StrToIntDef(Copy(Size, 1, Pos('x', Size) - 1), 0);
+      ShotOptions.Height := StrToIntDef(Copy(Size, Pos('x', Size) + 1, MaxInt), 0);
+      if (ShotOptions.Width <= 0) or (ShotOptions.Height <= 0) then
+        raise Exception.Create('--size=WidthxHeight, such as --size=800x600');
+    end;
+    if HasOption('--dark') then
+      Vcl.Base.Forms.Application.ColorScheme := csDark;
+  end;
+  var Loaded := InstallAll;
+  try
+    var Forms := TJsonArray.Create;
+    try
+      var Count := 0;
+      Result := True;
+      var Sheets: TArray<string> := nil;
+      var FormFiles: TArray<string> := nil;
+      for var FileName in FileArguments do
+        if SameText(ExtractFileExt(FileName), '.css') then
+          Sheets := Sheets + [FileName]
+        else
+          FormFiles := FormFiles + [FileName];
+      var Reports: TArray<TJsonObject> := nil;
+      for var FileName in FormFiles do
+      begin
+        var Text := ReadUtf8(FileName);
+        var Bases := BasesOf(FileName, Text);
+        Reports := Reports + [CheckFormLayout(FileName, Text, Bases.Texts, Bases.Files, Sheets)];
+      end;
+      if (Length(FormFiles) = 0) and (Length(Sheets) > 0) then
+        Reports := [CheckStyleSheets(Sheets)];
+      for var Report in Reports do
+      begin
+        Forms.Add(Report);
+        Result := Result and (Report.I['errors'] = 0);
+        Inc(Count, Report.A['findings'].Count);
+        if not JsonOut then
+        begin
+          for var I := 0 to Report.A['findings'].Count - 1 do
+            WriteLn(LayoutFindingText(Report.S['file'], Report.A['findings'].O[I]));
+          for var I := 0 to Report.A['pictures'].Count - 1 do
+            WriteLn('picture: ', Report.A['pictures'].S[I]);
+        end;
+      end;
+      if JsonOut then
+        WriteLn(JsonText(JsonObjectOf(['ok', Result, 'command', 'formlayout', 'forms', Forms.Clone])))
+      else
+        WriteLn('FORMLAYOUT ', Pick(Result, 'OK', 'FAIL'), ' files=', Length(FileArguments), ' findings=', Count);
+    finally
+      Forms.Free;
     end;
   finally
     UninstallAll(Loaded);
@@ -712,6 +796,8 @@ begin
       Ok := Schema
     else if Command = 'formcheck' then
       Ok := FormCheck
+    else if (Command = 'formlayout') or (Command = 'formshot') then
+      Ok := FormLayout(Command = 'formshot')
     else if Command = 'fmt' then
       Ok := Fmt
     else if Command = 'packagecheck' then
@@ -729,7 +815,7 @@ begin
     else
     begin
       WriteLn('usage: lumidesign palette|check [--json] | schema [Class ...] | formcheck File.form ... [--json] | ' +
-        'fmt File.form ... [--write | --check] | packagecheck Package.fpl Report.json | shot Request.json [--from=N]');
+        'formlayout File.form ... [--json] | fmt File.form ... [--write | --check] | packagecheck Package.fpl Report.json | shot Request.json [--from=N]');
       Halt(2);
     end;
   except

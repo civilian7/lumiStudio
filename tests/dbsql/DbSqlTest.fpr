@@ -2550,6 +2550,8 @@ begin
   Database.Driver := dbSQLite;
   Database.RaiseOnDecimalLoss := False;    { some of the amounts do not fit a Double }
   Database.DatabaseName := AFile;
+  { amounts a Double does not hold are read here on purpose; tests/db/decimalfields has the refusal }
+  Database.RaiseOnDecimalLoss := False;
   Database.Connected := True;
 
   var Exec := autofree TQuery.Create(nil);

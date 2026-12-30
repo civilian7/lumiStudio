@@ -370,6 +370,7 @@ begin
   inherited;
 
   FCornerRadius := CRadius;
+  ControlStyle := ControlStyle - [csDoubleClicks];
   { 주의: upSelection 을 광고하므로 탭으로 닿아야 한다 — 항목이 오너드로우라 자식 컨트롤도
     없어, TabStop 이 없으면 키보드만 쓰는 사용자는 조작할 방법이 아예 없다. }
   TabStop := True;

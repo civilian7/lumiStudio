@@ -285,6 +285,15 @@ type
     function  HasSel: Boolean;
     { 고른 글을 지우기만 한다 — 실행 취소 기록과 알림은 부른 쪽의 몫이다 }
     procedure DeleteSelection; virtual;
+    /// <summary>
+    ///   <see cref="Text"/> 의 값. 보이는 글(<c>FText</c>)과 다른 편집기(마스크의 빈 칸)만 재정의한다 — 그때 캐럿과 선택은
+    ///   보이는 글의 자리다.
+    /// </summary>
+    function  GetTextValue: string; virtual;
+    /// <summary>값을 넣을 때 보일 글 — <see cref="GetTextValue"/> 의 반대.</summary>
+    function  ShownTextOf(const AValue: string): string; virtual;
+    /// <summary>값을 넣은 뒤 이어서 칠 자리.</summary>
+    function  TypingEnd: Integer; virtual;
     /// <summary>선택이 없으면 캐럿에서 앞(뒤) 낱말 시작까지를 지웁니다. 선택이 있으면 선택을 지웁니다(Ctrl+Backspace/Delete).</summary>
     procedure DeleteWord(AForward: Boolean);
     procedure InsertStr(const AStr: string);
@@ -779,7 +788,7 @@ type
     ///   <para>대가는 알고 두는 것이다: <c>TControl(X).Text</c> 로는 이 글자를 읽거나
     ///   쓸 수 없다. 반드시 <c>TCustomEdit.Text</c> 로 다룬다.</para>
     /// </remarks>
-    property Text: string read FText write SetText stored IsTextStored;
+    property Text: string read GetTextValue write SetText stored IsTextStored;
     /// <summary>True 면 읽기 전용 — 캐럿과 선택·복사는 되지만 입력·붙여넣기가 막힙니다.</summary>
     property ReadOnly: Boolean read FReadOnly write SetReadOnly default False;
     /// <summary>입력 가능한 최대 글자 수. 0(기본)이면 제한 없음.</summary>
@@ -1136,7 +1145,7 @@ end;
 
 function TCustomEdit.IsTextStored: Boolean;
 begin
-  Result := StoredUnlessDefault(Self, FText = '');
+  Result := StoredUnlessDefault(Self, Text = '');
 end;
 
 procedure TCustomEdit.AfterConstruction;
@@ -1726,13 +1735,13 @@ end;
 { 가린 값은 다른 스레드·프로세스가 보낸 메시지에는 내주지 않는다. }
 function TCustomEdit.MessageText: string;
 begin
-  Result := if (FPasswordChar <> #0) and InSendMessage then '' else FText;
+  Result := if (FPasswordChar <> #0) and InSendMessage then '' else Text;
 end;
 
 { Win32 는 글을 바꾸면 알리고(EN_CHANGE), 바뀜 표시는 내린다. }
 procedure TCustomEdit.SetMessageText(const AValue: string);
 begin
-  if FText = AValue then
+  if FText = ShownTextOf(AValue) then
     Exit;
   AssignText(AValue);
   DoChange;
@@ -1912,6 +1921,21 @@ end;
 function TCustomEdit.TextArea: TRect;
 begin
   Result := GetEditContentRect;
+end;
+
+function TCustomEdit.GetTextValue: string;
+begin
+  Result := FText;
+end;
+
+function TCustomEdit.ShownTextOf(const AValue: string): string;
+begin
+  Result := AValue;
+end;
+
+function TCustomEdit.TypingEnd: Integer;
+begin
+  Result := Length(FText);
 end;
 
 procedure TCustomEdit.DeleteSelection;
@@ -2928,6 +2952,8 @@ end;
 procedure TCustomEdit.DoubleClick(X, Y: Single);
 begin
   SelectWordAt(PosAtX(X));
+  { 두 번째 누름(MouseDown)이 시작한 끌기 — 조금만 움직여도 고른 낱말이 풀린다 }
+  FMouseSel := False;
 
   inherited;
 end;
@@ -3629,7 +3655,7 @@ end;
 
 procedure TCustomEdit.SetText(const AValue: string);
 begin
-  if FText = AValue then
+  if FText = ShownTextOf(AValue) then
   begin
     Exit;
   end;
@@ -3655,7 +3681,7 @@ begin
     KeepEdit;
   end;
 
-  FText := AValue;
+  FText := ShownTextOf(AValue);
 
   { 주의: <b>포커스가 없으면 캐럿을 <u>앞</u>에 둔다</b>.
     프로그램이 세운 값은 <b>앞부터</b> 보여야 한다 — 긴 경로가 <c>…\bin\demo-out</c> 처럼
@@ -3666,7 +3692,7 @@ begin
       써 넣는 편이 자연스럽다. }
   if Focused then
   begin
-    FCaret := Length(FText);
+    FCaret := TypingEnd;
   end
   else
   begin
@@ -3781,14 +3807,15 @@ end;
 
 procedure TCustomEdit.ReplaceTextByUser(const AValue: string);
 begin
-  if FText = AValue then
+  var LShown := ShownTextOf(AValue);
+  if FText = LShown then
   begin
     Exit;
   end;
 
-  PushUndo(Length(AValue));
-  FText := AValue;
-  FCaret := EnsureRange(FCaret, 0, Length(FText));
+  PushUndo(Length(LShown));
+  FText := LShown;
+  FCaret := if AValue = '' then TypingEnd else EnsureRange(FCaret, 0, Length(FText));
   Deselect;
   FModified := True;
   EnsureCaretVisible;
@@ -4109,20 +4136,20 @@ function TCustomEdit.ValidateInput(out AError: string): Boolean;
 begin
   AError := '';
 
-  if FRequired and (Trim(FText) = '') then
+  if FRequired and (Trim(Text) = '') then
   begin
     AError := WithName(SLangDef('input.required', '필수 입력 항목입니다.'));
   end
   else
-  if (FMinLength > 0) and (FText <> '') and (Length(FText) < FMinLength) then
+  if (FMinLength > 0) and (Text <> '') and (Length(Text) < FMinLength) then
   begin
     AError := WithName(Format(SLangDef('input.minlength', '%d자 이상 입력하십시오.'), [FMinLength]));
   end
   else
-  if (FPattern <> '') and (FText <> '') then
+  if (FPattern <> '') and (Text <> '') then
   begin
     try
-      if not TRegEx.IsMatch(FText, FPattern) then
+      if not TRegEx.IsMatch(Text, FPattern) then
       begin
         if FPatternError <> '' then
         begin
@@ -4145,7 +4172,7 @@ begin
   if (AError = '') and (FRule <> '') then
   begin
     var LRuleError: string;
-    if not TValidationRules.Check(FRule, FText, LRuleError) then
+    if not TValidationRules.Check(FRule, Text, LRuleError) then
     begin
       AError := WithName(LRuleError);
     end;
@@ -4268,7 +4295,7 @@ end;
 function TCustomEdit.CanShowClearButton: Boolean;
 begin
   // 켜짐·텍스트 있음·읽기전용/비활성 아님 + 포커스 보유 또는 마우스 오버일 때만 표시
-  Result := FShowClearButton and (FText <> '') and (not IsReadOnly) and Enabled and (Focused or FMouseInside);
+  Result := FShowClearButton and (Text <> '') and (not IsReadOnly) and Enabled and (Focused or FMouseInside);
 end;
 
 function TCustomEdit.ShowsSelectionBg: Boolean;

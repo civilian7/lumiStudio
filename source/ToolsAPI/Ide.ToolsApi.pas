@@ -229,6 +229,27 @@ type
     procedure SetEnabled(const ACommand: WideString; AEnabled: WordBool); safecall;
   end;
 
+  IApiServices = interface
+    ['{94F6B1D3-0C7E-4E2A-B5A8-63D1E8F7052C}']
+    { api.lookup: A type of the platform or the project (its properties, events and methods with their comments, what it inherits), one member of it, or a routine; with places that use it. Use it before writing code with a class you are not sure of }
+    function Lookup(const AName, AMember: WideString; AExamples: Integer): WideString; safecall;
+  end;
+
+  IAppServices = interface
+    ['{E07D2C58-31BA-4B7F-8A16-7F5B90D2C4E3}']
+    { app.windows: The windows of the program this IDE started, the front one first }
+    function Windows(APid: Integer): WideString; safecall;
+    { app.controls: The controls of the running program's window, as a screen reader sees them }
+    function Controls(const AContains: WideString; ALimit: Integer; const AWindow: WideString;
+      APid: Integer): WideString; safecall;
+    { app.capture: A picture of the running program's window, covered or not }
+    function Capture(const AWindow: WideString; APid: Integer): WideString; safecall;
+    { app.click: Presses a control of the running program: a button, a check box, a tab, a list item. The mouse is not moved }
+    function Click(const AControl, ARef, AType, AWindow: WideString; APid: Integer): WideString; safecall;
+    { app.type: Gives a control of the running program a text, in place of what it has }
+    function TypeText(const AText, AControl, ARef, AType, AWindow: WideString; APid: Integer): WideString; safecall;
+  end;
+
   IDebuggerServices = interface
     ['{CC60E832-7D19-4F9B-8E90-4B3805E55052}']
     { debug.start: Start debugging: the project built for debugging, run under the debugger }
@@ -818,6 +839,8 @@ type
     procedure SetParameters(const AParameters: WideString); safecall;
     { run.programs: Programs running (the ones this user may look into) }
     function Programs: WideString; safecall;
+    { run.capture: Builds the project for debugging, runs it for some seconds and tells in one answer what happened: each exception (or breakpoint) with its stack and the variables there, the log, the exit code, the memory leaks. The program goes on after each stop and is closed at the end }
+    function Capture(ASeconds: Integer; AKeep: WordBool): WideString; safecall;
   end;
 
   ISearchServices = interface
@@ -918,6 +941,12 @@ type
     function Apply(const ALanguage: WideString): WideString; safecall;
   end;
 
+  IVerifyServices = interface
+    ['{5C1B7A0E-6D43-4F0B-9E57-2A8C4D91F3B6}']
+    { verify.run: Saves everything and checks the project in one call: its forms, the build with the code inspections (SQL names too), the tests. Each problem has its place, the line there and what to do about it. Use it after a change, before running the program }
+    function Run(const ATests: WideString; ARebuild: WordBool): WideString; safecall;
+  end;
+
   IWindowServices = interface
     ['{1A2F31D7-0E9C-461A-B485-87A49E09639B}']
     { window.openFileSet: Open a named set of files (those gone left out). Result (name, count) }
@@ -954,6 +983,8 @@ type
     function InsightProviders: IInsightProviderServices; safecall;
     function DesignProviders: IDesignProviderServices; safecall;
     function Actions: IActionServices; safecall;
+    function Api: IApiServices; safecall;
+    function App: IAppServices; safecall;
     function Debugger: IDebuggerServices; safecall;
     function FormEditor: IFormEditorServices; safecall;
     function Desktops: IDesktopServices; safecall;
@@ -985,6 +1016,7 @@ type
     function Themes: IThemeServices; safecall;
     function ToolBars: IToolBarServices; safecall;
     function Translations: ITranslationServices; safecall;
+    function Verify: IVerifyServices; safecall;
     function Window: IWindowServices; safecall;
     function Wizards: IWizardServices; safecall;
   end;
@@ -994,7 +1026,7 @@ type
   TIdePluginUnregister = procedure; stdcall;
 
 const
-  IdeApiVersion = 8;
+  IdeApiVersion = 9;
   IdePluginApiVersionName = 'IdePluginApiVersion';
   IdePluginRegisterName = 'IdePluginRegister';
   IdePluginUnregisterName = 'IdePluginUnregister';

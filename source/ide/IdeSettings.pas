@@ -1752,11 +1752,12 @@ begin
     { the inspections each on or off }
     var InspectionKinds: TArray<string> := ['with', 'except', 'finallyExit', 'destroy', 'boolean', 'empty', 'raiseCast', 'self', 'format', 'result', 'inherited',
       'loopCapture', 'sameCondition', 'sameBranches', 'notRaised', 'raiseAgain', 'unguarded', 'freedUse', 'unreachable', 'josa',
-      'testNotRun', 'testData'];
+      'testNotRun', 'testData', 'loopEnd', 'loopChange', 'createInTry', 'ownProperty', 'sqlName', 'notFreed'];
     var InspectionTitles: TArray<string> := [SRes(@SInspectWith), SRes(@SInspectExcept), SRes(@SInspectFinallyExit), SRes(@SInspectDestroy), SRes(@SInspectBoolean), SRes(@SInspectEmpty), SRes(@SInspectRaiseCast), SRes(@SInspectSelf), SRes(@SInspectFormat), SRes(@SInspectResult), SRes(@SInspectInherited),
       SRes(@SInspectLoopCapture), SRes(@SInspectSameCondition), SRes(@SInspectSameBranches), SRes(@SInspectNotRaised),
       SRes(@SInspectRaiseAgain), SRes(@SInspectUnguarded), SRes(@SInspectFreedUse), SRes(@SInspectUnreachable), SRes(@SInspectJosa),
-      SRes(@SInspectTestNotRun), SRes(@SInspectTestData)];
+      SRes(@SInspectTestNotRun), SRes(@SInspectTestData), SRes(@SInspectLoopEnd), SRes(@SInspectLoopChange),
+      SRes(@SInspectCreateInTry), SRes(@SInspectOwnProperty), SRes(@SInspectSqlName), SRes(@SInspectNotFreed)];
     var KindList := TListBox.Create(Dialog);
     KindList.Parent := Holder.Pages[2];
     KindList.ShowCheckBoxes := True;

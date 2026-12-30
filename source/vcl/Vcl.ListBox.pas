@@ -5640,6 +5640,11 @@ begin
   Invalidate;
 
   DoSelect(CurrentRow);
+  { Windows' list: a line chosen with a key is a click too }
+  if not FreedInEvent then
+  begin
+    Click;
+  end;
 end;
 
 procedure TCustomListBox.SelectItemByUIA(AIndex: Integer);

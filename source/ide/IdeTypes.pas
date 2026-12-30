@@ -165,6 +165,20 @@ type
     Text: string;
   end;
 
+  { what the form files follow of a rename in the code (TIdeRefactor.FormRename) }
+  TFormRenameKind = (frNothing, frClass, frComponent);
+
+  TFormRename = record
+    Kind: TFormRenameKind;
+    OldName, NewName: string;
+    { the project's form files; a component's: the form classes that have it, and all of them }
+    Files, Classes, FormClasses: TArray<string>;
+    { the unit that declares it }
+    UnitFile: string;
+    { the code went back before it (Undo), the forms with it }
+    IsUndone: Boolean;
+  end;
+
   { IDE Insight's entries: what is shown, and what choosing it does }
   TInsightKind = (ikCommand, ikFile, ikComponent, ikSetting, ikRecent);
 

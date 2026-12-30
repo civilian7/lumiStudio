@@ -89,7 +89,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils, System.IOUtils, System.Lang, System.Math, System.RegularExpressions, System.StrUtils,
-  System.UITypes,
+  System.UITypes, System.Json,
   Data.DB, Data.Sql.MyBatis, Data.Sql.MapperGen, Data.Sql.Provider, Data.Sql.Manager, Data.Sql.QueryResult, Data.Sql.ModifySql,
   Data.Sql.ActualNames, Data.Sql.SQLite.Api, Data.Sql.SQLite.Database, Data.Sql.SQLite.Connection, Data.Sql.SQLite.Provider,
   Data.Sql.Odbc.Drivers,
@@ -497,6 +497,35 @@ begin
   end;
 end;
 
+{ the tables of the other schemas, from the answer of other_schema_columns, which comes in their order }
+function OtherTables(const AAnswer: string): TArray<TSQLTableInfo>;
+begin
+  Result := nil;
+  if AAnswer = '' then
+    Exit;
+  var Items := TJsonArray.Parse(AAnswer) as TJsonArray;
+  try
+    for var I := 0 to Items.Count - 1 do
+    begin
+      var Item := Items.O[I];
+      if (Result = nil) or (Result[High(Result)].Schema <> Item.S['s']) or (Result[High(Result)].TableName <> Item.S['t']) then
+      begin
+        var Table := Default(TSQLTableInfo);
+        Table.Schema := Item.S['s'];
+        Table.TableName := Item.S['t'];
+        Result := Result + [Table];
+      end;
+      var Column := Default(TSQLColumnInfo);
+      Column.ColumnName := Item.S['c'];
+      Column.DataType := Item.S['d'];
+      Column.Nullable := True;
+      Result[High(Result)].Columns := Result[High(Result)].Columns + [Column];
+    end;
+  finally
+    Items.Free;
+  end;
+end;
+
 type
   TQuerySqlDialog = class(TForm)
   private
@@ -861,6 +890,7 @@ begin
     SetLength(Metadata, Length(Tables));
     for var I := 0 to High(Tables) do
     begin
+      Metadata[I].Schema := Tables[I].SchemaName;
       Metadata[I].TableName := Tables[I].Name;
       Metadata[I].TableType := Tables[I].TableType;
       { a view that no longer works is completed without its columns, and the rest with theirs }
@@ -883,7 +913,18 @@ begin
         Metadata[I].Columns[J].FKColumn := Columns[J].FKColumn;
       end;
     end;
+    { the lists above hold the tables of the default schema only, except those of SQL Server and ODBC }
+    var DefaultSchema := Provider.SendCommand('current_schema');
+    for var Page in FEditors do
+      Page.DefaultSchema := DefaultSchema;
+    var Others: TArray<TSQLTableInfo> := nil;
+    if (Tables = nil) or (Tables[0].SchemaName = '') then
+      Others := OtherTables(Provider.SendCommand('other_schema_columns'));
+
     FSchema.Clear;
+    { first: a table of the default schema takes the place of one with its name }
+    for var Table in Others do
+      FSchema.AddTable(Table);
     for var Table in Metadata do
       FSchema.AddTable(Table);
     FStatus.Caption := SRes(@SSqlSchemaLoaded, [Length(Metadata)]) + Unread;

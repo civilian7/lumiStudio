@@ -327,7 +327,7 @@ var
     LSB.Clear;
     LSB
       .Append('INSERT INTO ')
-      .Append(LDialect.QuoteIdentifier(LTable))
+      .Append(LTable)
       .Append(' (');
 
     for var I := 0 to High(AColumns) do
@@ -370,7 +370,7 @@ var
     LSB.Clear;
     LSB
       .Append('UPDATE ')
-      .Append(LDialect.QuoteIdentifier(LTable))
+      .Append(LTable)
       .Append(' SET ');
 
     var LP := 0;
@@ -413,7 +413,7 @@ var
     LSB.Clear;
     LSB
       .Append('DELETE FROM ')
-      .Append(LDialect.QuoteIdentifier(LTable))
+      .Append(LTable)
       .Append(' WHERE ')
       .Append(LDialect.QuoteIdentifier(LPKName))
       .Append(' = :pk');
@@ -459,8 +459,9 @@ begin
   if (LConn = nil) or (LDialect = nil) then
     Exit;
 
-  LTable := TActualNames.Table(AProvider, ATableName);
-  LColumns := TActualNames.Columns(AProvider, LTable, AColumns + [APKColumn]);
+  var LParts := TActualNames.Locate(AProvider, ATableName);
+  LTable := TActualNames.Reference(LDialect, LParts);
+  LColumns := TActualNames.ColumnsAmong(AProvider, TActualNames.KnownColumns(AProvider, LParts), AColumns + [APKColumn]);
   LPKName := LColumns[High(LColumns)];
 
   LSB := TStringBuilder.Create;

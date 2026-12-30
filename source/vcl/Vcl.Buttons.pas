@@ -3303,7 +3303,7 @@ constructor TSegmentedButton.Create(AOwner: TComponent);
 begin
   inherited;
 
-  ControlStyle := ControlStyle + [csOpaque] - [csAcceptsControls];
+  ControlStyle := ControlStyle + [csOpaque] - [csAcceptsControls, csDoubleClicks];
   { 주의: upSelection 을 광고하므로 탭으로 닿아야 한다. }
   TabStop := True;
   FItems := TSegmentItems.Create(Self, TSegmentItem);
@@ -4439,7 +4439,7 @@ begin
   // csOpaque 는 베이스가 이미 설정한다(윈도우드 전환 후 배경은 Paint 가 전담).
   { csClickEvents out: MouseUp and KeyUp click it their own way (DoClick); the surface's click after a mouse up would
     send OnClick a second time - as Delphi's buttons, which click by BN_CLICKED }
-  ControlStyle := ControlStyle - [csAcceptsControls, csClickEvents];
+  ControlStyle := ControlStyle - [csAcceptsControls, csClickEvents, csDoubleClicks];
   { 주의: <b>TabStop 기본은 True 다</b> — 이 클래스의 파생은 <b>팔레트에 오른 일반 버튼</b>
     (IconButton·ImageButton·MenuButton·SplitButton)이라 False 로 두면 이들이
     통째로 <b>탭 순회에서 빠진다</b>. 게다가 이들은 UIA 로 upInvoke 를 광고하므로, 보조기술은
@@ -4913,7 +4913,7 @@ begin
 
   { csClickEvents out: MouseUp and KeyUp click it their own way (DoClick: a check box toggles there); the surface's
     click after a mouse up would send OnClick a second time - as Delphi's buttons, which click by BN_CLICKED }
-  ControlStyle := ControlStyle - [csClickEvents];
+  ControlStyle := ControlStyle - [csClickEvents, csDoubleClicks];
   TabStop := True;
 end;
 

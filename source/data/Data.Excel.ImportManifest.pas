@@ -37,6 +37,8 @@ type
     HeaderRow: Integer;
     PKColumn: string;            // 비어있으면 diff 불가 (전체 교체만 가능)
     Columns: TArray<TManifestColumn>;
+    /// <summary>SQL 에 그대로 넣는, 스키마까지 따옴표로 감싼 표 이름. <see cref="WithActualNames"/> 가 채운다.</summary>
+    TableSql: string;
     /// <summary>표와 열의 이름을 데이터베이스에 있는 실제 이름으로 바꾼 사본(<c>TActualNames</c> 의 규칙).</summary>
     function WithActualNames(const AProvider: IDatabaseProvider): TManifestTable;
   end;
@@ -112,13 +114,15 @@ uses
 function TManifestTable.WithActualNames(const AProvider: IDatabaseProvider): TManifestTable;
 begin
   Result := Self;
-  Result.TableName := TActualNames.Table(AProvider, TableName);
+  var Parts := TActualNames.Locate(AProvider, TableName);
+  Result.TableName := string.Join('.', Parts);
+  Result.TableSql := TActualNames.Reference(AProvider.Dialect, Parts);
   Result.Columns := Copy(Columns);
 
   var Names: TArray<string> := [PKColumn];
   for var Column in Columns do
     Names := Names + [Column.Name];
-  Names := TActualNames.Columns(AProvider, Result.TableName, Names);
+  Names := TActualNames.ColumnsAmong(AProvider, TActualNames.KnownColumns(AProvider, Parts), Names);
   Result.PKColumn := Names[0];
   for var I := 0 to High(Columns) do
     Result.Columns[I].Name := Names[I + 1];

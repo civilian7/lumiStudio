@@ -286,12 +286,6 @@ function TGridTextEdit.GetValue(out AAccepted: Boolean): string;
 begin
   AAccepted := True;
   Result := Text;
-
-  // 틀만 남기고 내용을 다 지운 칸은 빈 값이다 — 틀 글자(____-__-__)를 값으로 저장하지 않는다.
-  if (EditMask <> '') and (EditText = '') then
-  begin
-    Result := '';
-  end;
 end;
 
 procedure TGridTextEdit.Deactivate;

@@ -178,6 +178,12 @@ Most members of the standard controls do what Delphi's do. These differ:
   `StyleClass`. It is not kept in the form: `Indeterminate` is.
 - **`Thousands` of `TUpDown`** is `False` at first, and `True` in Delphi.
 - **`Buttons` of a radio group** are the items of `Items`, with `Caption`, `Enabled`, `Color` and `Tag`. They are not controls.
+- **`ItemIndex` of a radio group** set in code does not call `OnClick`; Delphi calls it. Call the handler yourself after setting it.
+- **A masked edit:** `Text` has a space for each position that is not filled, as in Delphi, but it is empty when nothing was typed,
+  where Delphi gives the literals (`'   -    '`). Compare with `''`. A value without its literals (`'1234567'` for `000-0000;1;_`)
+  is put in whole; Delphi loses the characters that meet a literal. `EditText` is what was typed, without literals and blanks, and
+  is only read; in Delphi it is the text on the screen.
+- **`Lines.Count` of a memo** counts the empty line after a last line break; Delphi's does not.
 - **`AutoComplete` of a combo box** is `AutoFilter`: the open list shows the items that fit what is typed. The rest of a text is not
   filled in.
 - **`ItemFocused` of a list view:** without `MultiSelect` the focused item is the selected one, so setting it selects.

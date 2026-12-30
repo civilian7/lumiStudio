@@ -17,7 +17,7 @@ uses
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
   IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeFileSync, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
-  IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
+  IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeAgentApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
   IdeRepository, IdePhrases, IdeMarkdown;
 {$ENDREGION}
 
@@ -300,6 +300,7 @@ type
     ModuleApi: TIdeModuleApi;
     ProjectApi: TIdeProjectApi;
     DebugApi: TIdeDebugApi;
+    AgentApi: TIdeAgentApi;
     AreaApi: TIdeAreaApi;
     UiApi: TIdeUiApi;
     InsightApi: TIdeInsightApi;
@@ -323,6 +324,8 @@ type
     XmlDoc: TIdeXmlDoc;
     { the refactorings (Delphi's Refactor menu): rename, declare, extract method / constant / resource string / interface / superclass, introduce and inline variables, change parameters, move, pull up and push down, safe delete, clean uses, complete case, remove with, their preview }
     Refactoring: TIdeRefactor;
+    { the renames the forms followed, for FollowUndoInForms }
+    FormRenames: TArray<TFormRename>;
     { help: the help panel (F1 on a word, the platform's documents), About, Create Bug Report }
     HelpArea: TIdeHelp;
     { the Messages window: the build's and the checks' diagnostics, Additional Message Info (the compiler's explanations), event comments }
@@ -953,6 +956,12 @@ type
     function EditorForFile(const AFileName: string): TCodeEditor;
     { a unit's text: its editor's when open, else the file's }
     function UnitText(const AUnitFile: string): string;
+    { ARename in the project's form files, open in a designer or not }
+    procedure FollowInForms(const ARename: TFormRename);
+    { after Undo or Redo in the code: the forms follow a rename it took back or made again }
+    procedure FollowUndoInForms;
+    { a form file as it is now: its design's, else the file's }
+    function FormFileText(const AFormFile: string): string;
     { a unit's text changed: in its editor when open (and on disk too with AToDisk), else on disk }
     { AFollowCaret: the caret stays on its text (lines added above it: the designer's fields) - else on its line }
     procedure SetUnitText(const AUnitFile, AText: string; AToDisk: Boolean; AFollowCaret: Boolean = False);
@@ -1484,7 +1493,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject;
 {$ENDREGION}
 
 type
@@ -1883,6 +1892,7 @@ begin
   ModuleApi := TIdeModuleApi.Create(Self);
   ProjectApi := TIdeProjectApi.Create(Self);
   DebugApi := TIdeDebugApi.Create(Self);
+  AgentApi := TIdeAgentApi.Create(Self);
   AreaApi := TIdeAreaApi.Create(Self);
   UiApi := TIdeUiApi.Create(Self);
   InsightApi := TIdeInsightApi.Create(Self);
@@ -3279,6 +3289,7 @@ begin
   ModuleApi.RegisterCommands;
   ProjectApi.RegisterCommands;
   DebugApi.RegisterCommands;
+  AgentApi.RegisterCommands;
   AreaApi.RegisterCommands;
   UiApi.RegisterCommands;
   InsightApi.RegisterCommands;
@@ -5356,8 +5367,8 @@ begin
     end);
 
   { the Edit menu works on what is in front: the design, else the code }
-  Router.Route('edit.undo', procedure begin if Assigned(FormDesigner.ActiveDesign) then FormDesigner.UndoDesign(FormDesigner.ActiveDesign) else if Assigned(ActiveEditor) then ActiveEditor.DoUndo; end);
-  Router.Route('edit.redo', procedure begin if Assigned(FormDesigner.ActiveDesign) then FormDesigner.RedoDesign(FormDesigner.ActiveDesign) else if Assigned(ActiveEditor) then ActiveEditor.DoRedo; end);
+  Router.Route('edit.undo', procedure begin if Assigned(FormDesigner.ActiveDesign) then FormDesigner.UndoDesign(FormDesigner.ActiveDesign) else if Assigned(ActiveEditor) then begin ActiveEditor.DoUndo; FollowUndoInForms; end; end);
+  Router.Route('edit.redo', procedure begin if Assigned(FormDesigner.ActiveDesign) then FormDesigner.RedoDesign(FormDesigner.ActiveDesign) else if Assigned(ActiveEditor) then begin ActiveEditor.DoRedo; FollowUndoInForms; end; end);
   Router.Route('edit.cut', procedure begin if Assigned(FormDesigner.ActiveDesign) then FormDesigner.ActiveDesign.Designer.CutSelection else if Assigned(ActiveEditor) then ActiveEditor.CutToClipboard; end);
   Router.Route('edit.copy', procedure begin if Assigned(FormDesigner.ActiveDesign) then FormDesigner.ActiveDesign.Designer.CopySelection else if Assigned(ActiveEditor) then ActiveEditor.CopyToClipboard; end);
   Router.Route('edit.paste', procedure begin if Assigned(FormDesigner.ActiveDesign) then FormDesigner.ActiveDesign.Designer.PasteSelection else if Assigned(ActiveEditor) then ActiveEditor.PasteFromClipboard; end);
@@ -8054,6 +8065,7 @@ begin
   ModuleApi.Free;
   ProjectApi.Free;
   DebugApi.Free;
+  AgentApi.Free;
   AreaApi.Free;
   UiApi.Free;
   InsightApi.Free;
@@ -9902,9 +9914,29 @@ begin
   while (Tail < Length(Before)) and (Tail < Length(After)) and
     (Before[High(Before) - Tail] = After[High(After) - Tail]) do
     Inc(Tail);
-  var Last := AEditor.Lines.Count - 1;
-  AEditor.TextPosition := GetPosition(1, 0);
-  AEditor.TextBetween[GetPosition(1, 0), GetPosition(Length(AEditor.Lines[Last]) + 1, Last)] := AText;
+  { only the lines that differ are replaced: Undo then stays where the change was, the bookmarks and folds elsewhere stand }
+  var Head := 0;
+  while (Head < Length(Before) - Tail) and (Head < Length(After) - Tail) and (Before[Head] = After[Head]) do
+    Inc(Head);
+  if (Head = Length(Before) - Tail) and (Head = Length(After) - Tail) then
+    Exit;
+  { lines only added or only taken out: a line beside them goes with them, there is a line to replace on both sides }
+  var FromLine := Head;
+  var Below := Tail;
+  if (Head = Length(Before) - Tail) or (Head = Length(After) - Tail) then
+    if FromLine > 0 then
+      Dec(FromLine)
+    else if Below > 0 then
+      Dec(Below);
+  var Last := High(Before) - Below;
+  if (Last < AEditor.Lines.Count) and (FromLine <= Last) then
+    AEditor.TextBetween[GetPosition(1, FromLine), GetPosition(Length(AEditor.Lines[Last]) + 1, Last)] :=
+      string.Join(sLineBreak, Copy(After, FromLine, Length(After) - Below - FromLine))
+  else
+  begin
+    Last := AEditor.Lines.Count - 1;
+    AEditor.TextBetween[GetPosition(1, 0), GetPosition(Length(AEditor.Lines[Last]) + 1, Last)] := AText;
+  end;
   if AFollowCaret and (Caret.Line >= Length(Before) - Tail) then
     Caret.Line := Caret.Line + Length(After) - Length(Before);
   if (Caret.Line >= 0) and (Caret.Line < AEditor.Lines.Count) then
@@ -11755,6 +11787,14 @@ begin
     Result := ReadSourceText(AUnitFile)
   else
     Result := '';
+end;
+
+function TIdeShell.FormFileText(const AFormFile: string): string;
+begin
+  for var Open in FormDesigner.Designs do
+    if SameText(ExpandFileName(Open.FileName), ExpandFileName(AFormFile)) then
+      Exit(FormDesigner.FormText(Open));
+  Result := UnitText(AFormFile);
 end;
 
 function TIdeShell.HandlerMethods(ADesign: TDesign; const AParams: string): TArray<string>;
@@ -14201,7 +14241,8 @@ begin
   Result := (AId = 'ide.state') or (AId = 'editor.text') or (AId = 'designer.state') or (AId = 'designer.formText') or
     (AId = 'debug.state') or (AId = 'git.status') or (AId = 'messages.list') or (AId = 'ide.insight') or
     AId.StartsWith('insight.') or (AId = 'debug.locals') or (AId = 'debug.callStack') or (AId = 'form.components') or
-    (AId = 'project.info') or (AId = 'designer.previewData');
+    (AId = 'project.info') or (AId = 'designer.previewData') or (AId = 'api.lookup') or (AId = 'app.windows') or
+    (AId = 'app.controls') or (AId = 'app.capture');
 end;
 
 { MCP (an agent such as the claude CLI, through lumi mcp): the commands it uses most as tools of their own - the
@@ -14209,6 +14250,10 @@ end;
 procedure RegisterIdeMcpTools;
 begin
   SetMcpServerInfo('lumiStudio', IdeVersion);
+  { whole answers first (IdeAgentApi): they spare the steps the others are }
+  for var Id in ['verify.run', 'run.capture', 'api.lookup', 'app.windows', 'app.controls', 'app.click', 'app.type'] do
+    RegisterMcpTool(Id, ReadOnlyCommand(Id));
+  RegisterMcpTool('app.capture', True, False, 'file');
   for var Id in ['ide.state', 'editor.text', 'designer.state', 'designer.formText', 'debug.state', 'git.status',
     'messages.list', 'ide.openFolder', 'ide.openFile', 'editor.setText', 'file.save', 'file.saveAll', 'ide.build',
     'project.compile', 'project.build', 'run.run', 'run.runTests', 'run.reset', 'run.pause', 'run.stepOver',
@@ -15107,11 +15152,7 @@ begin
   TFile.WriteAllText(NewProjectFileOf(AFolder, Name), ProjectArea.NewProjectSettings(Name + ProgramFileExtension) + sLineBreak, TEncoding.UTF8);
   ProjectArea.AddDefaultIcon(AFolder, Name);
   Result := TPath.Combine(AFolder, Name + ProgramFileExtension);
-  WriteSourceFile(Result,
-    'program ' + Name + ';' + sLineBreak + sLineBreak + '{$APPTYPE CONSOLE}' + sLineBreak + sLineBreak +
-    'uses' + sLineBreak + '  SysUtils;' + sLineBreak + sLineBreak +
-    'begin' + sLineBreak + '  try' + sLineBreak + sLineBreak + '  except' + sLineBreak + '    on E: Exception do' + sLineBreak +
-    '      Writeln(E.ClassName, '': '', E.Message);' + sLineBreak + '  end;' + sLineBreak + 'end.' + sLineBreak);
+  WriteSourceFile(Result, ConsoleSource(Name));
 end;
 
 function TIdeShell.WriteVclApplication(const AFolder, AName: string): string;
@@ -15123,13 +15164,7 @@ begin
   { the application's look: app.css, built into the program and given to every form }
   ProjectArea.AddDefaultStyle(AFolder);
   Result := TPath.Combine(AFolder, Name + ProgramFileExtension);
-  WriteSourceFile(Result,
-    'program ' + Name + ';' + sLineBreak + sLineBreak + '{$APPTYPE GUI}' + sLineBreak + sLineBreak +
-    'uses' + sLineBreak + '  Vcl.Styles, Vcl.Base.Forms;' + sLineBreak + sLineBreak +
-    '{$embedstr AppStyle ''app.css''}' + sLineBreak + sLineBreak +
-    'begin' + sLineBreak + '  Application.Initialize;' + sLineBreak +
-    '  Application.KeyEntry := True;' + sLineBreak + '  RegisterAppStyle(AppStyle, ''app.css'');' + sLineBreak +
-    '  Application.Run;' + sLineBreak + 'end.' + sLineBreak);
+  WriteSourceFile(Result, ApplicationSource(Name));
 end;
 
 function TIdeShell.WriteLibrary(const AFolder, AName: string): string;
@@ -15806,6 +15841,7 @@ begin
   var Forms: TArray<string> := nil;
   if AFormHandler then
     Forms := Refactoring.HandlerForms(Refactoring.DeclaringClasses(ASpots, AOldName), AOldName);
+  var Followed := Refactoring.FormRename(ASpots, AOldName, ANewName);
   var Files := TStringList.Create;
   try
     Files.Sorted := True;
@@ -15854,6 +15890,53 @@ begin
     end;
     if not IsOpen then
       SetUnitText(FormFile, HandlerRenamedInForm(UnitText(FormFile), AOldName, ANewName), True);
+  end;
+  { a class or a component the forms name: a form without its class's name is not read when the program runs }
+  FollowInForms(Followed);
+  if Followed.Kind <> frNothing then
+    FormRenames := FormRenames + [Followed];
+end;
+
+procedure TIdeShell.FollowInForms(const ARename: TFormRename);
+begin
+  for var FormFile in ARename.Files do
+  begin
+    var Before := FormFileText(FormFile);
+    var After := RenamedInForm(ARename, Before);
+    if After = Before then
+      Continue;
+    var IsOpen := False;
+    for var Open in FormDesigner.Designs do
+      if SameText(ExpandFileName(Open.FileName), ExpandFileName(FormFile)) then
+      begin
+        IsOpen := True;
+        FormDesigner.FollowRename(Open, ARename, After);
+        Break;
+      end;
+    if not IsOpen then
+      SetUnitText(FormFile, After, True);
+  end;
+end;
+
+procedure TIdeShell.FollowUndoInForms;
+begin
+  { the last one first: each is as the forms were when it was made }
+  for var Index := High(FormRenames) downto 0 do
+  begin
+    var Rename := FormRenames[Index];
+    var Code := UnitText(Rename.UnitFile);
+    var IsOld := DeclaresRenamed(Rename, Code, Rename.OldName);
+    if IsOld = DeclaresRenamed(Rename, Code, Rename.NewName) then
+      Continue;
+    if IsOld = Rename.IsUndone then
+      Continue;
+    FormRenames[Index].IsUndone := IsOld;
+    if IsOld then
+    begin
+      Rename.OldName := FormRenames[Index].NewName;
+      Rename.NewName := FormRenames[Index].OldName;
+    end;
+    FollowInForms(Rename);
   end;
 end;
 
@@ -19550,6 +19633,9 @@ begin
   if (AIndex < 0) or (AIndex >= Length(MessageArea.ErrorRows)) then
     Exit;
   var Diagnostic := MessageArea.ErrorRows[AIndex];
+  { the project as a whole (its folder), a file that is gone: there is no place to go to }
+  if not FileExists(Diagnostic.FileName) then
+    Exit;
   RecordPlace;
   var Editor := OpenFile(Diagnostic.FileName);
   { diagnostics count lines from 1, the editor from 0; columns from 1 in both }

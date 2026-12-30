@@ -205,9 +205,12 @@ begin
     Exit;
   end;
   Step := Copy(Step, 2, Length(Step) - 2);
-  if Step = 'ALT+DOWN' then
+  if (Step = 'ALT+DOWN') or (Step = 'ALT+F4') then
   begin
-    PostMessage(Target, WM_SYSKEYDOWN, VK_DOWN, FIRST_DOWN or (1 shl 29));
+    { Windows closes the active window; an unattended form has given that up }
+    if GetActiveWindow = 0 then
+      SetActiveWindow(Form.Handle);
+    PostMessage(Target, WM_SYSKEYDOWN, if Step = 'ALT+F4' then VK_F4 else VK_DOWN, FIRST_DOWN or (1 shl 29));
     HoldKey(VK_MENU, True);
     Exit;
   end;

@@ -55,6 +55,8 @@ type
     function ShowInsideOpener(AX, AY: Integer): Boolean;
     /// <summary>오버레이로 뜬 동안의 루프 — 닫힐 때까지. 포커스는 연 창의 것을 쓰고 닫힐 때 돌려준다.</summary>
     procedure RunInside;
+    /// <summary>다음 메시지가 Alt+F4 면 열린 팝업을 모두 닫고(고른 것은 받지 않음) 그 키를 연 창에 다시 준다 — 창이 닫힌다.</summary>
+    function ClosesForWindow: Boolean;
 
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure WMActivate(var AMsg: TWMActivate); message WM_ACTIVATE;
@@ -679,6 +681,8 @@ begin
   try
     while Visible and not FClosing do
     begin
+      if ClosesForWindow then
+        Break;
       Application.HandleMessage;
       if Application.Terminated or FocusWentOn then
         Break;
@@ -694,6 +698,30 @@ begin
     { 활성화를 가져온 적이 없으면 돌려줄 것도 없다 }
     if not FFocusStays then
       RestoreForeground(LPrevForeground);
+  end;
+end;
+
+function TPopupControl.ClosesForWindow: Boolean;
+begin
+  var LKey: MSG;
+  Result := PeekMessage(LKey, 0, 0, 0, PM_NOREMOVE) and (LKey.message = WM_SYSKEYDOWN) and (LKey.wParam = VK_F4) and
+    PeekMessage(LKey, 0, WM_SYSKEYDOWN, WM_SYSKEYDOWN, PM_REMOVE);
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  { 팝업 안에서 연 팝업이면 맨 처음 것을 연 창 }
+  var LFirst := GOpenPopups[0];
+  var LWindow := if Assigned(LFirst.FOpener) then LFirst.FOpener.WindowControl else LFirst.FHost;
+  var LHandle := if Assigned(LWindow) then LWindow.Handle else 0;
+  CloseUnrelatedPopups(nil);
+
+  { Windows 는 Alt+F4 로 활성 창을 닫는다. 키는 부친다 — 루프가 모두 끝난 뒤에 받는다 }
+  if LHandle <> 0 then
+  begin
+    SetActiveWindow(GetAncestor(LHandle, GA_ROOT));
+    PostMessage(LHandle, LKey.message, LKey.wParam, LKey.lParam);
   end;
 end;
 
@@ -746,6 +774,8 @@ begin
       FContent.SetFocus;
     while ShownInside and not FClosing do
     begin
+      if ClosesForWindow then
+        Break;
       Application.HandleMessage;
       if Application.Terminated or FocusWentOn then
         Break;

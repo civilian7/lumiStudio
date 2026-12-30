@@ -50,6 +50,14 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    --no-shots: no pictures of the forms);
                                    also manual facts|check|set|accept|rename|page
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
+bin\lumi new <Name> [folder] [--kind=app|console|test]
+                                   a new project in folder\Name, with AGENTS.md for an AI agent
+bin\lumi api <TType | TType.Member | Routine> [--examples=n]
+                                   the declaration, comment, ancestors, members and uses of it, as JSON (the IDE's
+                                   api.lookup without the IDE; the current folder's project is searched too)
+bin\lumi form shot <File.form ...> [--out=folder] [--size=WxH] [--dark]
+                                   a PNG of each form (of each page of its page controls), with its style sheets, without
+                                   running the program; reports what lumi form layout does
 bin\lumi ci init [folder] [--force]            a GitHub Actions workflow for the projects there
 bin\lumi ci run [folder] [--fetch] [--only-new]  a commit built, tested and packaged with nobody there
                                    (Unattended builds below)
@@ -73,6 +81,9 @@ bin\lumilsp                         language server (LSP over stdio): the same d
 bin\lumidesign palette [--json]     design host: load the design-time packages, list the registered components
 bin\lumidesign check   [--json]     the design-host contract: Register, design mode, unload and reload
 ```
+
+A project that needs a platform release says so in its `.lumiproj`: `"requiresLumi": "0.6.0"`. An older `lumi` stops at
+once with that release's name; a newer one builds as usual. (Several releases side by side are not managed.)
 
 A command does nothing with a word it does not know - an action, an option, a name too many. It says which one, the
 nearest it knows and how the command is used, and ends with exit code 2 (with `--json` a diagnostic, `LUMI0014`). Exit
@@ -902,6 +913,10 @@ it:
   the others through as well.
 - The import of Excel that replaces a table's rows does not empty the table when it cannot
   begin a transaction.
+- The import of Excel leaves out the rows the server refuses and saves the others, on SQL Server
+  too, where one value of the wrong type ends the transaction. The name of the table may have its
+  schema (`sales.orders`). A date cell goes in as `2026-12-30 21:05:07`, not as the number the
+  workbook keeps.
 
 What the program writes itself (`SQL`, `SQLUpdate`, `SQLDelete`) is sent as it is.
 
@@ -1182,6 +1197,7 @@ controls (derived from `TOleControl`) are another matter: import the control aga
 | ... no two captions seen together with the same letter after `&`; a warning | `LUMI1023` |
 | ... no label with a letter after `&` and no `FocusControl`; a warning | `LUMI1024` |
 | ... no `Sorted` on a `TDBCheckGroup` that stores the places of its items in a field (`StoreValues` off); a warning | `LUMI1025` |
+| ... the form's class in the unit of its name | `LUMI1026` |
 | ... component references to components of the same form | `LUMI1006` |
 | Component names are unique | `LUMI1007` |
 | Form file syntax | `LUMI1008` |
@@ -1276,7 +1292,7 @@ ones marked *style*.
 | A name assigned to itself | `self` | `LUMI4006` |
 | An empty statement after `then`, `do` or `else` (not `while ... do ;`, which waits) | `empty` | `LUMI4007` |
 | `raise` of a typecast, `EError(X)` | `raiseCast` | `LUMI4008` |
-| `Format` with more or fewer arguments than its text has places | `format` | `LUMI4009` |
+| `Format` with more or fewer arguments than its text has places, or one of another type: `%d` of a text, `%f` of an integer (`EConvertError` when it runs) | `format` | `LUMI4009` |
 | A function that never sets its `Result` | `result` | `LUMI4010` |
 | `Destroy` or `Loaded` without `inherited` | `inherited` | `LUMI4011` |
 | An anonymous method kept from a loop (`Add`, `Queue`, assigned) that uses a variable of the loop: there is one for all passes, inline ones too, so each sees the last value | `loopCapture` | `LUMI4012` |
@@ -1285,11 +1301,17 @@ ones marked *style*.
 | An exception created and not raised | `notRaised` | `LUMI4015` |
 | `raise E` in `on E: ...`: `raise` alone raises it again | `raiseAgain` | `LUMI4016` |
 | A lock (`Enter`, `Lock`, `Acquire` ...) released without `finally` | `unguarded` | `LUMI4017` |
-| An object used after its `Free` | `freedUse` | `LUMI4018` |
+| An object used after its `Free` or `FreeAndNil` | `freedUse` | `LUMI4018` |
 | A statement after `Exit`, `Break`, `Continue` or `raise` | `unreachable` | `LUMI4019` |
 | A Korean particle that depends on the value before it, written one way (`Name + '을 '`, `Format('%s이 ...')`): `JosaFormat` chooses | `josa` | `LUMI4020` |
 | Tests that never run: a class with `[Tests]` or `[Test]` methods, or a `TTestCase`, that the unit does not register; a `[Test]` that is not public; a public `TestXxx` without `[Test]` | `testNotRun` | `LUMI4021` |
 | A row `[TestData(...)]` that does not fit its method: another number of values, a text for a number or a number for a text | `testData` | `LUMI4022` |
+| A loop that reads past the end: `for I := 0 to List.Count do` with `List[I]`; the character 0 of a string. An array read past its end raises nothing without range checks (`"rangeChecks"`) | `loopEnd` | `LUMI4023` |
+| A loop that changes the list it goes through: `List.Delete(I)` upwards, `Add` or `Remove` in `for .. in` | `loopChange` | `LUMI4024` |
+| A local variable set in the `try` whose `finally` frees it: when something raises before, it holds anything | `createInTry` | `LUMI4025` |
+| A getter that reads its own property, a setter that sets it: it calls itself until the stack is full | `ownProperty` | `LUMI4026` |
+| `ParamByName` or `FieldByName` of a name that the query's SQL, a literal in the same block, does not have | `sqlName` | `LUMI4027` |
+| An object created in a routine, used there alone and never freed (the usual classes, and those of the file) | `notFreed` | `LUMI4028` |
 
 `// lumi:ignore LUMI4012 why` on the line, or alone on the line above, leaves a finding out. For a project, by code or
 kind: `.lumiproj` `"lint": {"disable": ["empty"], "enable": ["with"], "errors": ["LUMI4015"]}` - never reported,
@@ -1575,6 +1597,37 @@ them, which you publish on GitHub.
 
 `help\github-actions.md` is the guide: releases, changing the workflow,
 troubleshooting.
+
+## Another language in a multi-line string
+
+The code editor colors the text of a multi-line string as the language it is in. A comment before the quotes names it:
+
+```pascal
+Query.SQL.Text := {sql} '''
+  SELECT id, name
+    FROM customers
+   WHERE id = :id
+  ''';
+```
+
+The names are `sql`, `json`, `xml`, `html`, `css` and `js`. Without a comment, a string whose first line starts with
+`SELECT`, `INSERT INTO`, `UPDATE`, `DELETE FROM` or `WITH`, all in capitals or all in small letters, is taken for SQL;
+`{text}` keeps such a string plain. To the compiler it is a comment like any other, so the source builds in Delphi too.
+
+## The IDE for an AI agent
+
+`lumi mcp` is an MCP server on the running IDE (`claude mcp add lumi -- lumi mcp`). Besides the single commands it has tools
+that give a whole answer; `lumi ide call verify.run` and the others reach them from a terminal too.
+
+| Tool | What it does |
+|---|---|
+| `verify.run` | Saves, then checks the forms and their layout (`lumi form layout`), builds with the code inspections and runs the tests that the change reaches (`tests`: `related`, `all`, `none`). Each problem has its file, line, source line and `howToFix` |
+| `run.capture` | Runs the program under the debugger for some `seconds`: each exception with its stack and the variables there, the log, the exit code, the leaks. `keep: true` leaves it open for `app.*` |
+| `app.windows`, `app.controls`, `app.capture` | The windows of the program this IDE started, a window's controls, its picture |
+| `app.click`, `app.type` | Presses a control, gives it a text - by its name in the form file, its caption or its `ref`. The mouse and the keyboard are not used |
+| `api.lookup` | A type (`TButton`), a member (`TButton.OnClick`) or a routine (`Format`): declarations, comments, what is inherited, places that use it |
+
+`app.*` works on programs this IDE started, on no other. One that uses no UI Automation shows its window only.
 
 ## Unattended builds
 

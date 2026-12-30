@@ -125,7 +125,7 @@ type
     procedure CMMouseEnter(var AMessage: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
     procedure Click; override;
-    procedure DblClick; override;
+    function  TakesDoubleClick: Boolean; override;
     procedure MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
@@ -458,17 +458,9 @@ begin
   PostMessage(LForm.Handle, WM_SYSCOMMAND, SC_CLOSE, 0);
 end;
 
-procedure TCaptionBarButton.DblClick;
+function TCaptionBarButton.TakesDoubleClick: Boolean;
 begin
-  { 두 번째 누름이 Windows 의 두 번 누르기 메시지(WM_LBUTTONDBLCLK)로 온 때 — 이때는 MouseDown 이 오지 않는다. }
-  if OpensSystemMenu then
-  begin
-    FLastDownTick := 0;
-    FMenuClosedTick := 0;
-    RequestFormClose;
-  end;
-
-  inherited;
+  Result := OpensSystemMenu;
 end;
 
 procedure TCaptionBarButton.MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
@@ -607,7 +599,7 @@ begin
         주의: 첫 누름이 띄운 메뉴가 두 번째 누름에 닫히고, 그 누름이 이리로 다시 온다 — 시간과 거리로 직접 판정한다
         (TCaptionBar.MouseDown 과 같은 방식). 두 번째 누름의 Click 은 메뉴를 다시 띄우지 않는다. }
       var LTick := GetTickCount;
-      var LIsDouble := (FLastDownTick <> 0) and (LTick - FLastDownTick <= GetDoubleClickTime)
+      var LIsDouble := (ssDouble in AShift) or (FLastDownTick <> 0) and (LTick - FLastDownTick <= GetDoubleClickTime)
         and (Abs(AX - FLastDownPos.X) <= GetSystemMetrics(SM_CXDOUBLECLK))
         and (Abs(AY - FLastDownPos.Y) <= GetSystemMetrics(SM_CYDOUBLECLK));
 

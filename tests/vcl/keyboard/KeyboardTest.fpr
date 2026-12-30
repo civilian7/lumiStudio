@@ -26,7 +26,8 @@ uses
   UnreadInputTests,
   InnerEditorFinishTests,
   GridKeyTests,
-  PopupKeyTests;
+  PopupKeyTests,
+  FormEventTests;
 {$ENDREGION}
 
 begin

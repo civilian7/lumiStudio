@@ -3994,8 +3994,8 @@ end;
 
 procedure TCustomTreeView.DoNodeDblClick(ANode: TTreeNode);
 begin
-  { 기본: 확장/축소 토글 }
-  if IsExpandable(ANode) then
+  { 기본: 확장/축소 토글. ToggleOnNodeClick 이면 첫 누름이 이미 했다 — 또 하면 도로 접힌다. }
+  if IsExpandable(ANode) and not FToggleOnNodeClick then
   begin
     ANode.Expanded := not ANode.Expanded;
     if ANode.Expanded then
@@ -4277,7 +4277,18 @@ begin
   FPressedOffNode := False;
   UpdateSelectionFromInput(LIndex, AShift);
 
-  if AButton = mbLeft then
+  { 두 번 누르기의 두 번째 누름은 DblClick 이 받는다 — 여기서 또 펼치면 첫 누름이 펼친 것이 도로 접힌다. }
+  if (AButton = mbLeft) and (ssDouble in AShift) then
+  begin
+    { 화살표만은 빠르게 눌러도 누를 때마다 접고 편다. }
+    var LArrowL := 0;
+    var LArrowR := 0;
+    if FToggleOnNodeClick and ExpandGlyphBand(LNode, LArrowL, LArrowR) and (AX >= LArrowL) and (AX < LArrowR) then
+    begin
+      ToggleNodeExpand(LNode, LIndex);
+    end;
+  end
+  else if AButton = mbLeft then
   begin
     { 드래그 준비. 주의: 못 하는 일에는 자리를 내주지 않는다 — 무조건 FDragNode 를 세우면
       AllowDragReorder 가 꺼져 있어도 삽입선까지 그려 놓고 놓으면 아무 일도 없다. }
@@ -4454,24 +4465,7 @@ begin
 
   if FPressedOffNode then
   begin
-    { 토글을 빠르게 두 번 누른 것 — 두 번째도 한 번의 누름이다(그때는 MouseDown 이 오지 않는다). }
-    var LPos := DblClickPos;
-    var LAt := if LPos.Y < EffectiveHeaderHeight then -1 else GetNodeAt(LPos.Y);
-    if (LAt >= 0) and (FAnimNode = nil) and not FToggleOnNodeClick then
-    begin
-      var LLeft := 0;
-      var LRight := 0;
-      LNode := GetDisplayNodes[LAt];
-      if ExpandGlyphBand(LNode, LLeft, LRight) and (LPos.X >= LLeft) and (LPos.X < LRight) then
-      begin
-        ToggleNodeExpand(LNode, LAt);
-        if FAnimNode = nil then
-        begin
-          InvalidateTree;
-        end;
-      end;
-    end;
-
+    { 토글·체크박스를 빠르게 두 번 누른 것 — 두 번째 누름은 MouseDown 이 받았다. }
     Exit;
   end;
 

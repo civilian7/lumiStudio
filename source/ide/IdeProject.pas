@@ -33,6 +33,8 @@ type
     NamedUnits: TArray<string>;
     { the project (its folder, no '\' at its end) Shell.LastBuildOk and LastOutput tell of }
     LastBuildFolder: string;
+    { lumi's report of the last build as it came: the diagnostics' fixes too (verify.run) }
+    LastReport: string;
     { the project group (Delphi's .groupproj): a .lumigroup file listing project folders (relative to it); '' none }
     GroupFile: string;
     { Delphi's Project Dependencies: project TAB a project it needs, built before it (the group file's) }
@@ -220,7 +222,7 @@ implementation
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
   System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.Lexer, Insight.UnitGraph, IdeShell, IdeStrings,
-  IdeMenus, IdeFiles, IdePackageEditor, LumiLibraryApi, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine;
+  IdeMenus, IdeFiles, IdePackageEditor, LumiLibraryApi, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine, LumiNewProject;
 {$ENDREGION}
 
 type
@@ -1415,40 +1417,7 @@ end;
 function TIdeProject.NewProjectSettings(const AMain: string): string;
 begin
   var Defaults := ProjectFileFor(Shell.DefaultProjectFolder);
-  var Doc: TJsonObject := nil;
-  if FileExists(Defaults) then
-    Doc := ParseJsonObject(TFile.ReadAllText(Defaults, TEncoding.UTF8));
-  if Doc = nil then
-    Doc := TJsonObject.Create;
-  try
-    Doc.S['main'] := AMain;
-    if not Doc.Contains('paths') then
-      Doc.A['paths'].Add('.');
-    { Delphi's new project: Debug and Release, Debug active }
-    if not Doc.Contains('configurations') then
-    begin
-      var Debug := Doc.O['configurations'].O['Debug'];
-      Debug.A['defines'].Add('DEBUG');
-      Debug.I['optimization'] := 0;
-      Debug.B['optimize'] := False;
-      Debug.B['debugInfo'] := True;
-      Debug.B['assertions'] := True;
-      { on the run-time packages (bin, on the IDE's PATH): the build links far less (a small form program
-        2026-12-07: 3.0 s -> 1.75 s, 47 MB -> 1.2 MB); Release is one .exe }
-      Debug.B['runtimePackages'] := True;
-      var Release := Doc.O['configurations'].O['Release'];
-      Release.A['defines'].Add('RELEASE');
-      Release.I['optimization'] := 2;
-      Release.B['optimize'] := True;
-      Release.B['debugInfo'] := False;
-      Release.B['assertions'] := False;
-      Release.B['runtimePackages'] := False;
-      Doc.S['configuration'] := 'Debug';
-    end;
-    Result := Doc.ToJSON(False);
-  finally
-    Doc.Free;
-  end;
+  Result := NewProjectSettingsText(AMain, if FileExists(Defaults) then TFile.ReadAllText(Defaults, TEncoding.UTF8) else '');
 end;
 
 procedure TIdeProject.AddDefaultIcon(const AFolder, AName: string);
@@ -2447,6 +2416,7 @@ end;
 procedure TIdeProject.ApplyBuildReport(const AReport: string);
 begin
   var Report := AReport;
+  LastReport := AReport;
   ReadDiagnostics(nil);
   Shell.LastBuildOk := False;
   LastBuildFolder := ExcludeTrailingPathDelimiter(Shell.FFolder);

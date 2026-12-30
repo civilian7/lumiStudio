@@ -64,6 +64,7 @@ PACKAGES = [
                         ('Vcl.FlowPanel', 'TFlowPanel', 'FlowPanel'), ('Vcl.GridPanel', 'TGridPanel', 'GridPanel'),
                         ('Vcl.FieldPanel', 'TFieldPanel', 'FieldPanel'), ('Vcl.FieldPanel', 'TFieldBox', 'FieldBox'),
                         ('Vcl.FieldPanel', 'TFieldHeading', 'FieldHeading'),
+                        ('Vcl.ContentPanel', 'TContentPanel', 'ContentPanel'),
                         ('Vcl.ValEdit', 'TValueListEditor', 'ValueListEditor'), ('Vcl.Samples.Spin', 'TSpinEdit', 'SpinEdit'),
                         ('Vcl.NumberEdit', 'TNumberEdit', 'NumberEdit'),
                         ('Vcl.PaintBox', 'TPaintBox', 'PaintBox'), ('Vcl.OtpInput', 'TOtpInput', 'OtpInput')]),
@@ -200,7 +201,7 @@ PACKAGES = [
 DELPHI_ORDER = '''TMenuBar TPopupMenu TLabel TEdit TMemo TButton TCheckBox TRadioButton TListBox TComboBox TScrollBar TGroupBox
 TRadioGroup TCheckGroup TPanel TActionList
 TSpeedButton TMaskEdit TIPEdit TImage TShape TBevel TScrollBox TSplitter TFlowPanel TGridPanel TFieldPanel TFieldBox TFieldHeading
-TValueListEditor TLinkLabel
+TContentPanel TValueListEditor TLinkLabel
 TSpinEdit TPaintBox TGrid
 TTabControl TPageControl TSlider TProgressBar TUpDown TDateTimePicker TMonthCalendar TTreeView TListView TStatusBar
 TToolBar TControlToolBar TToolButton TImageList TTitleBar
@@ -278,6 +279,7 @@ DESCRIPTIONS = {
                     'Lays out the fields of an input form in lines and columns; no places or widths to give.'),
     'TFieldBox': ('입력 폼의 칸입니다. 라벨과 입력 컨트롤이 한 줄에 놓입니다.', 'A field of an input form: a label and its input controls on one line.'),
     'TFieldHeading': ('입력 폼의 칸들을 구역으로 나누는 제목입니다.', 'The heading of a group of fields on an input form.'),
+    'TContentPanel': ('제목과 설명이 있고 접을 수 있는 패널입니다.', 'A panel with a title and a description that can be collapsed.'),
     'TValueListEditor': ('이름=값 쌍을 표로 편집합니다.', 'Edits name=value pairs in a grid.'),
     'TOtpInput': ('인증 코드나 PIN 을 한 칸에 한 자리씩 받는 입력 칸입니다. 다 채우면 OnComplete 를 실행합니다.',
                   'A box for each digit of a code or a PIN; OnComplete runs when all are filled.'),

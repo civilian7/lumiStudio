@@ -67,7 +67,7 @@ resourcestring
   SInspectEmpty = '빈 문장';
   SInspectRaiseCast = '타입 변환을 raise';
   SInspectSelf = '자기 자신에 대입';
-  SInspectFormat = 'Format 인자 수';
+  SInspectFormat = 'Format 인자의 수와 타입';
   SInspectResult = 'Result 를 정하지 않는 함수';
   SInspectInherited = 'inherited 없는 재정의';
   SInspectLoopCapture = '반복문의 변수를 쓰는 익명 함수';
@@ -76,7 +76,7 @@ resourcestring
   SInspectNotRaised = '만들고 raise 하지 않은 예외';
   SInspectRaiseAgain = '예외를 다시 일으킬 때 raise E';
   SInspectUnguarded = 'finally 없이 푸는 잠금';
-  SInspectFreedUse = 'Free 한 뒤에 쓰는 객체';
+  SInspectFreedUse = 'Free, FreeAndNil 한 뒤에 쓰는 객체';
   SInspectUnreachable = '실행되지 않는 문장';
   SInspectJosa = '값 뒤에 한쪽만 적은 조사(을/를, 이/가)';
   SFilesNewFile = '새 파일(&N)...';
@@ -1131,6 +1131,12 @@ resourcestring
   SLogRecoverKept = '되살리지 못한 내용이 있습니다. %s 파일에 남겨 두었습니다.';
   SBuildRunning = '빌드하는 중입니다. 빌드가 끝난 뒤 다시 하십시오.';
   SNewProjectBadLocation = '프로젝트를 만들 수 없는 위치입니다: %s';
+  SInspectLoopEnd = '끝을 넘어 읽는 반복문';
+  SInspectLoopChange = '돌고 있는 목록을 바꾸는 반복문';
+  SInspectCreateInTry = 'try 안에서 만들고 finally 에서 해제하는 객체';
+  SInspectOwnProperty = '자기 자신을 다시 부르는 속성 읽기·쓰기';
+  SInspectSqlName = 'SQL 에 없는 매개변수·열 이름';
+  SInspectNotFreed = '해제하지 않는 객체';
   SInspectTestData = '매개변수와 맞지 않는 테스트 데이터';
   SInspectTestNotRun = '실행되지 않는 테스트';
   SOptionsDamaged = '옵션 파일이 손상되어 %s 파일로 따로 보관했습니다. 옵션을 확인하십시오.';
@@ -1410,7 +1416,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1373] of TResStringItem = (
+  IdeStringItems: array[0..1379] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2549,6 +2555,12 @@ const
     (Res: @SLogRecoverKept; Name: 'SLogRecoverKept'),
     (Res: @SBuildRunning; Name: 'SBuildRunning'),
     (Res: @SNewProjectBadLocation; Name: 'SNewProjectBadLocation'),
+    (Res: @SInspectLoopEnd; Name: 'SInspectLoopEnd'),
+    (Res: @SInspectLoopChange; Name: 'SInspectLoopChange'),
+    (Res: @SInspectCreateInTry; Name: 'SInspectCreateInTry'),
+    (Res: @SInspectOwnProperty; Name: 'SInspectOwnProperty'),
+    (Res: @SInspectSqlName; Name: 'SInspectSqlName'),
+    (Res: @SInspectNotFreed; Name: 'SInspectNotFreed'),
     (Res: @SInspectTestData; Name: 'SInspectTestData'),
     (Res: @SInspectTestNotRun; Name: 'SInspectTestNotRun'),
     (Res: @SOptionsDamaged; Name: 'SOptionsDamaged'),

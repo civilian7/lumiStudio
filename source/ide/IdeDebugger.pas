@@ -69,6 +69,15 @@ type
     LastDebugError: string;
     { the last exception lumidbg told of: a language exception's class and message ('' another's) }
     LastExceptionClass, LastExceptionMessage: string;
+    { another's code ($C0000005) }
+    LastExceptionCode: string;
+    { why it stopped last: exception, breakpoint, pause ... }
+    StopReason: string;
+    { the program's process, 0 without a session; the exit code of the last one }
+    ProgramId: Cardinal;
+    LastExitCode: Integer;
+    { run.capture reads the stops: nobody is asked about an exception }
+    IsQuiet: Boolean;
     { the breakpoints' conditions ("file|line=condition"), the Breakpoints panel; F4 before the program runs }
     BreakpointConditions: TStringList;
     { a breakpoint's other properties (Delphi's): its key = a JSON object - passCount, group, break, log, eval }
@@ -643,6 +652,7 @@ end;
 procedure TIdeDebugger.SessionOver(AEvent: TJsonObject);
 begin
   InSession := False;
+  ProgramId := 0;
   SessionFolder := '';
   PublishEvent('debug.ended', AEvent.ToJSON(True));
   Shell.Runner.ProgramEnded;
@@ -768,6 +778,7 @@ begin
     { the program under the debugger: Diagnostic Tools watches it }
     if (Kind = 'started') and Event.Contains('process') then
     begin
+      ProgramId := Cardinal(Event.I['process']);
       Shell.DiagTools.Attach(Event.I['process'], Shell.LastOutput);
       Shell.Runner.ProgramStarted;
     end;
@@ -826,6 +837,7 @@ begin
     begin
       PublishEvent('debug.paused', Event.ToJSON(True));
       DebugFrame := 0;
+      StopReason := Event.S['reason'];
       if Event.Contains('thread') then
         MarkCurrentThread(Event.I['thread']);
       DebugPaused := True;
@@ -834,7 +846,7 @@ begin
         Shell.Log(SRes(@SDebugStoppedException));
         { a language exception: Delphi's notification (break or continue, this type or this message ignored from
           now on) - after this event is handled, not in a run without a person }
-        if (LastExceptionClass <> '') and not Vcl.Base.Forms.Application.Unattended then
+        if (LastExceptionClass <> '') and not IsQuiet and not Vcl.Base.Forms.Application.Unattended then
           Vcl.Base.Forms.Queue(procedure begin ExceptionNotice; end);
       end
       else if Event.S['reason'] = 'pause' then
@@ -1000,6 +1012,7 @@ begin
     begin
       LastExceptionClass := Event.S['class'];
       LastExceptionMessage := Event.S['message'];
+      LastExceptionCode := Event.S['code'];
       Shell.DiagTools.AddEvent(SRes(@SDiagException, [Trim(LastExceptionClass + ' ' + LastExceptionMessage)]));
       if LastExceptionClass <> '' then
         Shell.Log(SRes(@SDebugLanguageException, [LastExceptionClass, LastExceptionMessage]))
@@ -1033,6 +1046,7 @@ begin
     end
     else if Kind = 'exited' then
     begin
+      LastExitCode := Event.I['code'];
       if Event.B['detached'] and Assigned(Debugger) then
         Debugger.LeaveProgram;
       SessionOver(Event);

@@ -42,6 +42,10 @@ uses export
   Testing.Checks,
   Testing.Cases;
 
+{ 테스트 프로그램의 본문: initialization 에서 RegisterTests 로 등록한 클래스의 테스트를 모두 실행하고, 실패가 있으면
+  0 이 아닌 종료 코드를 남긴다. 테스트 유닛은 LumiTests 하나만 uses 하면 특성과 Check 를 모두 쓴다.
+  program PriceTest; uses LumiTests, PriceTests; begin RunTests; end.
+  실행: lumi tests <프로젝트 폴더> }
 procedure RunTests;
 
 implementation

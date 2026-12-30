@@ -2313,6 +2313,16 @@ function ReducedSize(const ATarget: ID2D1RenderTarget; AWidth, AHeight: Integer;
   AByHalves: Boolean; out ANewWidth, ANewHeight: Integer): Boolean;
 
 
+type
+  { Text that does not fit the rectangle it was given: cut to an ellipsis on one line, or wrapped higher than the
+    rectangle. The rectangle is in the window's client coordinates (the canvas' transform added). ANeeded and
+    AAvailable are widths, or heights when AVertical. }
+  TTextFitProbe = procedure(const AText: string; const ARect: TRect; ANeeded, AAvailable: Integer; AVertical: Boolean);
+
+var
+  { set by the layout check of the design host (lumi form layout); nil otherwise }
+  GTextFitProbe: TTextFitProbe = nil;
+
 implementation
 
 {$REGION 'uses'}
@@ -7105,6 +7115,26 @@ begin
   end;
 
   Result := LLayout;
+
+  if Assigned(GTextFitProbe) then
+  begin
+    var LAt := ARect;
+    var LTransform := CurrentTransform;
+    LAt.Offset(Round(LTransform._31), Round(LTransform._32));
+    if ATrimming then
+    begin
+      var LNeeded: Integer := Ceil(MeasureText(LDisplayText).cx);
+      var LRoom := ARect.Width - APadding * 2;
+      if LNeeded > LRoom then
+        GTextFitProbe(LDisplayText, LAt, LNeeded, LRoom, False);
+    end
+    else
+    begin
+      var LMetrics: TDwriteTextMetrics;
+      if Succeeded(LLayout.GetMetrics(LMetrics)) and (LMetrics.height > ARect.Height + 1) then
+        GTextFitProbe(LDisplayText, LAt, Ceil(LMetrics.height), ARect.Height, True);
+    end;
+  end;
 end;
 
 procedure TD2DCanvas.DrawTextRect(const ARect: TRect; const AText: string;

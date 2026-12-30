@@ -1548,6 +1548,11 @@ procedure TSearchBox.MouseDown(AButton: TMouseButton; AShift: TShiftState;
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if AButton <> mbLeft then
     Exit;
 
@@ -1587,6 +1592,11 @@ end;
 procedure TSearchBox.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   var LNewHover := HasText and PtInRect(ClearBtnRect, Point(AX, AY));
   var LNewDrop := HasDropButton and PtInRect(DropBtnRect, Point(AX, AY));
   if (LNewHover <> FHoverClear) or (LNewDrop <> FHoverDrop) then
@@ -2762,7 +2772,7 @@ begin
   { 주의: 기본이 투명 — 선언부 Transparent 의 설명 참조. 필드는 조상의 private 이라 세터로 준다. }
   Transparent := True;
 
-  ControlStyle := ControlStyle + [csOpaque, csClickEvents];
+  ControlStyle := ControlStyle + [csOpaque, csClickEvents] - [csDoubleClicks];
   TabStop := True;
 
   FThumbSize   := CKnobD;

@@ -97,7 +97,7 @@ implementation
 uses
   System.Classes, System.IOUtils, System.Lang, System.UITypes, Winapi.Windows, Win32.UI.Shell,
   Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Labels, Vcl.Edit, Vcl.ButtonEdit, Vcl.ListBox, Vcl.CheckControls,
-  Vcl.InputDialog, System.Math, Insight.Format, IdeShell, IdeStrings, IdeFiles, IdeMenus, LumiProjectFile;
+  Vcl.InputDialog, System.Math, Insight.Format, IdeShell, IdeStrings, IdeFiles, IdeMenus, LumiProjectFile, LumiNewProject;
 {$ENDREGION}
 
 type
@@ -421,6 +421,9 @@ begin
       Shell.ProjectArea.AddDefaultIcon(Result, ADetails.Name);
   end;
   WriteDetails(Result, ADetails);
+  WriteAgentsFile(Result, ADetails.Name, if Generator = 'vclapp' then 'app' else if Generator = 'consoleapp' then 'console'
+    else if Generator = 'testproject' then 'test' else if FileExists(TPath.Combine(Result, 'app.css')) or
+    (Length(TDirectory.GetFiles(Result, '*.form')) > 0) then 'app' else '');
 
   { opened: in the group, or in the place of what was open }
   if InGroup then

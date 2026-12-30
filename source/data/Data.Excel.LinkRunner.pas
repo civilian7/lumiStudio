@@ -47,14 +47,13 @@ type
       CCumulativeColumns: array[0..2] of string = ('_imported_at', '_source_file', '_source_tag');
     { 표와 열의 실제 이름을 찾고, 누적 열과 격리 테이블을 마련한다. 이름이 모호하면 예외. }
     class function PrepareTarget(AProvider: IDatabaseProvider; const ASheet: TExcelLinkSheet; ACumulative: Boolean): TTarget; static;
+    { ATable: 따옴표로 감싼 것 }
     class procedure EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATable: string; const AKnown: TArray<string>); static;
     class function CanRead(AProvider: IDatabaseProvider; const ATable: string): Boolean; static;
-    class function EnsureQuarantineTable(AProvider: IDatabaseProvider; const ATableName: string): string; static;
+    class function EnsureQuarantineTable(AProvider: IDatabaseProvider; const AParts: TArray<string>): string; static;
     class procedure Reject(var AResult: TExcelLinkResult; const AReason: string); static;
     { 넣은 행 없이 거부만 되었을 때의 글 }
     class function RejectedText(const AResult: TExcelLinkResult): string; static;
-    { 실패를 삼키는 문장은 모두 이것으로 — 그 문장만 빠지고 앞뒤의 행은 남는다. }
-    class procedure ExecuteApart(AProvider: IDatabaseProvider; const ASQL: string; AInTransaction: Boolean); static;
     class function  QuoteIdent(AProvider: IDatabaseProvider; const AName: string): string; static;
     class function  QuoteText(AProvider: IDatabaseProvider; const AValue: string): string; static;
   public
@@ -103,6 +102,166 @@ uses
   Data.Excel.Analyzer,
   Data.Excel.Validator,
   Data.Excel.Transform;
+{$ENDREGION}
+
+{$REGION 'TSheetTransaction'}
+type
+  TStatementKind = (skDelete, skQuarantine, skRow);
+
+  { The transaction the rows of a sheet go into. On SQL Server some errors (a text for a number is one) roll the whole
+    transaction back: the rows before the bad one are gone, and those after it would be saved one by one. When that
+    happens, each further statement is tried in a transaction of its own that is undone again, those that do not end it
+    are kept, and Replay runs them all at last in one new transaction. }
+  TSheetTransaction = class
+  strict private
+    FProvider: IDatabaseProvider;
+    FIsOpen, FKeeps, FTries: Boolean;
+    FStatements: TList<string>;
+    FKinds: TList<TStatementKind>;
+    function IsLost: Boolean;
+    procedure Keep(const ASql: string; AKind: TStatementKind);
+    procedure Attempt(const ASql: string);
+  public
+    constructor Create(const AProvider: IDatabaseProvider; AInTransaction: Boolean);
+    destructor Destroy; override;
+    { an error is that of this statement alone, except for a transaction that cannot go on }
+    procedure Execute(const ASql: string; AKind: TStatementKind);
+    { before Commit: the reasons of the rows that were counted as inserted and are not }
+    function Replay: TArray<string>;
+    procedure Commit;
+    procedure Restart;
+    procedure Rollback;
+  end;
+
+constructor TSheetTransaction.Create(const AProvider: IDatabaseProvider; AInTransaction: Boolean);
+begin
+  inherited Create;
+  FProvider := AProvider;
+  FIsOpen := AInTransaction;
+  FKeeps := AInTransaction and (TActualNames.DbmsOf(AProvider.Connection, AProvider.Dialect) = 'mssql');
+  FStatements := TList<string>.Create;
+  FKinds := TList<TStatementKind>.Create;
+end;
+
+destructor TSheetTransaction.Destroy;
+begin
+  FKinds.Free;
+  FStatements.Free;
+  inherited;
+end;
+
+{ the connection refuses every statement once the server has ended the transaction }
+function TSheetTransaction.IsLost: Boolean;
+begin
+  var Answer := autofree FProvider.Connection.QueryResult('SELECT 1');
+  Result := (Answer = nil) or not Answer.Success;
+end;
+
+procedure TSheetTransaction.Keep(const ASql: string; AKind: TStatementKind);
+begin
+  FStatements.Add(ASql);
+  FKinds.Add(AKind);
+end;
+
+procedure TSheetTransaction.Attempt(const ASql: string);
+begin
+  FProvider.Connection.BeginTransaction;
+  try
+    { something in it: the connection opens a transaction that is ended while empty again, and tells nobody }
+    FProvider.Connection.Execute('DECLARE @lumi_held INT');
+    try
+      FProvider.Connection.Execute(ASql);
+    except
+      { any other error may come from what the table holds now: Replay finds out }
+      if IsLost then
+        raise;
+    end;
+  finally
+    FProvider.Connection.Rollback;
+  end;
+end;
+
+procedure TSheetTransaction.Execute(const ASql: string; AKind: TStatementKind);
+begin
+  if not FTries then
+    try
+      TConnectionCommon.ExecuteApart(FProvider.Connection, FProvider.Dialect, ASql, FIsOpen);
+      if FKeeps then
+        Keep(ASql, AKind);
+      Exit;
+    except
+      if not FKeeps or not IsLost then
+        raise;
+      FProvider.Connection.Rollback;
+      FIsOpen := False;
+      FTries := True;
+    end;
+
+  { once more for the statement that ended it: a deadlock does not come back }
+  Attempt(ASql);
+  Keep(ASql, AKind);
+end;
+
+function TSheetTransaction.Replay: TArray<string>;
+begin
+  Result := nil;
+  if not FTries then
+    Exit;
+  FProvider.Connection.BeginTransaction;
+  FIsOpen := True;
+  FTries := False;
+  var Kept: TArray<Integer> := nil;
+  for var I := 0 to FStatements.Count - 1 do
+    try
+      FProvider.Connection.Execute(FStatements[I]);
+      Kept := Kept + [I];
+    except
+      on E: Exception do
+      begin
+        if (FKinds[I] = skDelete) or IsLost then
+          raise;
+        if FKinds[I] = skRow then
+          Result := Result + [E.Message];
+      end;
+    end;
+
+  { those left out are not to run, nor to be told of, a second time }
+  for var I := 0 to High(Kept) do
+  begin
+    FStatements[I] := FStatements[Kept[I]];
+    FKinds[I] := FKinds[Kept[I]];
+  end;
+  while FStatements.Count > Length(Kept) do
+  begin
+    FStatements.Delete(FStatements.Count - 1);
+    FKinds.Delete(FKinds.Count - 1);
+  end;
+end;
+
+procedure TSheetTransaction.Commit;
+begin
+  if not FIsOpen then
+    Exit;
+  FProvider.Connection.Commit;
+  FIsOpen := False;
+end;
+
+{ the next transaction, after Commit }
+procedure TSheetTransaction.Restart;
+begin
+  FStatements.Clear;
+  FKinds.Clear;
+  FProvider.Connection.BeginTransaction;
+  FIsOpen := True;
+end;
+
+procedure TSheetTransaction.Rollback;
+begin
+  if not FIsOpen then
+    Exit;
+  FIsOpen := False;
+  FProvider.Connection.Rollback;
+end;
 {$ENDREGION}
 
 {$REGION 'TExcelLinkRunner'}
@@ -350,16 +509,16 @@ end;
 class function TExcelLinkRunner.PrepareTarget(AProvider: IDatabaseProvider; const ASheet: TExcelLinkSheet;
   ACumulative: Boolean): TTarget;
 begin
-  var LTable := TActualNames.Table(AProvider, ASheet.TableName);
-  Result.Table := QuoteIdent(AProvider, LTable);
+  var LParts := TActualNames.Locate(AProvider, ASheet.TableName);
+  Result.Table := TActualNames.Reference(AProvider.Dialect, LParts);
   { 표가 없으면 아무것도 만들지 않는다 — 까닭은 뒤의 DELETE 나 INSERT 가 서버의 말로 알린다 }
   Result.Quarantine := '';
-  var LKnown := TActualNames.KnownColumns(AProvider, LTable);
-  if (LKnown <> nil) or CanRead(AProvider, LTable) then
+  var LKnown := TActualNames.KnownColumns(AProvider, LParts);
+  if (LKnown <> nil) or CanRead(AProvider, Result.Table) then
   begin
     if ACumulative then
-      EnsureCumulativeColumns(AProvider, LTable, LKnown);
-    Result.Quarantine := EnsureQuarantineTable(AProvider, LTable);
+      EnsureCumulativeColumns(AProvider, Result.Table, LKnown);
+    Result.Quarantine := EnsureQuarantineTable(AProvider, LParts);
   end;
 
   var LNames: TArray<string> := nil;
@@ -384,7 +543,7 @@ begin
     if TActualNames.Pick(LName, AKnown) = '' then
       { fail-safe: 컬럼 추가 — race 로 이미 존재할 수 있음, swallow 정당 }
       try
-        AProvider.Connection.Execute('ALTER TABLE ' + QuoteIdent(AProvider, ATable) + ' ' +
+        AProvider.Connection.Execute('ALTER TABLE ' + ATable + ' ' +
           Format(LAdd, [QuoteIdent(AProvider, if LDialect = 'oracle' then UpperCase(LName) else LName)]));
       except
         on E: Exception do
@@ -395,7 +554,7 @@ end;
 { 사전에 열이 없는 이름(임시 표, 동의어)은 읽어 봐야 있는지 안다 }
 class function TExcelLinkRunner.CanRead(AProvider: IDatabaseProvider; const ATable: string): Boolean;
 begin
-  var LAnswer := AProvider.Connection.QueryResult('SELECT 1 FROM ' + QuoteIdent(AProvider, ATable) + ' WHERE 1 = 0');
+  var LAnswer := AProvider.Connection.QueryResult('SELECT 1 FROM ' + ATable + ' WHERE 1 = 0');
   try
     Result := (LAnswer <> nil) and LAnswer.Success;
   finally
@@ -403,20 +562,28 @@ begin
   end;
 end;
 
-{ 격리 테이블의 이름과 열 목록(INSERT INTO 뒤에 올 글)을 돌려준다. ATableName: 표의 실제 이름 }
-class function TExcelLinkRunner.EnsureQuarantineTable(AProvider: IDatabaseProvider; const ATableName: string): string;
+{ 격리 테이블의 이름과 열 목록(INSERT INTO 뒤에 올 글)을 돌려준다. 표와 같은 스키마에 둔다. AParts: 표의 실제 이름 }
+class function TExcelLinkRunner.EnsureQuarantineTable(AProvider: IDatabaseProvider; const AParts: TArray<string>): string;
 const
   CColumns: array[0..3] of string = ('_at', '_source_file', '_reason', '_row_data');
 begin
-  var LName := '_quarantine_' + ATableName;
-  var LFound := TActualNames.FindOwnTable(AProvider, LName);
-  if LFound <> '' then
-    LName := LFound;
-  Result := QuoteIdent(AProvider, LName) + ' (';
+  var LName := '_quarantine_' + AParts[High(AParts)];
+  var LIsThere := False;
+  if Length(AParts) = 1 then
+  begin
+    var LFound := TActualNames.FindOwnTable(AProvider, LName);
+    LIsThere := LFound <> '';
+    if LIsThere then
+      LName := LFound;
+  end;
+  var LTable := TActualNames.Reference(AProvider.Dialect, Copy(AParts, 0, High(AParts)) + [LName]);
+  if Length(AParts) > 1 then
+    LIsThere := CanRead(AProvider, LTable);
+  Result := LTable + ' (';
   for var I := 0 to High(CColumns) do
     Result := Result + (if I > 0 then ', ' else '') + QuoteIdent(AProvider, CColumns[I]);
   Result := Result + ')';
-  if LFound <> '' then
+  if LIsThere then
     Exit;
 
   { 번호는 서버가 매긴다 — SQLite 는 INTEGER PRIMARY KEY 가 그렇다 }
@@ -444,7 +611,7 @@ begin
   if (LDialect = 'mysql') or (LDialect = 'mariadb') then
     LKey := 'BIGINT AUTO_INCREMENT PRIMARY KEY';
 
-  var LSQL := LCreate + QuoteIdent(AProvider, LName) + ' (' + QuoteIdent(AProvider, '_q_id') + ' ' + LKey;
+  var LSQL := LCreate + LTable + ' (' + QuoteIdent(AProvider, '_q_id') + ' ' + LKey;
   for var LColumn in CColumns do
     LSQL := LSQL + ', ' + QuoteIdent(AProvider, LColumn) + ' ' + LText;
   try
@@ -466,11 +633,6 @@ end;
 class function TExcelLinkRunner.RejectedText(const AResult: TExcelLinkResult): string;
 begin
   Result := Format('%d행이 모두 거부되었습니다. 첫 행의 까닭: %s', [AResult.RowsRejected, AResult.Quarantined[0]]);
-end;
-
-class procedure TExcelLinkRunner.ExecuteApart(AProvider: IDatabaseProvider; const ASQL: string; AInTransaction: Boolean);
-begin
-  TConnectionCommon.ExecuteApart(AProvider.Connection, AProvider.Dialect, ASQL, AInTransaction);
 end;
 
 class function TExcelLinkRunner.RunSheet(AProvider: IDatabaseProvider;
@@ -496,6 +658,7 @@ begin
   Result := Default(TExcelLinkResult);
   Result.RowsRead := Length(AData);
   LInTransaction := False;
+  var LSaving: TSheetTransaction := nil;
   try
     if AProvider = nil then
     begin
@@ -527,6 +690,7 @@ begin
     except
       { BeginTransaction 실패 — autocommit 모드로 진행 (이전 동작 유지). }
     end;
+    LSaving := TSheetTransaction.Create(AProvider, LInTransaction);
 
     LImportedAt := FormatDateTime('yyyy-mm-dd hh:nn:ss', Now);
     LFileName := ExtractFileName(ALink.ExcelPath);
@@ -544,7 +708,7 @@ begin
       end;
 
       try
-        AProvider.Connection.Execute('DELETE FROM ' + LTarget.Table);
+        LSaving.Execute('DELETE FROM ' + LTarget.Table, skDelete);
       except
         on E: Exception do
         begin
@@ -610,7 +774,7 @@ begin
                QuoteText(AProvider, LReasons.ToString), QuoteText(AProvider, LRowJson.ToString)]);
             try
               if LTarget.Quarantine <> '' then
-                ExecuteApart(AProvider, LSQL, LInTransaction);
+                LSaving.Execute(LSQL, skQuarantine);
             except
               on E: Exception do
                 ODS(llError, '[ExcelLinkRunner] quarantine INSERT failed: %s', [E.Message]);
@@ -652,7 +816,7 @@ begin
         LValues.Append(')');
 
         try
-          ExecuteApart(AProvider, LValues.ToString, LInTransaction);
+          LSaving.Execute(LValues.ToString, skRow);
           Inc(Result.RowsInserted);
         except
           on E: Exception do
@@ -660,6 +824,21 @@ begin
         end;
       finally
         LValues.Free;
+      end;
+    end;
+
+    try
+      for var LReason in LSaving.Replay do
+      begin
+        Dec(Result.RowsInserted);
+        Reject(Result, 'INSERT 실패: ' + LReason);
+      end;
+    except
+      on E: Exception do
+      begin
+        Result.RowsInserted := 0;
+        Result.ErrorMessage := E.Message;
+        Exit;
       end;
     end;
 
@@ -679,8 +858,7 @@ begin
     if LInTransaction then
     begin
       try
-        AProvider.Connection.Commit;
-        LInTransaction := False;
+        LSaving.Commit;
       except
         on E: Exception do
         begin
@@ -692,13 +870,14 @@ begin
     end;
   finally
     { fail-safe: 예외로 도달 — Rollback 자체 실패해도 connection 상태 보호 }
-    if LInTransaction then
+    if LSaving <> nil then
     begin
       try
-        AProvider.Connection.Rollback;
+        LSaving.Rollback;
       except
         { 의도적 무시 — finally 안이라 여기서 예외가 새면 원본 예외가 가려진다. }
       end;
+      LSaving.Free;
     end;
   end;
 end;
@@ -801,13 +980,14 @@ begin
     Result.RowsRead := Max(0, LRowCount - LHr);
 
     AProvider.Connection.BeginTransaction;
+    var LSaving := autofree TSheetTransaction.Create(AProvider, True);
     LBatchCount := 0;
     LCommitted := 0;
     try
       { 주의: 교체는 파일·시트를 다 확인한 뒤, 트랜잭션 안에서 비운다 — 먼저 비우면 엑셀 파일이 옮겨졌거나 시트 이름이
         바뀐 것만으로 표가 빈 채 "파일 없음"으로 끝났다. }
       if ALink.Policy = elpReplace then
-        AProvider.Connection.Execute('DELETE FROM ' + LTarget.Table);
+        LSaving.Execute('DELETE FROM ' + LTarget.Table, skDelete);
 
       for var R := LHr + 1 to LRowCount do
       begin
@@ -854,12 +1034,12 @@ begin
             { 격리 }
             try
               if LTarget.Quarantine <> '' then
-                ExecuteApart(AProvider, Format(
+                LSaving.Execute(Format(
                   'INSERT INTO %s VALUES (%s, %s, %s, %s)',
                   [LTarget.Quarantine,
                    QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
                    QuoteText(AProvider, LReasons.ToString),
-                   QuoteText(AProvider, string.Join(#9, LRow))]), True);
+                   QuoteText(AProvider, string.Join(#9, LRow))]), skQuarantine);
             except
               on E: Exception do
                 ODS(llError, '[ExcelLinkRunner] quarantine INSERT (raw row) failed: %s', [E.Message]);
@@ -893,7 +1073,7 @@ begin
           LValues.Append(')');
 
           try
-            ExecuteApart(AProvider, LValues.ToString, True);
+            LSaving.Execute(LValues.ToString, skRow);
             Inc(Result.RowsInserted);
             Inc(LBatchCount);
           except
@@ -907,20 +1087,37 @@ begin
         { 1000행마다 commit + 다음 트랜잭션 시작 — 메모리 + WAL 부담 줄임 }
         if LBatchCount >= CBatchSize then
         begin
-          AProvider.Connection.Commit;
+          for var LReason in LSaving.Replay do
+          begin
+            Dec(Result.RowsInserted);
+            Reject(Result, 'INSERT 실패: ' + LReason);
+          end;
+          { a replacement goes on until there is a row to put in the place of the old ones }
+          if (Result.RowsInserted = 0) and (ALink.Policy = elpReplace) then
+          begin
+            LBatchCount := 0;
+            Continue;
+          end;
+          LSaving.Commit;
           LCommitted := Result.RowsInserted;
-          AProvider.Connection.BeginTransaction;
+          LSaving.Restart;
           LBatchCount := 0;
           if Assigned(AProgress) then
             AProgress(Result.RowsInserted);
         end;
       end;
 
+      for var LReason in LSaving.Replay do
+      begin
+        Dec(Result.RowsInserted);
+        Reject(Result, 'INSERT 실패: ' + LReason);
+      end;
+
       { 주의: 교체인데 한 행도 못 넣었으면 되돌린다(아래 except) — 그대로 커밋하면 비운 표만 남는다. }
       if (ALink.Policy = elpReplace) and (Result.RowsInserted = 0) and (Result.RowsRejected > 0) then
         raise Exception.Create('Replace: no row could be inserted, the table is left as it was. ' + RejectedText(Result));
 
-      AProvider.Connection.Commit;
+      LSaving.Commit;
       LCommitted := Result.RowsInserted;
       if (Result.RowsInserted = 0) and (Result.RowsRejected > 0) then
         Result.ErrorMessage := RejectedText(Result);
@@ -930,7 +1127,7 @@ begin
         { 커밋한 묶음까지만 저장되었다 }
         Result.RowsInserted := LCommitted;
         try
-          AProvider.Connection.Rollback;
+          LSaving.Rollback;
         except
           on ERollback: Exception do
           begin

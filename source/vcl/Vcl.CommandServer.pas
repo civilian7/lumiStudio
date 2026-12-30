@@ -58,8 +58,9 @@ function StartCommandHttp(APort: Word = 0): Word;
 procedure StopCommandServers;
 
 { MCP: a command offered as a tool of its own (the ones an agent uses most; the rest through call). AReadOnly:
-  it changes nothing; ADestructive: what it changes is not easily undone }
-procedure RegisterMcpTool(const AId: string; AReadOnly: Boolean = False; ADestructive: Boolean = False);
+  it changes nothing; ADestructive: what it changes is not easily undone; APicture: the name in its result that has a PNG
+  file, given as a picture too }
+procedure RegisterMcpTool(const AId: string; AReadOnly: Boolean = False; ADestructive: Boolean = False; const APicture: string = '');
 { MCP: the server's name and version (initialize); the program's name by default }
 procedure SetMcpServerInfo(const AName, AVersion: string);
 
@@ -172,6 +173,7 @@ end;
 type
   TCommandTool = record
     Id: string;
+    Picture: string;
     Hints: TMcpHints;
   end;
 
@@ -179,10 +181,11 @@ var
   GMcpTools: TArray<TCommandTool>;
   GMcpName, GMcpVersion: string;
 
-procedure RegisterMcpTool(const AId: string; AReadOnly: Boolean; ADestructive: Boolean);
+procedure RegisterMcpTool(const AId: string; AReadOnly: Boolean; ADestructive: Boolean; const APicture: string);
 begin
   var Tool: TCommandTool;
   Tool.Id := AId;
+  Tool.Picture := APicture;
   Tool.Hints := [];
   if AReadOnly then
     Include(Tool.Hints, mhReadOnly);
@@ -247,11 +250,23 @@ begin
 end;
 
 { the tool that runs one command: what the command gives, as text }
-function CommandTool(const AId: string): TMcpToolProc;
+function CommandTool(const AId, APicture: string): TMcpToolProc;
 begin
   Result := procedure(AArguments: TJsonObject; AResult: TMcpResult)
     begin
-      AResult.AddText(RunOnUi(AId, if AArguments.Count > 0 then AArguments.ToJSON(True) else ''));
+      var Answer := RunOnUi(AId, if AArguments.Count > 0 then AArguments.ToJSON(True) else '');
+      AResult.AddText(Answer);
+      if APicture = '' then
+        Exit;
+      var Doc := autofree ParseJsonObject(Answer);
+      if Assigned(Doc) and FileExists(Doc.S[APicture]) then
+      begin
+        var Picture := autofree TFileStream.Create(Doc.S[APicture], fmOpenRead or fmShareDenyNone);
+        var Bytes: TBytes;
+        SetLength(Bytes, Picture.Size);
+        Picture.ReadBuffer(Bytes[0], Length(Bytes));
+        AResult.AddPng(Bytes);
+      end;
     end;
 end;
 
@@ -269,7 +284,7 @@ begin
     var Title := PlainTitle(Command.Caption);
     AServer.AddTool(McpToolName(Tool.Id),
       Title + ' (the IDE''s ' + Command.Name + (if Command.Shortcut <> '' then ', ' + Command.Shortcut else '') + ')',
-      SchemaText, CommandTool(Tool.Id), Tool.Hints).Title := Title;
+      SchemaText, CommandTool(Tool.Id, Tool.Picture), Tool.Hints).Title := Title;
   end;
 
   AServer.AddTool('commands', 'All the commands: id, title, category, shortcut, enabled now, the arguments'' JSON schema. ' +

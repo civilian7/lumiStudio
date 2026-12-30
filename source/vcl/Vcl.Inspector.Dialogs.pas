@@ -925,6 +925,8 @@ begin
   FBtnClose.Tag := TAG_BTN_CLOSE;
   FBtnClose.TabStop := True;
   FBtnClose.TabOrder := 5;
+  { Esc closes it, shown with Show too }
+  FBtnClose.Cancel := True;
   FBtnClose.OnClick := DoBtnClick;
 
   { 바디 }

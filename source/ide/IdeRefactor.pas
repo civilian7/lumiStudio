@@ -39,6 +39,9 @@ type
     { the project's form files, open in a designer or not, that name AMethod as an event handler and whose class has it
       from one of AClasses }
     function HandlerForms(const AClasses: TArray<string>; const AMethod: string): TArray<string>;
+    { what the project's forms have to follow when AOldName, declared at one of ASpots, is renamed: a class the forms are
+      of, extend or hold (a frame), or a form class's component }
+    function FormRename(const ASpots: TArray<TRenameSpot>; const AOldName, ANewName: string): TFormRename;
     { the parameters in the first routine heading among ASpots, on one line without its comments }
     function HeadingParams(const ASpots: TArray<TRenameSpot>): string;
     { the places of the parameter or local at APosition (a parameter's in both headings of its routine too) }
@@ -139,6 +142,12 @@ function ResourceNameOf(const ALiteral: string): string;
   (a line, from 0), else in a new one after the implementation's uses clause; False: no implementation before it }
 function AddImplementationDeclarations(var ALines: TArray<string>; const ASection: string;
   const ADeclarations: TArray<string>; ALimit: Integer): Boolean;
+{ a form file's class ('' without one) }
+function FormClassInText(const AText: string): string;
+{ AText, ARename's unit, declares AName as what ARename is of }
+function DeclaresRenamed(const ARename: TFormRename; const AText, AName: string): Boolean;
+{ a form file's text with ARename followed in it }
+function RenamedInForm(const ARename: TFormRename; const AText: string): string;
 { a form file's text with the event handler AOld named ANew }
 function HandlerRenamedInForm(const AText, AOld, ANew: string): string;
 
@@ -165,6 +174,55 @@ end;
 function HandlerPattern(const AMethod: string): string;
 begin
   Result := '(?im)^([ \t]*[\w.]+[ \t]*=[ \t]*)' + TRegEx.Escape(AMethod) + '(?=[ \t]*\r?$)';
+end;
+
+function FormClassInText(const AText: string): string;
+begin
+  var Heading := TRegEx.Match(AText, '(?im)^[ \t]*form[ \t]+\w+[ \t]*:[ \t]*(\w+)');
+  Result := if Heading.Success then Heading.Groups[1].Value else '';
+end;
+
+function DeclaresRenamed(const ARename: TFormRename; const AText, AName: string): Boolean;
+begin
+  var Name := TRegEx.Escape(AName);
+  Result := TRegEx.IsMatch(AText, if ARename.Kind = frClass then '(?i)\b' + Name + '[ \t]*=[ \t]*class\b' else
+    '(?im)^[ \t]*(?:\w+[ \t]*,[ \t]*)*' + Name + '[ \t]*[,:]');
+end;
+
+function RenamedInForm(const ARename: TFormRename; const AText: string): string;
+begin
+  if ARename.Kind = frNothing then
+    Exit(AText);
+  var Name := TRegEx.Escape(ARename.OldName);
+  if ARename.Kind = frClass then
+  begin
+    { form Form1: TOld extends TOld, Frame1: TOld }
+    Result := TRegEx.Replace(AText, '(?im)^([ \t]*(?:form[ \t]+)?\w+[ \t]*:[ \t]*)' + Name + '\b', '$1' + ARename.NewName);
+    Exit(TRegEx.Replace(Result, '(?im)^([ \t]*form[ \t]+\w+[ \t]*:[ \t]*\w+[ \t]+extends[ \t]+)' + Name + '\b', '$1' + ARename.NewName));
+  end;
+  { a component: its own block and what refers to it, where the names are its class's - not in a frame that has one of
+    that name too }
+  var Lines := AText.Split([#10]);
+  var Owners: TArray<string> := [];
+  for var Index := 0 to High(Lines) do
+  begin
+    var Trimmed := Trim(Lines[Index]);
+    if Trimmed.StartsWith('}') and (Length(Owners) > 0) then
+      SetLength(Owners, Length(Owners) - 1);
+    if (Length(Owners) > 0) and IsListed(Owners[High(Owners)], ARename.Classes) then
+    begin
+      Lines[Index] := TRegEx.Replace(Lines[Index], '(?i)^([ \t]*)' + Name + '(?=[ \t]*:)', '$1' + ARename.NewName);
+      Lines[Index] := TRegEx.Replace(Lines[Index], '(?i)^([ \t]*[\w.]+[ \t]*=[ \t]*)' + Name + '(?=[ \t]*\r?$)', '$1' + ARename.NewName);
+    end;
+    if not Trimmed.EndsWith('{') then
+      Continue;
+    var Owner := if Length(Owners) > 0 then Owners[High(Owners)] else '';
+    var Block := TRegEx.Match(Trimmed, '(?i)^(form[ \t]+)?\w+[ \t]*:[ \t]*(\w+)');
+    if Block.Success and ((Length(Owners) = 0) or IsListed(Block.Groups[2].Value, ARename.FormClasses)) then
+      Owner := Block.Groups[2].Value;
+    Owners := Owners + [Owner];
+  end;
+  Result := string.Join(#10, Lines);
 end;
 
 function HandlerRenamedInForm(const AText, AOld, ANew: string): string;
@@ -1229,9 +1287,7 @@ begin
     begin
       var Text := Shell.UnitText(FileName);
       IsNamed := TRegEx.IsMatch(Text, HandlerPattern(AMethod));
-      var Heading := TRegEx.Match(Text, '(?im)^[ \t]*form[ \t]+\w+[ \t]*:[ \t]*(\w+)');
-      if Heading.Success then
-        FormClass := Heading.Groups[1].Value;
+      FormClass := FormClassInText(Text);
     end;
     if not IsNamed or (FormClass = '') then
       Continue;
@@ -1239,6 +1295,50 @@ begin
     var Method := Shell.MemberOfIn(Shell.ContextOfFile(ChangeFileExt(FileName, '.pas')), FormClass, AMethod);
     if Assigned(Method) and Assigned(Method.Parent) and IsListed(Method.Parent.Name, AClasses) then
       Result := Result + [FileName];
+  end;
+end;
+
+function TIdeRefactor.FormRename(const ASpots: TArray<TRenameSpot>; const AOldName, ANewName: string): TFormRename;
+begin
+  Result := Default(TFormRename);
+  Result.OldName := AOldName;
+  Result.NewName := ANewName;
+  var Owner := '';
+  for var Spot in ASpots do
+    for var TypeNode in Shell.CodeInsight.Outlines.Outline(Spot.FileName, Shell.UnitText(Spot.FileName)).Types do
+    begin
+      if TypeNode.Kind <> okClass then
+        Continue;
+      if (TypeNode.Line = Spot.Line) and SameText(TypeNode.Name, AOldName) then
+      begin
+        Result.Kind := frClass;
+        Result.UnitFile := Spot.FileName;
+      end;
+      for var Index := 0 to TypeNode.Count - 1 do
+        if (TypeNode[Index].Kind = okField) and (TypeNode[Index].Line = Spot.Line) and SameText(TypeNode[Index].Name, AOldName) then
+        begin
+          Result.Kind := frComponent;
+          Result.UnitFile := Spot.FileName;
+          Owner := TypeNode.Name;
+        end;
+    end;
+  if Result.Kind = frNothing then
+    Exit;
+
+  Result.Files := Shell.SearchFiles('*.form', Shell.FFolder);
+  for var Open in Shell.FormDesigner.Designs do
+    if not IsListed(ExpandFileName(Open.FileName), Result.Files) then
+      Result.Files := Result.Files + [ExpandFileName(Open.FileName)];
+  if Result.Kind = frClass then
+    Exit;
+  for var FileName in Result.Files do
+  begin
+    var FormClass := FormClassInText(Shell.FormFileText(FileName));
+    if FormClass = '' then
+      Continue;
+    Result.FormClasses := Result.FormClasses + [FormClass];
+    if IsTypeOrDescendant(Shell.ContextOfFile(ChangeFileExt(FileName, '.pas')), FormClass, Owner) then
+      Result.Classes := Result.Classes + [FormClass];
   end;
 end;
 

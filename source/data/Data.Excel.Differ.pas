@@ -234,7 +234,7 @@ begin
       LFirst := False;
       LSQL := LSQL + LDialect.QuoteIdentifier(C.Name);
     end;
-    LSQL := LSQL + ' FROM ' + LDialect.QuoteIdentifier(LTable.TableName);
+    LSQL := LSQL + ' FROM ' + LTable.TableSql;
     var LRes := AProvider.Connection.QueryResult(LSQL);
     try
       { 주의: 읽지 못한 표는 빈 표가 아니다 }

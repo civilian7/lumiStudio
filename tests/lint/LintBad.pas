@@ -11,7 +11,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.SyncObjs, LumiTests;
+  System.SysUtils, System.Classes, System.SyncObjs, System.Generics.Collections, LumiTests;
 {$ENDREGION}
 
 type
@@ -23,6 +23,25 @@ type
     procedure Add(const AAction: TProc);
     procedure Loops;
     procedure Locks;
+  end;
+
+  { what a query has, for the names }
+  TQueryLike = class
+  private
+    FSql: TStringList;
+  public
+    function ParamByName(const AName: string): TObject;
+    function FieldByName(const AName: string): TObject;
+    property SQL: TStringList read FSql;
+  end;
+
+  TOwn = class
+  private
+    FWidth: Integer;
+    function GetWidth: Integer;
+    procedure SetWidth(AValue: Integer);
+  public
+    property Width: Integer read GetWidth write SetWidth;
   end;
 
   [Tests]
@@ -158,6 +177,96 @@ begin
   WriteLn(Format('%s이 %d건 있습니다.', [AName, ACount])); // expect LUMI4020
 end;
 
+function TQueryLike.ParamByName(const AName: string): TObject;
+begin
+  Result := nil;
+end;
+
+function TQueryLike.FieldByName(const AName: string): TObject;
+begin
+  Result := nil;
+end;
+
+function TOwn.GetWidth: Integer;
+begin
+  Result := Width; // expect LUMI4026
+  FWidth := Result;
+end;
+
+procedure TOwn.SetWidth(AValue: Integer);
+begin
+  if AValue > 0 then
+    Self.Width := AValue; // expect LUMI4026
+end;
+
+procedure FormatTypes(ACount: Integer; const AName: string; ATotal: Double);
+var
+  Big: Int64;
+begin
+  Big := ACount;
+  WriteLn(Format('%d', [AName])); // expect LUMI4009
+  WriteLn(Format('%.2f', [ACount])); // expect LUMI4009
+  WriteLn(Format('%s: %n', [AName, Big])); // expect LUMI4009
+  WriteLn(Format('%d%%', [ATotal])); // expect LUMI4009
+  WriteLn(Format('%s', [Length(AName)])); // expect LUMI4009
+  WriteLn(Format('%d', [IntToStr(ACount)])); // expect LUMI4009
+end;
+
+procedure LoopEnds(AList: TStringList; const AValues: TArray<Integer>; const AText: string);
+begin
+  for var I := 0 to AList.Count do
+    WriteLn(AList[I]); // expect LUMI4023
+  for var I := 0 to Length(AValues) do
+    WriteLn(AValues[I]); // expect LUMI4023
+  for var I := 0 to Length(AText) - 1 do
+    WriteLn(AText[I]); // expect LUMI4023
+  for var I := 0 to AList.Count - 1 do
+    if AList[I] = '' then
+      AList.Delete(I); // expect LUMI4024
+  for var Name in AList do
+    if Name = 'a' then
+      AList.Add('b'); // expect LUMI4024
+end;
+
+procedure Lifetimes;
+var
+  Early, Late: TStringList;
+begin
+  try
+    Early := TStringList.Create; // expect LUMI4025
+    Late := TStringList.Create; // expect LUMI4025
+    Early.AddStrings(Late);
+  finally
+    Late.Free;
+    FreeAndNil(Early);
+  end;
+  var Lost := TStringList.Create; // expect LUMI4028
+  Lost.Add('a');
+  var Numbers := TList<Integer>.Create; // expect LUMI4028
+  Numbers.Add(1);
+  var Gone := TStringList.Create;
+  FreeAndNil(Gone);
+  Gone.Add('a'); // expect LUMI4018
+end;
+
+procedure SqlNames;
+begin
+  var Query := TQueryLike.Create;
+  try
+    Query.SQL.Text := 'select c.id, c.name as customer, sum(o.price) total ' +
+      'from customer c join orders o on o.customer = c.id where c.city = :city';
+    Query.SQL.Add('and c.id > :id');
+    Query.ParamByName('city');
+    Query.ParamByName('ID');
+    Query.ParamByName('town'); // expect LUMI4027
+    Query.FieldByName('customer');
+    Query.FieldByName('total');
+    Query.FieldByName('name'); // expect LUMI4027
+  finally
+    Query.Free;
+  end;
+end;
+
 procedure TForgottenTests.Adds;
 begin
 end;
@@ -194,6 +303,11 @@ begin
     Kept.Locks;
     RegisterTests([THiddenTests]);
     Objects;
+    FormatTypes(1, 'a', 1.5);
+    LoopEnds(nil, nil, '');
+    Lifetimes;
+    SqlNames;
+    TOwn(nil).Width := TOwn(nil).Width;
   end;
 end;
 

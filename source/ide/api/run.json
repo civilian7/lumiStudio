@@ -187,6 +187,210 @@
           }
         }
       }
+    },
+    "run.capture": {
+      "description": "Builds the project for debugging, runs it for some seconds and tells in one answer what happened: each exception (or breakpoint) with its stack and the variables there, the log, the exit code, the memory leaks. The program goes on after each stop and is closed at the end",
+      "args": {
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": "integer",
+            "description": "10 by default, 300 at most; it ends earlier with the program"
+          },
+          "keep": {
+            "type": "boolean",
+            "description": "true: the program stays open after that time, for app.*; debug.stop ends it"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "no exception, no leak, exit code 0"
+          },
+          "program": {
+            "type": "string"
+          },
+          "ended": {
+            "type": "string",
+            "description": "by itself, closed, terminated, still running, too many stops or not built"
+          },
+          "exitCode": {
+            "type": "integer"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "ms": {
+            "type": "integer"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "class": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "stack": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "routine": {
+                        "type": "string"
+                      },
+                      "file": {
+                        "type": "string"
+                      },
+                      "line": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "variables": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "log": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "integer"
+                },
+                "tag": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leaks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "what": {
+                  "type": "string"
+                },
+                "sample": {
+                  "type": "string"
+                },
+                "stack": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string"
+                      },
+                      "line": {
+                        "type": "integer"
+                      },
+                      "source": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "leaksNote": {
+            "type": "string"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "stage": {
+                  "type": "string",
+                  "description": "forms, build, inspections or tests"
+                },
+                "severity": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "column": {
+                  "type": "integer"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "the line there"
+                },
+                "howToFix": {
+                  "type": "string"
+                },
+                "candidates": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "events": {
@@ -231,6 +435,10 @@
       [
         "Programs",
         "run.programs"
+      ],
+      [
+        "Capture",
+        "run.capture"
       ]
     ]
   }

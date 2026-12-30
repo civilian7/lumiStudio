@@ -106,6 +106,19 @@ type
     procedure SetEnabled(const ACommand: WideString; AEnabled: WordBool); safecall;
   end;
 
+  TApiServices = class(TInterfacedObject, IApiServices)
+    function Lookup(const AName, AMember: WideString; AExamples: Integer): WideString; safecall;
+  end;
+
+  TAppServices = class(TInterfacedObject, IAppServices)
+    function Windows(APid: Integer): WideString; safecall;
+    function Controls(const AContains: WideString; ALimit: Integer; const AWindow: WideString;
+      APid: Integer): WideString; safecall;
+    function Capture(const AWindow: WideString; APid: Integer): WideString; safecall;
+    function Click(const AControl, ARef, AType, AWindow: WideString; APid: Integer): WideString; safecall;
+    function TypeText(const AText, AControl, ARef, AType, AWindow: WideString; APid: Integer): WideString; safecall;
+  end;
+
   TDebuggerServices = class(TInterfacedObject, IDebuggerServices)
     function Start: WordBool; safecall;
     procedure Continue; safecall;
@@ -443,6 +456,7 @@ type
     function GetParameters: WideString; safecall;
     procedure SetParameters(const AParameters: WideString); safecall;
     function Programs: WideString; safecall;
+    function Capture(ASeconds: Integer; AKeep: WordBool): WideString; safecall;
   end;
 
   TSearchServices = class(TInterfacedObject, ISearchServices)
@@ -502,6 +516,10 @@ type
     function Apply(const ALanguage: WideString): WideString; safecall;
   end;
 
+  TVerifyServices = class(TInterfacedObject, IVerifyServices)
+    function Run(const ATests: WideString; ARebuild: WordBool): WideString; safecall;
+  end;
+
   TWindowServices = class(TInterfacedObject, IWindowServices)
     procedure OpenFileSet(const AName: WideString; AClose: WordBool); safecall;
     procedure SaveFileSet(const AName: WideString); safecall;
@@ -517,6 +535,8 @@ type
 
   TIdeServicesRoot = class(TInterfacedObject, IIdeServices)
     FActions: IActionServices;
+    FApi: IApiServices;
+    FApp: IAppServices;
     FDebugger: IDebuggerServices;
     FFormEditor: IFormEditorServices;
     FDesktops: IDesktopServices;
@@ -548,6 +568,7 @@ type
     FThemes: IThemeServices;
     FToolBars: IToolBarServices;
     FTranslations: ITranslationServices;
+    FVerify: IVerifyServices;
     FWindow: IWindowServices;
     FWizards: IWizardServices;
     function Version: Integer; safecall;
@@ -559,6 +580,8 @@ type
     function InsightProviders: IInsightProviderServices; safecall;
     function DesignProviders: IDesignProviderServices; safecall;
     function Actions: IActionServices; safecall;
+    function Api: IApiServices; safecall;
+    function App: IAppServices; safecall;
     function Debugger: IDebuggerServices; safecall;
     function FormEditor: IFormEditorServices; safecall;
     function Desktops: IDesktopServices; safecall;
@@ -590,6 +613,7 @@ type
     function Themes: IThemeServices; safecall;
     function ToolBars: IToolBarServices; safecall;
     function Translations: ITranslationServices; safecall;
+    function Verify: IVerifyServices; safecall;
     function Window: IWindowServices; safecall;
     function Wizards: IWizardServices; safecall;
   end;
@@ -1741,6 +1765,119 @@ begin
   finally
     Args.Free;
   end;
+end;
+
+function TApiServices.Lookup(const AName, AMember: WideString; AExamples: Integer): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['name'] := string(AName);
+    if AMember <> '' then
+      Args.S['member'] := string(AMember);
+    if AExamples <> 0 then
+      Args.I['examples'] := AExamples;
+    Answer := ExecuteCommand('api.lookup', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TAppServices.Windows(APid: Integer): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if APid <> 0 then
+      Args.I['pid'] := APid;
+    Answer := ExecuteCommand('app.windows', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TAppServices.Controls(const AContains: WideString; ALimit: Integer; const AWindow: WideString;
+  APid: Integer): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AContains <> '' then
+      Args.S['contains'] := string(AContains);
+    if ALimit <> 0 then
+      Args.I['limit'] := ALimit;
+    if AWindow <> '' then
+      Args.S['window'] := string(AWindow);
+    if APid <> 0 then
+      Args.I['pid'] := APid;
+    Answer := ExecuteCommand('app.controls', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TAppServices.Capture(const AWindow: WideString; APid: Integer): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AWindow <> '' then
+      Args.S['window'] := string(AWindow);
+    if APid <> 0 then
+      Args.I['pid'] := APid;
+    Answer := ExecuteCommand('app.capture', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TAppServices.Click(const AControl, ARef, AType, AWindow: WideString; APid: Integer): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AControl <> '' then
+      Args.S['control'] := string(AControl);
+    if ARef <> '' then
+      Args.S['ref'] := string(ARef);
+    if AType <> '' then
+      Args.S['type'] := string(AType);
+    if AWindow <> '' then
+      Args.S['window'] := string(AWindow);
+    if APid <> 0 then
+      Args.I['pid'] := APid;
+    Answer := ExecuteCommand('app.click', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TAppServices.TypeText(const AText, AControl, ARef, AType, AWindow: WideString; APid: Integer): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['text'] := string(AText);
+    if AControl <> '' then
+      Args.S['control'] := string(AControl);
+    if ARef <> '' then
+      Args.S['ref'] := string(ARef);
+    if AType <> '' then
+      Args.S['type'] := string(AType);
+    if AWindow <> '' then
+      Args.S['window'] := string(AWindow);
+    if APid <> 0 then
+      Args.I['pid'] := APid;
+    Answer := ExecuteCommand('app.type', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
 end;
 
 function TDebuggerServices.Start: WordBool;
@@ -5428,6 +5565,21 @@ begin
   Result := WideString(Answer);
 end;
 
+function TRunServices.Capture(ASeconds: Integer; AKeep: WordBool): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if ASeconds <> 0 then
+      Args.I['seconds'] := ASeconds;
+    Args.B['keep'] := AKeep;
+    Answer := ExecuteCommand('run.capture', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
 function TSearchServices.InFiles(const AText, AMasks, AFolder: WideString; ACaseSensitive, ARegex, ASkipComments,
   ASkipStrings: WordBool): WideString;
 begin
@@ -5919,6 +6071,21 @@ begin
   Result := WideString(Answer);
 end;
 
+function TVerifyServices.Run(const ATests: WideString; ARebuild: WordBool): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if ATests <> '' then
+      Args.S['tests'] := string(ATests);
+    Args.B['rebuild'] := ARebuild;
+    Answer := ExecuteCommand('verify.run', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
 procedure TWindowServices.OpenFileSet(const AName: WideString; AClose: WordBool);
 begin
   var Args := TJsonObject.Create;
@@ -6022,6 +6189,16 @@ end;
 function TIdeServicesRoot.Actions: IActionServices;
 begin
   Result := FActions;
+end;
+
+function TIdeServicesRoot.Api: IApiServices;
+begin
+  Result := FApi;
+end;
+
+function TIdeServicesRoot.App: IAppServices;
+begin
+  Result := FApp;
 end;
 
 function TIdeServicesRoot.Debugger: IDebuggerServices;
@@ -6179,6 +6356,11 @@ begin
   Result := FTranslations;
 end;
 
+function TIdeServicesRoot.Verify: IVerifyServices;
+begin
+  Result := FVerify;
+end;
+
 function TIdeServicesRoot.Window: IWindowServices;
 begin
   Result := FWindow;
@@ -6233,6 +6415,8 @@ function NewIdeServices: IIdeServices;
 begin
   var Root := TIdeServicesRoot.Create;
   Root.FActions := TActionServices.Create;
+  Root.FApi := TApiServices.Create;
+  Root.FApp := TAppServices.Create;
   Root.FDebugger := TDebuggerServices.Create;
   Root.FFormEditor := TFormEditorServices.Create;
   Root.FDesktops := TDesktopServices.Create;
@@ -6264,6 +6448,7 @@ begin
   Root.FThemes := TThemeServices.Create;
   Root.FToolBars := TToolBarServices.Create;
   Root.FTranslations := TTranslationServices.Create;
+  Root.FVerify := TVerifyServices.Create;
   Root.FWindow := TWindowServices.Create;
   Root.FWizards := TWizardServices.Create;
   Result := Root;

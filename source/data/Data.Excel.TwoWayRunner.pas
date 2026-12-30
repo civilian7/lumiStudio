@@ -83,6 +83,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Excel.Analyzer,
   Data.Sql.ActualNames,
   Data.Excel.LinkRunner,
   Data.Excel.Snapshot,
@@ -228,8 +229,9 @@ begin
     Exit;
   end;
 
-  LTable := TActualNames.Table(AProvider, ATable);
-  LActual := TActualNames.Columns(AProvider, LTable, AColumns);
+  var LParts := TActualNames.Locate(AProvider, ATable);
+  LTable := TActualNames.Reference(LDialect, LParts);
+  LActual := TActualNames.ColumnsAmong(AProvider, TActualNames.KnownColumns(AProvider, LParts), AColumns);
 
   LSB := TStringBuilder.Create;
   try
@@ -243,7 +245,7 @@ begin
 
       LSB.Append(LDialect.QuoteIdentifier(LActual[I]));
     end;
-    LSB.Append(' FROM ').Append(LDialect.QuoteIdentifier(LTable));
+    LSB.Append(' FROM ').Append(LTable);
 
     LResult := LConn.QueryResult(LSB.ToString);
     try
@@ -535,13 +537,10 @@ begin
       { PK 값 → 행 번호 매핑 (기존 데이터) }
       for I := LDataStart to LRowCount do
       begin
-        if XLSX_GetCellAsString(LXSheet, I, LPKExcelCol,
-          @LBuf[0], Length(LBuf)) = XLSX_OK then
-        begin
-          LPKValue := LBuf;
-          if LPKValue <> '' then
-            LPKToRow.AddOrSetValue(LPKValue, I);
-        end;
+        { 분석할 때 읽은 것과 같은 글이어야 한다: 날짜인 키, 4096 자를 넘는 키 }
+        LPKValue := TExcelAnalyzer.ReadCellAsString(LXSheet, I, LPKExcelCol);
+        if LPKValue <> '' then
+          LPKToRow.AddOrSetValue(LPKValue, I);
       end;
 
       LAppendRow := LRowCount + 1;

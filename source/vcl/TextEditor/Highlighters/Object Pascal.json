@@ -8,6 +8,15 @@
       "  writeln('Hello, World!');\r\n",
       "end."
     ],
+    "EmbeddedLanguages": [
+      { "Tags": ["sql"], "File": "SQL - Standard", "StartsWith": ["SELECT", "INSERT INTO", "UPDATE", "DELETE FROM", "WITH"] },
+      { "Tags": ["json"], "File": "JSON" },
+      { "Tags": ["xml"], "File": "XML" },
+      { "Tags": ["html"], "File": "HTML with Scripts" },
+      { "Tags": ["css"], "File": "CSS" },
+      { "Tags": ["js"], "File": "JavaScript" },
+      { "Tags": ["text"] }
+    ],
     "MainRules": {
       "Attributes": {
         "Element": "Editor"
@@ -100,7 +109,8 @@
               "Element": "String"
             },
             "Properties": {
-              "OpenEndOfLine": true
+              "OpenEndOfLine": true,
+              "Embedded": true
             },
             "TokenRange": {
               "Open": "'''''",
@@ -126,7 +136,8 @@
               "Element": "String"
             },
             "Properties": {
-              "OpenEndOfLine": true
+              "OpenEndOfLine": true,
+              "Embedded": true
             },
             "TokenRange": {
               "Open": "'''",

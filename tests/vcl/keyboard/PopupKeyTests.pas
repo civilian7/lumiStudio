@@ -42,6 +42,7 @@ type
     procedure GoAfter(Sender: TObject);
     procedure Changed(Sender: TObject);
     procedure Look;
+    procedure CheckClosed;
     procedure CheckFocus(AControl: TCustomControl; const AWhat: string);
   published
     procedure Combo_OneLeft_StaysAsTyped;
@@ -69,6 +70,13 @@ type
     procedure OwnWindow_Calendar_AltLetter;
     procedure Combo_OpenedFromElsewhere_HasTheKeys;
     procedure Combo_PickMovesTheFocus_ItStaysThere;
+    procedure AltF4_ClosesTheWindow;
+    procedure AltF4_ClosesTheWindow_Combo;
+    procedure AltF4_ClosesTheWindow_OwnWindowCombo;
+    procedure AltF4_ClosesTheWindow_Calculator;
+    procedure AltF4_ClosesTheWindow_Calendar;
+    procedure AltF4_ClosesTheWindow_OwnWindowCalendar;
+    procedure AltF4_ClosesTheWindow_OwnWindowCalculator;
   end;
 
 implementation
@@ -154,6 +162,68 @@ begin
   var Focused := Form.FocusedControl;
   Chk.IsTrue(AControl.Focused, AWhat + '; the focus is in ' + (if Assigned(Focused) then Focused.ClassName +
     ' at ' + IntToStr(Focused.Top) else 'nothing'));
+end;
+
+procedure TPopupKeyTests.AltF4_ClosesTheWindow;
+begin
+  UseDate;
+  Drive('{ALT+F4}');
+  Pump;
+  Chk.IsFalse(Form.Visible, 'nothing open');
+end;
+
+procedure TPopupKeyTests.AltF4_ClosesTheWindow_Combo;
+begin
+  UseCombo;
+  Drive('le{DOWN}{ALT+F4}', Look);
+  CheckClosed;
+  Chk.AreEqual('le', FCombo.Text, 'the line under the arrow is not taken');
+end;
+
+procedure TPopupKeyTests.AltF4_ClosesTheWindow_OwnWindowCombo;
+begin
+  UseCombo(cbsDropDownList, True);
+  Drive('{F4}{DOWN}{ALT+F4}', Look);
+  CheckClosed;
+end;
+
+procedure TPopupKeyTests.AltF4_ClosesTheWindow_Calculator;
+begin
+  UseNumber;
+  Drive('{F4}{ALT+F4}', Look);
+  CheckClosed;
+end;
+
+procedure TPopupKeyTests.AltF4_ClosesTheWindow_Calendar;
+begin
+  UseDate;
+  Drive('{F4}{ALT+F4}', Look);
+  CheckClosed;
+end;
+
+procedure TPopupKeyTests.AltF4_ClosesTheWindow_OwnWindowCalendar;
+begin
+  UseDate(True);
+  Drive('{F4}{DOWN}{ALT+F4}', Look);
+  Chk.IsFalse(FInside, 'in a window of its own');
+  CheckClosed;
+  Chk.IsTrue(FDate.Date = EncodeDate(2026, 3, 10), 'the day under the arrow is not taken');
+end;
+
+procedure TPopupKeyTests.AltF4_ClosesTheWindow_OwnWindowCalculator;
+begin
+  UseNumber(True);
+  Drive('{F4}{ALT+F4}', Look);
+  Chk.IsFalse(FInside, 'in a window of its own');
+  CheckClosed;
+end;
+
+procedure TPopupKeyTests.CheckClosed;
+begin
+  Pump;
+  Chk.IsTrue(FOpen, 'it was open');
+  Chk.IsFalse(HasActivePopupControl, 'it is closed');
+  Chk.IsFalse(Form.Visible, 'and so is the window');
 end;
 
 procedure TPopupKeyTests.Combo_OneLeft_StaysAsTyped;

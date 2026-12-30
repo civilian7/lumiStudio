@@ -1776,7 +1776,7 @@ begin
   { 주의: 목록에 없는 값이면(-1) 첫 항목부터 시작한다 — 아래 키를 눌렀는데 아무 일도
     일어나지 않는 상태를 만들지 않는다. }
   var LNew := CurrentItemIndex + ADelta;
-  if CurrentItemIndex < 0 then
+  if (CurrentItemIndex < 0) and (Abs(ADelta) = 1) then
   begin
     LNew := 0;
   end;
@@ -1989,6 +1989,23 @@ begin
         begin
           Key := 0;
           StepItem(-1);
+
+          Exit;
+        end;
+      VK_HOME, VK_END, VK_PRIOR, VK_NEXT:
+        begin
+          var LPage := Max(1, FDropDownCount - 1);
+          var LFrom := Max(CurrentItemIndex, 0);
+          var LTo := case Key of
+            VK_HOME: 0;
+            VK_END: Count - 1;
+            VK_PRIOR: Max(LFrom - LPage, 0);
+            else Min(LFrom + LPage, Count - 1);
+          Key := 0;
+          if not ReadOnly and (LTo <> CurrentItemIndex) then
+          begin
+            StepItem(LTo - CurrentItemIndex);
+          end;
 
           Exit;
         end;
@@ -2487,6 +2504,11 @@ procedure TCustomComboBox.NotifyItemPicked;
 begin
   NotifyPicked;
   inherited DoSelect;
+  { Windows' combo: a line chosen, with the mouse or a key, is a click }
+  if not FreedInEvent and Assigned(OnClick) then
+  begin
+    OnClick(Self);
+  end;
 end;
 
 procedure TCustomComboBox.AdjustDropDown;

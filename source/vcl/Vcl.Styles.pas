@@ -118,6 +118,8 @@ function ParseGridTracks(const AValue: string; out ATracks: TGridTracks): Boolea
   character per byte); AFileName names it in diagnostics. }
 procedure RegisterAppStyle(const AEmbedded, AFileName: string);
 procedure RegisterFormStyle(AFormClass: TClass; const AEmbedded, AFileName: string);
+{ Drop AFormClass' own sheets (a tool that checks one form after another). }
+procedure UnregisterFormStyles(AFormClass: TClass);
 { Replace the application's sheets at run time (themes): plain text. }
 procedure SetAppStyleText(const AText, AFileName: string);
 
@@ -181,7 +183,8 @@ function CheckStyles(AKnownType: TKnownType; AFormNames: TFormNames): TStyleDiag
 { Another control library styled from the application's sheets (one place for
   an application's look). RegisterForeignStyleTypes('SC'): a rule whose type
   starts with SC is that library's - the build check leaves its type, parts
-  and property names to it (variables must still be defined), and
+  and - unless it registers them (RegisterForeignStyleProperties) - property
+  names to it (variables must still be defined), and
   ForeignStyleText('SC') gives those rules in the library's own syntax:
   T<type>[.class][::part][:state] (one compound, one class, one state; :active
   as :pressed), variables resolved, colors as #rrggbb or transparent (so
@@ -195,6 +198,13 @@ procedure RegisterForeignStyleTypes(const APrefix: string);
 { Another library's types by name (its controls' class names without the T: Bevel for TBevel), for when no
   prefix tells them apart; AOwner is what ForeignStyleText is asked with. }
 procedure RegisterForeignStyleTypeNames(const AOwner: string; const ANames: array of string);
+{ The properties AOwner's rules may set, and whether it reads a value (as ForeignStyleText gives it): another property is
+  LUMI2002 in the build check, a value it does not read LUMI2003, as in the platform's own rules. }
+type
+  TStyleValueReads = function(const AName, AValue: string): Boolean;
+
+procedure RegisterForeignStyleProperties(const AOwner: string; const ANames: array of string;
+  AReads: TStyleValueReads = nil);
 function ForeignStyleText(const APrefix: string): string;
 { The application's :root font (font-family, font-size as written; '' when it sets none) - not the built-in sheet's. }
 procedure AppRootFont(out AFamily, ASize: string);
@@ -858,6 +868,22 @@ begin
       TSheet(GApp[I]).Free;
     GApp.Clear;
     GApp.Add(TSheet.Create(AText, AFileName));
+  finally
+    LeaveCriticalSection(GLock);
+  end;
+  StylesChanged;
+end;
+
+procedure UnregisterFormStyles(AFormClass: TClass);
+begin
+  EnterCriticalSection(GLock);
+  try
+    for var I := GForm.Count - 1 downto 0 do
+      if TSheet(GForm[I]).FormClass = AFormClass then
+      begin
+        TSheet(GForm[I]).Free;
+        GForm.Delete(I);
+      end;
   finally
     LeaveCriticalSection(GLock);
   end;
@@ -2157,6 +2183,11 @@ end;
 
 var
   GForeignPrefixes: TStringArray;
+  { owner:property }
+  GForeignProperties: TStringArray;
+  { who reads the values of an owner's rules, and the owner of each }
+  GForeignReaders: array of TStyleValueReads;
+  GForeignReaderOwners: TStringArray;
   { name=owner, for the types registered by name }
   GForeignNames: TStringList;
 
@@ -2186,6 +2217,30 @@ begin
   end;
 end;
 
+procedure RegisterForeignStyleProperties(const AOwner: string; const ANames: array of string; AReads: TStyleValueReads);
+begin
+  if Assigned(AReads) then
+  begin
+    GForeignReaders := GForeignReaders + [AReads];
+    PushStr(GForeignReaderOwners, AOwner);
+  end;
+  for var Name in ANames do
+    PushStr(GForeignProperties, AOwner + ':' + Name);
+end;
+
+{ True too when AOwner did not say which it knows }
+function KnownForeignProperty(const AOwner, AName: string): Boolean;
+begin
+  Result := True;
+  for var Known in GForeignProperties do
+    if Known.StartsWith(AOwner + ':') then
+    begin
+      if SameText(Known, AOwner + ':' + AName) then
+        Exit(True);
+      Result := False;
+    end;
+end;
+
 { the library a type belongs to: by its name, else by its prefix; '' for the platform's }
 function ForeignPrefixOf(const ATypeName: string): string;
 begin
@@ -2205,6 +2260,39 @@ function IsColorProperty(const AName: string): Boolean;
 begin
   Result := (AName = 'color') or (AName = 'fg') or (AName = 'background') or (AName = 'background-color') or
     (AName = 'bg') or (AName = 'border-color');
+end;
+
+{ a value as another library is given it: a color it may not know the form of as #rrggbb }
+function ForeignValueOf(const AName, AValue: string): string;
+
+  function Plain(const AWord: string): string;
+  begin
+    Result := AWord;
+    var Color: TStyleColor;
+    if ParseColor(AWord, Color) then
+      Result := if Color.A <= 0 then 'transparent' else '#' + IntToHex(Color.Rgb and $FFFFFF, 6);
+  end;
+
+begin
+  Result := AValue;
+  if IsColorProperty(AName) or (AName = 'caret-color') then
+    Result := Plain(AValue)
+  else if AName = 'border' then
+  begin
+    { its color is one of its words: 1px solid var(--border) }
+    var Words := SplitOutsideParens(AValue);
+    for var I := 0 to High(Words) do
+      Words[I] := Plain(Words[I]);
+    Result := string.Join(' ', Words);
+  end;
+end;
+
+function ForeignValueReads(const AOwner, AName, AValue: string): Boolean;
+begin
+  Result := True;
+  for var I := 0 to High(GForeignReaders) do
+    if GForeignReaderOwners[I] = AOwner then
+      Exit(GForeignReaders[I](AName, ForeignValueOf(AName, AValue)));
 end;
 
 { the rules of ASheets for the library APrefix, with the variables of the default sheet and ASheets }
@@ -2253,10 +2341,7 @@ begin
         var Value, Missing: string;
         if not ResolveVars(Decl.Value, Vars, Value, Missing) then
           Continue;
-        var Color: TStyleColor;
-        if IsColorProperty(Decl.Name) and ParseColor(Value, Color) then
-          Value := if Color.A <= 0 then 'transparent' else '#' + IntToHex(Color.Rgb and $FFFFFF, 6);
-        Body := Body + ' ' + Decl.Name + ': ' + Value + ';';
+        Body := Body + ' ' + Decl.Name + ': ' + ForeignValueOf(Decl.Name, Value) + ';';
       end;
       if Body <> '' then
         Result := Result + Selector + ' {' + Body + ' }' + LineEnding;
@@ -2429,8 +2514,13 @@ var
           AddError(Result, ASheet.FileName, R.Line, R.Col, 'LUMI2008', Format('a rule for %s (another library''s ' +
             'control) is one type with at most one class, part and state', [C.TypeName]));
         for D in R.Decls do
-          if (Copy(D.Name, 1, 2) <> '--') and not ResolveVars(D.Value, AllVars, V, Missing) then
-            AddError(Result, ASheet.FileName, D.Line, D.Col, 'LUMI2007', 'undefined variable ' + Missing);
+          if (Copy(D.Name, 1, 2) <> '--') and not KnownForeignProperty(ForeignPrefixOf(C.TypeName), D.Name) then
+            AddError(Result, ASheet.FileName, D.Line, D.Col, 'LUMI2002', 'unknown property ' + D.Name)
+          else if (Copy(D.Name, 1, 2) <> '--') and not ResolveVars(D.Value, AllVars, V, Missing) then
+            AddError(Result, ASheet.FileName, D.Line, D.Col, 'LUMI2007', 'undefined variable ' + Missing)
+          else if (Copy(D.Name, 1, 2) <> '--') and not ForeignValueReads(ForeignPrefixOf(C.TypeName), D.Name, V) then
+            AddError(Result, ASheet.FileName, D.Line, D.Col, 'LUMI2003',
+              Format('invalid value for %s: %s', [D.Name, D.Value]));
         Continue;
       end;
       for C in R.Compounds do

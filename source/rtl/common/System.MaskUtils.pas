@@ -96,6 +96,16 @@ type
     function Format(const AValue: string; ABlank: Char): string;
     /// <summary>The characters typed in AText: its input positions that are not Blank.</summary>
     function InputOf(const AText: string): string;
+    /// <summary>
+    ///   The text a field shows for AValue: a space of the value is an empty position, a literal the value leaves out is
+    ///   put in, and one it carries is accepted whether or not the mask keeps its literals.
+    /// </summary>
+    function ShownOf(const AValue: string): string;
+    /// <summary>
+    ///   The value of the text a field shows (ShownOf's opposite): empty positions as spaces, with the literals when the
+    ///   mask keeps them. Nothing typed is an empty string.
+    /// </summary>
+    function ValueOf(const AText: string): string;
     /// <summary>The first required input position AText leaves Blank (0-based), or -1.</summary>
     function MissingRequired(const AText: string): Integer;
   end;
@@ -381,6 +391,102 @@ begin
   finally
     Builder.Free;
   end;
+end;
+
+function TEditMaskPattern.ShownOf(const AValue: string): string;
+
+  { the value has a character in every position, the literals where the mask has them }
+  function FillsTheMask: Boolean;
+  begin
+    if Length(AValue) <> Length(Slots) then
+      Exit(False);
+    for var I := 0 to High(Slots) do
+      if (Slots[I].Kind = mskLiteral) and (AValue[I + 1] <> Slots[I].Literal) then
+        Exit(False);
+    Result := True;
+  end;
+
+  function LiteralFrom(ASlot: Integer; AChar: Char): Boolean;
+  begin
+    for var I := ASlot to High(Slots) do
+      if (Slots[I].Kind = mskLiteral) and (Slots[I].Literal = AChar) then
+        Exit(True);
+    Result := False;
+  end;
+
+begin
+  Result := Template(Blank);
+  var HasLiterals := SaveLiterals or FillsTheMask;
+  var Skip := 0;
+  if Reverse and not HasLiterals then
+  begin
+    for var Slot in Slots do
+      if Slot.Kind <> mskLiteral then
+        Inc(Skip);
+    Skip := Skip - Length(AValue);
+  end;
+
+  var V := 1;
+  for var I := 0 to High(Slots) do
+  begin
+    if V > Length(AValue) then
+      Break;
+    var Ch := AValue[V];
+    if Slots[I].Kind = mskLiteral then
+    begin
+      if HasLiterals and (Ch = Slots[I].Literal) then
+        Inc(V);
+      Continue;
+    end;
+    if Skip > 0 then
+    begin
+      Dec(Skip);
+      Continue;
+    end;
+    if (Ch = ' ') or (Ch = Blank) then
+    begin
+      Inc(V);
+      Continue;
+    end;
+    if Accept(I, Ch) then
+    begin
+      Result[I + 1] := Ch;
+      Inc(V);
+    end
+    else
+    { '12-4567' in 000-0000: the literal is waited for, the third position stays empty }
+    if not (HasLiterals and LiteralFrom(I + 1, Ch)) then
+      Inc(V);
+  end;
+end;
+
+function TEditMaskPattern.ValueOf(const AText: string): string;
+begin
+  var Builder := TStringBuilder.Create;
+  try
+    var Typed := False;
+    for var I := 0 to High(Slots) do
+    begin
+      if Slots[I].Kind = mskLiteral then
+      begin
+        if SaveLiterals then
+          Builder.Append(Slots[I].Literal);
+        Continue;
+      end;
+      var Ch := if I < Length(AText) then AText[I + 1] else Blank;
+      if Ch = Blank then
+        Ch := ' ';
+      Typed := Typed or (Ch <> ' ');
+      Builder.Append(Ch);
+    end;
+    if not Typed then
+      Exit('');
+    Result := Builder.ToString;
+  finally
+    Builder.Free;
+  end;
+  if not SaveLiterals then
+    Result := if Reverse then Result.TrimLeft([' ']) else Result.TrimRight([' ']);
 end;
 
 function TEditMaskPattern.MissingRequired(const AText: string): Integer;

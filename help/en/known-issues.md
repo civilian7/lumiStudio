@@ -25,20 +25,16 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 | Symptom | When | What to do |
 |---|---|---|
-| A whole sheet fails in an Excel import | Importing into SQL Server when a single row has a value of the wrong type | Correct the column's values first, or import into a text column and move them from there |
 | Date columns are read as text | `date` and `datetime2` columns on a PC that has only an old SQL Server ODBC driver | Install Microsoft ODBC Driver 17 or 18 |
 | A table behind a database link cannot be read | `table@link` in `TableName` with Oracle | Make a view or synonym for the link |
-| Tables of other schemas are not listed | Reading the lists of tables and columns in PostgreSQL, Oracle and MySQL | Open the table directly, with the schema in its name |
-| Importing into a table of another schema fails | The table name of an Excel import contains a dot. The whole is taken as one name | Connect with that schema as the default |
+| Tables of other schemas are not listed | Reading the list with `GetTables` in PostgreSQL, Oracle and MySQL | Open the table directly, with the schema in its name |
 | Filtering, sorting and totals do not work on a calculated field | `fkCalculated` and `fkLookup` fields of a memory dataset | Make it an `fkInternalCalc` field |
 
 ## Screens and controls
 
 | Symptom | When | What to do |
 |---|---|---|
-| Alt+F4 does not close the form | The list of a combo box is open. Only the list closes | Press it once more |
 | Row heights differ from Excel | `TSpreadsheet` with a file that has rows without a height of their own | Set the row heights in Excel and save |
-| The build does not report a wrong CSS property name | Rules for a control type such as `Button` or `Edit` | If the look does not change, check the spelling of the property first |
 
 ## Compiler
 

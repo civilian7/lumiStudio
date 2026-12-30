@@ -100,6 +100,16 @@ type
     Target: TTextEditorRange;
   end;
 
+  /// <summary>A language a multi-line string can hold (<c>"EmbeddedLanguages"</c> of a definition).</summary>
+  TTextEditorEmbeddedLanguage = record
+    /// <summary>The definition with its rules; empty: none, the text is plain.</summary>
+    FileName: string;
+    /// <summary>What the first line starts with when no tag names a language.</summary>
+    StartsWith: TArray<string>;
+    /// <summary>The comments before the string that name the language: <c>{sql} '''</c>.</summary>
+    Tags: TArray<string>;
+  end;
+
   TTextEditorCaseFunction = function(const AChar: Char): Char;
   TTextEditorStringCaseFunction = function(const AString: string): string;
 
@@ -122,6 +132,9 @@ type
     FDefaultToken: TTextEditorToken;
     FDeferredIncludes: TArray<TTextEditorDeferredInclude>;
     FDelimiters: TTextEditorCharSet;
+    FEmbeddedHost: TTextEditorRange;
+    FEmbeddedLanguages: TArray<TTextEditorEmbeddedLanguage>;
+    FEmbeddedRanges: TArray<TTextEditorRange>;
     FHereDocument: Boolean;
     FKeyList: TList;
     FOpenBeginningOfLine: Boolean;
@@ -156,6 +169,10 @@ type
     /// <remarks>주의: 읽기 <b>전에</b> 비운다 — 읽다가 실패해도 같은 범위가 열릴 때마다 다시 시도하지 않는다.</remarks>
     function TakeDeferredIncludes: TArray<TTextEditorDeferredInclude>;
     procedure AddDeferredInclude(const AInclude: TTextEditorDeferredInclude);
+    /// <summary>The range of a language this string can hold, made at its first use.</summary>
+    /// <param name="AIndex">Its index in <see cref="EmbeddedLanguages"/>.</param>
+    /// <param name="AIsNew">True when it was made now: its rules are still to be read, prepared and colored.</param>
+    function EmbeddedRange(const AIndex: Integer; out AIsNew: Boolean): TTextEditorRange;
     /// <summary>미뤄 읽은 포함이 끝에 붙인 범위들을, 처음부터 읽었을 때의 자리로 옮긴다.</summary>
     /// <param name="APlaceholder">그 포함의 자리 표시 범위.</param>
     /// <param name="AFirstNew">읽기 전의 <see cref="RangeCount"/> — 그 뒤가 새로 붙은 범위다.</param>
@@ -210,6 +227,11 @@ type
     property ClosingToken: TTextEditorToken read FClosingToken write FClosingToken;
     property DefaultToken: TTextEditorToken read FDefaultToken;
     property Delimiters: TTextEditorCharSet read FDelimiters write FDelimiters;
+    /// <summary>This range or the one around it that holds the text of a multi-line string; nil elsewhere.</summary>
+    function Embedding: TTextEditorRange;
+    /// <summary>The string this range holds the text of, or nil.</summary>
+    property EmbeddedHost: TTextEditorRange read FEmbeddedHost;
+    property EmbeddedLanguages: TArray<TTextEditorEmbeddedLanguage> read FEmbeddedLanguages write FEmbeddedLanguages;
     property HereDocument: Boolean read FHereDocument write FHereDocument;
     property KeyListCount: Integer read GetKeyListCount;
     property KeyList[const AIndex: Integer]: TTextEditorKeyList read GetKeyList;
@@ -228,6 +250,10 @@ type
     property Tokens[const AIndex: Integer]: TTextEditorToken read GetToken;
     property UseDelimitersForText: Boolean read FUseDelimitersForText write FUseDelimitersForText;
   end;
+
+const
+  { an include of a definition's whole rules, whatever its main range is called }
+  INCLUDE_ALL_RULES = '*';
 
 implementation
 
@@ -586,6 +612,58 @@ end;
 procedure TTextEditorRange.AddDeferredInclude(const AInclude: TTextEditorDeferredInclude);
 begin
   FDeferredIncludes := FDeferredIncludes + [AInclude];
+end;
+
+function TTextEditorRange.Embedding: TTextEditorRange;
+begin
+  Result := Self;
+
+  while Assigned(Result) and not Assigned(Result.FEmbeddedHost) do
+  begin
+    if Result.Parent = Result then
+      Exit(nil);
+
+    Result := Result.Parent;
+  end;
+end;
+
+function TTextEditorRange.EmbeddedRange(const AIndex: Integer; out AIsNew: Boolean): TTextEditorRange;
+begin
+  if Length(FEmbeddedRanges) = 0 then
+    SetLength(FEmbeddedRanges, Length(FEmbeddedLanguages));
+
+  Result := FEmbeddedRanges[AIndex];
+  AIsNew := not Assigned(Result);
+
+  if not AIsNew then
+    Exit;
+
+  Result := TTextEditorRange.Create;
+  Result.FEmbeddedHost := Self;
+
+  if FEmbeddedLanguages[AIndex].FileName = '' then
+  begin
+    { no rules: the string's own color }
+    Result.Attribute.Element := Attribute.Element;
+  end
+  else
+  begin
+    Result.Attribute.Element := 'Editor';
+
+    { where the import puts the definition's rules }
+    var LPlace := TTextEditorRange.Create;
+    Result.AddRange(LPlace);
+
+    var LInclude: TTextEditorDeferredInclude;
+    LInclude.ElementPrefix := '';
+    LInclude.FileName := FEmbeddedLanguages[AIndex].FileName;
+    LInclude.IncludeRange := INCLUDE_ALL_RULES;
+    LInclude.Target := LPlace;
+    Result.AddDeferredInclude(LInclude);
+  end;
+
+  AddRange(Result);
+  FEmbeddedRanges[AIndex] := Result;
 end;
 
 procedure TTextEditorRange.PlaceIncludedRanges(const APlaceholder: TTextEditorRange; const AFirstNew: Integer);
@@ -983,6 +1061,8 @@ begin
   FCloseRequired := False;
   FHereDocument := False;
   FDeferredIncludes := nil;
+  FEmbeddedLanguages := nil;
+  FEmbeddedRanges := nil;
 
   Reset;
 

@@ -14,8 +14,23 @@ unit DesignShot;
 
 interface
 
+{$REGION 'uses'}
+uses
+  Vcl.Base.Forms;
+{$ENDREGION}
+
 { before a window is made: the same picture on every machine - 96 DPI, the light scheme, no transitions }
 procedure PrepareForPictures;
+
+type
+  TSurfaceClass = class of Vcl.Base.Forms.TForm;
+
+{ the client area of a shown form as a PNG file. Raises when nothing is on it, unless AAllowEmpty }
+procedure SavePicture(ASurface: Vcl.Base.Forms.TForm; const AOutFile: string; AAllowEmpty: Boolean = False);
+{ the classes a form file's form may be: lumi form schema describes them too }
+function FormRootClasses: TArray<TClass>;
+{ the class a form of this base class (TForm, TDialog, ...) is shown with }
+function SurfaceClassOf(const AName: string): TSurfaceClass;
 { the forms of ARequest from the one numbered AFirst (0 the first); the design packages are installed. True: all drawn }
 function DrawFormPictures(const ARequest: string; AFirst: Integer): Boolean;
 
@@ -25,7 +40,7 @@ implementation
 uses
   System.SysUtils, System.Classes, System.TypInfo, System.IOUtils, System.AtomicFile, System.Json, System.FormText,
   Winapi.Windows, Win32.Foundation, Win32.UI.HiDpi, Win32.Graphics.Dwm,
-  Vcl.Styles, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.WinForms, Vcl.Forms, Vcl.Frame, Vcl.Graphics, Vcl.Wic, Vcl.ActionList,
+  Vcl.Styles, Vcl.Base.Controls, Vcl.WinForms, Vcl.Forms, Vcl.Frame, Vcl.Graphics, Vcl.Wic, Vcl.ActionList,
   Vcl.ImgList, Vcl.FormFile, Vcl.FormFile.Design;
 {$ENDREGION}
 
@@ -39,7 +54,6 @@ type
   end;
   TPictureNotes = TArray<TPictureNote>;
 
-  TSurfaceClass = class of Vcl.Base.Forms.TForm;
   TSurfaceAccess = class(Vcl.Base.Forms.TForm);
 
 const
@@ -159,6 +173,11 @@ begin
   Result := TextLines.Text;
 end;
 
+function FormRootClasses: TArray<TClass>;
+begin
+  Result := [Vcl.Forms.TForm, Vcl.Forms.TDialog, Vcl.Forms.TFramelessForm, Vcl.Frame.TFrame];
+end;
+
 function SurfaceClassOf(const AName: string): TSurfaceClass;
 begin
   Result := Vcl.Forms.TForm;
@@ -263,11 +282,15 @@ begin
   end;
   Vcl.Base.Forms.Application.ProcessMessages;
 
-  var OutFile := AForm.S['out'];
-  var BitmapFile := ChangeFileExt(OutFile, '.bmp');
+  SavePicture(Surface, AForm.S['out']);
+end;
+
+procedure SavePicture(ASurface: Vcl.Base.Forms.TForm; const AOutFile: string; AAllowEmpty: Boolean);
+begin
+  var BitmapFile := ChangeFileExt(AOutFile, '.bmp');
   try
-    var Picture := TakePicture(Surface, BitmapFile);
-    if IsOneColour(Picture) then
+    var Picture := TakePicture(ASurface, BitmapFile);
+    if IsOneColour(Picture) and not AAllowEmpty then
       raise EPictureError.Create('nothing is on it (an empty form, a locked session or a display that is off)');
     { what GDI drew has no opacity }
     var I := BitmapHeaderSize + 3;
@@ -279,7 +302,7 @@ begin
     TFile.WriteAllBytes(BitmapFile, Picture);
     var Bitmap := autofree Vcl.Graphics.TBitmap.Create;
     Bitmap.LoadFromFile(BitmapFile);
-    if not TWic.SaveToFile(Bitmap, OutFile, wfPng) then
+    if not TWic.SaveToFile(Bitmap, AOutFile, wfPng) then
       raise EPictureError.Create('it cannot be written');
   finally
     System.SysUtils.DeleteFile(BitmapFile);

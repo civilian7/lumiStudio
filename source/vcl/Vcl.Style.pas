@@ -384,6 +384,17 @@ var
 /// <summary>:root 의 font-family(목록 가능)와 font-size(px, pt)를 SheetRootFontName/Size 로 바꾼다.</summary>
 procedure SetRootFont(const AFamily, ASize: string);
 
+const
+  /// <summary>컨트롤 규칙에 쓸 수 있는 속성(<c>ParseDeclarations</c> 가 읽는 것). 빌드가 다른 이름을 LUMI2002 로 알린다.</summary>
+  /// <remarks>height 와 width 는 적을 수 있으나 듣지 않는다 — 실행할 때 로그로 알린다.</remarks>
+  StylePropertyNames: array[0..26] of string = ('background', 'background-color', 'bg', 'color', 'fg', 'border-color', 'border-width',
+    'border-radius', 'font-family', 'font-size', 'font-weight', 'text-decoration', 'font-style', 'padding', 'padding-left',
+    'padding-top', 'padding-right', 'padding-bottom', 'border', 'border-style', 'opacity', 'text-align', 'caret-color', 'cursor',
+    'transition', 'height', 'width');
+
+/// <summary>컨트롤 규칙이 그 값을 읽는지. 빌드가 읽지 못하는 값을 LUMI2003 으로 알린다.</summary>
+function StyleValueReads(const AName, AValue: string): Boolean;
+
 /// <summary>
 ///   유틸리티 클래스 시트의 CSS 텍스트(Tailwind 이름·팔레트, SC 가 그리는 속성만).
 ///   모든 앱에 들어 있다 — StyleClass := 'bg-blue-600 text-white rounded-lg'.
@@ -1266,7 +1277,21 @@ end;
 
 // 선언 블록 문자열을 파싱해 AStyle 에 반영한다.
 // 속성을 알 수 없거나 값 변환에 실패하면 Warn 후 skip.
-procedure ParseDeclarations(const ADecl: string; var AStyle: TResolvedStyle);
+{ AUnread: 읽지 못한 값이 있었는지만 알린다(빌드의 검사 — 로그를 남기지 않는다) }
+procedure ParseDeclarations(const ADecl: string; var AStyle: TResolvedStyle; AUnread: PBoolean = nil);
+
+  procedure Unread(const AMessage: string);
+  begin
+    if AUnread <> nil then
+    begin
+      AUnread^ := True;
+    end
+    else
+    begin
+      TLog.Instance.Warn(AMessage, 'Vcl.Style');
+    end;
+  end;
+
 begin
   var LParts := ADecl.Split([';']);
 
@@ -1323,7 +1348,7 @@ begin
         end
         else
         begin
-          TLog.Instance.Warn(SRes(@SStyleUnknownBackgroundFormat, [LVal]), 'Vcl.Style');
+          Unread(SRes(@SStyleUnknownBackgroundFormat, [LVal]));
         end;
       end;
     end
@@ -1348,7 +1373,7 @@ begin
         end
         else
         begin
-          TLog.Instance.Warn(SRes(@SStyleUnknownColorFormat, [LVal]), 'Vcl.Style');
+          Unread(SRes(@SStyleUnknownColorFormat, [LVal]));
         end;
       end;
     end
@@ -1373,7 +1398,7 @@ begin
         end
         else
         begin
-          TLog.Instance.Warn(SRes(@SStyleUnknownBorderColorFormat, [LVal]), 'Vcl.Style');
+          Unread(SRes(@SStyleUnknownBorderColorFormat, [LVal]));
         end;
       end;
     end
@@ -1388,7 +1413,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnknownBorderWidthFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownBorderWidthFormat, [LVal]));
       end;
     end
     else
@@ -1402,7 +1427,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnknownBorderRadiusFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownBorderRadiusFormat, [LVal]));
       end;
     end
     else
@@ -1421,7 +1446,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnknownFontSizeFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownFontSizeFormat, [LVal]));
       end;
     end
     else
@@ -1449,7 +1474,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnsupportedFontWeightFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnsupportedFontWeightFormat, [LVal]));
       end;
     end
     else
@@ -1472,7 +1497,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnsupportedFontStyleFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnsupportedFontStyleFormat, [LVal]));
       end;
     end
     else
@@ -1485,7 +1510,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnsupportedFontStyleFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnsupportedFontStyleFormat, [LVal]));
       end;
     end
     else
@@ -1513,7 +1538,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnknownPaddingFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownPaddingFormat, [LVal]));
       end;
     end
     else
@@ -1527,7 +1552,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnknownPaddingLeftFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownPaddingLeftFormat, [LVal]));
       end;
     end
     else
@@ -1541,7 +1566,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnknownPaddingTopFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownPaddingTopFormat, [LVal]));
       end;
     end
     else
@@ -1555,7 +1580,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnknownPaddingRightFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownPaddingRightFormat, [LVal]));
       end;
     end
     else
@@ -1569,7 +1594,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnknownPaddingBottomFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownPaddingBottomFormat, [LVal]));
       end;
     end
     else
@@ -1607,7 +1632,7 @@ begin
         end
         else
         begin
-          TLog.Instance.Warn(SRes(@SStyleUnknownBorderFormat, [LVal]), 'Vcl.Style');
+          Unread(SRes(@SStyleUnknownBorderFormat, [LVal]));
         end;
       end;
       if LBorderNone then
@@ -1625,7 +1650,7 @@ begin
       else if not (SameText(LVal, 'solid') or SameText(LVal, 'dashed') or SameText(LVal, 'dotted') or
         SameText(LVal, 'double')) then
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnknownBorderFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownBorderFormat, [LVal]));
       end;
     end
     else
@@ -1645,7 +1670,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnknownOpacityFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownOpacityFormat, [LVal]));
       end;
     end
     else
@@ -1658,7 +1683,7 @@ begin
       else if SameText(LVal, 'end') or SameText(LVal, 'right') then
         AStyle.TextAlign := 2
       else
-        TLog.Instance.Warn(SRes(@SStyleUnknownTextAlignFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownTextAlignFormat, [LVal]));
     end
     else
     if SameText(LProp, 'caret-color') then
@@ -1670,7 +1695,7 @@ begin
       end
       else
       begin
-        TLog.Instance.Warn(SRes(@SStyleUnknownColorFormat, [LVal]), 'Vcl.Style');
+        Unread(SRes(@SStyleUnknownColorFormat, [LVal]));
       end;
     end
     else
@@ -1686,13 +1711,51 @@ begin
     else
     if SameText(LProp, 'height') or SameText(LProp, 'width') then
     begin
-      TLog.Instance.Warn(SRes(@SStyleSizeNotForControlsFormat, [LProp]), 'Vcl.Style');
+      if AUnread = nil then
+      begin
+        TLog.Instance.Warn(SRes(@SStyleSizeNotForControlsFormat, [LProp]), 'Vcl.Style');
+      end;
     end
     else
     begin
-      TLog.Instance.Warn(SRes(@SStyleUnknownPropertyFormat, [LProp]), 'Vcl.Style');
+      Unread(SRes(@SStyleUnknownPropertyFormat, [LProp]));
     end;
   end;
+end;
+
+{ 색 이름도 토큰도 아닌 낱말 — 실행할 때는 모르는 토큰으로 읽혀 조용히 색이 빠진다.
+  주의: 점이 든 이름은 앱의 테마 파일이 더하는 토큰일 수 있어 지나간다(빌드는 그 파일을 읽지 않는다). }
+function IsUnknownColorWord(const AWord: string): Boolean;
+begin
+  var LColor: TColor;
+  Result := IsValidTokenName(AWord) and not SameText(AWord, 'transparent') and not TryParseNamedColor(AWord, LColor) and
+    not AWord.Contains('.') and not TArray.Contains<string>(ThemeColorTokenNames, AWord);
+end;
+
+function StyleValueReads(const AName, AValue: string): Boolean;
+begin
+  if (SameText(AName, 'color') or SameText(AName, 'fg') or SameText(AName, 'background') or SameText(AName, 'bg') or
+    AName.EndsWith('-color', True)) and IsUnknownColorWord(Trim(AValue)) then
+  begin
+    Exit(False);
+  end;
+
+  if SameText(AName, 'border') then
+  begin
+    for var LWord in SplitCssWords(AValue) do
+    begin
+      if CharInSet(LWord[1], ['a'..'z', 'A'..'Z']) and IsUnknownColorWord(LWord) and
+        not TArray.Contains<string>(['none', 'hidden', 'solid', 'dashed', 'dotted', 'double'], LowerCase(LWord)) then
+      begin
+        Exit(False);
+      end;
+    end;
+  end;
+
+  var LStyle := Default(TResolvedStyle);
+  var LUnread := False;
+  ParseDeclarations(AName + ': ' + AValue, LStyle, @LUnread);
+  Result := not LUnread;
 end;
 
 // 단일 셀렉터 문자열(콤마 분리 전)을 TSelector 로 파싱한다.

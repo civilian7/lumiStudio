@@ -17,6 +17,12 @@ Gadget {
 #Ok:wobbly {
   color: red;
 }
+Button {
+  colour: red;
+}
+Edit {
+  color: notacolor;
+}
 #Ok {
   color red
 }

@@ -286,6 +286,7 @@ type
     FAnimNode: TTreeListNode;  // 현재 애니메이션 중인 노드(비소유 참조). nil=애니 없음
     FAnimProgress: Single;       // 자식 블록 reveal 진행률(0=완전 접힘, 1=완전 펼침)
     FAllowDragReorder: Boolean;  // 드래그로 노드 순서를 바꿀 수 있는지(기본 False)
+    FPressedOffNode: Boolean;  // 화살표·체크박스를 눌렀다
     FDragNode: TTreeListNode;  // 드래그 중인 노드(비소유 참조). nil=드래그 아님
     FDragStartY: Integer;        // 드래그 시작 판정용 기준 Y
     FDropTargetRow: Integer;     // 놓을 자리 행(-1=없음). 그 행 <b>앞</b>에 놓는다
@@ -1585,6 +1586,12 @@ end;
 
 procedure TTreeList.DblClick;
 begin
+  { 화살표·체크박스를 빠르게 두 번 누른 것 — 두 번째 누름은 MouseDown 이 받았다. }
+  if FPressedOffNode then
+  begin
+    Exit;
+  end;
+
   // 부모 노드(자식 보유) 위에서 더블클릭하면 토글만 하고 편집 진입은 막는다.
   // 리프 노드는 inherited 로 넘겨 그리드 기본 동작(셀 편집 등)을 유지한다.
   var LNode := Selected;
@@ -2187,6 +2194,7 @@ end;
 
 procedure TTreeList.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
+  FPressedOffNode := False;
   if Button = mbLeft then
   begin
     var LRow := GetRowAt(Y);
@@ -2198,6 +2206,7 @@ begin
       var LAr := ArrowRect(LRow);
       if (X >= LAr.Left) and (X < LAr.Right) and (Y >= LAr.Top) and (Y < LAr.Bottom) then
       begin
+        FPressedOffNode := True;
         ToggleNode(LNode);
         Exit;
       end;
@@ -2211,6 +2220,7 @@ begin
       var LCell := GetCellBoundingRect(FTreeColumn, LRow);
       if (X >= LChk.Left) and (X < LChk.Right) and (Y >= LCell.Top) and (Y < LCell.Bottom) then
       begin
+        FPressedOffNode := True;
         ToggleNodeCheck(LNode);
         Exit;
       end;

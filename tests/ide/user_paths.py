@@ -67,8 +67,8 @@ form Form1: TForm1 {
     'Other.pas': 'unit Other;\n\ninterface\n\nimplementation\n\nend.\n'}
 SHIFT, CTRL, ALT = 0x10, 0x11, 0x12
 KEYS = {'F2': 0x71, 'F3': 0x72, 'F4': 0x73, 'F9': 0x78, 'F12': 0x7B, 'Del': 0x2E, 'Enter': 13, 'Esc': 27, 'Home': 0x24,
-        'End': 0x23, 'Down': 0x28,
-        'Back': 8, 'F5': 0x74, 'F7': 0x76, 'F8': 0x77}
+        'End': 0x23, 'Down': 0x28, 'Right': 0x27,
+        'Back': 8, 'F5': 0x74, 'F7': 0x76, 'F8': 0x77, 'F11': 0x7A}
 
 
 def write_files(name):
@@ -558,7 +558,180 @@ def compile_what_is_typed(ide):
     return wrong('Form1.pas' in json.dumps(errors), 'compiling says no error for the text on the screen')
 
 
-PATHS = [first_program, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
+def go_to(ide, line, right=0):
+    ide.press('Alt+G')
+    until(ide.question)
+    ide.press('Ctrl+A')
+    ide.type(str(line))
+    ide.press('Enter')
+    until(lambda: not ide.question())
+    for _ in range(right):
+        ide.press('Right')
+
+
+def rename_to(ide, name):
+    ide.press('Shift+Ctrl+E')
+    if not until(ide.question):
+        return False
+    ide.press('Ctrl+A')
+    ide.type(name)
+    ide.press('Enter')
+    return until(lambda: not ide.question() and name in ide.text())
+
+
+def line_of(text, what):
+    return next(i for i, line in enumerate(text.splitlines(), 1) if what in line)
+
+
+def rename_in_the_code(ide):
+    """the form's class and one of its components renamed where they are declared: the form file goes with them"""
+    ide.show('form')
+    ide.show('code')
+    go_to(ide, line_of(ide.text(), 'TForm1 = class'), 4)
+    if not rename_to(ide, 'TMain'):
+        return 'the class is not renamed: %s' % ide.question()
+    go_to(ide, line_of(ide.text(), 'Panel1: TPanel'), 6)
+    if not rename_to(ide, 'Side'):
+        return 'the component is not renamed: %s' % ide.question()
+    if ide.front() != 'code':
+        return 'the rename left the code'
+    # taken back and made again in the code: the form goes with it, both ways
+    for keys, name in (('Ctrl+Z', 'Panel1'), ('Shift+Ctrl+Z', 'Side')):
+        ide.press(keys)
+        ide.press('Shift+Ctrl+S')
+        if not until(lambda: '  %s: TPanel' % name in disk(FORM) and name in disk(UNIT)):
+            return '%s: %s is not in both: %s' % (keys, name, disk(FORM))
+    # the caret's moves between the two are steps of their own
+    for keys, name in (('Ctrl+Z', 'TForm1'), ('Shift+Ctrl+Z', 'TMain')):
+        for _ in range(4):
+            if name + ' = class' not in ide.text():
+                ide.press(keys)
+        ide.press('Shift+Ctrl+S')
+        if not until(lambda: 'form Form1: %s {' % name in disk(FORM) and name + ' = class' in disk(UNIT)):
+            return '%s: %s is not in both: %s' % (keys, name, disk(FORM))
+    ide.press('Shift+Ctrl+Z')
+    ide.press('Shift+Ctrl+Z')
+    ide.press('Shift+Ctrl+S')
+    until(lambda: 'Side: TPanel' in disk(FORM))
+    form, unit = disk(FORM), disk(UNIT)
+    if 'form Form1: TMain {' not in form or 'Side: TPanel' not in form or 'Panel1:' in form:
+        return 'the form file has the old names: ' + form[:200]
+    return wrong('TMain = class' in unit and unit.count('Side') == 1 and 'Panel1' not in unit, 'the unit: ' + unit)
+
+
+def debugging(ide):
+    """a breakpoint, stepping, run to the cursor, out of the routine, stop: with the keys"""
+    code = """unit Other;
+
+interface
+
+procedure Count;
+
+implementation
+
+procedure Count;
+begin
+  var Total := 0;
+  for var I := 1 to 3 do
+    Total := Total + I;
+  Total := Total * 2;
+end;
+
+procedure Twice;
+begin
+  Count;
+  Count;
+end;
+
+initialization
+  Twice;
+
+end.
+"""
+    ide.click('Other.pas', 'TreeItem', double=True)
+    until(lambda: 'unit Other' in ide.text())
+    ide.call('editor.setText', path=OTHER, text=code)
+    ide.click(ide.editor(), at=(140, 100))
+    ide.press('Ctrl+S')
+    state = lambda: ide.call('debug.state')
+
+    def stopped(line):
+        return until(lambda: state()['paused'] and state()['line'] == line, 6)
+
+    go_to(ide, 13)
+    ide.press('F5')
+    ide.press('F9')
+    if not until(lambda: state()['paused'], 60):
+        return 'the breakpoint does not stop the program: %s' % ide.question()
+    until(lambda: not ide.question())
+    if state()['line'] != 13:
+        return 'stopped at line %d, not 13' % state()['line']
+    ide.press('F5')
+    go_to(ide, 14)
+    ide.press('F4')
+    if not stopped(14):
+        return 'F4 does not run to the cursor: %s' % state()
+    if not until(lambda: 'TOTAL = 6' in [x.upper() for x in state()['locals']]):
+        return 'the locals: %s' % state()['locals']
+    ide.press('Shift+F8')
+    if not until(lambda: state()['paused'] and state()['line'] in (19, 20), 6):
+        return 'Shift+F8 does not leave the routine: %s' % state()
+    ide.press('F8')
+    if not until(lambda: state()['paused'] and state()['line'] in (20, 21), 6):
+        return 'F8: %s' % state()
+    ide.press('Ctrl+F2')
+    if not until(lambda: not state()['running'], 6):
+        return 'Ctrl+F2 does not end the program'
+    # the keys are the editor's again
+    ide.type('//x')
+    return wrong(until(lambda: '//x' in ide.text()), 'after debugging typing does not reach the code')
+
+
+def menu_designer(ide):
+    """a menu bar put on the form, its items made in the designer's window, Esc closes it"""
+    ide.show('form')
+    ide.place('TMenuBar', 120, 100)
+    ide.click(ide.editor(), at=(130, 110), double=True)
+    if not until(ide.question):
+        return 'a double click on the menu bar opens nothing'
+    ide.click('추가', 'Button')
+    ide.click('하위 메뉴 추가', 'Button')
+    ide.press('Esc')
+    if not until(lambda: not ide.question()):
+        return 'Esc does not close the menu designer'
+    ide.press('Ctrl+S')
+    until(lambda: 'MenuBar1' in disk(FORM))
+    form = disk(FORM)
+    if form.count('새 메뉴 항목') != 2:
+        return 'the items are not in the form: ' + form
+    ide.press('Ctrl+Z')
+    ide.press('Ctrl+Z')
+    ide.press('Ctrl+S')
+    return wrong(until(lambda: '새 메뉴 항목' not in disk(FORM)), 'undo leaves the items: ' + disk(FORM))
+
+
+def windows_by_key(ide):
+    """the windows and panels the keys open, from the code and from the form: each takes the focus, Esc gives it back"""
+    for side, dialogs in (('code', ('Ctrl+F12', 'Shift+F12', 'Alt+0', 'Shift+Ctrl+F', 'Alt+G', 'Alt+F11', 'Ctrl+F5')),
+                          ('form', ('Ctrl+F12', 'Shift+F12', 'Alt+0', 'Shift+Ctrl+F'))):
+        ide.show(side)
+        for key in dialogs:
+            ide.click(ide.editor(), at=(140, 240))
+            ide.press(key)
+            if not until(ide.question, 2):
+                return '%s opens nothing from the %s' % (key, side)
+            ide.press('Esc')
+            if not until(lambda: not ide.question(), 2):
+                return '%s: Esc does not close it: %s' % (key, ide.question()[:100])
+        for key in ('F11', 'Shift+Alt+F11', 'Ctrl+Alt+F11'):
+            ide.click(ide.editor(), at=(140, 240))
+            ide.press(key)
+            if not until(lambda: any(row['type'] == 'Tree' and row['focused'] for row in ide.look()), 2):
+                return '%s from the %s: the panel has not the focus' % (key, side)
+    return None
+
+
+PATHS = [first_program, windows_by_key, rename_in_the_code, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,
          undo_and_redo_on_the_form, delete_component,

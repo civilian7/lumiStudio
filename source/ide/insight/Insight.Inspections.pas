@@ -12,7 +12,7 @@ unit Insight.Inspections;
     self          a name assigned to itself
     empty         an empty statement after then, do or else (not while .. do ; - it waits)
     raiseCast     raise of a typecast (EError(X)) instead of a new exception (.Create)
-    format        Format's arguments not those of its format (a literal one)
+    format        Format's arguments not those of its format (a literal one): how many, and of another type (%d of a text)
     result        a function that never sets its Result
     inherited     a destructor Destroy or a Loaded without inherited
     loopCapture   an anonymous method kept from a loop uses a variable of the loop: all of them see its last value
@@ -21,9 +21,15 @@ unit Insight.Inspections;
     notRaised     an exception created, not raised
     raiseAgain    raise E in on E: ... (raise alone keeps where it came from)
     unguarded     a lock (Enter, Lock, Acquire ...) whose release is not in a finally
-    freedUse      an object used after its Free
+    freedUse      an object used after its Free or FreeAndNil
     unreachable   a statement after Exit, Break, Continue or raise
     josa          a Korean particle that depends on the value before it, written one way: Name + '을 ', Format('%s을')
+    loopEnd       a loop that reads past the end: for I := 0 to List.Count do List[I]; the character 0 of a string
+    loopChange    a loop that takes items out of the list it goes through (upwards, or for .. in)
+    createInTry   created in the try whose finally frees it: when Create raises, the variable holds anything
+    ownProperty   a property's getter that reads the property, or its setter that sets it: calls itself without end
+    sqlName       ParamByName, FieldByName of a name the query's literal SQL does not have
+    notFreed      an object created in a routine, used there alone and not freed
     ignore        a "lumi:ignore" that ignores nothing
 
   A comment "// lumi:ignore LUMI4012 why" (codes or kinds, commas between) on the line, or alone on the line above,
@@ -34,7 +40,7 @@ unit Insight.Inspections;
 interface
 
 uses
-  SysUtils, System.Hangul, Insight.Lexer, Insight.Syntax;
+  SysUtils, System.Generics.Collections, System.Hangul, Insight.Lexer, Insight.Syntax;
 
 type
   TInspection = record
@@ -60,9 +66,10 @@ function InspectionCode(const AKind: string): string;
 implementation
 
 const
-  KindNames: array[0..22] of string = ('ignore', 'with', 'except', 'finallyExit', 'destroy', 'boolean', 'self', 'empty',
+  KindNames: array[0..28] of string = ('ignore', 'with', 'except', 'finallyExit', 'destroy', 'boolean', 'self', 'empty',
     'raiseCast', 'format', 'result', 'inherited', 'loopCapture', 'sameCondition', 'sameBranches', 'notRaised', 'raiseAgain',
-    'unguarded', 'freedUse', 'unreachable', 'josa', 'testNotRun', 'testData');
+    'unguarded', 'freedUse', 'unreachable', 'josa', 'testNotRun', 'testData', 'loopEnd', 'loopChange',
+    'createInTry', 'ownProperty', 'sqlName', 'notFreed');
   FirstCode = 4000;
   StyleKinds = '|with|destroy|boolean|';
   IgnoreMark = 'lumi:ignore';
@@ -73,6 +80,11 @@ type
     FText: string;
     FTokens: TArray<TToken>;
     FFound: TArray<TInspection>;
+    { the routine whose body is looked at: its first token (-1: none, a main block), past its heading, its last token }
+    FRoutine, FHeader, FLast: Integer;
+    { what it declares: name and place (LocalAt); of which routine }
+    FLocals: TDictionary<string, Integer>;
+    FLocalsOf: Integer;
     function At(AIndex: Integer): TToken;
     function Word(AIndex: Integer; const AWord: string): Boolean;
     procedure Add(AIndex: Integer; const AKind, AMessage: string);
@@ -106,8 +118,24 @@ type
     function KeepsMethod(AMethod, AFirst: Integer; const ALocals: string): Boolean;
     procedure CheckGuard(AStarts, AEnds: TArray<Integer>; AAt: Integer);
     procedure CheckFreed(AStarts, AEnds: TArray<Integer>; AAt: Integer);
+    { what fails when it runs }
+    function IsVariable(AIndex: Integer): Boolean;
+    procedure ReadLocals;
+    function LocalAt(const AName: string): Integer;
+    function LocalType(const AName: string): string;
+    function ValueKind(AFirst, ALast: Integer): Char;
+    function LeavesAfter(AIndex, ALast: Integer): Boolean;
+    function IsDeferred(AFirst, AIndex: Integer): Boolean;
+    procedure CheckFor(AFor, ADo, ALast: Integer);
+    procedure CheckCreateInTry(ATry, AFinally, AEnd: Integer);
+    procedure CheckNotFreed(AFirst, ALast: Integer);
+    procedure CheckSql(AFirst, ALast: Integer);
+    function SqlLiteral(var AIndex: Integer; out ASql: string): Boolean;
+    procedure CheckOwnProperties;
+    procedure CheckAccessor(const AHeadings: TArray<Integer>; const AClass, AMethod, AProperty: string; ASets: Boolean);
   public
     constructor Create(const AText: string);
+    destructor Destroy; override;
     procedure Run;
     { leaves out what "lumi:ignore" comments name }
     procedure Ignore;
@@ -128,6 +156,15 @@ begin
       Inc(Count);
     end;
   SetLength(FTokens, Count);
+  FRoutine := -1;
+  FLocalsOf := -1;
+  FLocals := TDictionary<string, Integer>.Create;
+end;
+
+destructor TInspector.Destroy;
+begin
+  FLocals.Free;
+  inherited;
 end;
 
 function TInspector.At(AIndex: Integer): TToken;
@@ -143,7 +180,8 @@ end;
 
 function TInspector.Word(AIndex: Integer; const AWord: string): Boolean;
 begin
-  Result := At(AIndex).IsWord(AWord);
+  { asked for every token many times over: without a copy of it }
+  Result := (AIndex >= 0) and (AIndex < Length(FTokens)) and FTokens[AIndex].IsWord(AWord);
 end;
 
 procedure TInspector.Add(AIndex: Integer; const AKind, AMessage: string);
@@ -317,7 +355,12 @@ begin
       var Last := MatchingEnd(Index);
       if Token.IsWord('begin') then
       begin
+        FRoutine := AIndex;
+        FHeader := Header;
+        FLast := Last;
         Body(Index + 1, Last - 1);
+        CheckNotFreed(Index + 1, Last - 1);
+        FRoutine := -1;
         var Sets := False;
         var Inherits := False;
         { set by a nested routine, or a variable absolute Result }
@@ -376,6 +419,7 @@ begin
   var Depth := 0;
   var Elements := 0;
   var Empty := True;
+  var Firsts: TArray<Integer> := [Index];
   while Index < Length(FTokens) do
   begin
     var Token := At(Index);
@@ -388,7 +432,10 @@ begin
       Dec(Depth);
     end
     else if (Depth = 0) and Token.IsWord(',') then
+    begin
       Inc(Elements);
+      Firsts := Firsts + [Index + 1];
+    end;
     Empty := False;
     Inc(Index);
   end;
@@ -396,8 +443,10 @@ begin
     Exit;
   if not Empty then
     Inc(Elements);
+  Firsts := Firsts + [Index + 1];
   { the format's: an index (%0:s) or a width from the arguments (*) - not counted, not checked }
   var Wanted := 0;
+  var Specs := '';
   var Position := 1;
   while Position <= Length(Pattern) do
   begin
@@ -419,13 +468,30 @@ begin
     if Flags.Contains(':') or Flags.Contains('*') then
       Exit;
     if (Position <= Length(Pattern)) and CharInSet(UpCase(Pattern[Position]), ['D', 'U', 'E', 'F', 'G', 'N', 'M', 'P', 'S', 'X']) then
-      Inc(Wanted)
+    begin
+      Inc(Wanted);
+      Specs := Specs + UpCase(Pattern[Position]);
+    end
     else
       Exit;
     Inc(Position);
   end;
   if Wanted <> Elements then
+  begin
     Add(AIndex, 'format', Format('Format: %d arguments for %d in its format', [Elements, Wanted]));
+    Exit;
+  end;
+  { a value of another type raises EConvertError: an integer for %f too }
+  for var I := 0 to Elements - 1 do
+  begin
+    var Kind := ValueKind(Firsts[I], Firsts[I + 1] - 2);
+    var Takes := case Specs[I + 1] of 'D', 'U', 'X': 'i'; 'E', 'F', 'G', 'N', 'M': 'f'; 'S': 's' else '?';
+    if (Kind = '?') or (Takes = '?') or (Kind = Takes) then
+      Continue;
+    var Names: array of string := ['an integer', 'a floating-point number', 'a text', 'a Boolean'];
+    Add(Firsts[I], 'format', Format('Format: %%%s takes %s, this is %s: EConvertError when it runs',
+      [LowerCase(Specs[I + 1]), Names[Pos(Takes, 'ifsb') - 1], Names[Pos(Kind, 'ifsb') - 1]]));
+  end;
 end;
 
 { 을 or 를, 이 or 가 ... after a value: right for some values only. Name + '을 ', and a place of a Format's literal }
@@ -613,6 +679,7 @@ begin
     Inc(Index);
   end;
   StatementList(AFirst, ALast);
+  CheckSql(AFirst, ALast);
 end;
 
 { ---- the statements ---- }
@@ -767,6 +834,8 @@ begin
     Result := Statement(DoAt + 1, ALast);
     if (Result > 0) and not Token.IsWord('with') then
       CheckLoop(AIndex, DoAt + 1, Result);
+    if (Result > 0) and Token.IsWord('for') then
+      CheckFor(AIndex, DoAt, Result);
     Exit;
   end;
   Result := SimpleEnd(AIndex, ALast);
@@ -871,6 +940,8 @@ begin
   StatementList(AIndex + 1, Middle - 1);
   if Middle >= AEnd then
     Exit;
+  if Word(Middle, 'finally') then
+    CheckCreateInTry(AIndex, Middle, AEnd);
   if not Word(Middle + 1, 'on') then
   begin
     StatementList(Middle + 1, AEnd - 1);
@@ -1153,37 +1224,644 @@ begin
   end;
 end;
 
-{ statement AAt is Name.Free: Name used after it, in the same list }
+{ statement AAt is Name.Free or FreeAndNil(Name): Name used after it, in the same list }
 procedure TInspector.CheckFreed(AStarts, AEnds: TArray<Integer>; AAt: Integer);
 begin
   var First := AStarts[AAt];
   var After := NameEnd(First, AEnds[AAt]);
-  if (After <= AEnds[AAt]) or (After - First < 3) or not Word(After - 1, 'free') or
+  var Name := After - 3;
+  var IsNil := Word(First, 'freeandnil') and (After = First + 1) and Word(After, '(') and Word(AEnds[AAt], ')') and
+    (NameEnd(First + 2, AEnds[AAt] - 1) = AEnds[AAt]);
+  if IsNil then
+  begin
+    First := First + 2;
+    Name := AEnds[AAt] - 1;
+    { a field: a routine called between may set it }
+    if LocalAt(At(First).Text) < 0 then
+      Exit;
+  end
+  else if (After <= AEnds[AAt]) or (After - First < 3) or not Word(After - 1, 'free') or
     Word(First, 'inherited') or Word(First, 'result') then
     Exit;
-  var Name := After - 3;
   for var I := AAt + 1 to High(AStarts) do
   begin
     if Word(AStarts[I], 'exit') and Word(AStarts[I] + 1, ';') then
       Exit;
-    var Assigned := False;
     for var Scan := AStarts[I] to AEnds[I] do
     begin
       if Word(Scan - 1, '.') or not SameTokens(First, Name, Scan, Scan + Name - First) then
         Continue;
       var Next := Scan + Name - First + 1;
+      { set again, perhaps in a branch }
       if Word(Next, ':=') then
-      begin
-        Assigned := True;
-        Continue;
-      end;
+        Exit;
+      { Free of nil does nothing }
+      if IsNil and Word(Next, '.') and (Word(Next + 1, 'free') or Word(Next + 1, 'disposeof')) then
+        Exit;
       if Word(Next, '.') and not HasDirective(First, Next) then
-        Add(Scan, 'freedUse', Format('%s used after its Free (line %d)', [At(Scan + Name - First).Text, At(First).Line]));
+        Add(Scan, 'freedUse', Format('%s used after its %s (line %d)', [At(Scan + Name - First).Text,
+          if IsNil then 'FreeAndNil' else 'Free', At(First).Line]));
       { a use, or handed to a routine that may set it, or a new declaration }
       Exit;
     end;
-    if Assigned then
+  end;
+end;
+
+{ ---- what fails when it runs ---- }
+
+{ the name at AIndex is a variable's own, not a member's after a dot }
+function TInspector.IsVariable(AIndex: Integer): Boolean;
+begin
+  Result := (At(AIndex).Kind = tkIdentifier) and not Word(AIndex - 1, '.');
+end;
+
+{ what the routine declares, its parameters too, by name: the place, -1 for a name declared in several places (a nested
+  routine's, another block's). Read once for each routine }
+procedure TInspector.ReadLocals;
+begin
+  FLocals.Clear;
+  FLocalsOf := FRoutine;
+  for var I := FRoutine to FLast do
+  begin
+    { "A, B: T" and "var A :=": from the sign back to the names }
+    if (FTokens[I].Kind <> tkSymbol) or not (Word(I, ':') or (Word(I, ':=') and Word(I - 2, 'var'))) then
+      Continue;
+    var First := I - 1;
+    if At(First).Kind <> tkIdentifier then
+      Continue;
+    while Word(First - 1, ',') and (At(First - 2).Kind = tkIdentifier) do
+      Dec(First, 2);
+    if not (Word(First - 1, 'var') or (Word(I, ':') and (Word(First - 1, '(') or Word(First - 1, ';') or Word(First - 1, 'const') or
+      Word(First - 1, 'out') or Word(First - 1, 'threadvar')))) then
+      Continue;
+    var Place := First;
+    while Place < I do
+    begin
+      var Name := At(Place).Lower;
+      FLocals.AddOrSetValue(Name, if FLocals.ContainsKey(Name) then -1 else Place);
+      Inc(Place, 2);
+    end;
+  end;
+end;
+
+function TInspector.LocalAt(const AName: string): Integer;
+begin
+  if FRoutine < 0 then
+    Exit(-1);
+  if FLocalsOf <> FRoutine then
+    ReadLocals;
+  if not FLocals.TryGetValue(LowerCase(AName), Result) then
+    Result := -1;
+end;
+
+{ the type a local variable or parameter is declared with, in lower case: a plain name; '' for another, or not known }
+function TInspector.LocalType(const AName: string): string;
+begin
+  Result := '';
+  var Place := LocalAt(AName);
+  if Place < 0 then
+    Exit;
+  while not Word(Place, ':') and not Word(Place, ':=') do
+    Inc(Place);
+  if Word(Place, ':') and (Word(Place + 2, ';') or Word(Place + 2, ')') or Word(Place + 2, '=') or Word(Place + 2, ':=') or
+    Word(Place + 1, 'array') or Word(Place + 1, 'tarray')) then
+    Result := At(Place + 1).Lower;
+end;
+
+{ a value as Format sees it: i an integer, f a floating-point number, s a text, b a Boolean, ? not known }
+function TInspector.ValueKind(AFirst, ALast: Integer): Char;
+const
+  Integers = '|integer|cardinal|int64|uint64|nativeint|nativeuint|byte|shortint|word|smallint|longint|longword|';
+  Reals = '|double|single|extended|currency|real|tdatetime|tdate|ttime|';
+  Texts = '|string|char|unicodestring|ansistring|widestring|widechar|ansichar|pchar|';
+begin
+  Result := '?';
+  var Token := At(AFirst);
+  if AFirst = ALast then
+  begin
+    if Token.Kind = tkString then
+      Exit('s');
+    if Token.Kind = tkNumber then
+      Exit(if Token.Text.Contains('.') or (CharInSet(Token.Text[1], ['0'..'9']) and Token.Lower.Contains('e')) then 'f' else 'i');
+    if Token.IsWord('true') or Token.IsWord('false') then
+      Exit('b');
+    if Token.Kind <> tkIdentifier then
       Exit;
+    var Name := '|' + LocalType(Token.Text) + '|';
+    if Name = '||' then
+      Exit;
+    if Integers.Contains(Name) then
+      Exit('i');
+    if Reals.Contains(Name) then
+      Exit('f');
+    if Texts.Contains(Name) then
+      Exit('s');
+    if Name = '|boolean|' then
+      Exit('b');
+    Exit;
+  end;
+  { List.Count }
+  if (NameEnd(AFirst, ALast) > ALast) and Word(ALast, 'count') then
+    Exit('i');
+  { Length(X), IntToStr(X): one call, nothing after it }
+  if not Word(AFirst + 1, '(') or not Word(ALast, ')') then
+    Exit;
+  var Depth := 0;
+  for var I := AFirst + 1 to ALast - 1 do
+  begin
+    if Word(I, '(') then
+      Inc(Depth)
+    else if Word(I, ')') then
+      Dec(Depth);
+    if Depth = 0 then
+      Exit;
+  end;
+  if Token.IsWord('length') or Token.IsWord('strtoint') then
+    Result := 'i'
+  else if Token.IsWord('inttostr') or Token.IsWord('floattostr') or Token.IsWord('datetostr') or Token.IsWord('datetimetostr') then
+    Result := 's';
+end;
+
+{ the loop is left after AIndex }
+function TInspector.LeavesAfter(AIndex, ALast: Integer): Boolean;
+begin
+  for var I := AIndex to ALast do
+    if (Word(I, 'exit') or Word(I, 'break') or Word(I, 'raise') or Word(I, 'abort') or Word(I, 'goto')) and not Word(I - 1, '.') then
+      Exit(True);
+  Result := False;
+end;
+
+{ AIndex is in an anonymous method begun after AFirst: it may run another time }
+function TInspector.IsDeferred(AFirst, AIndex: Integer): Boolean;
+begin
+  for var I := AFirst to AIndex - 1 do
+    if Word(I, 'procedure') or Word(I, 'function') then
+      Exit(True);
+  Result := False;
+end;
+
+{ for I := 0 to List.Count do .. List[I]; for I := 0 to List.Count - 1 do .. List.Delete(I); for X in List do .. List.Remove(X) }
+procedure TInspector.CheckFor(AFor, ADo, ALast: Integer);
+begin
+  var Variable := if Word(AFor + 1, 'var') then AFor + 2 else AFor + 1;
+  var Name := At(Variable).Text;
+  if At(Variable).Kind <> tkIdentifier then
+    Exit;
+
+  if Word(Variable + 1, 'in') then
+  begin
+    var First := Variable + 2;
+    if (NameEnd(First, ADo - 1) <> ADo) or (At(First).Kind <> tkIdentifier) then
+      Exit;
+    for var I := ADo + 1 to ALast do
+    begin
+      if not IsVariable(I) or not SameTokens(First, ADo - 1, I, I + ADo - 1 - First) then
+        Continue;
+      var After := I + ADo - First;
+      if Word(After, ':=') then
+        Exit;
+      if not Word(After, '.') or (NameEnd(I, ALast) <> After + 2) then
+        Continue;
+      if '|add|addrange|insert|delete|remove|removeat|extract|clear|deleterange|'.Contains('|' + At(After + 1).Lower + '|') and
+        not LeavesAfter(After, ALast) and not IsDeferred(ADo, I) then
+      begin
+        Add(After + 1, 'loopChange', Format('%s changes %s while the loop of line %d goes through it: go through %1:s.ToArray, ' +
+          'or downwards by index', [At(After + 1).Text, At(ADo - 1).Text, At(AFor).Line]));
+        Exit;
+      end;
+    end;
+    Exit;
+  end;
+
+  if not Word(Variable + 1, ':=') then
+    Exit;
+  var ToAt := WordAhead(Variable + 2, ADo - 1, 'to');
+  if ToAt < 0 then
+    Exit;
+  { what the end is taken from: List of List.Count, Values of Length(Values); one less is right }
+  var EndLast := ADo - 1;
+  var IsLess := Word(EndLast - 1, '-') and (At(EndLast).Text = '1');
+  if IsLess then
+    Dec(EndLast, 2);
+  var First := ToAt + 1;
+  var Last := EndLast - 2;
+  var IsLength := Word(First, 'length') and Word(First + 1, '(') and Word(EndLast, ')');
+  if IsLength then
+  begin
+    Inc(First, 2);
+    Last := EndLast - 1;
+    if (Last < First) or (NameEnd(First, Last) <> Last + 1) then
+      Exit;
+  end
+  else if (Last < First) or not Word(EndLast, 'count') or (NameEnd(First, EndLast) <> EndLast + 1) then
+    Exit;
+  var FromZero := (ToAt = Variable + 3) and (At(Variable + 2).Text = '0');
+  var IsText := IsLength and (First = Last) and
+    '|string|unicodestring|ansistring|widestring|'.Contains('|' + LocalType(At(First).Text) + '|') and
+    not UpperCase(FText).Contains('ZEROBASEDSTRINGS');
+
+  { the variable compared, or the index changed: the loop looks after its end itself }
+  var IsCompared := False;
+  for var I := ADo + 1 to ALast do
+    if Word(I, Name) and not Word(I - 1, '.') then
+      for var Sign in ['<', '>', '=', '<>', '<=', '>='] do
+        IsCompared := IsCompared or Word(I + 1, Sign) or Word(I - 1, Sign);
+
+  for var I := ADo + 1 to ALast do
+  begin
+    if not IsVariable(I) or not SameTokens(First, Last, I, I + Last - First) then
+      Continue;
+    var After := I + Last - First + 1;
+    { List.Items[I], List.Strings[I] }
+    var Bracket := if Word(After, '.') and (Word(After + 1, 'items') or Word(After + 1, 'strings') or Word(After + 1, 'objects')) then
+      After + 2 else After;
+    if FromZero and (not IsLess or IsText) and not IsCompared and Word(Bracket, '[') and Word(Bracket + 1, Name) and Word(Bracket + 2, ']') then
+    begin
+      if IsText then
+        Add(I, 'loopEnd', Format('%s[%s] with %1:s from 0: the first character of a string is 1', [At(Last).Text, Name]))
+      else
+        Add(I, 'loopEnd', Format('%s[%s] reads past the end when %1:s is %2:s: the last is one less', [At(Last).Text, Name,
+          if IsLength then 'Length(' + At(Last).Text + ')' else At(Last).Text + '.Count']));
+      Exit;
+    end;
+    if not IsLength and Word(After, '.') and Word(After + 1, 'delete') and Word(After + 2, '(') and Word(After + 3, Name) and
+      Word(After + 4, ')') and not LeavesAfter(After, ALast) and not IsDeferred(ADo, I) then
+    begin
+      Add(After + 1, 'loopChange', Format('Delete in a loop upwards passes over the next item and reads past the end: ' +
+        'for %s := %s.Count - 1 downto 0', [Name, At(Last).Text]));
+      Exit;
+    end;
+  end;
+end;
+
+{ try X := T.Create; .. finally X.Free; end - X a local variable nothing set before: Create (or what is before it) raises,
+  and Free is called on whatever the variable holds }
+procedure TInspector.CheckCreateInTry(ATry, AFinally, AEnd: Integer);
+begin
+  if FRoutine < 0 then
+    Exit;
+  for var I := AFinally + 1 to AEnd - 1 do
+  begin
+    var Freed := -1;
+    if IsVariable(I) and Word(I + 1, '.') and Word(I + 2, 'free') then
+      Freed := I
+    else if Word(I, 'freeandnil') and Word(I + 1, '(') and Word(I + 3, ')') then
+      Freed := I + 2;
+    if Freed < 0 then
+      Continue;
+    var Name := At(Freed).Text;
+    var Place := LocalAt(Name);
+    if (Place < FHeader) or (Place > ATry) then
+      Continue;
+    { set where it is declared }
+    var After := Place;
+    while not Word(After, ';') and not Word(After, '=') and not Word(After, ':=') and (After < ATry) do
+      Inc(After);
+    if not Word(After, ';') then
+      Continue;
+    var IsTouched := False;
+    for var Scan := After to ATry do
+      IsTouched := IsTouched or (Word(Scan, Name) and not Word(Scan - 1, '.'));
+    if IsTouched then
+      Continue;
+    for var Scan := ATry + 1 to AFinally - 1 do
+      if Word(Scan, Name) and not Word(Scan - 1, '.') then
+      begin
+        if Word(Scan + 1, ':=') then
+          Add(Scan, 'createInTry', Format('%s is set in the try whose finally frees it: when something raises before, it holds ' +
+            'anything and Free fails (create it before the try, or set it to nil there)', [Name]));
+        Break;
+      end;
+  end;
+end;
+
+{ X := T.Create; and X only used through its members after that, in this routine: nobody frees it }
+procedure TInspector.CheckNotFreed(AFirst, ALast: Integer);
+const
+  { what frees it, or gives it an owner }
+  { a record has a Create too (TRttiContext, THashMD5): the usual classes, and those the file declares }
+  Classes = '|tstringlist|tlist|tobjectlist|tdictionary|tobjectdictionary|tqueue|tobjectqueue|tstack|tobjectstack|tthreadlist|' +
+    'tmemorystream|tbytesstream|tstringstream|tstringbuilder|tbitmap|tpicture|tcriticalsection|';
+  Handled = '|free|destroy|disposeof|release|parent|freeonterminate|show|showmodal|start|resume|close|action|_addref|';
+begin
+  for var I := AFirst to ALast do
+  begin
+    if not IsVariable(I) or not Word(I + 1, ':=') then
+      Continue;
+    { TName.Create, TName<..>.Create, with nothing or nil: no owner }
+    var Index := I + 2;
+    var TypeName := At(Index).Text;
+    if (Length(TypeName) < 2) or (TypeName[1] <> 'T') or not CharInSet(TypeName[2], ['A'..'Z']) then
+      Continue;
+    if not Classes.Contains('|' + LowerCase(TypeName) + '|') then
+    begin
+      var IsClass := False;
+      for var Scan := 0 to High(FTokens) - 2 do
+        if Word(Scan, TypeName) and Word(Scan + 1, '=') and Word(Scan + 2, 'class') then
+          IsClass := True;
+      if not IsClass then
+        Continue;
+    end;
+    Inc(Index);
+    if Word(Index, '<') then
+    begin
+      while (Index < ALast) and not Word(Index, ';') and not Word(Index, '.') do
+        Inc(Index);
+    end;
+    if not Word(Index, '.') or not Word(Index + 1, 'create') then
+      Continue;
+    Inc(Index, 2);
+    if Word(Index, '(') then
+      Index := if Word(Index + 1, ')') then Index + 2 else if Word(Index + 1, 'nil') and Word(Index + 2, ')') then Index + 3 else -1;
+    if (Index < 0) or not Word(Index, ';') then
+      Continue;
+    var Name := At(I).Text;
+    var Place := LocalAt(Name);
+    if Place < FHeader then
+      Continue;
+    { an interface frees it }
+    if Place <> I then
+    begin
+      var Colon := Place;
+      while not Word(Colon, ':') and not Word(Colon, ';') do
+        Inc(Colon);
+      if not At(Colon + 1).Text.StartsWith('T') then
+        Continue;
+    end
+    else if Word(I + 1, ':') then
+      Continue;
+    var IsKept := True;
+    for var Scan := FRoutine to FLast do
+      if Word(Scan, Name) and not Word(Scan - 1, '.') and (Scan <> Place) and (Scan <> I) then
+        if not Word(Scan + 1, '.') or Handled.Contains('|' + At(Scan + 2).Lower + '|') then
+          IsKept := False;
+    if IsKept then
+      Add(I, 'notFreed', Format('%s is created here and never freed: try .. finally %0:s.Free', [Name]));
+  end;
+end;
+
+{ a text of literals alone ('..' + '..' + sLineBreak), from AIndex on; AIndex: the token after it }
+function TInspector.SqlLiteral(var AIndex: Integer; out ASql: string): Boolean;
+begin
+  ASql := '';
+  while True do
+  begin
+    var Token := At(AIndex);
+    if Token.IsWord('sLineBreak') then
+      ASql := ASql + ' '
+    else if (Token.Kind <> tkString) or not Token.Text.StartsWith('''') then
+      Exit(False)
+    else if Token.Text.StartsWith('''''''') and Token.Text.Contains(#10) then
+      ASql := ASql + Copy(Token.Text, 4, Length(Token.Text) - 6)
+    else
+      ASql := ASql + Copy(Token.Text, 2, Length(Token.Text) - 2).Replace('''''', '''');
+    Inc(AIndex);
+    if not Word(AIndex, '+') then
+      Exit(True);
+    Inc(AIndex);
+  end;
+end;
+
+{ an SQL text without its comments; what is in quotes a ? for each character }
+function PlainSql(const ASql: string): string;
+begin
+  Result := ASql;
+  var I := 1;
+  while I <= Length(Result) do
+  begin
+    var Ending := '';
+    var Next := if I < Length(Result) then Result[I + 1] else #0;
+    case Result[I] of
+      '''': Ending := '''';
+      '-': if Next = '-' then Ending := #10;
+      '/': if Next = '*' then Ending := '*/';
+    end;
+    if Ending <> '' then
+    begin
+      var Blank: Char := if Ending = '''' then '?' else ' ';
+      var Stop := Pos(Ending, Result, I + (if Ending = '*/' then 2 else 1));
+      if Stop = 0 then
+        Stop := Length(Result)
+      else
+        Stop := Stop + Length(Ending) - 1;
+      for var Place := I to Stop do
+        Result[Place] := Blank;
+      I := Stop;
+    end;
+    Inc(I);
+  end;
+end;
+
+{ the parameters :Name of a plain SQL text, |a|b| in lower case }
+function SqlParameters(const ASql: string): string;
+begin
+  Result := '|';
+  var I := 1;
+  while I < Length(ASql) do
+  begin
+    if ASql[I] <> ':' then
+    begin
+      Inc(I);
+      Continue;
+    end;
+    { ::type, := }
+    if ASql[I + 1] = ':' then
+    begin
+      Inc(I, 2);
+      Continue;
+    end;
+    var Start := I + 1;
+    Inc(I);
+    if ASql[I] = '"' then
+      Exit('');
+    while (I <= Length(ASql)) and (CharInSet(ASql[I], ['A'..'Z', 'a'..'z', '0'..'9', '_']) or (ASql[I] > #127)) do
+      Inc(I);
+    if I > Start then
+      Result := Result + LowerCase(Copy(ASql, Start, I - Start)) + '|';
+  end;
+end;
+
+{ the columns of a plain "select A, B.C, Expression as D from", |a|c|d| in lower case; '' when one has no plain name }
+function SqlColumns(const ASql: string): string;
+begin
+  Result := '';
+  var Text := Trim(ASql.Replace(#13, ' ').Replace(#10, ' ').Replace(#9, ' '));
+  if not Text.StartsWith('select ', True) then
+    Exit;
+  var Columns := '|';
+  var Depth := 0;
+  var Item := '';
+  for var I := 8 to Length(Text) do
+  begin
+    var IsEnd := (Depth = 0) and (Text[I] = ' ') and SameText(Copy(Text, I, 6), ' from ');
+    if IsEnd or ((Depth = 0) and (Text[I] = ',')) then
+    begin
+      Item := Trim(Item);
+      var Start := Length(Item);
+      while (Start > 0) and (CharInSet(Item[Start], ['A'..'Z', 'a'..'z', '0'..'9', '_']) or (Item[Start] > #127)) do
+        Dec(Start);
+      var Name := LowerCase(Copy(Item, Start + 1, MaxInt));
+      { a star, a call, T-SQL's Name = Expression, a number: the name is the server's matter }
+      if (Name = '') or CharInSet(Name[1], ['0'..'9']) or (Name = 'end') or (Name = 'null') or Item.Contains('=') or
+        ((Start > 0) and not CharInSet(Item[Start], [' ', '.', ')'])) then
+        Exit;
+      Columns := Columns + Name + '|';
+      if IsEnd then
+        Exit(Columns);
+      Item := '';
+      Continue;
+    end;
+    if Text[I] = '(' then
+      Inc(Depth)
+    else if Text[I] = ')' then
+      Dec(Depth);
+    Item := Item + Text[I];
+  end;
+end;
+
+{ Query.SQL.Text := '..'; and after it, in the same block, Query.ParamByName('..'), Query.FieldByName('..') of a name the
+  text does not have }
+procedure TInspector.CheckSql(AFirst, ALast: Integer);
+begin
+  for var I := AFirst to ALast do
+  begin
+    if not IsVariable(I) or not (Word(I - 1, ';') or Word(I - 1, 'begin') or Word(I - 1, 'try') or (I = AFirst)) then
+      Continue;
+    var Colon := NameEnd(I, ALast);
+    if not Word(Colon, ':=') or (Colon - I < 5) or not Word(Colon - 1, 'text') or not Word(Colon - 3, 'sql') then
+      Continue;
+    var Query := Colon - 5;    { the last token of the query's name }
+    var Index := Colon + 1;
+    var Sql: string;
+    if not SqlLiteral(Index, Sql) or not (Word(Index, ';') or Word(Index, 'end')) then
+      Continue;
+
+    { the uses first, then the names: SQL.Add may add to the text between }
+    var Uses_: TArray<Integer> := nil;
+    var Depth := 0;
+    while Index <= ALast do
+    begin
+      if OpensBlock(Index) then
+        Inc(Depth)
+      else if Word(Index, 'end') then
+        Dec(Depth);
+      if (Depth < 0) or ((Depth = 0) and (Word(Index, 'except') or Word(Index, 'finally') or Word(Index, 'until'))) then
+        Break;
+      if not IsVariable(Index) or not SameTokens(I, Query, Index, Index + Query - I) then
+      begin
+        Inc(Index);
+        Continue;
+      end;
+      Index := Index + Query - I + 1;
+      { handed to another routine, or another query }
+      if not Word(Index, '.') then
+        Break;
+      if Word(Index + 1, 'paramcheck') then
+      begin
+        Uses_ := nil;
+        Break;
+      end;
+      if Word(Index + 1, 'sql') then
+      begin
+        var Added: string;
+        Index := Index + 5;
+        if not Word(Index - 2, 'add') or not Word(Index - 1, '(') or not SqlLiteral(Index, Added) or not Word(Index, ')') then
+          Break;
+        Sql := Sql + ' ' + Added;
+        Continue;
+      end;
+      var Call := if Word(Index + 1, 'params') and Word(Index + 2, '.') then Index + 3 else Index + 1;
+      if (Word(Call, 'parambyname') or (Word(Call, 'fieldbyname') and (Query = I) and (LocalAt(At(I).Text) >= FHeader) and (FRoutine >= 0))) and
+        Word(Call + 1, '(') and (At(Call + 2).Kind = tkString) and Word(Call + 3, ')') then
+        Uses_ := Uses_ + [Call];
+      Index := Call;
+    end;
+
+    { a mapper's or a macro's text is not the one sent }
+    if (Uses_ = nil) or Sql.Contains('#{') or Sql.Contains('${') or Sql.Contains('&') or Sql.Contains('%') and Sql.Contains('%s') then
+      Continue;
+    var Plain := PlainSql(Sql);
+    var Parameters := SqlParameters(Plain);
+    var Columns := SqlColumns(Plain);
+    for var Call in Uses_ do
+    begin
+      var Name := At(Call + 2).Text.Trim(['''']);
+      var IsParameter := Word(Call, 'parambyname');
+      var Names := if IsParameter then Parameters else Columns;
+      if (Names <> '') and not Names.Contains('|' + LowerCase(Name) + '|') then
+        Add(Call + 2, 'sqlName', Format('the SQL of line %d has no %s %s: %s raises when it runs', [At(I).Line,
+          if IsParameter then 'parameter' else 'column', if IsParameter then ':' + Name else Name, At(Call).Text]));
+    end;
+  end;
+end;
+
+{ property Name: T read GetName write SetName, and GetName reads Name }
+procedure TInspector.CheckOwnProperties;
+begin
+  { the methods' headings, function TClass.Name: looked through for each property }
+  var Headings: TArray<Integer> := nil;
+  for var I := 1 to High(FTokens) - 2 do
+    if (FTokens[I].Kind = tkIdentifier) and (FTokens[I + 1].Text = '.') and (Word(I - 1, 'function') or Word(I - 1, 'procedure')) then
+      Headings := Headings + [I];
+  if Headings = nil then
+    Exit;
+  for var I := 0 to High(FTokens) do
+  begin
+    if not Word(I + 1, '=') or not Word(I + 2, 'class') or not IsTypeStart(I + 2) then
+      Continue;
+    var Last := SkipType(I + 2) - 1;
+    var Index := I + 3;
+    while Index < Last do
+    begin
+      if IsTypeStart(Index) and Word(Index - 1, '=') then
+      begin
+        Index := SkipType(Index);
+        Continue;
+      end;
+      if Word(Index, 'property') and Word(Index + 2, ':') then
+      begin
+        var Name := At(Index + 1).Text;
+        Inc(Index, 3);
+        while (Index < Last) and not Word(Index, ';') do
+        begin
+          if (Word(Index, 'read') or Word(Index, 'write')) and not Word(Index + 2, '.') then
+            CheckAccessor(Headings, At(I).Text, At(Index + 1).Text, Name, Word(Index, 'write'));
+          Inc(Index);
+        end;
+      end;
+      Inc(Index);
+    end;
+  end;
+end;
+
+procedure TInspector.CheckAccessor(const AHeadings: TArray<Integer>; const AClass, AMethod, AProperty: string; ASets: Boolean);
+begin
+  for var I in AHeadings do
+  begin
+    if not Word(I, AClass) or not Word(I + 2, AMethod) then
+      Continue;
+    { its own name for something else: a parameter, a variable, a nested routine's }
+    var First := I + 3;
+    while (First < Length(FTokens)) and not Word(First, 'begin') do
+    begin
+      if Word(First, AProperty) or Word(First, 'function') or Word(First, 'procedure') or Word(First, 'asm') then
+        Exit;
+      Inc(First);
+    end;
+    for var Scan := First + 1 to MatchingEnd(First) - 1 do
+    begin
+      if not Word(Scan, AProperty) then
+        Continue;
+      if Word(Scan - 1, 'var') then
+        Exit;
+      if Word(Scan - 1, 'inherited') or (Word(Scan - 1, '.') and not (Word(Scan - 2, 'self') and not Word(Scan - 3, '.'))) or
+        Word(Scan + 1, ':') or (Word(Scan + 1, ':=') <> ASets) or IsDeferred(First, Scan) then
+        Continue;
+      Add(Scan, 'ownProperty', Format('%s %s the property it is the %s of: it calls itself until the stack is full', [AMethod,
+        if ASets then 'sets' else 'reads', if ASets then 'setter' else 'getter']));
+      Exit;
+    end;
+    Exit;
   end;
 end;
 
@@ -1565,6 +2243,7 @@ begin
     Inspector.Run;
     Inspector.CheckJosa;
     Inspector.CheckTests;
+    Inspector.CheckOwnProperties;
     Inspector.Ignore;
     Result := Inspector.Found;
   finally
