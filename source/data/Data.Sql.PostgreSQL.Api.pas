@@ -8,7 +8,7 @@ unit Data.Sql.PostgreSQL.Api;
 interface
 
 const
-  PgSQLDll = 'lumipgsql.dll';
+  PgSQLDll = {$IFDEF MSWINDOWS}'lumipgsql.dll'{$ELSE}'liblumipgsql.so'{$ENDIF};
 
   { Result codes }
   LumiPgsql_OK      = 0;

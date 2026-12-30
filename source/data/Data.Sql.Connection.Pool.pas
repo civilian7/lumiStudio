@@ -343,7 +343,9 @@ implementation
 
 {$REGION 'uses'}
 uses
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ENDIF}
   System.Math,
   System.Log,
   Data.Sql.Redact,

@@ -209,7 +209,9 @@ implementation
 
 {$REGION 'uses'}
 uses
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ENDIF}
   System.Math,
   System.Lang,
   System.Log,
@@ -497,6 +499,33 @@ begin
   end;
 end;
 
+{$IFNDEF MSWINDOWS}
+function dlopen(AName: PAnsiChar; AFlags: Integer): Pointer; cdecl; external 'c';
+function dlsym(AModule: Pointer; AName: PAnsiChar): Pointer; cdecl; external 'c';
+function dlclose(AModule: Pointer): Integer; cdecl; external 'c';
+{$ENDIF}
+
+{ a function of a driver's library, which is loaded by now; nil when an older one does not have it }
+function DriverEntry(const ADll, AEntry: string): Pointer;
+{$IFDEF MSWINDOWS}
+begin
+  Result := GetProcAddress(GetModuleHandle(PChar(ADll)), PAnsiChar(AnsiString(AEntry)));
+end;
+{$ELSE}
+const
+  RTLD_LAZY = 1;
+  RTLD_NOLOAD = 4;
+begin
+  Result := nil;
+  { counted once more each time, and given back at once: the library stays loaded for its delayed imports }
+  var Module := dlopen(PAnsiChar(UTF8Encode(ADll)), RTLD_LAZY or RTLD_NOLOAD);
+  if Module = nil then
+    Exit;
+  Result := dlsym(Module, PAnsiChar(UTF8Encode(AEntry)));
+  dlclose(Module);
+end;
+{$ENDIF}
+
 class procedure TConnectionCommon.ReadDecimals(const ADll, AEntry: string; AStatement: Pointer; AIndex: Integer;
   var AColumn: TResultColumn);
 type
@@ -505,7 +534,7 @@ var
   Count: Integer;
   Ask: TColumnDecimals;
 begin
-  @Ask := GetProcAddress(GetModuleHandle(PChar(ADll)), PAnsiChar(AnsiString(AEntry)));
+  @Ask := DriverEntry(ADll, AEntry);
   Count := if Assigned(Ask) then Ask(AStatement, AIndex) else -1;
   AColumn.HasDecimals := Count >= 0;
   AColumn.Decimals := Count;
@@ -519,10 +548,9 @@ type
 var
   Ask: TRoundedDigits;
 begin
-  @Ask := GetProcAddress(GetModuleHandle(PChar(ADll)), PAnsiChar(AnsiString(AEntry)));
+  @Ask := DriverEntry(ADll, AEntry);
   AColumn.RoundedDigits := if Assigned(Ask) then Ask(AStatement, AIndex) else 0;
-  @Ask := GetProcAddress(GetModuleHandle(PChar(ADll)),
-    PAnsiChar(AnsiString(AEntry.Replace('ColumnRoundedDigits', 'ColumnPrecision'))));
+  @Ask := DriverEntry(ADll, AEntry.Replace('ColumnRoundedDigits', 'ColumnPrecision'));
   AColumn.Precision := if Assigned(Ask) then Ask(AStatement, AIndex) else 0;
 end;
 

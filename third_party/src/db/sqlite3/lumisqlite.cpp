@@ -55,6 +55,14 @@ BOOL APIENTRY DllMain(HMODULE, DWORD AReason, LPVOID AReserved)
     return TRUE;
 }
 
+#ifndef _WIN32
+/* dlclose 때 하는 일은 없다: 프로세스가 끝나는 것과 구별할 수 없다. */
+__attribute__((constructor)) static void AttachLibrary()
+{
+    DllMain(nullptr, DLL_PROCESS_ATTACH, nullptr);
+}
+#endif
+
 /* ══════════════════════════════════════════════════════════════════
    Helper: open a single sqlite3 connection
    ══════════════════════════════════════════════════════════════════ */
@@ -219,7 +227,9 @@ static void RegisterConnectionExtensions(sqlite3* ADB)
     if (!ADB)
         return;
 
+#ifndef LUMI_NO_ICU
     sqlite3_fts5icu_init(ADB, nullptr, nullptr);
+#endif
 #ifndef LUMI_NO_MECAB
     sqlite3_fts5mecab_init(ADB, nullptr, nullptr);
 #endif

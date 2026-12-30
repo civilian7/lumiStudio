@@ -197,7 +197,8 @@ end;
 procedure TBcdVariantTests.ToOtherTypes;
 begin
   var Real: Double := Dec('1.1');
-  Chk.IsTrue(Real = 1.1, 'Double');
+  { Double(): a bare constant has 80 bits where Extended has them }
+  Chk.IsTrue(Real = Double(1.1), 'Double');
   var Money: Currency := Dec('900000000000000.0001');
   Chk.AreEqual('900000000000000.0001', CurrToStr(Money, TFormatSettings.Invariant), 'Currency');
   Chk.AreEqual(Long, VarToStr(Dec(Long)).Replace(FormatSettings.DecimalSeparator, '.'), 'text');

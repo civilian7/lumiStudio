@@ -11,12 +11,14 @@ unit Data.Sql.SQLite.Api;
 interface
 
 {$REGION 'uses'}
+{$IFDEF MSWINDOWS}
 uses
   Winapi.Windows;
+{$ENDIF}
 {$ENDREGION}
 
 const
-  SQLiteDll = 'lumisqlite.dll';
+  SQLiteDll = {$IFDEF MSWINDOWS}'lumisqlite.dll'{$ELSE}'liblumisqlite.so'{$ENDIF};
 
   { Result codes }
   LumiSqlite_OK         = 0;

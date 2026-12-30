@@ -239,16 +239,17 @@ end;
 procedure CheckSqlite;
 begin
   { a folder that does not exist, the key in the path }
+  const Missing = {$IFDEF MSWINDOWS}'Z:\no\such\folder\app.db'{$ELSE}'/no/such/folder/app.db'{$ENDIF};
   var Error := FactoryError(TDialects.SQLite, 'file:///Z:/no/such/folder/app.db?mode=rw&key=' + Marker, '');
   CheckFailure('sqlite: a file that cannot be opened, the key in its path', Error);
 
-  Error := PoolError(TDialects.SQLite, 'Z:\no\such\folder\app.db', Marker);
+  Error := PoolError(TDialects.SQLite, Missing, Marker);
   CheckFailure('sqlite: a file that cannot be opened, the key beside it', Error);
 
   Error := '';
   var Database := TDatabase.Create(nil);
   try
-    Database.DatabaseName := 'Z:\no\such\folder\app.db';
+    Database.DatabaseName := Missing;
     Database.Params.Add('key=' + Marker);
     Database.Password := Marker;
     Database.Pooling.Enabled := False;

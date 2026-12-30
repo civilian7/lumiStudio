@@ -11,7 +11,9 @@ uses
   System.Classes,
   System.Diagnostics,
   System.Generics.Collections,
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ENDIF}
   Data.Sql.Provider,
   Data.Sql.QueryResult,
   Data.Sql.SQLite.Api,

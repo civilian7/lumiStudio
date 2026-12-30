@@ -6,7 +6,11 @@ program DbSqlTest;
 
 {$REGION 'uses'}
 uses
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ELSE}
+  BaseUnix,
+  {$ENDIF}
   System.SysUtils,
   System.Classes,
   System.Variants,
@@ -31,9 +35,11 @@ uses
   Data.Sql.Trace,
   System.Lang,
   System.Log,
-  System.NetEncoding,
+  {$IFDEF MSWINDOWS}
   Vcl.Base.Forms,
-  Vcl.Sql.Design;
+  Vcl.Sql.Design,
+  {$ENDIF}
+  System.NetEncoding;
 {$ENDREGION}
 
 var
@@ -1193,7 +1199,7 @@ end;
 { 2-way SQL: the .sql files of tests\dbsql\sql\shop as the mapper XML, which the engine then runs }
 procedure CheckSqlMapper;
 begin
-  var Folder := TPath.Combine(SourceFolder, 'sql\shop');
+  var Folder := TPath.Combine(SourceFolder, 'sql' + PathDelim + 'shop');
   var Xml := SqlFolderToMapperXml(Folder);
   var Mapper := TMyBatis.Create;
   var Params := TMyBatisParams.Create;
@@ -1547,12 +1553,14 @@ begin
       'designer: with the key: ' + Flat(Modify.Update) + ' / ' + Flat(Modify.Delete));
 
     Query.Database := Database;
+{$IFDEF MSWINDOWS}
     for var Asked in ['keyed=A;B', '"Keyed"=A;B', 'unique2=C', 'loose=', 'NotThere=', 'main.Keyed=A;B', '"main".[Keyed]=A;B', 'main.NotThere='] do
     begin
       var Table := Asked.Split(['='])[0];
       Told := string.Join(';', RowKeyOfTable(Query, TPath.GetDirectoryName(AFile), Table));
       Check(Table + '=' + Told = Asked, 'designer: the key of the table ' + Table + ': ' + Told);
     end;
+{$ENDIF}
 
     { the texts of these units are translated }
     var Folder := TPath.Combine(TPath.GetDirectoryName(AFile), 'lang-test');
@@ -2439,6 +2447,7 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 procedure CheckMapperEditor(const AFile: string);
 begin
   var Database := TDatabase.Create(nil);
@@ -2497,6 +2506,7 @@ begin
     Database.Free;
   end;
 end;
+{$ENDIF}
 
 { an amount as the driver hands it over, compared as the 64-bit value it is }
 procedure CheckMoneyIs(const AText: string; const AAmount: Currency; const AWhere: string);
@@ -2528,7 +2538,7 @@ begin
   for var I := 0 to High(MoneyTexts) do
     Check(Texts[I] = MoneyTexts[I], 'money: bound as ' + MoneyTexts[I]);
   Check(Texts[Texts.Count - 1] = '12345678901234567890.123456', 'money: a long decimal as it is');
-  Check((Values[4].Kind = pkFloat) and (Values[4].FloatValue = 1234.5678) and (Values[4].NumberText = '1234.5678'),
+  Check((Values[4].Kind = pkFloat) and (Values[4].FloatValue = Double(1234.5678)) and (Values[4].NumberText = '1234.5678'),
     'money: an amount is still a pkFloat with its Double');
 end;
 
@@ -2944,8 +2954,29 @@ const
   end;
 
   { what is in a temporary file: SQLite deletes it when it closes it, and others may only read it that way }
+  { the temporary files in AFolder. SQLite takes them out of their folder right away on Linux: they are what is open }
+  function TemporaryFiles(const AFolder: string): TArray<string>;
+  begin
+{$IFDEF MSWINDOWS}
+    Result := TDirectory.GetFiles(AFolder);
+{$ELSE}
+    Result := nil;
+    var Target: array[0..1023] of AnsiChar;
+    for var I := 3 to 255 do
+    begin
+      var Count := fpReadLink(PAnsiChar(AnsiString('/proc/self/fd/' + IntToStr(I))), @Target[0], SizeOf(Target) - 1);
+      if Count <= 0 then
+        Continue;
+      Target[Count] := #0;
+      if Pos('/etilqs_', string(PAnsiChar(@Target[0]))) > 0 then
+        Result := Result + ['/proc/self/fd/' + IntToStr(I)];
+    end;
+{$ENDIF}
+  end;
+
   function TemporaryText(const AFile: string): string;
   begin
+{$IFDEF MSWINDOWS}
     var Handle := CreateFile(PChar(AFile), GENERIC_READ, FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil,
       OPEN_EXISTING, 0, 0);
     if Handle = INVALID_HANDLE_VALUE then
@@ -2957,6 +2988,9 @@ const
     CloseHandle(Handle);
     SetLength(Bytes, Got);
     Result := if HasText(Bytes, Marker) then 'plain text' else 'a file';
+{$ELSE}
+    Result := if HasText(TFile.ReadAllBytes(AFile), Marker) then 'plain text' else 'a file';
+{$ENDIF}
   end;
 
   procedure CheckTemporary;
@@ -2965,7 +2999,9 @@ const
     var Folder := TPath.Combine(AFolder, 'dbsqlcopy-temp');
     TDirectory.CreateDirectory(Folder);
     var Former := GetEnvironmentVariable('TMP');
+{$IFDEF MSWINDOWS}
     SetEnvironmentVariable('TMP', PChar(Folder));
+{$ENDIF}
     try
       for var Way in ['no password', 'the password', 'key= of the name', 'the key after Open'] do
       begin
@@ -2991,7 +3027,7 @@ const
             'WHERE i < 60000) SELECT ''MARKERTEXT'' || i || hex(zeroblob(100)) AS name FROM c');
           Check(Told = 'done', 'temporary files: a big temporary table, ' + Way + ': ' + Told);
           Told := '';
-          for var Found in TDirectory.GetFiles(Folder) do
+          for var Found in TemporaryFiles(Folder) do
             Told := Told + TemporaryText(Found) + '; ';
           if Encrypted then
             Check(Told = '', 'temporary files: none with ' + Way + ': ' + Told)
@@ -3002,7 +3038,9 @@ const
         end;
       end;
     finally
+{$IFDEF MSWINDOWS}
       SetEnvironmentVariable('TMP', if Former = '' then nil else PChar(Former));
+{$ENDIF}
     end;
   end;
 
@@ -3131,7 +3169,13 @@ const
             begin
               Direct.BackupToFile(Target);
             end);
+{$IFDEF MSWINDOWS}
           Check((Told <> '') and SameBytes(Before, BytesNow(Target)), What + 'a file in use is not written over: ' + Told);
+{$ELSE}
+          { an open file does not stop another from taking its name: the one who has it open keeps the old one }
+          Check((Told = '') and not SameBytes(Before, BytesNow(Target)) and (Answer(User, 'SELECT COUNT(*) FROM secrets') <> ''),
+            What + 'a file in use is replaced as a whole: ' + Told);
+{$ENDIF}
         finally
           User.Free;
         end;
@@ -3218,7 +3262,12 @@ end;
 { What SQLite says stays whole in the error, in whichever language: applications look for these texts. }
 procedure CheckErrorTexts(const AFile: string);
 begin
+{$IFDEF MSWINDOWS}
   var Folder := SourceFolder.Replace('\tests\dbsql\', '\source\vcl\lang\', [rfIgnoreCase]);
+{$ELSE}
+  { the checkout, which tests/linux/run.sh names }
+  var Folder := GetEnvironmentVariable('LUMI_ROOT') + '/source/vcl/lang/';
+{$ENDIF}
   Check(TFile.Exists(Folder + 'en.lang') and TFile.Exists(Folder + 'ko.lang'), 'error texts: the languages of the platform: ' + Folder);
   var Before := TLang.Instance.CurrentCode;
   TLang.Instance.AddFolder(Folder);
@@ -3330,10 +3379,14 @@ begin
     var LEditorFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqleditor.db');
     if TFile.Exists(LEditorFile) then
       TFile.Delete(LEditorFile);
+{$IFDEF MSWINDOWS}
     Application.Initialize;
+{$ENDIF}
     CheckMapperDatabaseId;
     CheckSqlMapper;
+{$IFDEF MSWINDOWS}
     CheckMapperEditor(LEditorFile);
+{$ENDIF}
     var LGenFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlgen.db');
     if TFile.Exists(LGenFile) then
       TFile.Delete(LGenFile);

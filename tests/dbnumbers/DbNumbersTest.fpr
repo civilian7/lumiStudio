@@ -35,6 +35,10 @@ const
   PostgresInteger = 23;
   PostgresNumeric = 1700;
 
+const
+  { 0.1 + 0.2 in Doubles. The sum itself would have 80 bits where Extended has them, and be another number }
+  Sum: Double = 0.30000000000000004;
+
 var
   Failures: Integer = 0;
 
@@ -137,11 +141,11 @@ begin
   Check(OracleBytesOf('-' + StringOfChar('1', 40)).CountChar(',') = 20, 'Oracle NUMBER of -(40 ones) fills 21 bytes');
 
   Check(ShortestDoubleText(0.7) = '0.7', 'shortest text of 0.7', ShortestDoubleText(0.7));
-  Check(StrToFloat(ShortestDoubleText(0.1 + 0.2), TFormatSettings.Invariant) = 0.1 + 0.2, 'shortest text of 0.1 + 0.2');
+  Check(Double(StrToFloat(ShortestDoubleText(Sum), TFormatSettings.Invariant)) = Sum, 'shortest text of 0.1 + 0.2');
   var Number: TDecimalNumber;
   Check(TryDoubleAsDecimal(1E20, 38, Number) and (Number.Precision = 21), 'the Double 1E20 is a decimal of 21 digits');
   Check(not TryDoubleAsDecimal(1E300, 38, Number), 'the Double 1E300 is no decimal of 38 digits');
-  Check(not TryDoubleAsDecimal(0.1 + 0.2, 38, Number), 'the Double 0.1 + 0.2 is no short decimal');
+  Check(not TryDoubleAsDecimal(Sum, 38, Number), 'the Double 0.1 + 0.2 is no short decimal');
 end;
 {$ENDREGION}
 
@@ -406,7 +410,7 @@ begin
       Expect('select coalesce(:a, 0)', 0.7, 'numeric 0.7');
       Server.Rule('else 0', [PostgresInteger]);
       Expect('select case when 1 = 1 then :a else 0 end', 0.7, 'numeric 0.7');
-      Expect('select :a', 0.1 + 0.2, 'numeric 0.30000000000000004');
+      Expect('select :a', Sum, 'numeric 0.30000000000000004');
 
       { whole-number columns }
       Server.Rule('values ($1)', [PostgresInteger]);
@@ -741,9 +745,9 @@ begin
       Send(
         procedure(AParams: TParams)
         begin
-          AParams[0].AsFloat := 0.1 + 0.2;
+          AParams[0].AsFloat := Sum;
         end);
-      Check(Server.WasSent(TEncoding.Unicode.GetBytes('float')) and Server.WasSent(DoubleBytes(0.1 + 0.2)),
+      Check(Server.WasSent(TEncoding.Unicode.GetBytes('float')) and Server.WasSent(DoubleBytes(Sum)),
         'SQL Server: a Double that needs 17 digits goes as float');
       Send(
         procedure(AParams: TParams)
@@ -1208,13 +1212,17 @@ const
   end;
 
 begin
+{$IFDEF MSWINDOWS}
   CheckServer('MySQL', TMySqlSession, dbMySQL, 'mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable',
     'select amount from pay where id = :id', MySqlDecimal, True);
+{$ENDIF}
   CheckServer('PostgreSQL', TPostgresSession, dbPostgreSQL, 'postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable',
     'select amount from pay where id = :id', PostgresNumeric, True);
+{$IFDEF MSWINDOWS}
   if TOdbcDrivers.HasModernSqlServerDriver then
     CheckServer('SQL Server', TSqlServerSession, dbSQLServer, 'mssql://tester:x@127.0.0.1:%d/standin?encrypt=no',
       'select amount from pay', 106, False);
+{$ENDIF}
 end;
 
 procedure CheckColumnDecimals;
@@ -1261,13 +1269,17 @@ procedure CheckColumnDecimals;
   end;
 
 begin
+{$IFDEF MSWINDOWS}
   CheckServer('MySQL', TMySqlSession, dbMySQL, 'mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable',
     'select amount from pay where id = :id', MySqlDecimal, MySqlText('1.00'));
+{$ENDIF}
   CheckServer('PostgreSQL', TPostgresSession, dbPostgreSQL, 'postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable',
     'select amount from pay where id = :id', PostgresNumeric, TEncoding.ASCII.GetBytes('1.00'));
+{$IFDEF MSWINDOWS}
   if TOdbcDrivers.HasModernSqlServerDriver then
     CheckServer('SQL Server', TSqlServerSession, dbSQLServer, 'mssql://tester:x@127.0.0.1:%d/standin?encrypt=no',
       'select amount from pay', 106, nil);
+{$ENDIF}
 end;
 {$ENDREGION}
 
@@ -1278,12 +1290,16 @@ begin
     CheckPlaces;
     CheckExplanations;
     CheckIntegerFields;
+{$IFDEF MSWINDOWS}
     CheckMySql;
-    CheckPostgres;
     CheckSqlServer;
+{$ENDIF}
+    CheckPostgres;
     CheckColumnDecimals;
     CheckEnableBcd;
+{$IFDEF MSWINDOWS}
     CheckSavedBigNumber;
+{$ENDIF}
   except
     on E: Exception do
     begin
