@@ -52,8 +52,6 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 | Symptom | When | What to do |
 |---|---|---|
-| An internal error, rarely | Generic types nested several levels deep that take each other as parameters | Move the inner types out |
-| An error that `]` is expected | The result of a generic method is indexed right away inside an array expression: `[Obj.Get<Integer>(3)[0]]` | Put the result into a variable first |
 | Korean names are refused | Korean letters in the names of variables, types or methods | Use English names. Strings and comments can be in Korean |
 
 ## Not tested
