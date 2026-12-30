@@ -2335,6 +2335,13 @@ int __stdcall LumiSqlite_Recover(const wchar_t* ASrcPath,
             sqlite3_close(LSrcDB);
             return SQLITE_NOTADB;
         }
+        /* 검사 값을 보지 않으므로 틀린 비밀번호로 푼 난수도 읽힌다. 그것이 우연히 표의 쪽처럼 보이면 쓰레기를 건졌다고
+           하게 되니, 이 비밀번호로 온전한 쪽이 하나라도 있는지 먼저 본다. */
+        if (lumi_sqlite3_key_fits(LSrcDB) == 0) {
+            LReport("Recovery error: nothing could be read: the password is wrong, or the file is too damaged");
+            sqlite3_close(LSrcDB);
+            return LumiSqlite_ERROR;
+        }
     }
 
     /* 암호화된 파일에서 건진 것도 같은 비밀번호로 암호화한다. sqlite3_recover 는 결과 파일을 스스로 열어 열쇠를 줄 수

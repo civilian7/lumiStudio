@@ -13,6 +13,7 @@
 /* lumisqlite3mc.c */
 extern "C" int lumi_sqlite3_is_encrypted(sqlite3* db);
 extern "C" int lumi_sqlite3_copy_key(sqlite3* pFrom, sqlite3* pTo);
+extern "C" int lumi_sqlite3_key_fits(sqlite3* db);
 
 #include <mutex>
 #include <vector>
