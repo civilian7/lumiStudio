@@ -61,7 +61,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiApi, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -3208,6 +3208,23 @@ begin
   Result := '';
 end;
 
+{ -1, 0 or 1: the version A (0.6.0) before, the same as or after B; a part left out is 0 }
+function CompareVersions(const A, B: string): Integer;
+begin
+  var PartsA := A.Split(['.']);
+  var PartsB := B.Split(['.']);
+  for var I := 0 to 3 do
+  begin
+    var NumberA := if I < Length(PartsA) then StrToIntDef(PartsA[I], -1) else 0;
+    var NumberB := if I < Length(PartsB) then StrToIntDef(PartsB[I], -1) else 0;
+    if (NumberA < 0) or (NumberB < 0) then
+      raise Exception.Create('not a version: ' + (if NumberA < 0 then A else B) + ' (such as 0.6.0)');
+    if NumberA <> NumberB then
+      Exit(if NumberA < NumberB then -1 else 1);
+  end;
+  Result := 0;
+end;
+
 procedure LoadProject;
 begin
   { one project a folder: none or more than one is an error }
@@ -3226,6 +3243,11 @@ begin
   end;
   if Project = nil then
     raise Exception.Create(ProjectFileOf(ProjectDir) + ' is not a JSON object');
+  { an older platform says so, rather than fail on what it does not have }
+  var Required := JStr(Project, 'requiresLumi');
+  if (Required <> '') and (CompareVersions(LumiVersion, Required) < 0) then
+    raise Exception.Create(ExtractFileName(ProjectFiles[0]) + ' requires lumi ' + Required + ' or later ("requiresLumi"); this is ' +
+      LumiVersion);
   { the build configuration's keys over the project's }
   var Configs := if Project.Types['configurations'] = jdtObject then Project.O['configurations'] else nil;
   { a package is built in the application's configuration when it has one of that name, else as its own file says }
@@ -9627,6 +9649,56 @@ begin
   Halt(if Length(Problems) > 0 then 1 else 0);
 end;
 
+{ lumi new <Name> [folder] [--kind=app|console|test]: the project in folder\Name (folder: the current one) }
+procedure NewCommand;
+begin
+  var Name := '';
+  var Parent := '';
+  var Kind := 'app';
+  for var I := 2 to ParamCount do
+    if ParamStr(I).StartsWith('--kind=') then
+      Kind := Copy(ParamStr(I), 8, MaxInt)
+    else if Name = '' then
+      Name := ParamStr(I)
+    else
+      Parent := ParamStr(I);
+  try
+    var Folder := ExpandFileName(TPath.Combine(if Parent = '' then GetCurrentDir else Parent, Name));
+    CreateNewProject(Folder, Name, Kind, ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\source\ide\res'));
+    WriteLn('new: ', Folder);
+    Halt(0);
+  except
+    on E: Exception do
+    begin
+      WriteLn('new: ', E.Message);
+      Halt(1);
+    end;
+  end;
+end;
+
+{ lumi api <Name> [--examples=n]: a type, a member or a routine, as JSON; the current folder's project is searched too }
+procedure ApiCommand;
+begin
+  var Name := '';
+  var Examples := 3;
+  for var I := 2 to ParamCount do
+    if ParamStr(I).StartsWith('--examples=') then
+      Examples := StrToIntDef(Copy(ParamStr(I), 12, MaxInt), 3)
+    else if not ParamStr(I).StartsWith('--') then
+      Name := ParamStr(I);
+  try
+    var Project := if ProjectFileOf(GetCurrentDir) <> '' then GetCurrentDir else '';
+    WriteLn(LookupApi(ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\'), Project, Name, Examples));
+    Halt(0);
+  except
+    on E: Exception do
+    begin
+      WriteLn('api: ', E.Message);
+      Halt(1);
+    end;
+  end;
+end;
+
 { lumi form schema [Class ...] | check File.form ... [--json] | fmt File.form ... [--write | --check]:
   the form files without a program built or run - the design host (bin\lumidesign) loads the design packages
   and answers (help/form-syntax.md) }
@@ -9635,12 +9707,12 @@ var
   Output: string;
 begin
   var Sub := LowerCase(ParamStr(2));
-  var HostCommand := if Sub = 'check' then 'formcheck' else if Sub = 'layout' then 'formlayout' else Sub;
+  var HostCommand := if Sub = 'check' then 'formcheck' else if Sub = 'layout' then 'formlayout' else if Sub = 'shot' then 'formshot' else Sub;
   if (HostCommand <> 'schema') and (HostCommand <> 'formcheck') and (HostCommand <> 'formlayout') and
-    (HostCommand <> 'fmt') then
+    (HostCommand <> 'formshot') and (HostCommand <> 'fmt') then
   begin
     WriteLn('usage: lumi form schema [Class ...] | lumi form check File.form ... [--json] | ' +
-      'lumi form layout File.form|File.css ... [--json] | lumi form fmt File.form ... [--write | --check]');
+      'lumi form layout File.form|File.css ... [--json] | lumi form shot File.form ... [--out=folder] | lumi form fmt File.form ... [--write | --check]');
     Halt(2);
   end;
   var Args: array of string := [HostCommand];
@@ -9913,6 +9985,10 @@ begin
     DbgCommand;
   if Command = 'form' then
     FormCommand;
+  if Command = 'new' then
+    NewCommand;
+  if Command = 'api' then
+    ApiCommand;
   if Command = 'imports' then
     ImportsCommand;
   if Command = 'setup' then

@@ -50,6 +50,14 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    --no-shots: no pictures of the forms);
                                    also manual facts|check|set|accept|rename|page
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
+bin\lumi new <Name> [folder] [--kind=app|console|test]
+                                   a new project in folder\Name, with AGENTS.md for an AI agent
+bin\lumi api <TType | TType.Member | Routine> [--examples=n]
+                                   the declaration, comment, ancestors, members and uses of it, as JSON (the IDE's
+                                   api.lookup without the IDE; the current folder's project is searched too)
+bin\lumi form shot <File.form ...> [--out=folder] [--size=WxH] [--dark]
+                                   a PNG of each form (of each page of its page controls), with its style sheets, without
+                                   running the program; reports what lumi form layout does
 bin\lumi ci init [folder] [--force]            a GitHub Actions workflow for the projects there
 bin\lumi ci run [folder] [--fetch] [--only-new]  a commit built, tested and packaged with nobody there
                                    (Unattended builds below)
@@ -73,6 +81,9 @@ bin\lumilsp                         language server (LSP over stdio): the same d
 bin\lumidesign palette [--json]     design host: load the design-time packages, list the registered components
 bin\lumidesign check   [--json]     the design-host contract: Register, design mode, unload and reload
 ```
+
+A project that needs a platform release says so in its `.lumiproj`: `"requiresLumi": "0.6.0"`. An older `lumi` stops at
+once with that release's name; a newer one builds as usual. (Several releases side by side are not managed.)
 
 A command does nothing with a word it does not know - an action, an option, a name too many. It says which one, the
 nearest it knows and how the command is used, and ends with exit code 2 (with `--json` a diagnostic, `LUMI0014`). Exit

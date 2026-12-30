@@ -28,6 +28,18 @@ uses
 (* {"file", "width", "height", "usedWidth", "usedHeight", "errors", "findings": [{"code", "severity", "component",
   "line", "page", "message", "needed", "available"}]}; the caller frees it. The design packages are installed *)
 function CheckFormLayout(const AFileName, AText: string; const ABaseTexts, ABaseFiles, ASheets: array of string): TJsonObject;
+type
+  { lumi form shot: the pictures the check takes on its way }
+  TShotOptions = record
+    { '' no pictures }
+    Folder: string;
+    { 0: the form's own }
+    Width, Height: Integer;
+  end;
+
+var
+  ShotOptions: TShotOptions;
+
 { the same report for style sheets alone (no form) }
 function CheckStyleSheets(const ASheets: array of string): TJsonObject;
 { a finding as a compiler writes one: file(line): severity code: message }
@@ -66,6 +78,9 @@ var
   Source: TStringList;
   Seen: TStringList;
   CurrentPage: string;
+  { the form's name, and the pictures taken of it: the report's "pictures" }
+  ShotName: string;
+  Pictures: TJsonArray;
   { a sheet's finding once, however many forms use the sheet }
   SheetSeen: TStringList;
 
@@ -418,6 +433,14 @@ procedure LookAtPage;
 begin
   Paint;
   LookAtChildren(Root);
+  if ShotOptions.Folder <> '' then
+  begin
+    { one picture a page: <form>.png, <form>-<page>.png }
+    var Picture := TPath.Combine(ShotOptions.Folder, ShotName + (if CurrentPage <> '' then '-' + CurrentPage else '') + '.png');
+    { a form without controls has one colour }
+    SavePicture(Root, Picture, Root.ControlCount = 0);
+    Pictures.Add(Picture);
+  end;
 end;
 
 { every page of every page control, one after another }
@@ -499,6 +522,15 @@ begin
   var WidthBefore := Surface.Width;
   var HeightBefore := Surface.Height;
   var Designed := autofree TDesignedForm.Create(Surface, AText, AFileName, ABaseTexts, ABaseFiles);
+  { what could not be made is not in the check nor on the picture: said, not passed over }
+  for var Diagnostic in Designed.Diagnostics do
+  begin
+    var Finding := Findings.AddObject;
+    Finding.S['code'] := Diagnostic.Code;
+    Finding.S['severity'] := if Diagnostic.Warning then 'warning' else 'error';
+    Finding.I['line'] := Diagnostic.Line;
+    Finding.S['message'] := Diagnostic.Message;
+  end;
   TSurfaceAccess(Surface).FormFileApplied((Surface.Width <> WidthBefore) or (Surface.Height <> HeightBefore));
   if Surface is TCustomWinForm then
     TCustomWinForm(Surface).Position := poDesigned;
@@ -510,8 +542,26 @@ begin
   GTextFitProbe := @TextDoesNotFit;
   try
     Surface.Show;
+    if ShotOptions.Width > 0 then
+    begin
+      Surface.ClientWidth := ShotOptions.Width;
+      Surface.ClientHeight := ShotOptions.Height;
+    end;
     Vcl.Base.Forms.Application.ProcessMessages;
+    ShotName := ChangeFileExt(ExtractFileName(AFileName), '');
+    Pictures := Result.A['pictures'];
+    { with page controls, the pages are the pictures }
+    var HasPages := False;
+    for var Name in Lines.Keys do
+    begin
+      var Component := Surface.FindComponent(Name);
+      HasPages := HasPages or (Component is TPageControl);
+    end;
+    var Folder := ShotOptions.Folder;
+    if HasPages then
+      ShotOptions.Folder := '';
     LookAtPage;
+    ShotOptions.Folder := Folder;
     LookAtPages(Surface);
   finally
     GTextFitProbe := nil;

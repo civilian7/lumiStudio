@@ -144,12 +144,18 @@ const
       Usage: 'File.form ... [--json]'),
     (Command: 'form'; Action: 'layout'; Options: 'json'; Least: 1; Most: -1;
       Usage: 'File.form|File.css ... [--json]'),
+    (Command: 'form'; Action: 'shot'; Options: 'json out= size= dark'; Least: 1; Most: -1;
+      Usage: 'File.form ... [--out=folder] [--size=WxH] [--dark] [--json]'),
     (Command: 'form'; Action: 'fmt'; Options: 'json write check'; Least: 1; Most: -1;
       Usage: 'File.form ... [--write | --check]'),
     (Command: 'ci'; Action: 'init'; Options: ReportOptions + 'force'; Least: 0; Most: 1;
       Usage: '[folder] [--force] [--json]'),
     (Command: 'ci'; Action: 'run'; Options: ReportOptions + 'commit= fetch only-new sign out= keep= timeout='; Least: 0; Most: 1;
       Usage: '[folder] [--commit=name] [--fetch] [--only-new] [--sign] [--out=folder] [--keep=runs] [--timeout=minutes] [--json]'),
+    (Command: 'api'; Action: ''; Options: 'json examples='; Least: 1; Most: 1;
+      Usage: '<TType | TType.Member | Routine> [--examples=n]'),
+    (Command: 'new'; Action: ''; Options: 'kind='; Least: 1; Most: 2;
+      Usage: '<Name> [folder] [--kind=app|console|test]'),
     (Command: 'import'; Action: ''; Options: ReportOptions + 'force'; Least: 1; Most: 1;
       Usage: '<project>.dproj [--force] [--json]'),
     (Command: 'migrate'; Action: ''; Options: ReportOptions + 'out= check adapters codepage= list'; Least: 0; Most: 1;

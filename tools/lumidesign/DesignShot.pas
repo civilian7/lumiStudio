@@ -25,6 +25,8 @@ procedure PrepareForPictures;
 type
   TSurfaceClass = class of Vcl.Base.Forms.TForm;
 
+{ the client area of a shown form as a PNG file. Raises when nothing is on it, unless AAllowEmpty }
+procedure SavePicture(ASurface: Vcl.Base.Forms.TForm; const AOutFile: string; AAllowEmpty: Boolean = False);
 { the class a form of this base class (TForm, TDialog, ...) is shown with }
 function SurfaceClassOf(const AName: string): TSurfaceClass;
 { the forms of ARequest from the one numbered AFirst (0 the first); the design packages are installed. True: all drawn }
@@ -273,11 +275,15 @@ begin
   end;
   Vcl.Base.Forms.Application.ProcessMessages;
 
-  var OutFile := AForm.S['out'];
-  var BitmapFile := ChangeFileExt(OutFile, '.bmp');
+  SavePicture(Surface, AForm.S['out']);
+end;
+
+procedure SavePicture(ASurface: Vcl.Base.Forms.TForm; const AOutFile: string; AAllowEmpty: Boolean);
+begin
+  var BitmapFile := ChangeFileExt(AOutFile, '.bmp');
   try
-    var Picture := TakePicture(Surface, BitmapFile);
-    if IsOneColour(Picture) then
+    var Picture := TakePicture(ASurface, BitmapFile);
+    if IsOneColour(Picture) and not AAllowEmpty then
       raise EPictureError.Create('nothing is on it (an empty form, a locked session or a display that is off)');
     { what GDI drew has no opacity }
     var I := BitmapHeaderSize + 3;
@@ -289,7 +295,7 @@ begin
     TFile.WriteAllBytes(BitmapFile, Picture);
     var Bitmap := autofree Vcl.Graphics.TBitmap.Create;
     Bitmap.LoadFromFile(BitmapFile);
-    if not TWic.SaveToFile(Bitmap, OutFile, wfPng) then
+    if not TWic.SaveToFile(Bitmap, AOutFile, wfPng) then
       raise EPictureError.Create('it cannot be written');
   finally
     System.SysUtils.DeleteFile(BitmapFile);

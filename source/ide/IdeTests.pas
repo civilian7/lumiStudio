@@ -221,7 +221,7 @@ implementation
 uses
   System.IOUtils, System.RegularExpressions, System.Math, System.Generics.Defaults, System.Lang, Vcl.Themes, Vcl.Buttons, Vcl.Controls, Vcl.TextEditor.DiffViewer, Vcl.Commands, Win32.Storage.FileSystem,
   Win32.System.Threading, Insight.Outline, LumiOrigin, LumiProjectFile, LumiProjectPackages, LumiTestRun, LumiTestSet, IdeShell, IdeStrings, IdeMenus,
-  IdeToolPaths;
+  IdeToolPaths, LumiNewProject;
 {$ENDREGION}
 
 type
@@ -387,9 +387,7 @@ begin
   end;
   TFile.WriteAllText(NewProjectFileOf(AFolder, AName), '{ "main": "' + AName + ProgramFileExtension + '", "paths": [' + Paths + '] }' + sLineBreak,
     TEncoding.UTF8);
-  TFile.WriteAllText(TPath.Combine(AFolder, AName + ProgramFileExtension), 'program ' + AName + ';' + sLineBreak + sLineBreak + '{$APPTYPE CONSOLE}' +
-    sLineBreak + sLineBreak + 'uses' + sLineBreak + '  LumiTests;' + sLineBreak + sLineBreak + 'begin' + sLineBreak + '  RunTests;' +
-    sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
+  TFile.WriteAllText(TPath.Combine(AFolder, AName + ProgramFileExtension), TestProgramSource(AName), TEncoding.UTF8);
 end;
 
 procedure TIdeTests.AddToTestProgram(const ATestFolder, ATestUnit: string);

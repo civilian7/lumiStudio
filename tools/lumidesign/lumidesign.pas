@@ -29,6 +29,9 @@ program lumidesign;
     lumidesign formlayout File.form|File.css ... [--json]   each form shown
                                  (hidden) with the program's style sheets and
                                  looked at, the sheets checked: see DesignLayout
+    lumidesign formshot File.form ... [--out=folder] [--size=WxH] [--dark]
+                                 formlayout, with a PNG picture of each form (of
+                                 each page of its page controls)
     lumidesign fmt File.form ... [--write | --check]   the file in the one way
                                  the designer writes it (only what differs from
                                  the base forms, Bounds as one bundle, comments
@@ -488,9 +491,35 @@ begin
   end;
 end;
 
-function FormLayout: Boolean;
+{ the value of --name=value; '' when not given }
+function OptionValue(const AName: string): string;
+begin
+  Result := '';
+  for var I := 2 to ParamCount do
+    if ParamStr(I).StartsWith('--' + AName + '=') then
+      Exit(Copy(ParamStr(I), Length(AName) + 4, MaxInt));
+end;
+
+{ formlayout; formshot: the same, keeping the pictures (--out=folder, --size=WxH, --dark) }
+function FormLayout(AShots: Boolean): Boolean;
 begin
   PrepareForPictures;
+  if AShots then
+  begin
+    ShotOptions.Folder := ExpandFileName(if OptionValue('out') <> '' then OptionValue('out') else '.');
+    if not ForceDirectories(ShotOptions.Folder) then
+      raise Exception.Create('cannot make ' + ShotOptions.Folder);
+    var Size := LowerCase(OptionValue('size'));
+    if Size <> '' then
+    begin
+      ShotOptions.Width := StrToIntDef(Copy(Size, 1, Pos('x', Size) - 1), 0);
+      ShotOptions.Height := StrToIntDef(Copy(Size, Pos('x', Size) + 1, MaxInt), 0);
+      if (ShotOptions.Width <= 0) or (ShotOptions.Height <= 0) then
+        raise Exception.Create('--size=WidthxHeight, such as --size=800x600');
+    end;
+    if HasOption('--dark') then
+      Vcl.Base.Forms.Application.ColorScheme := csDark;
+  end;
   var Loaded := InstallAll;
   try
     var Forms := TJsonArray.Create;
@@ -519,8 +548,12 @@ begin
         Result := Result and (Report.I['errors'] = 0);
         Inc(Count, Report.A['findings'].Count);
         if not JsonOut then
+        begin
           for var I := 0 to Report.A['findings'].Count - 1 do
             WriteLn(LayoutFindingText(Report.S['file'], Report.A['findings'].O[I]));
+          for var I := 0 to Report.A['pictures'].Count - 1 do
+            WriteLn('picture: ', Report.A['pictures'].S[I]);
+        end;
       end;
       if JsonOut then
         WriteLn(JsonText(JsonObjectOf(['ok', Result, 'command', 'formlayout', 'forms', Forms.Clone])))
@@ -761,8 +794,8 @@ begin
       Ok := Schema
     else if Command = 'formcheck' then
       Ok := FormCheck
-    else if Command = 'formlayout' then
-      Ok := FormLayout
+    else if (Command = 'formlayout') or (Command = 'formshot') then
+      Ok := FormLayout(Command = 'formshot')
     else if Command = 'fmt' then
       Ok := Fmt
     else if Command = 'packagecheck' then

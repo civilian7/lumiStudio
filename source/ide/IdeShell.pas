@@ -1493,7 +1493,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject;
 {$ENDREGION}
 
 type
@@ -15152,11 +15152,7 @@ begin
   TFile.WriteAllText(NewProjectFileOf(AFolder, Name), ProjectArea.NewProjectSettings(Name + ProgramFileExtension) + sLineBreak, TEncoding.UTF8);
   ProjectArea.AddDefaultIcon(AFolder, Name);
   Result := TPath.Combine(AFolder, Name + ProgramFileExtension);
-  WriteSourceFile(Result,
-    'program ' + Name + ';' + sLineBreak + sLineBreak + '{$APPTYPE CONSOLE}' + sLineBreak + sLineBreak +
-    'uses' + sLineBreak + '  SysUtils;' + sLineBreak + sLineBreak +
-    'begin' + sLineBreak + '  try' + sLineBreak + sLineBreak + '  except' + sLineBreak + '    on E: Exception do' + sLineBreak +
-    '      Writeln(E.ClassName, '': '', E.Message);' + sLineBreak + '  end;' + sLineBreak + 'end.' + sLineBreak);
+  WriteSourceFile(Result, ConsoleSource(Name));
 end;
 
 function TIdeShell.WriteVclApplication(const AFolder, AName: string): string;
@@ -15168,13 +15164,7 @@ begin
   { the application's look: app.css, built into the program and given to every form }
   ProjectArea.AddDefaultStyle(AFolder);
   Result := TPath.Combine(AFolder, Name + ProgramFileExtension);
-  WriteSourceFile(Result,
-    'program ' + Name + ';' + sLineBreak + sLineBreak + '{$APPTYPE GUI}' + sLineBreak + sLineBreak +
-    'uses' + sLineBreak + '  Vcl.Styles, Vcl.Base.Forms;' + sLineBreak + sLineBreak +
-    '{$embedstr AppStyle ''app.css''}' + sLineBreak + sLineBreak +
-    'begin' + sLineBreak + '  Application.Initialize;' + sLineBreak +
-    '  Application.KeyEntry := True;' + sLineBreak + '  RegisterAppStyle(AppStyle, ''app.css'');' + sLineBreak +
-    '  Application.Run;' + sLineBreak + 'end.' + sLineBreak);
+  WriteSourceFile(Result, ApplicationSource(Name));
 end;
 
 function TIdeShell.WriteLibrary(const AFolder, AName: string): string;
