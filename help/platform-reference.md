@@ -41,6 +41,9 @@ bin\lumi package <project> [--config=name] [--check] [--eject] [--dist]
                                    the launcher's publish.ps1)
 bin\lumi imports <folder>          what the programs and libraries there need that a clean Windows does not have (Installers
                                    below); exit 1 when there is any
+bin\lumi setup <file.json> [key=value ...] [--parts folder] [--make-parts | --pack]
+                                   an installer made by the platform's own Setup (source\setup); the keys of the file are
+                                   in tools\common\LumiSetupPack.pas. lumiStudio's own installer is made with it
 bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    the application's user manual, HTML in the program's data\manual and Markdown in
                                    out\manual (The user's manual below; --no-html: the Markdown alone;

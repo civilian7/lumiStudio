@@ -94,6 +94,8 @@ const
       Usage: '[project dir] [--config=name] [--check] [--eject] [--dist] [--json]'),
     (Command: 'imports'; Action: ''; Options: ''; Least: 1; Most: 1;
       Usage: '<folder>'),
+    (Command: 'setup'; Action: ''; Options: 'parts: make-parts pack'; Least: 1; Most: -1;
+      Usage: '<file.json> [key=value ...] [--parts folder] [--make-parts | --pack]'),
     (Command: 'client'; Action: ''; Options: BuildOptions + 'out='; Least: 0; Most: 1;
       Usage: '[service project dir|openapi.json] [--out=file] [--json]'),
     (Command: 'header'; Action: ''; Options: ReportOptions + 'lang= out='; Least: 0; Most: 1;
