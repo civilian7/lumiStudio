@@ -35,7 +35,7 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
-    procedure Off_ByDefault;
+    procedure On_ByDefaultAndMayBeOff;
     procedure QueryField_EveryWayIn;
     procedure QueryField_Takes;
     procedure Message_SaysWhatToDo;
@@ -129,11 +129,11 @@ begin
   ADataSet.FieldByName('Tax').AsCurrency := 1.2345;
 end;
 
-procedure TDecimalLossTests.Off_ByDefault;
+procedure TDecimalLossTests.On_ByDefaultAndMayBeOff;
 begin
   var Database := TDatabase.Create(nil);
   try
-    Chk.IsFalse(Database.RaiseOnDecimalLoss);
+    Chk.IsTrue(Database.RaiseOnDecimalLoss);
   finally
     Database.Free;
   end;

@@ -523,12 +523,11 @@ DB 는 열의 소수 자리를 넘는 값을 오류 없이 반올림해 저장�
 
 ### 값을 잃는 저장을 예외로
 
-`TDatabase.RaiseOnDecimalLoss` 를 켜면 열의 소수 자리를 넘는 값을 넣는 순간 `EDecimalLoss` 예외가 난다. 예외는 필드 이름과 값,
-자릿수를 알린다. 있던 프로그램이 달라지지 않게 처음에는 꺼져 있다. 디자이너에서 폼에 새로 놓은 `TDatabase` 는
-켜진 채로 시작하고, 폼 파일에 `RaiseOnDecimalLoss = true` 로 적힌다. 코드에서 만드는 `TDatabase` 는 직접 켠다.
+열의 소수 자리를 넘는 값을 넣으면 그 순간 `EDecimalLoss` 예외가 난다. 예외는 필드 이름과 값, 자릿수를 알린다. 서버의
+반올림에 맡기려면 `TDatabase.RaiseOnDecimalLoss` 를 끈다. 0.6.0 까지는 이 속성이 처음에 꺼져 있었다. 이 속성을 `True` 로 직접 정하면
+읽을 때 필드에 다 들어가지 않는 숫자도 예외로 알린다. 디자이너에서 새로 놓은 `TDatabase` 는 그렇게 시작한다.
 
 ```pascal
-Database.RaiseOnDecimalLoss := True;
 ...
 Query.Edit;
 Query.FieldByName('tax').AsDecimal := Amount * Rate;              // 12.345: numeric(12,2) 열이면 예외
