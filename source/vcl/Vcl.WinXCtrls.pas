@@ -1548,6 +1548,11 @@ procedure TSearchBox.MouseDown(AButton: TMouseButton; AShift: TShiftState;
 begin
   inherited;
 
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   if AButton <> mbLeft then
     Exit;
 
@@ -1587,6 +1592,11 @@ end;
 procedure TSearchBox.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  if FreedInEvent then
+  begin
+    Exit;
+  end;
+
   var LNewHover := HasText and PtInRect(ClearBtnRect, Point(AX, AY));
   var LNewDrop := HasDropButton and PtInRect(DropBtnRect, Point(AX, AY));
   if (LNewHover <> FHoverClear) or (LNewDrop <> FHoverDrop) then
