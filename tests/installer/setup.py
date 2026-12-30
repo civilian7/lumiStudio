@@ -227,6 +227,7 @@ def test_install_and_remove():
     before = set(temporary.glob('is-*'))
     check('installs', (code := run(setup)) == 0, (code, log_text()))
     check('files', not differences(1), differences(1))
+    check('version resource', ctypes.WinDLL('version').GetFileVersionInfoSizeW(str(setup), None) > 0)
     check('uninstall key', value(UNINSTALL, 'DisplayVersion') == '1.0.0' and
           value(UNINSTALL, 'Inno Setup: App Path') == str(app), value(UNINSTALL, 'DisplayVersion'))
     check('shortcut', (start_menu / (GROUP + '.lnk')).exists() and not (desktop / (GROUP + '.lnk')).exists())

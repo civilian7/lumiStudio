@@ -214,17 +214,17 @@ begin
     'END'#10'END'#10'BLOCK "VarFileInfo"'#10'BEGIN'#10'VALUE "Translation", 0x409, 1200'#10'END'#10'END'#10;
 end;
 
-{ a resource's type or name in a .res: $FFFF and a number, or a text }
-function ReadResourceName(const ABytes: TBytes; var AAt: Integer): string;
+{ a resource's type or name in a .res, as UpdateResource takes it: $FFFF and a number, or a text }
+function ReadResourceName(const ABytes: TBytes; var AAt: Integer): PChar;
 begin
   if PWord(@ABytes[AAt])^ = $FFFF then
   begin
-    Result := '#' + IntToStr(PWord(@ABytes[AAt + 2])^);
+    Result := MAKEINTRESOURCE(PWord(@ABytes[AAt + 2])^);
     Inc(AAt, 4);
     Exit;
   end;
   Result := PChar(@ABytes[AAt]);
-  Inc(AAt, (Length(Result) + 1) * 2);
+  Inc(AAt, (StrLen(Result) + 1) * 2);
 end;
 
 procedure TSetupPack.GiveResources(const AProgram, AWorkDir: string);
@@ -248,7 +248,7 @@ begin
     var Name := ReadResourceName(Bytes, Field);
     Field := (Field + 3) and not 3;
     var Language := PWord(@Bytes[Field + 6])^;
-    if (DataSize > 0) and not UpdateResource(Update, PChar(Kind), PChar(Name), Language, @Bytes[At + HeaderSize], DataSize) then
+    if (DataSize > 0) and not UpdateResource(Update, Kind, Name, Language, @Bytes[At + HeaderSize], DataSize) then
       RaiseLastOSError;
     Inc(At, (HeaderSize + DataSize + 3) and not 3);
   end;
@@ -393,13 +393,13 @@ begin
     raise ESetupPack.Create(Error);
 end;
 
-{ the packer takes about 700 MB for a chunk: as many as fit into half of the free memory }
+{ the packer takes about 700 MB for a chunk: as many as fit into a quarter of the free memory, 8 at most }
 function PackThreads: Integer;
 begin
   var Memory := Default(TMemoryStatusEx);
   Memory.dwLength := SizeOf(Memory);
   GlobalMemoryStatusEx(Memory);
-  Result := EnsureRange(Int64(Memory.ullAvailPhys) div 2 div (800 shl 20), 1, Max(1, TThread.ProcessorCount));
+  Result := EnsureRange(Int64(Memory.ullAvailPhys) div 4 div (800 shl 20), 1, EnsureRange(TThread.ProcessorCount, 1, 8));
 end;
 
 function TSetupPack.Make(const APartsDir: string): string;
