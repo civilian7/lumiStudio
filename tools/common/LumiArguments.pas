@@ -100,8 +100,8 @@ const
       Usage: '[service project dir|openapi.json] [--out=file] [--json]'),
     (Command: 'header'; Action: ''; Options: ReportOptions + 'lang= out='; Least: 0; Most: 1;
       Usage: '[library project dir] [--lang=pascal,c,csharp] [--out=folder] [--json]'),
-    (Command: 'lint'; Action: ''; Options: ReportOptions; Least: 0; Most: 1;
-      Usage: '[project dir|dir|file] [--json]'),
+    (Command: 'lint'; Action: ''; Options: ReportOptions + 'comments'; Least: 0; Most: 1;
+      Usage: '[project dir|dir|file] [--comments] [--json]'),
     (Command: 'format'; Action: ''; Options: ReportOptions + 'check'; Least: 0; Most: 1;
       Usage: '[project dir|dir|file] [--check] [--json]'),
     (Command: 'uses'; Action: ''; Options: ReportOptions + 'why= check dot out='; Least: 0; Most: 1;

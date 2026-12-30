@@ -743,6 +743,9 @@ function StrToQWordDef(const S: string; Default: QWord): QWord;
 function StrToUInt64Def(const S: string; Default: UInt64): UInt64; inline;
 function LoadStr(Ident: integer): string;{$ifdef SYSUTILSINLINE}inline;{$ENDIF}
 // function FmtLoadStr(Ident: integer; const Args: array of const): string;
+{ Fmt 의 %d %s %.2f 자리에 Args 를 채운 문자열.
+  델파이와 다름: Double 은 보이는 수 그대로 반올림한다 - 소수 둘째 자리의 1.005 는 1.01 이다(델파이는 이진 값을 반올림해
+  1.00). 화면에 내는 수에 쓰고, 저장할 값은 FloatToStoredStr. }
 Function Format (Const Fmt : AnsiString; const Args : Array of const) : AnsiString;
 Function Format (Const Fmt : Ansistring; const Args: array of const; const FormatSettings: TFormatSettings): Ansistring;
 Function FormatBuf (Var Buffer; BufLen : Cardinal; Const Fmt; fmtLen : Cardinal; Const Args : Array of const) : Cardinal;
@@ -754,6 +757,9 @@ Function StrLFmt(Buffer : PChar; Maxlen : Cardinal;Fmt : PChar; Const args: Arra
 Procedure FmtStr(Var Res: String; Const Fmt : String; Const args: Array of const);
 Procedure FmtStr(Var Res: string; const Fmt : string; Const args: Array of const; Const FormatSettings: TFormatSettings);
 {$ifdef FPC_HAS_TYPE_EXTENDED}
+{ Value 를 format(ffFixed, ffNumber, ...)으로 쓴 문자열. Digits: 소수 자릿수.
+  델파이와 다름: Double 은 보이는 수 그대로 반올림한다 - 소수 둘째 자리의 1.005 는 1.01 이다(델파이는 이진 값을 반올림해
+  1.00). 화면에 내는 수에 쓰고, 저장할 값은 FloatToStoredStr. }
 Function FloatToStrF(Value: Extended; format: TFloatFormat; Precision, Digits: Integer): String;
 Function FloatToStrF(Value: Extended; format: TFloatFormat; Precision, Digits: Integer; Const FormatSettings: TFormatSettings): String;
 {$endif FPC_HAS_TYPE_EXTENDED}
@@ -835,6 +841,9 @@ Function FloatToTextFmt(Buffer: PChar; Value: Extended; format: PChar; const For
 Function FloatToTextFmt(Buffer: PChar; Value: Extended; format: PChar): Integer;
 Procedure FloatToDecimal(Out Result: TFloatRec; const Value; ValueType: TFloatValue; Precision, Decimals : integer);
 Procedure FloatToDecimal(Out Result: TFloatRec; Value: Extended; Precision, Decimals : integer);
+{ Value 를 서식 문자열(#,##0.00)대로 쓴 문자열.
+  델파이와 다름: Double 은 보이는 수 그대로 반올림한다 - 소수 둘째 자리의 1.005 는 1.01 이다(델파이는 이진 값을 반올림해
+  1.00). 화면에 내는 수에 쓰고, 저장할 값은 FloatToStoredStr. }
 Function FormatFloat(Const Format : String; Value : Extended) : String;
 Function FormatFloat(Const Format : String; Value : Extended; Const FormatSettings: TFormatSettings) : String;
 

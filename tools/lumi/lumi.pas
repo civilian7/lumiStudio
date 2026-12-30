@@ -61,7 +61,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiApi, LumiMcpTools, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -7013,6 +7013,13 @@ begin
       if ARules.Reports(Found.Kind, AStyle) then
         AddDiag(AFileName, Found.Line, Found.Column, if ARules.IsError(Found.Kind) then 'error' else 'warning',
           InspectionCode(Found.Kind), Format('%s (%s)', [Found.Message, Found.Kind]));
+    { asked for by name (lumi lint --comments) }
+    var Comments := False;
+    for var I := 2 to ParamCount do
+      Comments := Comments or (ParamStr(I) = '--comments');
+    if Comments and SameText(ExtractFileExt(AFileName), '.pas') then
+      for var Missing in MissingComments(Text.Text) do
+        AddDiag(AFileName, Missing.Line, Missing.Column, 'warning', 'LUMI4029', Missing.Message + ' (comments)');
   finally
     Text.Free;
   end;
@@ -10203,6 +10210,8 @@ begin
       PackagesFile := Copy(Arg, Length('--packages=') + 1, MaxInt);
       IsPartOfApplication := True;
     end
+    { read by LintFile }
+    else if (Command = 'lint') and (Arg = '--comments') then
     { read by ShotFolderAsked }
     else if (Command = 'run') and ((Arg = '--shot') or Arg.StartsWith('--shot=') or Arg.StartsWith('--shot-delay=')) then
     else if Arg = '--eject' then PackageEject := True
