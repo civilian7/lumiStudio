@@ -120,6 +120,10 @@ type
   private
     { IErrorState · IValidatable 구현 — 인터페이스로만 불리므로 private 이면 된다. }
     procedure SetErrorText(const AValue: string);
+    { 앱이 정한 오류, 없으면 버린 숫자의 까닭 }
+    function  ShownError: string;
+    function  UnreadReason: string;
+    procedure SetLeftUnread(AValue: Boolean);
     function  GetErrorText: string;
     function  ValidateInput(out AError: string): Boolean;
   private
@@ -865,7 +869,7 @@ end;
 { 값이나 체크가 바뀐 뒤 — 칸을 다시 만들고 화면과 화면 읽기 프로그램, 필요하면 OnChange 에 알린다. }
 procedure TDateTimePicker.ShowState(AWasChecked, AUser: Boolean);
 begin
-  FLeftUnread := False;
+  SetLeftUnread(False);
   RebuildSegments;
 
   { 주의: 키·휠·스핀이 전부 여기로 모인다 — 세터에 걸면 사용자 입력을 놓친다. }
@@ -1666,12 +1670,39 @@ begin
   { 이제 말한다. 다른 칸에 있으면 돌아올 때 지운다(DoEnter) }
   if Focused then
   begin
-    FLeftUnread := False;
+    SetLeftUnread(False);
   end;
 
-  AReason := if not Result then ''
-    else if FKind = dtkTime then SLangDef('input.time', '시각이 맞지 않습니다. 다시 입력하십시오.')
+  AReason := if Result then UnreadReason else '';
+end;
+
+function TDateTimePicker.UnreadReason: string;
+begin
+  Result := if FKind = dtkTime then SLangDef('input.time', '시각이 맞지 않습니다. 다시 입력하십시오.')
     else SLangDef('input.date', '날짜가 맞지 않습니다. 다시 입력하십시오.');
+end;
+
+function TDateTimePicker.ShownError: string;
+begin
+  Result := if (FErrorText = '') and FLeftUnread then UnreadReason else FErrorText;
+end;
+
+procedure TDateTimePicker.SetLeftUnread(AValue: Boolean);
+begin
+  if FLeftUnread = AValue then
+  begin
+    Exit;
+  end;
+
+  FLeftUnread := AValue;
+  if csDestroying in ComponentState then
+  begin
+    Exit;
+  end;
+
+  { 칸을 떠난 뒤에도 앞의 날짜로 돌아간 것을 알 수 있게 테두리와 힌트로 보인다 }
+  ApplyErrorHint(Self, ShownError, FSavedHint);
+  Invalidate;
 end;
 
 function TDateTimePicker.FinishEdit: Boolean;
@@ -1697,7 +1728,7 @@ begin
   end;
 
   TypingDigit;
-  FLeftUnread := False;
+  SetLeftUnread(False);
   FTypeBuf := FTypeBuf + ACh;
   var LN   := System.SysUtils.StrToInt(FTypeBuf);
 
@@ -1836,7 +1867,7 @@ end;
 procedure TDateTimePicker.DoEnter;
 begin
   { 보이는 날짜를 보고 있다 }
-  FLeftUnread := False;
+  SetLeftUnread(False);
 
   { 달력에서 돌아온 것은 새로 온 것이 아니다 }
   if not IsDropdownOpen then
@@ -1871,7 +1902,7 @@ end;
 procedure TDateTimePicker.DoExit;
 begin
   { OnExit 가 읽는 날짜에 친 숫자가 들어 있도록 먼저. 값이 되지 않은 숫자는 화면에서 사라지므로 적어 둔다 }
-  FLeftUnread := (not FinishTyping or FLeftUnread) and CanEditFields;
+  SetLeftUnread((not FinishTyping or FLeftUnread) and CanEditFields);
   FRefusedNow := False;
 
   inherited;
@@ -1917,7 +1948,7 @@ begin
     begin
       { 폼의 OnKeyPress 가 같은 Enter 로 다음 칸으로 보내려 한다 — 이 키로는 떠나지 않는다(LeaveByKey) }
       FRefusedNow := True;
-      FLeftUnread := FLeftUnread or (Key = VK_RETURN);
+      SetLeftUnread(FLeftUnread or (Key = VK_RETURN));
       Key := 0;
 
       Exit;
@@ -2535,7 +2566,7 @@ begin
   ResolveStyleColor(LStyle.BorderColor, LBorderDefault, LBorderColor);
 
   { 오류 > 필수 > 상태색 — 색 자체를 바꾼다. 예전에는 오류를 네모로 덧그려서 둥근 모서리와 어긋났다. }
-  LBorderColor := InputMarkedBorderColor(LBorderColor, Enabled, FRequired, FErrorText <> '');
+  LBorderColor := InputMarkedBorderColor(LBorderColor, Enabled, FRequired, ShownError <> '');
 
   if FShowBorder then
   begin
@@ -2718,13 +2749,13 @@ begin
   end;
 
   FErrorText := AValue;
-  ApplyErrorHint(Self, FErrorText, FSavedHint);
+  ApplyErrorHint(Self, ShownError, FSavedHint);
   Invalidate;
 end;
 
 function TDateTimePicker.GetErrorText: string;
 begin
-  Result := FErrorText;
+  Result := ShownError;
 end;
 
 function TDateTimePicker.ValidateInput(out AError: string): Boolean;

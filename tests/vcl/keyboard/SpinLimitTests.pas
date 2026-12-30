@@ -60,6 +60,14 @@ type
     procedure NoLimit_Steps;
     procedure NoLimit_Clear;
     procedure NoLimit_ThenALimit;
+    { a number outside the range is not made into another one }
+    procedure Limit_TypedOutsideIsKeptAndSaid;
+    procedure Limit_OneSideIsSaid;
+    procedure Limit_RaisedAfterIt;
+    procedure Limit_WhileItIsTyped;
+    procedure Limit_SetInCodeAfterIt;
+    procedure Limit_UntouchedIsLeft;
+    procedure Data_OutsideIsNotSaved;
     procedure FormFile_AnyOrder;
     procedure FormFile_LimitsInAnyOrder;
     procedure FormFile_WrittenAndRead;
@@ -287,6 +295,136 @@ begin
   FSpin.Value := 500;
   FSpin.Min := -10;
   Chk.AreEqual('0', FSpin.Text, 'from -10 to 0');
+end;
+
+procedure TSpinLimitTests.Limit_TypedOutsideIsKeptAndSaid;
+begin
+  Open(0, 100);
+  FSpin.Value := 50;
+  FSpin.SelectAll;
+  Say('1000');
+  Leave;
+  Chk.AreEqual('1000', FSpin.Text, 'what was typed is still there');
+  Chk.IsTrue(FSpin.Value <= 100);
+  var Reason := '';
+  Chk.IsTrue(FSpin.InputUnread(Reason), 'an OK button is held back');
+  Chk.IsTrue(Reason.Contains('0') and Reason.Contains('100'), Reason);
+
+  { the arrow does not turn it into 100 either }
+  FSpin.SetFocus;
+  Press(VK_UP);
+  Chk.AreEqual('1000', FSpin.Text, 'up');
+  Leave;
+  Chk.IsTrue(FSpin.InputUnread(Reason), 'only passed');
+  FSpin.SetFocus;
+
+  FSpin.SelectAll;
+  Say('70');
+  Leave;
+  Chk.AreEqual(70.0, FSpin.Value, 0);
+  Chk.IsFalse(FSpin.InputUnread(Reason), 'put right');
+end;
+
+procedure TSpinLimitTests.Limit_OneSideIsSaid;
+begin
+  Open(0, 0);
+  FSpin.Min := 10;
+  FSpin.Value := 20;
+  FSpin.SelectAll;
+  Say('5');
+  Leave;
+  var Reason := '';
+  Chk.IsTrue(FSpin.InputUnread(Reason));
+  Chk.IsTrue(Reason.Contains('10') and not Reason.Contains('E+'), Reason);
+  Chk.AreEqual('5', FSpin.Text);
+end;
+
+procedure TSpinLimitTests.Limit_RaisedAfterIt;
+begin
+  Open(0, 100);
+  FSpin.Value := 50;
+  FSpin.SelectAll;
+  Say('1000');
+  Leave;
+  FSpin.Max := 2000;
+  Chk.AreEqual(1000.0, FSpin.Value, 0);
+  Chk.AreEqual('1000', FSpin.Text);
+  Chk.AreEqual('', FSpin.ErrorText);
+end;
+
+{ 5 on the way to 50 is no error yet }
+procedure TSpinLimitTests.Limit_WhileItIsTyped;
+begin
+  Open(10, 100);
+  FSpin.Value := 20;
+  FSpin.SelectAll;
+  Say('5');
+  Chk.AreEqual('', FSpin.ErrorText);
+  Chk.AreEqual(20.0, FSpin.Value, 0, 'the value before');
+  Say('0');
+  Chk.AreEqual(50.0, FSpin.Value, 0);
+  Leave;
+  Chk.AreEqual('50', FSpin.Text);
+  Chk.AreEqual('', FSpin.ErrorText);
+end;
+
+procedure TSpinLimitTests.Limit_SetInCodeAfterIt;
+begin
+  Open(0, 100);
+  FSpin.Value := 50;
+  FSpin.SelectAll;
+  Say('1000');
+  Leave;
+  FSpin.Value := FSpin.Value;
+  Chk.IsTrue(FSpin.Text <> '1000', 'the box shows its value');
+  FSpin.Value := 5000;
+  Chk.AreEqual('100', FSpin.Text, 'code is still held to the range');
+  var Reason := '';
+  Chk.IsFalse(FSpin.InputUnread(Reason));
+end;
+
+procedure TSpinLimitTests.Limit_UntouchedIsLeft;
+begin
+  UseData(500);
+  var Spin := TDBSpinEdit.Create(Form);
+  Place(Spin, 0);
+  Spin.Max := 100;
+  Spin.DataSource := FSource;
+  Spin.DataField := 'Item';
+  FOther := TEdit.Create(Form);
+  Place(FOther, 7);
+  Form.Show;
+  Spin.SetFocus;
+  Pump;
+  Leave;
+  var Reason := '';
+  Chk.IsFalse(Spin.InputUnread(Reason), Reason);
+  Chk.AreEqual(500, FData.FieldByName('Item').AsInteger);
+end;
+
+procedure TSpinLimitTests.Data_OutsideIsNotSaved;
+begin
+  UseData(50);
+  var Spin := TDBSpinEdit.Create(Form);
+  Place(Spin, 0);
+  Spin.Min := 0;
+  Spin.Max := 100;
+  Spin.DataSource := FSource;
+  Spin.DataField := 'Item';
+  Form.Show;
+  Spin.SetFocus;
+  Spin.SelectAll;
+  Say('1000');
+  var Refused := False;
+  try
+    FData.Post;
+  except
+    on E: EDatabaseError do
+      Refused := True;
+  end;
+  Chk.IsTrue(Refused, 'said');
+  FData.Cancel;
+  Chk.AreEqual(50, FData.FieldByName('Item').AsInteger);
 end;
 
 procedure TSpinLimitTests.FormFile_AnyOrder;

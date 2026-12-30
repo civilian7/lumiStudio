@@ -11,16 +11,6 @@ What was deliberately made different from Delphi is not listed. If you run into 
 - **When**: a value has more decimals than its column. In MySQL and Oracle, a fraction put into an integer column gives no error either. For integer columns in PostgreSQL and SQL Server, lumi refuses the value, except for `abs(:value)` and `+:value` in PostgreSQL.
 - **What to do**: turn on `TDatabase.RaiseOnDecimalLoss` to get an exception. It is on for a `TDatabase` newly placed in the designer; turn it on yourself for one made in code or on an older form. Round values that you pass directly to SQL statements first.
 
-### A spin box changes values outside its limits without telling
-
-- **When**: you type a number outside the `Min` and `Max` you set on a `TSpinEdit` or `TDBSpinEdit`. With `Max` at 100, typing 1000 stores 100.
-- **What to do**: use `TNumberEdit` where the user has to be told.
-
-### A date box drops text it cannot read
-
-- **When**: you type text that is not a date and leave the box. It beeps and goes back to the previous date.
-- **What to do**: show important dates again and ask for confirmation before saving.
-
 ### Saving a spreadsheet removes what it does not support
 
 - **When**: `TSpreadsheet` opens and saves an Excel file with charts, pictures, conditional formats, data validation, hyperlinks, sheet protection or macros.

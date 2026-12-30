@@ -328,7 +328,13 @@ begin
   WhenOk := procedure begin Seen := Spin.Text + '/' + FloatToStr(Spin.Value) + '/' + IntToStr(Changes); end;
   Say('250');
   Press(VK_RETURN);
-  Chk.AreEqual('100/100/1', Seen, 'text, value, told');
+  Chk.AreEqual('', Seen, 'outside its range: the button is held back');
+  Chk.AreEqual('250', Spin.Text);
+  Spin.SelectAll;
+  Changes := 0;
+  Say('25');
+  Press(VK_RETURN);
+  Chk.AreEqual('25/25/1', Seen, 'text, value, told');
 end;
 
 procedure TFormKeyTests.Ok_BlanksAreTrimmed;
