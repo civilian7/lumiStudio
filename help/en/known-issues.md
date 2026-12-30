@@ -18,8 +18,8 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 ### The last digit of a floating-point constant can be off
 
-- **When**: a constant in the source has many significant digits, or you convert with `Val` or `Str`. In rare cases the last digit is wrong.
-- **What to do**: use `StrToFloat` and `Value.ToString` at run time. For amounts, use `TDecimal` or `Currency` instead of floating-point types.
+- **When**: an untyped floating-point constant goes into a `Single` variable, or `Read` reads a `Single` from a text file. In rare cases the last digit is wrong.
+- **What to do**: give the constant a type (`const Rate: Single = 0.1;`) or use `Double`. For amounts, use `TDecimal` or `Currency` instead of floating-point types.
 
 ## Databases
 
