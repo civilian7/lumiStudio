@@ -1,0 +1,236 @@
+﻿program vfs;
+
+{ An archive used as a folder, from the command line:
+
+    vfs list  <archive>                        what is in it
+    vfs type  <archive> <path>                 a file of it
+    vfs put   <archive> <path> <file>          a file into it (made when there is none)
+    vfs show  <archive> <folder> [<drive>:]    shows it to every program until Enter is pressed
+    vfs bench <folder>                         measures, with files of its own in this folder }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.IOUtils,
+  System.Diagnostics,
+  System.VirtualFiles,
+  System.VirtualFiles.Folder,
+  System.VirtualFiles.Zip,
+  System.VirtualFiles.Archive,
+  System.VirtualFiles.Host;
+{$ENDREGION}
+
+function OpenArchive(const APath: string): IFileSystem;
+begin
+  if SameText(ExtractFileExt(APath), '.zip') then
+  begin
+    Exit(TZipFileSystem.Create(APath, [zfoReadOnly]));
+  end;
+
+  Result := TArchiveFileSystem.Create(APath);
+end;
+
+procedure List(const AArchive: string);
+begin
+  for var LItem in OpenArchive(AArchive).ListAll do
+  begin
+    if LItem.IsFolder then
+    begin
+      WriteLn(LItem.Path, '/');
+    end
+    else
+    begin
+      WriteLn(LItem.Path, '  ', LItem.Size);
+    end;
+  end;
+end;
+
+procedure Put(const AArchive, APath, AFile: string);
+begin
+  var LFiles: IFileSystem := TZipFileSystem.Create(AArchive, [zfoCreate]);
+  LFiles.CreateFolder(TVirtualPath.ParentOf(APath));
+  LFiles.WriteBytes(APath, TFile.ReadAllBytes(AFile));
+  LFiles.Commit;
+end;
+
+procedure Show(const AArchive, AFolder, ADrive: string);
+begin
+  var LHost := TFolderHost.Create(OpenArchive(AArchive), AFolder, ADrive);
+  try
+    WriteLn(LHost.Folder, ' ', LHost.Drive);
+    ReadLn;
+  finally
+    LHost.Free;
+  end;
+end;
+
+{ text-like: deflate makes it smaller, and not to nothing }
+function SomeText(ACount: Integer): TBytes;
+begin
+  Result := nil;
+  SetLength(Result, ACount);
+  for var I := 0 to ACount - 1 do
+  begin
+    Result[I] := Ord('a') + Random(12);
+  end;
+end;
+
+procedure Report(const AWhat: string; const AWatch: TStopwatch; ACount: Integer = 1);
+begin
+  WriteLn(AWhat, ': ', FormatFloat('0.000', AWatch.Elapsed.TotalMilliseconds / ACount), ' ms');
+end;
+
+procedure RandomReads(const AWhat: string; const AFiles: IFileSystem; const APath: string; ACount: Integer);
+begin
+  var LStream := AFiles.OpenRead(APath);
+  try
+    var LPart: array[0..4095] of Byte;
+    var LWatch := TStopwatch.StartNew;
+    LStream.Position := LStream.Size - 4096;
+    LStream.ReadBuffer(LPart, 4096);
+    Report(AWhat + ', the first read (at the end)', LWatch);
+    LWatch := TStopwatch.StartNew;
+    for var I := 1 to ACount do
+    begin
+      LStream.Position := Trunc(Random * (LStream.Size - 4096));
+      LStream.ReadBuffer(LPart, 4096);
+    end;
+
+    Report(AWhat + ', 4 KB at a random place, each', LWatch, ACount);
+  finally
+    LStream.Free;
+  end;
+end;
+
+procedure Bench(const AFolder: string);
+begin
+  RandSeed := 1;
+  ForceDirectories(AFolder);
+  var LMany := AFolder + '\many.zip';
+  var LLarge := AFolder + '\large.zip';
+  var LFiles: IFileSystem := TZipFileSystem.Create(LMany, [zfoCreate]);
+  for var I := 0 to 99 do
+  begin
+    LFiles.CreateFolder('/f' + I.ToString);
+  end;
+
+  var LText := SomeText(20000);
+  for var I := 0 to 9999 do
+  begin
+    LFiles.WriteBytes('/f' + (I mod 100).ToString + '/' + I.ToString + '.txt', Copy(LText, I, 2000));
+  end;
+
+  var LWatch := TStopwatch.StartNew;
+  LFiles.Commit;
+  Report('Commit of 10,000 new files of 2 KB', LWatch);
+  LFiles.WriteText('/one.txt', 'one more');
+  LWatch := TStopwatch.StartNew;
+  LFiles.Commit;
+  Report('Commit of one more beside 10,000', LWatch);
+  LFiles := nil;
+
+  LWatch := TStopwatch.StartNew;
+  for var I := 1 to 10 do
+  begin
+    LFiles := TZipFileSystem.Create(LMany);
+  end;
+
+  Report('Opening the archive with 10,000 entries', LWatch, 10);
+  LWatch := TStopwatch.StartNew;
+  var LCount := Length(LFiles.ListAll);
+  Report('Listing all of it (' + LCount.ToString + ')', LWatch);
+  LWatch := TStopwatch.StartNew;
+  for var I := 1 to 5000 do
+  begin
+    var LFile := Random(10000);
+    LFiles.ReadBytes('/f' + (LFile mod 100).ToString + '/' + LFile.ToString + '.txt');
+  end;
+
+  Report('Reading one of them, each', LWatch, 5000);
+
+  LFiles := TZipFileSystem.Create(LLarge, [zfoCreate]);
+  LFiles.WriteBytes('/deflated.txt', SomeText(200000000));
+  var LNoise := SomeText(200000000);
+  for var I := 0 to High(LNoise) do
+  begin
+    LNoise[I] := Byte(Random(256));
+  end;
+
+  LFiles.WriteBytes('/stored.bin', LNoise);
+  LWatch := TStopwatch.StartNew;
+  LFiles.Commit;
+  Report('Commit of 200 MB deflated and 200 MB stored', LWatch);
+  LFiles := TZipFileSystem.Create(LLarge);
+  RandomReads('Stored, 200 MB', LFiles, '/stored.bin', 5000);
+  RandomReads('Deflated, 200 MB', LFiles, '/deflated.txt', 300);
+  LFiles := nil;
+  TFile.Delete(LLarge);
+
+  { over 4 GB: a file of the disk with a hole in it }
+  LFiles := TFolderFileSystem.Create(AFolder);
+  var LStream := LFiles.OpenWrite('/hole.bin');
+  try
+    LStream.Size := Int64(5) * 1024 * 1024 * 1024;
+  finally
+    LStream.Free;
+  end;
+
+  RandomReads('File of the disk, 5 GB', LFiles, '/hole.bin', 1000);
+  LFiles.Delete('/hole.bin');
+
+  var LHost := TFolderHost.Create(TZipFileSystem.Create(LMany), AFolder + '\shown');
+  try
+    LWatch := TStopwatch.StartNew;
+    var LNames := TDirectory.GetFiles(AFolder + '\shown', '*', TSearchOption.soAllDirectories);
+    Report('Shown as a folder: the names of all (' + Length(LNames).ToString + ')', LWatch);
+    LWatch := TStopwatch.StartNew;
+    for var I := 0 to 199 do
+    begin
+      TFile.ReadAllBytes(LNames[I * 37]);
+    end;
+
+    Report('  the first reading of a file, each', LWatch, 200);
+    LWatch := TStopwatch.StartNew;
+    for var I := 0 to 199 do
+    begin
+      TFile.ReadAllBytes(LNames[I * 37]);
+    end;
+
+    Report('  the second reading, each', LWatch, 200);
+    LWatch := TStopwatch.StartNew;
+    LHost.Close;
+    Report('  clearing it away', LWatch);
+  finally
+    LHost.Free;
+  end;
+
+  TFile.Delete(LMany);
+end;
+
+begin
+  try
+    case ParamStr(1) of
+      'list':
+        List(ParamStr(2));
+      'type':
+        Write(OpenArchive(ParamStr(2)).ReadText(ParamStr(3)));
+      'put':
+        Put(ParamStr(2), ParamStr(3), ParamStr(4));
+      'show':
+        Show(ParamStr(2), ParamStr(3), ParamStr(4));
+      'bench':
+        Bench(ParamStr(2));
+    else
+      WriteLn('vfs list|type|put|show|bench ...');
+    end;
+  except
+    on E: Exception do
+    begin
+      WriteLn(E.ClassName, ': ', E.Message);
+      ExitCode := 1;
+    end;
+  end;
+end.
