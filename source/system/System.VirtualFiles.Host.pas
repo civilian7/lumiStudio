@@ -10,6 +10,8 @@
 ///     encrypted files is therefore refused, unless hoAllowDecrypted says that this is all right.</para>
 ///   <para>The folder is the host's own: made by it, and gone when it ends. Nobody can write into it meanwhile. After a
 ///     crash it is still there; the next host for the same folder clears it away first, or <c>TFolderHost.CleanUp</c>.</para>
+///   <para>The program that shows it reads its files through its own IFileSystem. In the folder Windows shows them to this
+///     one program as reparse points, which TDirectory and TFile's times take for links; others see plain files.</para>
 ///   <para>The file system must stay as it is while it is shown: its names and sizes are asked for once.</para>
 /// </remarks>
 unit System.VirtualFiles.Host;
@@ -30,8 +32,8 @@ type
     /// <summary>Encrypted files too: opened, they lie on the disk decrypted until the host ends.</summary>
     hoAllowDecrypted,
     /// <summary>
-    ///   A folder's names are made when a program first looks into it, instead of all at the start (which takes about
-    ///   half a second for a thousand files). Only for the other programs: Windows does not ask a program for the names
+    ///   A folder's names are made when a program first looks into it, instead of all at the start (which takes a
+    ///   second or two for 10,000 files). Only for the other programs: Windows does not ask a program for the names
     ///   it wants itself, so this one would find the folders empty.
     /// </summary>
     hoNamesOnDemand

@@ -181,25 +181,24 @@ begin
   RandomReads('File of the disk, 5 GB', LFiles, '/hole.bin', 1000);
   LFiles.Delete('/hole.bin');
 
+  LWatch := TStopwatch.StartNew;
   var LHost := TFolderHost.Create(TZipFileSystem.Create(LMany), AFolder + '\shown');
   try
-    LWatch := TStopwatch.StartNew;
-    var LNames := TDirectory.GetFiles(AFolder + '\shown', '*', TSearchOption.soAllDirectories);
-    Report('Shown as a folder: the names of all (' + Length(LNames).ToString + ')', LWatch);
-    LWatch := TStopwatch.StartNew;
-    for var I := 0 to 199 do
+    Report('Shown as a folder: making the names of all', LWatch);
+    var LShown: IFileSystem := TFolderFileSystem.Create(LHost.Folder, [ffoReadOnly]);
+    var LItems := LShown.ListAll;
+    for var LRound in ['first', 'second'] do
     begin
-      TFile.ReadAllBytes(LNames[I * 37]);
+      LWatch := TStopwatch.StartNew;
+      for var I := 1 to 200 do
+      begin
+        LShown.ReadBytes('/f' + (I mod 100).ToString + '/' + ((I mod 97) * 100 + I mod 100).ToString + '.txt');
+      end;
+
+      Report('  the ' + LRound + ' reading of a file, each', LWatch, 200);
     end;
 
-    Report('  the first reading of a file, each', LWatch, 200);
-    LWatch := TStopwatch.StartNew;
-    for var I := 0 to 199 do
-    begin
-      TFile.ReadAllBytes(LNames[I * 37]);
-    end;
-
-    Report('  the second reading, each', LWatch, 200);
+    WriteLn('  ', Length(LItems), ' names');
     LWatch := TStopwatch.StartNew;
     LHost.Close;
     Report('  clearing it away', LWatch);
