@@ -3903,8 +3903,13 @@ begin
   else if AWhen = 'file' then
     Result := Assigned(Design) or Assigned(Code)
   else if AWhen = 'modified' then
-    Result := (Assigned(Design) and Design.Modified) or (Assigned(Code) and Code.Modified) or
-      (ApiClient.Owns(Tabs.ActivePage) and ApiClient.Modified)
+  begin
+    { the unit and its form, whichever is in front: SavePage writes both }
+    var PageDesign := FormDesigner.DesignOnPage(Tabs.ActivePage);
+    var PageCode := ActiveEditor;
+    Result := (Assigned(PageDesign) and PageDesign.Modified) or (Assigned(PageCode) and PageCode.Modified) or
+      (ApiClient.Owns(Tabs.ActivePage) and ApiClient.Modified);
+  end
   else if AWhen = 'code' then
     Result := Assigned(Code)
   else if AWhen = 'writable' then
