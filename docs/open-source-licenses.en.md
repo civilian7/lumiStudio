@@ -33,6 +33,8 @@ The open-source software in lumiStudio and its licenses. The full texts are besi
 | [Lunr.js](https://github.com/olivernn/lunr.js) | 2.3.9 | MIT | bin\help\* (the help pages) | lunr.txt |
 | [lunr-languages](https://github.com/MihaiValentin/lunr-languages) | Material for MkDocs 9.8.3 | MPL-1.1 | bin\help\* (the help pages) | lunr-languages.txt |
 | [SQLite](https://sqlite.org) | 3.53.4 | Public domain | lumisqlite.dll | sqlite.txt |
+| [Inno Setup (parts of its source, changed)](https://jrsoftware.org/isinfo.php) | 7.2.0-dev (52df957) | Inno Setup License | lumisetup.exe, unins000.exe | innosetup-source.txt |
+| [LZMA SDK (decoder)](https://www.7-zip.org/sdk.html) | 26.06 | public domain | lumisetup.exe, unins000.exe | lzma-sdk.txt |
 | [SQLite3 Multiple Ciphers](https://github.com/utelle/SQLite3MultipleCiphers) | 2.5.1 | MIT | lumisqlite.dll | sqlite3mc.txt |
 | [sqlite-vec](https://github.com/asg017/sqlite-vec) | 0.1.9 | MIT OR Apache-2.0 (MIT) | lumisqlite.dll | sqlite-vec.txt |
 | [MeCab (mecab-ko-msvc)](https://github.com/Pusnow/mecab-ko-msvc) | mecab-ko-msvc | GPL OR LGPL-2.1 OR BSD-3-Clause (BSD-3-Clause) | lumisqlite.dll | mecab.txt |

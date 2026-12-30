@@ -115,6 +115,11 @@ FIXED = [
     # --- the database drivers (third_party\src\db, built by its build.ps1) and the client libraries beside them ---
     ('SQLite', '3.53.4', 'Public domain', 'lumisqlite.dll', 'sqlite.txt', 'https://sqlite.org',
      (DB / 'sqlite3' / 'sqlite3.h', r'^\*\* 2001-09-15$', r'^\*{20,}$')),
+    # --- Setup (source\setup): lumiStudio's own installer and uninstaller ---
+    ('Inno Setup (parts of its source, changed)', '7.2.0-dev (52df957)', 'Inno Setup License', 'lumisetup.exe, unins000.exe', 'innosetup-source.txt',
+     'https://jrsoftware.org/isinfo.php', ROOT / 'source' / 'setup' / 'LICENSE-InnoSetup.txt'),
+    ('LZMA SDK (decoder)', '26.06', 'public domain', 'lumisetup.exe, unins000.exe', 'lzma-sdk.txt',
+     'https://www.7-zip.org/sdk.html', ROOT / 'third_party' / 'src' / 'lzma' / 'lzma-sdk.txt'),
     ('SQLite3 Multiple Ciphers', '2.5.1', 'MIT', 'lumisqlite.dll', 'sqlite3mc.txt',
      'https://github.com/utelle/SQLite3MultipleCiphers', DB / 'sqlite3' / 'LICENSE-sqlite3mc.txt'),
     ('sqlite-vec', '0.1.9', 'MIT OR Apache-2.0 (MIT)', 'lumisqlite.dll', 'sqlite-vec.txt',
