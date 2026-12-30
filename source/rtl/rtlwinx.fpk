@@ -71,6 +71,7 @@ contains
   System.SysInfo.Hardware,
   System.Wifi,
   System.Shares,
-  System.Bluetooth;
+  System.Bluetooth,
+  System.VirtualFiles.Host;
 
 end.
