@@ -104,6 +104,7 @@ function RootOf(const AName: string): HKEY;
 function RegReadText(ARoot: HKEY; const AKey, AName: string; out AValue: string): Boolean;
 function RegReadRaw(ARoot: HKEY; const AKey, AName: string; out AType: DWORD; out AData: TBytes): Boolean;
 function RegWriteRaw(ARoot: HKEY; const AKey, AName: string; AType: DWORD; const AData: TBytes): Longint;
+function RegValueNames(ARoot: HKEY; const AKey: string): TArray<string>;
 function RegKeyThere(ARoot: HKEY; const AKey: string): Boolean;
 function RegDeleteTreeOf(ARoot: HKEY; const AKey: string): Longint;
 { ERROR_DIR_NOT_EMPTY when it has values or keys }
@@ -591,7 +592,7 @@ var
   Buffer: array[0..127] of UInt64;
 begin
   Result := False;
-  var Needed, Size: DWORD;
+  var Needed: DWORD;
   if not GetFileSecurity(PChar(LongPath(AFileName)), OWNER_SECURITY_INFORMATION, @Buffer, SizeOf(Buffer), Needed) then
     Exit;
   var Owner: Pointer := nil;
@@ -675,6 +676,23 @@ begin
   if Result <> ERROR_SUCCESS then
     Exit;
   Result := RegSetValueEx(Key, PChar(AName), 0, AType, Pointer(AData), Length(AData));
+  RegCloseKey(Key);
+end;
+
+function RegValueNames(ARoot: HKEY; const AKey: string): TArray<string>;
+var
+  Name: array[0..16383] of Char;
+begin
+  Result := nil;
+  var Key: HKEY;
+  if RegOpenKeyEx(ARoot, PChar(AKey), 0, KEY_QUERY_VALUE, Key) <> ERROR_SUCCESS then
+    Exit;
+  var Size: DWORD := Length(Name);
+  while RegEnumValue(Key, Length(Result), Name, Size, nil, nil, nil, nil) = ERROR_SUCCESS do
+  begin
+    Result := Result + [string(PChar(@Name[0]))];
+    Size := Length(Name);
+  end;
   RegCloseKey(Key);
 end;
 

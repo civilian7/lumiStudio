@@ -1,0 +1,85 @@
+format 1
+
+form SetupWizard: TSetupWizard {
+  Width = 576
+  Height = 459
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+  OnCloseQuery = FormCloseQuery
+  Steps: TWizard {
+    Bounds = (0, 0, 560, 420)
+    Align = alClient
+    ShowSteps = wsNone
+    Transition = wtNone
+    OnPageChanging = StepsPageChanging
+    OnPageChanged = StepsPageChanged
+    OnFinish = StepsFinish
+    OnCancel = StepsCancel
+    PlacePage: TWizardPage {
+      ForMe: TRadioButton {
+        Bounds = (24, 16, 500, 24)
+        TabOrder = 0
+        OnClick = ScopeClick
+      }
+      ForAll: TRadioButton {
+        Bounds = (24, 44, 500, 24)
+        TabOrder = 1
+        OnClick = ScopeClick
+      }
+      FolderLabel: TLabel {
+        Bounds = (20, 88, 500, 20)
+        FocusControl = FolderEdit
+      }
+      FolderEdit: TEdit {
+        Bounds = (24, 112, 396, 28)
+        TabOrder = 2
+      }
+      BrowseButton: TButton {
+        Bounds = (428, 112, 108, 28)
+        TabOrder = 3
+        OnClick = BrowseClick
+      }
+      RoomLabel: TLabel {
+        Bounds = (20, 152, 512, 20)
+      }
+      InstalledLabel: TLabel {
+        Bounds = (20, 176, 512, 20)
+      }
+    }
+    LicensePage: TWizardPage {
+      LicenseMemo: TMemo {
+        Bounds = (24, 8, 512, 220)
+        ReadOnly = true
+        ScrollBars = ssVertical
+        TabOrder = 0
+      }
+      AcceptBox: TCheckBox {
+        Bounds = (24, 236, 512, 24)
+        TabOrder = 1
+        OnClick = AcceptClick
+      }
+    }
+    TasksPage: TWizardPage {
+    }
+    WorkPage: TWizardPage {
+      WorkLabel: TLabel {
+        Bounds = (20, 24, 512, 20)
+      }
+      WorkBar: TProgressBar {
+        Bounds = (24, 52, 512, 16)
+      }
+    }
+    DonePage: TWizardPage {
+      DoneLabel: TLabel {
+        Bounds = (20, 24, 512, 40)
+        AutoSize = false
+        WordWrap = true
+      }
+      StartBox: TCheckBox {
+        Bounds = (24, 76, 512, 24)
+        Checked = true
+        TabOrder = 0
+      }
+    }
+  }
+}

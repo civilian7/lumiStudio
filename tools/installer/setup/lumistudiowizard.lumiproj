@@ -1,0 +1,15 @@
+{
+	"main": "lumistudiowizard.fpr",
+	"title": "lumi Setup",
+	"paths": ["../../../source/setup"],
+	"appType": "gui",
+	"runtimePackages": false,
+	"optimize": true,
+	"stripSymbols": true,
+	"outputDir": "../../../out/installer/wizard",
+	"configurations": {
+		"Release": { "defines": [] },
+		"Test": { "defines": ["LUMI_SETUP_TEST"] }
+	},
+	"configuration": "Release"
+}

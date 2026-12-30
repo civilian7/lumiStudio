@@ -83,7 +83,7 @@ type
     FPrevious: TPrevious;
     FAllUsers: Boolean;
     FRoot: HKEY;
-    FAppDir, FGroup, FUninstaller, FLogFile, FStaging: string;
+    FAppDir, FGroup, FUninstaller, FLogFile, FStaging, FProblem: string;
     { files of the version before that this one does not have }
     FOldFiles: TArray<string>;
     FTasks: TArray<TSetupTask>;
@@ -123,9 +123,12 @@ type
       it, in an installation without a window }
     procedure AddTask(const AName, AText, AGroup: string; ASelected: Boolean; AAsksFirst: Boolean = False);
     function HasTask(const AName: string): Boolean;
+    { /TASKS or /MERGETASKS names it }
+    function IsNamed(const ATask: string): Boolean;
     { AName without .lnk }
     procedure AddShortcut(const AFolder, AName, ATarget, AWorkingDir: string);
-    procedure AddPath(const ADir: string; const ATask: string);
+    { ADir on PATH when ATask is chosen; the uninstaller takes away what this or an earlier installation added }
+    procedure AddPath(const ADir, ATask: string);
     { registered when AWrite; in either case the uninstaller removes it, when it is still this installation's }
     procedure AddFileType(const AType: TFileType; AWrite: Boolean);
     function GroupDir: string;
@@ -144,6 +147,10 @@ type
       started, as its user chose on the last page }
     procedure Finish(AStart: Boolean); virtual;
     function ProgramFile: string;
+    { why TryInstall installed nothing, '' when it did }
+    property Problem: string read FProblem;
+    { of all files }
+    function TotalSize: Int64;
     property Previous: TPrevious read FPrevious;
     property AllUsers: Boolean read FAllUsers;
     property AppDir: string read FAppDir write FAppDir;
@@ -374,6 +381,18 @@ begin
   APrevious.OtherTasks := ListOf(Names);
 end;
 
+function TInstaller.TotalSize: Int64;
+begin
+  Result := 0;
+  var List := FManifest.A['files'];
+  for var I := 0 to List.Count - 1 do
+  begin
+    var Parts := List.O[I].A['parts'];
+    for var J := 0 to Parts.Count - 1 do
+      Inc(Result, Parts.A[J].I[2]);
+  end;
+end;
+
 procedure TInstaller.AddTask(const AName, AText, AGroup: string; ASelected, AAsksFirst: Boolean);
 begin
   var Task := Default(TSetupTask);
@@ -410,6 +429,13 @@ begin
   Result := False;
   for var Task in FTasks do
     Result := Result or (SameText(Task.Name, AName) and Task.Selected);
+end;
+
+function TInstaller.IsNamed(const ATask: string): Boolean;
+begin
+  Result := False;
+  for var Task in FTasks do
+    Result := Result or (SameText(Task.Name, ATask) and Task.Named);
 end;
 
 procedure TInstaller.DefineTasks;
@@ -848,7 +874,7 @@ procedure TInstaller.AddPath(const ADir, ATask: string);
 begin
   { there already: this program's when an installation before put it there, else the user's own, which stays }
   var IsOurs := InList(ATask, FPrevious.Tasks);
-  if AddToPath(FUndo, FRoot, ADir) then
+  if HasTask(ATask) and AddToPath(FUndo, FRoot, ADir) then
   begin
     IsOurs := True;
     FLog.Flags := FLog.Flags or ufChangesEnvironment;
@@ -967,7 +993,7 @@ begin
     except
       on E: Exception do
       begin
-        LogFmt('Failed: %s', [E.Message]);
+        LogFmt('Failed: %s', [if E is ECancelled then 'cancelled' else E.Message]);
         FUndo.TakeBack(FStaging);
         raise;
       end;
@@ -987,7 +1013,7 @@ end;
 
 function TInstaller.TryInstall(const AProgress: TProgress; out AProblem: string): Integer;
 begin
-  AProblem := '';
+  FProblem := '';
   try
     Install(AProgress);
     Result := 0;
@@ -996,15 +1022,16 @@ begin
       Result := 2;
     on E: ERefused do
     begin
-      AProblem := E.Message;
+      FProblem := E.Message;
       Result := 7;
     end;
     on E: Exception do
     begin
-      AProblem := Format(SetupText(txFailed), [E.Message]);
+      FProblem := Format(SetupText(txFailed), [E.Message]);
       Result := 4;
     end;
   end;
+  AProblem := FProblem;
 end;
 
 procedure TInstaller.Finish(AStart: Boolean);

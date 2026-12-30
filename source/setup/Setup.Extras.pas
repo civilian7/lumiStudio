@@ -41,17 +41,33 @@ uses
 
 const
   Classes = 'Software\Classes\';
+  Applications = Classes + 'Applications\';
   ReplacedValue = 'ReplacedProgId';
+
+{ LUMI_SETUP_TEST: beside an installed program its keys are not touched }
+function ApplicationKey(const AProgram: string): string;
+begin
+  Result := Applications + {$IFDEF LUMI_SETUP_TEST}'lumiUpdateTest.exe'{$ELSE}ExtractFileName(AProgram){$ENDIF};
+end;
 
 function EnvironmentKey(ARoot: HKEY): string;
 begin
+  {$IFDEF LUMI_SETUP_TEST}
+  Result := 'Software\LumiUpdateTest\Environment';
+  {$ELSE}
   Result := if ARoot = HKEY_LOCAL_MACHINE then 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' else 'Environment';
+  {$ENDIF}
 end;
 
 function AddToPath(AUndo: TUndo; ARoot: HKEY; const ADir: string): Boolean;
 begin
   var Paths: string;
-  RegReadText(ARoot, EnvironmentKey(ARoot), 'Path', Paths);
+  var Kind: DWORD;
+  var Data: TBytes;
+  { a PATH that is there but is no text is left alone }
+  if not RegReadText(ARoot, EnvironmentKey(ARoot), 'Path', Paths) and
+    RegReadRaw(ARoot, EnvironmentKey(ARoot), 'Path', Kind, Data) then
+    Exit(False);
   for var Entry in Paths.Split([';']) do
     if PathSame(RemoveBackslash(Entry), RemoveBackslash(ADir)) then
       Exit(False);
@@ -104,10 +120,10 @@ begin
   AUndo.SetText(ARoot, ProgIdKey, '', AType.Name);
   AUndo.SetText(ARoot, ProgIdKey + '\DefaultIcon', '', AType.Icon);
   AUndo.SetText(ARoot, ProgIdKey + '\shell\open\command', '', AType.Command);
-  AUndo.SetText(ARoot, Classes + 'Applications\' + ExtractFileName(AType.ProgramFile) + '\SupportedTypes', AType.Extension, '');
+  AUndo.SetText(ARoot, ApplicationKey(AType.ProgramFile) + '\SupportedTypes', AType.Extension, '');
 end;
 
-procedure RemoveFileType(ARoot: HKEY; const AExtension, AProgId, AProgram: String);
+procedure RemoveFileType(ARoot: HKEY; const AExtension, AProgId, AProgram: string);
 begin
   var ProgIdKey := Classes + AProgId;
   var Command: string;
@@ -128,7 +144,7 @@ begin
   RegDeleteValueOf(ARoot, ExtensionKey + '\OpenWithProgids', AProgId);
   RegDeleteKeyIfEmpty(ARoot, ExtensionKey + '\OpenWithProgids');
   RegDeleteKeyIfEmpty(ARoot, ExtensionKey);
-  var AppKey := Classes + 'Applications\' + ExtractFileName(AProgram);
+  var AppKey := ApplicationKey(AProgram);
   RegDeleteValueOf(ARoot, AppKey + '\SupportedTypes', AExtension);
   RegDeleteKeyIfEmpty(ARoot, AppKey + '\SupportedTypes');
   RegDeleteKeyIfEmpty(ARoot, AppKey);

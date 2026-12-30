@@ -1,0 +1,16 @@
+{
+  "appId": "{4A32C41B-9A85-443D-B94C-AFCC491B5C0E}",
+  "appName": "lumi platform",
+  "publisher": "civilian7",
+  "url": "https://github.com/civilian7/lumiStudio",
+  "supportUrl": "https://github.com/civilian7/lumiStudio/issues",
+  "updatesUrl": "https://github.com/civilian7/lumiStudio/releases",
+  "exe": "bin\\lumiStudio.exe",
+  "dir": "Lumi",
+  "group": "lumi",
+  "files": "..\\..\\out\\installer\\stage",
+  "icon": "..\\..\\out\\installer\\stage\\bin\\default.ico",
+  "license": "..\\..\\out\\installer\\stage\\LICENSE",
+  "setup": "..\\..\\out\\installer\\programs\\lumistudiosetup.exe",
+  "wizard": "..\\..\\out\\installer\\programs\\lumistudiowizard.exe"
+}

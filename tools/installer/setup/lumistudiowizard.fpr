@@ -1,0 +1,15 @@
+program lumistudiowizard;
+
+{ lumiStudio's Setup with its window (source\setup\Setup.Wizard.pas); made by build-installer.ps1 }
+
+{$APPTYPE GUI}
+
+uses
+  { first: DLLs from System32 alone }
+  Setup.DllPath,
+  LumiStudioInstaller,
+  Setup.Wizard;
+
+begin
+  ExitCode := RunWizardProgram;
+end.

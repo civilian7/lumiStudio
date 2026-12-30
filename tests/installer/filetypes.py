@@ -1,5 +1,5 @@
-"""The file types lumi.iss registers are the ones Tools > Options does: extension, ProgID, icon and the name in both
-languages. Only the two sources are read.
+"""The file types the installers register (LumiStudioInstaller.pas; lumi.iss) are the ones Tools > Options does:
+extension, ProgID, icon and the name in both languages. Only the sources are read.
 
 python -I tests\\installer\\filetypes.py"""
 import re
@@ -27,6 +27,20 @@ def ide_types():
         sys.exit('FileAssociations: a line filetypes.py cannot read')
     return {(name.strip("'") if name.startswith("'") else constants[name]): (prog_id, icon, korean[text], english[text])
             for name, prog_id, text, icon in found}
+
+
+def setup_types():
+    """LumiStudioInstaller.pas: extension -> (ProgID, icon, Korean name, English name), and each type's task"""
+    source = read('tools/installer/setup/LumiStudioInstaller.pas')
+    rows = re.findall(r"\(Extension: '(\w+)'; ProgId: '([^']+)'; Icon: (-?\d+); Korean: '([^']+)'; English: '([^']+)'; "
+                      r"Task: (\w+)\)", source)
+    if len(rows) != source.count('(Extension: '):
+        sys.exit('LumiStudioInstaller.pas: a line filetypes.py cannot read')
+    tasks = dict(re.findall(r"^  (\w+Task) = '(\w+)';", source, re.M))
+    texts = {tasks[name]: re.findall(r"'([^']*)'", body)
+             for name, body in re.findall(r"^  AddTask\((\w+), InLanguage\((.*?)\),\s", source, re.M | re.S)}
+    return ({'.' + ext: ('LumiStudio.' + prog_id, icon, korean, english) for ext, prog_id, icon, korean, english, task in rows},
+            {'.' + ext: tasks[task] for ext, prog_id, icon, korean, english, task in rows}, texts)
 
 
 def installer_types():
@@ -60,5 +74,15 @@ for extension, task in tasks.items():
     for language in ('korean', 'english'):
         if not re.search(re.escape(extension) + r'\b', messages[f'{language}.{text}']):
             wrong.append(f'{extension}: not in {language}.{text}')
+setup, setup_tasks, texts = setup_types()
+for extension in sorted(set(ide) | set(setup)):
+    if ide.get(extension) != setup.get(extension):
+        wrong.append(f'{extension}: IdeSettings {ide.get(extension)}, LumiStudioInstaller {setup.get(extension)}')
+for extension, task in setup_tasks.items():
+    if task != tasks.get(extension):
+        wrong.append(f'{extension}: task {task} in LumiStudioInstaller')
+    for text in texts[task][:2]:
+        if not re.search(re.escape(extension) + r'\b', text):
+            wrong.append(f'{extension}: not in "{text}"')
 print('\n'.join(wrong) if wrong else f'FILE TYPES OK ({len(ide)})')
 sys.exit(1 if wrong else 0)
