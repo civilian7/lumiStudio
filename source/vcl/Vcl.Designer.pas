@@ -251,6 +251,8 @@ type
     function Snap(AValue: Single): Single;
     { the component the form owns that holds AControl (the form itself at last) }
     function DesignedControl(AControl: TControl): TControl;
+    { what the controls put in AContainer have for their parent: itself, or its part for them (a TContentPanel's Content) }
+    function ChildHolder(AContainer: TControl): TControl;
     function OnHandle(X, Y: Single): Boolean;
     function OnQuickEditButton(X, Y: Single): Boolean;
     { the size handle at X, Y (-1: none): 0 top-left, 1 top, 2 top-right, 3 right, 4 bottom-right,
@@ -288,6 +290,8 @@ type
     property Selection[AIndex: Integer]: TControl read GetSelection;
     { a new component of AClass on AParent (the form when nil), at X, Y }
     function AddControl(AClass: TControlClass; AParent: TControl; X, Y: Single): TControl;
+    { the same with X, Y on the form, not in AParent }
+    function AddControlAt(AClass: TControlClass; AParent: TControl; X, Y: Single): TControl;
     { a non-visual component (owned by the form, named as Delphi: Timer1) and its tile at X, Y; the tile selected }
     function AddComponent(AClass: TComponentClass; X, Y: Single): TComponent;
     { the component a selected control stands for: a tile's component, else the control itself }
@@ -1285,6 +1289,17 @@ begin
   NotifyChange;
 end;
 
+function TFormDesigner.ChildHolder(AContainer: TControl): TControl;
+begin
+  Result := AContainer;
+  if Assigned(AContainer) then
+  begin
+    var Holder := FormChildParent(AContainer);
+    if Holder is TControl then
+      Result := TControl(Holder);
+  end;
+end;
+
 function TFormDesigner.DesignedControl(AControl: TControl): TControl;
 begin
   Result := AControl;
@@ -1455,12 +1470,13 @@ function TFormDesigner.ContainerAt(X, Y: Single): TControl;
     for var Index := AParent.ChildCount - 1 downto 0 do
     begin
       var Child := AParent.Children[Index];
-      if not Child.Visible or InSelection(Child) or (Child.Owner <> FForm) then
+      if not Child.Visible or InSelection(Child) then
         Continue;
       if (AX >= Child.Left) and (AY >= Child.Top) and (AX < Child.Left + Child.Width) and (AY < Child.Top + Child.Height) then
       begin
         Result := Search(Child, AX - Child.Left, AY - Child.Top);
-        if (Result = nil) and MayHoldSelection(Child) then
+        { a part of a container (a TContentPanel's Content) is looked into, not dropped on }
+        if (Result = nil) and (Child.Owner = FForm) and MayHoldSelection(Child) then
           Result := Child;
         if Assigned(Result) then
           Exit;
@@ -1501,24 +1517,33 @@ procedure TFormDesigner.Reparent(ATarget: TControl);
 begin
   if (ATarget = nil) or (FSelected = nil) or (FSelected = FForm) then
     Exit;
+  var Holder := ChildHolder(ATarget);
   var TargetLeft, TargetTop: Single;
-  if ATarget = FForm then
+  if Holder = FForm then
   begin
     TargetLeft := 0;
     TargetTop := 0;
   end
   else
-    ATarget.FormOrigin(TargetLeft, TargetTop);
+    Holder.FormOrigin(TargetLeft, TargetTop);
   for var Index := 0 to SelectionCount - 1 do
   begin
     var Control := Selection[Index];
     { a non-visual component's tile is the form's }
-    if (Control.Parent = ATarget) or (Control is TComponentTile) or IsInherited(Control) or MovesWithParent(Control) then
+    if (DesignedControl(Control.Parent) = ATarget) or (Control is TComponentTile) or IsInherited(Control) or MovesWithParent(Control) then
       Continue;
     var Left, Top: Single;
     Control.FormOrigin(Left, Top);
-    Control.Parent := ATarget;
-    Control.SetBounds(Snap(Left - TargetLeft), Snap(Top - TargetTop), Control.Width, Control.Height);
+    Control.Parent := Holder;
+    Left := Snap(Left - TargetLeft);
+    Top := Snap(Top - TargetTop);
+    { dropped on the container's title: not under it }
+    if Holder <> ATarget then
+    begin
+      Left := Max(Left, 0);
+      Top := Max(Top, 0);
+    end;
+    Control.SetBounds(Left, Top, Control.Width, Control.Height);
   end;
 end;
 
@@ -2085,20 +2110,13 @@ begin
         var Top := if Y < FDragY then Y else FDragY;
         { into the container under the click (a panel, a group box), else the form - its own coordinates }
         var Into := ContainerFor(FDragX, FDragY, Placed);
-        if Assigned(Into) then
-        begin
-          var OriginX, OriginY: Single;
-          Into.FormOrigin(OriginX, OriginY);
-          Left := Left - OriginX;
-          Top := Top - OriginY;
-        end;
         if not Placed.InheritsFrom(TControl) then
         begin
           { a non-visual component: a tile where it was clicked, on the form }
           AddComponent(Placed, if X < FDragX then X else FDragX, if Y < FDragY then Y else FDragY);
           Exit;
         end;
-        var Added := AddControl(TControlClass(Placed), Into, Left, Top);
+        var Added := AddControlAt(TControlClass(Placed), Into, Left, Top);
         if (Abs(X - FDragX) >= FGrid) and (Abs(Y - FDragY) >= FGrid) then
         begin
           Added.SetBounds(Added.Left, Added.Top, Snap(Abs(X - FDragX)), Snap(Abs(Y - FDragY)));
@@ -2140,7 +2158,7 @@ begin
           if Supports(FSelected, IDesignLayout) and Supports(FSelected.Parent, IDesignLayout) and
             not Supports(Target, IDesignLayout) then
             Target := FSelected.Parent;
-          if Target <> FSelected.Parent then
+          if Target <> DesignedControl(FSelected.Parent) then
             Reparent(Target);
           { into the cell under the pointer; the others of the selection keep theirs }
           PlaceInCell(FSelected, X, Y);
@@ -2476,6 +2494,25 @@ begin
   NotifyChange;
 end;
 
+function TFormDesigner.AddControlAt(AClass: TControlClass; AParent: TControl; X, Y: Single): TControl;
+begin
+  if Assigned(AParent) and (AParent <> FForm) then
+  begin
+    var OriginX, OriginY: Single;
+    var Holder := ChildHolder(AParent);
+    Holder.FormOrigin(OriginX, OriginY);
+    X := X - OriginX;
+    Y := Y - OriginY;
+    { on the container's title: not under it }
+    if Holder <> AParent then
+    begin
+      X := Max(X, 0);
+      Y := Max(Y, 0);
+    end;
+  end;
+  Result := AddControl(AClass, AParent, X, Y);
+end;
+
 function TFormDesigner.AddControl(AClass: TControlClass; AParent: TControl; X, Y: Single): TControl;
 begin
   { Button1, Button2, ...: the first free number }
@@ -2496,7 +2533,7 @@ begin
       Break;
     end;
   end;
-  Result.Parent := if Assigned(AParent) then AParent else FForm;
+  Result.Parent := if Assigned(AParent) then ChildHolder(AParent) else FForm;
   Result.SetBounds(Snap(X), Snap(Y), Result.Width, Result.Height);
   var MenuBarClass := GetClass('TMenuBar');
   if Assigned(MenuBarClass) and Result.InheritsFrom(MenuBarClass) then
@@ -2504,7 +2541,7 @@ begin
   if Assigned(AParent) then
   begin
     var ParentLeft, ParentTop: Single;
-    AParent.FormOrigin(ParentLeft, ParentTop);
+    Result.Parent.FormOrigin(ParentLeft, ParentTop);
     PlaceInCell(Result, ParentLeft + X, ParentTop + Y);
   end;
   InitPlaced(Result);
@@ -2729,6 +2766,7 @@ begin
         if Target = nil then
           Target := FForm;
       end;
+      Target := ChildHolder(Target);
       var Pasted := TList.Create;
       var NonVisual := TList.Create;
       try

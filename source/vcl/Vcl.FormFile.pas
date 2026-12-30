@@ -211,6 +211,12 @@ threadvar
   registries' module unload procs ask (form classes, component and property editors) }
 function InModule(APointer: Pointer; AModule: HMODULE): Boolean;
 
+{ where the children of AContainer in a form file go: the container itself, or the part of it that holds them (a
+  TContentPanel's Content), as Delphi's reader asks GetChildParent }
+function FormChildParent(AContainer: TComponent): TComponent;
+{ the component of ARoot whose block in the form file AComponent is in: the other way of FormChildParent }
+function FormParentOf(AComponent, ARoot: TComponent): TComponent;
+
 implementation
 
 uses
@@ -368,7 +374,7 @@ begin
 end;
 
 type
-  { reaches TComponent.SetParentComponent (protected) }
+  { reaches TComponent.SetParentComponent and GetChildParent (protected) }
   TComponentAccess = class(TComponent);
 
   TFixup = record
@@ -1347,7 +1353,7 @@ begin
       { the parent before csLoading: what Delphi's ReadState does (an action joins its list, which its
         SetParentComponent skips while loading) }
       if Assigned(AParentInstance) then
-        TComponentAccess(Component).SetParentComponent(AParentInstance);
+        TComponentAccess(Component).SetParentComponent(FormChildParent(AParentInstance));
       TComponentAccess(Component).Loading;
     end;
     CheckPlaces(Child, AParentClass);
@@ -1853,6 +1859,27 @@ begin
     Result := Place;
     if FileExists(Place) then
       Exit;
+  end;
+end;
+
+function FormChildParent(AContainer: TComponent): TComponent;
+begin
+  Result := TComponentAccess(AContainer).GetChildParent;
+  if Result = nil then
+    Result := AContainer;
+end;
+
+function FormParentOf(AComponent, ARoot: TComponent): TComponent;
+begin
+  Result := AComponent.GetParentComponent;
+  if (Result = nil) or (Result = ARoot) or (Result.Owner = ARoot) then
+    Exit;
+  var Outer := Result.GetParentComponent;
+  while Assigned(Outer) and (Outer <> ARoot) do
+  begin
+    if (Outer.Owner = ARoot) and (FormChildParent(Outer) = Result) then
+      Exit(Outer);
+    Outer := Outer.GetParentComponent;
   end;
 end;
 

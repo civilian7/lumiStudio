@@ -2961,11 +2961,7 @@ begin
   begin
     { the form's innermost control there that takes it (a panel, a group box), else the form }
     var Into := Design.Designer.ContainerFor(X, Y, AClass);
-    var OriginX: Single := 0;
-    var OriginY: Single := 0;
-    if Assigned(Into) then
-      Into.FormOrigin(OriginX, OriginY);
-    Design.Designer.AddControl(Vcl.Base.Controls.TControlClass(AClass), Into, X - OriginX, Y - OriginY);
+    Design.Designer.AddControlAt(Vcl.Base.Controls.TControlClass(AClass), Into, X, Y);
   end
   else
     Design.Designer.AddComponent(TComponentClass(AClass), X, Y);

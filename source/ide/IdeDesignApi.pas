@@ -30,7 +30,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.TypInfo, System.Variants, System.Math, System.IOUtils, System.StrUtils, System.Generics.Collections, System.Generics.Defaults,
-  Vcl.Base.Controls, Vcl.Designer, System.Json, Vcl.Commands, Vcl.Events, Vcl.IdeServices, Vcl.PageControl, System.Lang,
+  Vcl.Base.Controls, Vcl.FormFile, Vcl.Designer, System.Json, Vcl.Commands, Vcl.Events, Vcl.IdeServices, Vcl.PageControl, System.Lang,
   IdeTypes, IdeStrings, IdeShell, IdeFormDesigner;
 {$ENDREGION}
 
@@ -416,7 +416,8 @@ begin
 
     var Finding := Default(TFormFinding);
     Finding.Kind := 'tabOrder';
-    Finding.Component := if Assigned(Parent) then Parent.Name else ASurface.Name;
+    var Holder := FormParentOf(Placed[0], ASurface);
+    Finding.Component := if Assigned(Holder) then Holder.Name else ASurface.Name;
     for var Control in Placed do
       Finding.Names := Finding.Names + [Control.Name];
     Finding.Message := Format('the tab order in %s is not the order of the places (by place: %s)',
@@ -521,8 +522,9 @@ begin
         if Component is Vcl.Base.Controls.TControl then
         begin
           var Control := Vcl.Base.Controls.TControl(Component);
-          Item.S['parent'] := if Assigned(Control.Parent) and (Control.Parent <> Design.Surface) then
-            Control.Parent.Name else '';
+          { as in the form file: a TContentPanel, not its Content }
+          var Parent := FormParentOf(Control, Design.Surface);
+          Item.S['parent'] := if Assigned(Parent) and (Parent <> Design.Surface) then Parent.Name else '';
           Item.I['left'] := Round(Control.Left);
           Item.I['top'] := Round(Control.Top);
           Item.I['width'] := Round(Control.Width);

@@ -565,7 +565,7 @@ begin
   for var Index := 0 to Root.ComponentCount - 1 do
   begin
     var Component := Root.Components[Index];
-    var Parent := Component.GetParentComponent;
+    var Parent := FormParentOf(Component, Root);
     if (Parent <> AParent) and not ((AParent = Root) and (Parent = nil)) then
       Continue;
     var Expected := -1;
@@ -604,7 +604,7 @@ begin
   for var I := 0 to Root.ComponentCount - 1 do
   begin
     var Component := Root.Components[I];
-    var Parent := Component.GetParentComponent;
+    var Parent := FormParentOf(Component, Root);
     if (Parent <> AParent) and not ((AParent = Root) and (Parent = nil)) then
       Continue;
     if GetPropInfo(Component, 'TabOrder') = nil then
