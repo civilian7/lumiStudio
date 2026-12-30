@@ -15,6 +15,7 @@ requires
   rtlwinx;
 
 contains
+  {$IFDEF LINUX}{$I net.linux.inc}{$ENDIF}
   Net.Endian,
   Net.TextDecode,
   Net.IpUtils,

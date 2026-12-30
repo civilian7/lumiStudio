@@ -74,8 +74,10 @@ implementation
 uses
   System.Classes,
   System.IOUtils,
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
   Winapi.PsAPI,
+  {$ENDIF}
   System.Hash,
   System.Compress;
 {$ENDREGION}
@@ -112,6 +114,19 @@ begin
   Result := Format('Content-Length: %d'#13#10, [ALength]);
 end;
 
+{$IFDEF LINUX}
+function CommittedBytes(out APeak: Int64): Int64;
+begin
+  { in KB: "VmRSS:     1234 kB", what is in memory, and the most there was }
+  Result := 0;
+  APeak := 0;
+  for var Line in TFile.ReadAllLines('/proc/self/status') do
+    if Line.StartsWith('VmRSS:') then
+      Result := StrToInt64(Line.Split([' ', #9], TStringSplitOptions.ExcludeEmpty)[1]) * 1024
+    else if Line.StartsWith('VmHWM:') then
+      APeak := StrToInt64(Line.Split([' ', #9], TStringSplitOptions.ExcludeEmpty)[1]) * 1024;
+end;
+{$ELSE}
 function CommittedBytes(out APeak: Int64): Int64;
 var
   Counters: PROCESS_MEMORY_COUNTERS;
@@ -122,6 +137,7 @@ begin
   APeak := Int64(Counters.PeakPagefileUsage);
   Result := Int64(Counters.PagefileUsage);
 end;
+{$ENDIF}
 
 { TBodyBeginTests }
 

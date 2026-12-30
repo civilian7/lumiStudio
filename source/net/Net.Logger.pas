@@ -75,10 +75,18 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Winapi.Windows;
+  {$IFDEF MSWINDOWS}Winapi.Windows{$ELSE}BaseUnix{$ENDIF};
 {$ENDREGION}
 
+{$IFDEF LINUX}
+function isatty(ADescriptor: cint): cint; cdecl; external 'c';
+{$ENDIF}
+
 const
+{$IFDEF LINUX}
+  { of a terminal (ECMA-48), the same as below }
+  CLevelColor: array[TLogLevel] of string = (#27'[90m', #27'[96m', '', #27'[93m', #27'[91m', #27'[95m');
+{$ELSE}
   // 레벨별 콘솔 텍스트 색상(SetConsoleTextAttribute 용 wAttributes)
   CLevelColor: array[TLogLevel] of Word = (
     FOREGROUND_INTENSITY,                                          // llTrace  : 진회색
@@ -88,6 +96,7 @@ const
     FOREGROUND_RED or FOREGROUND_INTENSITY,                        // llError  : 밝은 빨강
     FOREGROUND_RED or FOREGROUND_BLUE or FOREGROUND_INTENSITY      // llFatal  : 자홍
   );
+{$ENDIF}
 
 var
   GConsoleSink: TConsoleLogSink = nil;
@@ -140,6 +149,13 @@ begin
 
   FLock.Enter;
   try
+{$IFDEF LINUX}
+    { no colours into a file, a pipe or the journal. Each line at once: in a service nobody else empties the buffer }
+    if FUseColor and (CLevelColor[AEntry.Level] <> '') and (isatty(1) = 1) then
+      LLine := CLevelColor[AEntry.Level] + LLine + #27'[0m';
+    Writeln(LLine);
+    Flush(Output);
+{$ELSE}
     var LStd := GetStdHandle(STD_OUTPUT_HANDLE);
     var LBufInfo: TConsoleScreenBufferInfo;
     // 실제 콘솔이면 True. 파이프/파일로 리다이렉트되면 실패 → 색상·WriteConsoleW 생략.
@@ -158,6 +174,7 @@ begin
       if FUseColor and LIsConsole then
         SetConsoleTextAttribute(LStd, LBufInfo.wAttributes);   // 원래 색 복원
     end;
+{$ENDIF}
   finally
     FLock.Leave;
   end;

@@ -35,7 +35,8 @@ contains
   Net.JsonBind,
   Net.Validator,
   Net.SniVhost,
-  Net.WebSocketApi,
+  { the WebSocket framing of Windows itself (websocket.dll) }
+  {$IFDEF MSWINDOWS}Net.WebSocketApi,{$ENDIF}
   Net.WebSocketModule,
   Net.WebSocketController;
 

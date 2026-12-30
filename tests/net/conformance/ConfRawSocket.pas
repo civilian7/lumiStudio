@@ -1,7 +1,7 @@
 unit ConfRawSocket;
 
 { Raw TCP for the conformance tests: a client that writes bytes and reads what comes back, and a server that
-  accepts and answers with the bytes a test gives it. It calls ws2_32 itself and uses nothing of the platform's
+  accepts and answers with the bytes a test gives it. It calls ws2_32 (on Linux the C library) itself and uses nothing of the platform's
   network units - so it stays as it is when they are rewritten. Loopback (127.0.0.1) only. }
 
 interface
@@ -125,6 +125,7 @@ type
 
   TRawWsaData = array[0..511] of Byte;
 
+{$IFDEF MSWINDOWS}
 function WsaStartup(AVersion: Word; var AData: TRawWsaData): Integer; stdcall; external 'ws2_32.dll' name 'WSAStartup';
 function WsSocket(AFamily, AKind, AProtocol: Integer): TRawSocket; stdcall; external 'ws2_32.dll' name 'socket';
 function WsBind(ASocket: TRawSocket; var AAddr: TRawSockAddrIn; ALen: Integer): Integer; stdcall; external 'ws2_32.dll' name 'bind';
@@ -140,6 +141,9 @@ function WsCloseSocket(ASocket: TRawSocket): Integer; stdcall; external 'ws2_32.
 function WsGetSockName(ASocket: TRawSocket; var AAddr: TRawSockAddrIn; var ALen: Integer): Integer; stdcall; external 'ws2_32.dll' name 'getsockname';
 function WsHtons(AValue: Word): Word; stdcall; external 'ws2_32.dll' name 'htons';
 function WsNtohs(AValue: Word): Word; stdcall; external 'ws2_32.dll' name 'ntohs';
+{$ELSE}
+{$I ConfRawSocket.Linux.inc}
+{$ENDIF}
 
 const
   FamilyInet = 2;
@@ -147,6 +151,7 @@ const
   ProtocolTcp = 6;
   LoopbackAddr = $0100007F;   { 127.0.0.1 in network byte order }
 
+{$IFDEF MSWINDOWS}
 function Readable(ASocket: TRawSocket; ATimeoutMs: Integer): Boolean;
 var
   ReadSet: TRawFdSet;
@@ -158,6 +163,7 @@ begin
   Wait.Micro := (ATimeoutMs mod 1000) * 1000;
   Result := WsSelect(0, @ReadSet, nil, nil, @Wait) = 1;
 end;
+{$ENDIF}
 
 function Latin1Bytes(const AText: string): TBytes;
 begin
@@ -363,13 +369,13 @@ end;
 
 procedure TRawConnection.Cut;
 var
-  Linger: array[0..1] of Word;
+  Linger: array[0..1] of {$IFDEF MSWINDOWS}Word{$ELSE}Integer{$ENDIF};
 begin
   { on, 0 seconds; SOL_SOCKET, SO_LINGER }
   Linger[0] := 1;
   Linger[1] := 0;
   if FSocket <> RawInvalidSocket then
-    WsSetOption(FSocket, $FFFF, $80, @Linger, SizeOf(Linger));
+    WsSetOption(FSocket, {$IFDEF MSWINDOWS}$FFFF, $80{$ELSE}1, 13{$ENDIF}, @Linger, SizeOf(Linger));
   Close;
 end;
 
@@ -554,10 +560,12 @@ begin
   Result := True;
 end;
 
+{$IFDEF MSWINDOWS}
 var
   StartupData: TRawWsaData;
 
 initialization
   WsaStartup($0202, StartupData);
+{$ENDIF}
 
 end.

@@ -245,7 +245,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Win32.Networking.WinSock;
+  {$IFDEF MSWINDOWS}Win32.Networking.WinSock{$ELSE}Net.IpText.Linux{$ENDIF};
 {$ENDREGION}
 
 {$REGION 'TIpFamilyHelper'}

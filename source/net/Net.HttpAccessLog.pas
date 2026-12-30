@@ -31,7 +31,9 @@ interface
 
 {$REGION 'uses'}
 uses
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ENDIF}
   System.SysUtils,
   System.Classes,
   System.IOUtils,

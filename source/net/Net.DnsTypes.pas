@@ -116,8 +116,12 @@ implementation
 
 {$REGION 'uses'}
 uses
+  {$IFDEF MSWINDOWS}
   Winapi.Windows, // IdnToAscii
   Win32.Networking.WinSock,
+  {$ELSE}
+  Net.IpText.Linux,
+  {$ENDIF}
   Net.TextDecode;
 {$ENDREGION}
 
