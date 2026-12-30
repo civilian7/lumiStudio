@@ -53,6 +53,9 @@ type
     FBar: TControlToolBar;
     FMenu: TPopupMenu;
     FSeen: string;
+    { the item to choose when the menu opens, and whether it was checked }
+    FPick: string;
+    FWasChecked: Boolean;
     procedure Popup(Sender: TObject);
     function Captions: string;
     procedure Place(AControl: TWinControl);
@@ -73,6 +76,7 @@ type
     procedure Grid_ButtonsWork;
     procedure ListView_ButtonsWork;
     procedure LogView_ButtonsWork;
+    procedure LogView_MenuWrapsWords;
     procedure Memo_ShowsOnlyWhatItCanDo;
     procedure Commands_ChooseAndOrder;
     procedure AppButtons_StayBehind;
@@ -128,7 +132,7 @@ end;
 procedure TControlToolBarTests.RunBare;
 begin
   if not RanOnOwnDesktop(Self, 'OwnControl_IsEnough,Every_Kind_FillsTheBar,Grid_ButtonsWork,ListView_ButtonsWork,' +
-    'LogView_ButtonsWork,Memo_ShowsOnlyWhatItCanDo,Commands_ChooseAndOrder,AppButtons_StayBehind,Control_IsFreed,' +
+    'LogView_ButtonsWork,LogView_MenuWrapsWords,Memo_ShowsOnlyWhatItCanDo,Commands_ChooseAndOrder,AppButtons_StayBehind,Control_IsFreed,' +
     'FormFile_HasNoBuiltButtons,Id_Twice_IsAnError,Menu_OwnItemsBeforeAndAfter,Menu_ItemsAreGoneAfterwards,' +
     'Menu_OfEveryKind,Json_Describes,Json_RunsGridCommands,Json_SaysWhatIsWrong,Lambda_FillsAndReads,Json_LeavesDangerToTheUser,Json_ExportsToAFile,Published_ThroughTheAppsCommands') then
     inherited RunBare;
@@ -155,6 +159,15 @@ end;
 procedure TControlToolBarTests.Popup(Sender: TObject);
 begin
   FSeen := '';
+  if FPick <> '' then
+    for var I := 0 to FMenu.Items.Count - 1 do
+      if FMenu.Items[I].Caption.Replace('&', '') = FPick then
+      begin
+        FMenu.Items[I].Action.Update;
+        FWasChecked := FMenu.Items[I].Checked;
+        FMenu.Items[I].Action.Execute;
+        Break;
+      end;
   for var I := 0 to FMenu.Items.Count - 1 do
     FSeen := FSeen + (if I = 0 then '' else '|') + (if FMenu.Items[I].IsSeparator then '-' else FMenu.Items[I].Caption.Replace('&', ''));
   PostMessage(GetActiveWindow, WM_KEYDOWN, VK_ESCAPE, 0);
@@ -235,7 +248,7 @@ begin
   CheckKinds(TPivotGrid, ['ExpandAll', 'ShowRank', 'Refresh', 'ExportCsv']);
   CheckKinds(TSpreadsheet, ['Undo', 'Sum', 'Freeze', 'NewSheet']);
   CheckKinds(TListView, ['Copy', 'Details', 'ExportCsv', 'Delete']);
-  CheckKinds(TLogViewer, ['AutoScroll', 'LevelError', 'Clear', 'Save']);
+  CheckKinds(TLogViewer, ['AutoScroll', 'WordWrap', 'LevelError', 'Clear', 'Save']);
   CheckKinds(TTreeView, ['Copy', 'ExpandAll', 'Print']);
 end;
 
@@ -288,6 +301,26 @@ begin
   Chk.IsFalse(llDebug in Log.Filter.Levels);
   Click('LevelDebug');
   Chk.IsTrue(llDebug in Log.Filter.Levels);
+  Click('WordWrap');
+  Chk.IsTrue(Log.WordWrap);
+  FBar.CommandAction('WordWrap').Update;
+  Chk.IsTrue(FBar.CommandAction('WordWrap').Checked);
+end;
+
+{ on the context menu, checked when it is on }
+procedure TControlToolBarTests.LogView_MenuWrapsWords;
+begin
+  var Log := TLogViewer.Create(FForm);
+  Place(Log);
+  Log.SetFocus;
+  FBar.Control := Log;
+  FPick := FBar.CommandAction('WordWrap').Caption;
+  Chk.IsTrue(MenuOf(Log, dmBefore).Contains(FPick), FSeen);
+  Chk.IsTrue(Log.WordWrap, 'chosen');
+  Chk.IsFalse(FWasChecked, 'it was off');
+  MenuOf(Log, dmBefore);
+  Chk.IsTrue(FWasChecked, 'it was on');
+  Chk.IsFalse(Log.WordWrap, 'chosen again');
 end;
 
 { no list of its own: what its contracts allow, once it has been possible }
