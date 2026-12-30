@@ -295,7 +295,7 @@ type
     { Paint synchronously into a 32-bit BMP file (for tests and documentation). }
     { The form's picture as a file, covered or not. .png: transparent outside the rounded corners Windows 11 cuts the
       window to; another name: a bitmap of the client area, square. AWholeWindow (.png only): the title bar and frame
-      too, as the window is seen. 델파이와 다름: GetFormImage 가 아니라 파일로 바로 저장한다 }
+      too, as the window is seen. Unlike Delphi: no GetFormImage, the picture is saved to a file. }
     procedure SaveScreenshot(const AFileName: string; AWholeWindow: Boolean = False); overload;
     { a part of the client area (client pixels) as a .png file: Form.SaveScreenshot('top.png', Rect(0, 0, 400, 60)) }
     procedure SaveScreenshot(const AFileName: string; const AArea: TRect); overload;
@@ -643,7 +643,8 @@ type
     { Data entry by the keyboard, for every form of the program that does not say otherwise itself
       (Vcl.Forms.TCustomForm.KeyEntry): Enter goes to the next field, Up and Down to the one above and below, Esc puts
       back what was typed. Off; a new project's program turns it on.
-      델파이와 다름: 켜져 있으면 Enter 는 Default 버튼을 누르지 않고 다음 칸으로 간다(마지막 칸 다음에 버튼). }
+      Unlike Delphi: when on, Enter does not press the Default button but goes to the next field (the button comes
+      after the last one). }
     property KeyEntry: Boolean read FKeyEntry write FKeyEntry;
     { The program's own keys while a field is being filled in, on every form (Vcl.FieldKeys). A form's own come first
       (Vcl.Forms.TCustomForm.FieldKeys), then these, then the shortcuts of actions and the keys of the field }
