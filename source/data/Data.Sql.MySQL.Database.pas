@@ -536,7 +536,7 @@ begin
   LHandle := nil;
   LMeta := nil;
 
-  LRC := LumiMysql_Open(PWideChar(AURI), LHandle);
+  LRC := LumiMysql_Open(PWideChar(UriWithDefaultClientName(AURI)), LHandle);
   if LRC <> LumiMysql_OK then
   begin
     LMsg := '';
@@ -575,7 +575,7 @@ begin
   var LMetaRC := LumiMysql_OK;
   if DbUriWantsMeta(AURI) then
   begin
-    LMetaRC := LumiMysql_Open(PWideChar(AURI), LMeta);
+    LMetaRC := LumiMysql_Open(PWideChar(UriWithDefaultClientName(AURI)), LMeta);
   end;
 
   if LMetaRC <> LumiMysql_OK then

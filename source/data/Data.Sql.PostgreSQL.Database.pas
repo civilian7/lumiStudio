@@ -345,7 +345,7 @@ begin
 
   { primary 연결은 로컬에 먼저 받고, 성공 시에만 락 안에서 필드에 게시한다. }
   LHandle := nil;
-  LRC := LumiPgsql_Open(PWideChar(AURI), LHandle);
+  LRC := LumiPgsql_Open(PWideChar(UriWithDefaultClientName(AURI, True)), LHandle);
   if LRC <> LumiPgsql_OK then
   begin
     LMsg := '';

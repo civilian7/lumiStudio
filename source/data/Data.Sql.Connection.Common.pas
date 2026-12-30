@@ -205,6 +205,18 @@ type
 /// <summary>SAVEPOINT 이름이 비어 있거나 영문자, 숫자, 밑줄 이외의 문자가 있으면 예외를 발생시키고, 유효하면 입력을 그대로 반환한다.</summary>
 function QuoteSavepointName(const AName: string): string;
 
+/// <summary>이 프로그램을 DB 서버의 화면과 로그에서 알아볼 이름, <c>프로그램/버전@PC</c>. 버전 정보가 없으면 <c>프로그램@PC</c>.</summary>
+function DefaultClientName: string;
+/// <summary>접속 주소에 <c>application_name</c> 을 덧붙인다. 이미 있어도 뒤의 것이 이긴다. 길면 128자에서 자른다.</summary>
+function UriWithClientName(const AURI, AName: string): string;
+/// <summary>주소에 <c>application_name</c> 이 없으면 <see cref="DefaultClientName"/> 을 덧붙인다. 있으면 그대로 돌려준다.</summary>
+function UriWithDefaultClientName(const AURI: string; APostgreSQL: Boolean = False): string;
+/// <summary>
+///   PostgreSQL 의 <c>application_name</c> 으로 쓸 글. ASCII 가 아닌 글자는 UTF-8 바이트를 <c>\xed</c> 처럼 적고 63바이트에서 자른다.
+/// </summary>
+/// <remarks>16 전의 서버는 그런 글자를 모두 <c>?</c> 로 바꿔 이름을 가릴 수 없다. 16부터 서버가 적는 모양과 같다.</remarks>
+function PgClientName(const AName: string): string;
+
 implementation
 
 {$REGION 'uses'}
@@ -214,8 +226,86 @@ uses
   System.Lang,
   System.Log,
   System.Utils,
+  System.Internal.OsApi,
   Data.DB,
   Data.Sql.BlobLazy;
+{$ENDREGION}
+
+{$REGION 'client name'}
+const
+  ClientNameOption = 'application_name';
+
+function DefaultClientName: string;
+begin
+  var Path := ParamStr(0);
+  Result := ChangeFileExt(ExtractFileName(Path), '');
+  var Major, Minor, Release, Build: Word;
+  if OsFileVersion(Path, Major, Minor, Release, Build) then
+    Result := Result + Format('/%d.%d.%d', [Major, Minor, Release]);
+  var Computer := GetEnvironmentVariable('COMPUTERNAME');
+  if Computer <> '' then
+    Result := Result + '@' + Computer;
+end;
+
+{ where the options of an address start: after its first '?' behind the host; 0 without one }
+function OptionsStart(const AURI: string): Integer;
+begin
+  Result := 0;
+  var Scheme := Pos('://', AURI);
+  if Scheme = 0 then
+    Exit;
+  var Slash := Pos('/', AURI, Scheme + 3);
+  if Slash = 0 then
+    Exit;
+  Result := Pos('?', AURI, Slash);
+  if Result > 0 then
+    Inc(Result);
+end;
+
+function UriWithClientName(const AURI, AName: string): string;
+begin
+  var Name := '';
+  for var Each in Copy(AName, 1, 128) do
+    Name := Name + (if Each < ' ' then ' ' else Each);
+  { not half a character }
+  if (Name <> '') and (Name[Length(Name)] >= #$D800) and (Name[Length(Name)] <= #$DBFF) then
+    SetLength(Name, Length(Name) - 1);
+
+  var Value := '';
+  for var Each in TEncoding.UTF8.GetBytes(Name) do
+    Value := Value + (if AnsiChar(Each) in ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '~'] then Char(Each) else '%' + IntToHex(Each, 2));
+
+  var Scheme := Pos('://', AURI);
+  if (Scheme = 0) or (Value = '') then
+    Exit(AURI);
+  var Joint := if OptionsStart(AURI) > 0 then '&' else if Pos('/', AURI, Scheme + 3) > 0 then '?' else '/?';
+  Result := AURI + Joint + ClientNameOption + '=' + Value;
+end;
+
+function UriWithDefaultClientName(const AURI: string; APostgreSQL: Boolean): string;
+begin
+  var Start := OptionsStart(AURI);
+  if Start > 0 then
+    for var Each in Copy(AURI, Start, MaxInt).Split(['&']) do
+      if SameText(Each.Split(['='])[0], ClientNameOption) then
+        Exit(AURI);
+  { what libpq itself goes by when the address has no name }
+  if APostgreSQL and (GetEnvironmentVariable('PGAPPNAME') <> '') then
+    Exit(AURI);
+  Result := UriWithClientName(AURI, if APostgreSQL then PgClientName(DefaultClientName) else DefaultClientName);
+end;
+
+function PgClientName(const AName: string): string;
+begin
+  Result := '';
+  for var Each in TEncoding.UTF8.GetBytes(AName) do
+  begin
+    var Shown := if (Each >= 32) and (Each < 127) then string(Char(Each)) else '\x' + LowerCase(IntToHex(Each, 2));
+    if Length(Result) + Length(Shown) > 63 then
+      Break;
+    Result := Result + Shown;
+  end;
+end;
 {$ENDREGION}
 
 {$REGION 'TConnectionCommon'}

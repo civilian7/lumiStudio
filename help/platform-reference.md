@@ -1631,6 +1631,32 @@ Files) comes to the place in the source. The id has the form of Oracle's `SQL_ID
 the statement's first word, and after an optimizer hint (`/*+ ... */`) when there is one. In a statement that has an id
 already, the id is replaced by a new one.
 
+### Who sent the statement
+
+The id says where in the source a statement is; `TDatabase.ClientName` says who sent it. Give it the user after the
+login of the program (`Database.ClientName := 'emp-1024'`). Empty, a connection goes by the program: `erp/1.2.0@PC-07`.
+
+| Server | Where it shows | Changed while open |
+|---|---|---|
+| PostgreSQL | `pg_stat_activity.application_name`, the log (`%a`) | at once |
+| Oracle | `V$SESSION.CLIENT_IDENTIFIER`; the program in `MODULE` | at once |
+| SQL Server | `sys.dm_exec_sessions.program_name` | at the next opening |
+| MySQL | `performance_schema.session_connect_attrs`, `program_name` | at the next opening |
+
+Where the statement and the sender show together (PostgreSQL):
+
+```sql
+SELECT application_name, client_addr, query
+  FROM pg_stat_activity
+ WHERE query LIKE '%sql-id: 7w6yg2hj3s8bq%'
+```
+
+- A connection given back to the pool loses the name. On SQL Server and MySQL each name has a pool of its own: leave
+  `ClientName` empty in a server program whose users share connections. A `TDBPool` there takes `application_name=...` in
+  its address instead.
+- PostgreSQL keeps 63 bytes and shows letters outside ASCII as `\xed\x99\x8d`: an employee number is better than a name.
+- The client writes the name itself, so it is for finding a sender, not for permissions. It may stay in the server's log.
+
 ## The IDE for an AI agent
 
 `lumi mcp` is an MCP server on the running IDE (`claude mcp add lumi -- lumi mcp`). Besides the single commands it has tools

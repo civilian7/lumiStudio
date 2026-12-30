@@ -40,7 +40,7 @@
 static PGconn* ConnectOne(const char* AHost, int APort,
     const char* AUser, const char* APass, const char* ADB,
     const char* ASslMode, const char* ASslRootCert,
-    const char* AOptions, PgDB* AOwner)
+    const char* AOptions, const char* AApplicationName, PgDB* AOwner)
 {
     char LPort[16];
     snprintf(LPort, sizeof(LPort), "%d", APort);
@@ -67,6 +67,11 @@ static PGconn* ConnectOne(const char* AHost, int APort,
     if (AOptions && *AOptions)
     {
         LKeys[LN] = "options"; LVals[LN++] = AOptions;
+    }
+    /* who this is, for the server's monitor (pg_stat_activity) and log */
+    if (AApplicationName && *AApplicationName)
+    {
+        LKeys[LN] = "application_name"; LVals[LN++] = AApplicationName;
     }
     LKeys[LN] = nullptr;           LVals[LN] = nullptr;
 
@@ -239,7 +244,7 @@ int __stdcall LumiPgsql_Open(const wchar_t* AURI, HPgDB* AOutDB)
     /* Primary connection (metadata) */
     LDB->primary = ConnectOne(LP.host.c_str(), LP.port,
         LP.user.c_str(), LP.password.c_str(), LP.database.c_str(),
-        LSslMode.c_str(), LSslRootCert.c_str(), LOptions.c_str(), LDB);
+        LSslMode.c_str(), LSslRootCert.c_str(), LOptions.c_str(), LP.options["application_name"].c_str(), LDB);
     if (!LDB->primary)
     {
         int LCode = LDB->lastErrorCode;
@@ -256,7 +261,7 @@ int __stdcall LumiPgsql_Open(const wchar_t* AURI, HPgDB* AOutDB)
     {
         LDB->worker = ConnectOne(LP.host.c_str(), LP.port,
             LP.user.c_str(), LP.password.c_str(), LP.database.c_str(),
-            LSslMode.c_str(), LSslRootCert.c_str(), LOptions.c_str(), LDB);
+            LSslMode.c_str(), LSslRootCert.c_str(), LOptions.c_str(), LP.options["application_name"].c_str(), LDB);
         if (!LDB->worker)
         {
             int LCode = LDB->lastErrorCode;

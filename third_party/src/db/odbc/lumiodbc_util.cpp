@@ -284,6 +284,12 @@ std::wstring BuildOdbcConnStr(const URIParams& AParams, SqlServerDriver& ADriver
     else if (ADriver == SQLSERVER_MODERN)
         LCS += L"TrustServerCertificate=no;";
 
+    /* who this is, for the server's monitor (sys.dm_exec_sessions.program_name). Another database's driver may not know
+       the word */
+    auto LNameIt = AParams.options.find("application_name");
+    if (LNameIt != AParams.options.end() && !LNameIt->second.empty() && ADriver != SQLSERVER_NONE)
+        LCS += L"APP=" + OdbcValue(Utf8ToWide(LNameIt->second.c_str())) + L";";
+
     return LCS;
 }
 

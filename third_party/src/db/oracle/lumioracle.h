@@ -68,6 +68,7 @@ LUMI_API int __stdcall LumiOracle_Ping(HOracleDB ADB);
 /* 명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음). 넘기면 그 호출은 오류로 끝나고 연결은 broken 이 된다.
    Oracle 클라이언트 18c 이상이어야 한다 — 옛 클라이언트에서는 오류를 돌려준다. */
 LUMI_API int __stdcall LumiOracle_SetCommandTimeout(HOracleDB ADB, int ATimeoutMs);
+LUMI_API int __stdcall LumiOracle_SetClientName(HOracleDB ADB, const wchar_t* AName);
 LUMI_API int __stdcall LumiOracle_IsBroken(HOracleDB ADB);
 LUMI_API const wchar_t* __stdcall LumiOracle_ServerVersion(HOracleDB ADB);
 

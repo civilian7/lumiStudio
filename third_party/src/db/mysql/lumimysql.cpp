@@ -339,6 +339,13 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
     if (!LConn)
         return nullptr;
 
+    /* who this is, for the server's monitor (performance_schema.session_connect_attrs); a server without it ignores it */
+    if (!AOwner->connName.empty())
+    {
+        mysql_options(LConn, MYSQL_OPT_CONNECT_ATTR_DELETE, "program_name");
+        mysql_options4(LConn, MYSQL_OPT_CONNECT_ATTR_ADD, "program_name", AOwner->connName.c_str());
+    }
+
     /* TLS. Connector/C 3.4 의 두 설정이 하는 일(plugins/auth/my_auth.c send_client_reply_packet):
          MYSQL_OPT_SSL_VERIFY_SERVER_CERT  기본은 켬. 켜져 있으면 TLS 를 시도하고, 서버가 TLS 를 못 하면 로그인 전에
                                            "SSL is required, but the server does not support it" 로 끝난다(CONC-773).
@@ -460,6 +467,8 @@ int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
         *AOutDB = static_cast<HMySQLDB>(LDB);
         return LumiMysql_MISUSE;
     }
+
+    LDB->connName = LP.options["application_name"];
 
     /* Primary connection (metadata) */
     LDB->primary = ConnectOne(LP.host.c_str(), LP.port,

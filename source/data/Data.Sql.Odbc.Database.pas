@@ -426,7 +426,7 @@ begin
 
   { native open 은 락 밖에서 수행하고(블로킹 가능), 성공한 핸들만 락 안에서 게시한다. }
   LHandle := nil;
-  LRC := LumiOdbc_Open(PWideChar(AURI), LHandle);
+  LRC := LumiOdbc_Open(PWideChar(UriWithDefaultClientName(AURI)), LHandle);
   if LRC <> LumiOdbc_OK then
   begin
     LMsg := '';
@@ -459,7 +459,7 @@ begin
   LMeta := nil;
   if DbUriWantsMeta(AURI) then
   begin
-    if LumiOdbc_Open(PWideChar(AURI), LMeta) <> LumiOdbc_OK then
+    if LumiOdbc_Open(PWideChar(UriWithDefaultClientName(AURI)), LMeta) <> LumiOdbc_OK then
     begin
       if LMeta <> nil then
       begin

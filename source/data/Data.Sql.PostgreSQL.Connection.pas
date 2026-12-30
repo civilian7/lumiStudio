@@ -46,9 +46,12 @@ type
   /// <summary>
   ///   PostgreSQL IDatabaseConnection 구현
   /// </summary>
-  TPgConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbInsertReturning, IDbSessionRenewal, IPgBulkCopySupport, IBulkCopy)
+  TPgConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbInsertReturning, IDbSessionRenewal, IDbClientName, IPgBulkCopySupport, IBulkCopy)
   private
     FDatabase: TPgDatabase;
+    { the name SetClientName put aside: what the session had before. Known while FClientNamed }
+    FLoginName: string;
+    FClientNamed: Boolean;
     FOwnsDatabase: Boolean;
     FInternalQuery: Boolean;  { ReadBlobChunk/GetBlobSize 내부 SELECT 동안 BLOB lazy 주입 차단 }
     { 페이징 커서 }
@@ -119,6 +122,9 @@ type
     procedure CloseCursor; override;
     /// <summary>앞사람이 세션에 남긴 것이 있으면 DISCARD ALL 로 지운다(왕복 1번).</summary>
     function RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;
+    { IDbClientName }
+    procedure SetClientName(const AValue: string);
+    procedure ResetForReuse; override;
     /// <summary>SQL을 문장별로 순서대로 실행하고 첫 실패 결과까지 반환한다.</summary>
     function QueryMultiResult(const ASQL: string): TArray<TQueryResult>;
     /// <summary>연결에 쌓인 PostgreSQL 알림 메시지를 꺼내 문자열로 반환한다.</summary>
@@ -300,6 +306,26 @@ end;
 function TPgConnection.TouchesOf(const ASQL: string): TSessionTouches;
 begin
   Result := if stSetting in FSessionTouches then [] else SessionTouchesOf(ASQL, False);
+end;
+
+procedure TPgConnection.SetClientName(const AValue: string);
+begin
+  if (AValue = '') and not FClientNamed then
+    Exit;
+
+  { not noted as a statement that leaves something in the session: it is put back here, without a DISCARD ALL }
+  if not FClientNamed then
+    FLoginName := DoQueryStr('SELECT current_setting(''application_name'')');
+  var Name := if AValue = '' then FLoginName else PgClientName(AValue);
+  { E'': the same whatever standard_conforming_strings is }
+  FDatabase.Execute('SET application_name = E' + QuotedStr(Name.Replace('\', '\\')));
+  FClientNamed := AValue <> '';
+end;
+
+procedure TPgConnection.ResetForReuse;
+begin
+  inherited;
+  SetClientName('');
 end;
 
 function TPgConnection.RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;

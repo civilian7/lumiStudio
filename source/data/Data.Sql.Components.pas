@@ -275,6 +275,9 @@ type
   TDatabase = class(TComponent)
   strict private
     FActive: Boolean;
+    FClientName: string;
+    // 트랜잭션 중에 바꾼 ClientName: 끝난 뒤 연결에 단다.
+    FClientNamePending: Boolean;
     FCommandTimeoutMs: Integer;
     // CommandTimeoutMs 에 값을 넣은 적이 있는가. 넣었으면 0 도 받은 연결에 건다(풀이 건 제한을 푼다),
     //   넣지 않았으면 풀이 건 값을 그대로 둔다.
@@ -309,13 +312,16 @@ type
     procedure SetRaiseOnDecimalLoss(AValue: Boolean);
     procedure RollbackOnServer;
 
+    procedure ApplyClientName;
     procedure ApplyCommandTimeout;
+    procedure ApplyPendingClientName;
     function  GetCommandTimeoutMs: Integer;
     function  LeaseBroken: Boolean;
     function  PoolConfig: TConnectionPoolConfig;
     procedure ReplaceBrokenLease;
     procedure PoolingChanged(Sender: TObject);
     procedure SetActive(AValue: Boolean);
+    procedure SetClientName(const AValue: string);
     procedure SetCommandTimeoutMs(AValue: Integer);
     procedure SetParams(AValue: TStrings);
     procedure SetPool(AValue: TDBPool);
@@ -401,6 +407,21 @@ type
     ///   True 로 만들면 연결을 엽니다. 실패하면 예외가 나고 값은 False 로 남습니다.
     /// </summary>
     property Connected: Boolean read FActive write SetActive stored False default False;
+    /// <summary>
+    ///   DB 서버의 화면과 로그에서 이 연결을 쓰는 사람을 알아볼 이름(사번 등). 비우면 <c>프로그램/버전@PC</c> 가 보입니다.
+    /// </summary>
+    /// <remarks>
+    ///   보이는 곳: PostgreSQL <c>pg_stat_activity.application_name</c>(63바이트까지), Oracle
+    ///   <c>V$SESSION.CLIENT_IDENTIFIER</c>(64바이트까지, 프로그램 이름은 <c>MODULE</c> 에 따로 남습니다), SQL Server
+    ///   <c>sys.dm_exec_sessions.program_name</c>, MySQL <c>performance_schema.session_connect_attrs</c> 의
+    ///   <c>program_name</c>. SQLite 는 해당이 없습니다.
+    ///   <para>PostgreSQL 과 Oracle 은 열려 있는 동안 바꾸면 바로 적용되고(트랜잭션 중이면 끝난 뒤), 연결을 돌려주면
+    ///   지워집니다. SQL Server 와 MySQL 은 다음에 열 때 적용되고, <c>Pool</c> 의 연결에는 적용되지 않습니다.</para>
+    ///   <para>주의: SQL Server 와 MySQL 은 이름마다 연결 풀이 따로 생깁니다. 여러 사용자가 연결을 돌려 쓰는 서버
+    ///   프로그램에서는 사용자마다 바꾸지 말고 비워 두십시오. 클라이언트가 스스로 적는 값이라 권한 확인에 쓸 수 없습니다.
+    ///   PostgreSQL 에서 한글은 <c>\xed\x99\x8d</c> 처럼 보이므로 사번 같은 영문과 숫자가 낫습니다.</para>
+    /// </remarks>
+    property ClientName: string read FClientName write SetClientName;
     /// <summary>
     ///   명령 하나의 답을 기다리는 최대 시간(밀리초, 기본 0 = 제한 없음).
     /// </summary>
@@ -1559,6 +1580,7 @@ uses
   System.StrUtils,
   System.RegularExpressions,
   System.Log,
+  Data.Sql.Connection.Common,
   System.Lang,
   Data.FmtBcd,
   Data.Sql.Connection.Base,
@@ -2405,6 +2427,9 @@ begin
       raise EDatabaseError.Create(SRes(@SDatabaseNothingToOpen));
 
     var LDialect := Dialect;
+    { these take the name at the login only }
+    if (FClientName <> '') and ((LDialect = TDialects.MSSQL) or (LDialect = TDialects.MySQL) or (LDialect = TDialects.ODBC)) then
+      LURI := UriWithClientName(LURI, FClientName);
 
     if FPooling.Enabled then
     begin
@@ -2437,6 +2462,7 @@ begin
     값을 넣은 적이 없으면 풀이 건 값을 그대로 쓴다. }
   try
     ApplyCommandTimeout;
+    ApplyClientName;
   except
     FLease := nil;
     FreeAndNil(FDedicatedPool);
@@ -2450,6 +2476,39 @@ function TDatabase.PoolConfig: TConnectionPoolConfig;
 begin
   Result := FPooling.ToConfig;
   Result.CommandTimeoutMs := FCommandTimeoutMs;
+end;
+
+procedure TDatabase.ApplyClientName;
+var
+  Named: IDbClientName;
+begin
+  FClientNamePending := False;
+  if (FLease <> nil) and Supports(FLease.Connection, IDbClientName, Named) then
+    Named.SetClientName(FClientName);
+end;
+
+{ after a transaction that ended, its error (if any) on the way up: a name that cannot be set must not hide it }
+procedure TDatabase.ApplyPendingClientName;
+begin
+  if not FClientNamePending then
+    Exit;
+  try
+    ApplyClientName;
+  except
+    on E: Exception do
+      TLog.Instance.Warn('ClientName: ' + E.Message, 'DB');
+  end;
+end;
+
+procedure TDatabase.SetClientName(const AValue: string);
+begin
+  if FClientName = AValue then
+    Exit;
+  FClientName := AValue;
+  if InTransaction then
+    FClientNamePending := True
+  else
+    ApplyClientName;
 end;
 
 procedure TDatabase.ApplyCommandTimeout;
@@ -2562,6 +2621,7 @@ begin
     try
       FLease := FDedicatedPool.Acquire;
       ApplyCommandTimeout;
+      ApplyClientName;
     except
       FLease := nil;
       FreeAndNil(FDedicatedPool);
@@ -2645,6 +2705,7 @@ begin
   finally
     FTxConn := nil;
     FTxLease := nil;
+    ApplyPendingClientName;
   end;
 end;
 
@@ -2681,6 +2742,7 @@ begin
   finally
     FTxConn := nil;
     FTxLease := nil;
+    ApplyPendingClientName;
   end;
 end;
 
