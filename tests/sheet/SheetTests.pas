@@ -93,6 +93,7 @@ type
     procedure FiltersWithRowsAndColumns;
     procedure FiltersThereAndBack;
     procedure WhatOfAFileStays;
+    procedure LossesAreNotWrittenOver;
     procedure CellStylesStay;
     procedure TablesWithRowsAndColumns;
     procedure TableHeaders;
@@ -1760,6 +1761,62 @@ end;
 function Prefixed(const AXml: string): string;
 begin
   Result := AXml.Replace('</', #1).Replace('<', '<x:').Replace(#1, '</x:').Replace('xmlns=', 'xmlns:x=').Replace('<x:?', '<?');
+end;
+
+procedure TSheetTests.LossesAreNotWrittenOver;
+begin
+  PutAll('A1=1');
+  var FileName := TPath.Combine(TPath.GetTempPath, 'SheetTest-' + TGUID.NewGuid.ToString + '.xlsx');
+  var Other := FileName + '.other.xlsx';
+  try
+    SaveXlsx(FBook, FileName);
+    { a link in the sheet }
+    var Zip := autofree TZipFile.Create;
+    Zip.Open(FileName, zmRead);
+    var Names := Zip.FileNames;
+    var Datas: TArray<TBytes>;
+    SetLength(Datas, Length(Names));
+    for var I := 0 to High(Names) do
+      Zip.Read(Names[I], Datas[I]);
+    Zip.Close;
+    Zip.Open(FileName, zmWrite);
+    for var I := 0 to High(Names) do
+    begin
+      if Names[I] = 'xl/worksheets/sheet1.xml' then
+        Datas[I] := TEncoding.UTF8.GetBytes(TEncoding.UTF8.GetString(Datas[I]).Replace('</sheetData>',
+          '</sheetData><hyperlinks><hyperlink ref="A1" location="A2"/></hyperlinks>'));
+      Zip.Add(Datas[I], Names[I]);
+    end;
+    Zip.Close;
+
+    var Before := TFile.ReadAllBytes(FileName);
+    LoadXlsx(FBook, FileName);
+    Chk.AreEqual('하이퍼링크', FBook.LossesText);
+    var Said := '';
+    try
+      SaveXlsx(FBook, FileName);
+    except
+      on E: ESheetLosses do
+        Said := E.Message;
+    end;
+    Chk.IsTrue(Said.Contains('하이퍼링크'), Said);
+    Chk.IsTrue(TEncoding.ANSI.GetString(Before) = TEncoding.ANSI.GetString(TFile.ReadAllBytes(FileName)), 'the file is as it was');
+
+    SaveXlsx(FBook, Other);
+    Chk.IsTrue(TFile.Exists(Other), 'another name is taken');
+
+    { asked for }
+    FBook.DropsLosses := True;
+    SaveXlsx(FBook, FileName);
+    FBook.DropsLosses := False;
+    SaveXlsx(FBook, FileName);
+    LoadXlsx(FBook, FileName);
+    Chk.AreEqual('', FBook.LossesText);
+  finally
+    TFile.Delete(FileName);
+    if TFile.Exists(Other) then
+      TFile.Delete(Other);
+  end;
 end;
 
 procedure TSheetTests.WhatOfAFileStays;

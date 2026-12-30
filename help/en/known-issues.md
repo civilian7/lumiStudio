@@ -14,7 +14,7 @@ What was deliberately made different from Delphi is not listed. If you run into 
 ### Saving a spreadsheet removes what it does not support
 
 - **When**: `TSpreadsheet` opens and saves an Excel file with charts, pictures, conditional formats, data validation, hyperlinks, sheet protection or macros.
-- **What to do**: look at `Book.Losses` after opening. If it is not empty, save under another name.
+- **What to do**: save under another name. Saving over the original raises `ESheetLosses`, which names what would be lost, and leaves the file as it was. To overwrite it all the same, turn `Book.DropsLosses` on.
 
 ### The last digit of a floating-point constant can be off
 
