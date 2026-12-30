@@ -100,7 +100,7 @@ form OrderForm: TOrderForm extends TBaseEditForm {
 | LUMI1001 | 알 수 없는 컴포넌트 클래스 |
 | LUMI1002 | 그 클래스에 없는 프로퍼티 |
 | LUMI1003 | 값의 꼴이 프로퍼티 형과 맞지 않음. `true`·`false` 는 소문자로만 적는다 |
-| LUMI1004 | 열거·집합에 없는 값. 없는 색·커서·문자 집합 이름도 같다 |
+| LUMI1004 | 열거·집합에 없는 값. 델파이 이름(`csDropDownList`)도 받지 않으며, 메시지가 적을 이름(`: write cbsDropDownList`)을 알려 준다. 없는 색·커서·문자 집합 이름도 같다 |
 | LUMI1005 | 없는 이벤트 처리기(빌드 검사) |
 | LUMI1021 | 이벤트 처리기의 매개변수가 이벤트와 다름(빌드 검사) |
 | LUMI1022 | 자리를 스스로 정하는 컨테이너(`TFieldPanel`, `TFieldBox`) 안의 컨트롤에 `Bounds`·`Left`·`Top`·`Width`·`Height`·`Align` 이 있음(경고, 빌드는 됨) |

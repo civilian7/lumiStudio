@@ -3309,6 +3309,11 @@ uses
   sysconst,
   System.Internal.FloatText;
 
+const
+  ShiftStateAliases: array[0..0] of TEnumAlias = (
+    (Name: 'ssCommand'; Value: Ord(ssCommand))
+  );
+
 {$DEFINE HAS_TTHREAD_GETSYSTEMTIMES}
 function WinGetSystemTimes(IdleTime, KernelTime, UserTime: PQWord): LongBool; stdcall;
   external 'kernel32' name 'GetSystemTimes';
@@ -22536,7 +22541,9 @@ end;
 
 initialization
   CommonInit;
+  RegisterEnumAliases(TypeInfo(TShiftStateEnum), ShiftStateAliases);
 
 finalization
+  UnregisterEnumAliases(TypeInfo(TShiftStateEnum), ShiftStateAliases);
   CommonCleanup;
 end.

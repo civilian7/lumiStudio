@@ -794,6 +794,7 @@ implementation
 uses
   System.Hangul,
   System.Math,
+  System.TypInfo,
   Vcl.InputStyle,
   Vcl.OwnerDraw,
   Vcl.Style,
@@ -801,6 +802,14 @@ uses
 {$ENDREGION}
 
 const
+  { 이름으로 읽을 때(JSON, SetProperty)도 델파이 이름을 알아듣도록 등록한다 }
+  ComboStyleAliases: array[0..3] of TEnumAlias = (
+    (Name: 'csDropDown'; Value: Ord(csDropDown)),
+    (Name: 'csDropDownList'; Value: Ord(csDropDownList)),
+    (Name: 'csOwnerDrawFixed'; Value: Ord(csOwnerDrawFixed)),
+    (Name: 'csOwnerDrawVariable'; Value: Ord(csOwnerDrawVariable))
+  );
+
   CB_ICON_SIZE = 16;   { 항목 아이콘 한 변(96DPI 논리값) — 목록의 것과 같은 크기 }
   CB_ICON_GAP  = 4;    { 아이콘과 글자 사이(96DPI 논리값) }
   { CB_SETITEMHEIGHT(-1): 칸의 높이는 글자 자리만이고 테두리와 여백은 Win32 가 더한다(위아래 셋씩) }
@@ -2917,5 +2926,9 @@ end;
 initialization
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TComboBox]);
+  RegisterEnumAliases(TypeInfo(TComboStyle), ComboStyleAliases);
+
+finalization
+  UnregisterEnumAliases(TypeInfo(TComboStyle), ComboStyleAliases);
 
 end.

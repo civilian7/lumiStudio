@@ -677,6 +677,22 @@ type
     procedure ResolveFixups;
   end;
 
+{ the value of a name as the type declares it, or -1. A form file is written with those names only: another name of a
+  value (csDropDownList, see RegisterEnumAliases) is refused and ARealName tells the one to write }
+function RealEnumValue(AType: PTypeInfo; const AName: string; out ARealName: string): Integer;
+begin
+  ARealName := '';
+  Result := GetEnumValue(AType, AName);
+  if Result < 0 then
+    Exit;
+  var Declared := GetEnumName(AType, Result);
+  if not SameText(Declared, AName) then
+  begin
+    ARealName := Declared;
+    Result := -1;
+  end;
+end;
+
 procedure TWalker.Error(ALine, ACol: Integer; const ACode, AMsg: string);
 begin
   Parser.Error(ALine, ACol, ACode, AMsg);
@@ -1022,14 +1038,15 @@ begin
     tkEnumeration:
       begin
         var EnumValue := -1;
+        var RealName := '';
         if AProp.Kind = vkIdent then
-          EnumValue := GetEnumValue(TypeData, AProp.Value);
+          EnumValue := RealEnumValue(TypeData, AProp.Value, RealName);
         if EnumValue < 0 then
         begin
           var Count := GetEnumNameCount(TypeData);
-          Error(AProp.Line, AProp.Col, 'LUMI1004', Format('%s.%s: "%s" is not a value of %s (%s .. %s)',
+          Error(AProp.Line, AProp.Col, 'LUMI1004', Format('%s.%s: "%s" is not a value of %s (%s .. %s)%s',
             [Owner, AName, AProp.Value, string(TypeData^.Name), GetEnumName(TypeData, 0),
-             GetEnumName(TypeData, Count - 1)]));
+             GetEnumName(TypeData, Count - 1), if RealName <> '' then ': write ' + RealName else '']));
         end
         else if Apply and Assigned(AInstance) then
           SetOrdProp(AInstance, Info, EnumValue);
@@ -1046,11 +1063,13 @@ begin
           for var Index := 0 to AProp.Items.Count - 1 do
           begin
             var Element := TFormPropNode(AProp.Items[Index]);
-            var Ordinal := if Element.Kind = vkIdent then GetEnumValue(ElementType, Element.Value) else -1;
+            var RealName := '';
+            var Ordinal := if Element.Kind = vkIdent then RealEnumValue(ElementType, Element.Value, RealName) else -1;
             if Ordinal < 0 then
             begin
-              Error(Element.Line, Element.Col, 'LUMI1004', Format('%s.%s: "%s" is not a value of %s',
-                [Owner, AName, Element.Value, string(ElementType^.Name)]));
+              Error(Element.Line, Element.Col, 'LUMI1004', Format('%s.%s: "%s" is not a value of %s%s',
+                [Owner, AName, Element.Value, string(ElementType^.Name),
+                 if RealName <> '' then ': write ' + RealName else '']));
               Valid := False;
             end
             else

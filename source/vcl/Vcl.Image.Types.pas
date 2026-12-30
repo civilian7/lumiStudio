@@ -92,11 +92,27 @@ type
 
 implementation
 
+{$REGION 'uses'}
+uses
+  System.TypInfo;
+{$ENDREGION}
+
+const
+  ResampleFilterAliases: array[0..0] of TEnumAlias = (
+    (Name: 'rfSpline'; Value: Ord(rfSpline))
+  );
+
 constructor EImageError.Create(AStatus: Integer; const AMessage: string);
 begin
   inherited Create(AMessage);
 
   FStatus := AStatus;
 end;
+
+initialization
+  RegisterEnumAliases(TypeInfo(TResampleFilter), ResampleFilterAliases);
+
+finalization
+  UnregisterEnumAliases(TypeInfo(TResampleFilter), ResampleFilterAliases);
 
 end.

@@ -94,8 +94,16 @@ implementation
 {$REGION 'uses'}
 uses
   System.Generics.Collections,
-  System.Log;
+  System.Log,
+  System.TypInfo;
 {$ENDREGION}
+
+const
+  TextAlignAliases: array[0..2] of TEnumAlias = (
+    (Name: 'ctaLeft'; Value: Ord(ctaLeft)),
+    (Name: 'ctaCenter'; Value: Ord(ctaCenter)),
+    (Name: 'ctaRight'; Value: Ord(ctaRight))
+  );
 
 var
   GWarnedKeys: TDictionary<string, Boolean>;
@@ -132,8 +140,10 @@ end;
 
 initialization
   GWarnedKeys := TDictionary<string, Boolean>.Create;
+  RegisterEnumAliases(TypeInfo(TChartTextAlign), TextAlignAliases);
 
 finalization
+  UnregisterEnumAliases(TypeInfo(TChartTextAlign), TextAlignAliases);
   FreeAndNil(GWarnedKeys);
 
 end.

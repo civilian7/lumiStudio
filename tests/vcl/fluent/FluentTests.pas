@@ -38,10 +38,29 @@ uses
   Vcl.NumberEdit,
   Vcl.Timers,
   Vcl.Forms,
+  Vcl.FormFile,
+  Vcl.Image.Types,
+  Charting.Types,
   Vcl.Fluent;
 {$ENDREGION}
 
 type
+  { a set whose type has another name for a value: ssCommand = ssMeta }
+  TShiftHolder = class(TComponent)
+  private
+    FShift: TShiftState;
+    FStyle: TComboStyle;
+  published
+    property Shift: TShiftState read FShift write FShift;
+    property Style: TComboStyle read FStyle write FStyle;
+  end;
+
+  TNamesForm = class(TForm)
+  published
+    Holder: TShiftHolder;
+    Other: TShiftHolder;
+  end;
+
   TFluentTests = class(TTestCase)
   private
     FForm: TForm;
@@ -56,6 +75,9 @@ type
     procedure Part_IsMadeAndSet;
     procedure Property_IsSetAndRead;
     procedure Property_TakesNames;
+    procedure Property_TakesDelphiNames;
+    procedure DelphiNames_AreRegistered;
+    procedure FormFile_TellsTheRealName;
     procedure Property_Pairs;
     procedure Json_SetsAll;
     procedure Json_FillsLists;
@@ -181,6 +203,60 @@ begin
   List.Parent := FForm;
   List.SetProperty('Items', 'a' + sLineBreak + 'b');
   Chk.AreEqual(2, List.Items.Count);
+end;
+
+procedure TFluentTests.Property_TakesDelphiNames;
+begin
+  var Combo := TComboBox.Create(FForm);
+  Combo.SetProperties('{"Style": "csDropDownList"}');
+  Chk.IsTrue(Combo.Style = cbsDropDownList);
+  Chk.IsTrue(Combo.GetProperties(['Style']).Contains('cbsDropDownList'), 'the real name is written');
+  Combo.SetProperty('Style', 'CSDROPDOWN');
+  Chk.IsTrue(Combo.Style = cbsDropDown);
+  Refused(procedure begin Combo.SetProperty('Style', 'csSimple'); end, 'there is no such style');
+
+  var Holder := TShiftHolder.Create(FForm);
+  Holder.SetProperty('Shift', '[ssCommand,ssCtrl]');
+  Chk.IsTrue(Holder.Shift = [ssMeta, ssCtrl]);
+  Holder.SetProperties('{"Shift": ["ssShift", "ssCommand"]}');
+  Chk.IsTrue(Holder.Shift = [ssShift, ssMeta]);
+  Refused(procedure begin Holder.SetProperty('Shift', '[ssCommand,ssNone]'); end, 'no such value in the set');
+end;
+
+procedure TFluentTests.DelphiNames_AreRegistered;
+
+  procedure Known(AType: PTypeInfo; const AName: string; AValue: Integer; const AReal: string);
+  begin
+    Chk.AreEqual(AValue, GetEnumValue(AType, AName), AName);
+    Chk.AreEqual(AReal, GetEnumName(AType, AValue), AName);
+  end;
+
+begin
+  Known(TypeInfo(TComboBoxStyle), 'csDropDown', Ord(csDropDown), 'cbsDropDown');
+  Known(TypeInfo(TComboStyle), 'csDropDownList', Ord(csDropDownList), 'cbsDropDownList');
+  Known(TypeInfo(TComboStyle), 'csOwnerDrawFixed', Ord(csOwnerDrawFixed), 'cbsOwnerDrawFixed');
+  Known(TypeInfo(TComboStyle), 'csOwnerDrawVariable', Ord(csOwnerDrawVariable), 'cbsOwnerDrawVariable');
+  Known(TypeInfo(TResampleFilter), 'rfSpline', Ord(rfSpline), 'rfBSpline');
+  Known(TypeInfo(TChartTextAlign), 'ctaLeft', Ord(ctaLeft), 'taLeftJustify');
+  Known(TypeInfo(TAlignment), 'ctaCenter', Ord(ctaCenter), 'taCenter');
+  Known(TypeInfo(TAlignment), 'ctaRight', Ord(ctaRight), 'taRightJustify');
+end;
+
+{ a form file is written with the declared names only }
+procedure TFluentTests.FormFile_TellsTheRealName;
+begin
+  RegisterFormClasses([TShiftHolder]);
+  var Diags := CheckFormText(TNamesForm, 'format 1' + sLineBreak + 'form NamesForm: TNamesForm {' + sLineBreak +
+    '  Holder: TShiftHolder {' + sLineBreak + '    Style = csDropDownList' + sLineBreak + '    Shift = [ssCtrl, ssCommand]' +
+    sLineBreak + '  }' + sLineBreak + '  Other: TShiftHolder {' + sLineBreak + '    Style = cbsDropDownList' + sLineBreak +
+    '    Shift = [ssNone]' + sLineBreak + '  }' + sLineBreak + '}', 'names.form');
+  var Told := '';
+  for var Diag in Diags do
+    Told := Told + Diag.ToText + sLineBreak;
+  Chk.AreEqual(3, Length(Diags), Told);
+  Chk.IsTrue((Diags[0].Code = 'LUMI1004') and Diags[0].Message.EndsWith(': write cbsDropDownList'), Diags[0].ToText);
+  Chk.IsTrue((Diags[1].Code = 'LUMI1004') and Diags[1].Message.EndsWith(': write ssMeta'), Diags[1].ToText);
+  Chk.IsTrue((Diags[2].Code = 'LUMI1004') and not Diags[2].Message.Contains('write'), Diags[2].ToText);
 end;
 
 procedure TFluentTests.Property_Pairs;

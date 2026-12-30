@@ -2421,6 +2421,14 @@ uses
   //   LoadXmlDatasetNode 시그니처에 등장 — Phase 3 T2)
 {$ENDREGION}
 
+const
+  UpdateStatusAliases: array[0..3] of TEnumAlias = (
+    (Name: 'susUnmodified'; Value: Ord(susUnmodified)),
+    (Name: 'susModified'; Value: Ord(susModified)),
+    (Name: 'susInserted'; Value: Ord(susInserted)),
+    (Name: 'susDeleted'; Value: Ord(susDeleted))
+  );
+
 procedure ApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
 begin
   if (ADataSet = nil) or (ALabels = nil) or (ALabels.Count = 0) then
@@ -17764,5 +17772,9 @@ initialization
     TBlobField, TBytesField, TVarBytesField,
     TDataSetField
   ]);
+  RegisterEnumAliases(TypeInfo(TRowUpdateStatus), UpdateStatusAliases);
+
+finalization
+  UnregisterEnumAliases(TypeInfo(TRowUpdateStatus), UpdateStatusAliases);
 
 end.

@@ -1306,8 +1306,21 @@ procedure CallInvokeHelper(aTypeInfo : PTypeInfo; Instance: Pointer; const aMeth
 
 // Auxiliary routines, which may be useful
 Function GetEnumName(TypeInfo : PTypeInfo;Value : Integer) : string;
+// The value of a name or of a registered alias, in any case; -1 when there is none. GetEnumName always says the real name.
 Function GetEnumValue(TypeInfo : PTypeInfo;const Name : string) : Integer;
 function GetEnumNameCount(enum1: PTypeInfo): SizeInt;
+Type
+  // another name of an enumeration's value: (Name: 'csDropDownList'; Value: Ord(csDropDownList))
+  TEnumAlias = record
+    Name: string;
+    Value: Integer;
+  end;
+
+// The other names of an enumeration's values (csDropDownList = cbsDropDownList): a constant leaves no name in the RTTI.
+// The unit that declares the constants registers them and takes the same table back in its finalization, for the type's
+// package may be unloaded. A real name goes before an alias. Any thread may read and register.
+procedure RegisterEnumAliases(aTypeInfo: PTypeInfo; const aAliases: array of TEnumAlias);
+procedure UnregisterEnumAliases(aTypeInfo: PTypeInfo; const aAliases: array of TEnumAlias);
 procedure AddEnumElementAliases(aTypeInfo: PTypeInfo; const aNames: array of string; aStartValue: Integer = 0);
 procedure RemoveEnumElementAliases(aTypeInfo: PTypeInfo);
 function GetEnumeratedAliasValue(aTypeInfo: PTypeInfo; const aName: string): Integer;
@@ -4983,21 +4996,15 @@ begin
 end;
 
 type
-  TElementAlias = record
-    Ordinal : Integer;
-    Alias : string;
-  end;
-  TElementAliasArray = Array of TElementAlias;
-  PElementAliasArray = ^TElementAliasArray;
-
   TEnumeratedAliases = record
     TypeInfo: PTypeInfo;
-    Aliases: TElementAliasArray;
+    Aliases: Array of TEnumAlias;
   end;
-  TEnumeratedAliasesArray = Array of TEnumeratedAliases;
 
 Var
-  EnumeratedAliases : TEnumeratedAliasesArray;
+  // every type with aliases; read and changed under the lock
+  EnumeratedAliases : Array of TEnumeratedAliases;
+  EnumeratedAliasesLock : TRTLCriticalSection;
 
 Function IndexOfEnumeratedAliases(aTypeInfo : PTypeInfo) : integer;
 
@@ -5007,48 +5014,20 @@ begin
     Dec(Result);
 end;
 
-Function GetEnumeratedAliases(aTypeInfo : PTypeInfo) : PElementAliasArray;
+procedure RemoveEnumElementAliases(aTypeInfo: PTypeInfo);
 
 Var
   I : integer;
 
 begin
-  I:=IndexOfEnumeratedAliases(aTypeInfo);
-  if I=-1 then
-    Result:=Nil
-  else
-    Result:=@EnumeratedAliases[i].Aliases
-end;
-
-Function AddEnumeratedAliases(aTypeInfo : PTypeInfo) : PElementAliasArray;
-
-Var
-  L : Integer;
-
-begin
-  L:=Length(EnumeratedAliases);
-  SetLength(EnumeratedAliases,L+1);
-  EnumeratedAliases[L].TypeInfo:=aTypeInfo;
-  Result:=@EnumeratedAliases[L].Aliases;
-end;
-
-procedure RemoveEnumElementAliases(aTypeInfo: PTypeInfo);
-
-Var
-  I,L : integer;
-  A : TEnumeratedAliases;
-
-begin
-  I:=IndexOfEnumeratedAliases(aTypeInfo);
-  if I=-1 then
-    exit;
-  A:=EnumeratedAliases[i];
-  A.Aliases:=Nil;
-  A.TypeInfo:=Nil;
-  L:=High(EnumeratedAliases);
-  EnumeratedAliases[i]:=EnumeratedAliases[L];
-  EnumeratedAliases[L]:=A;
-  SetLength(EnumeratedAliases,L);
+  EnterCriticalSection(EnumeratedAliasesLock);
+  try
+    I:=IndexOfEnumeratedAliases(aTypeInfo);
+    if I>=0 then
+      Delete(EnumeratedAliases,I,1);
+  finally
+    LeaveCriticalSection(EnumeratedAliasesLock);
+  end;
 end;
 
 Resourcestring
@@ -5056,68 +5035,118 @@ Resourcestring
   SErrInvalidEnumeratedCount = 'Invalid number of enumerated values';
   SErrDuplicateEnumerated = 'Duplicate alias for enumerated value';
 
+procedure RegisterEnumAliases(aTypeInfo: PTypeInfo; const aAliases: array of TEnumAlias);
+
+var
+  I, J, L : Integer;
+  A, Known : TEnumAlias;
+  PT : PTypeData;
+
+begin
+  if (aTypeInfo=Nil) or (aTypeInfo^.Kind<>tkEnumeration) then
+    raise EArgumentException.Create(SErrNotAnEnumerated);
+  PT:=GetTypeData(aTypeInfo);
+  EnterCriticalSection(EnumeratedAliasesLock);
+  try
+    I:=IndexOfEnumeratedAliases(aTypeInfo);
+    // all are looked at before the first is added
+    for J:=0 to High(aAliases) do
+      begin
+      A:=aAliases[J];
+      if (A.Value<PT^.MinValue) or (A.Value>PT^.MaxValue) then
+        raise EArgumentException.Create(SErrInvalidEnumeratedCount);
+      if I>=0 then
+        for Known in EnumeratedAliases[I].Aliases do
+          if (Known.Value<>A.Value) and SameText(Known.Name,A.Name) then
+            raise EArgumentException.Create(SErrDuplicateEnumerated);
+      end;
+    if I<0 then
+      begin
+      I:=Length(EnumeratedAliases);
+      SetLength(EnumeratedAliases,I+1);
+      EnumeratedAliases[I].TypeInfo:=aTypeInfo;
+      end;
+    L:=Length(EnumeratedAliases[I].Aliases);
+    SetLength(EnumeratedAliases[I].Aliases,L+Length(aAliases));
+    for J:=0 to High(aAliases) do
+      EnumeratedAliases[I].Aliases[L+J]:=aAliases[J];
+  finally
+    LeaveCriticalSection(EnumeratedAliasesLock);
+  end;
+end;
+
+procedure UnregisterEnumAliases(aTypeInfo: PTypeInfo; const aAliases: array of TEnumAlias);
+
+var
+  I, J, K : Integer;
+
+begin
+  EnterCriticalSection(EnumeratedAliasesLock);
+  try
+    I:=IndexOfEnumeratedAliases(aTypeInfo);
+    if I<0 then
+      exit;
+    for J:=0 to High(aAliases) do
+      begin
+      // one of them: another unit may have registered the same name
+      K:=High(EnumeratedAliases[I].Aliases);
+      while (K>=0) and not SameText(EnumeratedAliases[I].Aliases[K].Name,aAliases[J].Name) do
+        Dec(K);
+      if K>=0 then
+        Delete(EnumeratedAliases[I].Aliases,K,1);
+      end;
+    if Length(EnumeratedAliases[I].Aliases)=0 then
+      Delete(EnumeratedAliases,I,1);
+  finally
+    LeaveCriticalSection(EnumeratedAliasesLock);
+  end;
+end;
+
 procedure AddEnumElementAliases(aTypeInfo: PTypeInfo; const aNames: array of string; aStartValue: Integer = 0);
 
 var
-  Aliases: PElementAliasArray;
-  A : TElementAliasArray;
-  L, I, J : Integer;
-  N : String;
-  PT : PTypeData;
-
+  A : Array of TEnumAlias;
+  I, J : Integer;
 
 begin
-  if (aTypeInfo^.Kind<>tkEnumeration) then
-    raise EArgumentException.Create(SErrNotAnEnumerated);
-  PT:=GetTypeData(aTypeInfo);
-  if (High(aNames)=-1) or ((aStartValue+High(aNames))> PT^.MaxValue) then
+  if (High(aNames)=-1) then
     raise EArgumentException.Create(SErrInvalidEnumeratedCount);
-  Aliases:=GetEnumeratedAliases(aTypeInfo);
-  if (Aliases=Nil) then
-    Aliases:=AddEnumeratedAliases(aTypeInfo);
-  A:=Aliases^;
-  I:=0;
-  L:=Length(a);
-  SetLength(a,L+High(aNames)+1);
-  try
-    for N in aNames do
-      begin
-      for J:=0 to (L+I)-1 do
-        if SameText(N,A[J].Alias) then
-          raise EArgumentException.Create(SErrDuplicateEnumerated);
-      with A[L+I] do
-        begin
-        Ordinal:=aStartValue+I;
-        alias:=N;
-        end;
-      Inc(I);
-      end;
-  finally
-    // In case of exception, we need to correct the length.
-    if Length(A)<>I+L then
-      SetLength(A,I+L);
-    Aliases^:=A;
-  end;
+  SetLength(A,Length(aNames));
+  for I:=0 to High(aNames) do
+    begin
+    for J:=0 to I-1 do
+      if SameText(aNames[I],aNames[J]) then
+        raise EArgumentException.Create(SErrDuplicateEnumerated);
+    A[I].Name:=aNames[I];
+    A[I].Value:=aStartValue+I;
+    end;
+  RegisterEnumAliases(aTypeInfo,A);
 end;
 
 function GetEnumeratedAliasValue(aTypeInfo: PTypeInfo; const aName: string): Integer;
 
 var
   I : Integer;
-  Aliases: PElementAliasArray;
+  A : TEnumAlias;
+  PT : PTypeData;
 
 begin
   Result:=-1;
-  Aliases:=GetEnumeratedAliases(aTypeInfo);
-  if (Aliases=Nil) then
-    Exit;
-  I:=High(Aliases^);
-  While (Result=-1) and (I>=0) do
-    begin
-    if SameText(Aliases^[I].Alias, aName) then
-      Result:=Aliases^[I].Ordinal;
-    Dec(I);
-    end;
+  PT:=GetTypeData(aTypeInfo);
+  EnterCriticalSection(EnumeratedAliasesLock);
+  try
+    I:=IndexOfEnumeratedAliases(aTypeInfo);
+    // a subrange has the aliases of its enumeration
+    if (I<0) and (aTypeInfo^.Kind=tkEnumeration) and Assigned(PT^.BaseTypeRef) then
+      I:=IndexOfEnumeratedAliases(PT^.BaseType);
+    if I<0 then
+      exit;
+    for A in EnumeratedAliases[I].Aliases do
+      if (A.Value>=PT^.MinValue) and (A.Value<=PT^.MaxValue) and SameText(A.Name,aName) then
+        exit(A.Value);
+  finally
+    LeaveCriticalSection(EnumeratedAliasesLock);
+  end;
 end;
 
 {$IFDEF HAVE_INVOKEHELPER}
@@ -5171,5 +5200,11 @@ begin
   CallInvokeHelper(Instance,MethodEntry,aArgs);
 end;
 {$ENDIF HAVE_INVOKEHELPER}
+
+initialization
+  InitCriticalSection(EnumeratedAliasesLock);
+
+finalization
+  DoneCriticalSection(EnumeratedAliasesLock);
 
 end.
