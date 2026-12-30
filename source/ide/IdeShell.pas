@@ -17,7 +17,7 @@ uses
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
   IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeFileSync, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
-  IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
+  IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeAgentApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
   IdeRepository, IdePhrases, IdeMarkdown;
 {$ENDREGION}
 
@@ -300,6 +300,7 @@ type
     ModuleApi: TIdeModuleApi;
     ProjectApi: TIdeProjectApi;
     DebugApi: TIdeDebugApi;
+    AgentApi: TIdeAgentApi;
     AreaApi: TIdeAreaApi;
     UiApi: TIdeUiApi;
     InsightApi: TIdeInsightApi;
@@ -1891,6 +1892,7 @@ begin
   ModuleApi := TIdeModuleApi.Create(Self);
   ProjectApi := TIdeProjectApi.Create(Self);
   DebugApi := TIdeDebugApi.Create(Self);
+  AgentApi := TIdeAgentApi.Create(Self);
   AreaApi := TIdeAreaApi.Create(Self);
   UiApi := TIdeUiApi.Create(Self);
   InsightApi := TIdeInsightApi.Create(Self);
@@ -3287,6 +3289,7 @@ begin
   ModuleApi.RegisterCommands;
   ProjectApi.RegisterCommands;
   DebugApi.RegisterCommands;
+  AgentApi.RegisterCommands;
   AreaApi.RegisterCommands;
   UiApi.RegisterCommands;
   InsightApi.RegisterCommands;
@@ -8062,6 +8065,7 @@ begin
   ModuleApi.Free;
   ProjectApi.Free;
   DebugApi.Free;
+  AgentApi.Free;
   AreaApi.Free;
   UiApi.Free;
   InsightApi.Free;
@@ -14237,7 +14241,8 @@ begin
   Result := (AId = 'ide.state') or (AId = 'editor.text') or (AId = 'designer.state') or (AId = 'designer.formText') or
     (AId = 'debug.state') or (AId = 'git.status') or (AId = 'messages.list') or (AId = 'ide.insight') or
     AId.StartsWith('insight.') or (AId = 'debug.locals') or (AId = 'debug.callStack') or (AId = 'form.components') or
-    (AId = 'project.info') or (AId = 'designer.previewData');
+    (AId = 'project.info') or (AId = 'designer.previewData') or (AId = 'api.lookup') or (AId = 'app.windows') or
+    (AId = 'app.controls') or (AId = 'app.capture');
 end;
 
 { MCP (an agent such as the claude CLI, through lumi mcp): the commands it uses most as tools of their own - the
@@ -14245,6 +14250,10 @@ end;
 procedure RegisterIdeMcpTools;
 begin
   SetMcpServerInfo('lumiStudio', IdeVersion);
+  { whole answers first (IdeAgentApi): they spare the steps the others are }
+  for var Id in ['verify.run', 'run.capture', 'api.lookup', 'app.windows', 'app.controls', 'app.click', 'app.type'] do
+    RegisterMcpTool(Id, ReadOnlyCommand(Id));
+  RegisterMcpTool('app.capture', True, False, 'file');
   for var Id in ['ide.state', 'editor.text', 'designer.state', 'designer.formText', 'debug.state', 'git.status',
     'messages.list', 'ide.openFolder', 'ide.openFile', 'editor.setText', 'file.save', 'file.saveAll', 'ide.build',
     'project.compile', 'project.build', 'run.run', 'run.runTests', 'run.reset', 'run.pause', 'run.stepOver',
@@ -19634,6 +19643,9 @@ begin
   if (AIndex < 0) or (AIndex >= Length(MessageArea.ErrorRows)) then
     Exit;
   var Diagnostic := MessageArea.ErrorRows[AIndex];
+  { the project as a whole (its folder), a file that is gone: there is no place to go to }
+  if not FileExists(Diagnostic.FileName) then
+    Exit;
   RecordPlace;
   var Editor := OpenFile(Diagnostic.FileName);
   { diagnostics count lines from 1, the editor from 0; columns from 1 in both }

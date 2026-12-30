@@ -48,8 +48,6 @@ type
     function HighlightedCode(AEditor: TCodeEditor; const ACode: string): string;
     { an XML doc text (a summary, a parameter's) as the hint window draws it: <c> and the names it refers to as code }
     function XmlDocMarkup(AEditor: TCodeEditor; const AXml: string): string;
-    { the outline of a file on the disk, read again only when it changed; nil when it cannot be read }
-    function FileOutline(const AFileName: string): TOutline;
   public
     { the IDE's main window (a TIdeShell: Shell, in this unit's implementation) }
     ShellForm: Vcl.WinForms.TWinForm;
@@ -140,6 +138,8 @@ type
     { Delphi's Find Unit (Shift+Ctrl+A): the units that declare AName - the project's (their outlines) and
       the platform library's (lumi's symbol index, lib\win64\symbols.txt) }
     function UnitsDeclaring(AEditor: TCodeEditor; const AName: string): TArray<string>;
+    { the outline of a file on the disk, read again only when it changed; nil when it cannot be read }
+    function FileOutline(const AFileName: string): TOutline;
     { Delphi's Clean Uses: the units in the editor's uses clauses that nothing in it uses - a unit the index knows
       (a project unit, a library unit in symbols.txt) none of whose names the text has; a unit it does not know
       stays (it cannot tell) }

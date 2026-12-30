@@ -28,12 +28,37 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..698] of TApiMethod = (
+  Methods: array[0..706] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
       ':"Ctrl+Alt+K; empty: none"}},"required":["command","shortcut"]}'),
     (Id: 'action.state'; Schema: '{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}'),
+    (Id: 'api.lookup'; Schema: '{"type":"object","properties":{"name":{"type":"string","description":"TButton, TButton.OnClick, Form' +
+      'at"},"member":{"type":"string","description":"one member, wherever in its ancestors"},"examples":{"t' +
+      'ype":"integer","description":"how many places that use it: 3 by default, 0 none"}},"required":["name' +
+      '"]}'),
+    (Id: 'app.capture'; Schema: '{"type":"object","properties":{"window":{"type":"string","description":"its handle; none: the progra' +
+      'm''s front window that can be used"},"pid":{"type":"integer","description":"none: the program this ID' +
+      'E started last"}}}'),
+    (Id: 'app.click'; Schema: '{"type":"object","properties":{"control":{"type":"string","description":"its id (in a lumi program i' +
+      'ts name in the .form file) or its name (the caption)"},"ref":{"type":"string","description":"in plac' +
+      'e of control: the ref app.controls gave"},"type":{"type":"string","description":"button, edit, check' +
+      'box ...: when two have the name"},"window":{"type":"string","description":"its handle; none: the pro' +
+      'gram''s front window that can be used"},"pid":{"type":"integer","description":"none: the program this' +
+      ' IDE started last"}}}'),
+    (Id: 'app.controls'; Schema: '{"type":"object","properties":{"contains":{"type":"string","description":"only those with this in th' +
+      'e id, the name or the value"},"limit":{"type":"integer","description":"200 by default"},"window":{"t' +
+      'ype":"string","description":"its handle; none: the program''s front window that can be used"},"pid":{' +
+      '"type":"integer","description":"none: the program this IDE started last"}}}'),
+    (Id: 'app.type'; Schema: '{"type":"object","properties":{"text":{"type":"string"},"control":{"type":"string","description":"it' +
+      's id (in a lumi program its name in the .form file) or its name (the caption)"},"ref":{"type":"strin' +
+      'g","description":"in place of control: the ref app.controls gave"},"type":{"type":"string","descript' +
+      'ion":"button, edit, checkbox ...: when two have the name"},"window":{"type":"string","description":"' +
+      'its handle; none: the program''s front window that can be used"},"pid":{"type":"integer","description' +
+      '":"none: the program this IDE started last"}},"required":["text"]}'),
+    (Id: 'app.windows'; Schema: '{"type":"object","properties":{"pid":{"type":"integer","description":"none: the program this IDE sta' +
+      'rted last"}}}'),
     (Id: 'component.createTemplate'; Schema: ''),
     (Id: 'component.import'; Schema: ''),
     (Id: 'component.install'; Schema: ''),
@@ -805,6 +830,9 @@ const
     (Id: 'run.addBreakpoint.source'; Schema: ''),
     (Id: 'run.addWatch'; Schema: ''),
     (Id: 'run.attach'; Schema: ''),
+    (Id: 'run.capture'; Schema: '{"type":"object","properties":{"seconds":{"type":"integer","description":"10 by default, 300 at most' +
+      '; it ends earlier with the program"},"keep":{"type":"boolean","description":"true: the program stays' +
+      ' open after that time, for app.*; debug.stop ends it"}}}'),
     (Id: 'run.debugTestAtCursor'; Schema: ''),
     (Id: 'run.debugTests'; Schema: ''),
     (Id: 'run.detach'; Schema: ''),
@@ -978,6 +1006,9 @@ const
       'ted when not given"},"part":{"type":"string","enum":["ide","menus","controls"]},"search":{"type":"st' +
       'ring","description":"in the key, the originals or the translation"},"offset":{"type":"integer"},"lim' +
       'it":{"type":"integer","description":"200 when not given"}},"required":["language"]}'),
+    (Id: 'verify.run'; Schema: '{"type":"object","properties":{"tests":{"type":"string","description":"related (the default: those t' +
+      'hat use what changed since the last commit), all or none"},"rebuild":{"type":"boolean","description"' +
+      ':"true: everything compiled again, for the warnings of units that did not change"}}}'),
     (Id: 'view.assistant'; Schema: ''),
     (Id: 'view.bookmarks'; Schema: ''),
     (Id: 'view.classExplorer'; Schema: ''),

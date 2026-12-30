@@ -1583,6 +1583,21 @@ them, which you publish on GitHub.
 `help\github-actions.md` is the guide: releases, changing the workflow,
 troubleshooting.
 
+## The IDE for an AI agent
+
+`lumi mcp` is an MCP server on the running IDE (`claude mcp add lumi -- lumi mcp`). Besides the single commands it has tools
+that give a whole answer; `lumi ide call verify.run` and the others reach them from a terminal too.
+
+| Tool | What it does |
+|---|---|
+| `verify.run` | Saves, then checks the forms, builds with the code inspections and runs the tests that the change reaches (`tests`: `related`, `all`, `none`). Each problem has its file, line, source line and `howToFix` |
+| `run.capture` | Runs the program under the debugger for some `seconds`: each exception with its stack and the variables there, the log, the exit code, the leaks. `keep: true` leaves it open for `app.*` |
+| `app.windows`, `app.controls`, `app.capture` | The windows of the program this IDE started, a window's controls, its picture |
+| `app.click`, `app.type` | Presses a control, gives it a text - by its name in the form file, its caption or its `ref`. The mouse and the keyboard are not used |
+| `api.lookup` | A type (`TButton`), a member (`TButton.OnClick`) or a routine (`Format`): declarations, comments, what is inherited, places that use it |
+
+`app.*` works on programs this IDE started, on no other. One that uses no UI Automation shows its window only.
+
 ## Unattended builds
 
 `lumi ci run [folder]` builds a commit of the Git repository the folder is in: every project in the folder and below is

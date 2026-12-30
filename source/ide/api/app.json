@@ -1,0 +1,376 @@
+{
+  "service": "app",
+  "methods": {
+    "app.windows": {
+      "description": "The windows of the program this IDE started, the front one first",
+      "args": {
+        "type": "object",
+        "properties": {
+          "pid": {
+            "type": "integer",
+            "description": "none: the program this IDE started last"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "pid": {
+            "type": "integer"
+          },
+          "windows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "window": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "class": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "false: a dialog is open over it"
+                },
+                "left": {
+                  "type": "integer"
+                },
+                "top": {
+                  "type": "integer"
+                },
+                "width": {
+                  "type": "integer"
+                },
+                "height": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "app.controls": {
+      "description": "The controls of the running program's window, as a screen reader sees them",
+      "args": {
+        "type": "object",
+        "properties": {
+          "contains": {
+            "type": "string",
+            "description": "only those with this in the id, the name or the value"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "200 by default"
+          },
+          "window": {
+            "type": "string",
+            "description": "its handle; none: the program's front window that can be used"
+          },
+          "pid": {
+            "type": "integer",
+            "description": "none: the program this IDE started last"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "controls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "checked": {
+                  "type": "boolean"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "focused": {
+                  "type": "boolean"
+                },
+                "visible": {
+                  "type": "boolean"
+                },
+                "depth": {
+                  "type": "integer"
+                },
+                "bounds": {
+                  "type": "object",
+                  "properties": {
+                    "left": {
+                      "type": "integer"
+                    },
+                    "top": {
+                      "type": "integer"
+                    },
+                    "width": {
+                      "type": "integer"
+                    },
+                    "height": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "more": {
+            "type": "boolean",
+            "description": "there are more than limit"
+          }
+        }
+      }
+    },
+    "app.capture": {
+      "description": "A picture of the running program's window, covered or not",
+      "args": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "string",
+            "description": "its handle; none: the program's front window that can be used"
+          },
+          "pid": {
+            "type": "integer",
+            "description": "none: the program this IDE started last"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "a PNG file, written over by the next picture"
+          },
+          "window": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "app.click": {
+      "description": "Presses a control of the running program: a button, a check box, a tab, a list item. The mouse is not moved",
+      "args": {
+        "type": "object",
+        "properties": {
+          "control": {
+            "type": "string",
+            "description": "its id (in a lumi program its name in the .form file) or its name (the caption)"
+          },
+          "ref": {
+            "type": "string",
+            "description": "in place of control: the ref app.controls gave"
+          },
+          "type": {
+            "type": "string",
+            "description": "button, edit, checkbox ...: when two have the name"
+          },
+          "window": {
+            "type": "string",
+            "description": "its handle; none: the program's front window that can be used"
+          },
+          "pid": {
+            "type": "integer",
+            "description": "none: the program this IDE started last"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "how": {
+            "type": "string",
+            "description": "invoke, select, toggle, expand, collapse or mouse"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "it stands in the debugger now"
+          },
+          "windows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "window": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "class": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "false: a dialog is open over it"
+                },
+                "left": {
+                  "type": "integer"
+                },
+                "top": {
+                  "type": "integer"
+                },
+                "width": {
+                  "type": "integer"
+                },
+                "height": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "app.type": {
+      "description": "Gives a control of the running program a text, in place of what it has",
+      "args": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "control": {
+            "type": "string",
+            "description": "its id (in a lumi program its name in the .form file) or its name (the caption)"
+          },
+          "ref": {
+            "type": "string",
+            "description": "in place of control: the ref app.controls gave"
+          },
+          "type": {
+            "type": "string",
+            "description": "button, edit, checkbox ...: when two have the name"
+          },
+          "window": {
+            "type": "string",
+            "description": "its handle; none: the program's front window that can be used"
+          },
+          "pid": {
+            "type": "integer",
+            "description": "none: the program this IDE started last"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "the text it has then"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "it stands in the debugger now"
+          },
+          "windows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "window": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "class": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "false: a dialog is open over it"
+                },
+                "left": {
+                  "type": "integer"
+                },
+                "top": {
+                  "type": "integer"
+                },
+                "width": {
+                  "type": "integer"
+                },
+                "height": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "interface": {
+    "name": "IAppServices",
+    "property": "App",
+    "guid": "{E07D2C58-31BA-4B7F-8A16-7F5B90D2C4E3}",
+    "methods": [
+      [
+        "Windows",
+        "app.windows"
+      ],
+      [
+        "Controls",
+        "app.controls"
+      ],
+      [
+        "Capture",
+        "app.capture"
+      ],
+      [
+        "Click",
+        "app.click"
+      ],
+      [
+        "TypeText",
+        "app.type"
+      ]
+    ]
+  }
+}

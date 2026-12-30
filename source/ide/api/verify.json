@@ -1,0 +1,124 @@
+{
+  "service": "verify",
+  "methods": {
+    "verify.run": {
+      "description": "Saves everything and checks the project in one call: its forms, the build with the code inspections (SQL names too), the tests. Each problem has its place, the line there and what to do about it. Use it after a change, before running the program",
+      "args": {
+        "type": "object",
+        "properties": {
+          "tests": {
+            "type": "string",
+            "description": "related (the default: those that use what changed since the last commit), all or none"
+          },
+          "rebuild": {
+            "type": "boolean",
+            "description": "true: everything compiled again, for the warnings of units that did not change"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "project": {
+            "type": "string"
+          },
+          "program": {
+            "type": "string",
+            "description": "what was built"
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "forms, build, tests"
+                },
+                "state": {
+                  "type": "string",
+                  "description": "ok, failed or skipped"
+                },
+                "ms": {
+                  "type": "integer"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "run": {
+                  "type": "integer"
+                },
+                "failed": {
+                  "type": "integer"
+                },
+                "errors": {
+                  "type": "integer"
+                },
+                "ignored": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "stage": {
+                  "type": "string",
+                  "description": "forms, build, inspections or tests"
+                },
+                "severity": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "column": {
+                  "type": "integer"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "the line there"
+                },
+                "howToFix": {
+                  "type": "string"
+                },
+                "candidates": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "interface": {
+    "name": "IVerifyServices",
+    "property": "Verify",
+    "guid": "{5C1B7A0E-6D43-4F0B-9E57-2A8C4D91F3B6}",
+    "methods": [
+      [
+        "Run",
+        "verify.run"
+      ]
+    ]
+  }
+}

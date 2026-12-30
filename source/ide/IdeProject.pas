@@ -33,6 +33,8 @@ type
     NamedUnits: TArray<string>;
     { the project (its folder, no '\' at its end) Shell.LastBuildOk and LastOutput tell of }
     LastBuildFolder: string;
+    { lumi's report of the last build as it came: the diagnostics' fixes too (verify.run) }
+    LastReport: string;
     { the project group (Delphi's .groupproj): a .lumigroup file listing project folders (relative to it); '' none }
     GroupFile: string;
     { Delphi's Project Dependencies: project TAB a project it needs, built before it (the group file's) }
@@ -2447,6 +2449,7 @@ end;
 procedure TIdeProject.ApplyBuildReport(const AReport: string);
 begin
   var Report := AReport;
+  LastReport := AReport;
   ReadDiagnostics(nil);
   Shell.LastBuildOk := False;
   LastBuildFolder := ExcludeTrailingPathDelimiter(Shell.FFolder);
