@@ -38,7 +38,7 @@ bin\lumi mcp                      an MCP server: build, lint, form and picture t
 bin\lumi run   <project> [-- args]  build and start the application;
                                    what is behind -- goes to the application as it is
                                    --shot[=folder] [--shot-delay=ms]: the program runs off the screen, each form
-                                   shown is saved as <name>.png (default out\...\shots) and it ends
+                                   and dialog shown is saved as <name>.png (default out\...\shots) and it ends
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
                                    the unit that calls a service (Service projects below)
 bin\lumi header <library project> [--lang=pascal,c,csharp] [--out=dir] [--json]

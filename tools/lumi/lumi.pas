@@ -10083,8 +10083,13 @@ procedure TakeRunShots(const AExe, ADir, AFolder: string; ADelay: Integer);
 begin
   var Folder := ExpandFileName(if AFolder <> '' then AFolder else BuildDir + 'shots');
   ForceDirectories(Folder);
-  for var Old in TDirectory.GetFiles(Folder, '*.png') do
-    DeleteFile(Old);
+  { only the pictures of the run before: the folder may hold the user's own }
+  var List := IncludeTrailingPathDelimiter(Folder) + 'shot-list.txt';
+  if FileExists(List) then
+    for var Old in TFile.ReadAllLines(List) do
+      if (Old <> '') and (ExtractFileName(Old) = Old) and SameText(ExtractFileExt(Old), '.png') then
+        DeleteFile(IncludeTrailingPathDelimiter(Folder) + Old);
+  DeleteFile(List);
   DeleteFile(IncludeTrailingPathDelimiter(Folder) + 'shot-error.txt');
   var Output: RawByteString;
   var Stopped := False;
@@ -10096,11 +10101,11 @@ begin
   var ErrorFile := IncludeTrailingPathDelimiter(Folder) + 'shot-error.txt';
   if FileExists(ErrorFile) then
     raise Exception.Create('no picture: ' + TFile.ReadAllText(ErrorFile));
-  var Pictures := TDirectory.GetFiles(Folder, '*.png');
-  if Length(Pictures) = 0 then
+  if not FileExists(List) then
     raise Exception.Create('no picture: the program ended without a form shown');
-  for var Picture in Pictures do
-    Say('  picture: ' + Picture);
+  for var Picture in TFile.ReadAllLines(List) do
+    if Picture <> '' then
+      Say('  picture: ' + IncludeTrailingPathDelimiter(Folder) + Picture);
 end;
 
 function ProgramArguments: TArray<string>;
