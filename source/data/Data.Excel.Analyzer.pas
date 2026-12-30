@@ -115,6 +115,18 @@ var
   LBuf: array[0..4095] of WideChar;
   LResult: Integer;
 begin
+  { 주의: 날짜 셀은 저장된 값이 일련번호다 — 그대로 읽으면 46021.5 가 날짜 열에 들어간다. }
+  if XLSX_GetCellType(ASheet, ARow, ACol) = XLSX_CELL_DATE then
+  begin
+    var LSerial := XLSX_GetCellAsDate(ASheet, ARow, ACol);
+    if LSerial >= 1 then
+    begin
+      { 초에 가장 가까운 때로: 일련번호는 이진 실수라 21:05:07 이 21:05:06.999 로 온다 }
+      var LMoment := Round(LSerial * 86400) / 86400 + 1 / 864000;
+      Exit(FormatDateTime(if Frac(LMoment) < 1 / 86400 then 'yyyy"-"mm"-"dd' else 'yyyy"-"mm"-"dd hh":"nn":"ss', LMoment));
+    end;
+  end;
+
   LResult := XLSX_GetCellAsString(ASheet, ARow, ACol, LBuf, Length(LBuf));
   if LResult = XLSX_OK then
     Exit(string(PWideChar(@LBuf[0])));

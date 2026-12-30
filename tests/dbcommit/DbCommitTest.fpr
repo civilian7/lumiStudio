@@ -747,8 +747,12 @@ begin
       Continue;
     AServer.Forget;
     Outcome := ImportRows(ADatabase, ['a', AEnding, 'b'], elpAppend, Streaming);
-    Check(not Outcome.Success and (Outcome.RowsInserted = 0) and (Outcome.ErrorMessage <> '') and (SavedNames = ''),
-      Name + ': a row that ends the transaction, and no row is said to be saved', Told(Outcome));
+    if AEnding = 'conversion' then
+      Check(Outcome.Success and (Outcome.RowsInserted = 2) and (Outcome.RowsRejected = 1) and (SavedNames = 'ab'),
+        Name + ': a row that ends the transaction is left out, and the others are saved', Told(Outcome))
+    else
+      Check(not Outcome.Success and (Outcome.RowsInserted = 0) and (Outcome.ErrorMessage <> '') and (SavedNames = ''),
+        Name + ': a row that ends the transaction, and no row is said to be saved', Told(Outcome));
     Check(not ADatabase.InTransaction, Name + ': and no transaction is left open');
   end;
 end;
@@ -2948,6 +2952,36 @@ begin
   end;
 end;
 
+{ the name of a table with its schema, and a date, which a workbook keeps as a number }
+procedure CheckExcelSqlite;
+begin
+  var Database := Connect(dbSQLite, ':memory:');
+  try
+    Run(Database, 'create table goods(name text)');
+    var FileName := ExtractFilePath(ParamStr(0)) + 'dates.xlsx';
+    DeleteFile(FileName);
+    var Book := XLSX_Create(PChar(FileName));
+    var Sheet := XLSX_OpenSheet(Book, 0);
+    XLSX_SetCellString(Sheet, 1, 1, 'name');
+    XLSX_SetCellString(Sheet, 2, 1, 'a');
+    XLSX_SetCellDate(Sheet, 3, 1, EncodeDate(2026, 12, 30) + EncodeTime(21, 5, 7, 0));
+    XLSX_SetCellDate(Sheet, 4, 1, EncodeDate(2026, 12, 31));
+    XLSX_Save(Book);
+    XLSX_Close(Book);
+    var Link := ExcelLink(FileName, elpAppend);
+    Link.Sheets[0].TableName := 'main.goods';
+    var Outcome := TExcelLinkRunner.RunSheetStreaming(Database.Lease.Provider, Link, Link.Sheets[0], nil);
+    DeleteFile(FileName);
+    Check((Outcome.RowsInserted = 3) and (Database.Connection.QueryStr('select group_concat(name, ''|'') from goods') =
+      'a|2026-12-30 21:05:07|2026-12-31'), 'SQLite, Excel: a table with its schema, and dates',
+      Outcome.ErrorMessage + ' ' + Database.Connection.QueryStr('select group_concat(name, ''|'') from goods'));
+    Check(Database.Connection.QueryInt('select count(*) from sqlite_master where name = ''_quarantine_goods''') = 1,
+      'SQLite, Excel: the refused rows go beside the table');
+  finally
+    Database.Free;
+  end;
+end;
+
 procedure CheckSqlite;
 
   function Rows(ADatabase: TDatabase): Integer;
@@ -3032,6 +3066,7 @@ end;
 begin
   try
     CheckSqlite;
+    CheckExcelSqlite;
     CheckSessionTouches;
     CheckOnlyReading;
     CheckKeptAside;

@@ -902,6 +902,10 @@ it:
   the others through as well.
 - The import of Excel that replaces a table's rows does not empty the table when it cannot
   begin a transaction.
+- The import of Excel leaves out the rows the server refuses and saves the others, on SQL Server
+  too, where one value of the wrong type ends the transaction. The name of the table may have its
+  schema (`sales.orders`). A date cell goes in as `2026-12-30 21:05:07`, not as the number the
+  workbook keeps.
 
 What the program writes itself (`SQL`, `SQLUpdate`, `SQLDelete`) is sent as it is.
 

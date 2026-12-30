@@ -68,8 +68,13 @@ end;
 
 function TMssqlDialect.QuoteLiteral(const AValue: string): string;
 begin
-  { MSSQL: 작은따옴표 인용, 내부 작은따옴표는 중복 이스케이프. 백슬래시는 특수문자 아님. }
+  { MSSQL: 작은따옴표 인용, 내부 작은따옴표는 중복 이스케이프. 백슬래시는 특수문자 아님.
+    주의: N 이 없으면 데이터베이스의 코드 페이지를 거쳐, 한국어 정렬이 아닌 서버에서 한글이 ? 가 된다. ASCII 만이면
+    붙이지 않는다 — varchar 열과 견줄 때 색인을 그대로 쓴다. }
   Result := '''' + AValue.Replace('''', '''''') + '''';
+  for var LChar in AValue do
+    if LChar > #127 then
+      Exit('N' + Result);
 end;
 
 function TMssqlDialect.BuildSelectLimit(const ASQL: string; ALimit: Integer): string;

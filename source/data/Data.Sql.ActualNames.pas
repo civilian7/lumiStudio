@@ -86,9 +86,16 @@ type
     /// <summary>프로그램이 스스로 지은 이름의 표를 찾습니다. 같은 이름이 있으면 그것이고, 없으면 대소문자만 다른 하나입니다.</summary>
     /// <returns>찾은 이름. 없거나, 대소문자만 다른 것이 여럿이면 빈 글자.</returns>
     class function FindOwnTable(const AProvider: IDatabaseProvider; const AName: string): string; static;
+    /// <summary>적은 표 이름을 부분마다의 실제 이름으로. 그 이름 그대로의 표가 없고 점이 들었으면 스키마와 표로 나눕니다.
+    ///   SQL 에는 <see cref="Reference"/> 로 넣습니다.</summary>
+    class function Locate(const AProvider: IDatabaseProvider; const AName: string): TArray<string>; static;
     /// <summary>사전에 있는 그 표의 열 이름 모두.</summary>
     /// <param name="ATable"><see cref="Table"/> 이 돌려준 표 이름.</param>
-    class function KnownColumns(const AProvider: IDatabaseProvider; const ATable: string): TArray<string>; static;
+    class function KnownColumns(const AProvider: IDatabaseProvider; const ATable: string): TArray<string>; overload; static;
+    /// <summary>표의 열 이름 모두. 스키마를 적은 표는 사전 대신 표에 묻습니다.</summary>
+    /// <param name="AParts"><see cref="Locate"/> 가 돌려준 것.</param>
+    /// <returns>읽을 수 없는 표면 비어 있습니다.</returns>
+    class function KnownColumns(const AProvider: IDatabaseProvider; const AParts: TArray<string>): TArray<string>; overload; static;
     /// <summary>열들의 실제 이름, 받은 순서대로.</summary>
     /// <param name="ATable"><see cref="Table"/> 이 돌려준 표 이름.</param>
     class function Columns(const AProvider: IDatabaseProvider; const ATable: string; const ANames: TArray<string>): TArray<string>; static;
@@ -235,8 +242,8 @@ const
 { a name as a literal. A quote is always doubled: MySQL takes \' for one only as long as NO_BACKSLASH_ESCAPES is off }
 function NameLiteral(const ADialect: ISQLDialect; const AName: string): string;
 begin
-  Result := if ADialect.DialectName = 'mysql' then '''' + AName.Replace('\', '\\').Replace('''', '''''') + ''''
-    else ADialect.QuoteLiteral(AName);
+  { and not QuoteLiteral: that of SQL Server puts an N in front itself, which the questions have }
+  Result := '''' + (if ADialect.DialectName = 'mysql' then AName.Replace('\', '\\') else AName).Replace('''', '''''') + '''';
 end;
 
 { the names in the place of <table>, <schema>, <base> and <object>. A name may hold one of these itself: the question is
@@ -567,6 +574,37 @@ begin
   AProvider.SendCommand('invalidate_schema_cache');
   for var Info in AProvider.GetColumns(ATable) do
     Result := Result + [Info.Name];
+end;
+
+class function TActualNames.Locate(const AProvider: IDatabaseProvider; const AName: string): TArray<string>;
+begin
+  var Parts: TArray<TNamePart>;
+  var IsSplit := Split(AName, DbmsOf(AProvider.Connection, AProvider.Dialect), Parts);
+  if IsSplit and (Length(Parts) = 1) and Parts[0].IsQuoted then
+    Exit([Parts[0].Text]);
+  var IsQuoted := False;
+  for var Part in Parts do
+    IsQuoted := IsQuoted or Part.IsQuoted;
+  if not IsQuoted then
+  begin
+    var Found := FindTable(AProvider, AName);
+    if Found <> '' then
+      Exit([Found]);
+  end;
+  if IsSplit and (Length(Parts) > 1) then
+    Exit(Stored(AProvider.Connection, AProvider.Dialect, AName));
+  Result := [Folded(AProvider, AName)];
+end;
+
+class function TActualNames.KnownColumns(const AProvider: IDatabaseProvider; const AParts: TArray<string>): TArray<string>;
+begin
+  if Length(AParts) = 1 then
+    Exit(KnownColumns(AProvider, AParts[0]));
+  Result := nil;
+  var Answer := autofree AProvider.Connection.QueryResult('SELECT * FROM ' + Reference(AProvider.Dialect, AParts) + ' WHERE 1 = 0');
+  if (Answer <> nil) and Answer.Success then
+    for var Column in Answer.Columns do
+      Result := Result + [Column.Name];
 end;
 
 class function TActualNames.Folded(const AProvider: IDatabaseProvider; const AName: string): string;

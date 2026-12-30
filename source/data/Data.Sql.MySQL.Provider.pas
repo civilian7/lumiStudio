@@ -516,7 +516,7 @@ begin
   Result := Format('''
     SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE
       FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA <> DATABASE()
+     WHERE TABLE_SCHEMA <> COALESCE(DATABASE(), '')
        AND TABLE_SCHEMA NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')
      ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION
      LIMIT %d

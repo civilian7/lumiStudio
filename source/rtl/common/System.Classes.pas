@@ -8061,8 +8061,9 @@ begin
         self.Add (ListB[r]);
     end
   else
+    begin
+    l := TFPList.Create;
     try
-      l := TFPList.Create;
       l.CopyMove (Self);
       for r := self.count-1 downto 0 do
         if listA.indexof (self[r]) >= 0 then
@@ -8072,6 +8073,7 @@ begin
           self.add (ListA[r]);
     finally
       l.Free;
+    end;
     end;
 end;
 
@@ -8536,8 +8538,9 @@ begin
         self.Add (ListB[r]);
     end
   else
+    begin
+    l := TList.Create;
     try
-      l := TList.Create;
       l.CopyMove (Self);
       for r := self.count-1 downto 0 do
         if listA.indexof (self[r]) >= 0 then
@@ -8547,6 +8550,7 @@ begin
           self.add (ListA[r]);
     finally
       l.Free;
+    end;
     end;
 end;
 

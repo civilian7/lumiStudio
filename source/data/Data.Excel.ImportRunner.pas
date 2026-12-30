@@ -34,8 +34,16 @@ type
     class function  BuildCreateTableSQL(const ATable: TInferredTable; ADialect: ISQLDialect): string; static;
     class procedure InsertSheetData(AProvider: IDatabaseProvider; ABook: HXlsxBook; const ATable: TInferredTable; const AOnProgress: TExcelImportProgress; ATableIdx, ATableTotal: Integer; out ARowsInserted: Int64); static;
     class function  MapType(const ADbType: string; AMaxLen: Integer; const ADialectName: string): string; static;
+    class function  IsLongText(AMaxLen: Integer; const ADialectName: string): Boolean; static;
+    class function  NumberedColumn(const ATable: TInferredTable): Integer; static;
+    class function  OracleNumbers(const ADialect: ISQLDialect): Boolean; static;
     class function  ReadCellAsString(ASheet: HXlsxSheet; ARow, ACol: Integer): string; static;
   public
+    /// <summary>셀의 글을 그 타입의 열에 넣을 SQL 리터럴로. 빈 글은 NULL 이다.</summary>
+    /// <param name="ADbType">INTEGER, REAL, BOOLEAN, DATE, TEXT. 날짜는 yyyy-mm-dd 나 yyyy-mm-dd hh:nn:ss 꼴.</param>
+    /// <param name="AMaxLen">TEXT 열의 글자 수, 0 이면 제한 없음.</param>
+    /// <exception cref="EConvertError">숫자 열에 숫자 꼴이 아닌 글.</exception>
+    class function SqlLiteral(const AValue, ADbType: string; AMaxLen: Integer; const ADialect: ISQLDialect): string; static;
     /// <summary>계획의 테이블을 한 트랜잭션에서 만들고 행을 채운 뒤 FK 를 붙인다. 실패하면 롤백하고 Error 를 채운다.</summary>
     class function Run(AProvider: IDatabaseProvider; const APlan: TImportPlan; const AOnProgress: TExcelImportProgress = nil): TExcelImportResult; static;
   end;
@@ -46,6 +54,7 @@ implementation
 uses
   System.IOUtils,
   System.StrUtils,
+  System.Generics.Collections,
   System.Lang,
   Data.Sql.ActualNames,
   Data.Sql.Connection.Common;
@@ -69,6 +78,10 @@ begin
     else
     if LDialect = 'oracle' then
       Result := 'NUMBER(19)'
+    else
+    { INTEGER of SQL Server and PostgreSQL ends at 2147483647 }
+    if (LDialect = 'mssql') or (LDialect = 'postgresql') then
+      Result := 'BIGINT'
     else
       Result := 'INTEGER';
   end
@@ -106,32 +119,113 @@ begin
   else
   if SameText(ADbType, 'DATE') then
   begin
-    if (LDialect = 'mssql') or (LDialect = 'mysql') or (LDialect = 'mariadb') or (LDialect = 'postgresql') then
-      Result := 'TIMESTAMP'
+    { TIMESTAMP of SQL Server is no date but a row version, and that of MySQL ends in 2038 }
+    if LDialect = 'mssql' then
+      Result := 'DATETIME2'
     else
-    if LDialect = 'oracle' then
-      Result := 'TIMESTAMP'
+    if (LDialect = 'mysql') or (LDialect = 'mariadb') then
+      Result := 'DATETIME'
     else
-      Result := 'TIMESTAMP';   // SQLite — TEXT 로도 동작하지만 의미 보존
+      Result := 'TIMESTAMP';
   end
   else // TEXT
   begin
-    if AMaxLen > 0 then
-    begin
-      if (LDialect = 'sqlite') then
-        Result := 'TEXT'
-      else
-      if (LDialect = 'mssql') then
-        Result := Format('NVARCHAR(%d)', [AMaxLen])
-      else
-      if (LDialect = 'oracle') then
-        Result := Format('VARCHAR2(%d CHAR)', [AMaxLen])
-      else
-        Result := Format('VARCHAR(%d)', [AMaxLen]);
-    end
+    var LIsLong := IsLongText(AMaxLen, LDialect);
+    if LDialect = 'mssql' then
+      Result := if LIsLong then 'NVARCHAR(MAX)' else Format('NVARCHAR(%d)', [AMaxLen])
     else
-      Result := 'TEXT';
+    if LDialect = 'oracle' then
+      Result := if LIsLong then 'CLOB' else Format('VARCHAR2(%d CHAR)', [AMaxLen])
+    else
+    if (LDialect = 'mysql') or (LDialect = 'mariadb') then
+      Result := if LIsLong then 'LONGTEXT' else Format('VARCHAR(%d)', [AMaxLen])
+    else
+    if (LDialect = 'sqlite') or LIsLong then
+      Result := 'TEXT'
+    else
+      Result := Format('VARCHAR(%d)', [AMaxLen]);
   end;
+end;
+
+{ a text longer than a VARCHAR of the server holds. That of Oracle is 4000 bytes, three to a Korean letter }
+class function TExcelImportRunner.IsLongText(AMaxLen: Integer; const ADialectName: string): Boolean;
+begin
+  Result := (AMaxLen <= 0) or (AMaxLen > (if SameText(ADialectName, 'oracle') then 1333 else 4000));
+end;
+
+class function TExcelImportRunner.SqlLiteral(const AValue, ADbType: string; AMaxLen: Integer; const ADialect: ISQLDialect): string;
+begin
+  if AValue = '' then
+    Exit('NULL');
+
+  var LDialect := if Assigned(ADialect) then LowerCase(ADialect.DialectName) else '';
+  if SameText(ADbType, 'INTEGER') or SameText(ADbType, 'REAL') then
+  begin
+    var LTrim := AValue.Trim;
+    if LTrim = '' then
+      Exit('NULL');
+
+    { 주의: <b>숫자 꼴인지 확인한 뒤에만</b> SQL 에 그대로 넣는다. 따옴표 없이 들어가는 자리라, 셀에
+      숫자가 아닌 글자가 있으면 그것이 곧 SQL 이 된다 — 셀이 "0 --" 이면 UPDATE 의 WHERE 가 주석이 되어 표 전체가 바뀌었다.
+      꼴이 맞으면 글자를 고치지 않고 그대로 쓴다(다시 쓰면 자릿수가 달라질 수 있다). }
+    if not TExcelAnalyzer.IsPlainNumber(LTrim) then
+      raise EConvertError.Create(SRes(@SExcelImportNotNumber, [Copy(LTrim, 1, 60)]));
+    Exit(LTrim);
+  end;
+
+  if SameText(ADbType, 'BOOLEAN') then
+  begin
+    Result := if TArray.Contains<string>(['true', 'y', '1', 't', 'yes'], AValue.Trim.ToLower) then '1' else '0';
+    { PostgreSQL takes no number for a boolean, but reads a literal as the type of the column }
+    if LDialect = 'postgresql' then
+      Result := '''' + Result + '''';
+    Exit;
+  end;
+
+  if not Assigned(ADialect) then
+    Exit(QuotedStr(AValue));
+
+  { Oracle reads a plain literal by the date format of the session }
+  if SameText(ADbType, 'DATE') and (LDialect = 'oracle') then
+  begin
+    var LText := AValue.Trim.Replace('T', ' ');
+    if (Length(LText) >= 10) and (LText[5] = '-') and (LText[8] = '-') then
+      Exit('TO_TIMESTAMP(' + ADialect.QuoteLiteral(LText) + ', ''' +
+        (if Length(LText) > 10 then 'YYYY-MM-DD HH24:MI:SS.FF' else 'YYYY-MM-DD') + ''')');
+  end;
+
+  { a literal of Oracle ends at 4000 bytes; the rows of one INSERT are to have one type }
+  if SameText(ADbType, 'TEXT') and (LDialect = 'oracle') and IsLongText(AMaxLen, LDialect) then
+  begin
+    Result := '';
+    var LStart := 1;
+    while LStart <= Length(AValue) do
+    begin
+      var LCount := 1000;
+      { not between the halves of one letter }
+      if (LStart + LCount <= Length(AValue)) and (Ord(AValue[LStart + LCount - 1]) and $FC00 = $D800) then
+        Dec(LCount);
+      Result := Result + (if Result = '' then '' else ' || ') + 'TO_CLOB(' + ADialect.QuoteLiteral(Copy(AValue, LStart, LCount)) + ')';
+      Inc(LStart, LCount);
+    end;
+    Exit;
+  end;
+  Result := ADialect.QuoteLiteral(AValue);
+end;
+
+{ the column whose numbers the server gives when a program adds rows later; -1: none }
+class function TExcelImportRunner.NumberedColumn(const ATable: TInferredTable): Integer;
+begin
+  Result := -1;
+  for var I := 0 to High(ATable.Columns) do
+    if ATable.Columns[I].IsPrimaryKey and ATable.Columns[I].IsAutoIncrement and SameText(ATable.Columns[I].DbType, 'INTEGER') then
+      Exit(I);
+end;
+
+{ Oracle numbers columns from 12c on, as it has FETCH FIRST }
+class function TExcelImportRunner.OracleNumbers(const ADialect: ISQLDialect): Boolean;
+begin
+  Result := ADialect.BuildSelectLimit('SELECT 1 FROM DUAL', 1).Contains('FETCH');
 end;
 
 class function TExcelImportRunner.BuildCreateTableSQL(const ATable: TInferredTable; ADialect: ISQLDialect): string;
@@ -172,7 +266,7 @@ begin
         if LowerCase(LDialectName) = 'postgresql' then
           LSB.Append(' GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY')
         else
-        if LowerCase(LDialectName) = 'oracle' then
+        if (LowerCase(LDialectName) = 'oracle') and OracleNumbers(ADialect) then
           LSB.Append(' GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY')
         else
           LSB.Append(' PRIMARY KEY');
@@ -184,7 +278,11 @@ begin
       if not C.IsNullable then
         LSB.Append(' NOT NULL');
 
-      if C.IsUnique and not C.IsPrimaryKey then
+      { no server but SQLite and PostgreSQL indexes a long text, and SQL Server takes one NULL only }
+      if C.IsUnique and not C.IsPrimaryKey and
+        not (SameText(C.DbType, 'TEXT') and ((C.DbTypeMaxLen <= 0) or (C.DbTypeMaxLen > 400)) and
+          not MatchText(LDialectName, ['sqlite', 'postgresql'])) and
+        not (C.IsNullable and SameText(LDialectName, 'mssql')) then
         LSB.Append(' UNIQUE');
     end;
 
@@ -221,6 +319,9 @@ var
   LCellType: Integer;
   LValue: string;
   LFirstRow, LFirstCol: Boolean;
+  { Oracle before 23 has no VALUES of several rows: a SELECT for each }
+  LSelects, LGivesNumbers: Boolean;
+  LOpening: string;
   I: Integer;
 
   procedure FlushBatch;
@@ -230,7 +331,12 @@ var
       Exit;
     end;
 
-    AProvider.Connection.Execute(LSB.ToString);
+    { the numbers of the file, and not new ones }
+    if LGivesNumbers then
+      AProvider.Connection.Execute('SET IDENTITY_INSERT ' + LDialect.QuoteIdentifier(ATable.Name) + ' ON; ' + LSB.ToString +
+        '; SET IDENTITY_INSERT ' + LDialect.QuoteIdentifier(ATable.Name) + ' OFF')
+    else
+      AProvider.Connection.Execute(LSB.ToString);
     Inc(ARowsInserted, LRowsInBatch);
     LSB.Clear;
     LSB
@@ -248,40 +354,8 @@ var
       LSB.Append(LDialect.QuoteIdentifier(LCols[K]));
     end;
 
-    LSB.AppendLine(') VALUES');
+    LSB.AppendLine(LOpening);
     LRowsInBatch := 0;
-  end;
-
-  function FormatLiteral(const AValue: string; const ADbType: string): string;
-  begin
-    if AValue = '' then
-      Exit('NULL');
-
-    if SameText(ADbType, 'INTEGER') or SameText(ADbType, 'REAL') then
-    begin
-      var LTrim := AValue.Trim;
-      if LTrim = '' then
-        Exit('NULL');
-
-      { 주의: <b>숫자 꼴인지 확인한 뒤에만</b> SQL 에 그대로 넣는다. 따옴표 없이 들어가는 자리라, 셀에
-        숫자가 아닌 글자가 있으면 그것이 곧 SQL 이 된다 — 깨진 문장이 되거나, 셀 내용이 명령으로 실행된다.
-        꼴이 맞으면 글자를 고치지 않고 그대로 쓴다(다시 쓰면 자릿수가 달라질 수 있다). }
-      if not TExcelAnalyzer.IsPlainNumber(LTrim) then
-        raise EConvertError.Create(SRes(@SExcelImportNotNumber, [Copy(LTrim, 1, 60)]));
-
-      Result := LTrim;
-    end
-    else
-    if SameText(ADbType, 'BOOLEAN') then
-    begin
-      var LL := AValue.Trim.ToLower;
-      if (LL = 'true') or (LL = 'y') or (LL = '1') or (LL = 't') or (LL = 'yes') then
-        Result := '1'
-      else
-        Result := '0';
-    end
-    else
-      Result := AProvider.Dialect.QuoteLiteral(AValue);
   end;
 
 begin
@@ -292,6 +366,10 @@ begin
 
   try
     LDialect := AProvider.Dialect;
+    LSelects := SameText(LDialect.DialectName, 'oracle');
+    LOpening := if LSelects then ')' else ') VALUES';
+    var LNumbered := NumberedColumn(ATable);
+    LGivesNumbers := (LNumbered >= 0) and SameText(LDialect.DialectName, 'mssql');
 
     { 컬럼 이름 배열 — INSERT 컬럼 순서 보존 }
     SetLength(LCols, Length(ATable.Columns));
@@ -313,7 +391,7 @@ begin
         LSB.Append(LDialect.QuoteIdentifier(LCols[I]));
       end;
 
-      LSB.AppendLine(') VALUES');
+      LSB.AppendLine(LOpening);
 
       LRowsInBatch := 0;
       LFirstRow := True;
@@ -323,7 +401,7 @@ begin
         LXlRow := ATable.HeaderRow + R;
 
         LValSB.Clear;
-        LValSB.Append('(');
+        LValSB.Append(if LSelects then 'SELECT ' else '(');
         LFirstCol := True;
         for I := 0 to High(ATable.Columns) do
         begin
@@ -340,19 +418,19 @@ begin
           end;
 
           LValue := ReadCellAsString(LSheet, LXlRow, LSrcCol);
-          LValSB.Append(FormatLiteral(LValue, ATable.Columns[I].DbType));
+          LValSB.Append(SqlLiteral(LValue, ATable.Columns[I].DbType, ATable.Columns[I].DbTypeMaxLen, LDialect));
         end;
 
-        LValSB.Append(')');
+        LValSB.Append(if LSelects then ' FROM DUAL' else ')');
 
         if not LFirstRow then
-          LSB.AppendLine(',');
+          LSB.AppendLine(if LSelects then ' UNION ALL' else ',');
 
         LFirstRow := False;
         LSB.Append(LValSB.ToString);
         Inc(LRowsInBatch);
 
-        if LRowsInBatch >= BATCH_SIZE then
+        if LRowsInBatch >= (if LSelects then 100 else BATCH_SIZE) then
         begin
           FlushBatch;
           LFirstRow := True;
@@ -362,6 +440,20 @@ begin
           AOnProgress('insert', ATableIdx, ATableTotal, R, ATable.RowCount);
       end;
       FlushBatch;
+
+      { the next number of the server comes after those of the file. SQL Server, MySQL and SQLite see to it themselves }
+      if (LNumbered >= 0) and (ARowsInserted > 0) then
+      begin
+        var LTableSql := LDialect.QuoteIdentifier(ATable.Name);
+        var LColumnSql := LDialect.QuoteIdentifier(LCols[LNumbered]);
+        if SameText(LDialect.DialectName, 'postgresql') then
+          AProvider.Connection.Execute(Format('SELECT setval(pg_get_serial_sequence(%s, %s), GREATEST((SELECT MAX(%s) FROM %s), 1))',
+            [LDialect.QuoteLiteral(LTableSql), LDialect.QuoteLiteral(LCols[LNumbered]), LColumnSql, LTableSql]))
+        else
+        if LSelects and OracleNumbers(LDialect) then
+          AProvider.Connection.Execute(Format('ALTER TABLE %s MODIFY (%s GENERATED BY DEFAULT AS IDENTITY (START WITH LIMIT VALUE))',
+            [LTableSql, LColumnSql]));
+      end;
     finally
       LSB.Free;
       LValSB.Free;
@@ -445,14 +537,17 @@ begin
               LMade := LMade or (LPlanned.Name = LTarget);
             if not LMade then
             begin
-              LTarget := TActualNames.Table(AProvider, LTarget);
-              LTargetColumn := TActualNames.Columns(AProvider, LTarget, [LTargetColumn])[0];
-            end;
+              var LParts := TActualNames.Locate(AProvider, LTarget);
+              LTarget := TActualNames.Reference(AProvider.Dialect, LParts);
+              LTargetColumn := TActualNames.ColumnsAmong(AProvider, TActualNames.KnownColumns(AProvider, LParts), [LTargetColumn])[0];
+            end
+            else
+              LTarget := AProvider.Dialect.QuoteIdentifier(LTarget);
 
             var LFkSql :=
               'ALTER TABLE ' + AProvider.Dialect.QuoteIdentifier(APlan.Tables[I].Name) +
               ' ADD FOREIGN KEY (' + AProvider.Dialect.QuoteIdentifier(C.Name) + ')' +
-              ' REFERENCES ' + AProvider.Dialect.QuoteIdentifier(LTarget) +
+              ' REFERENCES ' + LTarget +
               '(' + AProvider.Dialect.QuoteIdentifier(LTargetColumn) + ')';
             { 그 문장만 빠지게 — PostgreSQL 은 이 실패로 앞의 표와 행을 모두 잃는다 }
             TConnectionCommon.ExecuteApart(AProvider.Connection, AProvider.Dialect, LFkSql, LInTransaction);
